@@ -14,6 +14,11 @@
 // Reading, saving and conflicts are the text editors' shared hook
 // (../textfile.tsx). Export PDF sets the file on Hearth's Markdown page
 // through Typst on the server (internal/docpdf), when it is set up.
+//
+// With a source (a file of an end-to-end folder) nothing written in the
+// file reaches the server: no Export PDF, no dictation, and paths written
+// in it are not followed (they would ask Hearth for a name it must not
+// see), so its pictures show their description.
 import { TextEditorBar } from '../TextEditorBar'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMedia } from '../../../lib/media'
@@ -26,6 +31,7 @@ import { Button, Loading } from '../../../ui/ui'
 import { ExportPDF } from '../ExportPDF'
 import { can, P, urls } from '../fapi'
 import { parent, routeOf } from '../paths'
+import type { TextSource } from '../textRead'
 import { TextFileAlert, useTextFile } from '../textfile'
 import { resolveIn } from './refs'
 import './markdown.css'
@@ -34,8 +40,8 @@ import '../../../ui/shared.css'
 // wide: the editor shows its preview beside the text.
 const WIDE = '(min-width: 900px)'
 
-export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWithProps) {
-  const f = useTextFile({ item, items, onOpen, onClose, mime: 'text/markdown' })
+export function MarkdownFile({ item, items, onOpen, onClose, onDetails, source: sealed }: OpenWithProps & { source?: TextSource }) {
+  const f = useTextFile({ item, items, onOpen, onClose, mime: 'text/markdown', source: sealed })
   const { file, editing, draft, setDraft } = f
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const wide = useMedia(WIDE)
@@ -47,11 +53,11 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
   // A rendered file's pictures and links, read against its folder.
   const dir = parent(item.path)
   const image = useMemo(() => (ref: string) => {
-    const p = resolveIn(dir, ref)
+    const p = sealed ? null : resolveIn(dir, ref)
     return p ? urls.content(p) : null
-  }, [dir])
+  }, [dir, sealed])
   const link = useMemo(() => (ref: string) => {
-    const p = resolveIn(dir, ref)
+    const p = sealed ? null : resolveIn(dir, ref)
     if (!p) return null
     const sibling = parent(p) === dir ? items.find((i) => i.path === p && !i.isDir) : undefined
     return {
@@ -59,7 +65,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
       // A file in the same folder opens here; elsewhere, its folder.
       open: () => (sibling ? onOpen(sibling) : navigate(routeOf(parent(p)))),
     }
-  }, [dir, items, onOpen])
+  }, [dir, items, onOpen, sealed])
 
   const startEditing = () => {
     setTab('write')
@@ -73,7 +79,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
 
   return (
     <div className={`viewer writing md-viewer${editing ? ' editing' : ''}`} role="dialog" aria-modal="true" aria-label={item.name}>
-      <TextEditorBar name={item.name} f={f} onClose={onClose} edit={editable && file ? startEditing : undefined} details={() => onDetails(f.shown)} labelActions={labelActions}>
+      <TextEditorBar name={item.name} f={f} onClose={onClose} edit={editable && file ? startEditing : undefined} details={sealed ? undefined : () => onDetails(f.shown)} labelActions={labelActions}>
         {editing && (wide ? (
           <Button kind="ghost" icon="columns" aria-pressed={split} onClick={() => setSplit((shown) => !shown)}>Split view</Button>
         ) : (
@@ -88,8 +94,8 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
             <button role="tab" aria-selected={tab === 'preview'} tabIndex={tab === 'preview' ? 0 : -1} onClick={() => setTab('preview')}>Preview</button>
           </div>
         ))}
-        {editing && (wide || tab === 'write') && <DictateButton target={source} />}
-        <ExportPDF item={item} dirty={f.dirty} labeled={labelActions} />
+        {editing && !sealed && (wide || tab === 'write') && <DictateButton target={source} />}
+        {!sealed && <ExportPDF item={item} dirty={f.dirty} labeled={labelActions} />}
       </TextEditorBar>
       <div className={`viewer-stage md-stage${editing ? ' editing' : ''}`}>
         <TextFileAlert f={f} />
@@ -104,7 +110,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
             <div className="md-source-wrap" hidden={!wide && tab !== 'write'}>
               {wide && split && <div className="md-caption"><Icon name="codeBlock" size={16} />Markdown</div>}
               <textarea ref={source} className="md-source" value={draft} onChange={(e) => setDraft(e.target.value)}
-                aria-label="Markdown" spellCheck autoFocus={wide} />
+                aria-label="Markdown" spellCheck={!sealed} autoFocus={wide} />
             </div>
             {showPreview && (
               <div className="md-preview-wrap">

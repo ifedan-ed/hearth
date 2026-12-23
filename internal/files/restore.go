@@ -120,6 +120,9 @@ func (s *Service) RestoreTrash(ctx context.Context, u User, id int64) (Node, err
 				return err
 			}
 		}
+		if err := h.checkUntrash(ctx, m.key, target, it); err != nil {
+			return err
+		}
 		if err := h.checkQuota(ctx, m, it.Size); err != nil {
 			return err
 		}

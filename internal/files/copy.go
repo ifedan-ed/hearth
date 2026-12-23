@@ -185,10 +185,22 @@ func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOp
 	if opt.Exec != nil {
 		w.Exec = opt.Exec
 	}
+	head, body := headOf(r)
+	if opt.Overwrite {
+		// Judged again by the write; here so that a copy that will be
+		// refused leaves what is at dst.
+		if inside, err := s.checkE2EEName(ctx, dst); err != nil {
+			return Done{}, err
+		} else if inside {
+			if err := checkSealed(head); err != nil {
+				return Done{}, err
+			}
+		}
+	}
 	if err := replace(); err != nil {
 		return Done{}, err
 	}
-	d, err := s.writeAs(ctx, u, dst, r, se.Size, w, false)
+	d, err := s.writeAs(ctx, u, dst, body, se.Size, w, false)
 	if errors.Is(err, ErrPrecondition) {
 		// Create only: for a copy a taken name is "exists" (9.6).
 		if ref, ok := RefusedOf(err); ok && ref.Failed == FailedIfNoneMatch {

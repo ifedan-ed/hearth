@@ -71,7 +71,7 @@ func (s *Service) mkdirOpt(ctx context.Context, u User, p string, parentID int64
 	if !l.m.perm.Has(PermCreate) {
 		return Done{}, noPerm("create")
 	}
-	if err := s.checkE2EEName(ctx, l); err != nil {
+	if _, err := s.checkE2EEName(ctx, l); err != nil {
 		return Done{}, err
 	}
 	if err := s.checkFolderRule(ctx, u, l, opt); err != nil {

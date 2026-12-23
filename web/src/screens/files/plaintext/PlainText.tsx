@@ -19,6 +19,7 @@ import type { OpenWithProps } from '../../../shell/modules'
 import { Button, Loading } from '../../../ui/ui'
 import { can, P } from '../fapi'
 import { TextEditorBar } from '../TextEditorBar'
+import type { TextSource } from '../textRead'
 import { TextFileAlert, useTextFile } from '../textfile'
 import { isCsv } from './csv'
 import { CsvTable } from './CsvTable'
@@ -28,8 +29,8 @@ import './plaintext.css'
 // Large text areas are slow to edit, even when the file can be read.
 const TEXT_EDIT_MAX = 5 * 1024 * 1024
 
-export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxBytes }: OpenWithProps & { maxBytes: number }) {
-  const f = useTextFile({ item, items, onOpen, onClose, mime: item.mime || 'text/plain', maxBytes, editBytes: TEXT_EDIT_MAX })
+export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxBytes, source }: OpenWithProps & { maxBytes: number; source?: TextSource }) {
+  const f = useTextFile({ item, items, onOpen, onClose, mime: item.mime || 'text/plain', maxBytes, editBytes: TEXT_EDIT_MAX, source })
   const { file, editing, draft, setDraft } = f
   const [nowrap, toggleWrap] = useDisplayChoice('hearth.text.nowrap')
   const [fixed, toggleFixed] = useDisplayChoice('hearth.text.fixed')
@@ -50,7 +51,7 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
   return (
     <div className={`viewer writing text-viewer${editing ? ' editing' : ''}`} role="dialog" aria-modal="true" aria-label={item.name}>
       <TextEditorBar name={item.name} f={f} onClose={onClose} edit={editable && file ? f.startEditing : undefined}
-        details={() => onDetails(f.shown)}>
+        details={source ? undefined : () => onDetails(f.shown)}>
         {csv && <Button kind="ghost" icon="table" aria-pressed={table} onClick={toggleTable}>Table</Button>}
         {!table && <Button kind="ghost" icon="wrap" aria-pressed={wrap} onClick={toggleWrap}>Wrap lines</Button>}
         {prose && <Button kind="ghost" icon="codeBlock" aria-pressed={fixed} onClick={toggleFixed}>Fixed width</Button>}

@@ -362,10 +362,10 @@ func TestCopilotNeverReadsEndToEndFolders(t *testing.T) {
 	al, alID := e.person("alice")
 	fu := files.User{ID: alID, Username: "alice"}
 	e.endToEndFolder(fu, "/Vault")
-	// Bytes the device would have sealed; here plain, to prove the
+	// Bytes the device would have sealed; here plain after the header, to prove the
 	// Copilot never reads them.
 	name := strings.Repeat("ab", 16)
-	if _, _, err := e.app.Files.Write(ctx, fu, "/Vault/"+name, strings.NewReader("vault words"), 11, files.WriteOptions{}); err != nil {
+	if _, _, err := e.app.Files.Write(ctx, fu, "/Vault/"+name, strings.NewReader(sealedHead+"vault words"), int64(len(sealedHead)+11), files.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	tr := al.ask(0, "read /Vault/"+name)

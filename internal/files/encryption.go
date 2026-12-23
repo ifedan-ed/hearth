@@ -1,9 +1,11 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"hearth/internal/e2ee"
 	"hearth/internal/fault"
 	"hearth/internal/files/section"
+	"hearth/internal/sealstream"
 	"hearth/internal/storage"
 )
 
@@ -51,6 +54,7 @@ var (
 	ErrCryptNotEmpty  = fault.Conflict("crypt_not_empty", "End-to-end encryption can only be turned on for an empty folder")
 	ErrCryptInside    = fault.Conflict("crypt_inside", "This folder is already inside an encrypted folder")
 	ErrCryptE2EEName  = fault.Conflict("crypt_e2ee_folder", "This folder is end-to-end encrypted: add and change files from the web app")
+	ErrCryptNotSealed = fault.Conflict("crypt_not_sealed", "This folder is end-to-end encrypted: only files encrypted on your device can be stored in it")
 	ErrCryptBoundary  = fault.Conflict("crypt_boundary", "Files cannot be moved or copied into or out of an end-to-end encrypted folder here")
 	ErrCryptNoKeys    = fault.Conflict("crypt_no_keys", "Set up your encryption keys first")
 	ErrCryptCounter   = fault.Conflict("crypt_counter", "The folder changed meanwhile; reload it and try again")
@@ -291,16 +295,89 @@ func (s *Service) e2eeRoot(ctx context.Context, key, inner string) (*marker, err
 
 // checkE2EEName refuses a name the browser did not make inside an
 // end-to-end folder (a sync client's upload, a plain new folder): such a
-// file could be read by the server, and no member could see its name.
-func (s *Service) checkE2EEName(ctx context.Context, l loc) error {
+// file could be read by the server, and no member could see its name. It
+// says whether l is inside one, where a file's bytes must be sealed too
+// (checkSealed).
+func (s *Service) checkE2EEName(ctx context.Context, l loc) (inside bool, err error) {
 	m, err := s.e2eeRoot(ctx, l.m.key, l.inner)
 	if err != nil || m == nil {
-		return err
+		return false, err
 	}
 	if !e2eeName.MatchString(storage.Name(l.inner)) {
-		return ErrCryptE2EEName
+		return true, ErrCryptE2EEName
+	}
+	return true, nil
+}
+
+// headOf reads the first bytes of a file's content, enough for
+// checkSealed, and gives the whole content back as body. A read that
+// fails meets its error again in body, after what came before it.
+func headOf(r io.Reader) (head []byte, body io.Reader) {
+	head = make([]byte, sealstream.HeaderLen)
+	n, err := io.ReadFull(r, head)
+	head = head[:n]
+	if err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			err = io.EOF
+		}
+		return head, io.MultiReader(bytes.NewReader(head), failing{err})
+	}
+	return head, io.MultiReader(bytes.NewReader(head), r)
+}
+
+// failing is a reader that only fails.
+type failing struct{ err error }
+
+func (f failing) Read([]byte) (int, error) { return 0, f.err }
+
+// checkSealed refuses content for an end-to-end folder that does not
+// begin as the sealed format does (docs/encryption.md): a program without
+// the keys that writes over a file there would otherwise store it in the
+// clear. Only the header is looked at, so this stops a mistake, not
+// someone who sets out to store a file nobody can open.
+func checkSealed(head []byte) error {
+	if _, keyed, err := sealstream.ParseFixed(head); err != nil || keyed {
+		return ErrCryptNotSealed
 	}
 	return nil
+}
+
+// checkUntrash is both checks for an item coming back from the trash to
+// inner: it may have been deleted before the folder was end to end, when
+// its name and content were plain. A folder is judged by that time alone,
+// its files are not read.
+func (h *held) checkUntrash(ctx context.Context, key, inner string, it store.TrashItem) error {
+	if !strings.HasPrefix(key, "home:") && !strings.HasPrefix(key, "tf:") {
+		return nil
+	}
+	ms, err := markersOf(ctx, h.q, key)
+	if err != nil {
+		return err
+	}
+	m := nearest(ms, inner, CryptE2EE, true)
+	if m == nil {
+		return nil
+	}
+	if !e2eeName.MatchString(storage.Name(inner)) {
+		return ErrCryptE2EEName
+	}
+	if it.IsDir {
+		on, err := h.q.CryptFolder(ctx, m.entryID)
+		if err != nil {
+			return err
+		}
+		if it.DeletedAt.Before(on.SetAt) {
+			return ErrCryptNotSealed
+		}
+		return nil
+	}
+	r, err := h.s.store.Read(ctx, trashPath(it.ID), 0, sealstream.HeaderLen)
+	if err != nil {
+		return mapStorageErr(err)
+	}
+	defer r.Close()
+	head, _ := headOf(r)
+	return checkSealed(head)
 }
 
 // checkE2EEMove refuses moving or copying across an end-to-end folder's

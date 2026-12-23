@@ -9,7 +9,7 @@ import type { TextFile } from './textfile'
 import './textEditor.css'
 
 export function TextEditorBar({ name, f, onClose, edit, details, labelActions, children }: {
-  name: string; f: TextFile; onClose: () => void; edit?: () => void; details: () => void; labelActions?: boolean; children: ReactNode
+  name: string; f: TextFile; onClose: () => void; edit?: () => void; details?: () => void; labelActions?: boolean; children: ReactNode
 }) {
   const state = f.saving ? 'Saving…' : f.dirty ? 'Unsaved changes' : 'Saved'
   return (
@@ -24,9 +24,9 @@ export function TextEditorBar({ name, f, onClose, edit, details, labelActions, c
         <div className={`writing-tools${labelActions ? ' labeled' : ''}`}>
           {children}
           <div className="writing-file-actions">
-            {labelActions
+            {details && (labelActions
               ? <Button kind="ghost" icon="info" onClick={() => void f.leave(details)}>Details</Button>
-              : <IconButton icon="info" label="Details" onClick={() => void f.leave(details)} />}
+              : <IconButton icon="info" label="Details" onClick={() => void f.leave(details)} />)}
             {labelActions
               ? <Button kind="ghost" icon="download" disabled={!f.download} onClick={f.download}>Download</Button>
               : <IconButton icon="download" label="Download" disabled={!f.download} onClick={f.download} />}

@@ -82,19 +82,52 @@ folder dialog has an End-to-end encrypted switch instead, and the folder
 is encrypted from the start.
 
 Inside the folder, use Upload to add files and New folder for folders
-within it. Each file is encrypted on your device as it goes up. Click a
-picture to see it; clicking any other file decrypts it and downloads it.
-Rename, Delete and Download are in each row's menu.
+within it. Each file is encrypted on your device as it goes up. Rename,
+Delete and Download are in each row's menu.
+
+### Opening files
+
+Click a file to open it. It is decrypted in your browser and shown there;
+nothing readable is sent to Hearth. These open in place:
+
+- pictures, with Previous and Next through the folder's pictures;
+- PDFs;
+- text, code and Markdown, up to 10 MB;
+- sound and video.
+
+Clicking any other file, such as a Word document, decrypts it and
+downloads it.
+
+To change a text or Markdown file, open it, click Edit, make your changes
+and click Save. The file is encrypted again on your device before it is
+saved. If someone else saved it meanwhile, Hearth asks which text to keep.
+
+Sound and video play as they download, at any size. Pictures and PDFs open
+up to 100 MB; download larger ones to see them.
+
+> Note: In a private window, and in some apps' built-in browsers, sound
+> and video must be decrypted whole before they play, so the 100 MB limit
+> applies to them too.
+
+If Hearth says that a file does not open because it was changed or
+damaged, or the key is wrong, its content is not what was encrypted. Look
+in your own copies for it.
 
 ### What does not work in end-to-end folders
 
 Because the server cannot read the files, these are not available there:
 
-- server previews and thumbnails;
+- server previews and thumbnails: the list shows icons only;
 - search and the Copilot;
-- editing in Office;
+- opening or editing in Office: Word, Excel and PowerPoint files are
+  downloaded;
+- editing and signing PDFs, and Export PDF and dictation for Markdown;
+- pictures and links to other files written in a Markdown file;
+- web pages (HTML) working: their text is shown;
 - compressing and extracting archives;
-- the desktop and phone sync apps.
+- the desktop and phone sync apps;
+- adding files by WebDAV or any program without your keys: Hearth refuses
+  a file there that is not encrypted.
 
 ## Sharing an end-to-end folder
 
@@ -128,8 +161,8 @@ send to the server, so the server still cannot read anything.
    download.
 3. Click Create link and copy the Link address.
 
-People who open the link see pictures, PDFs, text and video in their
-browser and the names in a folder, and can download when you allowed
+People who open the link see pictures, PDFs, text, code, sound and video
+in their browser and the names in a folder, and can download when you allowed
 it.
 
 To copy the address of an older link again, open the links and click

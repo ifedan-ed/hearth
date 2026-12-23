@@ -54,6 +54,13 @@ export class CryptError extends ApiError {
   }
 }
 
+// faultOf splits a refusal from the worker, "<code>: <message>".
+export function faultOf(e: unknown): { code: string; message: string } {
+  const m = e instanceof Error ? e.message : String(e)
+  const f = /^([a-z_]+): (.*)$/s.exec(m)
+  return f ? { code: f[1], message: f[2] } : { code: 'error', message: m }
+}
+
 // call runs one of the worker's calls (worker.ts, Calls).
 export function call<K extends keyof Calls>(name: K, args: Parameters<Calls[K]>[0], transfer: Transferable[] = []): Promise<Awaited<ReturnType<Calls[K]>>> {
   const w = start()

@@ -643,7 +643,7 @@ func TestCopilotAttachments(t *testing.T) {
 		t.Errorf("no such file: %d", r.status)
 	}
 	e.endToEndFolder(fu, "/Vault")
-	if r := attach(put("/Vault/"+strings.Repeat("cd", 16), []byte("sealed"))); r.status != 403 || r.code() != "encrypted" {
+	if r := attach(put("/Vault/"+strings.Repeat("cd", 16), []byte(sealedHead+"sealed"))); r.status != 403 || r.code() != "encrypted" {
 		t.Errorf("an end-to-end file: %d %s", r.status, r.raw)
 	}
 	// Too long for the model's context (64 000 tokens: half of it, about

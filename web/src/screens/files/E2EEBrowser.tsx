@@ -1,8 +1,9 @@
 // An end-to-end encrypted folder: the server lists random names and sealed
 // bytes; this view opens the folder's signed metadata on the device and
-// shows the real names, uploads by sealing first, downloads by opening
-// after, and renames and deletes through the metadata. Loaded only when
-// such a folder is opened (with the encryption worker behind it).
+// shows the real names, uploads by sealing first, opens files in place
+// (SealedViewer.tsx) or downloads them by opening after, and renames and
+// deletes through the metadata. Loaded only when such a folder is opened
+// (with the encryption worker behind it).
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ApiError } from '../../api/client'
 import { createFolder, decrypt, forget, mkdir, openFolder, rename, upload, type Entry, type Folder, type Identity } from '../../crypt/e2ee'
@@ -15,13 +16,13 @@ import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
-import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { can, filesApi, P, type Item } from './fapi'
-import { DocumentView, isPDF } from './DocumentView'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NameLink } from '../../ui/selection'
 import { NameDialog } from './parts'
 import { crumbs, kindOf, routeOf, size } from './paths'
+import { sealedKind } from './sealedKinds'
 import { uploadFile } from './upload'
 import '../../crypt/crypt.css'
 
@@ -29,6 +30,8 @@ type Row = { name: string; entry: Entry | null; item: Item }
 
 // The links dialog (end-to-end public links) loads when first opened.
 const LinksDialog = lazy(() => import('../../crypt/LinksDialog'))
+// The viewer, when a file is opened.
+const SealedViewer = lazy(() => import('./SealedViewer'))
 
 export default function E2EEBrowser({ dir, folder, items, reload }: { dir: string; folder: Item; items: Item[]; reload: () => void }) {
   return (
@@ -46,7 +49,9 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
   const [busy, setBusy] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; row: Row } | null>(null)
   const [dialog, setDialog] = useState<null | { kind: 'mkdir' } | { kind: 'rename'; row: Row }>(null)
-  const [viewing, setViewing] = useState<{ name: string; url: string } | null>(null)
+  // The open file, with the folder and its rows as they were then: they
+  // change under it (a save, someone else's upload) without opening it again.
+  const [viewing, setViewing] = useState<{ folder: Folder; items: Item[]; item: Item } | null>(null)
   const [linking, setLinking] = useState<LinkItem | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const root = folder.crypt?.root || dir
@@ -93,8 +98,8 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
     toast(files.length === 1 ? `${files[0].name} uploaded, encrypted` : `${files.length} files uploaded, encrypted`)
   })
 
-  const save = (row: Row) => run(`Decrypting ${row.entry?.name}`, async () => {
-    const blob = await decrypt(f!, row.name)
+  const save = (row: Row, from = f!) => run(`Decrypting ${row.entry?.name}`, async () => {
+    const blob = await decrypt(from, row.name)
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -105,18 +110,26 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   })
 
-  const [pdf, setPdf] = useState<{ name: string; data: Uint8Array } | null>(null)
   const open = (row: Row) => {
     if (row.item.isDir) return navigate(routeOf(row.item.path))
     if (!row.entry) return
-    if (isPDF(row.entry.name, row.entry.mime)) {
-      void run(`Decrypting ${row.entry.name}`, async () => {
-        const blob = await decrypt(f!, row.name)
-        setPdf({ name: row.entry!.name, data: new Uint8Array(await blob.arrayBuffer()) })
-      })
-    } else if (kindOf(row.entry.mime) === 'image') {
-      void run(`Decrypting ${row.entry.name}`, async () => setViewing({ name: row.entry!.name, url: URL.createObjectURL(await decrypt(f!, row.name)) }))
+    if (sealedKind(row.entry.name, row.entry.mime)) {
+      setViewing({ folder: f!, items: rows.map((r) => r.item), item: writable ? row.item : { ...row.item, permissions: row.item.permissions & ~P.update } })
     } else void save(row)
+  }
+  // openOther shows another picture, or a copy the text editor made beside
+  // the open file ("Keep both"), whose key is only in the metadata as it is
+  // now.
+  const openOther = async (it: Item) => {
+    const name = it.path.slice(it.path.lastIndexOf('/') + 1)
+    if (viewing?.folder.entries[name]) return setViewing({ ...viewing, item: it })
+    try {
+      const now = await openFolder(dir)
+      setViewing((v) => v && { ...v, folder: now, item: it })
+    } catch (e) {
+      setViewing(null)
+      toast(e instanceof ApiError ? e.message : 'That did not work')
+    }
   }
 
   const remove = async (row: Row) => {
@@ -217,10 +230,13 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
         isFile={dialog?.kind === 'rename' && !dialog.row.item.isDir}
         onSave={async (name) => { if (dialog?.kind === 'rename') { await rename(root, dialog.row.name, name); await load() } }} onClose={() => setDialog(null)} />
       {linking && <Suspense fallback={null}><LinksDialog root={root} item={linking} onClose={() => setLinking(null)} /></Suspense>}
-      {pdf && <DocumentView {...pdf} onClose={() => setPdf(null)} />}
-      <Dialog open={viewing !== null} title={viewing?.name ?? ''} wide onClose={() => { if (viewing) URL.revokeObjectURL(viewing.url); setViewing(null) }}>
-        {viewing && <div className="e2ee-viewer"><img src={viewing.url} alt={viewing.name} /></div>}
-      </Dialog>
+      {viewing && (
+        <Suspense fallback={null}>
+          <SealedViewer key={viewing.item.id} {...viewing} onOpen={(it) => void openOther(it)} onClose={() => setViewing(null)}
+            onDownload={(it) => { const name = it.path.slice(it.path.lastIndexOf('/') + 1); void save({ name, entry: viewing.folder.entries[name], item: it }, viewing.folder) }}
+            onChanged={() => { void load(); reload() }} />
+        </Suspense>
+      )}
     </>
   )
 }

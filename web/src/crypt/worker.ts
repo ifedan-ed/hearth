@@ -194,49 +194,67 @@ const calls = {
     if (!res.ok) throw new LinkFault('error', `Download failed (${res.status})`)
     return decrypt(await res.blob(), a.fileKey, a.type)
   },
-  // Part of a file below an unlocked link, for the video relay
-  // (public/elink-sw.js): only the sealed chunks the range touches are
-  // fetched and opened. end -1: as far as one answer goes (RANGE_MAX).
-  async linkRange(a: { token: string; path: string; fileKey: Uint8Array; start: number; end: number }) {
+  // Part of a sealed file at an address of this origin (a folder's or an
+  // unlocked link's), for the video relay (public/elink-sw.js): only the
+  // sealed chunks the range touches are fetched and opened. end -1: as far
+  // as one answer goes (RANGE_MAX).
+  async range(a: { url: string; fileKey: Uint8Array; start: number; end: number }) {
     await ready
-    return range(a.token, a.path, a.fileKey, a.start, a.end)
+    return range(a.url, a.fileKey, a.start, a.end)
   },
 }
 
-// LinkFault is a link's refusal, its code kept so the page can tell a
-// wrong password from a revoked link.
+// LinkFault is a refusal with its code kept, so the page can tell a wrong
+// password from a revoked link or a damaged file (client.ts, faultOf).
 class LinkFault extends Error {
   constructor(public code: string, message: string) {
     super(`${code}: ${message}`)
   }
 }
 
+// DAMAGED is said of any file that does not authenticate, whichever part
+// of it (or its key) is wrong.
+const DAMAGED = 'The file does not open: it was changed or damaged, or the key is wrong'
+
+// headerOf reads a sealed file's header and, from the sealed size, the
+// size of what is inside.
+function headerOf(head: Uint8Array, sealed: number) {
+  let h: { exp: number; headerLen: number; keyId?: string }
+  let plain: number
+  try {
+    h = JSON.parse(core.parseHeader(head)) as typeof h
+    plain = core.plainSize(sealed, h.exp, h.headerLen) // throws on an impossible size
+  } catch {
+    throw new LinkFault('damaged', DAMAGED)
+  }
+  if (h.keyId) throw new LinkFault('damaged', 'Not an end-to-end file')
+  return { exp: h.exp, headerLen: h.headerLen, header: head.slice(0, h.headerLen), plain }
+}
+
 const linkContent = (token: string, path: string) => `/api/v1/elink/${encodeURIComponent(token)}/content?path=${encodeURIComponent(path)}`
 
 // A sealed file's facts, read once per file from its first bytes and the
-// size the server gives.
+// size the server gives. Kept by address: one that can change names its
+// version in it (e2ee.ts, sealedAt).
 type Remote = { header: Uint8Array; exp: number; headerLen: number; plain: number; sealed: number; key: CryptoKey }
 const remotes = new Map<string, Promise<Remote>>()
 
 // remote reads a sealed file's header (the first 100 bytes hold any
 // header) and its sealed size from the answer's Content-Range.
-function remote(token: string, path: string, fileKey: Uint8Array): Promise<Remote> {
-  const id = `${token}/${path}`
-  let r = remotes.get(id)
+function remote(url: string, fileKey: Uint8Array): Promise<Remote> {
+  let r = remotes.get(url)
   if (!r) {
     r = (async () => {
-      const res = await fetch(linkContent(token, path), { credentials: 'same-origin', headers: { Range: 'bytes=0-99' } })
+      const res = await fetch(url, { credentials: 'same-origin', headers: { Range: 'bytes=0-99' } })
       if (!res.ok) throw new LinkFault('error', `Download failed (${res.status})`)
       const head = new Uint8Array(await res.arrayBuffer())
       const total = Number(/\/(\d+)$/.exec(res.headers.get('Content-Range') ?? '')?.[1] ?? head.length)
-      const h = JSON.parse(core.parseHeader(head)) as { exp: number; headerLen: number; keyId?: string }
-      if (h.keyId) throw new LinkFault('error', 'Not an end-to-end file')
-      const header = head.slice(0, h.headerLen)
-      const key = await crypto.subtle.importKey('raw', core.payloadKey(fileKey, header) as BufferSource, 'AES-GCM', false, ['decrypt'])
-      return { header, exp: h.exp, headerLen: h.headerLen, plain: core.plainSize(total, h.exp, h.headerLen), sealed: total, key }
+      const h = headerOf(head, total)
+      const key = await crypto.subtle.importKey('raw', core.payloadKey(fileKey, h.header) as BufferSource, 'AES-GCM', false, ['decrypt'])
+      return { ...h, sealed: total, key }
     })()
-    r.catch(() => remotes.delete(id))
-    remotes.set(id, r)
+    r.catch(() => remotes.delete(url))
+    remotes.set(url, r)
   }
   return r
 }
@@ -245,9 +263,9 @@ function remote(token: string, path: string, fileKey: Uint8Array): Promise<Remot
 // answers fast and the player asks for the next part itself.
 const RANGE_MAX = 4 * CHUNK
 
-// range opens plaintext bytes [start, end] of a sealed file below a link.
-async function range(token: string, path: string, fileKey: Uint8Array, start: number, end: number) {
-  const f = await remote(token, path, fileKey)
+// range opens plaintext bytes [start, end] of a sealed file.
+async function range(url: string, fileKey: Uint8Array, start: number, end: number) {
+  const f = await remote(url, fileKey)
   const c = 2 ** f.exp
   if (f.plain === 0) return { start: 0, total: 0, bytes: new ArrayBuffer(0) }
   if (start >= f.plain) throw new LinkFault('range', 'Out of range')
@@ -256,7 +274,7 @@ async function range(token: string, path: string, fileKey: Uint8Array, start: nu
   const first = Math.floor(start / c)
   const last = Math.floor(stop / c)
   const at = (i: number) => f.headerLen + i * (c + TAG)
-  const res = await fetch(linkContent(token, path), { credentials: 'same-origin', headers: { Range: `bytes=${at(first)}-${Math.min(f.sealed, at(last + 1)) - 1}` } })
+  const res = await fetch(url, { credentials: 'same-origin', headers: { Range: `bytes=${at(first)}-${Math.min(f.sealed, at(last + 1)) - 1}` } })
   if (!res.ok) throw new LinkFault('error', `Download failed (${res.status})`)
   const buf = await res.arrayBuffer()
   const parts = await Promise.all(Array.from({ length: last - first + 1 }, (_, k) => {
@@ -264,7 +282,7 @@ async function range(token: string, path: string, fileKey: Uint8Array, start: nu
     const off = at(i) - at(first)
     const sealed = new Uint8Array(buf, off, Math.min(c + TAG, buf.byteLength - off))
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: core.chunkNonce(i, i === chunks - 1) as BufferSource, additionalData: f.header as BufferSource, tagLength: 128 }, f.key, sealed)
-      .catch(() => { throw new LinkFault('damaged', 'The file does not open: it was changed or damaged') })
+      .catch(() => { throw new LinkFault('damaged', DAMAGED) })
   }))
   const out = new Uint8Array(stop - start + 1)
   let pos = 0
@@ -341,10 +359,8 @@ async function encrypt(blob: Blob, fileKey: Uint8Array): Promise<Blob> {
 // authenticate (a changed, cut or reordered file) fails the whole.
 async function decrypt(blob: Blob, fileKey: Uint8Array, type = 'application/octet-stream'): Promise<Blob> {
   const head = new Uint8Array(await blob.slice(0, 100).arrayBuffer())
-  const h = JSON.parse(core.parseHeader(head)) as { exp: number; headerLen: number; keyId?: string }
-  if (h.keyId) throw new Error('Not an end-to-end file')
-  const header = head.slice(0, h.headerLen)
-  const plain = core.plainSize(blob.size, h.exp, h.headerLen) // throws on an impossible size
+  const h = headerOf(head, blob.size)
+  const { header, plain } = h
   const c = 2 ** h.exp
   const chunks = Math.max(1, Math.ceil(plain / c))
   const key = await crypto.subtle.importKey('raw', core.payloadKey(fileKey, header) as BufferSource, 'AES-GCM', false, ['decrypt'])
@@ -357,7 +373,7 @@ async function decrypt(blob: Blob, fileKey: Uint8Array, type = 'application/octe
       const sealed = new Uint8Array(buf, off, Math.min(c + TAG, buf.byteLength - off))
       const iv = core.chunkNonce(i, i === chunks - 1)
       jobs.push(crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: header as BufferSource, tagLength: 128 }, key, sealed)
-        .then((p) => { parts[i] = p }, () => { throw new Error('The file does not open: it was changed or damaged, or the key is wrong') }))
+        .then((p) => { parts[i] = p }, () => { throw new LinkFault('damaged', DAMAGED) }))
     }
     await Promise.all(jobs)
   })

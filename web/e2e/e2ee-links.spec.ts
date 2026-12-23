@@ -10,7 +10,7 @@
 // page sends carries the address's fragment or a Referer.
 import { readFileSync } from 'node:fs'
 import { expect, request, test, type Page } from '@playwright/test'
-import { makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { makeUser, password, shot, signIn, signedIn, unique, watchPolicy, wav } from './helpers'
 import { audit, type Finding } from './phone-audit'
 
 const passphrase = 'correct horse battery staple'
@@ -101,8 +101,9 @@ test('end-to-end links: made, opened in a fresh browser, password, revoked', asy
     { name: 'Tickets.pdf', mimeType: 'application/pdf', buffer: fixture('doc.pdf') },
     { name: 'Waves.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') },
     { name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from(notes) },
+    { name: 'Lecture.wav', mimeType: 'audio/wav', buffer: wav(60) }, // 11 MB: more than one answer of the relay
   ])
-  for (const n of ['Beach.png', 'Tickets.pdf', 'Waves.webm', 'Notes.txt']) {
+  for (const n of ['Beach.png', 'Tickets.pdf', 'Waves.webm', 'Notes.txt', 'Lecture.wav']) {
     await expect(page.getByRole('button', { name: n, exact: true })).toBeVisible({ timeout: 60_000 })
   }
 
@@ -156,6 +157,18 @@ test('end-to-end links: made, opened in a fresh browser, password, revoked', asy
   expect(streamed).toBe(true)
   await shoot(v.page, '99-e2ee-link-video')
   await v.page.getByRole('dialog', { name: 'Waves.webm' }).getByRole('button', { name: 'Close' }).click()
+
+  // A long recording, whole length and near its end: every engine goes past
+  // the relay's first part.
+  await list.getByRole('button', { name: /^Lecture\.wav/ }).click()
+  const lecture = v.page.getByRole('dialog', { name: 'Lecture.wav' })
+  const sound = lecture.locator('audio')
+  await expect.poll(() => sound.evaluate((x: HTMLAudioElement) => x.readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(1)
+  expect(Math.round(await sound.evaluate((x: HTMLAudioElement) => x.duration))).toBe(60)
+  expect(await sound.evaluate((x: HTMLAudioElement) => x.currentSrc)).toContain('/stream/')
+  await sound.evaluate((x: HTMLAudioElement) => { x.currentTime = 55 })
+  await expect.poll(() => sound.evaluate((x: HTMLAudioElement) => !x.seeking && x.readyState >= 2), { timeout: 30_000 }).toBe(true)
+  await lecture.getByRole('button', { name: 'Close' }).click()
 
   // A download, opened on the device.
   const [dl] = await Promise.all([v.page.waitForEvent('download'), v.page.getByRole('button', { name: 'Download Notes.txt' }).click()])

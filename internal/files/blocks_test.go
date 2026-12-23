@@ -1624,6 +1624,7 @@ func TestBlockUnsupported(t *testing.T) {
 		t.Fatalf("a block upload into an end-to-end folder: %v", err)
 	}
 	// A sealed file there, of any size, has no manifest and is never cut.
+	copy(body, sealedBody("")) // begins as one; the rest does not matter here
 	sealed, _, err := e.svc.Write(e.ctx, alice, "/Vault/0123456789abcdef0123456789abcdef", bytes.NewReader(body), int64(len(body)), files.WriteOptions{})
 	if err != nil {
 		t.Fatal(err)

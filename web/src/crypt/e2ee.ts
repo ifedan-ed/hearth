@@ -7,7 +7,7 @@
 //
 // Not independently reviewed yet.
 import { api, ApiError } from '../api/client'
-import { call, CryptError, fromB64, randomName, toB64 } from './client'
+import { call, CryptError, faultOf, fromB64, randomName, toB64 } from './client'
 
 // ------------------------------------------------------------- one's keys --
 
@@ -249,8 +249,8 @@ export const childrenOf = (f: Folder, parent: string) => Object.entries(f.entrie
 
 // upload seals a file on this device and sends it under a new random name,
 // then records it in the metadata. send is the app's uploader (chunked,
-// resumable); it gets the sealed file.
-export async function upload(path: string, parent: string, file: File, send: (sealed: File, dest: string) => Promise<void>) {
+// resumable); it gets the sealed file. Gives the new name.
+export async function upload(path: string, parent: string, file: File, send: (sealed: File, dest: string) => Promise<void>): Promise<string> {
   const f = await openFolder(path)
   const name = randomName()
   const key = await call('randomKey', undefined as never)
@@ -259,6 +259,28 @@ export async function upload(path: string, parent: string, file: File, send: (se
   await change(path, (g) => {
     g.entries[name] = { name: file.name, parent, dir: false, key: toB64(key), size: file.size, mime: file.type || 'application/octet-stream', mtime: Math.floor(file.lastModified / 1000) }
   })
+  return name
+}
+
+// replace seals a file's new content on this device, under the file's own
+// key (docs/encryption.md: older versions stay readable, and each sealing
+// has a new salt), and hands it to put, the app's write with If-Match. The
+// size and date in the metadata follow; should that fail, the content is
+// stored all the same and only they stay as they were.
+export async function replace<T>(path: string, name: string, content: Blob, put: (sealed: Blob) => Promise<T>): Promise<T> {
+  const f = await openFolder(path)
+  const key = f.entries[name]?.key
+  if (!key) throw new CryptError('No key for this file')
+  const stored = await put(await call('encryptBlob', { blob: content, fileKey: fromB64(key) }))
+  try {
+    await change(path, (g) => {
+      const e = g.entries[name]
+      if (e) Object.assign(e, { size: content.size, mtime: Math.floor(Date.now() / 1000) })
+    })
+  } catch (e) {
+    console.warn('end-to-end size not updated', e)
+  }
+  return stored
 }
 
 // mkdir makes a folder: a random name on the server, the real one in the
@@ -288,9 +310,23 @@ export const forget = (path: string, name: string) => change(path, (f) => {
   for (const n of gone) delete f.entries[n]
 })
 
-// open downloads and decrypts one file, as a Blob of its type.
-export async function decrypt(f: Folder, name: string): Promise<Blob> {
-  const e = f.entries[name]
-  if (!e?.key) throw new CryptError('No key for this file')
-  return call('decryptUrl', { url: `/api/v1/files/content?path=${encodeURIComponent(serverPath(f, name))}`, fileKey: fromB64(e.key), type: e.mime })
+// sealedAt is where a file's sealed bytes are and the key that opens
+// them. etag: only that version, so the parts of one reading are of one
+// file (another version is refused, 412).
+export function sealedAt(f: Folder, name: string, etag?: string): { url: string; fileKey: Uint8Array } {
+  const key = f.entries[name]?.key
+  if (!key) throw new CryptError('No key for this file')
+  return {
+    url: `/api/v1/files/content?path=${encodeURIComponent(serverPath(f, name))}${etag ? `&expectedEtag=${encodeURIComponent(etag)}` : ''}`,
+    fileKey: fromB64(key),
+  }
+}
+
+// decrypt downloads and opens one file, as a Blob of its type.
+export async function decrypt(f: Folder, name: string, etag?: string): Promise<Blob> {
+  try {
+    return await call('decryptUrl', { ...sealedAt(f, name, etag), type: f.entries[name].mime })
+  } catch (e) {
+    throw new CryptError(faultOf(e).message)
+  }
 }

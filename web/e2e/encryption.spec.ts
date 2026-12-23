@@ -143,6 +143,11 @@ test('an end-to-end folder shared between two people', async ({ page, browser, b
   await fp.getByRole('button', { name: 'Unlock' }).click()
   await expect(fp.getByRole('button', { name: 'Plans.txt', exact: true }).first()).toBeVisible({ timeout: 30_000 })
   await shot(fp, info, '95-encryption-recipient')
+  // Opened in place, with the key the folder gives them too.
+  await fp.getByRole('button', { name: 'Plans.txt', exact: true }).first().click()
+  const plans = fp.getByRole('dialog', { name: 'Plans.txt' })
+  await expect(plans.getByText('the plans, encrypted in the browser').first()).toBeVisible({ timeout: 30_000 })
+  await plans.getByRole('button', { name: 'Close' }).click()
   await fp.getByRole('button', { name: 'Actions for Plans.txt' }).click()
   const [download] = await Promise.all([fp.waitForEvent('download'), fp.getByRole('menuitem', { name: 'Download' }).click()])
   expect(download.suggestedFilename()).toBe('Plans.txt')

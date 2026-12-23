@@ -133,10 +133,10 @@ func TestIndexFindsAndNeverLeaks(t *testing.T) {
 		SELECT id, 'e2ee', 'on' FROM fs_entries WHERE storage_key = 'home:' || $1::bigint AND path = 'Vault'`, e.idOf("alice")); err != nil {
 		t.Fatal(err)
 	}
-	// Bytes a device would have sealed; here plain, to prove the index
+	// Bytes a device would have sealed; here plain after the header, to prove the index
 	// never reads them.
 	fu := files.User{ID: e.idOf("alice"), Username: "alice"}
-	if _, _, err := e.app.Files.Write(ctx, fu, "/Vault/"+strings.Repeat("ab", 16), strings.NewReader("vaultword sealed"), 16, files.WriteOptions{}); err != nil {
+	if _, _, err := e.app.Files.Write(ctx, fu, "/Vault/"+strings.Repeat("ab", 16), strings.NewReader(sealedHead+"vaultword sealed"), int64(len(sealedHead)+16), files.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	settle(t, e)

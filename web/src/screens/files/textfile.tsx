@@ -9,20 +9,20 @@ import { encodeText } from './markdown/refs'
 import { join, parent, TEXT_MAX, uniqueName } from './paths'
 import { fresher } from './ownSaves'
 import { savedOwn } from './savedOwn'
-import { TextReadAlert, downloadText, textUnavailable, useTextKeys, useTextRead } from './textRead'
+import { TextReadAlert, downloadText, textUnavailable, useTextKeys, useTextRead, type TextSource } from './textRead'
 import { holdPage } from '../../lib/stale'
 import { useBackCloses } from '../../lib/viewport'
 
 const moved = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.code === 'moved_meanwhile')
 
-export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEXT_MAX, editBytes = maxBytes }: {
-  item: Item; items: Item[]; onOpen: (it: Item) => void; mime: string; onClose: () => void; maxBytes?: number; editBytes?: number
+export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEXT_MAX, editBytes = maxBytes, source }: {
+  item: Item; items: Item[]; onOpen: (it: Item) => void; mime: string; onClose: () => void; maxBytes?: number; editBytes?: number; source?: TextSource
 }) {
   // The folder's row may still name the version before this tab's own
   // last save (ownSaves.ts): read that save's version instead. Once per
   // opened item, so a save made here does not start a new read.
   const opened = useMemo(() => fresher(item), [item])
-  const { file, setFile, error, setError, editing, setEditing, selection, load, reload } = useTextRead(opened, maxBytes)
+  const { file, setFile, error, setError, editing, setEditing, selection, load, reload } = useTextRead(opened, maxBytes, source)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState<'version' | 'moved' | null>(null)
@@ -57,7 +57,8 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
         etag = now.etag
       }
       const t = text.current
-      const saved = await filesApi.save(item.path, new Blob([encodeText(t, file) as BlobPart], { type: mime }), etag, item.id)
+      const content = new Blob([encodeText(t, file) as BlobPart], { type: mime })
+      const saved = await (source ? source.save(content, etag) : filesApi.save(item.path, content, etag, item.id))
       savedOwn(item.id, [file.etag, etag], saved.etag, saved.size)
       if (signal.aborted) return
       setFile({ ...file, text: t, etag: saved.etag, size: saved.size })
@@ -70,7 +71,7 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
     } finally {
       if (!signal.aborted) setSaving(false)
     }
-  }, [file, item.id, item.path, mime, saving])
+  }, [file, item.id, item.path, mime, saving, source])
 
   // keepBoth saves this text as a new file beside the original and opens
   // it, leaving the other change in place.
@@ -80,7 +81,8 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
     setError(null)
     try {
       const name = uniqueName(item.name, items.map((i) => i.name).concat(item.name))
-      const copy = await filesApi.create(join(parent(item.path), name), new Blob([encodeText(text.current, file) as BlobPart], { type: mime }))
+      const content = new Blob([encodeText(text.current, file) as BlobPart], { type: mime })
+      const copy = await (source ? source.create(name, content) : filesApi.create(join(parent(item.path), name), content))
       toast(`Saved as ${name}`)
       setEditing(false)
       onOpen(copy)
@@ -89,7 +91,7 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
     } finally {
       setSaving(false)
     }
-  }, [file, item, items, mime, onOpen])
+  }, [file, item, items, mime, onOpen, source])
 
   // takeTheirs drops this text for the version now in Files.
   const takeTheirs = useCallback(async () => {
@@ -131,7 +133,7 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
   // Leaving the page with unsaved changes asks the browser's question.
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
-  const downloadFile = file && conflict !== 'moved' ? () => downloadText(item, file.etag) : undefined
+  const downloadFile = file && conflict !== 'moved' ? () => (source ? source.download() : downloadText(item, file.etag)) : undefined
   // The file as it is on the screen, with a save made here.
   const shown = file ? { ...item, etag: file.etag, size: file.size } : item
   return { file, shown, unreadable: !!file?.unreadable, error, reload, editing, setEditing, draft, setDraft, saving, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing, download: downloadFile }

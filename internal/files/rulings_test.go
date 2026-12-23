@@ -76,10 +76,13 @@ func (b *heldBody) Read(p []byte) (int, error) {
 		b.stage = 1
 		close(b.started)
 		return copy(p, b.first), nil
-	case 1:
+	case 1: // in as many reads as the reader's buffer takes
 		<-b.release
-		b.stage = 2
-		return copy(p, b.rest), nil
+		n := copy(p, b.rest)
+		if b.rest = b.rest[n:]; b.rest == "" {
+			b.stage = 2
+		}
+		return n, nil
 	}
 	return 0, io.EOF
 }

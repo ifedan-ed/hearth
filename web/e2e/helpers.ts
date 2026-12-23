@@ -437,3 +437,21 @@ export async function chooseView(page: Page, name: 'List' | 'Grid' | 'Timeline')
   if (await item.count()) await item.click()
   else await page.keyboard.press('Escape')
 }
+
+// wav is seconds of a quiet tone: a sound any engine plays, as long as
+// the test needs.
+export function wav(seconds: number): Buffer {
+  const rate = 48_000
+  const data = Buffer.alloc(seconds * rate * 4)
+  for (let i = 0; i < data.length / 4; i++) {
+    const v = Math.round(Math.sin(i / 20) * 500)
+    data.writeInt16LE(v, i * 4)
+    data.writeInt16LE(v, i * 4 + 2)
+  }
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8)
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22)
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34)
+  head.write('data', 36); head.writeUInt32LE(data.length, 40)
+  return Buffer.concat([head, data])
+}

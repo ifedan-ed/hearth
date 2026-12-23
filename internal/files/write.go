@@ -234,6 +234,11 @@ type writing struct {
 	// with it (sessionfinish.go).
 	gate *sessionGate
 
+	// inE2EE says the place is inside an end-to-end folder, where head,
+	// the content's first bytes, must be a sealed file's (sealed).
+	inE2EE bool
+	head   []byte
+
 	// received says the body was received out of sight, in the primary
 	// store's staging (always, once receive succeeded); staged that the
 	// place is on the primary store, where those bytes are published,
@@ -266,6 +271,10 @@ func (w *writing) receive(ctx context.Context, r io.Reader) error {
 	s, l := w.s, w.l
 	early, err := w.early(ctx)
 	if err != nil {
+		return err
+	}
+	w.head, r = headOf(r)
+	if err := w.sealed(); err != nil {
 		return err
 	}
 	set, err := s.ScanSettings(ctx)
@@ -359,9 +368,13 @@ func (w *writing) adopt(ctx context.Context, st storage.Staged) error {
 	r, err := open(ctx)
 	if err == nil {
 		var n int64
-		// The reader alone behind a plain io.Reader, so the copy goes
-		// through this buffer whatever shortcuts the file offers.
-		n, err = io.CopyBuffer(io.MultiWriter(w.sumh, w.c), struct{ io.Reader }{r}, make([]byte, adoptBuffer))
+		var body io.Reader
+		w.head, body = headOf(r)
+		if err = w.sealed(); err == nil {
+			// The reader alone behind a plain io.Reader, so the copy goes
+			// through this buffer whatever shortcuts the file offers.
+			n, err = io.CopyBuffer(io.MultiWriter(w.sumh, w.c), struct{ io.Reader }{body}, make([]byte, adoptBuffer))
+		}
 		r.Close()
 		if err == nil && n != st.Size {
 			err = fmt.Errorf("files: staged bytes are %d long, expected %d", n, st.Size)
@@ -397,7 +410,8 @@ func (w *writing) early(ctx context.Context) (*store.FsEntry, error) {
 	if l.inner == "" || !ValidName(name) {
 		return nil, ErrInvalid
 	}
-	if err := s.checkE2EEName(ctx, l); err != nil {
+	var err error
+	if w.inE2EE, err = s.checkE2EEName(ctx, l); err != nil {
 		return nil, err
 	}
 	early, err := s.entry(ctx, l.m.key, l.inner)
@@ -415,6 +429,14 @@ func (w *writing) early(ctx context.Context) (*store.FsEntry, error) {
 	return early, nil
 }
 
+// sealed refuses plain bytes bound for an end-to-end folder.
+func (w *writing) sealed() error {
+	if !w.inE2EE {
+		return nil
+	}
+	return checkSealed(w.head)
+}
+
 // announced refuses bytes that are not the bytes the sender announced.
 func (w *writing) announced() error {
 	if w.opt.Hash != nil && !bytes.Equal(w.opt.Hash, w.sum) {
@@ -427,8 +449,8 @@ func (w *writing) announced() error {
 // named by id is now (R40: an id means the entry where it is at the
 // commit). What the early check judged for the old place is judged again
 // for the new one (the name's rules there, the edge of an end-to-end
-// folder); rights, conditions, locks and quota are judged under the hold
-// as always. Bytes bound for a new place of the primary store are staged
+// folder, sealed bytes inside one); rights, conditions, locks and quota
+// are judged under the hold as always. Bytes bound for a new place of the primary store are staged
 // again for it, so that a store which seals by place (a folder encrypted
 // at rest, another storage) seals them exactly as a write made there
 // would.
@@ -436,7 +458,11 @@ func (w *writing) retarget(ctx context.Context, l loc) error {
 	if l.inner == "" {
 		return ErrInvalid
 	}
-	if err := w.s.checkE2EEName(ctx, l); err != nil {
+	var err error
+	if w.inE2EE, err = w.s.checkE2EEName(ctx, l); err != nil {
+		return err
+	}
+	if err := w.sealed(); err != nil {
 		return err
 	}
 	sub, primary := l.m.backend.(*storage.Sub)

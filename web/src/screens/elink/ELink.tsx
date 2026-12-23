@@ -5,21 +5,23 @@
 // once, opens the sealed manifest and shows what the link holds. Every
 // byte arrives sealed and is opened here: pictures, PDFs (pdf.js on the
 // opened bytes), text, video and audio (streamed through the relay in
-// stream.ts), and downloads when the link allows them. The server's page
+// crypt/stream.ts), and downloads when the link allows them. The server's page
 // for this address loads nothing from elsewhere and sends no Referer
 // (internal/httpapi middleware.go).
 import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ApiError, type Schemas } from '../../api/client'
-import { call, fromB64 } from '../../crypt/client'
+import { call, faultOf, fromB64 } from '../../crypt/client'
 import type { Entry, Entries } from '../../crypt/e2ee'
 import type { Manifest } from '../../crypt/links'
+import { pictureURL } from '../../crypt/picture'
+import { playOnLink } from '../../crypt/stream'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Loading } from '../../ui/ui'
 import { Brand } from '../Brand'
-import { kindOf, size } from '../files/paths'
+import { size } from '../files/paths'
+import { sealedKind, sealedLimit } from '../files/sealedKinds'
 import { Btn, Notice, Secret, SignedOutPage } from '../signin'
-import { playMedia } from './stream'
 import '../public/public.css'
 import './elink.css'
 
@@ -27,13 +29,6 @@ const PdfView = lazy(() => import('../files/PdfView'))
 
 type Boot = Schemas['ELinkBoot']
 type Info = Schemas['LinkInfo']
-
-// fault is a refusal from the worker: "<code>: <message>".
-function fault(e: unknown): { code: string; message: string } {
-  const m = e instanceof Error ? e.message : String(e)
-  const i = m.indexOf(': ')
-  return i > 0 ? { code: m.slice(0, i), message: m.slice(i + 2) } : { code: 'error', message: m }
-}
 
 export default function ELink({ boot }: { boot: Boot }) {
   const fragment = useMemo(() => location.hash.slice(1), [])
@@ -55,7 +50,7 @@ export default function ELink({ boot }: { boot: Boot }) {
       const json = await call('linkUnlock', { token: boot.token, fragment, password, salt: info.salt ? fromB64(info.salt) : undefined })
       setManifest(JSON.parse(json) as Manifest)
     } catch (e) {
-      const f = fault(e)
+      const f = faultOf(e)
       if (f.code === 'link_not_found') setGone(true)
       else if (f.code === 'wrong_password' && info.hasPassword) setError(new ApiError(403, f.code, 'Wrong password'))
       else if (f.code === 'wrong_password' || f.code === 'link_address') setError(new ApiError(400, 'link_address', 'This link is not complete'))
@@ -147,7 +142,7 @@ function DownloadButton({ token, path, entry, primary }: { token: string; path: 
   return (
     <>
       <Button kind={primary ? 'primary' : undefined} icon="download" busy={busy} className="pub-download"
-        onClick={() => { setBusy(true); setError(null); save(token, path, entry).catch((e) => setError(new ApiError(0, 'elink', fault(e).message))).finally(() => setBusy(false)) }}>
+        onClick={() => { setBusy(true); setError(null); save(token, path, entry).catch((e) => setError(new ApiError(0, 'elink', faultOf(e).message))).finally(() => setBusy(false)) }}>
         Download
       </Button>
       <ErrorText error={error} />
@@ -221,9 +216,6 @@ function Folder({ token, info, manifest }: { token: string; info: Info; manifest
   )
 }
 
-// TEXT_MAX: text larger than this is offered as a download only.
-const TEXT_MAX = 2 << 20
-
 type Shown = { kind: 'image' | 'video' | 'audio'; url: string; blob: boolean } | { kind: 'pdf'; data: Uint8Array } | { kind: 'text'; text: string } | { kind: 'none' }
 
 // Show opens a file in the browser and draws it when it can.
@@ -235,22 +227,28 @@ function Show({ token, path, entry }: { token: string; path: string; entry: Entr
     let made: string | null = null
     const key = fromB64(entry.key!)
     const mime = entry.mime || 'application/octet-stream'
-    const k = kindOf(mime)
+    const k = sealedKind(entry.name, mime)
     const whole = () => call('linkFile', { token, path, fileKey: key, type: mime })
-    const media = mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : null
+    const media = k === 'video' || k === 'audio' ? k : null
+    // Larger than is opened whole: the download only.
+    const fits = k !== null && entry.size <= sealedLimit(k)
     void (async () => {
       let s: Shown
       if (media) {
         // Streamed through the relay; opened whole where it is not in
         // control.
-        const src = await playMedia(token, path, key, mime)
+        const src = await playOnLink(token, { url: `/api/v1/elink/${encodeURIComponent(token)}/content?path=${encodeURIComponent(path)}`, fileKey: key, mime,
+          onFault: (m) => !gone && setError(new ApiError(0, 'elink', m)) })
         if (src) s = { kind: media, url: src, blob: false }
-        else s = { kind: media, url: (made = URL.createObjectURL(await whole())), blob: true }
+        else if (fits) s = { kind: media, url: (made = URL.createObjectURL(await whole())), blob: true }
+        else s = { kind: 'none' }
+      } else if (!fits) {
+        s = { kind: 'none' }
       } else if (k === 'image' && mime !== 'image/heic') {
-        s = { kind: 'image', url: (made = URL.createObjectURL(await whole())), blob: true }
-      } else if (mime === 'application/pdf') {
+        s = { kind: 'image', url: (made = await pictureURL(await whole())), blob: true }
+      } else if (k === 'pdf') {
         s = { kind: 'pdf', data: new Uint8Array(await (await whole()).arrayBuffer()) }
-      } else if ((mime.startsWith('text/') || mime === 'application/json') && entry.size <= TEXT_MAX) {
+      } else if (k === 'text' || k === 'markdown') {
         s = { kind: 'text', text: await (await whole()).text() }
       } else {
         s = { kind: 'none' }
@@ -260,7 +258,7 @@ function Show({ token, path, entry }: { token: string; path: string; entry: Entr
         return
       }
       setShown(s)
-    })().catch((e) => !gone && setError(new ApiError(0, 'elink', fault(e).message)))
+    })().catch((e) => !gone && setError(new ApiError(0, 'elink', faultOf(e).message)))
     return () => {
       gone = true
       if (made) URL.revokeObjectURL(made)
