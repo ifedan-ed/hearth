@@ -24,6 +24,9 @@ export type Place = {
   /** The item opened from the list, and its row's top on the screen. */
   id?: number
   top?: number
+  /** Only holds the rows still under other rows than these (the version
+   *  it was taken on): takes no focus. */
+  still?: { on: unknown }
 }
 
 const PREFIX = 'hearth-files-place:'
@@ -137,12 +140,17 @@ export function usePlace({ list, sig, ready, version, locate = locateRow, focus 
   // it is still the address (a navigation's scroll to the top, which
   // comes after the address changed, is not this list's).
   const shownAt = useRef('')
-  const live = useRef({ sig, ready, locate, focus })
-  live.current = { sig, ready, locate, focus }
+  const live = useRef({ sig, ready, version, locate, focus })
+  live.current = { sig, ready, version, locate, focus }
 
   useEffect(() => {
     pending.current = returning(list)
     shownAt.current = location.pathname
+    // The place is put back here. The browser would do it too, a moment
+    // later and from what it last noted, which a press right after a
+    // scroll is ahead of. It is set for this entry of the history alone.
+    history.scrollRestoration = 'manual'
+    return () => { history.scrollRestoration = 'auto' }
   }, [list])
 
   // The scroll, kept a moment after it settles (one write per pause, not
@@ -169,12 +177,13 @@ export function usePlace({ list, sig, ready, version, locate = locateRow, focus 
     const { sig: now, locate: loc, focus: foc } = live.current
     const at = p.id !== undefined ? loc(p.id) : null
     window.scrollTo({ top: restoreTo(p, now, at), behavior: 'instant' })
-    if (at !== null) foc(p.id!)
+    if (at !== null && !p.still) foc(p.id!)
   }, [])
 
   useEffect(() => {
     const p = pending.current
-    if (!ready || !p) return
+    // This may be the effect of the rows still was called on, run late.
+    if (!ready || !p || (p.still && p.still.on === version)) return
     pending.current = null
     apply(p)
   }, [ready, version, apply])
@@ -198,5 +207,21 @@ export function usePlace({ list, sig, ready, version, locate = locateRow, focus 
     pending.current = p?.id === id ? p : { y: scrollY, sig: live.current.sig, id }
   }, [list])
 
-  return { leave, again }
+  // still is called just before other rows take the place of the ones on
+  // screen, and holds the page where it is: the row that top gives stays
+  // where it stands. Rows just drawn may not have their place yet (the
+  // effect above runs after they are painted): they get it first.
+  const still = useCallback((top: () => number | undefined) => {
+    const p = pending.current
+    if (p) {
+      if (!live.current.ready) return
+      pending.current = null
+      apply(p)
+    }
+    const id = top()
+    const at = id === undefined ? null : live.current.locate(id)
+    if (at !== null) pending.current = { y: scrollY, sig: live.current.sig, id, top: at - scrollY, still: { on: live.current.version } }
+  }, [apply])
+
+  return { leave, again, still }
 }

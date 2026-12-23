@@ -79,10 +79,12 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
   const stateRef = useRef(state)
   stateRef.current = state
 
-  // Rows that left the list leave the selection.
+  // Rows that left the list leave the selection. The row with the focus
+  // may stand elsewhere now: keys go on being about it.
   useEffect(() => {
     setState((s) => M.prune(s, live.current.source))
-    setFocus((f) => Math.max(0, Math.min(f, live.current.source.count - 1)))
+    const row = rowOf(document.activeElement, listRef.current)
+    setFocus((f) => row?.i ?? Math.max(0, Math.min(f, live.current.source.count - 1)))
   }, [version])
   // Another folder or view: start again.
   const first = useRef(true)
@@ -113,11 +115,16 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
   // (lib/viewport); not in a picker, whose dialog back closes.
   useBackCloses(selecting && !pick, clear)
 
-  // focusRow moves the keyboard focus to row i, drawing it first.
-  const focusRow = useCallback((i: number) => {
-    setFocus(i)
-    live.current.reveal?.(i)
+  // focusRow moves the keyboard focus to row i, drawing it first. Rows may
+  // come in above it meanwhile: the focus goes to the row meant, wherever
+  // it is by then.
+  const focusRow = useCallback((at: number) => {
+    const k = keyAt(at)
+    setFocus(at)
+    live.current.reveal?.(at)
     const put = (tries: number) => {
+      const i = k === undefined ? at : live.current.source.indexOf(k)
+      if (i !== at) setFocus(i < 0 ? 0 : i)
       // A list drawn twice (a table on a computer, cards on a phone) has
       // the row twice: the one on screen takes the focus.
       const el = [...(listRef.current?.querySelectorAll<HTMLElement>(`[data-sel-index="${i}"]`) ?? [])].find((r) => r.getClientRects().length > 0)

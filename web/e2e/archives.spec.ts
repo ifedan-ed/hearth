@@ -69,8 +69,9 @@ test('compress with a password, look inside, extract with the password', async (
     await ex.getByRole('button', { name: 'Extract' }).click()
     await expect(ex).toBeHidden()
     await expect(row(page, 'Docs (2)')).toBeVisible({ timeout: 30_000 })
-    const inner = await me.call('GET', '/files/list?path=' + encodeURIComponent('/Docs (2)/Docs/Inner'))
-    expect(inner.children.map((c: { name: string }) => c.name)).toEqual(['b.txt'])
+    // The folder shows while its files still come out.
+    const inner = () => me.call('GET', '/files/list?path=' + encodeURIComponent('/Docs (2)/Docs/Inner')).then((l) => l.children.map((c: { name: string }) => c.name), () => [])
+    await expect.poll(inner).toEqual(['b.txt'])
     await shot(page, info, 'archives-05-extracted')
   } finally {
     await me.dispose()

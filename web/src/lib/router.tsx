@@ -17,7 +17,9 @@ export function beforeRoute(check = immediate) { change = check }
 // arrow: navigate's back), 'push' by anything else (a link, the
 // navigation). A list reached by 'pop' or 'return' may put back the
 // place it was left at (screens/files/place.ts); a 'push' starts at the top.
-let how: 'push' | 'pop' | 'return' = 'push'
+// A page loaded again, or come back to by a load, counts as 'pop'.
+const loaded = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type
+let how: 'push' | 'pop' | 'return' = loaded === 'reload' || loaded === 'back_forward' ? 'pop' : 'push'
 export const arrival = () => how
 
 // keep leaves the window where it is (a wiki's tree, whose screen stays and

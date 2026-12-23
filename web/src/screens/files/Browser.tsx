@@ -19,6 +19,7 @@ import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details, paneSections } from './Details'
 import { viewable } from './viewerKinds'
+import { askFolder, forget, keep, rest, seen, unchanged } from './listings'
 import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
 import { seedLinks, wantLinks } from './links'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -92,6 +93,11 @@ export function sortItems(items: Item[], key: SortKey, asc: boolean): Item[] {
   })
 }
 
+// What is said when nothing is done to an item: someone moved or deleted
+// it meanwhile, or the folder could not be read again to know.
+const GONE = 'It is no longer here'
+const UNREAD = 'The folder could not be read'
+
 // extractable: an archive Files can extract (not in an end-to-end folder).
 const extractable = (it: Item) => !it.isDir && !it.crypt && isArchive(it.name)
 
@@ -101,6 +107,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [dir, setDir] = useState(path)
   const [folder, setFolder] = useState<Item | null>(null)
   const [items, setItems] = useState<Item[] | null>(null)
+  const shown = useRef(items)
+  shown.current = items
   // listed: the folder the items are of (set with them), so a place is
   // put back only over its own folder's rows.
   const [listed, setListed] = useState<string | null>(null)
@@ -265,12 +273,28 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // it (typst-live.spec, offline and back).
   const listedDir = useRef<string | null>(null)
   const loads = useRef({ asked: 0, applied: 0 })
+  // remembered: what shows is from memory (listings.ts), not yet answered.
+  // still: before other rows take the place of the ones on screen.
+  const remembered = useRef(false)
+  const still = useRef(() => {})
+  // now gives chosen items as the folder has them: nothing is changed or
+  // deleted on the word of a remembered list. It waits for the answer, then
+  // finds each by its id; what is gone is left out, and with none left (or
+  // no answer) it throws why.
+  const answered = useRef<Promise<void>>(undefined)
+  const now = async (chosen: Item[]) => {
+    await answered.current
+    const by = new Map(shown.current?.map((x) => [x.id, x]))
+    const found = remembered.current ? [] : chosen.flatMap((it) => by.get(it.id) ?? [])
+    if (!found.length) throw new Error(remembered.current ? UNREAD : GONE)
+    return found
+  }
   const load = useCallback(async (d: string) => {
     const n = ++loads.current.asked
     const current = () => d === shownDir.current && n > loads.current.applied
     try {
       const withLinks = wantLinks()
-      const r = await filesApi.list(d, withLinks)
+      const r = await askFolder(d, withLinks)
       // The downloads from links already going (the transfers panel's
       // rows) come with the first listing; kept even when this answer is
       // no longer the folder on screen.
@@ -278,9 +302,18 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       if (!current()) return
       loads.current.applied = n
       listedDir.current = d
+      remembered.current = false
       setListed(d)
       setFolder(r.folder)
-      setItems(r.children)
+      const had = shown.current
+      const same = !!had && unchanged(had, r.children)
+      if (had && !same) still.current()
+      // The same rows keep their items, so none is drawn again; the list
+      // is a new one all the same (a place waiting for it is restored).
+      // Set here too, not only once drawn: an action waiting for the
+      // answer (now) goes on before the rows are.
+      shown.current = same ? [...had] : r.children
+      setItems(shown.current)
       setQuota(r.quota)
       setError(null)
       // ?new=folder (a link to it): the New folder dialog;
@@ -337,6 +370,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         setDir(parent(d))
         return
       }
+      // Drawn from memory, and gone or no longer allowed: that, at once.
+      if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
+        forget(d)
+        if (remembered.current) listedDir.current = null
+      }
       setError(e)
       if (listedDir.current !== d) setItems([])
     }
@@ -347,12 +385,24 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   }, [path])
   useEffect(() => {
     shownDir.current = dir
-    listedDir.current = null
-    setItems(null)
+    // A folder seen before is drawn as it was, while it is asked for again.
+    const was = seen(dir)
+    remembered.current = !!was
+    listedDir.current = was ? dir : null
+    setItems(was?.children ?? null)
+    if (was) {
+      setListed(dir)
+      setFolder(was.folder)
+      setError(null)
+    }
     setLost('')
-    void load(dir)
+    answered.current = load(dir)
   }, [dir, load])
   const reload = useCallback(() => load(dir), [dir, load])
+  // What is on screen is what is remembered, one's own changes with it.
+  useEffect(() => {
+    if (items && folder && listed === dir && !error) keep(dir, { folder, children: items })
+  }, [items, folder, listed, dir, error])
   // The details pane's own sections, fetched once the folder is drawn
   // and the page is idle, so opening the pane waits for no chunk (it
   // took one request on every first open; performance.md, "A file's
@@ -403,8 +453,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   useUsable(items !== null && view !== 'timeline')
   useEffect(() => onReloadable(() => void reload()), [onReloadable, reload])
   // An upload into the folder on screen: its items answer what is already
-  // here, without a request.
-  const send = (src: Source, into = dir) => uploader.send(src, into, into === dir ? items : null)
+  // here, without a request; but not remembered ones (null: it asks).
+  const send = (src: Source, into = dir) => uploader.send(src, into, into === dir && !remembered.current ? items : null)
 
   const sorted = useMemo(() => sortItems(items ?? [], sort.key, sort.asc), [items, sort])
   const writable = folder ? can(folder, P.create) : false
@@ -539,6 +589,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       if (i >= 0) sel.focusRow(i)
     },
   })
+  still.current = () => place.still(() => {
+    if (view === 'timeline' || scrollY < ROW.phone) return
+    const win = view === 'list' ? listWin : gridWin
+    return sorted.find((_, i) => (win.topOf(i) ?? 0) > scrollY + 100)?.id
+  })
   const selectedRef = useRef(selected)
   selectedRef.current = selected
 
@@ -588,6 +643,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     if (!list.length) return
     const what = list.length === 1 ? list[0].name : `${list.length} items`
     if (!(await ask(`Delete ${what}?`, 'Delete'))) return
+    try {
+      list = await now(list)
+    } catch (e) {
+      return toast((e as Error).message)
+    }
     // Gone from the list at once; anything the server refuses comes back.
     const ids = new Set(list.map((i) => i.id))
     setItems((xs) => xs?.filter((x) => !ids.has(x.id)) ?? null)
@@ -595,7 +655,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     let failed = 0
     let refusal: ApiError | null = null
     for (const it of list) {
-      await filesApi.remove(it.path).catch((e) => {
+      await filesApi.remove(it.path).then(() => forget(it.path), (e) => {
         failed++
         if (!refusal && e instanceof ApiError) refusal = e
       })
@@ -614,8 +674,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
 
   // Starred at once; put back if the server refuses.
   const favourite = async (it: Item) => {
-    patch(it.id, { favourite: !it.favourite })
     try {
+      it = (await now([it]))[0]
+      patch(it.id, { favourite: !it.favourite })
       await filesApi.favourite(it.path, !it.favourite)
     } catch (e) {
       patch(it.id, { favourite: it.favourite })
@@ -624,9 +685,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   }
 
   const transfer = async (kind: 'move' | 'copy', list: Item[], to: string) => {
+    list = await now(list)
     // Only copies need an available name. A move keeps its name and the
     // server refuses a collision, without listing the destination again.
-    const taken = kind === 'copy' ? (to === dir ? items ?? [] : (await filesApi.list(to)).children).map((i) => i.name) : null
+    const taken = kind === 'copy' ? (to === dir ? shown.current ?? [] : (await filesApi.list(to)).children).map((i) => i.name) : null
     for (const it of list) {
       if (taken) {
         const name = uniqueName(it.name, taken)
@@ -634,8 +696,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         await filesApi.copy(it.path, join(to, name))
       } else if (parent(it.path) !== to) {
         await filesApi.move(it.path, join(to, it.name))
+        forget(it.path)
       }
     }
+    // A folder asked for early may be the one they went to.
+    rest(null)
     toast(`${list.length === 1 ? list[0].name : `${list.length} items`} ${kind === 'move' ? 'moved' : 'copied'}`)
     sel.clear()
     void reload()
@@ -649,23 +714,32 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     const moving = e.dataTransfer.getData('application/x-hearth-paths')
     if (moving) {
       const paths: string[] = JSON.parse(moving)
-      const list = (items ?? []).filter((i) => paths.includes(i.path))
+      // The items the drag began on, not what has their paths now.
+      const held = dragged.current.filter((i) => paths.includes(i.path))
+      const list = held.length ? held : (items ?? []).filter((i) => paths.includes(i.path))
       if (into !== dir && !paths.includes(into)) await transfer('move', list, into).catch((err) => toast(err.message))
       return
     }
     await send(fromDrop(captureDrop(e.dataTransfer)), into)
   }
 
+  // withNow opens a dialog over these items as the folder has them now.
+  const withNow = (on: Item[], open: (items: Item[]) => void) => void now(on).then(open, (e: Error) => toast(e.message))
+  // pane opens an item's details, at a section of theirs when named.
+  const pane = (it: Item, section?: string) => withNow([it], ([x]) => {
+    if (section) setDetailsAt(section)
+    setDetails(x)
+  })
   // starts turns a selection action into a menu or bar entry that opens
   // its dialog over these items.
-  const starts = (on: Item[]) => (a: SelectionAction) => ({ label: a.label, icon: a.icon, run: () => setSelAction({ action: a, items: on }) })
+  const starts = (on: Item[]) => (a: SelectionAction) => ({ label: a.label, icon: a.icon, run: () => withNow(on, (items) => setSelAction({ action: a, items })) })
   const actions = (it: Item): MenuAction[] => [
     { label: 'Open', icon: it.isDir ? 'folder' : 'file', run: () => open(it) },
     { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
     // On a phone the row has no Share button of its own.
-    { label: 'Share', icon: 'userPlus', run: () => { setDetailsAt('sharing'); setDetails(it) } },
+    { label: 'Share', icon: 'userPlus', run: () => pane(it, 'sharing') },
     { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
-    { label: 'Details', icon: 'info', run: () => setDetails(it) },
+    { label: 'Details', icon: 'info', run: () => pane(it) },
     // A folder of audio files as one audiobook in the Library: opening
     // it in the reader adds it (the server says so when it has no audio).
     // Not in end-to-end folders: the server cannot read them.
@@ -674,14 +748,14 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // there as a new asset.
     { label: 'Send to Immich', icon: 'upload', hidden: !immich || it.isDir || !!it.crypt || !isMedia(it.mime), run: () => void sendToImmich(it) },
     // A file's own chat, when a module gives the file one (Talk).
-    { label: 'Chat', icon: 'chat', hidden: !paneSections(registry, it).some((d) => d.id === 'chat'), run: () => { setDetailsAt('chat'); setDetails(it) } },
+    { label: 'Chat', icon: 'chat', hidden: !paneSections(registry, it).some((d) => d.id === 'chat'), run: () => pane(it, 'chat') },
     'sep',
     { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename', item: it }), hidden: !can(it, P.update) && !can(it, P.delete) },
     { label: 'Move', icon: 'move', run: () => setDialog({ kind: 'move', items: [it] }), hidden: !can(it, P.delete) },
     { label: 'Copy', icon: 'copy', run: () => setDialog({ kind: 'copy', items: [it] }) },
     // Not in end-to-end folders: the server cannot read them.
-    { label: 'Compress', icon: 'archive', hidden: !!it.crypt, run: () => setArchiving({ kind: 'compress', items: [it] }) },
-    { label: 'Extract', icon: 'unarchive', hidden: !extractable(it), run: () => setArchiving({ kind: 'extract', items: [it] }) },
+    { label: 'Compress', icon: 'archive', hidden: !!it.crypt, run: () => withNow([it], (items) => setArchiving({ kind: 'compress', items })) },
+    { label: 'Extract', icon: 'unarchive', hidden: !extractable(it), run: () => withNow([it], (items) => setArchiving({ kind: 'extract', items })) },
     // A PDF's pages as pictures: the workspace's tool, open at once.
     { label: 'Make pictures', icon: 'pictures', hidden: !currentBoot()?.pdf || !!it.crypt || it.mime !== 'application/pdf', run: () => navigate(`/pdf/${it.id}?tool=images`) },
     // Pictures' actions and the modules' on one file (Office's Repair a copy).
@@ -705,9 +779,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     setMenu({ at: { x: e.clientX, y: e.clientY }, item: it })
   }
 
+  const dragged = useRef<Item[]>([])
   const dragStart = (e: DragEvent, it: Item) => {
-    const paths = sel.has(it.id) ? selected.map((s) => s.path) : [it.path]
-    e.dataTransfer.setData('application/x-hearth-paths', JSON.stringify(paths))
+    dragged.current = sel.has(it.id) ? selected : [it]
+    e.dataTransfer.setData('application/x-hearth-paths', JSON.stringify(dragged.current.map((i) => i.path)))
     e.dataTransfer.effectAllowed = 'move'
   }
   // A drag of files from the computer shows the overlay while dragover
@@ -736,7 +811,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // The selection bar's actions: Files' own around the modules' (Edit pictures).
   const deletable = selected.length > 0 && selected.every((s) => can(s, P.delete))
   const barActions: BarAction[] = [
-    { label: 'Share', icon: 'userPlus', hidden: selected.length !== 1, run: () => { setDetailsAt('sharing'); setDetails(selected[0]) } },
+    { label: 'Share', icon: 'userPlus', hidden: selected.length !== 1, run: () => pane(selected[0], 'sharing') },
     { label: 'Download', icon: 'download', run: () => download(selected.length === 1 && !selected[0].isDir ? urls.content(selected[0].path, true) : urls.zip(selected.map((s) => s.path), basename(dir) || 'files')) },
     // Pictures' and the modules' actions (Edit pictures) next: a phone shows the first
     // four and puts the rest in More, where the danger item goes last
@@ -744,12 +819,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     ...[...editPictures(selected), ...registry.selectionActions(selected)].map(starts(selected)),
     { label: 'Move', icon: 'move', hidden: !deletable, run: () => setDialog({ kind: 'move', items: selected }) },
     { label: 'Copy', icon: 'copy', run: () => setDialog({ kind: 'copy', items: selected }) },
-    { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => setArchiving({ kind: 'compress', items: selected }) },
-    { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => setArchiving({ kind: 'extract', items: selected }) },
+    { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => withNow(selected, (items) => setArchiving({ kind: 'compress', items })) },
+    { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => withNow(selected, (items) => setArchiving({ kind: 'extract', items })) },
     ...makeOfPictures(selected).map(starts(selected)),
-    { label: 'Rename', icon: 'pencil', hidden: selected.length < 2 || !deletable, run: () => setRenaming(selected) },
+    { label: 'Rename', icon: 'pencil', hidden: selected.length < 2 || !deletable, run: () => withNow(selected, setRenaming) },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !deletable, run: () => void remove(selected) },
-    { label: 'Details', icon: 'info', hidden: selected.length !== 1, run: () => setDetails(selected[0]) },
+    { label: 'Details', icon: 'info', hidden: selected.length !== 1, run: () => pane(selected[0]) },
   ]
   // Sorting, the list's first row: the selection bar takes its place
   // while selecting (on a computer), so nothing below moves.
@@ -816,6 +891,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       onDragOver={(e) => { if (writable && carriesFiles(e)) { e.preventDefault(); setDropOn(null); filesOver(e) } }}
       onDrop={(e) => writable && void onDrop(e)}
       onClick={(e) => { if (e.target === e.currentTarget) sel.clear() }}
+      onPointerOver={(e) => {
+        const it = e.pointerType === 'mouse' && e.buttons === 0 ? sorted[Number((e.target as Element).closest('[data-sel-index]')?.getAttribute('data-sel-index') ?? -1)] : undefined
+        rest(it?.isDir && it.mount !== 'external' ? it.path : null)
+      }}
+      onPointerLeave={() => rest(null)}
     >
       <div className="files-head" data-ring-above ref={stickyHead}>
         <NavToggle />
@@ -880,7 +960,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
               </span>
               <span className="fmeta c-size" role="gridcell">{size(it.size)}</span>
               <span className="fmeta c-date" role="gridcell" title={when(it.mtime)}>{ago(it.mtime)}</span>
-              <IconButton icon="userPlus" label={`Share ${it.name}`} tabIndex={-1} className="icon-btn c-share" onClick={(e) => { e.stopPropagation(); setDetailsAt('sharing'); setDetails(it) }} />
+              <IconButton icon="userPlus" label={`Share ${it.name}`} tabIndex={-1} className="icon-btn c-share" onClick={(e) => { e.stopPropagation(); pane(it, 'sharing') }} />
               <button className={`fav c-fav${it.favourite ? ' on' : ''}`} tabIndex={-1} aria-label={it.favourite ? `Unfavourite ${it.name}` : `Favourite ${it.name}`} aria-pressed={it.favourite}
                 onClick={(e) => { e.stopPropagation(); void favourite(it) }}><Icon name="star" size={18} filled={it.favourite} /></button>
               <IconButton icon="more" label={`Actions for ${it.name}`} tabIndex={-1} onClick={(e) => rowMenu(e, it)} />
@@ -946,11 +1026,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         isFile={dialog?.kind === 'rename' && !dialog.item.isDir}
         onSave={async (name) => {
           if (dialog?.kind !== 'rename' || name === dialog.item.name) return
-          const it = dialog.item
+          const [it] = await now([dialog.item])
           const to = join(parent(it.path), name)
           // Keep the original row while the dialog shows progress.
           // An immediate refresh can cancel a move still on the wire.
           await filesApi.move(it.path, to)
+          forget(it.path)
           patch(it.id, { name, path: to })
         }} onClose={() => setDialog(null)} />
       <FolderPicker open={dialog?.kind === 'move' || dialog?.kind === 'copy'} start={dir}

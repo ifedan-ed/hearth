@@ -9,8 +9,8 @@ const enc = encodeURIComponent
 export const filesApi = {
   // links: also one's downloads from links still waiting or running
   // (X-Hearth-Links), asked on Files' first listing of a page only.
-  list: (p: string, links = false) => api<Schemas['ListOutputBody']>('GET', `/files/list?path=${enc(p)}`, undefined,
-    links ? { headers: { 'X-Hearth-Links': 'true' } } : undefined),
+  list: (p: string, links = false, signal?: AbortSignal) => api<Schemas['ListOutputBody']>('GET', `/files/list?path=${enc(p)}`, undefined,
+    { signal, headers: links ? { 'X-Hearth-Links': 'true' } : undefined }),
   stat: (p: string) => api<Item>('GET', `/files/stat?path=${enc(p)}`),
   // An item by id, at its place in one's own tree (internal links).
   byId: (id: number) => api<Item>('GET', `/files/by-id/${id}`),
