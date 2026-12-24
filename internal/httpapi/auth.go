@@ -14,6 +14,7 @@ import (
 	"hearth/internal/auth/session"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/lookback"
 	"hearth/internal/mailapp"
 	"hearth/internal/office"
 	"hearth/internal/orgpolicy"
@@ -138,6 +139,9 @@ type Boot struct {
 	// only (internal/auth known.go): the app keeps it and sends it in
 	// X-Hearth-Known when it signs in again. Browsers get a cookie.
 	Known string `json:"known,omitempty"`
+	// LookBack, when set, says this Hearth is a copy of an earlier night
+	// (docs/look-back.md): the banner on every page, and nothing changes.
+	LookBack *lookback.Copy `json:"lookBack,omitempty"`
 }
 
 // SSOBoot names the organisation's identity provider.
@@ -291,6 +295,7 @@ func (s *Server) copilotOn(ctx context.Context, u *users.User) bool {
 // never an error page.
 func (s *Server) BootFor(r *http.Request) Boot {
 	b := s.bootFor(r)
+	b.LookBack = s.lookBack
 	if !b.SignedIn && b.Public == nil && b.ELink == nil && s.sso != nil {
 		// The provider's button, from the settings each process keeps
 		// for a few seconds: no statement on a signed-out page.
@@ -322,10 +327,13 @@ func (s *Server) themingFor(ctx context.Context, userID int64) *theming.Effectiv
 	return &e
 }
 
-func (s *Server) bootFor(r *http.Request) Boot {
+// linkBoot is the first screen's data of a link's page (an end-to-end
+// link's, a Talk meeting's, a public link's); ok is false for every other
+// page.
+func (s *Server) linkBoot(r *http.Request) (Boot, bool) {
 	if token, ok := strings.CutPrefix(r.URL.Path, ELinkPagePrefix); ok && s.elinks != nil {
 		// An end-to-end link's page: its facts, nobody's session.
-		return Boot{Apps: []App{}, ELink: s.ELinkBootFor(r, strings.Trim(token, "/"))}
+		return Boot{Apps: []App{}, ELink: s.ELinkBootFor(r, strings.Trim(token, "/"))}, true
 	}
 	if token, ok := pim.MeetingPageToken(r.URL.Path); ok && s.talk != nil {
 		// A Talk meeting's page (talk_meetings.go): the public pages' own
@@ -337,7 +345,7 @@ func (s *Server) bootFor(r *http.Request) Boot {
 				b.CSRF = sess.CSRF
 			}
 		}
-		return b
+		return b, true
 	}
 	if token, ok := strings.CutPrefix(r.URL.Path, "/s/"); ok && s.shares != nil {
 		// A link's page: the link's data, and a signed-in visitor's CSRF
@@ -350,7 +358,18 @@ func (s *Server) bootFor(r *http.Request) Boot {
 				b.Public.Notes = s.notesReach(r.Context(), sess, token)
 			}
 		}
-		return b
+		return b, true
+	}
+	return Boot{}, false
+}
+
+func (s *Server) bootFor(r *http.Request) Boot {
+	// A copy for looking back opens no links: every page is the app or its
+	// sign-in.
+	if s.lookBack == nil {
+		if b, ok := s.linkBoot(r); ok {
+			return b
+		}
 	}
 	c, err := r.Cookie(s.cookieName)
 	if err != nil {
@@ -379,6 +398,12 @@ func (s *Server) bootFor(r *http.Request) Boot {
 
 // boot builds Boot for a session.
 func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) {
+	b, err := s.bootOf(ctx, sess)
+	b.LookBack = s.lookBack
+	return b, err
+}
+
+func (s *Server) bootOf(ctx context.Context, sess *session.Session) (Boot, error) {
 	if sess.State == session.Pending {
 		methods, err := s.auth.PendingMethods(ctx, sess)
 		if err != nil {

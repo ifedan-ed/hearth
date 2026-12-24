@@ -163,7 +163,7 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
       {list.chats?.every((c) => gone.has(c.id)) && <p className="muted cp-none">{searching ? 'No chats match' : archive ? 'Nothing archived' : 'No chats yet'}</p>}
       {list.chats?.map(row)}
       {list.next && <More onSeen={list.more} />}
-      {full && !archive && !searching && <NavItem name="Archive" icon="archive" onClick={() => setArchive(true)} className="cp-archive-link" />}
+      {full && !searching && !archive && <NavItem name="Archive" icon="archive" onClick={() => setArchive(true)} className="cp-archive-link" />}
       <Overlay>
         {menu && <RowMenu at={menu.at} actions={actions(menu.chat)} close={() => setMenu(null)} />}
         {renaming && <Rename chat={renaming} onClose={() => setRenaming(null)} onDone={(c) => { setRenaming(null); onChanged?.(c); reload() }} />}

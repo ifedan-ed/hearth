@@ -10,6 +10,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/jobs"
+	"hearth/internal/lookback"
 )
 
 // Root is a person's whole tree: the one source every library has, so
@@ -51,6 +52,14 @@ func (s *Service) UsesPhotos(ctx context.Context, userID int64) (bool, error) {
 // migration that made the tree the source). Called on every timeline
 // read; one query after the first time.
 func (s *Service) Open(ctx context.Context, u files.User) error {
+	err := s.open(ctx, u)
+	if lookback.Refused(err) {
+		return nil // a copy shows the library as it was, or none
+	}
+	return err
+}
+
+func (s *Service) open(ctx context.Context, u files.User) error {
 	q := store.New(s.pool)
 	if _, err := q.PhotoLibrary(ctx, u.ID); db.NotFound(err) {
 		if _, err := q.EnsurePhotoLibrary(ctx, u.ID); err != nil {
@@ -248,7 +257,15 @@ func (s *Service) validate(ctx context.Context, u files.User) ([]int64, error) {
 			state = "ok"
 		}
 		if state != r.State {
-			if err := q.SetPhotoSourcePlace(ctx, store.SetPhotoSourcePlaceParams{ID: r.ID, StorageKey: r.StorageKey, Root: r.Root, State: state}); err != nil {
+			err := q.SetPhotoSourcePlace(ctx, store.SetPhotoSourcePlaceParams{ID: r.ID, StorageKey: r.StorageKey, Root: r.Root, State: state})
+			if lookback.Refused(err) {
+				// A copy: the timeline is that night's, whatever is there now.
+				if r.State != "missing" {
+					ok = append(ok, r.ID)
+				}
+				continue
+			}
+			if err != nil {
 				return nil, err
 			}
 			// What the timeline shows changed without any item changing:

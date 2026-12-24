@@ -202,7 +202,7 @@ func (s *Service) trashMounts(ctx context.Context, u User) (map[string]*mount, e
 	}
 	out := map[string]*mount{}
 	for _, m := range ms {
-		if m.versioned && m.root == "" && m.perm.Has(PermDelete) && (m.kind == MountHome || m.kind == MountLibrary) {
+		if m.versioned && m.root == "" && (m.perm.Has(PermDelete) || m.sawTrash) && (m.kind == MountHome || m.kind == MountLibrary) {
 			out[m.key] = m
 		}
 	}

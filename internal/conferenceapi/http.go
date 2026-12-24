@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"hearth/internal/netguard"
 )
 
 // Use fixed errors. Transport errors and provider replies may contain
@@ -43,6 +45,7 @@ func New() *Client {
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
+			DialContext:       netguard.Dialer(10 * time.Second).DialContext,
 			ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second,
 			TLSHandshakeTimeout: 5 * time.Second, MaxResponseHeaderBytes: 32 << 10,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},

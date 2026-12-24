@@ -180,6 +180,9 @@ func (s *Service) backupHash(userID int64, code string) []byte {
 // useBackupCode uses up the account's unused code that was typed, if it
 // is one: true when it was.
 func (s *Service) useBackupCode(ctx context.Context, userID int64, code string) (bool, error) {
+	if s.lookBack {
+		return s.useBackupCodeInCopy(ctx, userID, code)
+	}
 	n, err := store.New(s.pool).UseBackupCode(ctx, store.UseBackupCodeParams{UserID: userID, HashV1: backupHashV1(code), HashV2: s.backupHash(userID, code)})
 	return n > 0, err
 }

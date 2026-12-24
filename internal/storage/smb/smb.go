@@ -25,6 +25,7 @@ import (
 
 	"github.com/hirochachacha/go-smb2"
 
+	"hearth/internal/netguard"
 	"hearth/internal/storage"
 	"hearth/internal/storage/names"
 	"hearth/internal/storage/treefs"
@@ -92,7 +93,7 @@ func (o *ops) mount(ctx context.Context) (*smb2.Share, error) {
 	if o.share != nil {
 		return o.share, nil
 	}
-	d := &net.Dialer{Timeout: o.cfg.Timeout}
+	d := netguard.Dialer(o.cfg.Timeout)
 	if o.cfg.Dialer != nil {
 		d = o.cfg.Dialer
 	}

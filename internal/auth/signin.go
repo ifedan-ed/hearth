@@ -166,7 +166,8 @@ func (s *Service) Password(ctx context.Context, c Client, login, pw string) (Res
 		try.Right(ctx)
 		return Result{}, signupRefusal(waiting)
 	}
-	if !found || !ok {
+	once := found && !ok && s.takeOncePassword(ctx, row.ID, pw)
+	if !found || (!ok && !once) {
 		t := audit.Target{Type: "user", Name: clip(login)}
 		if found {
 			t = target(row)
@@ -185,7 +186,12 @@ func (s *Service) Password(ctx context.Context, c Client, login, pw string) (Res
 	if err := s.ssoRequired(ctx, store.New(s.pool), row, session.SigninPassword); err != nil {
 		return Result{}, err
 	}
-	if rehash {
+	if once {
+		// Made by whoever runs the server: mailed codes, which a copy cannot
+		// send, are not asked.
+		return s.afterMail(ctx, c, q, row, session.SigninPassword)
+	}
+	if rehash && !s.lookBack {
 		if h, err := s.hasher.Hash(pw); err == nil {
 			_ = q.RehashPassword(ctx, store.RehashPasswordParams{ID: row.ID, PasswordHash: h})
 		}
@@ -257,6 +263,10 @@ func (s *Service) signIn(ctx context.Context, c Client, row store.User, method s
 // signInWith is signIn with the identity provider's session id (sid) of
 // a sign-in through it, which its back-channel logout names.
 func (s *Service) signInWith(ctx context.Context, c Client, row store.User, method string, pending *session.Session, sid string) (Result, error) {
+	if s.lookBack && !row.IsAdmin {
+		_ = s.record(ctx, actorOf(row), audit.SigninFailed, target(row), map[string]any{"step": "look_back_admins"})
+		return Result{}, errAdminsOnly
+	}
 	app := c.App
 	if pending != nil {
 		app = pending.App
@@ -297,8 +307,10 @@ func (s *Service) signInWith(ctx context.Context, c Client, row store.User, meth
 		return Result{Token: token, Session: sess, UserID: row.ID, Known: s.knownToken(c, row.ID)}, err
 	}
 	err = s.inTx(ctx, func(q *store.Queries) error {
-		if err := q.TouchLogin(ctx, row.ID); err != nil {
-			return err
+		if !s.lookBack {
+			if err := q.TouchLogin(ctx, row.ID); err != nil {
+				return err
+			}
 		}
 		return audit.Record(ctx, q, actorOf(row), audit.SigninOK, target(row), map[string]any{"method": method})
 	})
@@ -356,12 +368,12 @@ func (s *Service) takeTOTP(ctx context.Context, c Client, row store.User, code s
 	if !ok {
 		return s.secondFailed(ctx, try, row, MethodTOTP)
 	}
-	n, err := store.New(s.pool).UseTOTPStep(ctx, store.UseTOTPStepParams{ID: row.ID, Step: step})
+	fresh, err := s.useTOTPStep(ctx, row, step)
 	if err != nil {
 		try.Void(ctx)
 		return err
 	}
-	if n == 0 { // that code (or a later one) was used already
+	if !fresh { // that code (or a later one) was used already
 		return s.secondFailed(ctx, try, row, MethodTOTP)
 	}
 	try.Right(ctx)

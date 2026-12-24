@@ -11,6 +11,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/fault"
+	"hearth/internal/lookback"
+	"hearth/internal/netguard"
 )
 
 // apiError is every error response's body: a stable code the web app acts
@@ -93,6 +95,12 @@ func toAPI(ctx context.Context, log *slog.Logger, err error) error {
 			e.headers = http.Header{"Retry-After": {strconv.Itoa(int(f.RetryAfter.Seconds() + 0.999))}}
 		}
 		return e
+	}
+	if lookback.Refused(err) || errors.Is(err, netguard.ErrClosed) {
+		// A copy for looking back refused below the handler: the database
+		// or the way out (docs/look-back.md).
+		f := lookback.ErrRefused
+		return &apiError{Status: f.Status, Code: f.Code, Message: f.Message}
 	}
 	if errors.Is(err, context.Canceled) {
 		return &apiError{Status: 499, Code: "canceled", Message: "Canceled"}

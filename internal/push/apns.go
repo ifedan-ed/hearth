@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"hearth/internal/netguard"
 )
 
 // APNsConfig is Apple's push service's token sign-in: a team's .p8 key
@@ -71,6 +73,7 @@ func NewAPNs(c APNsConfig) (*APNs, error) {
 	}
 	return &APNs{key: ek, keyID: c.KeyID, teamID: c.TeamID, topic: c.Topic, voipTopic: c.VoIPTopic,
 		client: &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{
+			DialContext:       netguard.Dialer(10 * time.Second).DialContext,
 			ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 			IdleConnTimeout: 10 * time.Minute, MaxIdleConnsPerHost: 4,
 		}},

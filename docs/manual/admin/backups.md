@@ -22,6 +22,8 @@ This page covers:
 - the schedule and how long backups are kept;
 - keeping a copy of the master key and the restore kit;
 - checking backups and restoring files or a whole server;
+- looking back at an earlier day, in a copy that changes and sends
+  nothing;
 - personal backups, which people set up for themselves.
 
 ## Turning backups on
@@ -281,8 +283,13 @@ under `/restore`.
 > instead of deleting files that the restored database does not know
 > about.
 
-> Note: A restored copy that is not the server itself (a test, or a
-> copy beside the running one) must start with `MAIL_PROVISION_URL` or
+> Note: To see how things were on an earlier day, do not use these steps:
+> make a copy with `--look-back` ([Looking back at an earlier
+> day](#looking-back-at-an-earlier-day)).
+
+> Warning: A server restored as above is a working server. Started as a
+> test, or beside the running one, it sends the reminders and mail that
+> were due, and it must start with `MAIL_PROVISION_URL` or
 > `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
 > Administration > Mailboxes, Members off: Hearth Mail takes it for the
 > same Hearth and it would change that server's mailboxes.
@@ -295,6 +302,197 @@ under `/restore`.
 > `restore-server` with the server scaled to zero, in a one-off pod with
 > `serviceAccountName` set to the release's. `restore-key` needs neither.
 > Never restore the guard's ConfigMap.
+
+## Looking back at an earlier day
+
+For an audit, a dispute or a legal request you can see Hearth as it was
+on the night of a backup. You restore the backup with `--look-back` into
+an empty database and folder of its own, on another computer or beside
+the running server. The result is a copy to read:
+
+- nobody can change anything in it, administrators included;
+- it sends nothing: no mail, reminders, notifications or invitations, and
+  it reaches no mail server, meeting service, outside storage or model;
+- nothing in it is cleaned up, whatever the retention rules say;
+- apps, sync, calendar programs and public links cannot connect to it.
+
+This is held in the copy's own database. A copy made this way cannot be
+started as an ordinary server, whatever its settings are.
+
+A line at the top of every page says which night it is: "Copy of 12
+December 2026, 03:30. Nothing can be changed here."
+
+![A copy to look back at, with the line at the top.](../images/look-back.png)
+
+### What you see in the copy
+
+Only administrators can sign in, in a browser. They see what an
+administrator sees on the running server: their own files, calendars,
+contacts and notes, and Administration with the people, groups, policies,
+legal holds and the audit log of that night. A copy gives nobody a way
+into other people's private files or messages.
+
+These are not in the copy:
+
+- mail: it is on the mail server, not in Hearth's backup;
+- Talk: its chats open only on people's own devices;
+- Office documents in the editor (download them to open them), the
+  Copilot and search by meaning;
+- saved passwords;
+- files on outside storage.
+
+Content encrypted end to end stays locked without its owner's key.
+
+The copy keeps a record of its own: who signed in to it and what they
+opened, under Administration > Audit log. It covers everyone who signs
+in, also when no policy audits reads.
+
+### Making the copy
+
+You need the restore kit, the master key or your age identity, and Docker
+on a computer that can reach the backup. Use the Hearth version you run
+now, or a newer one.
+
+1. Make a folder with an empty place for the copy's data:
+
+   ```sh
+   sudo mkdir /srv/hearth-look-back && sudo chown "$(id -u):$(id -g)" /srv/hearth-look-back
+   cd /srv/hearth-look-back
+   mkdir -p restore data/files data/lineage data/work data/scratch
+   ```
+
+2. Copy the restore kit into `restore` as `kit.json`, and the server's
+   master key as `master.key`. Then let Hearth's user, and nobody else,
+   read them:
+
+   ```sh
+   sudo chown -R 65532:65532 restore data
+   sudo chmod 700 restore data
+   ```
+
+3. Create `docker-compose.yml` with the lines below. Put the version of
+   your Hearth in place of `<tag>`. If the backup is a folder on this
+   computer, also add that folder under `volumes`, at the same path the
+   server uses for it.
+
+   ```yaml
+   name: hearth-look-back
+   services:
+     hearth:
+       image: ghcr.io/ifedan-ed/hearth:<tag>
+       environment:
+         PUBLIC_URL: http://localhost:8090
+         LISTEN: ":8080"
+         DATABASE_URL: postgres://hearth:look-back@postgres:5432/hearth?sslmode=disable
+         VALKEY_URL: redis://valkey:6379/0
+         MASTER_KEY_FILE: /restore/master.key
+         STORAGE: local
+         STORAGE_DIR: /data/files
+         SYNC_LINEAGE_DIR: /data/lineage
+         SCRATCH_DIR: /data/scratch
+         BACKUP_RESTIC: /usr/local/bin/restic
+         BACKUP_WORK_DIR: /data/work
+         PDF_ENGINE: /usr/local/bin/hearth-pdf
+         PDF_FONTS_DIR: /usr/local/share/typst/fonts
+         IMAGE_ENGINE: /usr/local/bin/hearth-image
+       volumes:
+         - ./data:/data
+         - ./restore:/restore
+       ports:
+         - 127.0.0.1:8090:8080
+       depends_on:
+         postgres:
+           condition: service_healthy
+         valkey:
+           condition: service_started
+     postgres:
+       image: postgres:18-alpine
+       environment:
+         POSTGRES_USER: hearth
+         POSTGRES_DB: hearth
+         POSTGRES_PASSWORD: look-back
+       volumes:
+         - database:/var/lib/postgresql
+       healthcheck:
+         test: ["CMD-SHELL", "pg_isready -U hearth -d hearth"]
+         interval: 5s
+         retries: 20
+     valkey:
+       image: valkey/valkey:9-alpine
+   volumes:
+     database:
+   ```
+
+   The database and Valkey are reachable only inside this set of
+   containers. Never point `DATABASE_URL` or `VALKEY_URL` at the running
+   server's.
+
+4. If the backup holds the master key's copy and you have no `master.key`
+   file, put your age identity in `restore` as `age-identity.txt` and run:
+
+   ```sh
+   docker compose run --rm -T hearth backup restore-key \
+     --kit /restore/kit.json --identity /restore/age-identity.txt \
+     --out /restore/master.key
+   ```
+
+5. Restore the night you want, by its date (year, month and day, without
+   dashes):
+
+   ```sh
+   docker compose run --rm -T hearth backup restore-server \
+     --kit /restore/kit.json --run 20261212 --look-back
+   ```
+
+   A date is the day the backup started, in UTC. If there is none for
+   that day, the message lists the backups there are. Leave `--run` out
+   for the newest.
+
+6. Start the copy:
+
+   ```sh
+   docker compose up -d
+   ```
+
+7. Open `http://localhost:8090` and sign in as an administrator, with the
+   password and the second step you had on that day. When the copy is on
+   another computer, connect to it first, and open the same address on
+   yours:
+
+   ```sh
+   ssh -L 8090:127.0.0.1:8090 <server>
+   ```
+
+> Note: If the restore stops half way, empty the database before you try
+> again: `docker compose down -v`, and delete what is in `data/files`.
+
+> Note: The copy starts only with the Hearth version that restored it.
+> For a newer version, make the copy again.
+
+### Signing in without a password
+
+Sign-in through an identity provider, passkeys (at another address than
+the server's) and mailed codes do not work in a copy. For an
+administrator who has no password, make one that works once, within ten
+minutes:
+
+```sh
+docker compose exec -T hearth /hearth backup look-back-password --username <name>
+```
+
+Sign in with it as with a password. An authenticator app is still asked
+for; someone who only had a passkey uses one of their backup codes.
+
+### Removing the copy
+
+The copy holds everything the server held that night. Keep it only as long
+as you need it, then remove it with its database, the kit and the key:
+
+```sh
+cd /srv/hearth-look-back
+docker compose down -v
+sudo rm -rf /srv/hearth-look-back
+```
 
 ## Backing up by hand
 
@@ -333,7 +531,9 @@ it knew.
 | `hearth backup kit` | the restore kit, as JSON on standard output |
 | `hearth backup restore-key --kit F --identity F --out F [--run ID]` | the master key from its encrypted copy |
 | `hearth backup audit-anchors --kit F [--run ID]` | the audit log's daily anchors kept with a run, to compare with the database ([Audit log](audit.md)) |
-| `hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D] [--skip PART,...]` | a whole backup into an empty server |
+| `hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D] [--skip PART,...]` | a whole backup into an empty server; `--run` takes a run's ID or the date it starts with, such as `20261212` |
+| `hearth backup restore-server --kit F [--run ID] --look-back` | a copy to look back at, which changes and sends nothing |
+| `hearth backup look-back-password --username NAME` | in such a copy: a password that signs an administrator in once |
 
 ## Setting limits for personal backups
 

@@ -87,6 +87,12 @@ UPDATE backup_codes SET used_at = now()
 WHERE user_id = sqlc.arg(user_id) AND used_at IS NULL
   AND ((version = 1 AND code_hash = sqlc.arg(hash_v1)::bytea) OR (version = 2 AND code_hash = sqlc.arg(hash_v2)::bytea));
 
+-- name: BackupCodeUnused :one
+-- UseBackupCode's question without the using: a copy for looking back
+-- (internal/auth lookback.go) marks its used codes elsewhere.
+SELECT EXISTS (SELECT 1 FROM backup_codes WHERE user_id = sqlc.arg(user_id) AND used_at IS NULL
+  AND ((version = 1 AND code_hash = sqlc.arg(hash_v1)::bytea) OR (version = 2 AND code_hash = sqlc.arg(hash_v2)::bytea)))::boolean;
+
 -- name: CountBackupCodes :one
 SELECT count(*) FILTER (WHERE used_at IS NULL)::bigint AS unused, count(*)::bigint AS total FROM backup_codes WHERE user_id = $1;
 

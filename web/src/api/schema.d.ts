@@ -18661,6 +18661,7 @@ export interface components {
             immichSend?: boolean;
             kerberos?: boolean;
             known?: string;
+            lookBack?: components["schemas"]["LookBackCopy"];
             mail?: components["schemas"]["MailBoot"];
             /** Format: int64 */
             mailUnread: number;
@@ -22340,6 +22341,11 @@ export interface components {
         };
         LiveUpdatesOutBody: {
             updates: components["schemas"]["Update"][];
+        };
+        LookBackCopy: {
+            run: string;
+            /** Format: date-time */
+            taken: string;
         };
         LookupStateOutputBody: {
             sources: components["schemas"]["Dictionary"][];

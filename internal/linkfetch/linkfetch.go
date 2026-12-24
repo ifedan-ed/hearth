@@ -280,7 +280,7 @@ func (p *pins) of(ctx context.Context, host string) (netip.Addr, error) {
 // judged again as the socket connects, no proxy, no compression, no
 // connection kept for another fetch.
 func (f *Fetcher) transport(p *pins) *http.Transport {
-	dialer := &net.Dialer{Timeout: DialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
+	dialer := netguard.Guarded(&net.Dialer{Timeout: DialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
 		if err != nil {
 			return err
@@ -290,7 +290,7 @@ func (f *Fetcher) transport(p *pins) *http.Transport {
 			return ErrPrivate
 		}
 		return nil
-	}}
+	}})
 	return &http.Transport{
 		// No proxy: with one, the address dialled would be the proxy's.
 		Proxy: nil,

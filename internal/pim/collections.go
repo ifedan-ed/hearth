@@ -17,6 +17,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/lookback"
 )
 
 // Default collections every account starts with, at the addresses
@@ -73,6 +74,14 @@ func (s *Service) EnsureDefaults(ctx context.Context, u User) error {
 	if u.Guest {
 		return nil
 	}
+	err := s.makeDefaults(ctx, u)
+	if lookback.Refused(err) {
+		return nil // a copy shows who had none as they were
+	}
+	return err
+}
+
+func (s *Service) makeDefaults(ctx context.Context, u User) error {
 	for _, d := range []struct {
 		kind, uri, name string
 		comps           []string

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,17 +13,22 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"hearth/internal/app"
+	"hearth/internal/auth"
 	"hearth/internal/backup"
 	"hearth/internal/config"
 	"hearth/internal/db"
 	"hearth/internal/kv"
+	"hearth/internal/lookback"
 )
 
 const backupUsage = "usage: hearth backup run | test | status | kit\n" +
 	"       hearth backup restore-key --kit FILE --identity FILE --out FILE [--run ID]\n" +
 	"       hearth backup audit-anchors --kit FILE [--run ID]\n" +
-	"       hearth backup restore-server --kit FILE [--run ID] [--vaultwarden-dir DIR] [--skip PART,...]"
+	"       hearth backup restore-server --kit FILE [--run ID] [--vaultwarden-dir DIR] [--skip PART,...] [--look-back]\n" +
+	"       hearth backup look-back-password --username NAME"
 
 // backupCommand is the server's backup (internal/backup; docs/operations.md, "Backups"):
 //
@@ -41,7 +47,12 @@ const backupUsage = "usage: hearth backup run | test | status | kit\n" +
 //	restore-server  a whole run into this server's empty database, empty
 //	                file store, Valkey and Vaultwarden's folder, then new
 //	                sync epochs; run with the server stopped, after
-//	                restore-key put MASTER_KEY_FILE back
+//	                restore-key put MASTER_KEY_FILE back. With --look-back
+//	                the database is closed for good after it: a copy of
+//	                that night to read, which sends nothing
+//	                (docs/look-back.md)
+//	look-back-password  a password that signs an administrator in to such
+//	                a copy once
 func backupCommand(args []string) error {
 	if len(args) == 0 {
 		return errors.New(backupUsage)
@@ -80,6 +91,8 @@ func backupCommand(args []string) error {
 		return backupAuditAnchors(ctx, args[1:])
 	case "restore-server":
 		return backupRestoreServer(ctx, args[1:])
+	case "look-back-password":
+		return lookBackPassword(ctx, args[1:])
 	}
 	return errors.New(backupUsage)
 }
@@ -172,6 +185,7 @@ func backupRestoreServer(ctx context.Context, args []string) error {
 	run := fl.String("run", "latest", "the backup run to restore")
 	vw := fl.String("vaultwarden-dir", "", "Vaultwarden's data folder to restore into (empty or missing)")
 	skip := fl.String("skip", "", "parts to leave out, comma-separated (valkey: people sign in again)")
+	look := fl.Bool("look-back", false, "make a copy to look back at: nobody can change it, and it sends nothing")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -211,13 +225,45 @@ func backupRestoreServer(ctx context.Context, args []string) error {
 	if err := lineageApart(cfg.Files.SyncLineageDir, dirs); err != nil {
 		return err
 	}
+	if *look {
+		// Marked before anything is in it: a restore cut short here or
+		// later never starts as a server that sends. Sign-in sessions are
+		// left out, and so are the vaults: both are for a server that goes
+		// on.
+		if n, err := valkey.Do(ctx, valkey.B().Dbsize().Build()).AsInt64(); err != nil || n > 0 {
+			return cmp.Or(err, errors.New("VALKEY_URL is in use: a copy needs a Valkey of its own, or its people would share sessions with the running server"))
+		}
+		if err := lookback.Begin(ctx, pool); err != nil {
+			return err
+		}
+		skipped = append(skipped, "valkey", "vaultwarden")
+	}
 	to := backup.Destination{Pool: pool, Valkey: valkey, Dirs: dirs}
 	rep, err := svc.RestoreServer(ctx, kit, *run, to, skipped, func(s string) { fmt.Fprintln(os.Stderr, s) })
 	if err != nil {
 		return err
 	}
-	// The restored database is behind what sync clients saw: every
-	// storage gets a new epoch before anything is served.
+	if *look {
+		if err := finishLookBack(ctx, cfg, pool, rep); err != nil {
+			return err
+		}
+	} else if err := newEpochs(ctx, cfg); err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	if *look {
+		fmt.Fprintln(os.Stderr, "restored run", rep.Run, "as a copy to look back at; start Hearth on it")
+		return nil
+	}
+	fmt.Fprintln(os.Stderr, "restored run", rep.Run, "; every storage has a new sync epoch")
+	return nil
+}
+
+// newEpochs: the restored database is behind what sync clients saw, so
+// every storage gets a new epoch before anything is served.
+func newEpochs(ctx context.Context, cfg *config.Config) error {
 	a, err := app.Open(ctx, cfg)
 	if a != nil {
 		defer a.Close()
@@ -225,13 +271,54 @@ func backupRestoreServer(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.Feed.NewEpoch(ctx); err != nil {
+	return a.Feed.NewEpoch(ctx)
+}
+
+// finishLookBack ends what the server was in the middle of that night (a
+// file operation the backup caught between two steps), then closes the
+// database for good. Nothing starts here that sends: opening Hearth runs
+// no job, and it is opened with a copy's settings and no way out.
+func finishLookBack(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, rep backup.ServerReport) error {
+	a, err := app.OpenToCopy(ctx, cfg)
+	if a != nil {
+		defer a.Close()
+	}
+	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(rep)
-	fmt.Fprintln(os.Stderr, "restored run", rep.Run, "; every storage has a new sync epoch")
+	if err := a.Spaces.EnsureTeamSpaces(ctx); err != nil {
+		return err
+	}
+	if err := lookback.Settle(ctx, pool); err != nil {
+		return err
+	}
+	return lookback.Lock(ctx, pool, lookback.Copy{Run: rep.Run, Taken: rep.Taken})
+}
+
+// lookBackPassword prints a password that signs an administrator in to a
+// copy for looking back, once.
+func lookBackPassword(ctx context.Context, args []string) error {
+	fl := flag.NewFlagSet("backup look-back-password", flag.ContinueOnError)
+	username := fl.String("username", "", "an administrator's username (required)")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if *username == "" {
+		return errors.New("--username is required")
+	}
+	a, err := openApp(ctx)
+	if a != nil {
+		defer a.Close()
+	}
+	if err != nil {
+		return err
+	}
+	pw, err := a.Auth.OncePassword(ctx, *username)
+	if err != nil {
+		return err
+	}
+	fmt.Println(pw)
+	fmt.Fprintf(os.Stderr, "sign in as %s with this password within %d minutes; it works once\n", *username, int(auth.OncePasswordTTL.Minutes()))
 	return nil
 }
 

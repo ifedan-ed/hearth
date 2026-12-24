@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -40,6 +41,7 @@ func newClient(dsn, environment string) (*sentry.Client, error) {
 		SendDefaultPII:       false,
 		BeforeSend:           func(ev *sentry.Event, _ *sentry.EventHint) *sentry.Event { return scrub(ev) },
 		DisableClientReports: true,
+		HTTPTransport:        http.DefaultTransport,
 		Integrations: func(in []sentry.Integration) []sentry.Integration {
 			out := in[:0]
 			for _, i := range in {

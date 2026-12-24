@@ -54,5 +54,8 @@ installAppBridge({
 const layout = boot.signedIn && location.pathname === '/' ? boot.theming?.homeLayout : undefined
 // The Guard: whatever fails outside a screen is said, never a blank page.
 const draw = () => createRoot(document.getElementById('root')!).render(<Guard><App initial={boot} /></Guard>)
-if (layout) loadLayout(layout).then(draw, draw)
+// A copy for looking back says so over every page, signed in or not
+// (shell/lookBack.ts), from its first drawing.
+const first = [layout && loadLayout(layout), boot.lookBack && import('./shell/lookBack').then((m) => m.banner(boot.lookBack!))].filter(Boolean)
+if (first.length) void Promise.allSettled(first).then(draw)
 else draw()

@@ -28,8 +28,7 @@ export function touchScreen(): boolean {
 }
 
 function typing(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null
-  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+  return !!(t as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')
 }
 
 /** useChatKeys listens for the shortcuts while the chat screen is open. */

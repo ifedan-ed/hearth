@@ -173,6 +173,7 @@ type Service struct {
 	remote   RemoteOpener
 	locks    *Locks
 	opt      Options
+	lookBack bool
 	// previewer makes thumbnails (preview.go); nil: none.
 	previewer Previewer
 	// policy holds the virus scan's settings (scanning.go); check and
@@ -272,6 +273,10 @@ type Deps struct {
 	// Keyring holds the at-rest keys when Primary is wrapped by
 	// internal/atrest (encryption.go).
 	Keyring *atrest.Keyring
+	// LookBack: this is a copy of an earlier night (docs/look-back.md). A
+	// listing then shows what the database held that night, and what the
+	// store has differently is not recorded.
+	LookBack bool
 }
 
 // New makes the Service. The primary store must stage, link, replace and
@@ -307,7 +312,7 @@ func New(d Deps) *Service {
 	}
 	parts, _ := d.Primary.(storage.PartStager)
 	return &Service{parts: parts, pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
-		locks: d.Locks, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
+		locks: d.Locks, lookBack: d.LookBack, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
 		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, remoteHolds, d.Log), sessions: newSessions(), cuts: newCuts()}
 }
 

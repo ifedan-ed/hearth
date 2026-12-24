@@ -68,6 +68,10 @@ organisation makes them part of a compliant practice.
   contact or event, for the groups you choose.
 - Audit entries kept for as long as you set; six years with the
   regulated preset.
+- A look back at an earlier day: a backup opened as a copy that nobody
+  can change and that sends nothing, for audits and legal requests, with
+  a record of who looked at what in it ([Looking back at an earlier
+  day](backups.md#looking-back-at-an-earlier-day)).
 - Logs without personal content: Hearth's own logs carry ids, never names
   of files, addresses, subjects, searches or text.
 

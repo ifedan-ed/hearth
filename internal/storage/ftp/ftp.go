@@ -28,6 +28,7 @@ import (
 
 	"github.com/jlaffaye/ftp"
 
+	"hearth/internal/netguard"
 	"hearth/internal/storage"
 	"hearth/internal/storage/treefs"
 )
@@ -114,11 +115,12 @@ const (
 )
 
 func (o *ops) dial(ctx context.Context) (*ftp.ServerConn, error) {
-	var opts []ftp.DialOption
+	d := netguard.Dialer(o.cfg.Timeout)
 	if o.cfg.Dialer != nil {
-		// First: the timeout below is then set on this dialer's copy.
-		opts = append(opts, ftp.DialWithDialer(*o.cfg.Dialer))
+		d = o.cfg.Dialer
 	}
+	// The dialer first: the timeout is then set on its copy.
+	opts := []ftp.DialOption{ftp.DialWithDialer(*d)}
 	opts = append(opts, ftp.DialWithContext(ctx), ftp.DialWithTimeout(o.cfg.Timeout))
 	if o.cfg.TLS {
 		opts = append(opts, ftp.DialWithExplicitTLS(&tls.Config{ServerName: o.cfg.Host, InsecureSkipVerify: o.cfg.InsecureTLS}))

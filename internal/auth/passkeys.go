@@ -211,6 +211,9 @@ func (s *Service) FinishPasskeySecondFactor(ctx context.Context, c Client, pendi
 
 // notePasskeyUse saves the passkey's new signature counter and flags.
 func (s *Service) notePasskeyUse(ctx context.Context, q *store.Queries, keys []store.Passkey, cred *webauthn.Credential) error {
+	if s.lookBack {
+		return nil
+	}
 	raw, err := json.Marshal(cred)
 	if err != nil {
 		return err

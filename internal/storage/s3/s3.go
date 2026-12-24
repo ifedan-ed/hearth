@@ -28,6 +28,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
+	"hearth/internal/netguard"
 	"hearth/internal/storage"
 )
 
@@ -83,15 +84,16 @@ func New(cfg Config) (*Backend, error) {
 		Region:       cfg.Region,
 		BucketLookup: lookup,
 	}
+	tr, err := minio.DefaultTransport(cfg.UseSSL)
+	if err != nil {
+		return nil, fmt.Errorf("s3 storage: %w", err)
+	}
+	tr.DialContext = netguard.Dialer(30 * time.Second).DialContext
 	if cfg.Dialer != nil {
-		tr, err := minio.DefaultTransport(cfg.UseSSL)
-		if err != nil {
-			return nil, fmt.Errorf("s3 storage: %w", err)
-		}
 		tr.Proxy = nil
 		tr.DialContext = cfg.Dialer.DialContext
-		opts.Transport = tr
 	}
+	opts.Transport = tr
 	c, err := minio.New(cfg.Endpoint, opts)
 	if err != nil {
 		return nil, fmt.Errorf("s3 storage: %w", err)

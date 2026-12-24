@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"hearth/internal/netguard"
 )
 
 // Modes are /model/info's "mode" values Hearth asks for.
@@ -90,7 +92,7 @@ func New(baseURL, key string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"), key: key,
 		short:  &http.Client{Timeout: 30 * time.Second},
-		stream: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 2 * time.Minute}},
+		stream: &http.Client{Transport: &http.Transport{DialContext: netguard.Dialer(30 * time.Second).DialContext, ForceAttemptHTTP2: true, Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 2 * time.Minute}},
 	}
 }
 

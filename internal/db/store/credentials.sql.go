@@ -10,6 +10,26 @@ import (
 	"time"
 )
 
+const backupCodeUnused = `-- name: BackupCodeUnused :one
+SELECT EXISTS (SELECT 1 FROM backup_codes WHERE user_id = $1 AND used_at IS NULL
+  AND ((version = 1 AND code_hash = $2::bytea) OR (version = 2 AND code_hash = $3::bytea)))::boolean
+`
+
+type BackupCodeUnusedParams struct {
+	UserID int64
+	HashV1 []byte
+	HashV2 []byte
+}
+
+// UseBackupCode's question without the using: a copy for looking back
+// (internal/auth lookback.go) marks its used codes elsewhere.
+func (q *Queries) BackupCodeUnused(ctx context.Context, arg BackupCodeUnusedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, backupCodeUnused, arg.UserID, arg.HashV1, arg.HashV2)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countBackupCodes = `-- name: CountBackupCodes :one
 SELECT count(*) FILTER (WHERE used_at IS NULL)::bigint AS unused, count(*)::bigint AS total FROM backup_codes WHERE user_id = $1
 `

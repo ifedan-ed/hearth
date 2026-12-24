@@ -10,6 +10,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/lookback"
 )
 
 // Library is a library as the person sees it.
@@ -37,10 +38,11 @@ func needName(n Need) string {
 // Libraries lists the person's libraries: their own first (made on first
 // use), then each of their teams' (made when first seen), by name.
 func (s *Service) Libraries(ctx context.Context, a Actor) ([]Library, error) {
-	if _, err := s.q.RefPersonalLibrary(ctx, store.RefPersonalLibraryParams{OwnerID: &a.ID, Uid: newUID()}); err != nil {
+	// (A copy for looking back shows the libraries there were.)
+	if _, err := s.q.RefPersonalLibrary(ctx, store.RefPersonalLibraryParams{OwnerID: &a.ID, Uid: newUID()}); err != nil && !lookback.Refused(err) {
 		return nil, err
 	}
-	if err := s.q.RefEnsureTeamLibraries(ctx, a.ID); err != nil {
+	if err := s.q.RefEnsureTeamLibraries(ctx, a.ID); err != nil && !lookback.Refused(err) {
 		return nil, err
 	}
 	rows, err := s.q.RefLibrariesOf(ctx, a.ID)

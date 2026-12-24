@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"hearth/internal/netguard"
 )
 
 // TLS modes.
@@ -296,7 +298,7 @@ func (m *Mailer) dial(ctx context.Context) (*smtp.Client, error) {
 	if tlsConf == nil {
 		tlsConf = &tls.Config{ServerName: m.cfg.Host, MinVersion: tls.VersionTLS12}
 	}
-	d := &net.Dialer{}
+	d := netguard.Dialer(0)
 	var conn net.Conn
 	var err error
 	if m.cfg.TLS == TLSImplicit {

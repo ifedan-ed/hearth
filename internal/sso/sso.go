@@ -145,6 +145,9 @@ type Deps struct {
 	// Origin is Hearth's public origin: the redirect URI and where the
 	// browser comes back to.
 	Origin string
+	// Off: a copy for looking back, which cannot reach the provider: never
+	// on, whatever the settings say.
+	Off bool
 }
 
 // Service is the provider's sign-in.
@@ -257,6 +260,9 @@ func (s *Service) forget() {
 
 // on is the active settings when the provider is switched on, else nil.
 func (s *Service) on(ctx context.Context) *active {
+	if s.d.Off {
+		return nil
+	}
 	a, err := s.load(ctx)
 	if err != nil {
 		s.d.Log.ErrorContext(ctx, "sso: settings not read", "err", err)

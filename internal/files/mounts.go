@@ -53,6 +53,9 @@ type mount struct {
 	// added"): reachable at PendingPoint, never listed in a folder or
 	// given to a sync client.
 	pending bool
+	// sawTrash: in a copy for looking back, where nobody may delete, that
+	// one could that night, and so saw its trash (trashMounts).
+	sawTrash bool
 }
 
 // PendingRoot is the top of the places of shares not added to one's files
@@ -209,9 +212,18 @@ func (s *Service) allMountsOf(ctx context.Context, u User) ([]*mount, error) {
 	if ok && time.Since(c.at) < mountTTL {
 		return c.list, nil
 	}
-	list, err := s.buildMounts(ctx, u, true)
+	// A copy for looking back gives no mount a place it had not that night,
+	// and everything in it is there to read only: Files, Notes and whoever
+	// else asks what one may do with a file offer no more.
+	list, err := s.buildMounts(ctx, u, !s.lookBack)
 	if err != nil {
 		return nil, err
+	}
+	if s.lookBack {
+		for _, m := range list {
+			m.sawTrash = m.perm.Has(PermDelete)
+			m.perm &= PermRead
+		}
 	}
 	s.mu.Lock()
 	s.mounts[u.ID] = cachedMounts{at: time.Now(), list: list}

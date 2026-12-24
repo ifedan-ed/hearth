@@ -27,6 +27,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"hearth/internal/netguard"
 	"hearth/internal/storage"
 	"hearth/internal/storage/treefs"
 )
@@ -148,7 +149,7 @@ func (o *ops) client(ctx context.Context) (*sftp.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &net.Dialer{Timeout: o.cfg.Timeout}
+	d := netguard.Dialer(o.cfg.Timeout)
 	if o.cfg.Dialer != nil {
 		d = o.cfg.Dialer
 	}

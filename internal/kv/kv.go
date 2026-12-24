@@ -6,6 +6,7 @@ package kv
 import (
 	"context"
 	"fmt"
+	"net"
 
 	"github.com/valkey-io/valkey-go"
 )
@@ -23,6 +24,11 @@ func Open(ctx context.Context, url string) (valkey.Client, error) {
 	// Client-side caching needs RESP3 tracking; Hearth reads few keys
 	// repeatedly from one process, so it is not worth the memory.
 	opt.DisableCache = true
+	// The resolver of now: a copy for looking back closes the process's
+	// name lookups once it is connected (netguard.Close), and Valkey must
+	// still be found when the connection is made again. (The database's
+	// pool keeps its own the same way.)
+	opt.Dialer.Resolver = net.DefaultResolver
 	c, err := valkey.NewClient(opt)
 	if err != nil {
 		return nil, fmt.Errorf("valkey: %w", err)

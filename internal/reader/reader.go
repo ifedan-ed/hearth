@@ -35,10 +35,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/index"
+	"hearth/internal/lookback"
 )
 
 // Kinds of file the reader opens.
@@ -264,6 +266,12 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (Opened, err
 		out.Title, out.Author, out.Audio = m.Title, m.Author, &m.Audiobook
 	}
 	row, err := s.q.TouchReaderProgress(ctx, store.TouchReaderProgressParams{UserID: u.ID, FileID: n.ID, Kind: kind, Title: out.Title, Author: out.Author})
+	if lookback.Refused(err) {
+		// A copy keeps no place: the one of that night, if there was one.
+		if row, err = s.q.GetReaderProgress(ctx, store.GetReaderProgressParams{UserID: u.ID, FileID: n.ID}); db.NotFound(err) {
+			row.Position, err = []byte("{}"), nil
+		}
+	}
 	if err != nil {
 		return Opened{}, err
 	}

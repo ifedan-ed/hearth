@@ -1,0 +1,23 @@
+/* The line over every page of a copy for looking back (lookBack.ts). Its
+   height is --banner, which --safe-top then holds: every bar, sheet and
+   full-screen view begins under it. */
+:root { --banner: 32px; }
+.look-back {
+  position: fixed; inset: 0 0 auto; z-index: 1001; height: var(--safe-top); margin: 0;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: calc(var(--safe-top) - var(--banner)) max(16px, var(--safe-right)) 0 max(16px, var(--safe-left));
+  background: var(--warn-soft); color: var(--text); font-size: var(--font-size-300); line-height: var(--line-height-200);
+  border-bottom: 1px solid var(--warn);
+}
+/* A phone: two lines. */
+@media (max-width: 720px) {
+  :root { --banner: 40px; }
+  .look-back { font-size: var(--font-size-200); }
+}
+/* A button with a plus makes something new: a copy has none of them. This
+   is the one switch for every screen (the plus is known by its drawing,
+   mdiPlus, so that no other page carries a rule for copies); what else a
+   copy cannot do the server refuses, with its words. */
+.btn:has(> .icon > path[d='M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z']) { display: none; }
+/* An icon's room stays, so a phone's rows keep their edges. */
+.icon-btn:has(> .icon > path[d='M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z']) { visibility: hidden; }

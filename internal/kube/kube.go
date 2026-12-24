@@ -31,6 +31,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"hearth/internal/netguard"
 )
 
 // ServiceAccountDir is where the kubelet mounts a pod's service account:
@@ -109,6 +111,7 @@ func inCluster(getenv func(string) string, dir string) (*Client, error) {
 	hc := &http.Client{
 		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
+			DialContext:         netguard.Dialer(10 * time.Second).DialContext,
 			TLSClientConfig:     &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
 			TLSHandshakeTimeout: 10 * time.Second,
 			MaxIdleConns:        2,

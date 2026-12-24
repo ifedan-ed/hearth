@@ -1,7 +1,8 @@
 // Command resetdb empties a throwaway test database and Valkey before an
 // end-to-end run (scripts/e2e-server.sh). It refuses anything that is not
 // on localhost or a CI service name, so it cannot be pointed at a live
-// server by mistake.
+// server by mistake. With DATABASE it makes that database anew beside
+// POSTGRES_URL's, which it leaves alone (scripts/e2e-look-back.sh).
 package main
 
 import (
@@ -16,10 +17,10 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 3 {
-		fail(fmt.Errorf("usage: resetdb POSTGRES_URL VALKEY_URL"))
+	if len(os.Args) != 3 && len(os.Args) != 4 {
+		fail(fmt.Errorf("usage: resetdb POSTGRES_URL VALKEY_URL [DATABASE]"))
 	}
-	for _, raw := range os.Args[1:] {
+	for _, raw := range os.Args[1:3] {
 		u, err := url.Parse(raw)
 		if err != nil {
 			fail(err)
@@ -35,8 +36,15 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	if _, err := conn.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		fail(err)
+	reset := []string{"DROP SCHEMA public CASCADE; CREATE SCHEMA public"}
+	if len(os.Args) == 4 {
+		name := pgx.Identifier{os.Args[3]}.Sanitize()
+		reset = []string{"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)", "CREATE DATABASE " + name}
+	}
+	for _, s := range reset {
+		if _, err := conn.Exec(ctx, s); err != nil {
+			fail(err)
+		}
 	}
 	conn.Close(ctx)
 	c, err := kv.Open(ctx, os.Args[2])

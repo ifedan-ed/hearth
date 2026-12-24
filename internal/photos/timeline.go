@@ -28,6 +28,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/lookback"
 )
 
 // Views of the timeline.
@@ -98,7 +99,7 @@ func (s *Service) placeOf(ctx context.Context, u files.User, folder string, inde
 	}
 	if indexing {
 		offline, err := s.cover(ctx, u, areas)
-		if err != nil {
+		if err != nil && !lookback.Refused(err) {
 			return place{}, err
 		}
 		for i := range at.fars {

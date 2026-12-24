@@ -20,23 +20,24 @@ FROM (SELECT ($1::timestamptz[])[i] AS at, ($2::bigint[])[i] AS uid, ($3::text[]
         ($7::text[])[i] AS ip
       FROM generate_series(1, cardinality($2::bigint[])) AS i) r
 JOIN users u ON u.id = r.uid AND u.kind <> 'guest'
-WHERE EXISTS (SELECT 1 FROM security_policies p WHERE p.audit_reads
+WHERE $8::boolean OR EXISTS (SELECT 1 FROM security_policies p WHERE p.audit_reads
     AND (p.group_id IS NULL OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = p.group_id AND m.user_id = u.id)))
 `
 
 type AddReadsParams struct {
-	Ats     []time.Time
-	Users   []int64
-	Kinds   []string
-	Targets []string
-	Names   []string
-	Actions []string
-	Ips     []string
+	Ats      []time.Time
+	Users    []int64
+	Kinds    []string
+	Targets  []string
+	Names    []string
+	Actions  []string
+	Ips      []string
+	Everyone bool
 }
 
 // A batch of reads, kept only for the people a policy with audit_reads
-// covers (members only, never guests); a file's name is the one it has
-// now, else the one the reader saw.
+// covers, or of everyone (members only, never guests); a file's name is
+// the one it has now, else the one the reader saw.
 func (q *Queries) AddReads(ctx context.Context, arg AddReadsParams) error {
 	_, err := q.db.Exec(ctx, addReads,
 		arg.Ats,
@@ -46,6 +47,7 @@ func (q *Queries) AddReads(ctx context.Context, arg AddReadsParams) error {
 		arg.Names,
 		arg.Actions,
 		arg.Ips,
+		arg.Everyone,
 	)
 	return err
 }

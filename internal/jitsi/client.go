@@ -24,6 +24,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"hearth/internal/netguard"
 )
 
 // Client is one server: its origin and, with token authentication, the
@@ -60,7 +62,8 @@ func New(origin, appID, secret string) (*Client, error) {
 			Timeout:       10 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			Transport: &http.Transport{
-				Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second,
+				DialContext: netguard.Dialer(10 * time.Second).DialContext,
+				Proxy:       http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second,
 				TLSHandshakeTimeout: 5 * time.Second, MaxResponseHeaderBytes: 32 << 10,
 				TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 			},

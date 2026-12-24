@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"hearth/internal/backup/dbcopy"
@@ -159,18 +160,25 @@ func readManifest(ctx context.Context, repo restic.Repo, snapshot string) (Manif
 var ErrNoRun = errors.New("backup: no finished backup to restore from")
 
 // findRun reads the manifest of run id, or of the newest run for "" or
-// "latest".
+// "latest". The beginning of an id is enough (a run is named by its start,
+// so 20261212 is the newest run of that day), and an id that is none names
+// the ones there are: someone restoring has no page to look them up in.
 func findRun(ctx context.Context, repo restic.Repo, id string) (Manifest, error) {
 	snaps, err := runs(ctx, repo)
 	if err != nil {
 		return Manifest{}, err
 	}
+	var have []string
 	for _, sn := range snaps {
-		if id == "" || id == "latest" || sn.Tag("run") == id {
+		if id == "" || id == "latest" || strings.HasPrefix(sn.Tag("run"), id) {
 			return readManifest(ctx, repo, sn.ID)
 		}
+		have = append(have, sn.Tag("run"))
 	}
-	return Manifest{}, ErrNoRun
+	if len(have) == 0 {
+		return Manifest{}, ErrNoRun
+	}
+	return Manifest{}, fmt.Errorf("%w: no run %s; there are %s", ErrNoRun, id, strings.Join(have, ", "))
 }
 
 // newRunID names a run by its start, to the second, in UTC.

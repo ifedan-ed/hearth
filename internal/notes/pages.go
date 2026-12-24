@@ -15,6 +15,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/lookback"
 	"hearth/internal/notes/doc"
 	"hearth/internal/notes/order"
 )
@@ -347,17 +348,21 @@ func (s *Service) Page(ctx context.Context, u files.User, id string) (NotePage, 
 			return NotePage{}, err
 		}
 		ix, err := s.indexDoc(ctx, e, f.Meta, d, nil)
-		if err != nil {
+		switch {
+		case lookback.Refused(err):
+			// A copy keeps the index of that night; the page is the file's.
+		case err != nil:
 			return NotePage{}, err
-		}
-		if ix.changed {
-			s.reindexed(ctx, ix.id)
-		}
-		if ix.id != id {
-			return NotePage{}, ErrNotFound
-		}
-		if row, err = s.q().NotePage(ctx, id); err != nil {
-			return NotePage{}, err
+		default:
+			if ix.changed {
+				s.reindexed(ctx, ix.id)
+			}
+			if ix.id != id {
+				return NotePage{}, ErrNotFound
+			}
+			if row, err = s.q().NotePage(ctx, id); err != nil {
+				return NotePage{}, err
+			}
 		}
 	}
 	p := NotePage{ID: id, Title: row.Title, FileID: n.ID, Path: n.Path, CanEdit: canEdit(n), Created: row.CreatedAt, Updated: row.UpdatedAt,

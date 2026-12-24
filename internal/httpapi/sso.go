@@ -10,6 +10,7 @@ import (
 
 	"hearth/internal/auth/session"
 	"hearth/internal/fault"
+	"hearth/internal/lookback"
 	"hearth/internal/sso"
 	"hearth/internal/users"
 )
@@ -317,7 +318,9 @@ func (s *Server) registerSSO() {
 			out := &ssoAdminOutput{}
 			out.Body.Settings, out.Body.Status, out.Body.RedirectURI, out.Body.LogoutURI = st, status, s.sso.RedirectURI(), s.sso.LogoutURI()
 			out.Body.FrontchannelURI = s.sso.FrontchannelURI()
-			if out.Body.SP, err = s.sso.SP(ctx); err != nil {
+			// (Hearth's own SAML key is made here the first time, which a copy
+			// for looking back cannot.)
+			if out.Body.SP, err = s.sso.SP(ctx); err != nil && !lookback.Refused(err) {
 				return nil, err
 			}
 			out.Body.Groups = []users.Group{}

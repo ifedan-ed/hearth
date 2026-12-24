@@ -95,7 +95,7 @@ func InternetDialer(timeout time.Duration, allowPrivate bool) *net.Dialer {
 			return nil
 		}
 	}
-	return d
+	return Guarded(d)
 }
 
 // DialFunc is a dial function as http.Transport.DialContext takes it.
@@ -114,7 +114,7 @@ func DialerWithHosts(timeout time.Duration, allowPrivate bool, hosts []string) D
 	if len(hosts) == 0 || allowPrivate {
 		return guarded.DialContext
 	}
-	open := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	open := Dialer(timeout)
 	listed := make(map[string]bool, len(hosts))
 	for _, h := range hosts {
 		listed[hostKey(h)] = true

@@ -22,6 +22,10 @@ const (
 	SigninFailed     = "signin.failed"
 	SigninThrottled  = "signin.throttled"
 	SignOut          = "signin.signout"
+	// LookBackPassword: a one-time password for an administrator, made on
+	// the command line of a copy for looking back (internal/auth,
+	// lookback.go).
+	LookBackPassword = "signin.look_back_password"
 	SecondFactorFail = "signin.second_factor_failed"
 	// SigninNotHere: one of the person's own app passwords was sent
 	// where it does not open (a mailbox that is no longer theirs, a scope

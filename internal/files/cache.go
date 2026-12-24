@@ -141,6 +141,14 @@ func (s *Service) ensure(ctx context.Context, key string, b storage.Backend, inn
 		}
 		return *e, nil
 	}
+	if s.lookBack {
+		// A copy adopts nothing: what the database did not know that night
+		// is not there, but for the top of a storage nobody had opened yet.
+		if inner != "" {
+			return store.FsEntry{}, ErrNotFound
+		}
+		return store.FsEntry{StorageKey: key, IsDir: true}, nil
+	}
 	// Asked first without a hold: most paths that have no row are not on
 	// the backend either (a Stat of a name about to be created).
 	if _, err := b.Stat(ctx, inner); err != nil {
@@ -288,6 +296,9 @@ func (s *Service) reconcile(ctx context.Context, key string, b storage.Backend, 
 	}
 	if len(differing) == 0 {
 		return out, nil
+	}
+	if s.lookBack {
+		return cached, nil
 	}
 	var newDirs []string
 	err = s.hold(ctx, set, func(h *held) error {

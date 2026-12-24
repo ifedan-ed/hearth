@@ -33,6 +33,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"hearth/internal/netguard"
 )
 
 // Host is the host name every snapshot is made under.
@@ -125,6 +127,10 @@ func (r Repo) args(cmd string, extra ...string) []string {
 func (r Repo) Run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 	if r.Bin == "" {
 		return errors.New("restic: BACKUP_RESTIC is not set")
+	}
+	// restic dials by itself, so it does not pass netguard's dialers.
+	if netguard.Closed() {
+		return netguard.ErrClosed
 	}
 	if err := os.MkdirAll(r.Cache, 0o700); err != nil {
 		return err

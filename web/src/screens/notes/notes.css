@@ -78,9 +78,10 @@
   .note-toolbar { flex-wrap: nowrap; overflow-x: auto; }
   .note-tool-group { flex: none; }
 }
-.note-title { display: block; field-sizing: content; resize: none; overflow: hidden; overflow-wrap: anywhere; width: 100%; border: 0; border-bottom: 1px solid var(--border); font: inherit; line-height: 1.25; font-size: var(--font-size-700); --control-font: 1.7rem; font-weight: 600; padding: 4px 0 6px; background: transparent; color: var(--text); outline: none; }
+.note-title { display: block; field-sizing: content; resize: none; overflow: hidden; overflow-wrap: anywhere; width: 100%; border: 0; border-bottom: 1px solid var(--border); font: inherit; line-height: 1.25; font-size: var(--font-size-700); --control-font: 1.7rem; font-weight: 600; padding: 4px 0 6px; background: inherit; color: var(--text); outline: none; }
 h2.note-title { margin: 0 0 16px; }
-.note-title:focus { border-bottom-color: var(--accent); }
+.note-title:focus { border-color: var(--accent); }
+.note-title[readonly] { border: 0; }
 .note-date { color: var(--muted); font-size: var(--font-size-200); margin: 6px 0 16px; }
 
 /* The tags' row (TagBar.tsx), as high while it loads. */

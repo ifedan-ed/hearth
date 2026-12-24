@@ -368,6 +368,8 @@ if [ -n "${E2E_PHOTOS_COUNT:-}" ]; then
   printf '%s\n' "$E2E_ADMIN_PASSWORD" | "$work/hearth" user create --username photobench --display-name "Photo Bench" >/dev/null
   go run ./scripts/photogen "$TEST_DATABASE_URL" photobench "$E2E_PHOTOS_COUNT" "$work/files"
 fi
+# What scripts/e2e-look-back.sh needs to make a copy of this server.
+printf 'work=%q\nDATABASE_URL=%q\nVALKEY_URL=%q\n' "$work" "$DATABASE_URL" "$VALKEY_URL" > "$root/server.env"
 # Not exec: the shell stays to remove $work when the server ends (exec
 # would drop the EXIT trap and leave a 150 MB folder behind per run). A
 # stop signal is passed on and the server's clean shutdown awaited.

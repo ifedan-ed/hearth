@@ -38,6 +38,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"hearth/internal/netguard"
 )
 
 // Config says whom to sign in as and where. Only Address and Password are
@@ -165,7 +167,7 @@ func Run(ctx context.Context, cfg Config) Report {
 	_, domain, _ := strings.Cut(cfg.Address, "@")
 	c := &checker{cfg: cfg, domain: strings.ToLower(domain)}
 	c.tlsCfg = &tls.Config{InsecureSkipVerify: cfg.Insecure} //nolint:gosec // only when asked: a throwaway server's own certificate
-	c.hc = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: c.tlsCfg}}
+	c.hc = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DialContext: netguard.Dialer(15 * time.Second).DialContext, TLSClientConfig: c.tlsCfg}}
 	// A random word in the subject, so each run finds its own message.
 	tok := make([]byte, 6)
 	_, _ = rand.Read(tok)
@@ -393,9 +395,7 @@ func (c *checker) imapOpen(ctx context.Context) (*imapConn, string, error) {
 		return nil, "", errors.New("no IMAP server: autoconfig failed")
 	}
 	addr, socket := c.dialAddr(c.imap)
-	var d net.Dialer
-	d.Timeout = 15 * time.Second
-	raw, err := d.DialContext(ctx, "tcp", addr)
+	raw, err := netguard.Dialer(15*time.Second).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, "", err
 	}
@@ -543,14 +543,17 @@ func (c *checker) smtpSend() (string, error) {
 	var cl *smtp.Client
 	var err error
 	if socket == "SSL" {
-		conn, derr := tls.DialWithDialer(&net.Dialer{Timeout: 15 * time.Second}, "tcp", addr, c.tlsFor(c.smtp))
+		conn, derr := tls.DialWithDialer(netguard.Dialer(15*time.Second), "tcp", addr, c.tlsFor(c.smtp))
 		if derr != nil {
 			return "", derr
 		}
 		cl, err = smtp.NewClient(conn, c.smtp.Hostname)
 	} else {
-		cl, err = smtp.Dial(addr)
-		if err == nil {
+		conn, derr := netguard.Dialer(15*time.Second).Dial("tcp", addr)
+		if derr != nil {
+			return "", derr
+		}
+		if cl, err = smtp.NewClient(conn, c.smtp.Hostname); err == nil {
 			err = cl.StartTLS(c.tlsFor(c.smtp))
 		}
 	}

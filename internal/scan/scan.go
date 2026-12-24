@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"hearth/internal/netguard"
 )
 
 // Status is clamd's verdict on a file.
@@ -88,7 +90,7 @@ func New(addr string, timeout time.Duration) *Scanner {
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
 	}
-	d := &net.Dialer{Timeout: 10 * time.Second}
+	d := netguard.Dialer(10 * time.Second)
 	return &Scanner{addr: addr, timeout: timeout, dial: d.DialContext}
 }
 

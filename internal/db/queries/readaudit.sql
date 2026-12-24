@@ -5,8 +5,8 @@ SELECT EXISTS (SELECT 1 FROM security_policies WHERE audit_reads)::boolean;
 
 -- name: AddReads :exec
 -- A batch of reads, kept only for the people a policy with audit_reads
--- covers (members only, never guests); a file's name is the one it has
--- now, else the one the reader saw.
+-- covers, or of everyone (members only, never guests); a file's name is
+-- the one it has now, else the one the reader saw.
 INSERT INTO audit_reads (at, user_id, username, kind, target, target_name, action, ip)
 SELECT r.at, u.id, u.username, r.kind, r.target,
     CASE WHEN r.kind = 'file' THEN coalesce((SELECT e.name FROM fs_entries e WHERE e.id = r.target::bigint), r.name) ELSE r.name END,
@@ -16,7 +16,7 @@ FROM (SELECT (sqlc.arg(ats)::timestamptz[])[i] AS at, (sqlc.arg(users)::bigint[]
         (sqlc.arg(ips)::text[])[i] AS ip
       FROM generate_series(1, cardinality(sqlc.arg(users)::bigint[])) AS i) r
 JOIN users u ON u.id = r.uid AND u.kind <> 'guest'
-WHERE EXISTS (SELECT 1 FROM security_policies p WHERE p.audit_reads
+WHERE sqlc.arg(everyone)::boolean OR EXISTS (SELECT 1 FROM security_policies p WHERE p.audit_reads
     AND (p.group_id IS NULL OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = p.group_id AND m.user_id = u.id)));
 
 -- name: ListReads :many

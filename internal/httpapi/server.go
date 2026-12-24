@@ -58,6 +58,7 @@ import (
 	"hearth/internal/jobs"
 	"hearth/internal/kerbsignin"
 	"hearth/internal/linkupload"
+	"hearth/internal/lookback"
 	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailconsole"
@@ -243,6 +244,9 @@ type Server struct {
 	// mailConsole is Hearth Mail's admin console through Hearth
 	// (mailconsole.go); nil when MAIL_CONSOLE_* is not set.
 	mailConsole *mailconsole.Service
+	// lookBack, when set, says this Hearth is a copy of an earlier night,
+	// only to read (lookback.go).
+	lookBack *lookback.Copy
 	// instanceID is read once (syncaccess.go).
 	instanceMu sync.Mutex
 	instanceID string
@@ -374,6 +378,8 @@ type Deps struct {
 	Draining func() bool
 	// MailConsole: Hearth Mail's admin console through Hearth (nil: off).
 	MailConsole *mailconsole.Service
+	// LookBack: this is a copy for looking back (nil: an ordinary Hearth).
+	LookBack *lookback.Copy
 }
 
 // Mux is what the API puts its routes on: net/http's ServeMux when
@@ -390,7 +396,7 @@ func New(mux Mux, d Deps) *Server {
 	s := &Server{cfg: d.Config, pool: d.Pool, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, kerberos: d.Kerberos, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, savedPages: d.SavedPages, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, starter: d.StarterFolders, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
-	s.mailConsole = d.MailConsole
+	s.mailConsole, s.lookBack = d.MailConsole, d.LookBack
 	s.switches = d.Apps
 	s.plugnmeet = d.PlugNmeet
 	s.conferences = d.Conferences
@@ -543,6 +549,7 @@ var renamed = map[reflect.Type]string{
 	reflect.TypeFor[moderation.Threshold](): "ModerationThreshold",
 	reflect.TypeFor[moderation.Scores]():    "ModerationScores",
 	reflect.TypeFor[notifications.Prefs]():  "NotificationPrefs",
+	reflect.TypeFor[lookback.Copy]():        "LookBackCopy",
 }
 
 // schemaName names the API's schemas as Huma does, except the renamed.

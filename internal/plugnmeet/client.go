@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"hearth/internal/netguard"
 )
 
 // Client signs requests to one administrator-configured server. It is
@@ -58,7 +60,8 @@ func NewWithRoots(origin, key, secret string, roots *x509.CertPool) (*Client, er
 	}}
 	if roots != nil {
 		hc.Transport = &http.Transport{
-			Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true,
+			DialContext: netguard.Dialer(10 * time.Second).DialContext,
+			Proxy:       http.ProxyFromEnvironment, ForceAttemptHTTP2: true,
 			IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots.Clone()},
 		}

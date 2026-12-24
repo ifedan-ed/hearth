@@ -55,7 +55,11 @@
 //	                        the master key back from the backup's copy
 //	hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D]
 //	                        a whole backup into this server's empty
-//	                        database and file store
+//	                        database and file store; --look-back makes it a
+//	                        copy to read, which sends nothing
+//	hearth backup look-back-password --username NAME
+//	                        a password that signs an administrator in to
+//	                        such a copy once
 //	hearth audit export --what log|reads --from D --to D [--format csv|jsonl]
 //	                        the audit log or the audit of reads, to stdout
 //	hearth audit verify [--file F]

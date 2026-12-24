@@ -445,7 +445,7 @@ test('notes: co-editing, sharing, search, widget, create row', async ({ browser,
   await page.goto('/notes')
   if (isPhone(info)) await page.getByRole('button', { name: 'Search' }).click()
   await page.getByRole('combobox', { name: 'Search' }).fill('weekly ward')
-  const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('option', { name: /Minutes/ })
+  const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('option', { name: /^Minutes(?!\.md)/ })
   await expect(hit).toBeVisible({ timeout: 10_000 })
   await shot(page, info, 'n8-search')
   await hit.click()

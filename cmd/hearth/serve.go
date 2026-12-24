@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/httpapi"
 	"hearth/internal/linger"
+	"hearth/internal/lookback"
 	"hearth/internal/observe"
 	"hearth/internal/scratch"
 	"hearth/internal/stopping"
@@ -48,6 +50,9 @@ import (
 // web nothing to leave them to jobs, and a backlog can never take web's
 // processors. Jobs are enqueued by both (Enqueue needs only the kinds
 // registered, which app.Open does in every role).
+//
+// A copy for looking back (App.LookBack; docs/look-back.md) starts neither
+// half's work: it answers its web app and writes who looked, no more.
 func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -76,7 +81,10 @@ func serve() error {
 	if sweepErr != nil {
 		a.Log.Warn("scratch: leftovers not removed; serving anyway", "err", sweepErr)
 	}
-	role := cfg.Role
+	role, copied := cfg.Role, a.LookBack != nil
+	if copied && role == config.RoleJobs {
+		return errors.New("this is a copy for looking back: it has no jobs to run (HEARTH_ROLE=jobs)")
+	}
 	var h http.Handler
 	if role.Web() {
 		if h, err = startWeb(ctx, a); err != nil {
@@ -94,7 +102,7 @@ func serve() error {
 	// seconds, then stops and releases them to the next instance; serve
 	// waits for that (jobsDone) before the process ends.
 	jobsDone := make(chan struct{})
-	if role.Jobs() {
+	if role.Jobs() && !copied {
 		go func() {
 			defer close(jobsDone)
 			if err := a.Jobs.Run(ctx); err != nil {
@@ -113,7 +121,7 @@ func serve() error {
 	// Every mailbox's push stream, held here (internal/mailapp); its
 	// changes reach the content index as jobs (internal/index/mailsrc).
 	mailDone := make(chan struct{})
-	if role.Web() {
+	if role.Web() && !copied {
 		go func() {
 			a.Mail.Run(ctx)
 			close(mailDone)
@@ -126,16 +134,20 @@ func serve() error {
 	// a last flush when stopping.
 	statsDone := make(chan struct{})
 	go func() {
-		a.Stats.Run(ctx)
-		close(statsDone)
+		defer close(statsDone)
+		if !copied {
+			a.Stats.Run(ctx)
+		}
 	}()
 	// What people open, edit and share, written every few seconds for
 	// the search's personal ranking (internal/signals); a last flush
 	// when stopping.
 	signalsDone := make(chan struct{})
 	go func() {
-		a.Signals.Run(ctx)
-		close(signalsDone)
+		defer close(signalsDone)
+		if !copied {
+			a.Signals.Run(ctx)
+		}
 	}()
 	// What the people an audit of reads covers open and download (O6,
 	// internal/readaudit), written every few seconds; a last flush when
@@ -145,6 +157,9 @@ func serve() error {
 		a.ReadAudit.Run(ctx)
 		close(readsDone)
 	}()
+	if copied {
+		go a.SealAudit(ctx)
+	}
 	if cfg.MetricsListen != "" {
 		go observe.MetricsServer(ctx, cfg.MetricsListen, a.Log)
 	}
@@ -264,6 +279,9 @@ func listen(addr string) (*linger.Listener, error) {
 // startWeb starts what only a process serving people runs (see serve) and
 // returns the whole HTTP surface.
 func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
+	if a.LookBack != nil {
+		return startCopy(ctx, a)
+	}
 	// The sync feed's restore guard, before anything is served and every
 	// 30 seconds after: a database that is not the one this server last
 	// wrote gets new epochs (internal/changes, lineage.go). Web's alone:
@@ -278,11 +296,7 @@ func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
 	if err := a.Spaces.EnsureTeamSpaces(ctx); err != nil {
 		return nil, fmt.Errorf("spaces for existing teams: %w", err)
 	}
-	files := web.Built()
-	if a.Config.WebDir != "" {
-		files = os.DirFS(a.Config.WebDir)
-	}
-	h, err := a.Handler(files)
+	h, err := a.Handler(webFiles(a.Config))
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +327,27 @@ func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
 	return h, nil
 }
 
+// webFiles is the web app: built in, or WEB_DIR's.
+func webFiles(c *config.Config) fs.FS {
+	if c.WebDir != "" {
+		return os.DirFS(c.WebDir)
+	}
+	return web.Built()
+}
+
+// startCopy is startWeb for a copy for looking back: the pages and what
+// they hear from Valkey, nothing that writes, syncs or calls anyone.
+func startCopy(ctx context.Context, a *app.App) (http.Handler, error) {
+	h, err := a.Handler(webFiles(a.Config))
+	if err != nil {
+		return nil, err
+	}
+	go a.Hub.Run(ctx)
+	go a.Users.RunCache(ctx)
+	go a.KeepAssets(ctx)
+	return h, nil
+}
+
 func migrateOnly() error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -327,6 +362,14 @@ func migrateOnly() error {
 		return err
 	}
 	defer pool.Close()
+	copied, err := lookback.Read(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if copied != nil {
+		fmt.Println("a copy for looking back is not migrated")
+		return nil
+	}
 	if err := db.Migrate(ctx, pool); err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}

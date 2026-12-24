@@ -96,6 +96,11 @@ func (s *Service) gateFor(ctx context.Context, q *store.Queries, row store.User,
 	if err := s.refuseUnderSSO(ctx, row, method, eff); err != nil {
 		return false, nil, eff, err
 	}
+	if s.lookBack {
+		// Nothing can be set up in a copy: a way that is set up was asked
+		// for, and no grace period is counted.
+		return false, nil, eff, nil
+	}
 	if !eff.TwoFactor {
 		return false, nil, eff, nil
 	}

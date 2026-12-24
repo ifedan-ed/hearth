@@ -76,6 +76,7 @@ import (
 	"hearth/internal/linkfetch"
 	"hearth/internal/linkupload"
 	"hearth/internal/llm"
+	"hearth/internal/lookback"
 	"hearth/internal/mail"
 	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
@@ -85,6 +86,7 @@ import (
 	"hearth/internal/meetingsettings"
 	"hearth/internal/mounts"
 	"hearth/internal/ncbi"
+	"hearth/internal/netguard"
 	"hearth/internal/notes"
 	"hearth/internal/notifications"
 	"hearth/internal/observe"
@@ -152,13 +154,16 @@ import (
 type App struct {
 	Config *config.Config
 	Log    *slog.Logger
-	rep    *observe.Reporter
-	Pool   *pgxpool.Pool
-	KV     valkey.Client
-	store  storage.Backend
-	Hub    *events.Hub
-	notes  *notifications.Service
-	themes *theming.Service
+	// LookBack, when set, says this Hearth is a copy of an earlier night,
+	// to read and never to change (internal/lookback); nil otherwise.
+	LookBack *lookback.Copy
+	rep      *observe.Reporter
+	Pool     *pgxpool.Pool
+	KV       valkey.Client
+	store    storage.Backend
+	Hub      *events.Hub
+	notes    *notifications.Service
+	themes   *theming.Service
 	// Push sends notifications to the phone app (internal/push).
 	Push  *push.Service
 	Auth  *auth.Service
@@ -369,6 +374,17 @@ func (a *App) Close() {
 // Open connects everything cfg names and migrates the database. On an
 // error the returned App (when not nil) still needs Close.
 func Open(ctx context.Context, cfg *config.Config) (*App, error) {
+	return open(ctx, cfg, false)
+}
+
+// OpenToCopy opens a database just restored to look back at, before it is
+// closed (cmd/hearth restore-server --look-back): with a copy's settings
+// and no way out, but able to finish what the night's server had begun.
+func OpenToCopy(ctx context.Context, cfg *config.Config) (*App, error) {
+	return open(ctx, cfg, true)
+}
+
+func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	a := &App{Config: cfg}
 	var err error
 	if a.rep, err = observe.NewReporter(cfg.Errors.ServerDSN, cfg.Errors.Environment); err != nil {
@@ -383,7 +399,20 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	a.cleanup = append(a.cleanup, a.Pool.Close)
 	db.RegisterPoolMetrics(a.Pool)
-	if cfg.MigrateOnStart {
+	// A copy for looking back (docs/look-back.md) says so itself, in its
+	// database. From here on it has only the settings reading needs, and is
+	// never migrated: that would change it.
+	if !making {
+		if a.LookBack, err = lookback.Read(ctx, a.Pool); err != nil {
+			return a, err
+		}
+	}
+	if making || a.LookBack != nil {
+		*cfg = *cfg.ForLookBack()
+	}
+	if a.LookBack != nil {
+		a.Log.Info("this is a copy for looking back: read-only, and nothing leaves it", "run", a.LookBack.Run)
+	} else if cfg.MigrateOnStart {
 		if err := db.Migrate(ctx, a.Pool); err != nil {
 			return a, fmt.Errorf("migrations: %w", err)
 		}
@@ -394,6 +423,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.cleanup = append(a.cleanup, a.KV.Close)
 	if a.store, err = openStorage(ctx, cfg.Storage); err != nil {
 		return a, err
+	}
+	// Connected to all a copy has: every other way out is closed.
+	if making || a.LookBack != nil {
+		a.cleanup = append(a.cleanup, netguard.Close())
+	}
+	if a.LookBack != nil {
+		a.store = storage.ReadOnlyPrimary(a.store)
 	}
 	box, err := secretbox.New(cfg.MasterKey)
 	if err != nil {
@@ -433,6 +469,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	if err != nil {
 		return a, err
 	}
+	if a.LookBack != nil {
+		a.Auth.SetLookBack()
+	}
 	a.Users = users.New(a.Pool, a.hasher, a.Auth, a.notes)
 	a.Policies = orgpolicy.New(a.Pool)
 	// A saved policy, or a person joining or leaving a group (whose policy
@@ -448,7 +487,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Users.OnLeftGroups(func(ctx context.Context, _ []int64) { bump(ctx) })
 	// The organisation's identity provider (O10a): its sign-in ends in
 	// auth's signIn; SSO-only policies apply only while it is on.
-	a.SSO = sso.New(sso.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Log: a.Log, Origin: cfg.Origin()})
+	a.SSO = sso.New(sso.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Log: a.Log, Origin: cfg.Origin(), Off: a.LookBack != nil})
 	a.Auth.SetSSO(a.SSO.On)
 	// Who may get in by themselves (Administration, Sign-in): members'
 	// emailed codes, and creating accounts.
@@ -459,7 +498,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// package main may register one (billing); none is signup.Nop.
 	a.Users.SetSignupHook(signup.Registered())
 	// Kerberos sign-in: its sessions are made by auth's SignInKerberos.
-	a.Kerberos = kerbsignin.New(kerbsignin.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Ways: a.SigninWays.Get, Log: a.Log})
+	a.Kerberos = kerbsignin.New(kerbsignin.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Ways: a.SigninWays.Get, Log: a.Log, Off: a.LookBack != nil})
 	a.teams = teams.New(a.Pool, a.notes)
 	var scanner files.Scanner
 	if cfg.Scan.Address != "" {
@@ -476,7 +515,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	if err := files.ClaimStore(ctx, a.Pool, a.store); err != nil {
 		return a, err
 	}
-	a.Files = files.New(files.Deps{Pool: a.Pool, Primary: a.store, Keyring: a.Keyring, Hub: a.Hub, Log: a.Log, Locks: files.NewLocks(a.KV), Scanner: scanner,
+	a.Files = files.New(files.Deps{Pool: a.Pool, Primary: a.store, Keyring: a.Keyring, Hub: a.Hub, Log: a.Log, Locks: files.NewLocks(a.KV), Scanner: scanner, LookBack: a.LookBack != nil,
 		External: func(ctx context.Context, m files.ExternalMount) (storage.Backend, error) {
 			return a.Mounts.Opener()(ctx, m)
 		},
@@ -559,7 +598,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// anything is served. A failure here is not fatal: each such file
 	// answers "unavailable" until it is finished, and the job tries again
 	// every minute (registerJobs).
-	if n, err := a.Files.Recover(ctx); err != nil {
+	// (A look-back copy was finished when it was made: the restore opens
+	// Hearth once before it closes the tables.)
+	if a.LookBack != nil {
+		a.Log.Debug("files: nothing is recovered in a copy")
+	} else if n, err := a.Files.Recover(ctx); err != nil {
 		a.Log.ErrorContext(ctx, "files: unfinished operations not all finished at start", "finished", n, "err", err)
 	} else if n > 0 {
 		a.Log.WarnContext(ctx, "files: unfinished operations finished at start", "operations", n)
@@ -867,6 +910,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Signals.RegisterJobs(a.Jobs)
 	a.ReadAudit = readaudit.New(a.Pool, a.Log, a.Auth.Sessions().CachedPolicyVersion)
 	a.ReadAudit.RegisterJobs(a.Jobs)
+	if a.LookBack != nil {
+		a.ReadAudit.Everyone()
+	}
 	a.AppReports = appreports.New(a.Pool)
 	a.AppReports.RegisterJobs(a.Jobs)
 	a.SCIM = scim.New(a.Pool, a.Users)
@@ -992,7 +1038,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// the environment is: a change applies at the next start. A service
 	// whose saved settings no longer pass the checks stays off.
 	a.MeetingSettings = meetingsettings.New(a.Pool, box)
-	if saved, err := a.MeetingSettings.Load(ctx); err != nil {
+	if a.LookBack != nil {
+		a.Log.Debug("meetings: no meeting service in a copy")
+	} else if saved, err := a.MeetingSettings.Load(ctx); err != nil {
 		a.Log.Warn("meetings: saved settings not read", "err", err)
 	} else if err := cfg.ApplySavedMeetings(saved); err != nil {
 		a.Log.Warn("meetings: a saved meeting service stays off", "err", err)
@@ -1297,7 +1345,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		Conferences:   a.Conferences,
 		BigBlueButton: a.BigBlueButton, MeetingSettings: a.MeetingSettings,
 		Jitsi: a.Jitsi,
-		Feed:  a.Feed, Draining: a.draining.Load})
+		Feed:  a.Feed, Draining: a.draining.Load, LookBack: a.LookBack})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)
 		p := web.Page{Data: b, Theme: b.Theming}
@@ -1407,7 +1455,11 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"status":404,"code":"not_found","message":"Not found"}`)
 	})
-	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", observe.Pattern(a.Apps.Gate(mux))))))), nil
+	routes := observe.Pattern(a.Apps.Gate(mux))
+	if a.LookBack != nil {
+		routes = lookBackGate(mux, routes)
+	}
+	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", routes))))), nil
 }
 
 // KeepAssets marks this build's web files as in use once a day and

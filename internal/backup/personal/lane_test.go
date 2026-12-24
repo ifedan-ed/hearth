@@ -299,15 +299,16 @@ func TestLongRunTakesTurns(t *testing.T) {
 	if writes != 20 {
 		t.Fatalf("the large copy wrote %d files over its turns, want each of 20 once", writes)
 	}
-	// Its last turn left it done.
-	list, err := l.svc[0].List(w.ctx, big.ID)
-	if err != nil || len(list) != 1 || list[0].LastError != "" {
-		t.Fatalf("the large backup's state: %+v %v", list, err)
-	}
-	var rep personal.Report
-	if err := json.Unmarshal(list[0].LastReport, &rep); err != nil || !rep.Done {
-		t.Fatalf("the large backup's last turn: %s %v", list[0].LastReport, err)
-	}
+	// Its last turn left it done. The report is written after the last
+	// file, so it is waited for as well.
+	l.wait("the large backup's last turn to say it is done", time.Minute, func() bool {
+		list, err := l.svc[0].List(w.ctx, big.ID)
+		if err != nil || len(list) != 1 || list[0].LastError != "" {
+			t.Fatalf("the large backup's state: %+v %v", list, err)
+		}
+		var rep personal.Report
+		return json.Unmarshal(list[0].LastReport, &rep) == nil && rep.Done
+	})
 }
 
 func countOf(list []int, v int) int {

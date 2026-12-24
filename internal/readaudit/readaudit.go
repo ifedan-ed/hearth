@@ -81,6 +81,9 @@ type Service struct {
 	now     func() time.Time
 
 	on atomic.Bool
+	// everyone: every member's reads are kept, whatever the policies say
+	// (Everyone).
+	everyone bool
 	// swMu guards seenV and primed (Run's ticker and Refresh).
 	swMu   sync.Mutex
 	seenV  int64
@@ -147,9 +150,20 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
+// Everyone keeps the reads of every member from now on, whatever the
+// policies say: a copy for looking back (docs/look-back.md) says who
+// looked at what in it. Called before Run.
+func (s *Service) Everyone() {
+	s.everyone = true
+	s.on.Store(true)
+}
+
 // refresh reads whether any policy audits reads, when the policy version
 // moved (or always without one).
 func (s *Service) refresh(ctx context.Context) {
+	if s.everyone {
+		return
+	}
 	s.swMu.Lock()
 	defer s.swMu.Unlock()
 	if s.version != nil {
@@ -192,7 +206,7 @@ func (s *Service) Flush(ctx context.Context) {
 	if len(batch) == 0 {
 		return
 	}
-	var p store.AddReadsParams
+	p := store.AddReadsParams{Everyone: s.everyone}
 	for k, r := range batch {
 		p.Ats, p.Users, p.Kinds, p.Targets = append(p.Ats, r.at), append(p.Users, k.user), append(p.Kinds, k.kind), append(p.Targets, k.target)
 		p.Names, p.Actions, p.Ips = append(p.Names, r.name), append(p.Actions, k.action), append(p.Ips, r.ip)

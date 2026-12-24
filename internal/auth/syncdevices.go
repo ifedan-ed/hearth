@@ -448,7 +448,9 @@ func (s *Service) ListSyncDevices(ctx context.Context, userID int64) ([]SyncDevi
 	out := make([]SyncDeviceInfo, 0, len(rows))
 	for _, r := range rows {
 		d := deviceOf(r)
-		if d.Auth == DeviceApp {
+		// (A copy for looking back has none of that night's sessions, and
+		// shows the devices there were.)
+		if d.Auth == DeviceApp && !s.lookBack {
 			alive, err := s.sessions.Alive(ctx, d.sessionID)
 			if err != nil {
 				return nil, err

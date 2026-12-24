@@ -19,6 +19,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/lookback"
 )
 
 // InboxName is the Inbox's name, and the name an existing list must have
@@ -180,6 +181,9 @@ func usableTaskList(c Collection) bool {
 // needed, as the screen shows it).
 func (s *Service) TaskSettingsOf(ctx context.Context, u User) (TaskSettings, error) {
 	inbox, err := s.TaskInbox(ctx, u)
+	if lookback.Refused(err) {
+		return TaskSettings{}, nil // a copy, and they had no tasks that night
+	}
 	if err != nil {
 		return TaskSettings{}, err
 	}

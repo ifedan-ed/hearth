@@ -16,6 +16,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/deck"
 	"hearth/internal/fault"
+	"hearth/internal/lookback"
 	"hearth/internal/office"
 	"hearth/internal/references"
 	"hearth/internal/reqctx"
@@ -285,6 +286,12 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		s.writeErr(ctx, fault.New(500, "no_access_rule", "This operation has no access rule"))
 		return
 	}
+	if s.lookBack != nil {
+		if err := lookBackAccess(ctx, a); err != nil {
+			s.writeErr(ctx, err)
+			return
+		}
+	}
 	if a.ticketDoor {
 		s.ticketDoorAccess(ctx, next)
 		return
@@ -419,6 +426,9 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	switch {
+	case s.lookBack != nil && !p.User.IsAdmin:
+		s.writeErr(ctx, lookback.ErrRefused)
+		return
 	case a.level == levelAdmin && !p.User.IsAdmin:
 		s.writeErr(ctx, fault.Forbidden)
 		return

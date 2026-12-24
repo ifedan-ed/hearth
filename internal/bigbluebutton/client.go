@@ -19,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sync/singleflight"
+
+	"hearth/internal/netguard"
 )
 
 // Client shares connections and concurrent room starts. Each participant
@@ -61,6 +63,7 @@ func NewWithRoots(origin, secret string, roots *x509.CertPool) (*Client, error) 
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
+			DialContext:       netguard.Dialer(10 * time.Second).DialContext,
 			ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second,
 			TLSHandshakeTimeout: 5 * time.Second, MaxResponseHeaderBytes: 32 << 10,
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},

@@ -101,6 +101,8 @@ type Service struct {
 	// username takes as long as a wrong password and the timing does not
 	// tell which accounts exist.
 	dummyHash string
+	// lookBack: this is a copy of an earlier night (lookback.go).
+	lookBack bool
 }
 
 // Deps is what the Service is built from.
@@ -270,6 +272,9 @@ func (s *Service) HasSecondFactor(ctx context.Context, userID int64) (bool, erro
 // NotifySecurity tells a person, under the bell, that something about
 // their account's security changed: if it was not them, they will know.
 func (s *Service) NotifySecurity(ctx context.Context, userID int64, subject string) {
+	if s.lookBack {
+		return // a copy tells nobody anything
+	}
 	announce, err := s.notes.Notify(ctx, nil, userID, notifications.KindSecurity, subject, "/settings/security")
 	if err != nil {
 		s.log.ErrorContext(ctx, "security notification failed", "err", err)

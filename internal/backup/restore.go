@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"filippo.io/age"
 
@@ -20,7 +21,9 @@ import (
 
 // ServerReport is what a whole-server restore put back.
 type ServerReport struct {
-	Run   string        `json:"run"`
+	Run string `json:"run"`
+	// Taken is when the run began.
+	Taken time.Time     `json:"taken"`
 	Parts []PartOutcome `json:"parts"`
 }
 
@@ -58,7 +61,7 @@ func (s *Service) RestoreServer(ctx context.Context, k RestoreKit, run string, t
 	if err != nil {
 		return ServerReport{}, err
 	}
-	rep := ServerReport{Run: m.Run}
+	rep := ServerReport{Run: m.Run, Taken: m.Started}
 	skipped := map[string]bool{}
 	for _, n := range skip {
 		skipped[n] = true

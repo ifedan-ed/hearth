@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"hearth/internal/db/store"
+	"hearth/internal/netguard"
 	"hearth/internal/procfs"
 	"hearth/internal/quota"
 	"hearth/internal/stats"
@@ -155,7 +156,7 @@ func (s *Service) checkCerts(ctx context.Context) ([]Item, []string) {
 func (s *Service) checkCert(ctx context.Context, t CertTarget) (*Item, string) {
 	ctx, cancel := context.WithTimeout(ctx, s.d.Checks.Timeout)
 	defer cancel()
-	d := tls.Dialer{Config: &tls.Config{ServerName: t.Host, RootCAs: s.d.Checks.Roots, MinVersion: tls.VersionTLS12}}
+	d := tls.Dialer{NetDialer: netguard.Dialer(0), Config: &tls.Config{ServerName: t.Host, RootCAs: s.d.Checks.Roots, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", t.Addr)
 	if err != nil {
 		var verr *tls.CertificateVerificationError

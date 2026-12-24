@@ -88,7 +88,7 @@ type KerberosSettings struct {
 	// MailDomain is the realm's people's mail domain for the email
 	// mapping ("" with the username mapping).
 	MailDomain string `json:"mailDomain,omitempty" maxLength:"253"`
-	Unknown   string `json:"unknown" enum:"refuse,create"`
+	Unknown    string `json:"unknown" enum:"refuse,create"`
 	// Strong: a ticket counts as both factors (smart cards, Windows Hello
 	// for Business). Off: the account's second step is still asked.
 	Strong bool `json:"strong"`
@@ -133,6 +133,8 @@ type Deps struct {
 	// Open.
 	Ways func(ctx context.Context) (signinways.Ways, error)
 	Log  *slog.Logger
+	// Off: a copy for looking back: never on, whatever the settings say.
+	Off bool
 }
 
 // Service is Kerberos sign-in.
@@ -248,6 +250,9 @@ func (s *Service) forget() {
 // on is the active settings when Kerberos is switched on and its keytab
 // works, else nil.
 func (s *Service) on(ctx context.Context) *active {
+	if s.d.Off {
+		return nil
+	}
 	a, err := s.load(ctx)
 	if err != nil {
 		s.d.Log.ErrorContext(ctx, "kerberos: settings not read", "err", err)
