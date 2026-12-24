@@ -48,27 +48,21 @@ Each optional service adds to that:
 ## Building the image
 
 For the published image, follow the [quick start](quick-start.md).
-The steps below are for installations with access to both source
-repositories. The build compiles the web app, the Go
-server and the helper engines (PDF, pictures, text recognition, Typst)
-from source, so the first build takes a long time; later builds reuse
-Docker's caches.
+The steps below build the same image from source. The build compiles the
+web app, the Go server and the helper engines (PDF, pictures, text
+recognition, Typst), so the first build takes a long time and about
+30 GB of disk; later builds reuse Docker's caches.
 
-1. Clone the Hearth repository and the PDF engine repository next to
-   each other (use the addresses you were given access to):
+```sh
+git clone --depth 1 https://github.com/ifedan-ed/hearth.git
+cd hearth
+scripts/ci/engine-commit.sh . HEAD:.engine/pdfcraft
+docker build --build-context pdfcraft-git=.git \
+  --build-arg REVISION=$(git rev-parse --short HEAD) -t hearth:local .
+```
 
-   ```sh
-   git clone https://git.example.org/hearth/hearth.git
-   git clone https://git.example.org/hearth/hearth-pdfcraft.git
-   ```
-
-2. Build, giving the engine's git folder as a build context:
-
-   ```sh
-   cd hearth
-   docker build --build-context pdfcraft-git=../hearth-pdfcraft/.git \
-     --build-arg REVISION=$(git rev-parse --short HEAD) -t hearth:local .
-   ```
+The third command makes the commit of the PDF engine that the build asks
+for, from its files in `.engine/pdfcraft`.
 
 The build checks the first page's size budget and fails rather than
 produce a slow image. Base images are pinned by digest, so two builds of

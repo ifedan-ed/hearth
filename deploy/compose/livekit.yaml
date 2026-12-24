@@ -1,0 +1,26 @@
+# LiveKit's settings for calls in Talk (profile calls in
+# docker-compose.yml). Replace 203.0.113.10 with the server's public
+# address. TURN over TLS for strict networks is described in
+# docs/manual/admin/calls.md, "Configuring TURN for strict networks".
+port: 7895
+bind_addresses:
+  - 127.0.0.1
+rtc:
+  tcp_port: 7896
+  udp_port: 7897
+  use_external_ip: false
+  node_ip: 203.0.113.10
+  ips:
+    includes:
+      - 203.0.113.10/32
+turn:
+  enabled: false
+webhook:
+  api_key: hearth-calls
+  urls:
+    - http://127.0.0.1:8080/api/v1/talk/calls/hook
+room:
+  empty_timeout: 30
+  departure_timeout: 20
+redis:
+  address: 127.0.0.1:7899

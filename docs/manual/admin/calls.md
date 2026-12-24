@@ -184,7 +184,7 @@ Calls need a LiveKit server.
 ### Installing the LiveKit container
 
 LiveKit handles media directly over UDP, so run it on the host's network.
-The example compose file in the hearth-server repository
+The example compose file in the Hearth repository
 (`deploy/compose/docker-compose.yml`) has these services in the compose
 profile `calls`, with a `livekit.yaml` beside it. They start only when
 the profile is named: `COMPOSE_PROFILES=calls` in `.env`, or
@@ -626,7 +626,7 @@ the compose profile `dialin`, so that they start only when named:
   hearth-dialin:
     image: hearth-dialin:local
     build:
-      context: https://github.com/ifedan-ed/hearth-server.git#main
+      context: https://github.com/ifedan-ed/hearth.git#main
       dockerfile: deploy/dialin/Dockerfile
     restart: unless-stopped
     network_mode: host

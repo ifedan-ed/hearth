@@ -48,7 +48,7 @@ if a file already exists.
 ```sh
 (
   set -eC
-  base=https://raw.githubusercontent.com/ifedan-ed/hearth-server/main/deploy
+  base=https://raw.githubusercontent.com/ifedan-ed/hearth/main/deploy
   curl -fsSL "$base/compose/docker-compose.yml" > docker-compose.yml
   (umask 077 && curl -fsSL "$base/compose/.env.example" > .env)
   curl -fsSL "$base/compose/livekit.yaml" > livekit.yaml
@@ -146,8 +146,8 @@ curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/r
 ```
 
 Read the release notes first for new or required settings. Hearth never
-migrates a database back down: to go back, rebuild from the previous
-commit and run it on the dump taken before. See [Upgrades and migrations](upgrades.md).
+migrates a database back down: to go back, set the previous release in
+`HEARTH_TAG` and restore the dump taken before. See [Upgrades and migrations](upgrades.md).
 
 ## Next steps
 

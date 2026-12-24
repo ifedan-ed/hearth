@@ -1,0 +1,66 @@
+# A release of Hearth for self-hosters, started by hand with its version:
+# builds the image from this repository, follows the quick start with it
+# (scripts/ci/quick-start.sh), and only then publishes it as
+# ghcr.io/ifedan-ed/hearth:<version> and :latest with a GitHub release.
+# With publish off it builds and tries it and publishes nothing.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as v1.2.3
+        type: string
+        required: true
+      publish:
+        description: Publish it when the quick start works
+        type: boolean
+        default: false
+
+concurrency: release
+
+permissions:
+  contents: write
+  packages: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      VERSION: ${{ inputs.version }}
+      IMAGE: ghcr.io/ifedan-ed/hearth
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: The version is new
+        run: |
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $VERSION"; exit 1; }
+          if gh release view "$VERSION" >/dev/null 2>&1; then echo "$VERSION is released already"; exit 1; fi
+      - name: Room for the build
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; df -h /
+      - name: Build
+        run: |
+          rev=$(scripts/ci/engine-commit.sh . HEAD:.engine/pdfcraft)
+          [ "$rev" = "$(cat pdf/ENGINE_REV)" ]
+          docker build --build-context pdfcraft-git=.git --build-arg REVISION="$VERSION" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.licenses=AGPL-3.0-or-later \
+            -t "$IMAGE:$VERSION" .
+          docker image ls "$IMAGE"; df -h /
+      - name: The quick start with this image
+        run: scripts/ci/quick-start.sh "$VERSION"
+      - name: Publish
+        if: inputs.publish
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "Hearth $VERSION" --generate-notes \
+            --notes "Image: \`$IMAGE:$VERSION\` (amd64). [Quick start](https://docs.hearthsuite.cloud/admin/quick-start.html), [upgrading](https://docs.hearthsuite.cloud/admin/quick-start.html#upgrading)."

@@ -19,8 +19,10 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 - Mail: Hearth Mail and any IMAP, JMAP, Gmail or Microsoft mailbox side
   by side, with search by meaning, scheduled sending, snooze and rules.
 - Calendar, contacts and tasks, with date polls and appointments people
-  book themselves. Offer a phone call, an in-person visit or a meeting
-  through Talk or a connected plugNmeet server.
+  book themselves: a phone call, a visit, or a meeting in Talk,
+  BigBlueButton, Google Meet, Zoom, Teams, Webex or Jitsi Meet.
+- Interview days: a timetable, a link for each person, and calls that
+  follow on by themselves.
 - Notes: notebooks and diaries with tables, checklists, ink and
   drawings, co-edited live, imported from OneNote and Markdown.
 - Talk: encrypted or standard chats, threads, voice messages, calls
