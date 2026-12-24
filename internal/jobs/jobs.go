@@ -504,6 +504,12 @@ func (r *Runner) signal() {
 	}
 }
 
+// MailAttempts is how often a kind that hands a mail to the mail server
+// tries while that server cannot be reached or says "later": for about a
+// day (backoff: ten tries in the first hour and a half, then hourly). An
+// address refused for good is tried once (mail.Refused).
+const MailAttempts = 33
+
 // backoff is the wait before attempt n+1: 5 s doubling, at most an hour,
 // with a little jitter so many failures do not retry in step.
 //

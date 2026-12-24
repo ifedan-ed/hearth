@@ -65,8 +65,8 @@ func (r *rang) all() []string {
 	return append([]string(nil), r.got...)
 }
 
-// A call rings the others' Talk apps (closed or not): who calls, which
-// room and call, never a key; answering or declining on one device stops
+// A call rings the others' Talk apps (closed or not): the chat's name (in
+// a chat of two the caller's), which room and call, never a key; answering or declining on one device stops
 // the person's others and tells that device nothing; the call's end stops
 // the phones of those who never joined. The caller's own phones get nothing at all: not when they
 // join their own call, not at its end (iOS shows a call for every VoIP
@@ -86,7 +86,7 @@ func TestTalkCallsRingPhones(t *testing.T) {
 	j := must(t, a.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls", room), map[string]any{"seq": seq, "video": true}), 200).body
 	id := int64(j["call"].(map[string]any)["id"].(float64))
 	got := phones.all()
-	want := fmt.Sprintf(`[%d %d] {"room":%d,"call":%d,"caller":"alice","video":true,"state":"ring"}`, b.p.User, c.p.User, room, id)
+	want := fmt.Sprintf(`[%d %d] {"room":%d,"call":%d,"caller":"Standup","video":true,"state":"ring"}`, b.p.User, c.p.User, room, id)
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("rang %q, want %q", got, want)
 	}
@@ -116,11 +116,35 @@ func TestTalkCallsRingPhones(t *testing.T) {
 	got = phones.all()
 	wantAll := []string{
 		want,
-		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"} but this device`, b.p.User, room, id),
-		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"} but this device`, c.p.User, room, id),
-		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"end"}`, c.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"caller":"Standup","state":"answered"} but this device`, b.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"caller":"Standup","state":"answered"} but this device`, c.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"caller":"Standup","state":"end"}`, c.p.User, room, id),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(wantAll) {
 		t.Fatalf("rang\n%q\nwant\n%q", got, wantAll)
+	}
+}
+
+// In a chat of two every push of a call says the caller's name: when it
+// rings and when it ends.
+func TestTalkCallOfTwoNamesTheCaller(t *testing.T) {
+	e, _ := callsEnv(t)
+	phones := &rang{}
+	e.app.Talk.SetPhones(phones)
+	a, b := newTalker(t, e, "alice"), newTalker(t, e, "bob")
+	room := createRoom(t, a, "direct", "", b.p.User)
+	must(t, a.send(t, room, 1, "hello", map[int64]string{a.p.User: a.p.Fingerprint(), b.p.User: b.p.Fingerprint()}), 200)
+	seq := a.notice(t, room, 1, 0, `{"v":1,"notice":"call","video":false,"key":"c2VjcmV0"}`)
+	j := must(t, a.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls", room), map[string]any{"seq": seq, "video": false}), 200).body
+	id := int64(j["call"].(map[string]any)["id"].(float64))
+	if st := hookAs(t, e.client(), lkSecret, "room_finished", id, 0); st != 204 && st != 200 {
+		t.Fatalf("webhook: %d", st)
+	}
+	want := []string{
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"caller":"alice","state":"ring"}`, b.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"caller":"alice","state":"end"}`, b.p.User, room, id),
+	}
+	if got := phones.all(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("rang\n%q\nwant\n%q", got, want)
 	}
 }

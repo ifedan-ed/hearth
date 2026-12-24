@@ -181,7 +181,7 @@ const (
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
-	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8, OnFail: s.mailFailed})
+	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: jobs.MailAttempts, OnFail: s.mailFailed})
 	s.jobs.Register(jobs.Kind{Name: kindReminder, Handler: s.remind, Timeout: time.Minute})
 	s.jobs.Register(jobs.Kind{Name: kindRepairMove, Handler: s.repairMove, Timeout: 30 * time.Second, MaxAttempts: 5})
 }

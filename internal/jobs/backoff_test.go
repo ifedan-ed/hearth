@@ -32,3 +32,14 @@ func TestBackoffAtEveryAttempt(t *testing.T) {
 		t.Fatalf("attempt 2^30: a wait of %s", got)
 	}
 }
+
+// A mail is tried for about a day before it is given up.
+func TestMailIsTriedForADay(t *testing.T) {
+	var all time.Duration
+	for attempt := int32(1); attempt < jobs.MailAttempts; attempt++ {
+		all += jobs.BackoffForTest(attempt)
+	}
+	if all < 23*time.Hour || all > 30*time.Hour {
+		t.Fatalf("given up after %s", all)
+	}
+}

@@ -152,7 +152,7 @@ const (
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
-	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8, OnFail: s.mailFailed, ReplaceWaitingOnly: true})
+	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: jobs.MailAttempts, OnFail: s.mailFailed, ReplaceWaitingOnly: true})
 	s.jobs.Register(jobs.Kind{Name: kindDecline, Handler: s.sendDecline})
 	s.jobs.Register(jobs.Kind{Name: kindAlarm, Handler: s.fire, Timeout: time.Minute})
 	// Due subscriptions are looked for every minute (a new one is fetched

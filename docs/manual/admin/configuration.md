@@ -418,6 +418,12 @@ Hearth sends invitations, sign-in codes, share notices and the weekly
 summary through one SMTP server. Set all of these or none; without them
 nothing is mailed.
 
+When the server cannot be reached or says to try later, Hearth keeps
+booking, calendar and signing mail and tries again for about a day: often
+in the first hour and a half, then once an hour. An address the server
+refuses for good is tried once. After the server has taken a mail, sending
+it on is the server's work.
+
 ### MAIL_SMTP_HOST
 
 Default: empty (mail off).

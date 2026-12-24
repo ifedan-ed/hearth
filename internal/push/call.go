@@ -33,8 +33,10 @@ const (
 // room's sealed notice, as every client does (Hearth's docs/talk-format.md,
 // "Calls").
 type Call struct {
-	Room   int64  `json:"room"`
-	Call   int64  `json:"call"`
+	Room int64 `json:"room"`
+	Call int64 `json:"call"`
+	// Caller is the name the phone shows: the group's, or in a chat of two
+	// the person's. Every state says it.
 	Caller string `json:"caller,omitempty"`
 	Video  bool   `json:"video,omitempty"`
 	State  string `json:"state"`

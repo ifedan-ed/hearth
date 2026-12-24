@@ -236,7 +236,7 @@ func (s *Service) RegisterJobs() {
 	// A rule's copies: a few retries for a mail server or store that is
 	// briefly away; saveParts skips what an earlier try saved.
 	s.jobs.Register(jobs.Kind{Name: jobSaveRule, Handler: handle(s.saveDue), MaxAttempts: 5, Timeout: 15 * time.Minute})
-	s.jobs.Register(jobs.Kind{Name: jobSend, Handler: handle(s.sendDue), MaxAttempts: 8,
+	s.jobs.Register(jobs.Kind{Name: jobSend, Handler: handle(s.sendDue), MaxAttempts: jobs.MailAttempts,
 		OnFail: func(ctx context.Context, raw json.RawMessage, err error) {
 			var p jobPayload
 			_ = json.Unmarshal(raw, &p)

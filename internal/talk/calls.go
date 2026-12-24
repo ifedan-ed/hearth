@@ -1,6 +1,7 @@
 package talk
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -166,7 +167,7 @@ func (s *Service) answered(ctx context.Context, p Person, c Call) {
 	if p.ID == c.StartedBy || slices.Contains(c.Joined, p.ID) {
 		return
 	}
-	s.phones([]int64{p.ID}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered, But: p.Session})
+	s.phones([]int64{p.ID}, push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
 	s.heard(ctx, p, c.Room)
 }
 
@@ -366,7 +367,7 @@ func (s *Service) ended(ctx context.Context, c Call) {
 	// joined. Never the starter's nor those of someone who answered, whose
 	// phones have all stopped (iOS must show a call for every VoIP push,
 	// so one here flashed an incoming call as the call ended).
-	s.phones(ringingStill(members, c), push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
+	s.phones(ringingStill(members, c), push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), State: push.CallEnd})
 	if err := s.d.LiveKit.deleteRoom(ctx, c.ID); err != nil {
 		s.d.Log.Warn("talk: call's room not closed", "call", c.ID, "err", err)
 	}
@@ -574,7 +575,7 @@ func (s *Service) ring(ctx context.Context, p Person, c Call) {
 		}
 	}
 	// Hearth Talk on their phones rings like a phone call, closed or not.
-	s.phones(others, push.Call{Room: c.Room, Call: c.ID, Caller: name, Video: c.Video, State: push.CallRing})
+	s.phones(others, push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), Video: c.Video, State: push.CallRing})
 	if s.d.Notify == nil {
 		return
 	}
@@ -590,6 +591,21 @@ func (s *Service) ring(ctx context.Context, p Person, c Call) {
 		}
 		announce()
 	}
+}
+
+// callName is what phones call a call by: a group's or meeting's name,
+// else the person's who started it. Told with every state, not only with
+// the ringing: iOS shows a call for each push, and keeps its name in the
+// Phone app.
+func (s *Service) callName(ctx context.Context, c Call) string {
+	q := store.New(s.d.Pool)
+	if r, err := q.TalkRoom(ctx, c.Room); err == nil && r.Kind != "direct" && r.Name != "" {
+		return r.Name
+	}
+	if people, err := q.TalkPeople(ctx, []int64{c.StartedBy}); err == nil && len(people) == 1 {
+		return cmp.Or(people[0].DisplayName, people[0].Username)
+	}
+	return ""
 }
 
 // ringingStill is whose phones a call may still ring: the members but its
@@ -663,7 +679,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 					return err
 				}
 				s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
-				s.phones(ringingStill(members, c), push.Call{Room: room, Call: call, State: push.CallAnswered, But: p.Session})
+				s.phones(ringingStill(members, c), push.Call{Room: room, Call: call, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
 				if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
 					s.d.Log.Warn("talk: call's room not closed", "call", call, "err", err)
 				}
@@ -683,7 +699,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 	// Declined on one device: the person's others stop ringing. Dealt with
 	// on another device is what "answered" says to them; "end" would leave
 	// a missed call on each.
-	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, State: push.CallAnswered, But: p.Session})
+	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
 	return nil
 }
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"hearth/internal/db/store"
+	"hearth/internal/jobs"
 	hmail "hearth/internal/mail"
 )
 
@@ -256,7 +257,7 @@ type JobKind struct {
 // (finish.go).
 func (s *Service) JobKinds() []JobKind {
 	return []JobKind{
-		{Name: jobMail, Handler: func(ctx context.Context, raw json.RawMessage) error {
+		{Name: jobMail, MaxAttempts: jobs.MailAttempts, Handler: func(ctx context.Context, raw json.RawMessage) error {
 			var j mailJob
 			if err := json.Unmarshal(raw, &j); err != nil {
 				return err
