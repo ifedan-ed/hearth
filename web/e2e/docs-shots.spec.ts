@@ -679,8 +679,8 @@ test('administration', async ({ page, baseURL }) => {
     await page.getByRole('button', { name: /^Invite/ }).first().click()
   })
   await page.keyboard.press('Escape')
-  for (const id of ['security', 'signin', 'mailboxes', 'audit', 'holds', 'backups', 'encryption', 'office', 'scan', 'index', 'copilot']) {
-    const name = { scan: 'admin-virus-scan', index: 'admin-search-index' }[id] ?? `admin-${id}`
+  for (const id of ['security', 'signin', 'mailboxes', 'audit', 'holds', 'backups', 'encryption', 'office', 'scan', 'index', 'copilot', 'apps']) {
+    const name = { scan: 'admin-virus-scan', index: 'admin-search-index', apps: 'admin-offered' }[id] ?? `admin-${id}`
     await shot(page, name, () => open(id))
   }
   // The ordinary case: one address (the stand-in needs the second).

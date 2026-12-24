@@ -184,7 +184,31 @@ func (s *Service) Available(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	row, err := s.settings(ctx)
-	return row.CopilotEnabled, err
+	return s.on(ctx, row.CopilotEnabled), err
+}
+
+// on is the admins' switch, unless the server's settings say off
+// (APPS_OFF).
+func (s *Service) on(ctx context.Context, enabled bool) bool {
+	return enabled && (s.apps == nil || !s.apps.Off(ctx, "copilot"))
+}
+
+// AppOn and SetAppOn are the Copilot's switch as Administration, Apps
+// works it (appswitch.Switch): the same setting as the Copilot's own page.
+func (s *Service) AppOn(ctx context.Context) (ready, on bool, err error) {
+	if !s.llm.Enabled() {
+		return false, false, nil
+	}
+	row, err := s.settings(ctx)
+	return true, row.CopilotEnabled, err
+}
+
+// SetAppOn switches the Copilot on or off and changes nothing else.
+func (s *Service) SetAppOn(ctx context.Context, on bool) error {
+	if _, err := s.settings(ctx); err != nil {
+		return err
+	}
+	return s.q.SetCopilotEnabled(ctx, on)
 }
 
 // OfficeAssistant is the Office editor's switch and the shared model
@@ -696,13 +720,19 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID
 	if err != nil {
 		return turnConfig{}, err
 	}
-	if !row.CopilotEnabled {
+	if !s.on(ctx, row.CopilotEnabled) {
 		return turnConfig{}, ErrDisabled
 	}
 	c := turnConfig{model: row.Model, sentIn: row.SentIn, tools: map[string]string{SettingWebSearch: row.WebSearch, SettingImageModel: row.ImageModel},
 		models: append([]string{row.Model}, row.PeopleModels...), draftReplies: row.DraftReplies,
 		person: personContext{instructions: row.PersonalInstructions, memoryOn: row.MemoryOn, memory: row.Memory,
 			project: row.ProjectNames, projectRules: row.ProjectInstructions, projectFiles: projectFilesOf(row.ProjectFiles)}}
+	if s.apps != nil {
+		// The tools of apps this server has switched off.
+		for _, name := range s.apps.Tools(ctx) {
+			c.tools[tool.OffTool(name)] = "off"
+		}
+	}
 	if !c.person.memoryOn {
 		// Memory off: neither told nor kept (update_memory not offered).
 		c.tools[tool.Off("memory")] = "off"

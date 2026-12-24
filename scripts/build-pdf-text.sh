@@ -13,5 +13,5 @@ cd "$(dirname "$0")/.."
 out=web/src/screens/pdf/textedit/pkg
 . scripts/lib/pdf-engine-git.sh
 rm -rf "$out"
-/usr/local/bin/loadwait docker buildx build --build-context "$pdf_engine_context" --target pdftext-pkg --output "type=local,dest=$out" .
+scripts/lib/loadwait docker buildx build --build-context "$pdf_engine_context" --target pdftext-pkg --output "type=local,dest=$out" .
 ls -l "$out"

@@ -15,5 +15,5 @@ cd "$(dirname "$0")/.."
 out=pdf/bin
 . scripts/lib/pdf-engine-git.sh
 rm -rf "$out"
-/usr/local/bin/loadwait docker buildx build --build-context "$pdf_engine_context" --target pdfengine-out --output "type=local,dest=$out" .
+scripts/lib/loadwait docker buildx build --build-context "$pdf_engine_context" --target pdfengine-out --output "type=local,dest=$out" .
 ls -l "$out"

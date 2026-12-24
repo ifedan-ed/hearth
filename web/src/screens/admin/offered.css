@@ -1,0 +1,8 @@
+/* Administration, Apps (Offered.tsx): the question before an app is
+   turned off. The rows are the settings pages' own (ui/settings.css). */
+.offered-head { margin: 0 0 4px; font-size: var(--font-size-300); font-weight: 600; }
+.offered-with { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; list-style: none; }
+.offered-with li, .offered-kept { display: flex; align-items: center; gap: 8px; }
+.offered-stops { margin: 0; padding-left: 20px; }
+.offered-stops li { padding: 2px 0; }
+.offered-kept { margin: 0; color: var(--muted); }

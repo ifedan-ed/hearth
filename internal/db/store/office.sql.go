@@ -266,6 +266,16 @@ func (q *Queries) PutUserOffice(ctx context.Context, arg PutUserOfficeParams) er
 	return err
 }
 
+const setOfficeEnabled = `-- name: SetOfficeEnabled :exec
+UPDATE office_settings SET enabled = $1, updated_at = now() WHERE id
+`
+
+// Office's switch alone (Administration, Apps).
+func (q *Queries) SetOfficeEnabled(ctx context.Context, enabled bool) error {
+	_, err := q.db.Exec(ctx, setOfficeEnabled, enabled)
+	return err
+}
+
 const setOfficeSettings = `-- name: SetOfficeSettings :one
 UPDATE office_settings SET
     enabled = $1, hearth_office_url = $2, hearth_office_internal_url = $3,

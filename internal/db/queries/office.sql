@@ -16,6 +16,10 @@ UPDATE office_settings SET
     watermark_group_ids = $16, watermark_tag_ids = $17, prime_editor = $18, updated_at = now()
 WHERE id RETURNING *;
 
+-- Office's switch alone (Administration, Apps).
+-- name: SetOfficeEnabled :exec
+UPDATE office_settings SET enabled = $1, updated_at = now() WHERE id;
+
 -- name: GetUserOffice :one
 SELECT * FROM user_office WHERE user_id = $1;
 

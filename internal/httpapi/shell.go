@@ -88,6 +88,9 @@ func (s *Server) registerShell() {
 			if at > 0 {
 				return out, nil
 			}
+			if s.switches.Off(ctx, "teams") {
+				return out, nil
+			}
 			mine, err := s.teams.Mine(ctx, p.User.ID)
 			if err != nil {
 				return nil, err

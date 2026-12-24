@@ -717,6 +717,9 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-event-hints", Method: http.MethodPost, Path: "/mail/event-hints",
 		Summary: "Whether a message's suggested events are in your calendar already, and its meeting link"}), Member,
 		func(ctx context.Context, in *mailHintsInput) (*mailHintsOutput, error) {
+			if err := s.switches.Refuse(ctx, "calendar"); err != nil {
+				return nil, err
+			}
 			r, err := s.mail.CheckHints(ctx, muser(principal(ctx)), in.Body.Hints, in.Body.Text)
 			return &mailHintsOutput{Body: r}, err
 		})
@@ -724,6 +727,9 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-invitation", Method: http.MethodPost, Path: "/mail/accounts/{id}/invitation",
 		Summary: "An invitation in a message, against your calendar"}), Member,
 		func(ctx context.Context, in *mailBlobInput) (*mailInvitationOutput, error) {
+			if err := s.switches.Refuse(ctx, "calendar"); err != nil {
+				return nil, err
+			}
 			inv, err := s.mail.InspectInvitation(ctx, muser(principal(ctx)), in.ID, in.Body.BlobID)
 			return &mailInvitationOutput{Body: inv}, err
 		})
@@ -731,6 +737,9 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-invitation-respond", Method: http.MethodPost, Path: "/mail/accounts/{id}/invitation/respond",
 		Summary: "Accept, tentatively accept or decline: into your calendar, the answer mailed to the organiser"}), Member,
 		func(ctx context.Context, in *mailRespondInput) (*mailAnsweredOutput, error) {
+			if err := s.switches.Refuse(ctx, "calendar"); err != nil {
+				return nil, err
+			}
 			a, err := s.mail.RespondInvitation(ctx, muser(principal(ctx)), in.ID, in.Body.BlobID, in.Body.Answer, in.Body.Calendar)
 			return &mailAnsweredOutput{Body: a}, err
 		})
@@ -738,6 +747,9 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-invitation-cancel", Method: http.MethodPost, Path: "/mail/accounts/{id}/invitation/cancel",
 		Summary: "Apply a cancellation to your calendar"}), Member,
 		func(ctx context.Context, in *mailBlobInput) (*mailResultOutput, error) {
+			if err := s.switches.Refuse(ctx, "calendar"); err != nil {
+				return nil, err
+			}
 			r, err := s.mail.CancelInvitation(ctx, muser(principal(ctx)), in.ID, in.Body.BlobID)
 			out := &mailResultOutput{}
 			out.Body.Result = r
@@ -747,6 +759,9 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-invitation-reply", Method: http.MethodPost, Path: "/mail/accounts/{id}/invitation/reply",
 		Summary: "Record an attendee's answer on an event you organise"}), Member,
 		func(ctx context.Context, in *mailBlobInput) (*mailResultOutput, error) {
+			if err := s.switches.Refuse(ctx, "calendar"); err != nil {
+				return nil, err
+			}
 			r, err := s.mail.ApplyReply(ctx, muser(principal(ctx)), in.ID, in.Body.BlobID)
 			out := &mailResultOutput{}
 			out.Body.Result = r
@@ -820,6 +835,9 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-contact-save", Method: http.MethodPut, Path: "/mail/contacts",
 		Summary: "Save a sender to your contacts, or fill in their card"}), Member,
 		func(ctx context.Context, in *mailSaveContactInput) (*mailResultOutput, error) {
+			if err := s.switches.Refuse(ctx, "contacts"); err != nil {
+				return nil, err
+			}
 			r, err := s.mail.SaveContact(ctx, muser(principal(ctx)), in.Body)
 			out := &mailResultOutput{}
 			out.Body.Result = r

@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -31,6 +32,7 @@ import (
 
 	"hearth/internal/appointments"
 	"hearth/internal/appreports"
+	"hearth/internal/appswitch"
 	"hearth/internal/archives"
 	"hearth/internal/atrest"
 	"hearth/internal/auth"
@@ -325,6 +327,8 @@ type App struct {
 	Jitsi *jitsi.Service
 	// MeetingSettings is what admins saved in Administration, Meetings.
 	MeetingSettings *meetingsettings.Service
+	// Apps says which apps are switched off (internal/appswitch).
+	Apps *appswitch.Service
 	// Photos is nil when PHOTOS=off.
 	Photos *photos.Service
 	// Immich is people's own Immich, connected in Settings
@@ -412,6 +416,12 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	a.cleanup = append(a.cleanup, a.Push.Close)
 	a.notes = notifications.New(a.Pool, a.Hub, a.Push)
+	// Which apps are off. Made before the apps, which it is given to; the
+	// switches the Copilot and Office keep themselves join it once they
+	// are made (below), before anything is served.
+	ownSwitches, openWork := map[string]appswitch.Switch{}, map[string]appswitch.Waiting{}
+	a.Apps = appswitch.New(appswitch.Deps{Pool: a.Pool, Log: a.Log, ServerOff: serverOff(cfg), NotSetUp: notSetUp(cfg), Own: ownSwitches, Open: openWork, Look: a.themes.PageLook})
+	a.notes.SetApps(a.Apps)
 	// One count of wrong tries for every secret: passwords, codes, app
 	// passwords, link passwords, signers' codes, vault passwords.
 	thr := tries.New(a.KV, cfg.Signin.PerNetwork, cfg.Signin.Window)
@@ -615,7 +625,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// into the calendar store and the scheduler (internal/pim/sched).
 	var schedMail sched.Mailer
 	if mailer != nil {
-		schedMail = mailer
+		schedMail = a.Apps.Mail("calendar", mailer)
 	}
 	a.Sched = sched.New(sched.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: schedMail, Notes: a.notes, Jobs: a.Jobs,
 		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
@@ -624,7 +634,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// time; its mail and reminders run on the scheduler.
 	var apptMail appointments.Mailer
 	if mailer != nil {
-		apptMail = mailer
+		apptMail = a.Apps.Mail("appointments", mailer)
 	}
 	a.Appointments = appointments.New(appointments.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: apptMail, Notes: a.notes, Jobs: a.Jobs,
 		Limit: publink.NewLimiter(a.KV, "appt"), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
@@ -837,6 +847,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		ixDeps.OCR = ocr
 	}
 	a.Content = index.New(ixDeps)
+	a.Content.SetOff(a.Apps.Index)
 	a.ContentFiles = filesrc.New(a.Pool, a.Files, a.Jobs, a.Log)
 	a.Content.AddSource(a.ContentFiles)
 	a.ContentMail = mailsrc.New(a.Pool, a.Jobs, a.Log)
@@ -878,7 +889,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	web := webread.New(func(ctx context.Context, data []byte) (string, error) {
 		return cx.Text(ctx, "page.pdf", "application/pdf", data)
 	}, cfg.LiteLLM.WebAllowPrivate)
-	a.Copilot = copilot.New(copilot.Deps{Pool: a.Pool, LLM: models, Files: a.Files, PIM: a.PIM, Web: web,
+	a.Copilot = copilot.New(copilot.Deps{Apps: a.Apps, Pool: a.Pool, LLM: models, Files: a.Files, PIM: a.PIM, Web: web,
 		Literature: a.Literature, Preprints: pre, References: a.References,
 		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Tables: a.Tables, Forms: a.Forms, Extract: cx.WithLayout(gen), KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
 		Sched: a.Sched, Notes: a.Notes, PDF: a.PDFTools, Documents: a.Documents, Origin: cfg.Origin(), Pictures: a.Pictures, Images: a.Images,
@@ -901,20 +912,25 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			}
 			return "Hearth"
 		}})
+	ownSwitches["copilot"] = a.Copilot
 	// Title checks a turn left running finish before the database closes.
 	a.cleanup = append(a.cleanup, a.Copilot.Wait)
 	// New mail is told to the Copilot, which drafts replies for those who
 	// asked it to (copilot/drafts.go; the job kind is in registerJobs),
 	// and to the person's browsers (push web.go).
 	a.Mail.OnArrival(func(ctx context.Context, userID, account int64, mails []mailapp.NewMail) {
+		if a.Apps.Off(ctx, "mail") {
+			return
+		}
 		a.Copilot.MailArrived(ctx, userID, account, mails)
 		a.Push.Mail(userID, account, mailItems(mails))
 	})
-	if a.Office, err = office.New(office.Deps{Pool: a.Pool, KV: a.KV, Files: a.Files, Shares: a.Shares, Theming: a.themes,
+	if a.Office, err = office.New(office.Deps{Off: slices.Contains(cfg.AppsOff, "office"), Pool: a.Pool, KV: a.KV, Files: a.Files, Shares: a.Shares, Theming: a.themes,
 		MasterKey: cfg.MasterKey, Origin: cfg.Origin(), LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, Assistant: a.Copilot,
 		EngineKey: cfg.Office.EngineKey, SharedDir: cfg.Office.SharedDir, Proofing: cfg.Office.LanguageToolURL != "", JWTSecret: cfg.Office.JWTSecret, Log: a.Log}); err != nil {
 		return a, err
 	}
+	ownSwitches["office"] = a.Office
 	// Office documents converted ahead of their open, as they are written
 	// (internal/office prepare.go).
 	a.Office.RegisterPrepare(a.Jobs)
@@ -930,7 +946,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// image's CA bundle) when verifying.
 	var signMail signing.Mailer
 	if mailer != nil {
-		signMail = mailer
+		signMail = a.Apps.Mail("pdf", mailer)
 	}
 	if a.Signing, err = signing.New(signing.Deps{Pool: a.Pool, Files: a.Files, Engine: a.PDF, Typst: te, Office: a.Office, Mailer: signMail,
 		Notes: a.notes, Jobs: a.Jobs, MasterKey: cfg.MasterKey, Origin: cfg.Origin(), Log: a.Log,
@@ -943,6 +959,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}}); err != nil {
 		return a, err
 	}
+	openWork["pdf"] = a.Signing
 	for _, k := range a.Signing.JobKinds() {
 		a.Jobs.Register(jobs.Kind{Name: k.Name, Every: k.Every, Handler: k.Handler, MaxAttempts: k.MaxAttempts, OnFail: k.OnFail})
 	}
@@ -1129,6 +1146,41 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	return a, nil
 }
 
+// serverOff are the apps the deployment's settings switch off, each with
+// the setting that does (Administration, Apps shows it and cannot change
+// it).
+func serverOff(cfg *config.Config) map[string]string {
+	off := map[string]string{}
+	if !cfg.Photos.Enabled {
+		off["photos"] = "PHOTOS"
+	}
+	for _, id := range cfg.AppsOff {
+		off[id] = "APPS_OFF"
+	}
+	return off
+}
+
+// notSetUp are the apps this deployment has not set up, each with the
+// settings that would. The Copilot and Office say it themselves
+// (appswitch.Switch); the Copilot's settings are named here, Office's are
+// in Administration.
+func notSetUp(cfg *config.Config) map[string][]string {
+	not := map[string][]string{}
+	if !cfg.Talk.Enabled {
+		not["talk"] = []string{"TALK"}
+	}
+	if cfg.LiteLLM.URL == "" {
+		not["copilot"] = []string{"LITELLM_URL", "LITELLM_KEY_FILE"}
+	}
+	if cfg.PDF.Engine == "" {
+		not["pdf"] = []string{"PDF_ENGINE"}
+	}
+	if !cfg.Passwords.Enabled() {
+		not["passwords"] = []string{"VAULTWARDEN_URL"}
+	}
+	return not
+}
+
 // digestChecks are the weekly summary's checks outside the database: the
 // certificates of Hearth's and Office's public addresses, the file store's
 // disk, and Office's engine when this deploy has set it up (left out, it
@@ -1247,7 +1299,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, SavedPages: a.SavedPages, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+	api := httpapi.New(mux, httpapi.Deps{Apps: a.Apps, Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, SavedPages: a.SavedPages, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
@@ -1320,7 +1372,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	// WebDAV and the addresses the sync apps call (more specific than the
 	// web app's catch-all, so they are never answered with its page).
 	dav := webdav.New(webdav.Deps{Files: a.Files, Auth: a.Auth, Users: a.Users, Pool: a.Pool, Config: a.Config, Log: a.Log, ReadAudit: a.ReadAudit})
-	dav.Extend(caldav.New(caldav.Deps{PIM: a.PIM, Pool: a.Pool, Config: a.Config, Log: a.Log}))
+	dav.Extend(caldav.New(caldav.Deps{Apps: a.Apps, PIM: a.PIM, Pool: a.Pool, Config: a.Config, Log: a.Log}))
 	// Shares by link, mail and federation, over WebDAV (the sync apps and
 	// other servers read them here).
 	mux.Handle("/public.php/", dav.Public(a.Shares))
@@ -1367,7 +1419,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"status":404,"code":"not_found","message":"Not found"}`)
 	})
-	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", observe.Pattern(mux)))))), nil
+	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", observe.Pattern(a.Apps.Gate(mux))))))), nil
 }
 
 // KeepAssets marks this build's web files as in use once a day and

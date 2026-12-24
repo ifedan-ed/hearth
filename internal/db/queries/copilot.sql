@@ -12,6 +12,10 @@ INSERT INTO ai_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING;
 UPDATE ai_settings SET copilot_enabled = $1, office_enabled = $2, model = $3, updated_at = now()
 WHERE id;
 
+-- The Copilot's switch alone (Administration, Apps).
+-- name: SetCopilotEnabled :exec
+UPDATE ai_settings SET copilot_enabled = $1, updated_at = now() WHERE id;
+
 -- name: SetCopilotToolLimits :exec
 UPDATE ai_settings SET tool_limits = $1, updated_at = now() WHERE id;
 

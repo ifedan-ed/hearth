@@ -5,6 +5,7 @@
 // publish (a major one), or submit it for approval where the space asks
 // for it. Version history, permissions and "make home page" are here too,
 // and the comments under the page (comments.tsx).
+import { offered } from '../../../lib/boot'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client'
 import { Link, navigate, useSearch } from '../../../lib/router'
@@ -230,7 +231,7 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
       )}
       <Dialog open={adding !== null} title="Add a block" onClose={() => setAdding(null)}>
         <div className="pg-kinds">
-          {blockKinds.map((k) => (
+          {blockKinds.filter((k) => k.kind === 'events' ? offered('calendar') : k.kind !== 'form' || offered('forms')).map((k) => (
             <button key={k.kind} type="button" onClick={() => add(k.kind)}><Icon name={k.icon} size={24} /><span>{k.name}</span></button>
           ))}
         </div>

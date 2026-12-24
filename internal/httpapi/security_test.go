@@ -351,7 +351,9 @@ func TestSessionsEnd(t *testing.T) {
 // admin routes and a guest on member routes. A new route is covered the
 // moment it is registered.
 func TestEveryRouteChecksAccess(t *testing.T) {
-	e := newEnv(t)
+	// Every app on: one that is off is refused before anybody's access is
+	// asked (TestAppsOffByServer).
+	e := newEnv(t, photosOn)
 	e.user("member", false, "user")
 	e.user("guest", false, "guest")
 	anon, member, guest := e.client(), e.client(), e.client()

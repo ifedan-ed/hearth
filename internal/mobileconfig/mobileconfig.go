@@ -57,6 +57,9 @@ type DAVProfile struct {
 	// Exchange ActiveSync account (push, the phone's own Mail app); none:
 	// the profile carries contacts and calendars only.
 	Mail []Exchange
+	// NoContacts and NoCalendars leave the CardDAV or the CalDAV account
+	// out: the server has the app switched off (internal/appswitch).
+	NoContacts, NoCalendars bool
 }
 
 // Exchange is a Hearth Mail mailbox for the profile's Exchange
@@ -185,8 +188,11 @@ func DAV(p DAVProfile) ([]byte, error) {
 		}
 	}
 	content := []any{}
-	if hearths == 0 {
-		content = append(content, account("CardDAV", "com.apple.carddav.account"), account("CalDAV", "com.apple.caldav.account"))
+	if hearths == 0 && !p.NoContacts {
+		content = append(content, account("CardDAV", "com.apple.carddav.account"))
+	}
+	if hearths == 0 && !p.NoCalendars {
+		content = append(content, account("CalDAV", "com.apple.caldav.account"))
 	}
 	for _, m := range p.Mail {
 		// Each mailbox's identifier and UUID name its address: the same

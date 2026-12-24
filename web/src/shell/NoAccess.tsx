@@ -10,7 +10,7 @@
 // a plain "Not found".
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api/client'
-import { currentBoot } from '../lib/boot'
+import { currentBoot, offered } from '../lib/boot'
 import { inApp } from '../lib/inApp'
 import { Link, navigate } from '../lib/router'
 import { Icon, type IconName } from '../ui/icons'
@@ -102,12 +102,15 @@ export function ownerOf(modules: HearthModule[], path: string): HearthModule | u
     .sort((a, b) => b.route!.length - a.route!.length)[0]
 }
 
-// Address is a whole address: of an app the person does not have, of
-// Administration, or of nothing.
+// Address is a whole address: of an app this server or the person does not
+// have, of Administration, or of nothing.
 function Address({ path }: { path: string }) {
-  const owner = ownerOf(useRegistry().modules, path)
+  const owner = ownerOf(useRegistry().all, path)
   if (!owner) return <Said icon="info" text="Not found" plain />
   if (owner.id === 'admin') return <Said icon="shield" text={things.admin[1]} />
+  // Switched off for everybody (Administration, Apps): no other account
+  // would see more.
+  if (!offered(owner.id)) return <Said icon={owner.icon} text={`${owner.name} is turned off on this server`} plain />
   return <Said icon={owner.icon} text={`${owner.name} isn't available to this account`} />
 }
 

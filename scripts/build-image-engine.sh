@@ -13,11 +13,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=imageops/bin
 rm -rf "$out"
-/usr/local/bin/loadwait docker buildx build --target imageops-out --output "type=local,dest=$out" .
+scripts/lib/loadwait docker buildx build --target imageops-out --output "type=local,dest=$out" .
 # The image's static ffmpeg beside it (imageops/bin/ffmpeg): the sticker
 # converter's tests run ffmpeg in the jail, which takes a static program
 # only (internal/stickers; TEST_STICKER_FFMPEG in scripts/test.sh).
-/usr/local/bin/loadwait docker buildx build --target ffmpeg-out --output "type=local,dest=$out" .
+scripts/lib/loadwait docker buildx build --target ffmpeg-out --output "type=local,dest=$out" .
 ls -l "$out"
 "$out/hearth-image" version
 "$out/ffmpeg" -version | sed -n 1p

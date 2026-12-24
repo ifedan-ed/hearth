@@ -149,6 +149,16 @@ Default: empty (the copy built into the binary).
 Serve the web app from this folder instead. For working on the web app
 only.
 
+### APPS_OFF
+
+Default: none.
+
+Apps this server does not offer, by their ids and separated by commas,
+for example `deck,forms`. An app named here is off for everybody and
+cannot be turned on in Administration > Apps. An id Hearth does not know
+stops the start. The ids and what each app takes with it are in
+[Choosing the apps](apps-offered.md#what-off-means-for-each-app).
+
 ## Database and Valkey
 
 Where Hearth keeps its records, its sessions and its live events.

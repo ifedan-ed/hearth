@@ -80,6 +80,9 @@ type Service struct {
 	sources []Source
 	byKind  map[string]Source
 
+	// off are the documents of apps that are switched off (SetOff).
+	off func(ctx context.Context) (kinds, scopes []string)
+
 	setMu sync.Mutex
 	set   store.IndexSetting
 	setAt time.Time

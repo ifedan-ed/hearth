@@ -158,6 +158,10 @@ const (
 	// by name, never a value).
 	MeetingSettingsChanged = "admin.meeting_settings_changed"
 	MeetingSettingsRemoved = "admin.meeting_settings_removed"
+	// An app switched off or on for everybody in Administration, Apps
+	// (internal/appswitch; details: the apps that went off with it).
+	AppTurnedOff = "admin.app_turned_off"
+	AppTurnedOn  = "admin.app_turned_on"
 	// KerberosChanged: Kerberos sign-in's settings saved (internal/
 	// kerbsignin; details: the fields and the keytab's principals, never
 	// its keys).

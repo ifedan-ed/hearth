@@ -1,6 +1,7 @@
 // Exporting highlights: as a Markdown, CSV or JSON file (made on the
 // server, internal/reader marks.go Export), or as a new page in Notes in
 // a section one picks. Of one file (file) or of every file (file 0).
+import { offered } from '../../lib/boot'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
@@ -18,7 +19,7 @@ export function Export({ file }: { file: number }) {
         {(['md', 'csv', 'json'] as const).map((f) => (
           <a key={f} className="btn btn-secondary" href={readerApi.exportUrl(file, f)} download>{f === 'md' ? 'Markdown' : f.toUpperCase()}</a>
         ))}
-        <Button icon="notes" onClick={() => setNotes(true)}>To Notes</Button>
+        {offered('notes') && <Button icon="notes" onClick={() => setNotes(true)}>To Notes</Button>}
       </div>
       {notes && <ToNotes file={file} onClose={() => setNotes(false)} />}
     </div>

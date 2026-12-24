@@ -583,7 +583,8 @@ func TestSyncFeedRoutes(t *testing.T) {
 // cookie (401), and every operation outside the sync API that is not
 // public refuses a sync token (403), except the event stream.
 func TestSyncAccessMatrix(t *testing.T) {
-	e := newEnv(t)
+	// Every app on: what is asked is the token, not the switches.
+	e := newEnv(t, photosOn)
 	e.user("dan", false, "user")
 	b := e.client()
 	must(t, b.signin("dan", pw), 200)

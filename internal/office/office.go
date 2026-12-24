@@ -52,6 +52,9 @@ var (
 
 // Deps is what the service is built from.
 type Deps struct {
+	// Off: the server's settings switch Office off (APPS_OFF), whatever
+	// the admins' own switch says.
+	Off     bool
 	Pool    *pgxpool.Pool
 	KV      valkey.Client
 	Files   *files.Service
@@ -96,6 +99,8 @@ type AssistantSettings interface {
 
 // Service is Office on the server.
 type Service struct {
+	// off is Deps.Off.
+	off     bool
 	q       *store.Queries
 	pool    *pgxpool.Pool
 	kv      valkey.Client
@@ -155,7 +160,7 @@ func New(d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{q: store.New(d.Pool), pool: d.Pool, kv: d.KV, files: d.Files, shares: d.Shares, theming: d.Theming, box: box,
+	s := &Service{off: d.Off, q: store.New(d.Pool), pool: d.Pool, kv: d.KV, files: d.Files, shares: d.Shares, theming: d.Theming, box: box,
 		signKey: deriveKey(d.MasterKey, "office-wopi-tokens"), origin: d.Origin, engKey: d.EngineKey, shared: d.SharedDir, log: d.Log,
 		// Discovery and the engine's answers are small and local; a slow
 		// engine is a failing one.
@@ -200,6 +205,7 @@ func (s *Service) current(ctx context.Context) (OfficeSettings, error) {
 		return OfficeSettings{}, err
 	}
 	set := settingsOf(row)
+	set.Enabled = set.Enabled && !s.off
 	s.setMu.Lock()
 	s.set, s.setAt = &set, s.now()
 	s.setMu.Unlock()

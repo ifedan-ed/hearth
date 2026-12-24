@@ -518,6 +518,16 @@ func (q *Queries) SetAISettings(ctx context.Context, arg SetAISettingsParams) er
 	return err
 }
 
+const setCopilotEnabled = `-- name: SetCopilotEnabled :exec
+UPDATE ai_settings SET copilot_enabled = $1, updated_at = now() WHERE id
+`
+
+// The Copilot's switch alone (Administration, Apps).
+func (q *Queries) SetCopilotEnabled(ctx context.Context, copilotEnabled bool) error {
+	_, err := q.db.Exec(ctx, setCopilotEnabled, copilotEnabled)
+	return err
+}
+
 const setCopilotImageModel = `-- name: SetCopilotImageModel :exec
 UPDATE ai_settings SET image_model = $1, updated_at = now() WHERE id
 `

@@ -19,6 +19,8 @@ permissions:
 
 jobs:
   check:
+    # A contributor's fork has no word list: this check is for the copy only.
+    if: github.repository == 'ifedan-ed/hearth'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

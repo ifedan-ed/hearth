@@ -2,22 +2,31 @@
 
 The Go tests run against real Postgres, Valkey, S3 and Qdrant in
 throwaway containers. The web app has unit tests and Playwright tests
-at desktop and phone width.
+at desktop and phone width. Build Hearth once first
+([Building from source](building.md)): the web app does not build
+without its WebAssembly parts.
+
+The mail tests need Hearth's mail server, whose image is not published.
+`NO_MAIL_SERVER=1`, in the commands below, leaves it out, and those tests
+skip. Tests of an engine that is not built skip too, and say so.
+
+The whole suite takes hours on one computer. For a change, run the
+packages and the browser specs it touches.
 
 ## Go tests
 
 ```sh
-scripts/test.sh
+NO_MAIL_SERVER=1 scripts/test.sh
 ```
 
-The script runs `go vet`, checks that the sqlc output is current, and
-runs every Go test with the race detector. Set `TEST_NO_RACE=1` to run
+The script runs `go vet`, checks that the sqlc output is current (it
+needs sqlc 1.27.0), and runs every Go test with the race detector. Set `TEST_NO_RACE=1` to run
 without it.
 
 To run one package against the same services:
 
 ```sh
-eval "$(scripts/test.sh --keep)"
+eval "$(NO_MAIL_SERVER=1 scripts/test.sh --keep)"
 go test ./internal/files/...
 ```
 
@@ -34,12 +43,23 @@ npm run lint      # phone rules, design tokens, the manual check
 The browser tests need the services and a built web app:
 
 ```sh
-eval "$(E2E_PORT=18930 scripts/test.sh --keep)"
+eval "$(NO_MAIL_SERVER=1 scripts/test.sh --keep)"
 cd web && npm run build
-E2E_PORT=18930 npx playwright test
+npx playwright install --with-deps chromium webkit firefox
+npx playwright test talk --project=desktop --project=phone
 ```
 
-Each spec runs at desktop and phone width.
+The word after `test` picks the specs by name; without one, all of them
+run. `desktop` and `phone` are Chromium; with `E2E_WEBKIT=1` in front,
+`--project=iphone-webkit` runs the named specs in Safari's engine.
+The pictures the specs take are in `web/screenshots`.
+
+## In a fork on GitHub
+
+The workflow `tests` runs the whole suite, or the packages and specs you
+name, on GitHub's computers. In your fork, allow workflows under Actions,
+choose tests, then Run workflow, and pick your branch. A fork's run keeps
+no pictures and makes no report; what failed is in each job's log.
 
 ## Documentation check
 

@@ -55,6 +55,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hearth's apps: on or off for everybody, what goes off with each, and why one cannot be switched here */
+        get: operations["admin-apps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/apps/{app}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn an app on or off for everybody (nothing is deleted; the server settings win) */
+        put: operations["admin-app-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/archives": {
         parameters: {
             query?: never;
@@ -17691,6 +17725,12 @@ export interface components {
             readonly models: components["schemas"]["SpeechModel"][];
             voice: string;
         };
+        AdminAppSetInputBody: {
+            on: boolean;
+        };
+        AdminAppsOutputBody: {
+            apps: components["schemas"]["OfferedApp"][];
+        };
         AdminLibrary: {
             /** Format: int64 */
             id: number;
@@ -18497,6 +18537,7 @@ export interface components {
             mail?: components["schemas"]["MailBoot"];
             /** Format: int64 */
             mailUnread: number;
+            off?: string[];
             office?: components["schemas"]["Capabilities"];
             pdf?: components["schemas"]["PDFBoot"];
             pending?: string[];
@@ -23298,6 +23339,21 @@ export interface components {
             kind: "space" | "library" | "list" | "page" | "item";
             /** Format: int64 */
             listId?: number;
+        };
+        OfferedApp: {
+            id: string;
+            late?: boolean;
+            name: string;
+            /** @description Names of the apps that are off and that it needs */
+            needs?: string[];
+            on: boolean;
+            reason?: string;
+            settings?: string[];
+            stops?: string[];
+            /** @enum {string} */
+            why?: "always" | "server" | "setup" | "needs";
+            /** @description Names of the apps that go off with it */
+            with?: string[];
         };
         OfficeFontsOutputBody: {
             fonts: components["schemas"]["Font"][];
@@ -29166,6 +29222,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAppsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-app-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminAppSetInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAppsOutputBody"];
+                };
             };
             /** @description Error */
             default: {

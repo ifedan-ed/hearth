@@ -1,5 +1,5 @@
 // Every module of Hearth, in one list: the only place a new module is
-// added (docs/design.md, "How to add a module").
+// added (docs/manual/reference/modules.md).
 import { Registry } from '../shell/modules'
 import { admin } from './admin'
 import { appointments } from './appointments'

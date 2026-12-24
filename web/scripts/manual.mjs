@@ -168,8 +168,7 @@ export function localLinks(md) {
 //   { file }               a whole file (paths from docs/)
 //   { file, omit }         without the "##" or "###" sections whose
 //                          heading starts with one of the prefixes
-//   { file, sections }     only the "##" sections named, whole; `retitle`
-//                          gives the first one a heading of its own
+//   { file, sections }     only the "##" sections named, whole
 //   { code, lang }         a source file of the repository as a code block
 //
 // `changing` marks an interface that may still change before 1.0: the
@@ -184,7 +183,8 @@ export const reference = {
     { slug: 'architecture', title: 'Architecture', parts: [{ file: 'manual/reference/architecture.md' }] },
     { slug: 'building', title: 'Building from source', parts: [{ file: 'manual/reference/building.md' }, { file: 'development.md', sections: ['Layout', 'Building'] }] },
     { slug: 'testing', title: 'Running the tests', parts: [{ file: 'manual/reference/testing.md' }] },
-    { slug: 'modules', title: 'Adding a module', parts: [{ file: 'manual/reference/modules.md' }, { code: 'web/src/modules/help.ts', lang: 'ts' }, { file: 'design.md', sections: ['How to add a module'], retitle: 'Steps' }] },
+    { slug: 'modules', title: 'Adding a module', parts: [{ file: 'manual/reference/modules.md' }, { code: 'web/src/modules/help.ts', lang: 'ts' }] },
+    { slug: 'first-app', title: 'Your first app', parts: [{ file: 'manual/reference/first-app.md' }] },
     { slug: 'http-api', title: 'HTTP API', parts: [{ file: 'manual/reference/http-api.md' }] },
     { slug: 'dav', title: 'WebDAV, CalDAV and CardDAV', parts: [{ file: 'protocols.md' }] },
     { slug: 'sync-api', title: 'Sync API', changing: true, parts: [{ file: 'sync-api.md', omit: ['0.3', '11.3', '11.4', '18.', '19.', '20.'] }] },
@@ -226,20 +226,12 @@ export function omitSections(md, prefixes) {
 
 // pickSections keeps only the "##" sections named (each up to the next
 // "##"), in the file's order.
-export function pickSections(md, names, retitle) {
+export function pickSections(md, names) {
   const out = []
   let keep = false
-  let first = true
   for (const { line, code } of lines(md)) {
     const h = !code && /^## (.*)$/.exec(line)
-    if (h) {
-      keep = names.includes(h[1].trim())
-      if (keep && retitle && first) {
-        out.push(`## ${retitle}`)
-        first = false
-        continue
-      }
-    }
+    if (h) keep = names.includes(h[1].trim())
     if (keep) out.push(line)
   }
   return out.join('\n')
@@ -253,7 +245,7 @@ export function referencePage(page, docsRoot = join(manualRoot, '..')) {
     if (part.code) return '```' + (part.lang ?? '') + '\n' + readFileSync(join(repoRoot, part.code), 'utf8').trimEnd() + '\n```'
     let text = readFileSync(join(docsRoot, part.file), 'utf8')
     if (part.omit) text = omitSections(text, part.omit)
-    if (part.sections) text = pickSections(text, part.sections, part.retitle)
+    if (part.sections) text = pickSections(text, part.sections)
     return text.trim()
   }).join('\n\n')
   if (!page.changing) return md

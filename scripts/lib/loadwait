@@ -1,0 +1,7 @@
+#!/bin/sh
+# scripts/lib/loadwait CMD ... - run a heavy step. On a machine many jobs
+# share, /usr/local/bin/loadwait (that machine's own) waits for room
+# first; anywhere else, a contributor's computer for one, there is none
+# and the step just runs.
+[ -x /usr/local/bin/loadwait ] && exec /usr/local/bin/loadwait "$@"
+exec "$@"

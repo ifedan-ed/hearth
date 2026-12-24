@@ -19,7 +19,7 @@ fuzz=0
 mkdir -p "$cache/registry" "$cache/target"
 
 run() {
-  /usr/local/bin/loadwait docker run --rm -v "$PWD/crypt:/src/crypt" \
+  scripts/lib/loadwait docker run --rm -v "$PWD/crypt:/src/crypt" \
     -v "$cache/registry:/usr/local/cargo/registry" -v "$cache/target:/target" \
     -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=4 -w /src/crypt "$image" bash -euc "$1"
 }

@@ -10,5 +10,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=web/src/crypt/pkg
 rm -rf "$out"
-/usr/local/bin/loadwait docker buildx build --target crypt-pkg --output "type=local,dest=$out" .
+scripts/lib/loadwait docker buildx build --target crypt-pkg --output "type=local,dest=$out" .
 ls -l "$out"

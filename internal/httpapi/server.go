@@ -12,6 +12,7 @@ import (
 	"context"
 	"hearth/internal/appreleases"
 	"hearth/internal/appreports"
+	"hearth/internal/appswitch"
 	"hearth/internal/comments"
 	"hearth/internal/mail"
 	"hearth/internal/moderation"
@@ -156,7 +157,9 @@ type Server struct {
 	// savedMeetings is what admins saved there; bootedAt is when this
 	// server read them (and the rest of its settings).
 	savedMeetings *meetingsettings.Service
-	bootedAt      time.Time
+	// switches says which apps are off (nil: none).
+	switches *appswitch.Service
+	bootedAt time.Time
 	// photos is nil when PHOTOS=off.
 	photos *photos.Service
 	immich *immichlive.Service
@@ -250,6 +253,9 @@ type ClientErrorSink interface {
 
 // Deps is what the API is built on.
 type Deps struct {
+	// Apps says which apps are switched off (internal/appswitch; nil:
+	// none, as in Spec).
+	Apps   *appswitch.Service
 	Config *config.Config
 	Pool   *pgxpool.Pool
 	Auth   *auth.Service
@@ -383,6 +389,7 @@ func New(mux Mux, d Deps) *Server {
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.mailConsole = d.MailConsole
+	s.switches = d.Apps
 	s.plugnmeet = d.PlugNmeet
 	s.conferences = d.Conferences
 	s.bigbluebutton = d.BigBlueButton
@@ -486,6 +493,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerPlugNmeet()
 	s.registerMeetingConnections()
 	s.registerAdminMeetings()
+	s.registerAdminApps()
 	return s
 }
 
@@ -517,6 +525,7 @@ var renamed = map[reflect.Type]string{
 	reflect.TypeFor[reader.Mark](): "ReaderMark",
 	// Generic names in their own package, named for it in the API.
 	reflect.TypeFor[conferenceauth.Connection](): "MeetingConnection",
+	reflect.TypeFor[appswitch.View]():            "OfferedApp",
 	reflect.TypeFor[passwords.State]():           "PasswordsState",
 	reflect.TypeFor[passwords.Settings]():        "PasswordsSettings",
 	reflect.TypeFor[mail.Settings]():             "MailServerSettings",

@@ -11,7 +11,7 @@ import { useUsable } from '../../lib/usable'
 import { useMedia } from '../../lib/media'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
-import { currentBoot } from '../../lib/boot'
+import { currentBoot, offered } from '../../lib/boot'
 import { whenIdle } from '../../lib/idle'
 import { lazyScreen, type Badge, type NewFileContext, type NewFileEntry, type SelectionAction } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
@@ -746,7 +746,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // A folder of audio files as one audiobook in the Library: opening
     // it in the reader adds it (the server says so when it has no audio).
     // Not in end-to-end folders: the server cannot read them.
-    { label: 'Add to Library', icon: 'book', hidden: !it.isDir || !!it.crypt, run: () => navigate('/reader/' + it.id) },
+    { label: 'Add to Library', icon: 'book', hidden: !it.isDir || !!it.crypt || !offered('reader'), run: () => navigate('/reader/' + it.id) },
     // A person's own Immich (Settings, Immich): a picture or video sent
     // there as a new asset.
     { label: 'Send to Immich', icon: 'upload', hidden: !immich || it.isDir || !!it.crypt || !isMedia(it.mime), run: () => void sendToImmich(it) },

@@ -105,7 +105,7 @@ test('admin: the address of the page that offered the apps opens Administration'
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   await page.goto('/admin/apps')
-  await expect(page).toHaveURL(/\/admin\/users$/)
-  await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
+  // Which apps the server offers has the address now (admin-apps.spec).
+  await expect(page.getByRole('heading', { name: 'Apps', level: 1 })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Get the apps' })).toHaveCount(0)
 })

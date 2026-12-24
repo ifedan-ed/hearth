@@ -18,6 +18,7 @@
 // registers it as a lazy opener); the editor (CodeMirror) only when Edit
 // is pressed; the compiler's WebAssembly in the worker, cached by the
 // browser after its first use.
+import { offered } from '../../../lib/boot'
 import { focusViewerClose } from '../viewerFocus'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { inApp } from '../../../lib/inApp'
@@ -151,7 +152,7 @@ export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { 
         {!inApp && <span className="vname">{item.name}</span>}
         {editing ? (
           <>
-            <IconButton icon="quote" label="Cite" onClick={() => setCiteOpen(true)} />
+            {offered('references') && <IconButton icon="quote" label="Cite" onClick={() => setCiteOpen(true)} />}
             <IconButton icon="eye" label="View" onClick={stopEditing} />
           </>
         ) : (

@@ -1241,6 +1241,37 @@ func (q *Queries) NextCRLNumber(ctx context.Context) (int64, error) {
 	return crl_number, err
 }
 
+const openSignRequests = `-- name: OpenSignRequests :many
+SELECT owner_id, count(*) AS open FROM sign_requests WHERE status = 'active' GROUP BY owner_id
+`
+
+type OpenSignRequestsRow struct {
+	OwnerID int64
+	Open    int64
+}
+
+// Requests sent and still waited for, by who sent them (Administration,
+// Apps, before signing is switched off).
+func (q *Queries) OpenSignRequests(ctx context.Context) ([]OpenSignRequestsRow, error) {
+	rows, err := q.db.Query(ctx, openSignRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OpenSignRequestsRow{}
+	for rows.Next() {
+		var i OpenSignRequestsRow
+		if err := rows.Scan(&i.OwnerID, &i.Open); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pastRetention = `-- name: PastRetention :many
 SELECT id, owner_id, name, status FROM sign_requests
 WHERE NOT legal_hold AND finished_at IS NOT NULL AND (

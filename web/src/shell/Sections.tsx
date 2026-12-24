@@ -31,7 +31,7 @@ function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: Sc
   const open = sections.find(at)
   // A section there is, but not for this account (an admin's page for a
   // group's admin, the settings of an app that is off).
-  const barred = !open && [...(kind === 'admin' ? adminSections : []), ...registry.modules.flatMap((m) => m[kind] ?? [])].some(at)
+  const barred = !open && [...(kind === 'admin' ? adminSections : []), ...registry.all.flatMap((m) => m[kind] ?? [])].some(at)
   const title = kind === 'settings' ? 'Settings' : 'Administration'
   useEffect(() => {
     if (!open && !barred && sections.length) navigate(base + sections[0].id, true)

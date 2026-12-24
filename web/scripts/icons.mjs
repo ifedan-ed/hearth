@@ -96,6 +96,8 @@ const icons = {
   fitWidth: 'mdiArrowExpandHorizontal',
   fitPage: 'mdiFitToPageOutline',
   circle: 'mdiCheckboxBlankCircleOutline',
+  // A filled dot (Fill & Sign's dot mark).
+  dot: 'mdiCircleMedium',
   circleCheck: 'mdiCheckboxMarkedCircleOutline',
   // Selecting in lists (ui/selection): a list's Select, the bar's Select all.
   select: 'mdiCheckboxMultipleMarkedOutline',
@@ -250,6 +252,8 @@ const icons = {
   filters: 'mdiImageFilterVintage',
   arrow: 'mdiArrowTopRight',
   watermark: 'mdiWatermark',
+  // The picture editor's colour picker.
+  eyedropper: 'mdiEyedropper',
   resize: 'mdiResize',
   place: 'mdiMapMarkerOutline',
   pictures: 'mdiImageMultipleOutline',

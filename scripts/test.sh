@@ -133,7 +133,7 @@ docker run -d --name "$s3" -p 127.0.0.1::9000 -e MINIO_ROOT_USER=hearthtest -e M
 docker run -d --name "$qd" -e QDRANT__SERVICE__API_KEY="$pass" -e QDRANT__TELEMETRY_DISABLED=true \
   -p 127.0.0.1::6333 --tmpfs /qdrant/storage qdrant/qdrant:v1.20.2 >/dev/null
 vwimage=hearth-test-vaultwarden:local
-/usr/local/bin/loadwait docker build -q -t "$vwimage" --build-arg HEARTH_URL="http://localhost:${E2E_PORT:-18930}" deploy/vaultwarden >/dev/null
+scripts/lib/loadwait docker build -q -t "$vwimage" --build-arg HEARTH_URL="http://localhost:${E2E_PORT:-18930}" deploy/vaultwarden >/dev/null
 vwport=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 docker run -d --name "$vw" -p "127.0.0.1:$vwport:80" --tmpfs /data -e ADMIN_TOKEN="$pass$pass" -e SIGNUPS_ALLOWED=false \
   -e INVITATIONS_ALLOWED=false -e WEB_VAULT_ENABLED=true -e WEB_VAULT_FOLDER=/vault-pages -e DOMAIN="http://localhost:$vwport" \

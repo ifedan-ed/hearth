@@ -431,7 +431,10 @@ jobs:
       # in it), and not uploaded if anything is found.
       - name: Check the outputs
         id: check
-        if: ${{ !cancelled() }}
+        # In a contributor's fork there is no word list, so nothing is
+        # checked, nothing uploaded and no report made: the shard's own
+        # log has the result.
+        if: ${{ !cancelled() && github.repository == 'ifedan-ed/hearth' }}
         env:
           DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
           SPECS: ${{ inputs.specs }}
@@ -492,7 +495,7 @@ jobs:
     # failures' screenshots and traces), and a JSON one that
     # scripts/gh-test.sh reads to list the failing tests.
     needs: e2e
-    if: ${{ !cancelled() && needs.e2e.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.e2e.result != 'skipped' && github.repository == 'ifedan-ed/hearth' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

@@ -1,6 +1,7 @@
 // Files: the app's frame (its navigation, the trash and the quota at its
 // foot) around the browser and the other views. Loaded on first visit,
 // with its own styles.
+import { offered } from '../../lib/boot'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { HostedNav } from '../../shell/HostedNav'
@@ -29,7 +30,7 @@ export default function Files(props: ScreenProps) {
   // Files settings: the address for WebDAV clients.
   const [settings, setSettings] = useState(false)
   const registry = useRegistry()
-  const nav = registry.modules.find((m) => m.id === 'files')?.nav ?? []
+  const nav = registry.modules.find((m) => m.id === 'files')?.nav?.filter((n) => n.id !== 'spaces' || offered('spaces')) ?? []
   // A view another module shows inside Files (the Library).
   const hosted = registry.hostedFor('files', path, boot)
   const seg = path.split('/')[2] ?? ''

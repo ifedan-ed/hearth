@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -466,6 +467,23 @@ func TestScratchDirApartFromData(t *testing.T) {
 			t.Errorf("%s refused: %v", c.scratch, err)
 		case c.refused != "" && (err == nil || !strings.Contains(err.Error(), c.refused)):
 			t.Errorf("%s: want refused naming %s, got %v", c.scratch, c.refused, err)
+		}
+	}
+}
+
+// APPS_OFF names apps by their ids; one Hearth does not know, or Files,
+// which every app stands on, stops the start.
+func TestAppsOff(t *testing.T) {
+	m := base()
+	m["APPS_OFF"] = " deck, forms ,"
+	c, err := load(env(m), files(key))
+	if err != nil || !slices.Equal(c.AppsOff, []string{"deck", "forms"}) {
+		t.Fatalf("%v %v", c, err)
+	}
+	for _, id := range []string{"files", "chess"} {
+		m["APPS_OFF"] = "deck," + id
+		if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), `APPS_OFF: "`+id+`"`) {
+			t.Errorf("%s: %v", id, err)
 		}
 	}
 }

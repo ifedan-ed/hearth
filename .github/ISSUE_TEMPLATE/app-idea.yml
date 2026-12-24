@@ -1,0 +1,50 @@
+name: Idea for an app
+description: Talk about a new app, or a large change to one, before writing it
+title: "App idea: "
+labels: [app idea]
+body:
+  - type: markdown
+    attributes:
+      value: "[CONTRIBUTING.md](https://github.com/ifedan-ed/hearth/blob/main/CONTRIBUTING.md) says what fits in Hearth."
+  - type: input
+    id: job
+    attributes:
+      label: What is it for, in one sentence?
+      placeholder: A shared shopping list for a household
+    validations:
+      required: true
+  - type: textarea
+    id: who
+    attributes:
+      label: Who uses it, and what do they do with it?
+      description: An ordinary day with it, step by step. A sketch helps.
+    validations:
+      required: true
+  - type: textarea
+    id: rights
+    attributes:
+      label: Who may see and change what?
+      description: For example, one's own things, a team's, everyone's; and guests.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do people do this today, in Hearth or elsewhere?
+  - type: textarea
+    id: outside
+    attributes:
+      label: Does it need anything outside the server?
+      description: Another service, a large library, a device. "No" is a good answer.
+    validations:
+      required: true
+  - type: dropdown
+    id: writing
+    attributes:
+      label: Would you write it?
+      options:
+        - "Yes"
+        - With help
+        - "No, it is an idea for somebody else"
+    validations:
+      required: true

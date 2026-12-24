@@ -252,6 +252,28 @@ func allowPrefix(a string) (netip.Prefix, error) {
 	return netip.PrefixFrom(ip, ip.BitLen()), nil
 }
 
+// AppOn and SetAppOn are Office's switch as Administration, Apps works it
+// (appswitch.Switch): the same setting as Office's own page. Office is set
+// up once its addresses are given.
+func (s *Service) AppOn(ctx context.Context) (ready, on bool, err error) {
+	set, err := s.current(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	on = set.Enabled
+	set.Enabled = true
+	return set.ready() == nil, on, nil
+}
+
+// SetAppOn switches Office on or off and changes nothing else.
+func (s *Service) SetAppOn(ctx context.Context, on bool) error {
+	if err := s.q.SetOfficeEnabled(ctx, on); err != nil {
+		return err
+	}
+	s.forget()
+	return nil
+}
+
 // Configure switches Office on or off and sets the addresses alone, for
 // `hearth office set` on a new deploy; the rest keeps its stored values.
 func (s *Service) Configure(ctx context.Context, enabled bool, ho EngineAddrs, wopiURL string, allow []string) (AdminView, error) {

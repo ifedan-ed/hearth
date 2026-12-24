@@ -15,6 +15,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=ocr/bin
 rm -rf "$out"
-/usr/local/bin/loadwait docker buildx build --target ocr-out --output "type=local,dest=$out" .
+scripts/lib/loadwait docker buildx build --target ocr-out --output "type=local,dest=$out" .
 ls -l "$out" "$out/models"/*
 "$out/hearth-ocr" version

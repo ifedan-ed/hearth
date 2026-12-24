@@ -258,7 +258,7 @@ func (h *Handler) home(req *request, k kind) ([]pim.Collection, error) {
 	}
 	var out []pim.Collection
 	for _, c := range all {
-		if (k == kBookHome) == (c.Kind == pim.KindAddressBook) {
+		if (k == kBookHome) == (c.Kind == pim.KindAddressBook) && !h.off(req.ctx, c) {
 			out = append(out, c)
 		}
 	}

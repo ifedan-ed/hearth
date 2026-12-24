@@ -416,9 +416,13 @@ func (s *Server) registerSettings() {
 // (push.Service.TalkOn). By the session's kind and not the app's build, so
 // apps already installed obey. A browser's session, and one the phone app
 // opened for a web view, hides nothing.
+//
+// Those of apps switched off on this server are shown to nobody; with the
+// app on again they are back.
 func (s *Server) hiddenKinds(ctx context.Context, sess *session.Session) []string {
+	off := s.switches.Bell(ctx)
 	if sess == nil || !sess.App || s.push == nil {
-		return nil
+		return off
 	}
-	return s.push.HiddenInApps(ctx, sess.UserID)
+	return append(off, s.push.HiddenInApps(ctx, sess.UserID)...)
 }

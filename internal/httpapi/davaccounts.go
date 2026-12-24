@@ -152,6 +152,12 @@ func davProfileExpiredPage() *davProfileDownloadOutput {
 // Files and DAV for Android's account, and for a profile whatever its
 // chosen mailboxes need (mailprov.ProfileScope).
 func (s *Server) davAccount(ctx context.Context, device, scope string) (auth.AppPassword, string, error) {
+	if scope == auth.ScopeDAV && s.switches.Off(ctx, "calendar") {
+		// Nothing left for the password to open.
+		if err := s.switches.Refuse(ctx, "contacts"); err != nil {
+			return auth.AppPassword{}, "", err
+		}
+	}
 	return s.auth.CreateAppPassword(ctx, principal(ctx).User.ID, auth.DavAccountName(device), scope)
 }
 
@@ -311,7 +317,7 @@ func (s *Server) registerDavAccounts() {
 				mail[i] = mobileconfig.Exchange{Host: b.Host, Email: b.Address, Password: b.Password, Hearth: b.Hearth}
 			}
 			body, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: s.cfg.PublicURL, Name: name, Username: u.Username, Password: p.Secret,
-				Mail: mail})
+				Mail: mail, NoContacts: s.switches.Off(ctx, "contacts"), NoCalendars: s.switches.Off(ctx, "calendar")})
 			if err != nil {
 				return nil, err
 			}

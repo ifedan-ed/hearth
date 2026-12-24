@@ -18,13 +18,13 @@ const web = resolve(import.meta.dirname, '..')
 let site = ''
 const url = (p: string) => pathToFileURL(join(site, p)).href
 
-// The build mirror contains the full manual. The six engineering notes and
+// The build mirror contains the full manual. The five engineering notes and
 // publication rules used for the technical reference stay in the source
 // checkout. Exercise that same generator in a private test directory with
 // small reference inputs there, as we do for the OpenAPI download. Never
 // change the publication script or let a partial checkout pass unnoticed.
 function siteBuilder() {
-  const sources = ['development', 'design', 'protocols', 'sync-api', 'talk-format', 'signup-hooks']
+  const sources = ['development', 'protocols', 'sync-api', 'talk-format', 'signup-hooks']
   if (existsSync(join(web, '../scripts/export')) ||
       sources.some((name) => existsSync(join(web, '../docs', name + '.md')))) {
     return 'scripts/docs-site.mjs'
@@ -43,7 +43,6 @@ function siteBuilder() {
   const table = '\n\n| Property name | What the client receives |\n| --- | --- |\n| Long property name | A value in the response. |\n'
   const notes = [
     '# Development\n\n## Layout\n\nSource folders.\n\n## Building\n\nBuild steps.',
-    '# Design\n\n## How to add a module\n\nRegister it.',
     '# WebDAV, CalDAV and CardDAV',
     '# The sync API\n\nBy example-author.\n\n## Block transfer' + table + '\n## 18. Open points\n\nUnsettled.',
     '# Talk formats' + table,
@@ -107,7 +106,7 @@ test('the front page introduces the guides; the column lists the pages once', as
 test('the technical reference: its pages, notes, drawing and tables', async ({ page }) => {
   await page.goto(url('reference/index.html'))
   await expect(page.locator('article h1')).toHaveText('Technical reference')
-  await expect(page.locator('#toc .cap').nth(2).locator('xpath=following-sibling::ul[1]/li/a')).toHaveText(['Architecture', 'Building from source', 'Running the tests', 'Adding a module', 'HTTP API', 'API operations', 'WebDAV, CalDAV and CardDAV', 'Sync API', 'Talk formats', 'Sign-up hooks'])
+  await expect(page.locator('#toc .cap').nth(2).locator('xpath=following-sibling::ul[1]/li/a')).toHaveText(['Architecture', 'Building from source', 'Running the tests', 'Adding a module', 'Your first app', 'HTTP API', 'API operations', 'WebDAV, CalDAV and CardDAV', 'Sync API', 'Talk formats', 'Sign-up hooks'])
   await expect(page.locator('.version')).toHaveCount(1)
   await page.goto(url('reference/sync-api.html'))
   await expect(page.locator('h1')).toContainText('The sync API')
@@ -168,7 +167,7 @@ test('a deep page: breadcrumb, its sections in the column, previous and next', a
   const h2 = await page.locator('article h2').count()
   await expect(open.locator('.here a')).toHaveCount(h2)
   await expect(page.locator('.pager .prev')).toContainText('Installing and updating')
-  await expect(page.locator('.pager .next')).toContainText('Users and groups')
+  await expect(page.locator('.pager .next')).toContainText('Choosing the apps')
   if (phone(page)) {
     await noSideways(page)
     await shot(page, 'deep')

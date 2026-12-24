@@ -282,6 +282,8 @@ func (s *Server) homeData(ctx context.Context, p *Principal, layout string, hidd
 		}()
 	}
 	u := fuser(p)
+	// The sections of apps switched off on this server are nobody's.
+	hidden = slices.Concat(hidden, s.switches.Home(ctx))
 	for _, id := range homeSections[layout] {
 		if slices.Contains(hidden, id) {
 			continue

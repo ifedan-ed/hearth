@@ -66,16 +66,28 @@ The documentation is at https://docs.hearthsuite.cloud, in three manuals:
   the architecture, building from source, the tests, adding a module,
   the HTTP API and its operations, WebDAV, CalDAV and CardDAV, the sync
   API, the Talk formats and the sign-up hooks (source in
-  docs/manual/reference and the files below)
+  docs/manual/reference and in docs/)
 
-- How each part works: [docs/features.md](docs/features.md)
-- Sync and DAV for apps: [docs/protocols.md](docs/protocols.md), with
-  the [sync API](docs/sync-api.md) and the [Talk format](docs/talk-format.md)
-- Building, the code's layout and the tests: [docs/development.md](docs/development.md)
-- Running the live server (commands, backups, logs, the database,
-  deploying through ops-ansible): [docs/operations.md](docs/operations.md)
-- The working rules for changes: AGENTS.md; the project's notes
-  (roadmap, decisions, progress, plans) are in docs/
+- Building from source and the tests:
+  [building](docs/manual/reference/building.md) and
+  [testing](docs/manual/reference/testing.md)
+- Interfaces for other programs: the
+  [HTTP API](https://docs.hearthsuite.cloud/reference/http-api.html),
+  [WebDAV, CalDAV and CardDAV](https://docs.hearthsuite.cloud/reference/dav.html),
+  the [sync API](https://docs.hearthsuite.cloud/reference/sync-api.html)
+  and the [Talk formats](https://docs.hearthsuite.cloud/reference/talk-format.html)
+
+The working notes stay in the main repository and are not in the copy on
+GitHub: AGENTS.md (the working rules), docs/features.md (how each part
+works), docs/development.md, docs/operations.md (running the live server),
+and the roadmap, decisions, progress and plans in docs/.
+
+## Contributing
+
+People add apps to Hearth by writing them into it and proposing them on
+GitHub. [CONTRIBUTING.md](CONTRIBUTING.md) says what fits and how it
+goes, and [Your first app](docs/manual/reference/first-app.md) builds a
+small one step by step.
 
 ## Licence
 

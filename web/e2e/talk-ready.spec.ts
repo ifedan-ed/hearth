@@ -3,9 +3,12 @@
 // person's picture; the level bar hears the microphone; the speaker is
 // tried; what is off stays off the next time; a refusal, a missing or a
 // pulled out device is a sentence and joining still works; the devices
-// are let go of. The page's answers are stood in for, so this part needs
-// no LiveKit. With E2E_CALLS=1 the picture goes on into a real call without
-// the camera opening again, and the call's own Devices are looked at.
+// are let go of. The page's answers are stood in for, but Chromium's
+// camera needs a server with LiveKit (E2E_CALLS=1): without one Hearth
+// forbids it on its pages (Permissions-Policy, camera=()), and these tests
+// skip there. With it
+// the picture also goes on into a real call without the camera opening
+// again, and the call's own Devices are looked at.
 // Chromium and Firefox have a stand-in camera and microphone; Safari's
 // engine on Linux has none, so there the page makes them (safariDevices).
 // Screenshots rd1-rd8.
@@ -22,6 +25,12 @@ const test = base.extend<object, object>({
       : browserName === 'firefox' ? { firefoxUserPrefs: { ...firefoxPrefs, 'media.autoplay.default': 1 } } : {})
   }, { scope: 'worker' }],
 })
+
+// needsCamera skips where Hearth forbids the camera and the browser obeys:
+// Chromium. Firefox does not know the header, and for Safari's engine the
+// page makes the camera itself.
+const needsCamera = (browserName: string) =>
+  test.skip(browserName === 'chromium' && !process.env.E2E_CALLS_PORT, 'E2E_CALLS=1: Hearth allows the camera only where calls are on')
 
 type Media = { asked: MediaStreamConstraints[]; tracks: MediaStreamTrack[]; refuse: string; sinks: string[] }
 const media = (page: Page) => page.evaluate(() => {
@@ -147,6 +156,7 @@ const moving = (page: Page) => page.evaluate(async () => {
 })
 
 test('ready: the person sees, hears and chooses before joining, and nothing is asked without a press', async ({ page, browserName }, info) => {
+  needsCamera(browserName)
   const policy = watchPolicy(page)
   if (browserName === 'webkit') await safariDevices(page)
   await watchMedia(page)
@@ -237,6 +247,7 @@ test('ready: the person sees, hears and chooses before joining, and nothing is a
 })
 
 test('ready: the picture moves every time the camera is turned on', async ({ page, browserName }) => {
+  needsCamera(browserName)
   // Safari's engine left two in five standing until the picture was given
   // to the element again (Ready.tsx, showOn).
   test.setTimeout(90_000)
@@ -252,6 +263,7 @@ test('ready: the picture moves every time the camera is turned on', async ({ pag
 })
 
 test('ready: refused, missing or pulled out is a sentence, and Join still works', async ({ page, browserName }, info) => {
+  needsCamera(browserName)
   const policy = watchPolicy(page)
   if (browserName === 'webkit') await safariDevices(page)
   await watchMedia(page, 'NotAllowedError')

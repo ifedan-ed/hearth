@@ -74,7 +74,21 @@ type Service struct {
 	mail   Mailer
 	origin string
 	log    *slog.Logger
+	// apps says which notifications belong to an app that is off (SetApps;
+	// nil: none).
+	apps Apps
 }
+
+// Apps says whether a notification is not to be made, because the app it
+// is from, or leads to, is switched off on this server
+// (internal/appswitch).
+type Apps interface {
+	Mutes(ctx context.Context, kind, link string) bool
+}
+
+// SetApps gives the Service the switches. Set once at start, before any
+// Notify.
+func (s *Service) SetApps(a Apps) { s.apps = a }
 
 // New makes the Service. push is nil where no phone is ever told (tests
 // and command-line tools); the server always passes internal/push.
@@ -122,7 +136,7 @@ func (s *Service) mailMention(ctx context.Context, userID int64, subject, link s
 // stop). Nothing is sent when mail is not set up or the person has no
 // address.
 func (s *Service) MailTo(ctx context.Context, userID int64, subject, link, stop string) {
-	if s.mail == nil {
+	if s.mail == nil || s.apps != nil && s.apps.Mutes(ctx, "", link) {
 		return
 	}
 	go s.mailOne(ctx, userID, subject, link, stop, store.New(s.pool).NotificationMailAddress)
@@ -150,6 +164,11 @@ func (s *Service) mailOne(ctx context.Context, userID int64, subject, link, stop
 // called once that transaction has committed: a tab must not hear of a
 // notification that then rolls back.
 func (s *Service) Notify(ctx context.Context, q *store.Queries, userID int64, kind, subject, link string) (func(), error) {
+	if s.apps != nil && s.apps.Mutes(ctx, kind, link) {
+		// Not kept for later either: a reminder is of no use once its
+		// time has passed.
+		return func() {}, nil
+	}
 	if q == nil {
 		q = store.New(s.pool)
 	}

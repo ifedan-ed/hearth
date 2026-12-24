@@ -280,7 +280,7 @@ func (r *Registry) Offered(name string, settings map[string]string) (*Tool, bool
 // for every tool of every offer and for every call, so it asks nothing:
 // map lookups only.
 func (r *Registry) usable(t *Tool, settings map[string]string) bool {
-	if t.Needs != nil && !t.Needs() || t.Setting != "" && settings[t.Setting] == "" || settings[Off(r.group[t.Name])] != "" {
+	if t.Needs != nil && !t.Needs() || t.Setting != "" && settings[t.Setting] == "" || settings[Off(r.group[t.Name])] != "" || settings[OffTool(t.Name)] != "" {
 		return false
 	}
 	return r.areaOff(t.Name, settings) == ""
@@ -323,6 +323,10 @@ func (r *Registry) NotOffered(name string, settings map[string]string) string {
 // offered, loaded or run. The person's four areas are not switched by
 // module but by what each tool reaches (PersonOff, areas.go).
 func Off(module string) string { return "off:" + module }
+
+// OffTool is the turn's setting that keeps one tool from everybody: the
+// app it works on is switched off on this server (internal/appswitch).
+func OffTool(name string) string { return "off-tool:" + name }
 
 // PersonOff is the turn's setting saying a person, or their
 // organisation's policy, keeps the Copilot out of one of their areas

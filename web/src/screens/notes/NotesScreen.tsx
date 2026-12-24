@@ -35,7 +35,7 @@ import '../../ui/shared.css'
 
 const SavePage = lazy(() => import('./SavePage'))
 // The import dialog, with its styles, loads when it is opened.
-const ImportDialog = lazy(() => import('./Import').then((m) => ({ default: m.ImportDialog })))
+const ImportDialog = lazy(() => import('./Import'))
 // Choosing a colour or a section, when it is asked.
 const ColourDialog = lazy(() => import('./Choose').then((m) => ({ default: m.ColourDialog })))
 const PlaceSection = lazy(() => import('./Choose').then((m) => ({ default: m.PlaceSection })))

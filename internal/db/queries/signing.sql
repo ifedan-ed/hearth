@@ -304,3 +304,8 @@ WHERE owner_id = $1 ORDER BY updated_at DESC LIMIT 200;
 
 -- name: DeleteSignDraft :execrows
 DELETE FROM sign_drafts WHERE id = $1 AND owner_id = $2;
+
+-- Requests sent and still waited for, by who sent them (Administration,
+-- Apps, before signing is switched off).
+-- name: OpenSignRequests :many
+SELECT owner_id, count(*) AS open FROM sign_requests WHERE status = 'active' GROUP BY owner_id;

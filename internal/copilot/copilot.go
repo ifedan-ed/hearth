@@ -154,11 +154,21 @@ type Deps struct {
 	// answers aloud in (reader.CheckVoice); nil: only the Reader's own
 	// voice may be chosen.
 	CheckVoice func(ctx context.Context, model, voice string) error
-	Log        *slog.Logger
+	// Apps are the apps this server has switched off (internal/appswitch):
+	// a tool that works on one is not offered. nil: none are.
+	Apps Apps
+	Log  *slog.Logger
+}
+
+// Apps says which apps are off, and which tools go with them.
+type Apps interface {
+	Off(ctx context.Context, id string) bool
+	Tools(ctx context.Context) []string
 }
 
 // Service is the Copilot.
 type Service struct {
+	apps Apps
 	q    *store.Queries
 	pool *pgxpool.Pool
 	llm  *llm.Client
@@ -224,7 +234,7 @@ func New(d Deps) *Service {
 	if err != nil {
 		panic("copilot: " + err.Error())
 	}
-	s := &Service{q: store.New(d.Pool), pool: d.Pool, llm: d.LLM, files: d.Files, extract: d.Extract, index: d.Index, inst: d.Instance, log: d.Log,
+	s := &Service{apps: d.Apps, q: store.New(d.Pool), pool: d.Pool, llm: d.LLM, files: d.Files, extract: d.Extract, index: d.Index, inst: d.Instance, log: d.Log,
 		tools: reg, run: tool.NewRunner(tool.Slots, d.Log), stops: newStopper(d.KV, d.Log), now: time.Now,
 		docs: documents.Deps{Files: d.Files, PDF: d.Documents, Origin: d.Origin}, kv: d.KV, jobs: d.Jobs, hub: d.Hub, accentOf: d.Accent,
 		logoOf: d.Logo, images: d.Images, checkVoice: d.CheckVoice,

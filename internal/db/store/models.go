@@ -80,6 +80,11 @@ type AppReport struct {
 	CreatedAt time.Time
 }
 
+type AppsOff struct {
+	App       string
+	UpdatedAt time.Time
+}
+
 type ApptBooking struct {
 	ID                        int64
 	PageID                    *int64

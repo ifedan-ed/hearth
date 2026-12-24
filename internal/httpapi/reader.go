@@ -333,6 +333,9 @@ func (s *Server) registerReader() {
 	register(s, huma.Operation{OperationID: "reader-export-notes", Method: http.MethodPost, Path: "/reader/library/highlights/notes", Tags: tags,
 		Summary: "Your highlights as a new page in Notes", DefaultStatus: 201}, Browser,
 		func(ctx context.Context, in *readerToNotesInput) (*readerToNotesOutput, error) {
+			if err := s.switches.Refuse(ctx, "notes"); err != nil {
+				return nil, err
+			}
 			u := fuser(principal(ctx))
 			data, _, name, err := s.reader.Export(ctx, u, in.Body.File, reader.ExportMarkdown)
 			if err != nil {

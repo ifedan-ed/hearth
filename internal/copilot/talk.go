@@ -76,7 +76,7 @@ func (s *Service) ChatTask(ctx context.Context, p Person, t ChatTask, text func(
 	if err != nil {
 		return DocTaskResult{}, err
 	}
-	if !row.CopilotEnabled {
+	if !s.on(ctx, row.CopilotEnabled) {
 		return DocTaskResult{}, ErrOff
 	}
 	var b strings.Builder

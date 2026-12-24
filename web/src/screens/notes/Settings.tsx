@@ -6,7 +6,7 @@ import { Button } from '../../ui/ui'
 import './notes.css'
 
 const Clipper = lazy(() => import('./Clipper'))
-const ImportDialog = lazy(() => import('./Import').then((m) => ({ default: m.ImportDialog })))
+const ImportDialog = lazy(() => import('./Import'))
 
 export function NotesSettings() {
   const [importing, setImporting] = useState(false)

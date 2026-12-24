@@ -5,6 +5,7 @@
 // and picture edits, form fields, redaction, OCR, compression, export,
 // comparison) runs on the server (internal/pdfops), which answers with
 // the new version, and the document is drawn again where one was.
+import { offered } from '../../lib/boot'
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { arrival, Link, navigate } from '../../lib/router'
@@ -1183,7 +1184,7 @@ export default function Workspace({ path }: ScreenProps) {
     ...(signInMore ? [sign] : []),
     ...(info?.canShare ? [{ label: 'Request signatures', icon: 'send' as IconName, run: () => void openNext(requesting) }] : []),
     ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
-    { label: 'Read', icon: 'read', run: () => void openNext(`/reader/${id}`) },
+    ...(offered('reader') ? [{ label: 'Read', icon: 'read' as IconName, run: () => void openNext(`/reader/${id}`) }] : []),
     ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
     ...(info && (info.signed ?? 0) > 0 ? [{ label: 'Verify signatures', icon: 'certificate' as IconName, run: () => void openNext(`/pdf/signing/verify?file=${id}`) }] : []),
   ]
@@ -1221,7 +1222,7 @@ export default function Workspace({ path }: ScreenProps) {
             {!inApp && <span className="pdf-name" title={info?.name}>{info?.name ?? ''}</span>}
             {!narrow && badges}
             <span className="pdf-spacer" />
-            {!narrow && info && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`}><Icon name="read" size={20} /><span>Read</span></Link>}
+            {!narrow && info && offered('reader') && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`}><Icon name="read" size={20} /><span>Read</span></Link>}
             {!narrow && info && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`}><Icon name="signature" size={20} /><span>Sign</span></Link>}
             {!narrow && info?.canShare && <Link onClick={follow} className="btn btn-ghost pdf-link pdf-request" aria-label="Request signatures" title="Request signatures" href={requesting}><Icon name="send" size={20} /><span>Request signatures</span></Link>}
             {!narrow && saveButton}

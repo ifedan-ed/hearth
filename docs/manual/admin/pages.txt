@@ -4,6 +4,7 @@
 quick-start
 install
 configuration
+apps-offered
 users
 signin
 security-policies

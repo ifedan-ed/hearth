@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 out=internal/notes/importer/onenote/wasm
 tmp=$(mktemp -d .onenote-build.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
-/usr/local/bin/loadwait docker buildx build --target onenote-out --output "type=local,dest=$tmp" .
+scripts/lib/loadwait docker buildx build --target onenote-out --output "type=local,dest=$tmp" .
 install -m 644 "$tmp/hearth-onenote.wasm" "$out/hearth-onenote.wasm"
 ls -l "$out/hearth-onenote.wasm"
 sha256sum "$out/hearth-onenote.wasm"

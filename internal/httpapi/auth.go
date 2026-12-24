@@ -61,10 +61,14 @@ type Boot struct {
 	// dialog offers; the server judges every share and link by itself.
 	Sharing *orgpolicy.Sharing `json:"sharing,omitempty"`
 	// CSRF goes back in X-CSRF-Token on every changing request.
-	CSRF   string      `json:"csrf,omitempty"`
-	User   *users.User `json:"user,omitempty"`
-	Apps   []App       `json:"apps"`
-	Unread int64       `json:"unread"`
+	CSRF string      `json:"csrf,omitempty"`
+	User *users.User `json:"user,omitempty"`
+	Apps []App       `json:"apps"`
+	// Off are the web modules of the apps switched off on this server
+	// (internal/appswitch), the parts that are no app of their own too;
+	// absent when every app is on. Signed in only.
+	Off    []string `json:"off,omitempty"`
+	Unread int64    `json:"unread"`
 	// MailUnread is unread inbox mail over every mailbox, as last counted
 	// (no mail server is asked for it); Mail is the mail screen's own
 	// starting data, on /mail pages only.
@@ -164,7 +168,15 @@ type PDFBoot struct {
 //
 // Spaces is a team feature, not a default app (docs/spaces.md): it is listed
 // only for people in a team with a space, or given a space.
+//
+// An app that is switched off on this server (Administration, Apps) is
+// nobody's.
 func (s *Server) apps(ctx context.Context, u *users.User) []App {
+	off := s.switches.All(ctx)
+	return slices.DeleteFunc(s.appsOf(ctx, u), func(a App) bool { return slices.Contains(off, a.ID) })
+}
+
+func (s *Server) appsOf(ctx context.Context, u *users.User) []App {
 	out := []App{{ID: "home", Name: "Dashboard", Path: "/"}}
 	if u.Kind != users.KindGuest {
 		// Guests have no mailboxes here.
@@ -352,7 +364,7 @@ func (s *Server) bootFor(r *http.Request) Boot {
 	}
 	// The mail screen's own data rides along on its pages only: on any
 	// other page it would cost a mail server round trip for nothing.
-	if b.SignedIn && s.mail != nil && b.User.Kind != users.KindGuest && (r.URL.Path == "/mail" || strings.HasPrefix(r.URL.Path, "/mail/")) {
+	if b.SignedIn && s.mail != nil && !slices.Contains(b.Off, "mail") && b.User.Kind != users.KindGuest && (r.URL.Path == "/mail" || strings.HasPrefix(r.URL.Path, "/mail/")) {
 		if mb, err := s.mail.Boot(r.Context(), mailUser(b.User.ID, b.User.Username, b.User.Email, b.User.DisplayName, b.User.Kind)); err == nil {
 			b.Mail = &mb
 		} else {
@@ -401,6 +413,8 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 	// The Copilot's panel is there exactly when its app is: one check.
 	b := Boot{SignedIn: true, CSRF: sess.CSRF, User: &u, Apps: apps, Unread: unread, Confirmed: s.auth.Confirmed(sess),
 		Theming: s.themingFor(ctx, u.ID), Copilot: appListed(apps, "copilot")}
+	b.Off = s.switches.Modules(ctx)
+	off := func(id string) bool { return slices.Contains(b.Off, id) }
 	s.meetingOptions(&b, &u)
 	if sess.Due != nil && !u.TwoFactor {
 		b.TwoFactorDue = sess.Due
@@ -421,17 +435,19 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 		// A web view's session follows its app's, which locks instead.
 		b.IdleMinutes = sess.IdleMinutes
 	}
-	if s.mail != nil && u.Kind != users.KindGuest {
+	if s.mail != nil && u.Kind != users.KindGuest && !off("mail") {
 		_, b.MailUnread = s.mail.Unread(ctx, u.ID)
 	}
 	// What opens in Office, so Files and the app menu offer it with no
 	// request of their own (also in the sign-in answer, which is a Boot).
-	b.Office = s.officeBoot(ctx, u.ID)
-	if s.pdf.Enabled() {
-		b.PDF = &PDFBoot{OCR: s.pdftools.OCRReady(), Timestamps: s.pdf.TSA() != "", Convert: s.pdftools.Converts(ctx), Codes: s.signing != nil && s.signing.CodesOn()}
+	if b.Office = s.officeBoot(ctx, u.ID); b.Office != nil && off("office") {
+		b.Office = &office.Capabilities{Extensions: []string{}, Edit: []string{}, Format: b.Office.Format}
+	}
+	if s.pdf.Enabled() && !off("pdf") {
+		b.PDF = &PDFBoot{OCR: s.pdftools.OCRReady(), Timestamps: s.pdf.TSA() != "", Convert: s.pdftools.Converts(ctx) && !off("office"), Codes: s.signing != nil && s.signing.CodesOn()}
 	}
 	b.Pictures = s.pictures.Enabled()
-	b.Timeline = s.photos != nil && u.Kind != users.KindGuest
+	b.Timeline = s.photos != nil && u.Kind != users.KindGuest && !off("photos")
 	if s.immich != nil && u.Kind != users.KindGuest {
 		b.Immich, b.ImmichSend = s.immich.Capabilities(ctx, u.ID)
 	}

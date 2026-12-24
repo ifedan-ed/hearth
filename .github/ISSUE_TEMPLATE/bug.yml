@@ -1,0 +1,39 @@
+name: Something does not work
+description: A fault in Hearth
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Is it a way into Hearth or to somebody else's data? Then do not write it here: use Security > Report a vulnerability. Leave out names, addresses, passwords and anything private, also in pictures."
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Step by step, so that somebody else can do the same.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hearth's version
+      description: The image's tag, or the commit you built.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Browser or app, and device
+      placeholder: Firefox 128 on Windows; Safari on an iPhone 15
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: What the server's log says at that moment
+      render: text

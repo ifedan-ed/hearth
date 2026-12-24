@@ -18,10 +18,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"hearth/internal/apps"
 	"hearth/internal/bigbluebutton"
 	"hearth/internal/conferenceapi"
 	"hearth/internal/nativeapp"
@@ -120,9 +122,13 @@ type Config struct {
 	MeetingSources map[string]string `json:"-"`
 	Jobs           Jobs
 	Photos         Photos
-	Immich         Immich
-	WebAssets      WebAssets
-	Backup         Backup
+	// APPS_OFF: apps this server does not offer, by their ids
+	// (internal/apps), separated by commas; default none. They cannot be
+	// turned on in Administration, Apps.
+	AppsOff   []string
+	Immich    Immich
+	WebAssets WebAssets
+	Backup    Backup
 
 	// MIGRATE_ON_START: apply database migrations when serving starts
 	// (default true). Set false where a separate step runs `hearth migrate`
@@ -372,6 +378,18 @@ type Backup struct {
 	// its own on the same server (DATABASE_URL's role needs CREATEDB) and
 	// drops it after.
 	TestDatabaseURL string
+}
+
+// AppsOff reads APPS_OFF: apps by their ids (internal/apps), separated by
+// commas. Files, which every app stands on, cannot be among them.
+func (r *reader) appsOff() []string {
+	off := r.list("APPS_OFF")
+	for _, id := range off {
+		if !slices.Contains(apps.IDs(), id) {
+			r.fail("APPS_OFF: %q is not an app that can be turned off (they are %s)", id, strings.Join(apps.IDs(), ", "))
+		}
+	}
+	return off
 }
 
 // Photos is the Photos module (internal/photos, docs/photos.md).
@@ -1110,6 +1128,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	if c.Backup.Restic != "" && c.Backup.WorkDir == "" {
 		r.fail("BACKUP_WORK_DIR is required with BACKUP_RESTIC")
 	}
+	c.AppsOff = r.appsOff()
 	c.Photos = Photos{
 		Enabled:   r.oneOf("PHOTOS", "on", "on", "off") == "on",
 		RateDay:   r.int("PHOTOS_RATE_DAY", 60, 0, 100000),

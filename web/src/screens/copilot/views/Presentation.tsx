@@ -14,6 +14,7 @@
 //
 // Its own chunk with the viewer (PresentationViewer.tsx), loaded when a
 // chat first shows a presentation.
+import { offered } from '../../../lib/boot'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { on } from '../../../lib/events'
@@ -166,7 +167,7 @@ export default function PresentationCard({ step }: StepViewProps) {
       {v.status === 'done' && v.mine && (
         <div className="cp-deck-actions">
           {savedID ? (
-            <a className="btn btn-primary" href={`/office/${savedID}`}>Open in Office</a>
+            offered('office') ? <a className="btn btn-primary" href={`/office/${savedID}`}>Open in Office</a> : <a className="btn btn-primary" href={`/files/id/${savedID}`}>Show in Files</a>
           ) : (
             <button type="button" className="btn btn-primary" onClick={save} disabled={saving} aria-busy={saving || undefined}>Save to Files</button>
           )}

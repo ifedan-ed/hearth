@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"hearth/internal/apps"
 	"hearth/internal/config"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -46,6 +47,19 @@ type Handler struct {
 	q    *store.Queries
 	cfg  *config.Config
 	log  *slog.Logger
+	apps Apps
+}
+
+// Apps says which apps are switched off (internal/appswitch): with Tasks
+// off and Calendar on, lists that hold tasks only are left out here. The
+// addresses of a whole app that is off never reach this handler.
+type Apps interface {
+	Off(ctx context.Context, id string) bool
+}
+
+// off says whether a collection's app is switched off.
+func (h *Handler) off(ctx context.Context, c pim.Collection) bool {
+	return h.apps != nil && h.apps.Off(ctx, apps.OfCollection(c.Kind == pim.KindAddressBook, len(c.Components) == 0 || c.Has(pim.CompEvent)))
 }
 
 // Deps is what the Handler is built from.
@@ -54,11 +68,13 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	Config *config.Config
 	Log    *slog.Logger
+	// Apps: nil, every app is on.
+	Apps Apps
 }
 
 // New makes the Handler.
 func New(d Deps) *Handler {
-	return &Handler{pim: d.PIM, pool: d.Pool, q: store.New(d.Pool), cfg: d.Config, log: d.Log}
+	return &Handler{pim: d.PIM, pool: d.Pool, q: store.New(d.Pool), cfg: d.Config, log: d.Log, apps: d.Apps}
 }
 
 // Owns says whether a path is this server's (the WebDAV handler asks).
@@ -376,6 +392,9 @@ func (h *Handler) collectionIn(req *request, k, seg string) (pim.Collection, err
 	c, err := h.pim.CollectionAt(req.ctx, req.u, owner, k, uri)
 	if errors.Is(err, pim.ErrNotFound) {
 		return c, errNotHere
+	}
+	if err == nil && h.off(req.ctx, c) {
+		return c, pim.ErrForbidden
 	}
 	return c, err
 }

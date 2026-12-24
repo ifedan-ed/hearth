@@ -15,6 +15,7 @@
 // stylesheet instead, which the policy allows; Hearth's own rules for the
 // editor (sheet, below) go in the same way, and the colour tokens reach
 // it because custom properties inherit into a shadow tree.
+import { offered } from '../../../lib/boot'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { EditorState, StateEffect, StateField } from '@codemirror/state'
@@ -240,7 +241,7 @@ export function LivePane({ file, folder, onText, diagnostics, autoFocus, handle,
     return {
       keys: () => {
         if (!keys || Date.now() - keys.at > 60_000) {
-          keys = { at: Date.now(), list: import('./Cite').then((m) => m.bibApi.refresh(file)).then((bs) => bs.flatMap((b) => Object.values(b.keys))) }
+          keys = { at: Date.now(), list: !offered('references') ? Promise.resolve([]) : import('./Cite').then((m) => m.bibApi.refresh(file)).then((bs) => bs.flatMap((b) => Object.values(b.keys))) }
         }
         return keys.list
       },

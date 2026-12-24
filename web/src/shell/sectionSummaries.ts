@@ -34,6 +34,7 @@ export const summaries: Record<string, string> = {
   // Administration
   'admin/system': 'Health, load and services',
   'admin/users': 'Accounts, quotas and roles',
+  'admin/apps': 'What this server offers',
   'admin/invites': 'Invitations to join',
   'admin/groups': 'Teams of people and their quotas',
   'admin/security': 'Second steps and policies by group',

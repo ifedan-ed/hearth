@@ -4,8 +4,8 @@
 // the header's launcher, routing, the settings and admin pages, Home's
 // sections, the search box and the Files app's extension points.
 // Adding a module is writing one registration in web/src/modules and
-// adding it to modules/index.ts; no other module changes (docs/design.md,
-// "How to add a module").
+// adding it to modules/index.ts; no other module changes
+// (docs/manual/reference/modules.md).
 //
 // Registrations are small and load nothing heavy: every screen, section
 // and tab is a lazy import (a Home section is a name in its layout's
@@ -14,6 +14,7 @@
 import { reloadOnce } from '../lib/stale'
 import { createElement, useEffect, useState, type ComponentType, type FunctionComponent, type JSX, type LazyExoticComponent } from 'react'
 import type { Boot, Schemas, User } from '../api/client'
+import { offered } from '../lib/boot'
 import type { Item } from '../screens/files/fapi'
 import { loadIcons, type IconName } from '../ui/icons'
 import { arrange, shown, type Arrangement } from './appOrder'
@@ -301,7 +302,9 @@ const byOrder = <T extends { order: number }>(xs: T[]) => [...xs].sort((a, b) =>
 // modules write into, so the list is explicit and tests can build their
 // own.
 export class Registry {
-  readonly modules: HearthModule[]
+  // Every module, those of apps switched off on this server too:
+  // Administration's sections stay, and an address says its app is off.
+  readonly all: HearthModule[]
   // Hearth's own order of the apps: every app's id, as registered. It is
   // what the admins' "Reset" puts back (and what the migration wrote).
   readonly defaultOrder: string[]
@@ -311,8 +314,15 @@ export class Registry {
       if (ids.has(m.id)) throw new Error(`module ${m.id} registered twice`)
       ids.add(m.id)
     }
-    this.modules = byOrder(modules)
-    this.defaultOrder = this.modules.filter((m) => m.kind === 'app' && m.route).map((m) => m.id)
+    this.all = byOrder(modules)
+    this.defaultOrder = this.all.filter((m) => m.kind === 'app' && m.route).map((m) => m.id)
+  }
+
+  // modules are the ones this server offers (Boot.off: Administration,
+  // Apps). Everything below asks here, so an app that is off is gone from
+  // every list at once.
+  get modules(): HearthModule[] {
+    return this.all.filter((m) => offered(m.id))
   }
 
   // allApps are the apps the person has, hidden ones too: the server's
@@ -335,13 +345,12 @@ export class Registry {
   // moduleFor is the module that owns a path (the longest matching
   // route), if the person may open it.
   moduleFor(path: string, boot: Boot): HearthModule | undefined {
-    const allowed = new Set(boot.apps.map((a) => a.id))
     let best: HearthModule | undefined
     for (const m of this.modules) {
       if (!m.route || !m.screen) continue
       const hit = m.route === '/' ? path === '/' : path === m.route || path.startsWith(m.route + '/')
       if (!hit || (best?.route && best.route.length >= m.route.length)) continue
-      if (m.kind === 'app' && !allowed.has(m.id) && !(m.reach && path.startsWith(m.reach))) continue
+      if (m.kind === 'app' && !boot.apps.some((a) => a.id === m.id) && !(m.reach && path.startsWith(m.reach))) continue
       if (m.visible && !(boot.user && m.visible(boot.user))) continue
       if (m.available && !m.available(boot)) continue
       best = m
@@ -381,21 +390,24 @@ export class Registry {
   // settings leave out the sections of apps they do not have (apps: the
   // ids of Boot.apps): Talk's when Talk is off, for one.
   settings(u: User, apps: string[]): Section[] {
-    const has = new Set(apps)
-    return byOrder(this.modules.flatMap((m) => (m.kind === 'app' && !has.has(m.id) ? [] : m.settings ?? []))).filter((s) => !s.visible || s.visible(u))
+    return byOrder(this.modules.flatMap((m) => (m.kind === 'app' && !apps.includes(m.id) ? [] : m.settings ?? []))).filter((s) => !s.visible || s.visible(u))
   }
   // own: Administration's own sections (screens/admin/sections.ts), which
   // its lazy screen passes in so they stay off the first page.
   admin(u: User, own: Section[] = []): Section[] {
-    return byOrder([...own, ...this.modules.flatMap((m) => m.admin ?? [])]).filter((s) => (u.isAdmin || s.groupAdmins) && (!s.visible || s.visible(u)))
+    return byOrder([...own, ...this.all.flatMap((m) => m.admin ?? [])]).filter((s) => (u.isAdmin || s.groupAdmins) && (!s.visible || s.visible(u)))
   }
 
   // contributing are the modules that add to Home for this person: the
   // apps they have and have not hidden (Appearance, Apps), and the parts.
   private contributing(boot: Boot): HearthModule[] {
-    const allowed = new Set(boot.apps.map((a) => a.id))
-    const hidden = new Set(boot.theming?.apps.hidden ?? [])
-    return this.modules.filter((m) => m.kind !== 'app' || (allowed.has(m.id) && !hidden.has(m.id)))
+    const hidden = boot.theming?.apps.hidden
+    return this.mine(boot).filter((m) => m.kind !== 'app' || !hidden?.includes(m.id))
+  }
+
+  // mine are the apps the person has, and the parts.
+  private mine(boot: Boot): HearthModule[] {
+    return this.modules.filter((m) => m.kind !== 'app' || boot.apps.some((a) => a.id === m.id))
   }
 
   // homeSections are Home's sections for one layout, in the modules' order.
@@ -409,15 +421,13 @@ export class Registry {
   }
 
   search(boot: Boot): SearchProvider[] {
-    const allowed = new Set(boot.apps.map((a) => a.id))
-    return byOrder(this.modules.filter((m) => m.kind !== 'app' || allowed.has(m.id)).flatMap((m) => m.search ?? []))
+    return byOrder(this.mine(boot).flatMap((m) => m.search ?? []))
   }
 
   // panels are the header's panel buttons, from the apps the person has
   // and the parts.
   panels(boot: Boot): HeaderPanel[] {
-    const allowed = new Set(boot.apps.map((a) => a.id))
-    return byOrder(this.modules.filter((m) => m.kind !== 'app' || allowed.has(m.id)).flatMap((m) => m.panels ?? [])).filter((p) => !p.visible || p.visible(boot))
+    return byOrder(this.mine(boot).flatMap((m) => m.panels ?? [])).filter((p) => !p.visible || p.visible(boot))
   }
 
   // describe is what the person has open, in words: the owning module's

@@ -9,8 +9,7 @@ docs:site` in `web/`).
 The site has a third manual, the technical reference, which is not in
 Help: its introduction and own pages are in `reference/`, and its other
 pages are made from the technical files in docs/ (the sync API, the Talk
-formats, the sign-up hooks, protocols.md, parts of development.md and
-design.md). The list of its pages and what each is made of is
+formats, the sign-up hooks, protocols.md, parts of development.md). The list of its pages and what each is made of is
 `reference` in `web/scripts/manual.mjs`. Those files are published, so
 they are written for an outside reader: no references to plans,
 decisions, step numbers or other working notes. ops-ansible's docs part

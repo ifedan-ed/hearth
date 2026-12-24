@@ -183,6 +183,9 @@ func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error)
 	if s.behind(ctx) {
 		res.Contents = ContentsIndexing
 	}
+	if !s.leaveOutOff(ctx, &q) {
+		return res, nil
+	}
 	areas, err := s.areas(ctx, v, q)
 	if err != nil {
 		return res, err
@@ -320,6 +323,32 @@ func (s *Service) areas(ctx context.Context, v Viewer, q Query) ([]Area, error) 
 		}
 	}
 	return out, nil
+}
+
+// SetOff gives the index what to leave out of every search: the documents
+// of apps switched off on this server, by kind and by the beginning of
+// their scope (internal/appswitch). They stay indexed, so an app that is
+// switched on again is found at once. Set at start.
+func (s *Service) SetOff(off func(ctx context.Context) (kinds, scopes []string)) { s.off = off }
+
+// leaveOutOff narrows a query to the apps that are on; false when nothing
+// it asks for is.
+func (s *Service) leaveOutOff(ctx context.Context, q *Query) bool {
+	if s.off == nil {
+		return true
+	}
+	kinds, scopes := s.off(ctx)
+	if len(scopes) > 0 {
+		q.Without = append(slices.Clone(q.Without), scopes...)
+	}
+	if len(kinds) == 0 {
+		return true
+	}
+	if len(q.Kinds) == 0 {
+		q.Kinds = s.Kinds()
+	}
+	q.Kinds = slices.DeleteFunc(slices.Clone(q.Kinds), func(k string) bool { return slices.Contains(kinds, k) })
+	return len(q.Kinds) > 0
 }
 
 // leftOut says whether a scope begins with one of the prefixes left out.

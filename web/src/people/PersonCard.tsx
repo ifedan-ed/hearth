@@ -10,13 +10,18 @@
 //
 // Presence, chat and call have their places on the card but wait for
 // chat (Matrix) and calls (LiveKit), phase 9: they show as not yet there.
+import { offered } from '../lib/boot'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
 import { Link, navigate } from '../lib/router'
 import { Icon, type IconName } from '../ui/icons'
 import { Avatar } from '../ui/ui'
-import { mailHref, scheduleHref } from './routes'
+import { mailHref as toMail, scheduleHref as toMeeting } from './routes'
 import './people.css'
+
+// To Hearth's own Mail and Calendar, while the server offers them.
+const mailHref = (email: string) => (offered('mail') ? toMail(email) : undefined)
+const scheduleHref = (email: string) => (offered('calendar') ? toMeeting(email) : undefined)
 
 export type Presence = 'available' | 'busy' | 'away' | 'offline'
 
@@ -119,6 +124,7 @@ const cache = new Map<string, Promise<Person | null>>()
 // books (cached for the page's life); null when there is none.
 export function lookupPerson(email: string): Promise<Person | null> {
   const key = email.trim().toLowerCase()
+  if (!offered('contacts')) return Promise.resolve(null)
   if (!cache.has(key)) {
     cache.set(key, api<{ contacts: Found[] | null }>('GET', '/contacts?q=' + encodeURIComponent(key)).then((r) => {
       const c = (r.contacts ?? []).find((x) => x.email?.toLowerCase() === key) ?? r.contacts?.[0]

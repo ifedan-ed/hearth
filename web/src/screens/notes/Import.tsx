@@ -17,7 +17,7 @@ const kinds = [
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone?: (r: Imported) => void }) {
+export default function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone?: (r: Imported) => void }) {
   const [kind, setKind] = useState<(typeof kinds)[number]['id']>('joplin')
   const [file, setFile] = useState<File | null>(null)
   const [name, setName] = useState('')

@@ -5,6 +5,7 @@
 // opens the person's card, Person.tsx), attachments (open, download, save to
 // Files), an invitation's card, "Add to calendar", contact details from
 // the signature, and unsubscribe.
+import { offered } from '../../lib/boot'
 import { warmComposer } from './composerCode'
 import { DocumentView, isPDF } from '../files/DocumentView'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -114,7 +115,7 @@ export function Reader({ layout }: { layout: Layout }) {
           <button type="button" className={`icon-btn${flagged ? ' on' : ''}`} aria-label="Star" title="Star (s)" aria-pressed={flagged} onClick={() => toggleFlag(threadRef)}>
             <Icon name="star" size={19} filled={flagged} />
           </button>
-          {people.length > 0 && <Tool icon="calendarDay" label="Schedule a meeting" onClick={() => navigate(`/calendar/new?${people.map((p) => `attendee=${encodeURIComponent(p)}`).join('&')}`)} />}
+          {people.length > 0 && offered('calendar') && <Tool icon="calendarDay" label="Schedule a meeting" onClick={() => navigate(`/calendar/new?${people.map((p) => `attendee=${encodeURIComponent(p)}`).join('&')}`)} />}
         </div>
         {layout !== 'phone' && position && (
           <div className="mail-reader-nav">
@@ -307,8 +308,8 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
           {!email.bodyValues ? <div className="mail-card-loading"><span className="skeleton" /><span className="skeleton" /></div> : (
             <>
               <Status email={email} />
-              {calendarPart(email) && !isGroup(email.acct) && <Invitation email={email} />}
-              {hints.map((h, i) => {
+              {calendarPart(email) && !isGroup(email.acct) && offered('calendar') && <Invitation email={email} />}
+              {offered('calendar') && hints.map((h, i) => {
                 const at = checked?.found[i]
                 const url = h.url || checked?.meeting || undefined
                 const deadline = h.kind === 'deadline'

@@ -19,6 +19,8 @@ export const adminSections: Section[] = [
   { id: 'signin', title: 'Sign-in', icon: 'key', order: 26, component: lazyNamed(() => import('./SignInProvider'), 'SignInProvider') },
   // The outgoing mail's settings (read-only) and a test message.
   { id: 'mail-server', title: 'Mail server', icon: 'send', order: 26.5, component: lazyNamed(system, 'MailServer') },
+  // Which of Hearth's apps this server offers (internal/appswitch).
+  { id: 'apps', title: 'Apps', icon: 'gridView', order: 13, component: lazyNamed(() => import('./Offered'), 'Offered') },
   // The meeting services: set up or not, and a connection test.
   { id: 'meetings', title: 'Meetings', icon: 'video', order: 26.7, component: lazyNamed(system, 'Meetings') },
   // New members' Hearth Mail mailboxes (internal/mailprov).

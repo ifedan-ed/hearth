@@ -4,7 +4,7 @@
 // stays one request and the rest arrive in parallel.
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, type Schemas } from '../../../api/client'
-import { currentBoot } from '../../../lib/boot'
+import { currentBoot, offered } from '../../../lib/boot'
 import { useData } from '../../../lib/data'
 import { Link } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
@@ -111,7 +111,7 @@ export function BlockView({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
     case 'events':
       return titled(<EventsBlock block={block} />)
     case 'form':
-      return titled(block.formToken ? <FormBlock token={block.formToken} title={block.title || 'Form'} /> : null)
+      return titled(block.formToken && offered('forms') ? <FormBlock token={block.formToken} title={block.title || 'Form'} /> : null)
   }
   return null
 }

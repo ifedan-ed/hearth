@@ -13,3 +13,7 @@ export function setCurrentBoot(b: Boot) {
 export function currentBoot(): Boot | null {
   return current
 }
+
+// offered: the server offers the module (Administration, Apps). For what
+// one screen shows of another app; the registry leaves out the rest.
+export const offered = (id: string) => !current?.off?.includes(id)

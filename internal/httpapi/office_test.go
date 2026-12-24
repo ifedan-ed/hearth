@@ -585,11 +585,12 @@ func TestOfficeNewDocuments(t *testing.T) {
 	must(t, al.do("POST", "/api/v1/office/new", map[string]any{"folder": "/", "kind": "spreadsheet", "name": "x", "templateId": tm["id"]}), 422)
 	must(t, admin.do("DELETE", fmt.Sprintf("/api/v1/admin/office/templates/%d", int64(tm["id"].(float64))), nil), 204)
 
-	// Switched off: nothing opens or is made.
+	// Switched off: nothing opens or is made, refused as every app that is
+	// off is (internal/appswitch).
 	set["enabled"] = false
 	must(t, admin.do("PUT", "/api/v1/admin/office", set), 200)
 	time.Sleep(2100 * time.Millisecond)
-	if r := al.do("POST", "/api/v1/office/new", map[string]any{"folder": "/", "kind": "document", "name": "Off"}); r.status != 503 || r.code() != "office_off" {
+	if r := al.do("POST", "/api/v1/office/new", map[string]any{"folder": "/", "kind": "document", "name": "Off"}); r.status != 403 || r.code() != "app_off" {
 		t.Fatalf("office off: %d %s", r.status, r.raw)
 	}
 }

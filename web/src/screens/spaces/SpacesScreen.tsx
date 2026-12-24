@@ -3,6 +3,7 @@
 // one's approval; /spaces/<slug>/... one space, with its sections on the
 // left (home; Files, Pages, Tables, Forms, Members) and its header (its
 // hub's links, its own links, search) above the content.
+import { offered } from '../../lib/boot'
 import { createContext, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api, type User } from '../../api/client'
 import { useData } from '../../lib/data'
@@ -217,8 +218,8 @@ function SpaceNav({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
       {forms.length === 0 && add('form')}
       <NavCaption title="Members" />
       <NavItem name="Members" icon="people" href={spaceHref(space.slug, "/members")} active={at('/members')} />
-      {space.kind === 'team' && space.teamId ? <NavItem name="Team" icon="users" href={`/teams/${space.teamId}`} /> : null}
-      {ctx.home.chatRoomId ? <NavItem name="Chat" icon="chat" href={`/talk/r/${ctx.home.chatRoomId}`} /> : null}
+      {space.kind === 'team' && space.teamId && offered('teams') ? <NavItem name="Team" icon="users" href={`/teams/${space.teamId}`} /> : null}
+      {ctx.home.chatRoomId && offered('talk') ? <NavItem name="Chat" icon="chat" href={`/talk/r/${ctx.home.chatRoomId}`} /> : null}
       {space.kind === 'team' && space.nav.length > 0 && <NavCaption title="Links" />}
       {space.kind === 'team' && space.nav.map((l, i) => <NavItem key={i} name={l.title} icon="link" href={l.url} />)}
     </AppNavigation>
