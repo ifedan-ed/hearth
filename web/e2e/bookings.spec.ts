@@ -7,7 +7,7 @@
 // forgotten, a long history) is answered by the test; the server's side of
 // those is internal/httpapi TestBookingMeetingStates. Screenshots bookings-*.
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { api, expectInside, isPhone, makeUser, nav, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, bookerAddress, expectInside, isPhone, makeUser, nav, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { pickTime, way } from './booking'
 import { mailOn, newest } from './mailbox'
 
@@ -30,7 +30,7 @@ async function book(browser: Browser, baseURL: string, url: string, name: string
   await guest.goto(url)
   await pickTime(guest)
   await guest.getByLabel('Name').fill(name)
-  await guest.getByLabel('Email').fill(name.split(' ')[0].toLowerCase() + '@hearth.test')
+  await guest.getByLabel('Email').fill(bookerAddress(name))
   if (about) await guest.getByLabel('What is it about?').fill(about)
   await guest.getByRole('button', { name: 'Book' }).click()
   await expect(guest.getByRole('status')).toHaveText('Booked')
@@ -390,7 +390,7 @@ test('visitors wait or come straight in, as the booking page says', async ({ pag
   await shotThemes(guest, info, 'bookings-wait-2-public')
   await pickTime(guest)
   await guest.getByLabel('Name').fill('Sam Okafor')
-  await guest.getByLabel('Email').fill('sam@hearth.test')
+  await guest.getByLabel('Email').fill(bookerAddress('Sam'))
   await guest.getByRole('button', { name: 'Book' }).click()
   await expect(guest.getByText('You wait at the link until Alex Morgan lets you in')).toBeVisible()
   await shotThemes(guest, info, 'bookings-wait-3-booked')

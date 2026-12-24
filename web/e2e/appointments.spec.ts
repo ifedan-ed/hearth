@@ -375,16 +375,17 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   await guest.getByLabel('Your name').fill(visitor)
   await guest.getByRole('button', { name: 'Continue' }).click()
   await guest.getByRole('button', { name: 'Join', exact: true }).click()
-  // Who booked comes straight in, without waiting to be let in.
-  await expect(guest.getByRole('dialog', { name: `Call: ${title}: ${visitor}` })).toBeVisible({ timeout: 30_000 })
+  // Who booked comes straight in, without waiting to be let in. The
+  // meeting is named after the page alone: whoever has the link reads it.
+  await expect(guest.getByRole('dialog', { name: `Call: ${title}`, exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(guest.getByText('Waiting for someone to let you in')).toHaveCount(0)
   await expect(guest.getByRole('region', { name: 'Organiser' })).toHaveCount(0)
   await page.goto(invitation.url)
   await expect(page.getByText('Joining as Ada Owner')).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Let people in directly' })).toBeChecked()
   await page.getByRole('button', { name: /^(Start|Join)$/ }).click()
-  const dialog = (p: Page) => p.getByRole('dialog', { name: `Call: ${title}: ${visitor}` })
-  await expect(dialog(page).getByText(visitor, { exact: true })).toBeVisible({ timeout: 30_000 })
+  const dialog = (p: Page) => p.getByRole('dialog', { name: `Call: ${title}`, exact: true })
+  await expect(dialog(page).getByText(`${visitor} (guest)`, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(dialog(guest).getByText('Ada Owner', { exact: true })).toBeVisible({ timeout: 30_000 })
   // These identities come from LiveKit's participant webhooks.
   await expect.poll(async () => (await view()).call?.people.length, { timeout: 20_000 }).toBe(2)

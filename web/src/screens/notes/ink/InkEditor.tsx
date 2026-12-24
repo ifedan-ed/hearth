@@ -55,6 +55,8 @@ export type Start = {
 class InkSession {
   resume?: Gesture
   drawing = false
+  // pop: the colour and width panel (or the eraser's options) is open.
+  pop = false
   sel: string[] = []
   history = new History()
   added = new Set<string>()
@@ -146,7 +148,7 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
   } = kit
   const edit = slot.edit ??= new InkSession(initial)
   useSyncExternalStore(edit.listen, edit.version)
-  const { ink, drawing, sel, history, put, bump, added, erased } = edit
+  const { ink, drawing, pop, sel, history, put, bump, added, erased } = edit
   const setDrawing = (on: boolean) => { edit.drawing = on; bump() }
   const [prefs, setPrefsState] = useState(() => readPrefs(kit))
   const prefsRef = useRef(prefs)
@@ -159,7 +161,9 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
   // The lasso's selection, by stroke id.
   const setSel = (ids: string[]) => { edit.sel = ids; bump() }
   // The colour and width panel (pop) under its button, and the More menu.
-  const [pop, setPop] = useState(false)
+  // Open with the drawing, not with this view of it: the page's sync may
+  // put a new view in its place, and the panel closed by itself.
+  const setPop = (on: boolean) => { if (edit.pop !== on) { edit.pop = on; bump() } }
   const [popLeft, setPopLeft] = useState(0)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const styleBtn = useRef<HTMLButtonElement>(null)

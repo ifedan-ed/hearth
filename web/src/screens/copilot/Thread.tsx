@@ -135,10 +135,7 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
     // What is drawn after its turn (an answer's list of sources, from
     // its own chunk; a picture arriving) grows the thread with no
     // drawing here: the thread stays at the bottom while the person is.
-    const grew = new ResizeObserver(() => {
-      down(el)
-      before.current.height = el.scrollHeight
-    })
+    const grew = new ResizeObserver(() => follow.current())
     if (el.firstElementChild) grew.observe(el.firstElementChild)
     return () => {
       el.removeEventListener('scroll', on)

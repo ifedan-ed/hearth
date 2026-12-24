@@ -17,6 +17,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { Page, TestInfo } from '@playwright/test'
+import { atRest } from './helpers'
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 
@@ -31,6 +32,8 @@ export type Known = { rule: string; target?: RegExp; reason: string }
 // the serious and critical findings, split into known and new.
 export async function audit(page: Page, info: TestInfo, screen: string, known: Known[], scope?: string): Promise<{ fresh: Finding[]; stale: Known[] }> {
   if (!(await page.evaluate(() => 'axe' in window))) await page.evaluate(axeSource)
+  // Colours are read as they rest, not on their way from the other theme.
+  await atRest(page)
   const raw = await page.evaluate(async (scope) => {
     const axe = (window as unknown as { axe: { run: (ctx: unknown, opts: unknown) => Promise<{ violations: { id: string; impact: string; help: string; nodes: { target: string[] }[] }[] }> } }).axe
     const r = await axe.run(scope ? { include: [[scope]] } : document, {

@@ -287,7 +287,7 @@ test('connecting: one\'s own key, its test, and nothing of it for anyone else', 
 
   // Hearth's own search has nothing of it.
   await page.goto('/search?q=garden')
-  await expect(page.getByText('No results')).toBeVisible()
+  await expect(page.getByText('Nothing found for “garden”')).toBeVisible()
   await expect(page.getByText(GARDEN)).toHaveCount(0)
 
   await page.goto('/settings/saved-pages')

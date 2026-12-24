@@ -178,6 +178,9 @@ for (const rotate of [0, 90] as const) {
     const box = layer.locator('.freeTextEditor')
     await expect(box.locator('[contenteditable=true]')).toBeFocused()
     await page.keyboard.type('March')
+    // PDF.js hears a new box's focus only from the next timer on, and
+    // shows the bar by it: keys sent faster than any hand overtake that.
+    await page.evaluate(() => new Promise((done) => setTimeout(done)))
     await page.keyboard.press('Escape')
     const bar = box.locator('.editToolbar')
     await expect(bar).toBeVisible()

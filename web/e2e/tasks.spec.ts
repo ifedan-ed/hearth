@@ -539,6 +539,11 @@ test('tasks: a live refresh keeps a pending add and merges its saved row once', 
     await expect(pending.getByRole('status')).toHaveText('Opening…')
     send()
     const task = await committed
+    // A read that already holds the task shows it once, not beside its
+    // own pending row.
+    await other.call('POST', '/tasks', { list, task: { summary: 'Third task' } })
+    await expect(title('Third task')).toBeVisible()
+    await expect(title('Local task')).toHaveCount(1)
     // The reply still says "Local task". The live version must win.
     await other.call('PATCH', `/tasks/${list}/${encodeURIComponent(task.uri)}`, { etag: task.etag, task: { summary: 'Revised task' } })
     await expect(title('Revised task')).toBeVisible()
@@ -553,7 +558,7 @@ test('tasks: a live refresh keeps a pending add and merges its saved row once', 
   await expect(pending).toHaveCount(0)
   await expect(title('Local task')).toHaveCount(0)
   await expect(title('Revised task')).toHaveCount(1)
-  await expect(page.locator('.trow')).toHaveCount(2)
+  await expect(page.locator('.trow')).toHaveCount(3)
   await details.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(title('Revised task')).toBeFocused()
 })

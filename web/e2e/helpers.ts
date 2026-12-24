@@ -5,10 +5,27 @@ import { expect, request, type BrowserContext, type Locator, type Page, type Tes
 export const adminPassword = () => process.env.E2E_ADMIN_PASSWORD!
 export const password = 'a long test password'
 
+// bookerAddress is an address of its own for someone who books: booking
+// pages send one address ten mails a day, over every test's pages.
+export function bookerAddress(name: string) {
+  return `${name.split(' ')[0].toLowerCase()}.${Math.random().toString(36).slice(2, 10)}@hearth.test`
+}
+
 // unique gives each test its own names, per browser project.
 let n = 0
 export function unique(info: TestInfo, base: string) {
   return `${base}${info.project.name[0]}${Date.now().toString(36).slice(-5)}${n++}`
+}
+
+// atRest lets an entrance or a colour's change still playing (the sign-in
+// card settling in, buttons after a change of theme) finish, so what is
+// pictured or measured is the screen at rest; endless animations (spinners)
+// are not waited for, and a second and a half is the most.
+export async function atRest(page: Page) {
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))),
+    new Promise((r) => setTimeout(r, 1500)),
+  ])).catch(() => {})
 }
 
 // shot saves a full-width screenshot of the page as it is now, named by
@@ -19,13 +36,7 @@ export function unique(info: TestInfo, base: string) {
 // use up the test's whole time.
 export async function shot(page: Page, info: TestInfo, name: string) {
   await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})
-  // An entrance still playing (the sign-in card settling in) is let
-  // finish, so the picture is the screen at rest; endless animations
-  // (spinners) are not waited for, and a second and a half is the most.
-  await page.evaluate(() => Promise.race([
-    Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))),
-    new Promise((r) => setTimeout(r, 1500)),
-  ])).catch(() => {})
+  await atRest(page)
   // A full-page picture makes the window as tall as the page for a
   // moment: a panel that scrolls inside it (the calendar's hours) grows,
   // its scroll drops to 0 and stays there once the window is back. The

@@ -59,6 +59,14 @@ if (typeof addEventListener === 'function') {
   addEventListener('pagehide', () => { for (const id of [...deleting.keys()]) void deleteNow(id, true) })
 }
 
+// placeOf is where a row's menu opens: at the pointer for a right click,
+// under its button otherwise.
+function placeOf(e: MouseEvent) {
+  e.preventDefault()
+  const r = e.currentTarget.getBoundingClientRect()
+  return e.type === 'contextmenu' ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom }
+}
+
 /** History is the list. */
 export function History({ active, href, onPick, full, version, onChanged, onGone }: Props) {
   const [q, setQ] = useState('')
@@ -119,10 +127,13 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
     'sep',
     { label: 'Delete', icon: 'trash', danger: true, run: () => remove(c) },
   ]
-  const openMenu = (e: MouseEvent, chat: ChatInfo) => {
-    e.preventDefault()
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    setMenu({ at: e.type === 'contextmenu' ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom }, chat })
+  const openMenu = (e: MouseEvent, chat: ChatInfo) => setMenu({ at: placeOf(e), chat })
+  // A dialog changed a chat.
+  const done = (c: ChatInfo) => {
+    setRenaming(null)
+    setMoving(null)
+    onChanged?.(c)
+    reload()
   }
   const row = (c: ChatInfo) => gone.has(c.id) ? null : (
     <div key={c.id} className="cp-history-row">
@@ -166,10 +177,10 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
       {full && !searching && !archive && <NavItem name="Archive" icon="archive" onClick={() => setArchive(true)} className="cp-archive-link" />}
       <Overlay>
         {menu && <RowMenu at={menu.at} actions={actions(menu.chat)} close={() => setMenu(null)} />}
-        {renaming && <Rename chat={renaming} onClose={() => setRenaming(null)} onDone={(c) => { setRenaming(null); onChanged?.(c); reload() }} />}
+        {renaming && <Rename chat={renaming} onClose={() => setRenaming(null)} onDone={done} />}
         {making && <NameDialog title="New folder" label="Name" value="" action="Make folder" onClose={() => setMaking(false)}
           onSave={async (name) => { await capi.addFolder(name); setMaking(false); reload() }} />}
-        {moving && <Move chat={moving} folders={folders.data ?? []} onClose={() => setMoving(null)} onDone={(c) => { setMoving(null); onChanged?.(c); reload() }} />}
+        {moving && <Move chat={moving} folders={folders.data ?? []} onClose={() => setMoving(null)} onDone={done} />}
       </Overlay>
     </div>
   )
@@ -220,11 +231,7 @@ function More({ onSeen }: { onSeen: () => void }) {
 function FolderRow({ folder, open, toggle, row, version, onChange }: { folder: ChatFolder; open: boolean; toggle: () => void; row: (c: ChatInfo) => ReactNode; version: number; onChange: () => void }) {
   const chats = useData(() => (open ? capi.chats({ folder: folder.id }) : Promise.resolve(null)), [open, version])
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const at = (e: MouseEvent) => {
-    e.preventDefault()
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    setMenu(e.type === 'contextmenu' ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom })
-  }
+  const at = (e: MouseEvent) => setMenu(placeOf(e))
   return (
     <div className="cp-folder">
       <NavItem name={folder.name} icon="folder" onClick={(e) => { e.stopPropagation(); toggle() }} onContextMenu={at}

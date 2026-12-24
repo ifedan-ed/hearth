@@ -151,6 +151,8 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
   // The set also records quick adds acknowledged while this read was in
   // flight. The server may have taken its snapshot before those writes.
   const latestLoad = useRef<Set<string> | null>(null)
+  // heldBack: a read left out a task that looks like one still being added.
+  const heldBack = useRef(false)
   const load = useCallback(async () => {
     const added = new Set<string>()
     latestLoad.current = added
@@ -181,7 +183,15 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
       if (added.size) for (const x of shown) added.delete(keyOf(x))
       setTasks((xs) => {
         const keep = xs?.filter((x) => !x.uid || (added.size > 0 && added.has(keyOf(x))))
-        return keep?.length ? [...shown, ...keep] : shown
+        if (!keep?.length) return shown
+        // This read may hold a task being added before its own reply is
+        // here: it is on screen once, as the row being added, until then.
+        const known = new Set(xs?.map(keyOf))
+        const twins = new Set(keep.filter((x) => !x.uid).map((x) =>
+          shown.find((s) => s.list === x.list && s.summary === x.summary && !known.has(keyOf(s)))))
+        twins.delete(undefined)
+        if (twins.size) heldBack.current = true
+        return [...shown.filter((x) => !twins.has(x)), ...keep]
       })
       setError(null)
     } catch (e) {
@@ -344,6 +354,13 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
       setTasks((xs) => xs?.filter((x) => x !== temp) ?? null)
       fail(err)
       return false
+    } finally {
+      // What was held back may have been another task of the same name, or
+      // this one saved though its reply was lost.
+      if (heldBack.current) {
+        heldBack.current = false
+        void load()
+      }
     }
   }
 

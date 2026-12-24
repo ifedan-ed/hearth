@@ -315,7 +315,13 @@ test('notes ink: a new block view keeps Draw, Undo and Redo on the open page', a
   const paths = canvas(page).locator('path[data-id]')
   const ids = await paths.evaluateAll(ns => ns.map(n => n.getAttribute('data-id')))
   expect(new Set(ids).size).toBe(2)
+  // An open panel stays open and still works.
+  const thick = (await style(page)).getByRole('button', { name: 'Thick', exact: true })
   await replaceDrawing(page)
+  await thick.click()
+  await expect(thick).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(thick).toBeHidden()
   await expect(undo).toBeEnabled()
   await undo.click()
   await expect.poll(() => strokes(page)).toBe(1)

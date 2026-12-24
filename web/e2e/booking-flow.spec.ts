@@ -6,7 +6,7 @@
 // dark. Screenshots booking-*.
 import { gzipSync } from 'node:zlib'
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
-import { api, isPhone, makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, bookerAddress, isPhone, makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { pickDay, pickTime, way } from './booking'
 
 test.setTimeout(120_000)
@@ -102,7 +102,8 @@ test('a month, a day, a time, the details: one page that keeps its place in the 
 
   // What is typed stays, through the page's Back and the browser's.
   await page.getByLabel('Name').fill('Sam Okafor')
-  await page.getByLabel('Email').fill('sam@hearth.test')
+  const sam = bookerAddress('Sam')
+  await page.getByLabel('Email').fill(sam)
   await expect(page.getByLabel('Email')).toHaveCSS('font-weight', '400')
   await page.getByRole('button', { name: 'Back to the times' }).click()
   await expect(page.locator('.slots .on .slot')).toHaveText(label)
@@ -113,7 +114,7 @@ test('a month, a day, a time, the details: one page that keeps its place in the 
   await expect(page.locator('.days')).toBeVisible()
   await page.goForward()
   await expect(page.getByLabel('What would you like to discuss?')).toHaveValue('The garden')
-  await expect(page.getByLabel('Email')).toHaveValue('sam@hearth.test')
+  await expect(page.getByLabel('Email')).toHaveValue(sam)
   expect(await page.evaluate(() => Reflect.get(window, 'kept'))).toBe(true)
 
   // The booker picks how to meet; a call asks for their number, starting
@@ -186,7 +187,7 @@ test('booking works with scripts off, and a time taken meanwhile keeps what was 
   await expect(page.locator('.slots .next')).toBeInViewport()
   await page.getByRole('link', { name: 'Next, ' + taken }).click()
   await page.getByLabel('Name').fill('Bo Lind')
-  await page.getByLabel('Email').fill('bo@hearth.test')
+  await page.getByLabel('Email').fill(bookerAddress('Bo'))
   await page.getByLabel('What would you like to discuss?').fill('Roof & <walls>')
   await expect(page.getByLabel('Phone number')).toBeHidden()
   await page.getByRole('radio', { name: /^Phone call/ }).check()
@@ -197,7 +198,7 @@ test('booking works with scripts off, and a time taken meanwhile keeps what was 
   const other = await visitor(browser, info, baseURL!)
   await other.page.goto(page.url())
   await other.page.getByLabel('Name').fill('Sam Okafor')
-  await other.page.getByLabel('Email').fill('sam@hearth.test')
+  await other.page.getByLabel('Email').fill(bookerAddress('Sam'))
   await other.page.getByLabel('What would you like to discuss?').fill('The garden')
   await other.page.getByRole('radio', { name: /^In person/ }).check()
   await other.page.getByRole('button', { name: 'Book' }).click()
@@ -239,7 +240,7 @@ test('two people press Book for one time together: one is booked, the other pick
     // day has one alone, and none is left to pick again.
     await pickTime(v.page, 1)
     await v.page.getByLabel('Name').fill(name)
-    await v.page.getByLabel('Email').fill(name.toLowerCase() + '@hearth.test')
+    await v.page.getByLabel('Email').fill(bookerAddress(name))
     return { ...v, name }
   }))
   await Promise.all(people.map((v) => v.page.getByRole('button', { name: 'Book' }).click()))

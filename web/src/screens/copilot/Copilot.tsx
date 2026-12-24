@@ -17,7 +17,7 @@ import type { ChatInfo } from './capi'
 import { Conversation, Welcome } from './Conversation'
 import { History } from './History'
 import { touchScreen, useChatKeys } from './keys'
-import { useChatStore, useStore } from './store'
+import { useChatStore, useStore, type ChatStore } from './store'
 import { copyText, ThreadView } from './Thread'
 import { shownRun } from './thread'
 import './copilot.css'
@@ -31,6 +31,19 @@ export default function Copilot({ boot, path }: { boot: Boot; path: string }) {
   if (shared) return <Shared token={shared.token} boot={boot} />
   const m = match('/copilot/c/:id', path)
   return <Chats boot={boot} id={m ? Number(m.id) : null} />
+}
+
+// useOpened is the chat on the screen and why it could not be opened; the
+// tab carries its title (name while it has none).
+function useOpened(store: ChatStore, boot: Boot, name: string) {
+  const info = useStore(store, (s) => s.thread.info)
+  const loading = useStore(store, (s) => s.loading)
+  const failed = useStore(store, (s) => s.failed)
+  useUsable(!loading)
+  useEffect(() => {
+    document.title = `${info?.title ?? name} - ${boot.theming?.name ?? 'Hearth'}`
+  }, [info?.title, name, boot.theming?.name])
+  return [info, failed] as const
 }
 
 function Chats({ boot, id }: { boot: Boot; id: number | null }) {
@@ -50,14 +63,8 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
     store.onTitled = bump
   }, [store, bump])
   useLayoutEffect(() => { void store.open(id) }, [store, id])
-  const info = useStore(store, (s) => s.thread.info)
-  const loading = useStore(store, (s) => s.loading)
-  const failed = useStore(store, (s) => s.failed)
+  const [info, failed] = useOpened(store, boot, 'Copilot')
   const writing = useStore(store, (s) => s.live !== null)
-  useUsable(!loading)
-  useEffect(() => {
-    document.title = `${info?.title ?? 'Copilot'} - ${boot.theming?.name ?? 'Hearth'}`
-  }, [info?.title, boot.theming?.name])
   // A finished answer moves its chat to the top of the history.
   const was = useRef(writing)
   useEffect(() => {
@@ -133,14 +140,8 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
 function Shared({ token, boot }: { token: string; boot: Boot }) {
   const store = useChatStore()
   useLayoutEffect(() => { void store.openShared(token) }, [store, token])
-  const info = useStore(store, (s) => s.thread.info)
+  const [info, failed] = useOpened(store, boot, 'Shared chat')
   const owner = useStore(store, (s) => s.thread.owner)
-  const failed = useStore(store, (s) => s.failed)
-  const loading = useStore(store, (s) => s.loading)
-  useUsable(!loading)
-  useEffect(() => {
-    document.title = `${info?.title ?? 'Shared chat'} - ${boot.theming?.name ?? 'Hearth'}`
-  }, [info?.title, boot.theming?.name])
   return (
     <AppFrame className="cp-frame">
       <div className="cp-main cp-main-read">
