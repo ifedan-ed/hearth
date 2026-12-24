@@ -7012,6 +7012,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview/{token}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write to the organiser */
+        post: operations["interview-ask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interviews": {
         parameters: {
             query?: never;
@@ -7136,6 +7153,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interviews/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write to one person, to a room with its interview going on, or to everybody */
+        post: operations["interview-tell"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The day as it stands: who is in which room, who is missing, who waits, and what they wrote */
+        get: operations["interview-now"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interviews/{id}/people/{person}/link": {
         parameters: {
             query?: never;
@@ -7183,6 +7234,40 @@ export interface paths {
         post?: never;
         /** Delete a room with its interviewers and its places */
         delete: operations["interview-room-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/rooms/{room}/applicant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an applicant into the interview going on in a room */
+        post: operations["interview-move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/rooms/{room}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End the interview going on in a room */
+        post: operations["interview-room-end"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -22182,6 +22267,20 @@ export interface components {
         "Interview-applicantsRequest": {
             people: components["schemas"]["InterviewNamed"][];
         };
+        "Interview-askRequest": {
+            text: string;
+        };
+        "Interview-moveRequest": {
+            /** Format: int64 */
+            applicant: number;
+        };
+        "Interview-tellRequest": {
+            /** Format: int64 */
+            person?: number;
+            /** Format: int64 */
+            room?: number;
+            text: string;
+        };
         InterviewApplicantChange: {
             /** @description Interviewers they never meet */
             apart: number[];
@@ -22189,6 +22288,19 @@ export interface components {
             name: string;
             /** @description Does not come: their places become free */
             out: boolean;
+        };
+        InterviewBetween: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: date-time
+             * @description Their next interview or common session; absent when there is none
+             */
+            next?: string;
+            nextRoom?: string;
+            /** @enum {string} */
+            state: "call" | "here" | "away" | "missing";
         };
         InterviewBrief: {
             /** Format: int64 */
@@ -22298,6 +22410,26 @@ export interface components {
             title: string;
             zone: string;
         };
+        InterviewOverview: {
+            between: components["schemas"]["InterviewBetween"][];
+            /**
+             * Format: date-time
+             * @description When the next round begins; absent after the last
+             */
+            nextRound?: string;
+            /**
+             * Format: date-time
+             * @description The server's clock
+             */
+            now: string;
+            rooms: components["schemas"]["InterviewRoomNow"][];
+            /** Format: int64 */
+            round: number;
+            /** Format: int64 */
+            rounds: number;
+            together?: string;
+            words: components["schemas"]["InterviewWord"][];
+        };
         InterviewPage: {
             here: boolean;
             interviewer: boolean;
@@ -22310,7 +22442,9 @@ export interface components {
             now: string;
             organiser: string;
             out: boolean;
+            sheets?: components["schemas"]["InterviewPageSheet"][];
             title: string;
+            words: components["schemas"]["InterviewPageWord"][];
             /** @description The day's own time zone */
             zone: string;
         };
@@ -22333,6 +22467,19 @@ export interface components {
             start: string;
             title: string;
             with: string[];
+        };
+        InterviewPageSheet: {
+            /** Format: int64 */
+            applicant: number;
+            name: string;
+            sent: boolean;
+        };
+        InterviewPageWord: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            text: string;
         };
         InterviewPeopleReadBody: {
             people: components["schemas"]["InterviewNamed"][];
@@ -22391,6 +22538,22 @@ export interface components {
         InterviewRoomChange: {
             name: string;
             people: components["schemas"]["InterviewNamed"][];
+        };
+        InterviewRoomNow: {
+            applicant?: components["schemas"]["InterviewWhereabouts"];
+            /** Format: date-time */
+            end: string;
+            interviewers: components["schemas"]["InterviewWhereabouts"][];
+            item: string;
+            name: string;
+            /** @description Going on; otherwise the room's next */
+            on: boolean;
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            round: number;
+            /** Format: date-time */
+            start: string;
         };
         InterviewRow: {
             /**
@@ -22479,6 +22642,23 @@ export interface components {
                 [key: string]: number;
             };
             notes: string;
+        };
+        InterviewWhereabouts: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @enum {string} */
+            state: "call" | "here" | "away" | "missing";
+        };
+        InterviewWord: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            person: number;
+            text: string;
         };
         Invitation: {
             allDay: boolean;
@@ -45884,7 +46064,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                token: string;
+                applicant: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -46070,6 +46253,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InterviewPage"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-askRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -46467,6 +46683,70 @@ export interface operations {
             };
         };
     };
+    "interview-tell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-tellRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "interview-link-new": {
         parameters: {
             query?: never;
@@ -46571,6 +46851,74 @@ export interface operations {
         };
     };
     "interview-room-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-moveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-room-end": {
         parameters: {
             query?: never;
             header?: never;

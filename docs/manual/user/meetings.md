@@ -135,6 +135,40 @@ the call, or Join beside a welcome or a social hour. The address that opens
 can be given to others too, such as residents at a social hour; it lets
 anybody in who has it.
 
+### Watching over the day
+
+![An interview day while it is held: the rooms, who is missing, and a message.](../images/interviews-today.png)
+
+Open the day and select On the day. At the top are the round going on, the
+time left, and how many applicants and interviewers have come. Below it each
+room shows who is in it:
+
+- In the call: they are in the interview.
+- Here: they have said that they are here, and their page is open.
+- Page closed: they were here, and their page is closed now.
+- Not here yet.
+
+A room without its applicant says for how long. What you can do there:
+
+- Join opens the room's call, for you to come in.
+- Message writes to the applicant and the interviewers in that room; Message
+  everyone writes to all. It stands on their page, also during a call, until
+  they dismiss it.
+- End round ends the interview, as an interviewer's Finish does.
+
+Applicants without an interview at the moment are listed with their next one.
+If a room waits for somebody who is not there, Bring to brings an applicant who
+is here into that room. Their page and the interviewer's go into the new call
+by themselves. With the three dots beside a name you move somebody into
+another room; if that room has an applicant, the two change places. An
+applicant who loses an interview by this shows fewer interviews than planned
+under Set up, for you to give them another time. A score sheet that was begun
+stays with its interviewer and its applicant: the interviewer finds it at the
+end of their day's list.
+
+People can write to you with Message the organiser on their page. It appears
+under Messages; select Reply to answer.
+
 ### Scoring
 
 Interviewers mark each applicant they meet from 1 to 5 on the criteria you

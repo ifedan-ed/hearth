@@ -151,7 +151,7 @@ func (s *Service) trash(ctx context.Context, owner, file int64) {
 }
 
 // Application opens an applicant's application for an interviewer who meets
-// them, and gives its size.
+// them, or has a sheet on them, and gives its size.
 func (s *Service) Application(ctx context.Context, token string, applicant int64) (io.ReadCloser, int64, error) {
 	r, err := s.byLink(ctx, token)
 	if err != nil {
@@ -161,7 +161,11 @@ func (s *Service) Application(ctx context.Context, token string, applicant int64
 	if err != nil {
 		return nil, 0, err
 	}
-	me, a, err := scorer(w, r.InterviewPerson, applicant)
+	all, err := s.q.InterviewSheets(ctx, w.day.ID)
+	if err != nil {
+		return nil, 0, err
+	}
+	me, a, err := scorer(w, all, r.InterviewPerson, applicant)
 	if err != nil {
 		return nil, 0, err
 	}

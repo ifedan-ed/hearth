@@ -111,6 +111,7 @@ func TestInterviewLinksTellNothing(t *testing.T) {
 				t.Fatalf("no call was joined: %s", answers["a call"])
 			}
 		}
+		answers["writing"] = string(must(t, anon.do("POST", page+"/messages", map[string]any{"text": "A question of my own"}), 204).raw)
 		// A sheet or an application, their own or another's, by any way in.
 		for _, a := range i.d["applicants"].([]any) {
 			about := fmt.Sprintf("%s/applicants/%d", page, num(t, a.(map[string]any), "id"))
@@ -130,6 +131,12 @@ func TestInterviewLinksTellNothing(t *testing.T) {
 					t.Errorf("%s of %s says %q: %s", what, own, word, text)
 				}
 			}
+		}
+	}
+	// What one wrote to the organiser is on nobody else's page.
+	for n := range 3 {
+		if text := string(must(t, e.client().do("GET", ownPage(i.applicant(n)), nil), 200).raw); strings.Contains(text, "A question of") {
+			t.Fatalf("somebody's message on a page: %s", text)
 		}
 	}
 	// An interviewer reads the names of their own applicants, and no address.
@@ -317,6 +324,203 @@ func TestInterviewRounds(t *testing.T) {
 	p := must(t, anon.do("GET", nair, nil), 200).body
 	if m := p["items"].([]any)[0].(map[string]any); p["here"] != false || m["finished"] != false {
 		t.Fatalf("moved to another day: %v", p)
+	}
+}
+
+// TestInterviewOverview: the organiser sees who is in which call, who has
+// come and who has not; writes to a room; brings somebody waiting in for
+// somebody missing; and ends a round. Nobody else can.
+func TestInterviewOverview(t *testing.T) {
+	e, _ := callsEnv(t)
+	alex, ben := newTalker(t, e, "alex"), newTalker(t, e, "ben")
+	i := newInterviewDay(t, e, alex.client)
+	i.do("PUT", "", map[string]any{"title": "Interviews", "day": "2032-01-14", "zone": "UTC", "starts": 570, "length": 20, "gap": 5, "each": 0, "events": []any{}})
+	i.do("POST", "/timetable", nil)
+	now := time.Date(2032, 1, 14, 9, 36, 0, 0, time.UTC)
+	e.app.Interviews.SetClock(func() time.Time { return now })
+	anon := e.client()
+	see := func() map[string]any { t.Helper(); return must(t, alex.do("GET", i.base+"/now", nil), 200).body }
+	room := func(o map[string]any, n int) map[string]any { return o["rooms"].([]any)[n].(map[string]any) }
+	state := func(p any) string { return p.(map[string]any)["state"].(string) }
+
+	// Two rooms, three applicants: one of them waits in the first round.
+	o := see()
+	first, second := room(o, 0), room(o, 1)
+	if o["round"] != 0.0 || o["nextRound"] != "2032-01-14T09:55:00Z" || first["on"] != true || state(first["applicant"]) != "missing" || len(o["between"].([]any)) != 1 {
+		t.Fatalf("9:36: %v", o)
+	}
+	byID := func(id any) map[string]any {
+		t.Helper()
+		for n := range 3 {
+			if i.applicant(n)["id"] == id {
+				return i.applicant(n)
+			}
+		}
+		t.Fatalf("no applicant %v", id)
+		return nil
+	}
+	missing := byID(first["applicant"].(map[string]any)["id"])
+	waits := byID(o["between"].([]any)[0].(map[string]any)["id"])
+	other := byID(second["applicant"].(map[string]any)["id"])
+
+	// The interviewer in the call, the one who waits on their page, and that
+	// page closed.
+	nair := ownPage(i.interviewer(0))
+	call := num(t, must(t, anon.do("POST", nair+"/items/"+first["item"].(string)+"/call", map[string]any{"video": true}), 200).body, "call.id")
+	var guest int64
+	if err := e.app.Pool.QueryRow(t.Context(), `SELECT id FROM talk_guests WHERE name = 'Dr. Priya Nair'`).Scan(&guest); err != nil {
+		t.Fatal(err)
+	}
+	if st := hookAs(t, anon, lkSecret, "participant_joined", call, -guest); st != 204 {
+		t.Fatalf("hook %d", st)
+	}
+	must(t, anon.do("POST", ownPage(waits)+"/here", nil), 200)
+	o = see()
+	if got := state(room(o, 0)["interviewers"].([]any)[0]); got != "call" {
+		t.Fatalf("Dr. Nair is %s", got)
+	}
+	if got := state(o["between"].([]any)[0]); got != "here" {
+		t.Fatalf("the one who waits is %s", got)
+	}
+	now = now.Add(2 * time.Minute)
+	if got := state(see()["between"].([]any)[0]); got != "away" {
+		t.Fatalf("their page closed: %s", got)
+	}
+
+	// Words: to a room, and back.
+	words := func(p map[string]any) string {
+		t.Helper()
+		return fmt.Sprint(must(t, anon.do("GET", ownPage(p), nil), 200).body["words"])
+	}
+	must(t, alex.do("POST", i.base+"/messages", map[string]any{"room": first["room"], "text": "Five minutes more"}), 204)
+	if !strings.Contains(words(missing), "Five minutes more") || !strings.Contains(words(i.interviewer(0)), "Five minutes more") ||
+		strings.Contains(words(other), "Five") || strings.Contains(words(waits), "Five") {
+		t.Fatal("a room's message went to others, or not to the room")
+	}
+	must(t, anon.do("POST", ownPage(waits)+"/messages", map[string]any{"text": "  Is it my turn?\u0000 "}), 204)
+	if w := see()["words"].([]any); len(w) != 1 || w[0].(map[string]any)["text"] != "Is it my turn?" || w[0].(map[string]any)["name"] != waits["name"] {
+		t.Fatalf("what they wrote: %v", w)
+	}
+
+	// Somebody waiting is brought in for the one missing: another call. The
+	// one missing would have their place in this room later, but is in the
+	// other room then: they are one interview short, and in no two rooms.
+	i.do("POST", fmt.Sprintf("/rooms/%v/applicant", first["room"]), map[string]any{"applicant": waits["id"]})
+	o = see()
+	if got := room(o, 0)["applicant"].(map[string]any)["id"]; got != waits["id"] {
+		t.Fatalf("room 1 has %v: %v", got, o)
+	}
+	for _, p := range i.d["places"].([]any) {
+		p := p.(map[string]any)
+		if p["clash"] != nil {
+			t.Fatalf("a clash: %v", i.d["places"])
+		}
+	}
+	if m := byID(missing["id"]); m["has"] != 1.0 || m["wants"] != 2.0 {
+		t.Fatalf("the one missing: %v", m)
+	}
+	must(t, anon.do("POST", ownPage(missing)+"/items/"+first["item"].(string)+"/call", map[string]any{"video": true}), 404)
+	if again := num(t, must(t, anon.do("POST", nair+"/items/"+first["item"].(string)+"/call", map[string]any{"video": true}), 200).body, "call.id"); again == call {
+		t.Fatal("the one brought in comes into the call of the one before")
+	}
+	// The two rooms change applicants.
+	i.do("POST", fmt.Sprintf("/rooms/%v/applicant", second["room"]), map[string]any{"applicant": waits["id"]})
+	o = see()
+	if a, b := room(o, 0)["applicant"].(map[string]any)["id"], room(o, 1)["applicant"].(map[string]any)["id"]; a != other["id"] || b != waits["id"] {
+		t.Fatalf("changed rooms: %v and %v", a, b)
+	}
+
+	// The end of a round; a second time there is none.
+	end := fmt.Sprintf("/rooms/%v/end", first["room"])
+	i.do("POST", end, nil)
+	if r := room(see(), 0); r["on"] != false {
+		t.Fatalf("after the end: %v", r)
+	}
+	must(t, alex.do("POST", i.base+end, nil), 409)
+
+	must(t, ben.do("POST", i.base+"/messages", map[string]any{"text": "x"}), 404)
+	must(t, ben.do("POST", i.base+end, nil), 404)
+	must(t, ben.do("POST", fmt.Sprintf("%s/rooms/%v/applicant", i.base, first["room"]), map[string]any{"applicant": waits["id"]}), 404)
+	must(t, ben.do("GET", i.base+"/now", nil), 404)
+}
+
+// TestInterviewMoveKeepsSheets: a score sheet belongs to its interviewer and
+// its applicant, whatever the organiser moves on the day; and with blind
+// scores nothing of the day as it stands says which number is whose.
+func TestInterviewMoveKeepsSheets(t *testing.T) {
+	e, _ := callsEnv(t)
+	alex := newTalker(t, e, "alex")
+	i := newInterviewDay(t, e, alex.client)
+	i.do("PUT", "", map[string]any{"title": "Interviews", "day": "2032-01-14", "zone": "UTC", "starts": 570, "length": 20, "gap": 5, "each": 0, "events": []any{}})
+	i.do("POST", "/timetable", nil)
+	now := time.Date(2032, 1, 14, 9, 36, 0, 0, time.UTC)
+	e.app.Interviews.SetClock(func() time.Time { return now })
+	anon := e.client()
+	see := func() map[string]any { t.Helper(); return must(t, alex.do("GET", i.base+"/now", nil), 200).body }
+	o := see()
+	first := o["rooms"].([]any)[0].(map[string]any)
+	moved := first["applicant"].(map[string]any)
+	comes := o["between"].([]any)[0].(map[string]any)
+	nair := ownPage(i.interviewer(0))
+	about := func(p map[string]any) string { return fmt.Sprintf("%s/applicants/%d/sheet", nair, num(t, p, "id")) }
+	save := func(p map[string]any, mark int, done bool) resp {
+		return anon.do("PUT", about(p), map[string]any{"marks": map[string]any{"1": mark}, "notes": "", "done": done})
+	}
+
+	// Begun, not sent; then the applicant is moved out for somebody else.
+	must(t, save(moved, 4, false), 200)
+	i.do("POST", fmt.Sprintf("/rooms/%v/applicant", first["room"]), map[string]any{"applicant": comes["id"]})
+	page := must(t, anon.do("GET", nair, nil), 200).body
+	for _, it := range page["items"].([]any) {
+		if it.(map[string]any)["applicant"] == moved["id"] {
+			t.Fatalf("the one moved out still has an interview there: %v", page["items"])
+		}
+	}
+	if l, _ := page["sheets"].([]any); len(l) != 1 || l[0].(map[string]any)["applicant"] != moved["id"] {
+		t.Fatalf("the sheet begun is not on the page: %v", page["sheets"])
+	}
+	// The new one's sheet is empty; the other goes on and is sent.
+	if s := must(t, anon.do("GET", about(comes), nil), 200).body; len(s["marks"].(map[string]any)) != 0 || s["applicant"] != comes["name"] {
+		t.Fatalf("the sheet on the one brought in: %v", s)
+	}
+	if s := must(t, anon.do("GET", about(moved), nil), 200).body; s["marks"].(map[string]any)["1"] != 4.0 || s["applicant"] != moved["name"] {
+		t.Fatalf("the sheet on the one moved out: %v", s)
+	}
+	must(t, save(moved, 5, true), 200)
+	must(t, save(comes, 2, true), 200)
+	marks := map[string]any{}
+	for _, r := range must(t, alex.do("GET", i.base+"/scores", nil), 200).body["rows"].([]any) {
+		r := r.(map[string]any)
+		marks[r["name"].(string)] = r["average"]
+	}
+	if marks[moved["name"].(string)] != 5.0 || marks[comes["name"].(string)] != 2.0 {
+		t.Fatalf("the marks went to others: %v", marks)
+	}
+	// Somebody never met there has no sheet in this room by asking for one.
+	must(t, anon.do("PUT", ownPage(i.interviewer(1))+"/applicants/999999/sheet", map[string]any{"marks": map[string]any{"1": 3}, "notes": "", "done": true}), 404)
+
+	// Blind: the overview is as it was, and names no number.
+	must(t, alex.do("PATCH", i.base+"/scores", map[string]any{"blind": true}), 200)
+	o = see()
+	raw := string(must(t, alex.do("GET", i.base+"/now", nil), 200).raw)
+	for _, word := range []string{"blind", "score", "sheet", "sent", "Applicant 1", "Applicant 2", "Applicant 3", `"number"`, "average"} {
+		if strings.Contains(raw, word) {
+			t.Errorf("the overview says %q: %s", word, raw)
+		}
+	}
+	allowed := map[string]bool{"id": true, "name": true, "state": true, "next": true, "nextRoom": true}
+	for _, p := range append(o["between"].([]any), o["rooms"].([]any)[0].(map[string]any)["applicant"]) {
+		for k := range p.(map[string]any) {
+			if !allowed[k] {
+				t.Errorf("the overview says %q of an applicant", k)
+			}
+		}
+	}
+	table := string(must(t, alex.do("GET", i.base+"/scores", nil), 200).raw)
+	for n := range 3 {
+		if strings.Contains(table, i.applicant(n)["name"].(string)) {
+			t.Errorf("the blind table names %v", i.applicant(n)["name"])
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/lookback"
 	"hearth/internal/talk"
 )
 
@@ -150,6 +151,24 @@ type Page struct {
 	Zone  string     `json:"zone" doc:"The day's own time zone"`
 	Now   time.Time  `json:"now" doc:"The server's clock"`
 	Items []PageItem `json:"items"`
+	// Words are what the organiser wrote to them today, the latest last.
+	Words []PageWord `json:"words"`
+	// Sheets are an interviewer's on applicants who were moved away.
+	Sheets []PageSheet `json:"sheets,omitempty"`
+}
+
+// PageSheet is a score sheet without an interview in the person's timetable.
+type PageSheet struct {
+	Applicant int64  `json:"applicant"`
+	Name      string `json:"name"`
+	Sent      bool   `json:"sent"`
+}
+
+// PageWord is a message of the organiser's.
+type PageWord struct {
+	ID   int64     `json:"id"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
 }
 
 // byLink is whose link it is.
@@ -176,7 +195,7 @@ func (s *Service) Page(ctx context.Context, token string) (Page, error) {
 	}
 	out := pageOf(w, r.InterviewPerson, s.callsOn())
 	if r.InterviewPerson.RoomID != nil {
-		if err := s.markSent(ctx, &out, r.InterviewPerson); err != nil {
+		if err := s.markSent(ctx, &out, w, r.InterviewPerson); err != nil {
 			return Page{}, err
 		}
 	}
@@ -184,12 +203,24 @@ func (s *Service) Page(ctx context.Context, token string) (Page, error) {
 	if at := r.InterviewPerson.HereAt; at != nil {
 		out.Here = !at.Before(w.at(0))
 	}
+	words, err := s.q.InterviewMessagesTo(ctx, store.InterviewMessagesToParams{PersonID: r.InterviewPerson.ID, At: w.at(0)})
+	if err != nil {
+		return Page{}, err
+	}
+	for _, m := range words {
+		out.Words = append(out.Words, PageWord{ID: m.ID, Text: m.Text, At: m.At})
+	}
+	slices.Reverse(out.Words)
+	// Whether it is noted that the page is open changes nothing here.
+	if err := s.q.InterviewPersonSeen(ctx, store.InterviewPersonSeenParams{ID: r.InterviewPerson.ID, Now: out.Now}); err != nil && !lookback.Refused(err) {
+		s.d.Log.WarnContext(ctx, "interviews: an open page was not noted", "err", err)
+	}
 	return out, nil
 }
 
 // pageOf is all that a person's link tells them.
 func pageOf(w whole, me store.InterviewPerson, calls bool) Page {
-	out := Page{Title: w.day.Title, Name: me.Name, Interviewer: me.RoomID != nil, Out: me.Out, Zone: w.day.Zone, Items: []PageItem{}}
+	out := Page{Title: w.day.Title, Name: me.Name, Interviewer: me.RoomID != nil, Out: me.Out, Zone: w.day.Zone, Items: []PageItem{}, Words: []PageWord{}}
 	day := w.items()
 	for _, it := range day {
 		if !it.has(me) {

@@ -1103,6 +1103,14 @@ type InterviewEvent struct {
 	MeetingID *int64
 }
 
+type InterviewMessage struct {
+	ID         int64
+	PersonID   int64
+	FromPerson bool
+	Text       string
+	At         time.Time
+}
+
 type InterviewPerson struct {
 	ID          int64
 	DayID       int64
@@ -1118,6 +1126,7 @@ type InterviewPerson struct {
 	BlindNo     *int32
 	FileID      *int64
 	SeesFile    bool
+	SeenAt      *time.Time
 }
 
 type InterviewPlace struct {

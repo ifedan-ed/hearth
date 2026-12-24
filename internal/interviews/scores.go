@@ -233,7 +233,11 @@ func (s *Service) table(w whole, all []store.InterviewSheet) Scores {
 			sent := slices.ContainsFunc(all, func(x store.InterviewSheet) bool {
 				return x.ApplicantID == a.ID && x.InterviewerID == p.ID && x.Done
 			})
-			if !sent && !a.Out && w.meets(p, a.ID) {
+			// One begun before the applicant was moved is waited for too.
+			begun := slices.ContainsFunc(all, func(x store.InterviewSheet) bool {
+				return x.ApplicantID == a.ID && x.InterviewerID == p.ID
+			})
+			if !sent && !a.Out && (begun || w.meets(p, a.ID)) {
 				row.Wanted++
 				if !blind {
 					row.Missing = append(row.Missing, p.Name)
@@ -435,11 +439,15 @@ type SheetChange struct {
 	Done  bool   `json:"done"`
 }
 
-// scorer is whoever holds this link as an interviewer of this applicant.
-// Everybody else, an applicant first of all, finds nothing.
-func scorer(w whole, link store.InterviewPerson, applicant int64) (me, a store.InterviewPerson, err error) {
+// scorer is whoever holds this link as an interviewer of this applicant: one
+// the timetable brings together with them, or who has begun a sheet on them,
+// which stays theirs when the applicant is moved to another room. Everybody
+// else, an applicant first of all, finds nothing.
+func scorer(w whole, all []store.InterviewSheet, link store.InterviewPerson, applicant int64) (me, a store.InterviewPerson, err error) {
 	me, ok := find(w.people, func(p store.InterviewPerson) bool { return p.ID == link.ID && p.LinkNo == link.LinkNo })
-	if !ok || !w.meets(me, applicant) {
+	if !ok || me.RoomID == nil || !w.meets(me, applicant) && !slices.ContainsFunc(all, func(x store.InterviewSheet) bool {
+		return x.InterviewerID == me.ID && x.ApplicantID == applicant
+	}) {
 		return me, a, ErrNoSheet
 	}
 	a, ok = find(w.people, func(p store.InterviewPerson) bool { return p.ID == applicant })
@@ -464,11 +472,11 @@ func (s *Service) Sheet(ctx context.Context, token string, applicant int64) (She
 	if err != nil {
 		return Sheet{}, err
 	}
-	me, a, err := scorer(w, r.InterviewPerson, applicant)
+	all, err := s.q.InterviewSheets(ctx, w.day.ID)
 	if err != nil {
 		return Sheet{}, err
 	}
-	all, err := s.q.InterviewSheets(ctx, w.day.ID)
+	me, a, err := scorer(w, all, r.InterviewPerson, applicant)
 	if err != nil {
 		return Sheet{}, err
 	}
@@ -515,16 +523,16 @@ func (s *Service) SaveSheet(ctx context.Context, token string, applicant int64, 
 		if err != nil {
 			return err
 		}
-		me, a, err := scorer(w, r.InterviewPerson, applicant)
+		all, err := q.InterviewSheets(ctx, d.ID)
+		if err != nil {
+			return err
+		}
+		me, a, err := scorer(w, all, r.InterviewPerson, applicant)
 		if err != nil {
 			return err
 		}
 		if d.ScoringClosed {
 			return ErrScoresClosed
-		}
-		all, err := q.InterviewSheets(ctx, d.ID)
-		if err != nil {
-			return err
 		}
 		was := s.sheetOf(w, all, me, a)
 		// A criterion taken away while the sheet was open is left out.
@@ -555,11 +563,20 @@ func (s *Service) SaveSheet(ctx context.Context, token string, applicant int64, 
 	return out, err
 }
 
-// markSent says on an interviewer's page which of their sheets are sent.
-func (s *Service) markSent(ctx context.Context, page *Page, me store.InterviewPerson) error {
+// markSent says on an interviewer's page which of their sheets are sent, and
+// names the applicants they began one on who are no longer in their timetable.
+func (s *Service) markSent(ctx context.Context, page *Page, w whole, me store.InterviewPerson) error {
 	all, err := s.q.InterviewSheets(ctx, me.DayID)
 	if err != nil {
 		return err
+	}
+	for _, x := range all {
+		if x.InterviewerID != me.ID || w.meets(me, x.ApplicantID) {
+			continue
+		}
+		if a, ok := find(w.people, func(p store.InterviewPerson) bool { return p.ID == x.ApplicantID }); ok {
+			page.Sheets = append(page.Sheets, PageSheet{Applicant: a.ID, Name: a.Name, Sent: x.Done})
+		}
 	}
 	for i := range page.Items {
 		it := &page.Items[i]

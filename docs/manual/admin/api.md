@@ -382,6 +382,15 @@ the whole day.
   the old one opens nothing.
 - `POST /api/v1/interviews/{id}/items/{item}/join`: the organiser's link
   into one of the day's calls.
+- `GET /api/v1/interviews/{id}/now`: the day as it stands: each `rooms`
+  entry with its interview going on or its next, the applicants `between`
+  interviews, and the `words` people wrote. A person's `state` is `call`,
+  `here`, `away` (their page is closed) or `missing`.
+- `POST /api/v1/interviews/{id}/messages` with `text` writes to one
+  `person`, to a `room` with its interview going on, or to everybody.
+- `POST /api/v1/interviews/{id}/rooms/{room}/end` ends the interview going
+  on there. `POST .../rooms/{room}/applicant` brings an `applicant` into
+  it; an applicant from another room changes places with the one there.
 - `GET /api/v1/interviews/{id}/scores`: for each applicant the averages,
   the interviewers' sheets and what is missing, and in `scoring` how the
   day is scored. While `blind` is on, names and notes are left out.
@@ -402,11 +411,15 @@ interviewers, and nobody else, can call `POST .../items/{item}/finish`,
 which closes its call and opens their next one, and
 `POST .../items/{item}/more`, which adds up to two minutes out of the time
 between: `more` in the page's item is how many are left to add.
+`POST /api/v1/interview/{token}/messages` writes to the organiser; what the
+organiser wrote is the page's `words`.
 
 With an interviewer's link, `GET .../applicants/{applicant}/sheet` is their
 score sheet on an applicant they meet. `PUT` saves its `marks` (1 to 5, by
 the criterion's id) and `notes`, and `done` sends it. `others` holds the
-other interviewers' sheets once it is sent.
+other interviewers' sheets once it is sent. A sheet that was begun stays
+theirs when the applicant is moved to another room; the page lists it under
+`sheets`.
 `GET .../applicants/{applicant}/application` is the PDF. An applicant's link
 gets 404 from all of them.
 

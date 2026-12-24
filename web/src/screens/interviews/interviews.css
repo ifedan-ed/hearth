@@ -72,6 +72,32 @@ button.iv-what:focus-visible::after { outline: 2px solid var(--focus); outline-o
 .iv-one-row { display: flex; align-items: flex-end; gap: 8px; }
 .iv-one-row .field { flex: 1; }
 
+/* On the day (Today.tsx). */
+.iv-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 16px; padding: 16px 20px; }
+.iv-strip > div { display: flex; flex-direction: column; gap: 2px; }
+.iv-strip b { font-size: var(--font-size-500); line-height: var(--line-height-500); font-weight: 600; font-variant-numeric: tabular-nums; }
+.iv-two { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
+.iv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.iv-cards > li { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
+.iv-card-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.iv-card-head h3 { flex: 1; margin: 0; font-size: var(--font-size-400); overflow-wrap: anywhere; }
+.iv-in { flex: 1; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.iv-in li { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.iv-in li > :is(b, span:not(.avatar, .badge)) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.iv-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Words from the organiser, over the page and over a call. */
+.iv-words {
+  position: fixed; z-index: 67; left: 50%; bottom: calc(108px + var(--safe-bottom)); transform: translateX(-50%); width: min(480px, calc(100% - 32px));
+  display: flex; align-items: flex-start; gap: 8px; max-height: calc(30 * var(--dvh)); overflow-y: auto; padding: 8px 8px 8px 16px;
+  background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+.iv-words > div { flex: 1; min-width: 0; }
+.iv-words p { margin: 4px 0; overflow-wrap: anywhere; }
+.iv-ask { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
+.iv-ask .field { flex: 1 1 200px; }
+.iv-ask .error-text { flex-basis: 100%; }
+
 /* A person's own page. */
 .iv-mine { display: grid; grid-template-columns: repeat(2, minmax(0, 480px)); justify-content: center; align-items: start; gap: 8px 32px; padding: 32px 16px max(48px, var(--safe-bottom)); }
 .iv-gone { grid-column: 1 / -1; justify-self: center; }
@@ -101,12 +127,15 @@ button.iv-what:focus-visible::after { outline: 2px solid var(--focus); outline-o
 .iv-after { display: block; }
 
 @media (max-width: 1100px) and (min-width: 721px) {
-  .iv-set { grid-template-columns: minmax(0, 1fr); }
+  .iv-set, .iv-two { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
   .iv-sub { margin: 0 0 12px; padding: 0; }
   .iv-mine { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 16px; }
   .iv-hello { margin: 0; }
+  .iv-two, .iv-cards { grid-template-columns: minmax(0, 1fr); }
+  .iv-strip { grid-template-columns: 1fr 1fr; padding: 12px 16px; }
+  .iv-acts .btn { flex: 1; justify-content: center; }
   .iv-hello h1 { font-size: var(--font-size-500); }
 }
 @media (max-width: 360px) {

@@ -143,3 +143,29 @@ SELECT token FROM talk_meetings WHERE id = $1 AND ended_at IS NULL AND (expires_
 -- The day decides who comes in and when, so the call has no lobby.
 -- name: InterviewMeetingMark :one
 UPDATE talk_meetings SET interview = true, open_door = true WHERE token = $1 RETURNING id;
+
+-- Their page is open: noted twice a minute at most.
+-- name: InterviewPersonSeen :exec
+UPDATE interview_people SET seen_at = sqlc.arg(now)::timestamptz WHERE id = sqlc.arg(id) AND (seen_at IS NULL OR seen_at < sqlc.arg(now)::timestamptz - interval '30 seconds');
+
+-- name: InterviewMessageAdd :exec
+INSERT INTO interview_messages (person_id, from_person, text, at) VALUES ($1, $2, $3, $4);
+
+-- What the organiser wrote to somebody since a time, the latest.
+-- name: InterviewMessagesTo :many
+SELECT id, text, at FROM interview_messages WHERE person_id = $1 AND NOT from_person AND at >= $2 ORDER BY id DESC LIMIT 5;
+
+-- What the people of a day wrote to the organiser, the latest first.
+-- name: InterviewMessagesFrom :many
+SELECT m.id, m.person_id, p.name, m.text, m.at FROM interview_messages m JOIN interview_people p ON p.id = m.person_id
+WHERE p.day_id = $1 AND m.from_person ORDER BY m.id DESC LIMIT 30;
+
+-- Who is in the calls of a day now: each call's people, and the guests its
+-- meeting knows by the hash of their secret.
+-- name: InterviewCallsLive :many
+SELECT m.id, m.token, coalesce((SELECT c.people FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL ORDER BY c.id DESC LIMIT 1), '{}')::bigint[] AS people
+FROM talk_meetings m WHERE m.id = ANY(@ids::bigint[]) AND m.ended_at IS NULL AND m.room_id IS NOT NULL;
+
+-- name: InterviewCallGuests :many
+SELECT m.id AS meeting_id, g.id, g.token_hash FROM talk_guests g JOIN talk_meetings m ON m.room_id = g.room_id
+WHERE m.id = ANY(@ids::bigint[]);

@@ -15,9 +15,10 @@ import { browserZone, format, offsetAt } from '../calendar/tz'
 import type { Capture } from '../meet/capture'
 import { resumable, type Resume } from '../talk/call/resume'
 import { Brand } from '../Brand'
-import { standing, zoneName, type MyItem, type MyPage } from './iapi'
+import { keyOf, standing, zoneName, type MyItem, type MyPage } from './iapi'
 import { bareName } from './names'
 import { RoundTools } from './RoundTools'
+import { AskOrganiser, Words } from './Words'
 import '../meet/meet.css'
 import './interviews.css'
 
@@ -27,8 +28,10 @@ const LiveView = lazy(() => import('../talk/call/LiveView'))
 const Ready = lazy(() => import('../meet/Ready'))
 const Sheet = lazy(() => import('./Sheet'))
 
-// POLL: how often the page asks for the timetable again.
+// POLL: how often the page asks for the timetable again; LIVE while the day
+// is held, when somebody may be moved, or written to.
 const POLL = 20_000
+const LIVE = 5_000
 
 export default function MyDay({ token }: { token: string }) {
   const base = `/interview/${encodeURIComponent(token)}`
@@ -38,6 +41,8 @@ export default function MyDay({ token }: { token: string }) {
   // ahead is how much the server's clock is before this one: its time
   // decides when a call opens.
   const [ahead, setAhead] = useState(0)
+  const live = !!day?.items.length && Math.abs(Date.parse(day.now) - Date.parse(day.items[0].start)) < 86_400_000
+    && Date.parse(day.now) > Date.parse(day.items[0].start) - 3_600_000 && Date.parse(day.now) < Date.parse(day.items.at(-1)!.end)
   const [, tick] = useState(0)
   const load = useCallback(() => api<MyPage>('GET', base).then((d) => {
     setDay(d)
@@ -47,11 +52,11 @@ export default function MyDay({ token }: { token: string }) {
   useEffect(() => {
     void load()
     const seen = () => { if (document.visibilityState === 'visible') void load() }
-    const poll = setInterval(seen, POLL)
+    const poll = setInterval(seen, live ? LIVE : POLL)
     const second = setInterval(() => tick((n) => n + 1), 1000)
     document.addEventListener('visibilitychange', seen)
     return () => { clearInterval(poll); clearInterval(second); document.removeEventListener('visibilitychange', seen) }
-  }, [load])
+  }, [load, live])
   useEffect(() => { document.title = day ? `${day.title} - Hearth Suite` : 'Hearth Suite' }, [day?.title])
 
   const [inCall, setInCall] = useState(false)
@@ -64,7 +69,7 @@ export default function MyDay({ token }: { token: string }) {
   // sheet is the item whose score sheet is open on the page; beside a call it
   // stands from the start where there is room.
   const phone = usePhone()
-  const [sheet, setSheet] = useState<MyItem | null>(null)
+  const [sheet, setSheet] = useState<Pick<MyItem, 'applicant' | 'with'> | null>(null)
   const [beside, setBeside] = useState(!phone)
 
   const zone = useMemo(browserZone, [])
@@ -89,8 +94,8 @@ export default function MyDay({ token }: { token: string }) {
   // place of, then into the one that is on, unless they left it themselves.
   const here = !!day?.here
   useEffect(() => {
-    if (call.on && call.on !== current?.id && (here || !open.some((it) => it.id === call.on))) call.move()
-    else if (here && current && !inCall && !call.joining && call.left !== current.id) void call.join(current, ready.current)
+    if (call.on && call.on !== (current && keyOf(current)) && (here || !open.some((it) => keyOf(it) === call.on))) call.move()
+    else if (here && current && !inCall && !call.joining && call.left !== keyOf(current)) void call.join(current, ready.current)
   })
   const arrive = () => api<MyPage>('POST', `${base}/here`).then(setDay)
   const arriving = useAction(arrive)
@@ -104,7 +109,7 @@ export default function MyDay({ token }: { token: string }) {
   const video = items.some((it) => it.opens && standing(it, now) !== 'past')
   const preparing = !inCall && video && (checking || !!current || (!!next?.opens && standing(next, now) === 'soon'))
   // Whom the interviewer in a call is talking to.
-  const scoring = day.interviewer && current?.applicant && call.on === current.id ? current : undefined
+  const scoring = day.interviewer && current?.applicant && call.on === keyOf(current) ? current : undefined
   const other = offsetAt(now, zone) !== offsetAt(now, day.zone)
   const time = (t: string) => format(Date.parse(t), zone, { hour: 'numeric', minute: '2-digit' })
   const date = (t: string) => format(Date.parse(t), zone, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -142,7 +147,7 @@ export default function MyDay({ token }: { token: string }) {
             {preparing && <div ref={setUnder} className="meet-form" />}
           </section>
           <section aria-label="Your day">
-            <div className="iv-head"><h2>Your day</h2></div>
+            <div className="iv-head"><h2>Your day</h2><AskOrganiser base={base} /></div>
             <ol className="card iv-list" data-surface="card">
               {items.map((it) => {
                 const past = standing(it, now) === 'past'
@@ -155,13 +160,21 @@ export default function MyDay({ token }: { token: string }) {
                   </li>
                 )
               })}
+              {day.sheets?.map((x) => (
+                <li key={x.applicant}>
+                  <span className="iv-time" />
+                  <span className="iv-what"><b>{x.name}</b><span>No longer in your timetable</span></span>
+                  <Button kind="ghost" icon={x.sent ? 'check' : 'forms'} aria-label={`Scores for ${x.name}${x.sent ? ', sent' : ''}`} onClick={() => setSheet({ applicant: x.applicant, with: [x.name] })}>Scores</Button>
+                </li>
+              ))}
             </ol>
           </section>
         </>
       )}
+      <Words words={day.words} time={time} />
       {inCall && (
         <Suspense fallback={null}>
-          <LiveView full aside={scoring && beside && <Sheet key={scoring.applicant} base={base} item={scoring} call onClose={() => setBeside(false)} />} tools={day.interviewer && current?.room && call.on === current.id
+          <LiveView full aside={scoring && beside && <Sheet key={scoring.applicant} base={base} item={scoring} call onClose={() => setBeside(false)} />} tools={day.interviewer && current?.room && call.on === keyOf(current)
             ? <RoundTools item={current} next={next} left={Date.parse(current.end) - now} time={time} ask={(what) => api<MyPage>('POST', `${base}/items/${current.id}/${what}`).then(setDay)}
               scores={{ open: beside, press: () => setBeside(!beside) }} /> : undefined} />
         </Suspense>
@@ -239,8 +252,8 @@ function useCall(base: string, setInCall: (on: boolean) => void, ended: () => vo
       let given: Joining | null = await ticket()
       const live = await import('../talk/call/live')
       watch(live)
-      now.current = { ...now.current, id: it.id, moving: false }
-      setOn(it.id)
+      now.current = { ...now.current, id: keyOf(it), moving: false }
+      setOn(keyOf(it))
       const start = kept.current && !ready?.get().camera.on ? { ...kept.current, tracks: [] } : ready?.take()
       await live.enterBy(0, camera, {
         title: it.room ? `${it.title}, ${it.room}` : it.title, direct: false, mini: false, noAnswer: 0, layer: () => {}, resume: way(it), restore,
@@ -256,7 +269,7 @@ function useCall(base: string, setInCall: (on: boolean) => void, ended: () => vo
       })
     } catch (e) {
       // Not led there again and again: Join is offered with the reason.
-      setLeft(it.id)
+      setLeft(keyOf(it))
       setError(e)
     } finally {
       busy.current = false

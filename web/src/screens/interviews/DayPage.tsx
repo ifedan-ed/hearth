@@ -28,9 +28,11 @@ export type Open =
 // itself, and a way to open an editor.
 export type Edit = { day: Day; change: (f: () => Promise<Day>, said?: string) => Promise<boolean>; error: unknown; set: (d: Day) => void; open: (o: Open) => void }
 
+const Today = lazy(() => import('./Today'))
 const Scores = lazy(() => import('./Scores'))
 
-// tab: '' for setting the day up, 'scores' for its scores.
+// tab: '' for setting the day up, 'today' for the day while it is held,
+// 'scores' for its scores.
 export default function DayPage({ id, tab }: { id: number; tab: string }) {
   const { data, error, setData } = useData(() => iapi.get(id), [id])
   useUsable(!!data || !!error)
@@ -43,7 +45,7 @@ const Back = () => <Link className="icon-btn" href="/meetings/interviews" aria-l
 
 const peopleOf = (d: Day) => [...d.rooms.flatMap((r) => r.people), ...d.applicants.filter((a) => !a.out)]
 
-const TABS = [['', 'Set up'], ['scores', 'Scores']] as const
+const TABS = [['', 'Set up'], ['today', 'On the day'], ['scores', 'Scores']] as const
 
 function Shown({ day, setDay, tab }: { day: Day; setDay: (d: Day) => void; tab: string }) {
   const phone = usePhone()
@@ -103,7 +105,8 @@ function Shown({ day, setDay, tab }: { day: Day; setDay: (d: Day) => void; tab: 
         {TABS.map(([to, name]) => <Link key={to} href={`/meetings/interviews/${day.id}${to && `/${to}`}`} className={tab === to ? 'active' : undefined} aria-current={tab === to ? 'page' : undefined}>{name}</Link>)}
       </nav>
       {!open && <ErrorText error={act.error} />}
-      {tab === 'scores' ? <Suspense fallback={<Loading />}><Scores day={day} /></Suspense> : phone ? (
+      {tab === 'today' ? <Suspense fallback={<Loading />}><Today {...edit} /></Suspense>
+        : tab === 'scores' ? <Suspense fallback={<Loading />}><Scores day={day} /></Suspense> : phone ? (
         <div className="iv-col">
           <ul className="card iv-list" data-surface="card">
             <Way icon="clock" name="Times" line={`From ${clock(day.starts)} · ${day.length} min each · ${day.gap} min between`} onClick={() => setOpen({ what: 'times' })} />

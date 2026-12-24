@@ -63,7 +63,7 @@ func (q *Queries) InterviewAparts(ctx context.Context, dayID int64) ([]Interview
 }
 
 const interviewByLink = `-- name: InterviewByLink :one
-SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, p.here_at, p.blind_no, p.file_id, p.sees_file, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, d.criteria, d.blind, d.files_hidden, d.scoring_closed, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
+SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, p.here_at, p.blind_no, p.file_id, p.sees_file, p.seen_at, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, d.criteria, d.blind, d.files_hidden, d.scoring_closed, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
 FROM interview_people p JOIN interview_days d ON d.id = p.day_id JOIN users u ON u.id = d.owner_id
 WHERE p.token_hash = $1
 `
@@ -94,6 +94,7 @@ func (q *Queries) InterviewByLink(ctx context.Context, tokenHash []byte) (Interv
 		&i.InterviewPerson.BlindNo,
 		&i.InterviewPerson.FileID,
 		&i.InterviewPerson.SeesFile,
+		&i.InterviewPerson.SeenAt,
 		&i.InterviewDay.ID,
 		&i.InterviewDay.OwnerID,
 		&i.InterviewDay.Title,
@@ -112,6 +113,70 @@ func (q *Queries) InterviewByLink(ctx context.Context, tokenHash []byte) (Interv
 		&i.Closed,
 	)
 	return i, err
+}
+
+const interviewCallGuests = `-- name: InterviewCallGuests :many
+SELECT m.id AS meeting_id, g.id, g.token_hash FROM talk_guests g JOIN talk_meetings m ON m.room_id = g.room_id
+WHERE m.id = ANY($1::bigint[])
+`
+
+type InterviewCallGuestsRow struct {
+	MeetingID int64
+	ID        int64
+	TokenHash []byte
+}
+
+func (q *Queries) InterviewCallGuests(ctx context.Context, ids []int64) ([]InterviewCallGuestsRow, error) {
+	rows, err := q.db.Query(ctx, interviewCallGuests, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InterviewCallGuestsRow{}
+	for rows.Next() {
+		var i InterviewCallGuestsRow
+		if err := rows.Scan(&i.MeetingID, &i.ID, &i.TokenHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const interviewCallsLive = `-- name: InterviewCallsLive :many
+SELECT m.id, m.token, coalesce((SELECT c.people FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL ORDER BY c.id DESC LIMIT 1), '{}')::bigint[] AS people
+FROM talk_meetings m WHERE m.id = ANY($1::bigint[]) AND m.ended_at IS NULL AND m.room_id IS NOT NULL
+`
+
+type InterviewCallsLiveRow struct {
+	ID     int64
+	Token  string
+	People []int64
+}
+
+// Who is in the calls of a day now: each call's people, and the guests its
+// meeting knows by the hash of their secret.
+func (q *Queries) InterviewCallsLive(ctx context.Context, ids []int64) ([]InterviewCallsLiveRow, error) {
+	rows, err := q.db.Query(ctx, interviewCallsLive, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InterviewCallsLiveRow{}
+	for rows.Next() {
+		var i InterviewCallsLiveRow
+		if err := rows.Scan(&i.ID, &i.Token, &i.People); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const interviewDay = `-- name: InterviewDay :one
@@ -503,8 +568,105 @@ func (q *Queries) InterviewMeetings(ctx context.Context, dayID int64) ([]Intervi
 	return items, nil
 }
 
+const interviewMessageAdd = `-- name: InterviewMessageAdd :exec
+INSERT INTO interview_messages (person_id, from_person, text, at) VALUES ($1, $2, $3, $4)
+`
+
+type InterviewMessageAddParams struct {
+	PersonID   int64
+	FromPerson bool
+	Text       string
+	At         time.Time
+}
+
+func (q *Queries) InterviewMessageAdd(ctx context.Context, arg InterviewMessageAddParams) error {
+	_, err := q.db.Exec(ctx, interviewMessageAdd,
+		arg.PersonID,
+		arg.FromPerson,
+		arg.Text,
+		arg.At,
+	)
+	return err
+}
+
+const interviewMessagesFrom = `-- name: InterviewMessagesFrom :many
+SELECT m.id, m.person_id, p.name, m.text, m.at FROM interview_messages m JOIN interview_people p ON p.id = m.person_id
+WHERE p.day_id = $1 AND m.from_person ORDER BY m.id DESC LIMIT 30
+`
+
+type InterviewMessagesFromRow struct {
+	ID       int64
+	PersonID int64
+	Name     string
+	Text     string
+	At       time.Time
+}
+
+// What the people of a day wrote to the organiser, the latest first.
+func (q *Queries) InterviewMessagesFrom(ctx context.Context, dayID int64) ([]InterviewMessagesFromRow, error) {
+	rows, err := q.db.Query(ctx, interviewMessagesFrom, dayID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InterviewMessagesFromRow{}
+	for rows.Next() {
+		var i InterviewMessagesFromRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PersonID,
+			&i.Name,
+			&i.Text,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const interviewMessagesTo = `-- name: InterviewMessagesTo :many
+SELECT id, text, at FROM interview_messages WHERE person_id = $1 AND NOT from_person AND at >= $2 ORDER BY id DESC LIMIT 5
+`
+
+type InterviewMessagesToParams struct {
+	PersonID int64
+	At       time.Time
+}
+
+type InterviewMessagesToRow struct {
+	ID   int64
+	Text string
+	At   time.Time
+}
+
+// What the organiser wrote to somebody since a time, the latest.
+func (q *Queries) InterviewMessagesTo(ctx context.Context, arg InterviewMessagesToParams) ([]InterviewMessagesToRow, error) {
+	rows, err := q.db.Query(ctx, interviewMessagesTo, arg.PersonID, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InterviewMessagesToRow{}
+	for rows.Next() {
+		var i InterviewMessagesToRow
+		if err := rows.Scan(&i.ID, &i.Text, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const interviewPeople = `-- name: InterviewPeople :many
-SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file FROM interview_people WHERE day_id = $1 ORDER BY id
+SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file, seen_at FROM interview_people WHERE day_id = $1 ORDER BY id
 `
 
 func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]InterviewPerson, error) {
@@ -531,6 +693,7 @@ func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]Interview
 			&i.BlindNo,
 			&i.FileID,
 			&i.SeesFile,
+			&i.SeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -543,7 +706,7 @@ func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]Interview
 }
 
 const interviewPerson = `-- name: InterviewPerson :one
-SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file FROM interview_people WHERE id = $1
+SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file, seen_at FROM interview_people WHERE id = $1
 `
 
 func (q *Queries) InterviewPerson(ctx context.Context, id int64) (InterviewPerson, error) {
@@ -564,12 +727,13 @@ func (q *Queries) InterviewPerson(ctx context.Context, id int64) (InterviewPerso
 		&i.BlindNo,
 		&i.FileID,
 		&i.SeesFile,
+		&i.SeenAt,
 	)
 	return i, err
 }
 
 const interviewPersonAdd = `-- name: InterviewPersonAdd :one
-INSERT INTO interview_people (day_id, room_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file
+INSERT INTO interview_people (day_id, room_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file, seen_at
 `
 
 type InterviewPersonAddParams struct {
@@ -602,6 +766,7 @@ func (q *Queries) InterviewPersonAdd(ctx context.Context, arg InterviewPersonAdd
 		&i.BlindNo,
 		&i.FileID,
 		&i.SeesFile,
+		&i.SeenAt,
 	)
 	return i, err
 }
@@ -679,6 +844,21 @@ func (q *Queries) InterviewPersonSave(ctx context.Context, arg InterviewPersonSa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const interviewPersonSeen = `-- name: InterviewPersonSeen :exec
+UPDATE interview_people SET seen_at = $1::timestamptz WHERE id = $2 AND (seen_at IS NULL OR seen_at < $1::timestamptz - interval '30 seconds')
+`
+
+type InterviewPersonSeenParams struct {
+	Now time.Time
+	ID  int64
+}
+
+// Their page is open: noted twice a minute at most.
+func (q *Queries) InterviewPersonSeen(ctx context.Context, arg InterviewPersonSeenParams) error {
+	_, err := q.db.Exec(ctx, interviewPersonSeen, arg.Now, arg.ID)
+	return err
 }
 
 const interviewPersonSent = `-- name: InterviewPersonSent :exec

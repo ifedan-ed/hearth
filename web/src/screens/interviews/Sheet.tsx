@@ -16,7 +16,7 @@ const PdfView = lazy(() => import('../files/PdfView'))
 
 const MARKS = [1, 2, 3, 4, 5]
 
-export default function Sheet({ base, item, call, onClose }: { base: string; item: MyItem; call?: boolean; onClose: () => void }) {
+export default function Sheet({ base, item, call, onClose }: { base: string; item: Pick<MyItem, 'applicant' | 'with'>; call?: boolean; onClose: () => void }) {
   const phone = usePhone()
   const at = `${base}/applicants/${item.applicant}`
   const name = item.with.join(' and ')

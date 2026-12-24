@@ -174,6 +174,35 @@ func (s *Server) registerInterviews() {
 			link, err := s.interviews.Join(ctx, me(ctx), in.ID, in.Item)
 			return out(interviewJoin{Link: link}, err)
 		})
+	register(s, op("interview-now", http.MethodGet, "/interviews/{id}/now", "The day as it stands: who is in which room, who is missing, who waits, and what they wrote"), Member,
+		func(ctx context.Context, in *interviewID) (*body[interviews.Overview], error) {
+			return out(s.interviews.Overview(ctx, me(ctx), in.ID))
+		})
+	register(s, op("interview-tell", http.MethodPost, "/interviews/{id}/messages", "Write to one person, to a room with its interview going on, or to everybody"), Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body struct {
+				Person int64  `json:"person,omitempty"`
+				Room   int64  `json:"room,omitempty"`
+				Text   string `json:"text" minLength:"1" maxLength:"500"`
+			}
+		}) (*empty, error) {
+			return &empty{}, s.interviews.Tell(ctx, me(ctx), in.ID, in.Body.Person, in.Body.Room, in.Body.Text)
+		})
+	register(s, op("interview-room-end", http.MethodPost, "/interviews/{id}/rooms/{room}/end", "End the interview going on in a room"), Member,
+		func(ctx context.Context, in *interviewRoomPath) (*body[interviews.Day], error) {
+			return out(s.interviews.EndRound(ctx, me(ctx), in.ID, in.Room))
+		})
+	register(s, op("interview-move", http.MethodPost, "/interviews/{id}/rooms/{room}/applicant", "Bring an applicant into the interview going on in a room"), Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Room int64 `path:"room"`
+			Body struct {
+				Applicant int64 `json:"applicant"`
+			}
+		}) (*body[interviews.Day], error) {
+			return out(s.interviews.Move(ctx, me(ctx), in.ID, in.Body.Applicant, in.Room))
+		})
 	register(s, op("interview-people-read", http.MethodPost, "/interviews/read", "Read names and addresses from a CSV, TSV or Excel file; nothing is kept"), Member,
 		readInterviewPeople)
 
@@ -191,6 +220,15 @@ func (s *Server) registerInterviews() {
 	register(s, op("interview-here", http.MethodPost, "/interview/{token}/here", "Say that you have arrived"), Public,
 		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Page], error) {
 			return out(s.interviews.Here(ctx, in.Token))
+		})
+	register(s, op("interview-ask", http.MethodPost, "/interview/{token}/messages", "Write to the organiser"), Public,
+		func(ctx context.Context, in *struct {
+			Token string `path:"token" pattern:"^[A-Za-z0-9_-]{32}$"`
+			Body  struct {
+				Text string `json:"text" minLength:"1" maxLength:"500"`
+			}
+		}) (*empty, error) {
+			return &empty{}, s.interviews.Ask(ctx, in.Token, in.Body.Text)
 		})
 	register(s, op("interview-finish", http.MethodPost, "/interview/{token}/items/{item}/finish", "An interviewer ends the interview going on"), Public,
 		func(ctx context.Context, in *interviewItemPath) (*body[interviews.Page], error) {

@@ -112,10 +112,12 @@ type Deps struct {
 	Mailer       Mailer
 	Jobs         Jobs
 	AddressLimit Limiter
-	Log          *slog.Logger
-	Origin       string
-	MasterKey    []byte
-	Now          func() time.Time
+	// AskLimit counts what one link writes to the organiser.
+	AskLimit  Limiter
+	Log       *slog.Logger
+	Origin    string
+	MasterKey []byte
+	Now       func() time.Time
 }
 
 // Service is Meetings' interview days.

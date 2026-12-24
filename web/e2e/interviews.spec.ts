@@ -147,7 +147,7 @@ async function heldNow(baseURL: string, info: TestInfo, ago = 2) {
   await a.call('POST', `${at}/applicants`, { people: applicants.map((name) => ({ name, email: address(name) })) })
   const day = await a.call('POST', `${at}/timetable`)
   await a.dispose()
-  return day as { id: number; rooms: { id: number; people: { name: string; link: string }[] }[]; applicants: { id: number; name: string; link: string }[]; places: { room: number; round: number; applicant: number }[] }
+  return { ...day, who } as { who: string;  id: number; rooms: { id: number; people: { name: string; link: string }[] }[]; applicants: { id: number; name: string; link: string }[]; places: { room: number; round: number; applicant: number }[] }
 }
 
 async function visitor(browser: Browser, info: TestInfo, baseURL: string, link: string) {
@@ -245,6 +245,102 @@ test('an interview comes to its end', async ({ browser, baseURL }, info) => {
     expect(v.policy).toEqual([])
     await v.ctx.close()
   }
+})
+
+// Nobody presses Finish: when the next round begins, both pages go on by
+// themselves, the interviewer's into the next call and the applicant's out of
+// this one. At one size, as it waits for the clock.
+test('the next round begins, and the pages go on by themselves', async ({ browser, baseURL }, info) => {
+  test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs it with a real LiveKit')
+  test.skip(info.project.name !== 'desktop', 'the clock is the same at every size')
+  test.setTimeout(240_000)
+  // Times are whole minutes: begin early in one, so the last minute of the
+  // round is long enough to join in.
+  const into = Date.now() % 60_000
+  if (into > 15_000) await new Promise((r) => setTimeout(r, 60_000 - into))
+  const day = await heldNow(baseURL!, info, 24)
+  const person = (round: number) => day.applicants.find((a) => a.id === day.places.find((p) => p.room === day.rooms[0].id && p.round === round)!.applicant)!
+  const doctor = await visitor(browser, info, baseURL!, day.rooms[0].people[0].link)
+  const before = await visitor(browser, info, baseURL!, person(2).link)
+  const after = await visitor(browser, info, baseURL!, person(3).link)
+  const call = (p: Page) => p.getByRole('dialog', { name: 'Call: Interview, Room 1' })
+  await after.page.getByRole('button', { name: 'I am here' }).click()
+  await before.page.getByRole('button', { name: 'Join', exact: true }).click()
+  await doctor.page.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(call(doctor.page).getByText(`${person(2).name} (guest)`).first()).toBeVisible({ timeout: 25_000 })
+  await expect(call(doctor.page).getByText('Time is up')).toBeVisible()
+  await expect(call(doctor.page).getByText(`${person(3).name} (guest)`).first()).toBeVisible({ timeout: 90_000 })
+  await expect(call(doctor.page).getByText(`${person(2).name} (guest)`)).toHaveCount(0)
+  await expect(call(after.page).getByText('Dr. Priya Nair (guest)').first()).toBeVisible()
+  await expect(call(before.page)).toBeHidden()
+  for (const v of [doctor, before, after]) {
+    expect(v.policy).toEqual([])
+    await v.ctx.close()
+  }
+})
+
+// The organiser on the day: one room in its call, one applicant missing and
+// somebody there brought in, a message on their page, a round ended.
+test('the day as its organiser sees it', async ({ page, browser, baseURL }, info) => {
+  test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs it with a real LiveKit')
+  test.setTimeout(150_000)
+  const day = await heldNow(baseURL!, info, 6)
+  const person = (room: number, round: number) => day.applicants.find((a) => a.id === day.places.find((p) => p.room === day.rooms[room].id && p.round === round)!.applicant)!
+  const policy = watchPolicy(page)
+  await signIn(page, day.who, password)
+  await signedIn(page)
+  const come = async (link: string) => {
+    const v = await visitor(browser, info, baseURL!, link)
+    await v.page.getByRole('button', { name: 'Join', exact: true }).click()
+    await expect(v.page.getByRole('dialog', { name: /^Call: Interview/ })).toBeVisible({ timeout: 40_000 })
+    return v
+  }
+  const doctor = await come(day.rooms[0].people[0].link)
+  const applicant = await come(person(0, 2).link)
+  const other = await come(day.rooms[1].people[0].link)
+  const waits = await visitor(browser, info, baseURL!, person(0, 3).link)
+  await waits.page.getByRole('button', { name: 'I am here' }).click()
+  await expect(waits.page.getByText('Opens by itself at')).toBeVisible()
+  await waits.page.getByRole('button', { name: 'Message the organiser' }).click()
+  await waits.page.getByLabel('Message to the organiser').fill('My camera works now')
+  await waits.page.getByRole('button', { name: 'Send' }).click()
+
+  await page.goto(`/meetings/interviews/${day.id}/today`)
+  const card = (n: number) => page.locator('.iv-cards > li').nth(n)
+  await expect(card(0).getByText('In the call')).toHaveCount(2, { timeout: 30_000 })
+  await expect(card(1).getByText('min without applicant')).toBeVisible()
+  await expect(page.getByText('Round 3 of 8')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Now' }).getByText('Next round')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Messages' }).getByText('My camera works now')).toBeVisible()
+  await shot(page, info, 'interviews-3-today')
+  await tidy(page, info, '.iv')
+
+  // Everybody in room 1 reads it.
+  await card(0).getByRole('button', { name: 'Message' }).click()
+  const tell = page.getByRole('dialog', { name: 'Message Room 1' })
+  await tell.getByLabel('Message').fill('We start the next round on time')
+  await tell.getByRole('button', { name: 'Send' }).click()
+  await expect(applicant.page.getByText('We start the next round on time')).toBeVisible({ timeout: 20_000 })
+  await shot(applicant.page, info, 'interviews-3-words')
+  await applicant.page.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(applicant.page.getByText('We start the next round on time')).toHaveCount(0)
+
+  // The one who waits comes into room 2, whose applicant is not there; their
+  // page takes them, and its interviewer, into the same call by itself.
+  await page.getByRole('button', { name: 'Bring to Room 2' }).click()
+  await expect(card(1).getByText(person(0, 3).name)).toBeVisible()
+  await expect(other.page.getByRole('dialog', { name: 'Call: Interview, Room 2' }).getByText(`${person(0, 3).name} (guest)`).first()).toBeVisible({ timeout: 50_000 })
+  await expect(card(1).getByText('In the call')).toHaveCount(2, { timeout: 30_000 })
+
+  await card(0).getByRole('button', { name: 'End round' }).click()
+  await page.getByRole('dialog', { name: 'End interview' }).getByRole('button', { name: 'End interview' }).click()
+  await expect(card(0).getByText(/^Next at/)).toBeVisible()
+  await expect(applicant.page.getByRole('dialog', { name: /^Call: / })).toBeHidden({ timeout: 20_000 })
+  for (const v of [doctor, applicant, other, waits]) {
+    expect(v.policy).toEqual([])
+    await v.ctx.close()
+  }
+  expect(policy).toEqual([])
 })
 
 test('a link that is not there', async ({ page }) => {

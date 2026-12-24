@@ -1163,7 +1163,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		interviewMail = a.Apps.Mail("meetings", mailer)
 	}
 	a.Interviews = interviews.New(interviews.Deps{Pool: a.Pool, Calls: meetingCalendar, Files: a.Files, Mailer: interviewMail, Jobs: a.Jobs,
-		AddressLimit: publink.NewAddressLimiter(a.KV), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
+		AddressLimit: publink.NewAddressLimiter(a.KV), AskLimit: publink.NewLimiter(a.KV, "interview"), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
 	a.Interviews.Register()
 	// The weekly summary for admins, through the same mail as invitations,
 	// with its checks on what this deploy has set up.
