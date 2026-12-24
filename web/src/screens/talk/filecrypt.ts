@@ -26,8 +26,11 @@ export async function sealFile(a: { room: number; bytes: Uint8Array; csrf: strin
   const n = Math.max(1, Math.ceil(a.bytes.length / size))
   for (let i = 0; i < n; i++) parts.push(s.sealChunk(i, i === n - 1, a.bytes.subarray(i * size, (i + 1) * size)))
   s.free()
+  // As bytes, not a Blob: Safari's engine once sent a Blob just made in a
+  // worker so that the server found no sealed file in it (422).
+  const body = await new Blob(parts as BlobPart[]).arrayBuffer()
   const res = await fetch(`/api/v1/talk/rooms/${a.room}/attachments`, {
-    method: 'POST', credentials: 'same-origin', body: new Blob(parts as BlobPart[]),
+    method: 'POST', credentials: 'same-origin', body,
     headers: { 'X-CSRF-Token': a.csrf, 'Content-Type': 'application/octet-stream' },
   })
   const data = await res.json().catch(() => ({}))

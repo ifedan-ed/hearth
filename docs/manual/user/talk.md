@@ -288,7 +288,8 @@ choose Note to self in New.
 1. Open the chat's menu in the list, or its Chat details.
 2. Select Delete chat, and confirm.
 
-The chat leaves your list with all its messages, on every device you use.
+The chat leaves your list with all its messages, pictures and files, on
+every device you use. Copies you downloaded or saved to Files stay.
 The other people in it keep theirs and are not told.
 
 - In a direct chat, the next message brings the chat back with that
@@ -357,6 +358,24 @@ Select Add (the plus) in the composer:
   you back to the chat. The file belongs to the chat's conversation: it
   gets no chat of its own.
 - Create a thread, and Smart picker (see below).
+
+### Opening pictures and files
+
+Select a picture in a chat to see it large. Previous and Next go through
+the chat's pictures; select the picture for its actual size. Download
+saves it to your device, and Save to Files puts a copy in your Files.
+Close, Escape, or Back on a phone returns to the same place in the chat.
+
+Text, code, Markdown and PDFs open over the chat when you select them.
+Sound and video play in the message. Other files, such as Word documents,
+are downloaded. Every file has a Download button.
+
+Files are opened on your device, in Encrypted chats too: nothing in them
+is sent to Hearth. A web page (HTML) someone sends you is shown as its
+text and never runs.
+
+> Note: Pictures from an iPhone (HEIC) open only in browsers that can draw
+> them, such as Safari. Others say so and offer the download.
 
 Select a file's card to open it over the chat. You need access to the
 file in Files. A conversation link alone gives no access to these
@@ -826,8 +845,8 @@ other services, the meeting service handles the call.
 
 Open Chat details from the chat's header. Media shows the pictures and
 videos sent in the chat as a grid (Show all media for the rest), Files
-lists the files, and Voice messages the recordings. They are opened on
-your device.
+lists the files, and Voice messages the recordings. Select one to open it
+as in the chat. They are opened on your device.
 
 ## Asking the Copilot in a chat
 

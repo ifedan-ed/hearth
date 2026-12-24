@@ -14,10 +14,10 @@ import { Button, IconButton, Loading } from '../../ui/ui'
 import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
 import { ItemAction } from './ItemAction'
-import { iconOf, isArchive, kindOf, size, TEXT_MAX } from './paths'
+import { iconOf, isArchive, kindOf, PLAIN_TEXT_MAX, size, TEXT_MAX } from './paths'
 import { isOfficeFile } from '../../modules/office'
 import { isPDF } from '../../modules/pdf'
-import { isPage, isPlainText, PLAIN_TEXT_MAX, viewable } from './viewerKinds'
+import { isPage, isPlainText, viewable } from './viewerKinds'
 import './textEditor.css'
 
 const Contents = lazy(() => import('./archives/Contents').then((m) => ({ default: m.ContentsSection })))

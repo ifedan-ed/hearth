@@ -12,6 +12,8 @@ export function parent(p: string): string {
 
 // Markdown, Typst and read-only previews use the smaller text limit.
 export const TEXT_MAX = 2 * 1024 * 1024
+// Plain text can be shown at a larger size than Markdown and Typst.
+export const PLAIN_TEXT_MAX = 10 * 1024 * 1024
 
 // isMarkdown: a file Files opens formatted (by name: ".markdown" files
 // often have no Markdown type of their own).

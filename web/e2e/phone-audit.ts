@@ -669,7 +669,10 @@ async function insetsAndKeyboard(page: Page): Promise<{ kind: string; detail: st
   // The keyboard comes up only over a screen with a field to type in.
   // (Not while a menu is open: focus is in the menu, and the keyboard is down.)
   const menu = await page.locator('[role=menu]:visible').count().catch(() => 0)
-  const typing = menu ? 0 : await page.locator('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]):not([type=file]):visible, textarea:visible, [contenteditable=true]:visible').count().catch(() => 0)
+  // Fields behind a modal dialog cannot take the focus: only its own count.
+  const modal = page.locator('dialog:modal').last()
+  const over = await modal.count().catch(() => 0) ? modal : page.locator('body')
+  const typing = menu ? 0 : await over.locator('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]):not([type=file]):visible, textarea:visible, [contenteditable=true]:visible').count().catch(() => 0)
   // An iPhone's keyboard with its suggestions bar: about 45% of the window.
   if (typing) found.push(...await run(Math.round(page.viewportSize()!.height * 0.45)))
   return found

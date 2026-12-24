@@ -11,9 +11,10 @@ import { Chats } from './forward'
 import { open, useTalk, wire, type Room } from './store'
 import { roomName } from './Talk'
 
-/** ChatSend asks for a chat and has send put something into it. children: what is said above the chats. */
-export function ChatSend({ title, send, onClose, children }: { title: string; send: (r: Room) => Promise<void>; onClose: () => void; children?: ReactNode }) {
-  const { rooms, status } = useTalk()
+/** ChatSend asks for a chat and has send put something into it. children: what is said above the chats; only: which of them are offered. */
+export function ChatSend({ title, send, onClose, children, only }: { title: string; send: (r: Room) => Promise<void>; onClose: () => void; children?: ReactNode; only?: (r: Room) => boolean }) {
+  const { rooms: all, status } = useTalk()
+  const rooms = only ? all.filter(only) : all
   useEffect(() => {
     wire()
     void open(currentBoot()?.user?.id ?? 0)
@@ -28,7 +29,7 @@ export function ChatSend({ title, send, onClose, children }: { title: string; se
       {children}
       <ErrorText error={go.error} />
       {status === 'error' ? <p className="muted">Talk did not open</p> : status !== 'ready' ? <Loading />
-        : rooms.length === 0 ? <p className="muted">No chats yet</p> : <Chats rooms={rooms} busy={go.busy} onPick={(r) => void go.run(r)} />}
+        : rooms.length === 0 ? <p className="muted">{only ? 'No Encrypted chats yet' : 'No chats yet'}</p> : <Chats rooms={rooms} busy={go.busy} onPick={(r) => void go.run(r)} />}
       <div className="actions"><Button kind="ghost" onClick={onClose}>Cancel</Button></div>
     </Dialog>
   )

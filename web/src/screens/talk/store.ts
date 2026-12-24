@@ -184,7 +184,7 @@ export function setRoom(id: number, p: Partial<RoomState>) {
   emit()
 }
 
-const subscribe = (l: () => void) => {
+export const subscribe = (l: () => void) => {
   listeners.add(l)
   return () => listeners.delete(l)
 }

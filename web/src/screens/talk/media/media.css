@@ -5,6 +5,16 @@
 .talk-gif img { display: block; border-radius: var(--radius-sm); background: var(--surface-3); object-fit: contain; max-width: 100%; height: auto; }
 .talk-gif figcaption, .talk-media-credit { font-size: var(--font-size-100); color: var(--muted); }
 .talk-pic { display: block; border-radius: var(--radius-sm); max-width: 100%; height: auto; object-fit: contain; }
+/* A picture that opens large takes the room its picture did. */
+.talk-pic-open { display: block; max-width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; cursor: zoom-in; }
+@media (pointer: coarse) { .talk-pic-open { min-width: 44px; min-height: 44px; } }
+.talk-grid .talk-pic-open, .talk-media-tile .talk-pic-open { width: 100%; }
+.talk-media-tile .talk-pic-open { height: 100%; }
+.talk-bubble:has(> .talk-pic-open, > .talk-file-row, > .talk-playing) { padding: 4px 4px 6px; }
+.talk-bubble:has(> .talk-pic-open, > .talk-file-row, > .talk-playing) .talk-msg-meta { margin-right: 6px; }
+.talk-bubble > .talk-pic-open > .talk-pic { border-radius: var(--radius); }
+/* What was opened stands over everything, the details' own dialog too. */
+.talk-over { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; overflow: hidden; }
 .talk-pic.loading { background: var(--surface-3); }
 .talk-pic.missing { display: grid; place-items: center; background: var(--surface-3); color: var(--muted); font-size: var(--font-size-200); }
 /* A sticker stands on the chat itself: no bubble and no tail, at most
@@ -60,6 +70,11 @@
 .talk-file, .talk-card { display: flex; align-items: center; gap: 10px; width: 280px; max-width: 100%; min-height: 52px; padding: 8px 10px; box-sizing: border-box;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .talk-file:hover, .talk-card:hover { background: var(--surface-2); }
+/* A file that opens: its row and its Download beside it, one card. */
+.talk-file-row { display: flex; align-items: center; width: 320px; max-width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); }
+.talk-file-main { flex: 1; min-width: 0; width: auto; border: 0; background: none; }
+.talk-playing { display: flex; align-items: center; gap: 4px; }
+.talk-sound { width: 280px; max-width: 100%; min-width: 0; }
 .talk-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .talk-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .talk-file-sub { font-size: var(--font-size-200); color: var(--muted); }
@@ -85,6 +100,8 @@
 .talk-media-tile .talk-pic { width: 100%; height: 100%; object-fit: cover; }
 .talk-media-tile .talk-file { width: 100%; height: 100%; flex-direction: column; justify-content: center; border: 0; }
 .talk-media-tile .talk-file-sub { display: none; }
+.talk-media-tile .talk-file-row { position: relative; width: 100%; height: 100%; border: 0; }
+.talk-media-tile .talk-file-row > .icon-btn { position: absolute; top: 0; right: 0; }
 .talk-details-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .talk-details-list li { display: flex; flex-direction: column; gap: 2px; }
 .talk-details-when { font-size: var(--font-size-200); color: var(--muted); }

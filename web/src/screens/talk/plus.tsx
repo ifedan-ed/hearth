@@ -12,7 +12,7 @@ import { currentBoot } from '../../lib/boot'
 import type { NewFileDialogProps } from '../../shell/modules'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { toast } from '../../ui/ui'
-import { CAN_EDIT, sendDeviceFile, shareIntoChat, talkFolder, uploadToTalkFolder } from './attach'
+import { CAN_EDIT, sendDeviceFiles, shareIntoChat, talkFolder, uploadToTalkFolder } from './attach'
 import { aboveButton } from './menuat'
 import type { Opening } from './opening'
 import type { Room } from './store'
@@ -100,13 +100,14 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
         const files = [...(e.target.files ?? [])]
         e.target.value = ''
         onClose()
-        for (const f of files) void run(() => sendDeviceFile(room.id, f, thread))
+        // One after another, so they stand in the chat as they were chosen.
+        void sendDeviceFiles(room.id, files, thread)
       }} />
       <Suspense fallback={null}>
         {open === 'files' && <PickFiles title="Share from Files" action="Share" multiple accept={() => true} onClose={done}
           onPick={(items) => (onClose(), void run(async () => { for (const it of items) await shareIntoChat(room.id, it, thread) }))} />}
         {open === 'immich' && <ImmichPicker action="Send" onClose={done}
-          onPick={(files) => { onClose(); for (const f of files) void run(() => sendDeviceFile(room.id, f, thread)) }} />}
+          onPick={(files) => { onClose(); void sendDeviceFiles(room.id, files, thread) }} />}
         {open === 'document' && <NewDocument {...props} onDone={made} />}
         {open === 'spreadsheet' && <NewSpreadsheet {...props} onDone={made} />}
         {open === 'presentation' && <NewPresentation {...props} onDone={made} />}

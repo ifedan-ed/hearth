@@ -32,6 +32,7 @@ type Row = { name: string; entry: Entry | null; item: Item }
 const LinksDialog = lazy(() => import('../../crypt/LinksDialog'))
 // The viewer, when a file is opened.
 const SealedViewer = lazy(() => import('./SealedViewer'))
+const SendSealed = lazy(() => import('../talk/SendSealed'))
 
 export default function E2EEBrowser({ dir, folder, items, reload }: { dir: string; folder: Item; items: Item[]; reload: () => void }) {
   return (
@@ -53,6 +54,8 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
   // change under it (a save, someone else's upload) without opening it again.
   const [viewing, setViewing] = useState<{ folder: Folder; items: Item[]; item: Item } | null>(null)
   const [linking, setLinking] = useState<LinkItem | null>(null)
+  // The file being sent to a chat, by its server name.
+  const [sending, setSending] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const root = folder.crypt?.root || dir
 
@@ -143,11 +146,13 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
 
   // Links: for whoever may share the item, unless the organisation's
   // policy has them off (the server judges every link itself).
+  const talkOn = !!currentBoot()?.apps.some((a) => a.id === 'talk')
   const linksOn = !currentBoot()?.sharing?.noLinks
   const hereLabel = dir === root ? root.slice(root.lastIndexOf('/') + 1) : f?.entries[here]?.name ?? ''
   const actions = (row: Row): MenuAction[] => [
     { label: row.item.isDir ? 'Open' : 'Download', icon: row.item.isDir ? 'folder' : 'download', run: () => (row.item.isDir ? open(row) : void save(row)), hidden: !row.entry },
     { label: 'Share link', icon: 'link', run: () => setLinking({ name: row.name, path: row.item.path, id: row.item.id, label: row.entry!.name }), hidden: !row.entry || !linksOn || !can(row.item, P.share) },
+    { label: 'Send to a chat', icon: 'chat', run: () => setSending(row.name), hidden: !row.entry || row.item.isDir || !talkOn },
     { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename', row }), hidden: !row.entry || !writable },
     { label: 'Delete', icon: 'trash', danger: true, run: () => void remove(row), hidden: !can(row.item, P.delete) },
   ]
@@ -230,6 +235,7 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
         isFile={dialog?.kind === 'rename' && !dialog.row.item.isDir}
         onSave={async (name) => { if (dialog?.kind === 'rename') { await rename(root, dialog.row.name, name); await load() } }} onClose={() => setDialog(null)} />
       {linking && <Suspense fallback={null}><LinksDialog root={root} item={linking} onClose={() => setLinking(null)} /></Suspense>}
+      {sending && f && <Suspense fallback={null}><SendSealed folder={f} name={sending} onClose={() => setSending(null)} /></Suspense>}
       {viewing && (
         <Suspense fallback={null}>
           <SealedViewer key={viewing.item.id} {...viewing} onOpen={(it) => void openOther(it)} onClose={() => setViewing(null)}

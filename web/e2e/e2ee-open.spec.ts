@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, request, test, type Browser, type Page, type TestInfo } from '@playwright/test'
-import { makeUser, password, shot, signIn, signedIn, unique, watchPolicy, wav } from './helpers'
+import { makeUser, password, quiet, shot, signIn, signedIn, unique, watchPolicy, wav } from './helpers'
 import { audit, type Finding } from './phone-audit'
 
 // Nothing starts by itself in Firefox here. On a machine with no sound
@@ -72,6 +72,7 @@ async function vault(browser: Browser, info: TestInfo, baseURL: string, o: { rel
   expect((await api.post('/api/v1/files/folder', { data: { path: '/Vault', e2ee: true }, headers: h })).status()).toBe(201)
   const net = await proxy(baseURL)
   const ctx = await browser.newContext({ ...info.project.use, baseURL: net.origin, acceptDownloads: true, serviceWorkers: o.relay === false ? 'block' : 'allow' })
+  await quiet(ctx)
   const page = await ctx.newPage()
   const bad = watchPolicy(page)
   // Every 32-byte value the page hands its encryption worker is a key.

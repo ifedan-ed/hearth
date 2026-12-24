@@ -3,8 +3,7 @@
 // metadata: the name first, since a browser gives no type, or a wrong one
 // (.ts is a video to it), to much of what is only text.
 import { isPDF } from '../../modules/pdf'
-import { isMarkdown, kindOf, TEXT_MAX } from './paths'
-import { PLAIN_TEXT_MAX } from './viewerKinds'
+import { isMarkdown, kindOf, PLAIN_TEXT_MAX, TEXT_MAX } from './paths'
 
 export type SealedKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'text'
 

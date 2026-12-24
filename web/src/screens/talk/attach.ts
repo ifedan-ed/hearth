@@ -19,6 +19,7 @@ import { roomName } from './Talk'
 // MAX_SEALED is the largest file sealed into a chat (the server keeps 26
 // MiB sealed: internal/talk MaxAttachment); larger ones go through Files.
 export const MAX_SEALED = 25 << 20
+const TOO_LARGE = 'Files up to 25 MB can be sent from an encrypted folder'
 
 type FileItem = Schemas['FileItem']
 
@@ -28,7 +29,8 @@ async function seal(room: number, bytes: Uint8Array) {
 }
 
 // pictureSize measures a picture the browser can draw (its shown box is
-// reserved from it before it opens); 0 x 0 when it cannot.
+// reserved from it before it opens); 0 x 0 when it cannot. An SVG has no
+// bitmap to make, so an <img> measures it (as data:, crypt/picture.ts).
 async function pictureSize(f: Blob): Promise<{ w: number; h: number }> {
   try {
     const b = await createImageBitmap(f)
@@ -36,8 +38,12 @@ async function pictureSize(f: Blob): Promise<{ w: number; h: number }> {
     b.close()
     return out
   } catch {
-    return { w: 0, h: 0 }
+    if (f.type !== 'image/svg+xml') return { w: 0, h: 0 }
   }
+  const { pictureURL } = await import('../../crypt/picture')
+  const img = new Image()
+  img.src = await pictureURL(f)
+  return img.decode().then(() => ({ w: img.naturalWidth, h: img.naturalHeight }), () => ({ w: 0, h: 0 }))
 }
 
 // videoSize measures a video's frame, for its box.
@@ -73,19 +79,25 @@ export async function sendDeviceFiles(room: number, files: File[], thread = 0) {
 }
 
 // sendDeviceFile sends one file from the device: sealed into the chat,
-// or, larger than MAX_SEALED, through Files.
-export async function sendDeviceFile(room: number, f: File, thread = 0) {
+// or, larger than MAX_SEALED, through Files. sealed: never through Files,
+// where Hearth could read it (a file of an end-to-end folder).
+export async function sendDeviceFile(room: number, f: File, thread = 0, sealed = false) {
   if (f.size > MAX_SEALED) {
+    if (sealed) throw new ApiError(0, 'talk_too_large', TOO_LARGE)
     const item = await uploadToTalkFolder(room, f)
     await shareIntoChat(room, item, thread)
     return
   }
   const bytes = new Uint8Array(await f.arrayBuffer())
-  const mime = f.type || 'application/octet-stream'
+  const { EVERYWHERE, HEAD, typeOf } = await import('./media/Rich')
+  // The browser's type, else what the name or the first bytes say.
+  const mime = typeOf(f.name, f.type, bytes.subarray(0, HEAD)) || 'application/octet-stream'
+  const typed = new Blob([f], { type: mime })
   const { id, key } = await seal(room, bytes)
   bytes.fill(0)
-  if (/^image\/(png|jpeg|gif|webp|avif)$/.test(mime)) {
-    const { w, h } = await pictureSize(f)
+  const measured = mime.startsWith('image/') ? await pictureSize(typed) : null
+  if (EVERYWHERE.test(mime)) {
+    const { w, h } = measured!
     if (w && h) {
       const pic: Pic = { id, key, mime, w, h, name: f.name }
       await send(room, '', { pic }, undefined, thread)
@@ -93,7 +105,8 @@ export async function sendDeviceFile(room: number, f: File, thread = 0) {
     }
   }
   const file: FileRef = { id, key, mime, name: f.name, size: f.size }
-  if (mime.startsWith('video/')) Object.assign(file, await videoSize(f))
+  if (measured?.w && measured.h) Object.assign(file, measured)
+  if (mime.startsWith('video/')) Object.assign(file, await videoSize(typed))
   await send(room, '', { file }, undefined, thread)
 }
 
@@ -110,10 +123,13 @@ export async function talkFolder(room: number): Promise<string> {
   return `/Talk/${name}`
 }
 
-// uploadToTalkFolder puts a file into the chat's Talk folder (a free name
-// if one is taken).
-export async function uploadToTalkFolder(room: number, f: File): Promise<FileItem> {
-  const dir = await talkFolder(room)
+// uploadToTalkFolder puts a file into the chat's Talk folder.
+export const uploadToTalkFolder = async (room: number, f: File) => putNew(await talkFolder(room), f)
+
+// putNew puts a file into a folder of Files (a free name if its own is
+// taken).
+export async function putNew(folder: string, f: File): Promise<FileItem> {
+  const dir = folder.replace(/\/+$/, '')
   const dot = f.name.lastIndexOf('.')
   const stem = dot > 0 ? f.name.slice(0, dot) : f.name
   const ext = dot > 0 ? f.name.slice(dot) : ''
@@ -127,7 +143,7 @@ export async function uploadToTalkFolder(room: number, f: File): Promise<FileIte
     if (!res.ok) throw new Error(data.message || 'The file was not uploaded')
     return data as FileItem
   }
-  throw new Error('No free name in the chat\'s folder')
+  throw new Error('No free name in the folder')
 }
 
 // The share's rights on a file (internal/files Perm): Can view, and Can

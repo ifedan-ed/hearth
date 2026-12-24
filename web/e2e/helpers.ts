@@ -455,3 +455,12 @@ export function wav(seconds: number): Buffer {
   head.write('data', 36); head.writeUInt32LE(data.length, 40)
   return Buffer.concat([head, data])
 }
+
+// quiet mutes what plays in Firefox. On a machine with no sound output
+// Firefox gives up on any sound a moment after it begins
+// (OnMediaSinkAudioError), an ordinary file's as well; muted, it plays.
+// Everything else about the playing is as for a person.
+export async function quiet(ctx: BrowserContext) {
+  if (ctx.browser()?.browserType().name() !== 'firefox') return
+  await ctx.addInitScript(() => document.addEventListener('loadstart', (e) => { (e.target as HTMLMediaElement).muted = true }, true))
+}

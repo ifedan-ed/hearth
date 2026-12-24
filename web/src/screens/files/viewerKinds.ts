@@ -2,10 +2,7 @@
 // show. Asking the question must not load the viewer or any editor.
 import { isPDF } from '../../modules/pdf'
 import type { Item } from './fapi'
-import { kindOf, TEXT_MAX } from './paths'
-
-// Plain text can be shown at a larger size than Markdown and Typst.
-export const PLAIN_TEXT_MAX = 10 * 1024 * 1024
+import { kindOf, PLAIN_TEXT_MAX, TEXT_MAX } from './paths'
 
 // Web pages open working, with Source for their text. An end-to-end file
 // can only be read here, never edited.

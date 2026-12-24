@@ -6,13 +6,16 @@
 // fetches none of it. Every box is sized from the message before its
 // picture comes, so nothing in the chat moves when it arrives.
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
-import { isPDF } from '../../../modules/pdf'
 import { navigate } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
+import { IconButton, toast } from '../../../ui/ui'
 import { call } from '../crypt'
 import { useOpenCard } from '../openctx'
+import { state, subscribe } from '../store'
 import { box } from './box'
+import { gone } from './gone'
 import { inSight } from './insight'
+import { EVERYWHERE, HEAD, INLINE, kindOfFile, safeType, typeOf } from './kind'
 import type { Card, FileRef, Gif, LinkPreview, Pic, Rich as RichT, StickerRef } from './types'
 import './media.css'
 
@@ -20,10 +23,15 @@ import './media.css'
 // they take the watcher from here, so it stays in this chunk and makes
 // none of its own.
 export { inSight }
+// So do open.tsx and attach.ts what a file is (kind.ts): a chunk of its
+// own would add its name to what Talk's screen loads first.
+export { EVERYWHERE, HEAD, kindOfFile, typeOf }
 
 // The voice player: a chunk of its own.
 const VoicePlayer = lazy(() => import('./Voice'))
-const DocumentView = lazy(() => import('../../files/DocumentView'))
+// The viewers over the window (open.tsx): fetched when something is opened.
+const loadOpen = () => import('./open')
+const cannotOpen = () => toast('Not available')
 
 // GIPHY's media hosts: a GIF is drawn only from there, so a member cannot
 // make the others' browsers load an address of their choosing (the page's
@@ -31,38 +39,72 @@ const DocumentView = lazy(() => import('../../files/DocumentView'))
 const GIPHY = /^https:\/\/(media\d*|i)\.giphy\.com\//
 
 
-// Opened pictures, by attachment: a blob address each, kept for the
-// page's life (a chat's pictures come back when it is opened again).
-const opened = new Map<number, Promise<string>>()
+// Opened pictures, by attachment: a blob address each, kept while the
+// chat is there (its pictures come back when it is opened again) and let
+// go when it is deleted (gone.ts).
+const opened = new Map<number, { room: number; url: Promise<string> }>()
 
-// openSealed opens a sealed attachment of the chat into a blob address.
-export function openSealed(room: number, p: { id: number; key: string; mime: string }): Promise<string> {
-  let u = opened.get(p.id)
+let rooms = state.rooms
+subscribe(() => {
+  if (state.rooms === rooms) return
+  const went = gone(rooms, state.rooms)
+  rooms = state.rooms
+  for (const [id, o] of went.length ? opened : []) {
+    if (!went.includes(o.room)) continue
+    opened.delete(id)
+    void o.url.then((u) => URL.revokeObjectURL(u), () => {})
+  }
+})
+
+// openSealed opens a sealed attachment of the chat into an address for an
+// <img>, <video> or <audio>: of the type it really is, and never of one
+// that would open as a page (kind.ts, safeType; an SVG as data:).
+export function openSealed(room: number, p: { id: number; key: string; mime: string; name?: string }): Promise<string> {
+  let u = opened.get(p.id)?.url
   if (!u) {
-    u = call('openFile', { room, id: p.id, key: p.key }).then((bytes) => URL.createObjectURL(new Blob([bytes as BlobPart], { type: p.mime })))
+    u = call('openFile', { room, id: p.id, key: p.key }).then((bytes) => {
+      const b = new Blob([bytes as BlobPart], { type: safeType(typeOf(p.name ?? '', p.mime, bytes.subarray(0, HEAD))) })
+      return /xml/.test(b.type) ? import('../../../crypt/picture').then((m) => m.pictureURL(b)) : URL.createObjectURL(b)
+    })
     u.catch(() => opened.delete(p.id))
-    opened.set(p.id, u)
+    opened.set(p.id, { room, url: u })
   }
   return u
 }
-const openPic = openSealed
+
+// saveSealed opens an attachment and hands it to the browser as a download.
+export async function saveSealed(room: number, f: { id: number; key: string; name: string }) {
+  const bytes = await call('openFile', { room, id: f.id, key: f.key })
+  // Typed as bytes: without a type a browser may add an ending of its own.
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = f.name || 'Picture'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
 
 // sticker: the picture is a sticker, which stands on the chat with no
-// bubble (media.css, .talk-sticker).
-export function SealedPicture({ room, p, alt, max, sticker }: { room: number; p: Pic; alt: string; max?: [number, number]; sticker?: boolean }) {
+// bubble (media.css, .talk-sticker). opens: a press shows it large, over
+// the chat, with the chat's other pictures beside it.
+export function SealedPicture({ room, p, alt, max, sticker, opens }: { room: number; p: Pic; alt: string; max?: [number, number]; sticker?: boolean; opens?: boolean }) {
   const [src, setSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let live = true
-    openPic(room, p).then((u) => live && setSrc(u), () => live && setFailed(true))
+    openSealed(room, p).then((u) => live && setSrc(u), () => live && setFailed(true))
     return () => {
       live = false
     }
   }, [room, p])
   const size = box(p.w, p.h, ...(max ?? []))
   const cls = sticker ? 'talk-pic talk-sticker' : 'talk-pic'
-  if (failed) return <span className={`${cls} missing`} style={size}>Picture not available</span>
-  return src ? <img className={cls} src={src} alt={alt} {...size} /> : <span className={`${cls} loading`} style={size} aria-label={alt} role="img" />
+  const drawn = failed ? <span className={`${cls} missing`} style={size}>Picture not available</span>
+    : src ? <img className={cls} src={src} alt={alt} {...size} onError={() => setFailed(true)} /> : <span className={`${cls} loading`} style={size} aria-label={alt} role="img" />
+  if (!opens) return drawn
+  return (
+    <button type="button" className="talk-pic-open" aria-label={`Open ${alt || 'picture'}`} onClick={() => void loadOpen().then((o) => o.openPicture(room, p), cannotOpen)}>{drawn}</button>
+  )
 }
 
 // PackSticker is a sticker of a pack brought in from Telegram: the
@@ -108,46 +150,52 @@ function size(n: number) {
   return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-// Sealed PDFs stay on this device. Release their bytes when the reader closes.
+// FileView is a file sent in the chat. What a browser can show opens over
+// the chat (open.tsx), sound and video play in the message; the rest is
+// saved. A picture sent as a file (an SVG, a BMP) is drawn like any other
+// when its sender measured it.
 export function FileView({ room, f }: { room: number; f: FileRef }) {
   const [src, setSrc] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const video = f.mime.startsWith('video/')
-  const pdf = !video && isPDF(f.name, f.mime)
-  const [data, setData] = useState<Uint8Array | null>(null)
-  const get = async () => {
+  const mime = typeOf(f.name, f.mime)
+  const kind = kindOfFile(f.name, f.mime)
+  const plays = kind === 'video' || kind === 'audio'
+  const run = async (what: () => Promise<unknown>) => {
     setBusy(true)
+    setFailed(false)
     try {
-      if (pdf) {
-        setData(new Uint8Array(await call('openFile', { room, id: f.id, key: f.key })))
-        return
-      }
-      const u = await openSealed(room, f)
-      if (video) setSrc(u)
-      else {
-        const a = document.createElement('a')
-        a.href = u
-        a.download = f.name
-        a.click()
-      }
+      await what()
     } catch {
       setFailed(true)
     } finally {
       setBusy(false)
     }
   }
-  if (video && src) return <video className="talk-video" src={src} controls playsInline {...box(f.w || 320, f.h || 180, 320, 240)} />
-  return (
-    <>
-    {data && <Suspense fallback={null}><DocumentView data={data} name={f.name} onClose={() => setData(null)} /></Suspense>}
-    <button type="button" className="talk-file" onClick={() => void get()} disabled={busy} aria-label={`${video ? 'Play' : pdf ? 'Open' : 'Save'} ${f.name}`}>
-      <Icon name={video ? 'play' : fileIcon(f.mime, f.name)} size={28} />
+  const save = () => void run(() => saveSealed(room, f))
+  const open = () => void run(async () => {
+    if (plays) setSrc(await openSealed(room, f))
+    else (await loadOpen()).openFile(room, f)
+  })
+  const download = <IconButton icon="download" label={`Download ${f.name}`} disabled={busy} onClick={save} />
+  if (kind === 'image' && INLINE.test(mime) && f.w && f.h) return <SealedPicture room={room} p={{ ...f, mime, w: f.w, h: f.h }} alt={f.name} opens />
+  if (plays && src) {
+    return (
+      <span className="talk-playing">
+        {kind === 'video' ? <video className="talk-video" src={src} controls playsInline aria-label={f.name} {...box(f.w || 320, f.h || 180, 320, 240)} />
+          : <audio className="talk-sound" src={src} controls autoPlay aria-label={f.name} />}
+        {download}
+      </span>
+    )
+  }
+  const row = (
+    <button type="button" className={kind ? 'talk-file talk-file-main' : 'talk-file'} onClick={kind ? open : save} disabled={busy} aria-label={`${plays ? 'Play' : kind ? 'Open' : 'Save'} ${f.name}`}>
+      <Icon name={plays ? 'play' : fileIcon(mime, f.name)} size={28} />
       <span className="talk-file-text"><span className="talk-file-name">{f.name}</span><span className="talk-file-sub">{failed ? 'Not available' : size(f.size)}</span></span>
-      {!video && !pdf && <Icon name="download" size={20} />}
+      {!kind && <Icon name="download" size={20} />}
     </button>
-    </>
   )
+  return kind ? <span className="talk-file-row">{row}{download}</span> : row
 }
 
 const cardIcons: Record<Card['kind'], IconName> = {
@@ -213,5 +261,5 @@ export default memo(function Rich({ room, rich }: { room: number; rich: RichT })
     )
   }
   if (typeof rich.sticker === 'object') return <PackSticker s={rich.sticker} p={p} />
-  return <SealedPicture room={room} p={p} alt={p.name} max={rich.sticker ? [160, 160] : undefined} sticker={rich.sticker} />
+  return <SealedPicture room={room} p={p} alt={p.name} max={rich.sticker ? [160, 160] : undefined} sticker={rich.sticker} opens={!rich.sticker} />
 })

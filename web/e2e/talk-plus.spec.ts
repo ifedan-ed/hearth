@@ -33,7 +33,7 @@ test('talk: the + menu, files and documents in the chat, the details\' media', a
   await ada.page.getByRole('menuitem', { name: 'Upload from device' }).click()
   await (await chooser).setFiles([{ name: 'dot.png', mimeType: 'image/png', buffer: PNG }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('agenda') }])
   await expect(ben.page.locator('.talk-msg img.talk-pic')).toBeVisible()
-  const fileCard = ben.page.getByRole('button', { name: 'Save notes.txt' })
+  const fileCard = ben.page.getByRole('button', { name: 'Download notes.txt' })
   await expect(fileCard).toBeVisible()
   const download = ben.page.waitForEvent('download')
   await fileCard.click()
@@ -149,9 +149,9 @@ test('talk: retry a file without typing a caption', async ({ browser, baseURL },
     })
     await dropFiles(ada.page, '.talk-room', [{ name: 'notes.txt', text: 'Notes for today' }])
     await ada.page.getByRole('button', { name: 'Retry', exact: true }).click()
-    await expect(ben.page.getByRole('button', { name: 'Save notes.txt' })).toBeVisible()
+    await expect(ben.page.getByRole('button', { name: 'Open notes.txt' })).toBeVisible()
     await expect(ada.page.locator('.talk-msg.mine .talk-failed')).toHaveCount(0)
-    await expect(ada.page.getByRole('button', { name: 'Save notes.txt' })).toHaveCount(1)
+    await expect(ada.page.getByRole('button', { name: 'Open notes.txt' })).toHaveCount(1)
   } finally {
     await Promise.all([ada.ctx.close(), ben.ctx.close()])
   }
@@ -165,7 +165,7 @@ test('talk: files dropped on the chat or pasted are sent; a folder is not', asyn
   await shot(ada.page, info, 'tp9-drop')
   await stopDrag(ada.page)
   await dropFiles(ada.page, '.talk-room', [{ name: 'dropped.txt', text: 'from a drop' }])
-  await expect(ben.page.getByRole('button', { name: 'Save dropped.txt' })).toBeVisible()
+  await expect(ben.page.getByRole('button', { name: 'Open dropped.txt' })).toBeVisible()
   await dropTree(ada.page, '.talk-room', [{ name: 'Folder', files: ['a.txt'], dirs: [] }])
   await expect(ada.page.getByText('Folders cannot be attached')).toBeVisible()
   // Pasted: a file on the clipboard, in the composer.
@@ -174,7 +174,7 @@ test('talk: files dropped on the chat or pasted are sent; a folder is not', asyn
     dt.items.add(new File(['from the clipboard'], 'pasted.txt', { type: 'text/plain' }))
     el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
   })
-  await expect(ben.page.getByRole('button', { name: 'Save pasted.txt' })).toBeVisible()
+  await expect(ben.page.getByRole('button', { name: 'Open pasted.txt' })).toBeVisible()
   for (const p of [ada, ben]) await p.ctx.close()
 })
 

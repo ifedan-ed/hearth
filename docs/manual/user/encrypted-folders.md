@@ -113,6 +113,12 @@ If Hearth says that a file does not open because it was changed or
 damaged, or the key is wrong, its content is not what was encrypted. Look
 in your own copies for it.
 
+### Sending a file to a chat
+
+Choose Send to a chat from the file's menu and pick a chat. A copy goes
+into the chat, encrypted, up to 25 MB; the file itself stays as it is, and
+nobody gets access to the folder. Only Encrypted chats are listed.
+
 ### What does not work in end-to-end folders
 
 Because the server cannot read the files, these are not available there:

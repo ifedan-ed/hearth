@@ -5,17 +5,11 @@
 // sealed messages and never knows what is in them. Media shows the first
 // pictures and videos as a grid, Show all media all of them in a dialog.
 import { useCallback, useEffect, useState } from 'react'
-import { api, type Schemas } from '../../../api/client'
 import { Icon } from '../../../ui/icons'
 import { Button, Dialog, Empty, Loading } from '../../../ui/ui'
-import { call } from '../crypt'
-import { richOf } from '../store'
+import { mediaPage, type Entry, type Kind } from './pages'
 import { CardView, FileView, SealedPicture } from './Rich'
-import type { Rich } from './types'
 import VoicePlayer from './Voice'
-
-type Kind = 'media' | 'file' | 'voice'
-type Entry = { seq: number; at: string; sender: number; rich: Rich }
 
 // usePages loads a section's messages, newest first, a page at a time.
 function usePages(room: number, kind: Kind, size: number) {
@@ -23,16 +17,10 @@ function usePages(room: number, kind: Kind, size: number) {
   const [more, setMore] = useState(false)
   const [before, setBefore] = useState(0)
   const load = useCallback(async (from: number) => {
-    const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${room}/media?kind=${kind}&before=${from}&limit=${size}`)
-    if (page.signers.length) await call('signers', { signers: page.signers })
-    const opened = page.messages.length ? await call('open', { messages: page.messages }) : []
-    const got = page.messages.map((m, i): Entry | null => {
-      const p = opened[i]?.ok ? opened[i].payload : undefined
-      return p ? { seq: m.seq, at: m.at, sender: m.sender, rich: richOf(p) } : null
-    }).filter((x): x is Entry => !!x)
-    setItems((prev) => [...(from ? prev ?? [] : []), ...got])
+    const page = await mediaPage(room, kind, from, size)
+    setItems((prev) => [...(from ? prev ?? [] : []), ...page.items])
     setMore(page.more)
-    setBefore(page.messages.length ? page.messages[page.messages.length - 1].seq : from)
+    setBefore(page.before)
   }, [room, kind, size])
   useEffect(() => {
     void load(0).catch(() => setItems([]))
@@ -42,7 +30,7 @@ function usePages(room: number, kind: Kind, size: number) {
 
 // Tile is one picture or video in a grid.
 function Tile({ room, e }: { room: number; e: Entry }) {
-  if (e.rich.pic) return <SealedPicture room={room} p={e.rich.pic} alt={e.rich.pic.name} max={[120, 120]} />
+  if (e.rich.pic) return <SealedPicture room={room} p={e.rich.pic} alt={e.rich.pic.name} max={[120, 120]} opens />
   if (e.rich.file) return <FileView room={room} f={e.rich.file} />
   return null
 }

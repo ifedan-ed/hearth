@@ -11,17 +11,15 @@ import { ApiError } from '../../api/client'
 import { decrypt, sealedAt, type Folder } from '../../crypt/e2ee'
 import { pictureURL } from '../../crypt/picture'
 import { playInFrame } from '../../crypt/stream'
-import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, IconButton, Loading } from '../../ui/ui'
 import { DocumentView } from './DocumentView'
 import type { Item } from './fapi'
-import { size } from './paths'
+import { PLAIN_TEXT_MAX, size } from './paths'
 import { drawsMarkdown, sealedKind, sealedLimit, type SealedKind } from './sealedKinds'
 import { FramedPlayer, Player } from './SealedPlayer'
 import { asItem, sealedText } from './sealedText'
-import { focusViewerClose } from './viewerFocus'
-import { PLAIN_TEXT_MAX } from './viewerKinds'
+import { ViewerFrame } from './ViewerFrame'
 
 const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
 const MarkdownFile = lazy(() => import('./markdown/MarkdownFile').then((m) => ({ default: m.MarkdownFile })))
@@ -117,18 +115,6 @@ function Sealed({ folder, items, item, name, kind, large, onOpen, onClose, onDow
   const at = ring.findIndex((i) => i.id === item.id)
   const prev = ring[at - 1]
   const next = ring[at + 1]
-  const reads = state !== null && 'data' in state
-  useBackCloses(!reads, onClose) // a PDF's own dialog has its way back
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return
-      if (e.key === 'Escape') onClose()
-      else if (e.key === 'ArrowLeft' && prev) onOpen(prev)
-      else if (e.key === 'ArrowRight' && next) onOpen(next)
-    }
-    addEventListener('keydown', k)
-    return () => removeEventListener('keydown', k)
-  }, [prev, next, onOpen, onClose])
   useEffect(() => {
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = '' }
@@ -136,19 +122,12 @@ function Sealed({ folder, items, item, name, kind, large, onOpen, onClose, onDow
 
   const tooLarge = large && whole
   const cannot = media ? 'This browser cannot play it' : 'This browser cannot show it'
-  if (reads) return <DocumentView name={entry.name} data={state.data} onClose={onClose} />
+  if (state && 'data' in state) return <DocumentView name={entry.name} data={state.data} onClose={onClose} />
   return (
-    <div className="viewer" role="dialog" aria-modal="true" aria-label={entry.name} onKeyDown={(e) => {
-      // From inside the player's frame, whose keys the window never hears.
-      if (e.key === 'Escape' && (e.target as Element).ownerDocument !== document) onClose()
-    }}>
-      <div className="viewer-bar">
-        <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={onClose} />
-        <span className="vname">{entry.name}</span>
-        {kind === 'image' && state && 'url' in state && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
-        <IconButton icon="download" label="Download" onClick={() => onDownload(item)} />
-      </div>
-      <div className="viewer-stage">
+    <ViewerFrame name={entry.name} ground={tooLarge || (state !== null && 'error' in state)} onClose={onClose} prev={prev && (() => onOpen(prev))} next={next && (() => onOpen(next))} actions={<>
+      {kind === 'image' && state && 'url' in state && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
+      <IconButton icon="download" label="Download" onClick={() => onDownload(item)} />
+    </>}>
         {tooLarge || (state && 'error' in state) ? (
           <div className="viewer-none">
             <Icon name="file" size={48} />
@@ -161,9 +140,6 @@ function Sealed({ folder, items, item, name, kind, large, onOpen, onClose, onDow
             onMissing={() => { setState(null); setWhole(true) }} />
           : 'url' in state && media ? <Player kind={media} src={state.url} name={entry.name} onError={() => failed(cannot)} />
           : 'url' in state && <img src={state.url} alt={entry.name} className={zoom ? 'full' : 'fit'} onClick={() => setZoom(!zoom)} onError={() => failed(cannot)} />}
-        {prev && <button className="viewer-nav prev" aria-label="Previous" onClick={() => onOpen(prev)}><Icon name="chevron" /></button>}
-        {next && <button className="viewer-nav next" aria-label="Next" onClick={() => onOpen(next)}><Icon name="chevron" /></button>}
-      </div>
-    </div>
+    </ViewerFrame>
   )
 }
