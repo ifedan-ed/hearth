@@ -219,7 +219,7 @@ export function toMsg(w: { seq: number; sender: number; at: string; kind: number
   }
   if (p?.failed === true && m.bot) m.refused = true
   if (w.sender === 0 && p?.poll) m.poll = pollOf(p.poll)
-  if (p && (p.gif || p.pic || p.file || p.voice || p.card || p.preview)) m.rich = richOf(p)
+  if (p) m.rich = carried(p)
   // Forwarded: whose message it was where it came from.
   if (typeof p?.fwd?.from === 'string') m.fwd = p.fwd.from
   if (w.kind === KIND_NOTICE && p?.notice) {
@@ -231,6 +231,8 @@ export function toMsg(w: { seq: number; sender: number; at: string; kind: number
 }
 
 // richOf is what of a payload is media.
+// carried is the same for a message that may carry none.
+const carried = (p: Rich) => (p.gif || p.pic || p.file || p.voice || p.card || p.preview ? richOf(p) : undefined)
 export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd, sticker: p.sticker, file: p.file, voice: p.voice, card: p.card, preview: p.preview })
 
 // Opened messages as a room takes them: the written ones to list, the
@@ -323,7 +325,13 @@ export const removed = new Map<number, Map<number, number>>()
 // Edit). Set by ./edits, which is loaded with the first edit read: edits
 // are rare and the chat's first use stays small. (The web read no edits
 // before, so words changed on a phone stayed the old ones here.)
-export const hooks: { edited?: (id: number, msgs: Msg[]) => Msg[] } = {}
+// card puts the card of a link into what is sent, and gives what seals the
+// card's picture into the room when the message's turn comes (./previews,
+// loaded with the first link written).
+export const hooks: {
+  edited?: (id: number, msgs: Msg[]) => Msg[]
+  card?: (id: number, thread: number, text: string, extra: Rich) => ((shown: Msg) => Promise<void>) | undefined
+} = {}
 
 // kept is msgs without the ones deleted, with their edits (the same array
 // when the room has neither).
@@ -766,9 +774,10 @@ export const ready = () => startPromise ?? Promise.resolve()
 // frame as Enter) and stays in the outbox until the server takes it.
 export async function send(id: number, text: string, extra: { bot?: string; for?: number; title?: string; reply?: Msg['reply']; fwd?: { from: string } } & Rich = {}, given?: string, thread = 0) {
   typingSent(id)
+  const seal = hooks.card?.(id, thread, text, extra)
   await startPromise
   const room = roomOf(id)
-  const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card || extra.preview ? richOf(extra) : undefined
+  const rich = carried(extra)
   if (!room || (!text.trim() && !rich)) return
   const at = new Date().toISOString()
   // given: the client id of a message already shown (the Copilot's
@@ -784,6 +793,8 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
   // written.
   const sent = await inOrder(id, async () => {
     try {
+      // The message is shown already; its card's picture joins it now.
+      await seal?.(shown)
       // A room whose key generation must be made first (new, or someone
       // left): the generation is made before sealing, with the message.
       // Read in turn, so two first messages never make a generation each.

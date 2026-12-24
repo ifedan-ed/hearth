@@ -64,6 +64,15 @@ type talkAttachmentPath struct {
 	Attachment int64 `path:"attachment"`
 }
 
+type talkPreviewInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		URL string `json:"url" minLength:"9" maxLength:"4096" doc:"The first https link of the message being written"`
+	}
+}
+
+type talkPreviewOutput struct{ Body talk.LinkPreview }
+
 type talkXkcdInput struct {
 	Q string `query:"q" maxLength:"200" doc:"A comic's number, or words of its title, alt text or transcript"`
 }
@@ -215,6 +224,17 @@ func (s *Server) registerTalkMedia() {
 				return nil, err
 			}
 			return picture("application/octet-stream", data, "private, max-age=31536000, immutable"), nil
+		})
+
+	register(s, huma.Operation{OperationID: "talk-link-preview", Method: http.MethodPost, Path: "/talk/rooms/{room}/link-preview", Tags: tags,
+		Summary:     "Read a page for the card of a link being written in a Standard chat",
+		Description: "https pages on the open internet only. Empty when the page has nothing to show or cannot be read; 409 in an Encrypted chat, whose links are never told to the server. Nothing is stored."}, TalkRoom,
+		func(ctx context.Context, in *talkPreviewInput) (*talkPreviewOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			v, err := s.talk.PreviewLink(ctx, talkPerson(principal(ctx)), in.Room, in.Body.URL)
+			return &talkPreviewOutput{Body: v}, err
 		})
 
 	register(s, huma.Operation{OperationID: "talk-xkcd", Method: http.MethodGet, Path: "/talk/xkcd", Tags: tags,

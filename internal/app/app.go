@@ -1077,6 +1077,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
 			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet,
 			BigBlueButton: a.BigBlueButton, Jitsi: a.Jitsi, Grants: a.Conferences, Conferences: a.ConferenceRooms,
+			Links:  linkfetch.New(cfg.Files.LinkAllowPrivate),
 			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// Bots reach their addresses through the link fetcher's rules:
 		// the open internet, or any address for a bot an admin allowed

@@ -16582,6 +16582,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/link-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a page for the card of a link being written in a Standard chat
+         * @description https pages on the open internet only. Empty when the page has nothing to show or cannot be read; 409 in an Encrypted chat, whose links are never told to the server. Nothing is stored.
+         */
+        post: operations["talk-link-preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/make-picture": {
         parameters: {
             query?: never;
@@ -28175,6 +28195,15 @@ export interface components {
             sealed: string;
             unlock?: string;
         };
+        TalkLinkPreview: {
+            /** @description The picture's type: PNG, JPEG, GIF or WebP */
+            mime?: string;
+            /** @description The page's picture, at most 1 MB */
+            picture?: string;
+            site?: string;
+            text?: string;
+            title?: string;
+        };
         TalkList: {
             calls: boolean;
             keys: components["schemas"]["TalkRoomKey"][];
@@ -28362,6 +28391,10 @@ export interface components {
             state: string;
             /** Format: int64 */
             user: number;
+        };
+        TalkPreviewInputBody: {
+            /** @description The first https link of the message being written */
+            url: string;
         };
         TalkPrfWrap: {
             credHash: string;
@@ -67803,6 +67836,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-link-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkPreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkLinkPreview"];
+                };
             };
             /** @description Error */
             default: {

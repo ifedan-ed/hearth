@@ -202,6 +202,13 @@ learns which page it was. Select the preview's close to send the message
 without it. To turn previews off, turn off Link previews in the app's
 Settings.
 
+In the browser the same card shows in Standard chats. A browser cannot
+read other sites' pages, so Hearth reads the page for you; it keeps
+nothing of it. In an Encrypted chat the browser makes no preview, and
+Hearth is never told the link. The card is not waited for: a message sent
+before it shows goes without it. To turn previews off in this browser, go
+to Settings > Talk and turn off Link previews.
+
 Only `https` pages are previewed, and never an address inside your own
 network.
 

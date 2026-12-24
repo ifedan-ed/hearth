@@ -80,6 +80,8 @@ type Deps struct {
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier
+	// Links reads a page for a link's preview (preview.go); nil: none.
+	Links Links
 	// Phones rings Hearth Talk on people's phones, closed apps included
 	// (internal/push: APNs VoIP and high-priority FCM, straight from
 	// Hearth); nil: calls ring open apps and tabs only.

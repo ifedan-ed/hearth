@@ -150,6 +150,9 @@ type Fetcher struct {
 	idle time.Duration
 	// agent is the User-Agent sent.
 	agent string
+	// lax: a preview may be http and on any port (tests' own servers;
+	// preview.go, strict).
+	lax bool
 }
 
 // New is the fetcher a deployment uses: the open internet only.
@@ -158,7 +161,7 @@ type Fetcher struct {
 func New(allowPrivate bool) *Fetcher {
 	f := &Fetcher{allow: netguard.Internet, resolve: lookup, idle: IdleTimeout, agent: "Hearth"}
 	if allowPrivate {
-		f.allow = func(netip.Addr) bool { return true }
+		f.allow, f.lax = func(netip.Addr) bool { return true }, true
 	} else {
 		f.local = interfaceNets()
 	}

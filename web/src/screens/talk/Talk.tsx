@@ -136,7 +136,7 @@ const Actions = lazy(loadActions)
 // The composer's formatting (ui/markdown/write/format.tsx): the bar, and the shortcuts
 // and the reading of pasted formatting, which it puts on a field that
 // takes the focus.
-const loadFormat = () => import('../../ui/markdown/write/format')
+const loadFormat = () => import('./composing')
 const FormatBar = named(loadFormat, (m) => m.FormatBar)
 // Where the device keeps whether the bar is shown ("1", or nothing).
 const FORMAT = 'hearth.talk.format'
@@ -855,7 +855,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
   }
   const submit = () => {
     const el = ref.current
-    if (!el || !el.value.trim()) return
+    if (!el?.value.trim()) return
     const text = el.value
     const clear = () => {
       el.value = ''
@@ -919,7 +919,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         onFocus={(e) => {
           // The field in use: its shortcuts and its reading of pasted
           // formatting come now (loadFormat, attach).
-          void loadFormat().then((f) => f.attach(e.target), () => {})
+          void loadFormat().then((f) => f.attach(e.target, room, thread), () => {})
         }}
         onInput={(e) => {
           // "/" alone opens the smart picker.
@@ -929,7 +929,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
             return
           }
           const v = !!e.currentTarget.value.trim()
-          if (v !== has) setHas(v)
+          setHas(v)
           if (v) typing(room.id)
           grow()
         }} />
