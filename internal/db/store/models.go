@@ -2892,6 +2892,7 @@ type TalkMeeting struct {
 	JitsiConnectionID         *string
 	JitsiRoomID               *string
 	BigbluebuttonRecording    bool
+	Repeats                   bool
 }
 
 type TalkMeetingEvent struct {
@@ -2899,9 +2900,23 @@ type TalkMeetingEvent struct {
 	ObjectID  int64
 }
 
+type TalkMeetingPerson struct {
+	TimeID  int64
+	UserID  *int64
+	GuestID *int64
+	Name    string
+}
+
 type TalkMeetingPin struct {
 	MeetingID int64
 	Pin       string
+}
+
+type TalkMeetingTime struct {
+	ID        int64
+	MeetingID int64
+	HeldAt    time.Time
+	SeenAt    time.Time
 }
 
 type TalkMeetingWait struct {
@@ -2924,6 +2939,8 @@ type TalkMember struct {
 	Favourite  bool
 	Muted      bool
 	HiddenUpto *int64
+	ClearedSeq int64
+	UnreadMark bool
 }
 
 type TalkMessage struct {

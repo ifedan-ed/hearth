@@ -136,7 +136,8 @@ export const lazyRemote = <K extends string, M extends Record<K, Remote>>(load: 
 //   shown on its header from what the listing already knows (no request).
 // - selection: actions on the files selected in a folder (the selection
 //   bar), each a dialog given the selected items; accepts says when it
-//   applies (Pictures' batch actions take only pictures).
+//   applies (Pictures' batch actions take only pictures). From order 70
+//   on, it stands after the bar's own Move and Copy (a phone's More).
 //   An entry either runs at once (run) or opens its own dialog (dialog,
 //   given the folder; onDone with the item it made). ?new=<id> on a Files
 //   address opens that entry's dialog (a link straight to it). visible: only when it says so (from the person's Boot).

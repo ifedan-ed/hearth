@@ -128,7 +128,7 @@ func (s *Server) registerTalkStandard(need func() error) {
 			if err != nil {
 				return nil, err
 			}
-			lines, err := s.talk.RecentLines(ctx, in.Room, in.Body.Seq, copilot.MaxChatLines)
+			lines, err := s.talk.RecentLines(ctx, principal(ctx).User.ID, in.Room, in.Body.Seq, copilot.MaxChatLines)
 			if err != nil {
 				return nil, err
 			}

@@ -347,32 +347,41 @@ func (s *Service) MeetingStates(ctx context.Context, owner int64, tokens []strin
 	out := make(map[string]MeetingState, len(rows))
 	for _, r := range rows {
 		m := store.TalkMeetingByTokenRow(r)
-		st := MeetingState{Provider: meetingProvider(m), State: MeetingOpen}
-		v := MeetingView{Provider: st.Provider, Calls: s.CallsOn()}
-		switch {
-		case m.EndedAt != nil || m.RoomID == nil || m.ExpiresAt != nil && !m.ExpiresAt.After(now):
-			st.State = MeetingEnded
-			v.Calls = true
-		case st.Provider != "":
-			if err := s.providerStatus(ctx, m, &v); err != nil {
-				return nil, err
-			}
-		}
-		if !v.Calls {
-			switch conferences.State(v.ProviderState) {
-			case conferences.Pending:
-				st.State = MeetingPreparing
-			case conferences.Failed:
-				st.State = MeetingFailed
-			case conferences.Uncertain:
-				st.State = MeetingUncertain
-			default:
-				st.State = MeetingUnavailable
-			}
+		st, err := s.stateOf(ctx, m, now)
+		if err != nil {
+			return nil, err
 		}
 		out[m.Token] = st
 	}
 	return out, nil
+}
+
+// stateOf is one meeting's state at now.
+func (s *Service) stateOf(ctx context.Context, m store.TalkMeetingByTokenRow, now time.Time) (MeetingState, error) {
+	st := MeetingState{Provider: meetingProvider(m), State: MeetingOpen}
+	v := MeetingView{Provider: st.Provider, Calls: s.CallsOn()}
+	switch {
+	case m.EndedAt != nil || m.RoomID == nil || m.ExpiresAt != nil && !m.ExpiresAt.After(now):
+		st.State = MeetingEnded
+		v.Calls = true
+	case st.Provider != "":
+		if err := s.providerStatus(ctx, m, &v); err != nil {
+			return MeetingState{}, err
+		}
+	}
+	if !v.Calls {
+		switch conferences.State(v.ProviderState) {
+		case conferences.Pending:
+			st.State = MeetingPreparing
+		case conferences.Failed:
+			st.State = MeetingFailed
+		case conferences.Uncertain:
+			st.State = MeetingUncertain
+		default:
+			st.State = MeetingUnavailable
+		}
+	}
+	return st, nil
 }
 
 // A join may include several checks around a provider round trip. Only
@@ -423,12 +432,21 @@ var (
 // JoinConference issues an admitted visitor's guest link. OAuth settings,
 // host controls and provider credentials never cross this boundary.
 func (s *Service) JoinConference(ctx context.Context, token string, visitor func(context.Context) (Visitor, error)) (string, error) {
+	var first int64
+	url, err := s.joinConference(ctx, token, visitor, &first)
+	if err == nil {
+		s.arrivedBy(ctx, token, first)
+	}
+	return url, err
+}
+
+// joinConference leaves in first who the link was issued to.
+func (s *Service) joinConference(ctx context.Context, token string, visitor func(context.Context) (Visitor, error), first *int64) (string, error) {
 	q := store.New(s.d.Pool)
 	m, err := s.openMeeting(ctx, q, token)
 	if err != nil {
 		return "", err
 	}
-	var first int64
 	if m.BigbluebuttonConnectionID != nil && s.d.BigBlueButton != nil {
 		link, err := s.d.BigBlueButton.Join(ctx, func(ctx context.Context) (bigbluebutton.Visit, error) {
 			var out bigbluebutton.Visit
@@ -439,7 +457,7 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 			if !s.bigBlueButtonReady(current) || m.BigbluebuttonRoomID == nil || *current.BigbluebuttonRoomID != *m.BigbluebuttonRoomID {
 				return out, conferences.ErrUnavailable
 			}
-			v, err := s.checkProviderVisitor(ctx, q, current, visitor, &first)
+			v, err := s.checkProviderVisitor(ctx, q, current, visitor, first)
 			if err != nil {
 				return out, err
 			}
@@ -476,7 +494,7 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 			if !s.jitsiReady(current) || m.JitsiRoomID == nil || *current.JitsiRoomID != *m.JitsiRoomID {
 				return out, conferences.ErrUnavailable
 			}
-			v, err := s.checkProviderVisitor(ctx, q, current, visitor, &first)
+			v, err := s.checkProviderVisitor(ctx, q, current, visitor, first)
 			if err != nil {
 				return out, err
 			}
@@ -495,7 +513,7 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 	if ref.Revision <= 0 || s.d.Conferences == nil {
 		return "", conferences.ErrUnavailable
 	}
-	if _, err := s.checkProviderVisitor(ctx, q, m, visitor, &first); err != nil {
+	if _, err := s.checkProviderVisitor(ctx, q, m, visitor, first); err != nil {
 		return "", err
 	}
 	current, err := s.openMeeting(ctx, q, token)
@@ -505,7 +523,7 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 	if conferenceRef(current) != ref {
 		return "", conferences.ErrUnavailable
 	}
-	if _, err := s.checkProviderVisitor(ctx, q, current, visitor, &first); err != nil {
+	if _, err := s.checkProviderVisitor(ctx, q, current, visitor, first); err != nil {
 		return "", err
 	}
 	// The last read verifies the exact invitation revision, the grant and

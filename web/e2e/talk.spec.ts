@@ -8,7 +8,7 @@
 // measures. Screenshots t0-t9.
 import { existsSync } from 'node:fs'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { adminPassword, api, isPhone, makeUser, openDetails, password, section, shot, signIn, signedIn, unique, uploadFile, watchPolicy } from './helpers'
+import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 // A person in their own browser context, signed in, with every request
 // to Talk's unlock route counted and any dialog failing the test.
@@ -440,110 +440,6 @@ test('talk: GIFs, stickers and xkcd arrive in the chat', async ({ browser, baseU
   await admin.call('DELETE', `/admin/talk/packs/${pack.id}`)
   await admin.dispose()
   for (const p of [ada, ben]) await p.ctx.close()
-})
-
-// A file's own chat (decisions.md, "A file's chat"): opened from the
-// file's details in Files, made by the first person, joined by someone
-// the file is shared with, who reads the history once a member's device
-// gives the keys; listed in Talk under the file's name. Screenshots
-// t20-t21. (Office's Chat button opens the same section of the same pane;
-// the office engine is not in this run.)
-test('talk: a file has its own chat', async ({ browser, baseURL }, info) => {
-  test.setTimeout(150_000)
-  const a = unique(info, 'fa')
-  const b = unique(info, 'fb')
-  await makeUser(baseURL!, a, { displayName: `Ada ${a}` })
-  const ben = await makeUser(baseURL!, b, { displayName: `Ben ${b}` })
-  const name = `Plan ${a}.txt`
-  await uploadFile(baseURL!, a, `/${name}`, Buffer.from('the plan'))
-  const owner = await api(baseURL!, a, password)
-  const share = (await owner.call('POST', '/shares', { path: `/${name}`, type: 'user', withId: ben.id, permissions: 1 })) as { id: number }
-  await owner.dispose()
-  const recipient = await api(baseURL!, b, password)
-  await recipient.call('POST', `/shares/${share.id}/place`)
-  await recipient.dispose()
-
-  const ada = await person(browser, info, a)
-  const benP = await person(browser, info, b)
-  await ada.page.goto('/files')
-  const details = await openDetails(ada.page, name)
-  const chat = await section(details, 'Chat')
-  await chat.getByRole('textbox', { name: 'Message' }).fill('Section 2 needs numbers')
-  await chat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.talk-msg.mine').filter({ hasText: 'Section 2 needs numbers' })).not.toHaveClass(/pending/)
-  await shot(ada.page, info, 't20-file-chat')
-
-  // Ben opens the same file's chat: he joins, Ada's open tab gives him the
-  // keys, and the history opens.
-  await benP.page.goto('/files')
-  const benDetails = await openDetails(benP.page, name)
-  const benChat = await section(benDetails, 'Chat')
-  await expect(benChat.locator('.talk-msg').filter({ hasText: 'Section 2 needs numbers' })).toBeVisible({ timeout: 20_000 })
-  await benChat.getByRole('textbox', { name: 'Message' }).fill('On it')
-  await benChat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.talk-msg').filter({ hasText: 'On it' })).toBeVisible()
-  await shot(benP.page, info, 't21-file-chat-other')
-  // Listed in Talk under the file's name.
-  await benP.page.goto('/talk')
-  await expect(benP.page.getByRole('listitem').filter({ hasText: name })).toContainText('On it')
-  for (const p of [ada, benP]) await p.ctx.close()
-})
-
-// A file's chat follows the file's access (decisions.md, "A file's chat
-// follows the file's access"): opened from the row menu's Chat, and when
-// the owner takes the share back, the other person is taken out: their
-// open chat says so, the room leaves their list, and the owner's next
-// message goes under a new key. Screenshots t22-t23.
-test('talk: a file\'s chat follows who can read the file', async ({ browser, baseURL }, info) => {
-  test.setTimeout(150_000)
-  const a = unique(info, 'ga')
-  const b = unique(info, 'gb')
-  await makeUser(baseURL!, a, { displayName: `Ada ${a}` })
-  const ben = await makeUser(baseURL!, b, { displayName: `Ben ${b}` })
-  const name = `Notes ${a}.txt`
-  await uploadFile(baseURL!, a, `/${name}`, Buffer.from('notes'))
-  const owner = await api(baseURL!, a, password)
-  const share = (await owner.call('POST', '/shares', { path: `/${name}`, type: 'user', withId: ben.id, permissions: 1 })) as { id: number }
-  const recipient = await api(baseURL!, b, password)
-  await recipient.call('POST', `/shares/${share.id}/place`)
-  await recipient.dispose()
-
-  const ada = await person(browser, info, a)
-  const benP = await person(browser, info, b)
-  // The row menu's Chat opens the details at the chat.
-  const chatOf = async (page: Page) => {
-    await page.goto('/files')
-    await page.getByRole('button', { name: `Actions for ${name}` }).click()
-    await page.getByRole('menuitem', { name: 'Chat' }).click()
-    const details = page.getByRole('complementary', { name: 'Details' })
-    await expect(details.getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-expanded', 'true')
-    return details.getByRole('region', { name: 'Chat' })
-  }
-  const chat = await chatOf(ada.page)
-  await chat.getByRole('textbox', { name: 'Message' }).fill('Before')
-  await chat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.talk-msg.mine').filter({ hasText: 'Before' })).not.toHaveClass(/pending/)
-  // In the pane's one scroll, as Comments and Tags: no scroller of its
-  // own and no height kept empty (it was a fixed 520 px box).
-  expect(await chat.locator('.talk-messages').evaluate((e) => getComputedStyle(e).overflowY)).toBe('visible')
-  expect((await chat.locator('.talk-file-chat').boundingBox())!.height).toBeLessThan(300)
-  await shot(ada.page, info, 't21b-file-chat-in-pane')
-  const benChat = await chatOf(benP.page)
-  await expect(benChat.locator('.talk-msg').filter({ hasText: 'Before' })).toBeVisible({ timeout: 20_000 })
-  await shot(benP.page, info, 't22-file-chat-shared')
-
-  // Taken back: Ben is out of the chat.
-  await owner.call('DELETE', `/shares/${share.id}`)
-  await owner.dispose()
-  await expect(benChat.getByText('No longer shared with you')).toBeVisible({ timeout: 20_000 })
-  await shot(benP.page, info, 't23-file-chat-unshared')
-  await openTalk(benP.page)
-  await expect(benP.page.getByRole('listitem').filter({ hasText: name })).toHaveCount(0)
-  // Ada writes on, under a new generation for herself alone.
-  await chat.getByRole('textbox', { name: 'Message' }).fill('After')
-  await chat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.talk-msg.mine').filter({ hasText: 'After' })).not.toHaveClass(/pending/)
-  for (const p of [ada, benP]) await p.ctx.close()
 })
 
 // Talk's conversations (docs/plans/talk.md, section

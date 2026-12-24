@@ -65,28 +65,10 @@ type Service struct {
 	// made is told of each new team inside the transaction that makes it
 	// (Spaces makes the team's space); nil: nothing more is made.
 	made MadeHook
-	// left is told of people who left teams, after it is saved; nil:
-	// nobody listens.
-	left LeftHook
 	// changed is told who a committed change concerns (none: everyone),
 	// so Files rebuilds their trees at once: a team's space's library is
 	// in every member's files (internal/app gives files.Invalidate).
 	changed func(userIDs ...int64)
-}
-
-// LeftHook hears of people who are in fewer teams than before (taken
-// out, or their team deleted): what was shared with the team is no longer
-// theirs (internal/app passes it to Files' Narrowed). It must not fail.
-type LeftHook func(ctx context.Context, users []int64)
-
-// OnLeft sets the LeftHook. Called at start-up only.
-func (s *Service) OnLeft(h LeftHook) { s.left = h }
-
-// tellLeft calls the LeftHook, if any, with users.
-func (s *Service) tellLeft(ctx context.Context, users []int64) {
-	if s.left != nil && len(users) > 0 {
-		s.left(context.WithoutCancel(ctx), users)
-	}
 }
 
 // MadeHook is told of a new team in the team's own transaction, so what
@@ -244,9 +226,6 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
 		}
 		return q.DeleteTeam(ctx, id)
 	})
-	if err == nil {
-		s.tellLeft(ctx, members)
-	}
 	return s.tell(err, members...)
 }
 
@@ -348,9 +327,6 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, id, userID int6
 		}
 		return q.RemoveTeamMember(ctx, store.RemoveTeamMemberParams{TeamID: id, UserID: userID})
 	})
-	if err == nil {
-		s.tellLeft(ctx, []int64{userID})
-	}
 	return s.tell(err, userID)
 }
 

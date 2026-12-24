@@ -18,6 +18,7 @@ const icons = {
   sign: 'mdiSignatureFreehand',
   // Drawn by app screens only (settings sections, Files' navigation and
   // details), so they are not on the first page.
+  fingerprint: 'mdiFingerprint',
   people: 'mdiAccountMultipleOutline',
   account: 'mdiAccountCircleOutline',
   back: 'mdiArrowLeft',
@@ -135,7 +136,6 @@ const icons = {
   ban: 'mdiCancel',
   mailMinus: 'mdiEmailRemoveOutline',
   idCard: 'mdiCardAccountDetailsOutline',
-  video: 'mdiVideoOutline',
   // Talk's calls (screens/talk/call): the call's controls.
   videoOff: 'mdiVideoOffOutline',
   micOff: 'mdiMicrophoneOff',

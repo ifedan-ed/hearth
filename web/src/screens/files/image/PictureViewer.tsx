@@ -12,6 +12,7 @@ import { useBackCloses } from '../../../lib/viewport'
 import { IconButton } from '../../../ui/ui'
 import type { OpenWithProps } from '../../../shell/modules'
 import { can, download, P, urls, type Item } from '../fapi'
+import { ItemAction } from '../ItemAction'
 import { isSvg } from './api'
 import { isPicture } from './kinds'
 import { thumbUrl, tiers } from './sources'
@@ -36,6 +37,8 @@ export function PictureViewer({ item, items, onOpen, onClose, onDetails }: OpenW
   useEffect(() => {
     if (mode !== 'view') return
     const k = (e: KeyboardEvent) => {
+      // A dialog over the viewer (Send to a chat) keeps its keys.
+      if (document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && prev) onOpen(prev)
       else if (e.key === 'ArrowRight' && next) onOpen(next)
@@ -66,6 +69,7 @@ export function PictureViewer({ item, items, onOpen, onClose, onDetails }: OpenW
         <IconButton icon="rotate" label="Turn" onClick={() => setTurn((t) => (t + 1) % 4)} />
         {editable && <IconButton icon="editImage" label="Edit" onClick={() => setMode('edit')} />}
         {pictures && isSvg(item) && <IconButton icon="code" label="Code" onClick={() => setMode('code')} />}
+        <ItemAction id="talk-send" item={item} />
         <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
         <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
       </div>

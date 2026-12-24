@@ -14,7 +14,7 @@ This page covers:
 - writing messages, replies, threads and voice messages;
 - sharing files and sending messages later;
 - calls;
-- a file's chat and the Copilot in a chat;
+- the Copilot in a chat;
 - Standard chats, their search and their guests;
 - bots, polls and reminders;
 - encryption and your devices.
@@ -246,9 +246,24 @@ the notification to open the chat. Nothing shows while that chat is
 open in front of you, for your own messages, for replies in threads or
 reactions, or for a muted chat.
 
+## Using a chat's menu
+
+Each chat in the list has a menu. Open it in one of these ways:
+
+- Right-click the chat, or select the three dots that appear on it.
+- On a phone, press and hold the chat.
+- With the keyboard, go to the chat and press the menu key or Shift+F10.
+
+The menu has Open, Mark as read or Mark as unread, Add to favourites,
+Mute, Chat details, Hide chat (a direct chat or your Note to self), Leave
+(a group) and [Delete chat](#deleting-a-chat).
+
+Mark as unread puts a 1 on the chat on all your devices, until you read
+it again or write in it. The other person does not see it.
+
 ## Muting a chat
 
-Turn on Mute in a chat's Chat details. A muted
+Select Mute in a chat's menu, or turn it on in its Chat details. A muted
 chat shows a bell with a line through it in the list, and its unread
 count in grey. Replies in its threads bring you no notification. Calls
 in a muted chat still ring. Mute follows you: it is the same on every
@@ -259,7 +274,7 @@ device you use, the Hearth Talk app included. Turn Mute off to undo it.
 A direct chat or your Note to self cannot be left, but you can take it
 out of your list:
 
-1. Open the chat's Chat details.
+1. Open the chat's [menu](#using-a-chats-menu) or its Chat details.
 2. Select Hide chat.
 
 The chat leaves your list on every device you use. Nothing is deleted,
@@ -267,6 +282,42 @@ and the other person's list does not change. The chat comes back by
 itself with the next message written in it or a call in it. To open it
 sooner, start a New chat with the same person and the chat's Kind, or
 choose Note to self in New.
+
+## Deleting a chat
+
+1. Open the chat's menu in the list, or its Chat details.
+2. Select Delete chat, and confirm.
+
+The chat leaves your list with all its messages, on every device you use.
+The other people in it keep theirs and are not told.
+
+- In a direct chat, the next message brings the chat back with that
+  message alone. To write first, start a New chat with the same person.
+- In a group you stay a member, and the next message brings the group
+  back the same way. To get no more of its messages, select Leave
+  instead.
+- Your Note to self is emptied. Choose Note to self in New to start
+  again.
+
+Messages you had scheduled in the chat are not sent, and its
+notifications go. A muted chat stays muted. A chat cannot be deleted
+while a call is going on in it.
+
+> Warning: Deleted messages cannot be brought back. When both people have
+> deleted a direct chat, or you have deleted your Note to self, its
+> messages and files are deleted from the server too.
+
+> Note: A phone that was offline when you deleted the chat may keep the
+> messages it already had, if a new message has come before it connects
+> again.
+
+A group's owner also has Delete for everyone in the menu. It deletes the
+group with everything sent in it for every member, and cannot be undone.
+Files shared from Files stay in Files, with the access they were given.
+
+> Note: While your organisation keeps someone's messages under a legal
+> hold, a group they are in or wrote in cannot be deleted for everyone,
+> and the server keeps the messages of a chat they deleted.
 
 ## Replying in a thread
 
@@ -297,6 +348,8 @@ Select Add (the plus) in the composer:
   again. If sharing fails for anyone, Talk withholds the card. People
   already granted access keep it. Check the file's sharing settings in
   Files before retrying.
+- To start from the file instead, choose
+  [Send to a chat](files.md#sending-a-file-to-a-chat) in Files.
 - New document, New spreadsheet, New presentation, New text document or
   New whiteboard: asks for a name, then makes the file in Files under
   Talk, in a folder named after the chat, shares it with everyone in the
@@ -671,8 +724,9 @@ Files under Recordings, named after the meeting and when the recording
 started, in the time zone of your settings (without one, the calendar
 event's)
 (for example `Case review 2027-01-05 10.00.mp4`), and a notification
-links to it. The meeting page and the calendar event list the
-recordings too. Share them as you would any file. The meeting server
+links to it. The meeting page, the calendar event and
+[Meetings](meetings.md#sharing-a-recording) list the recordings too.
+Share them as you would any file. The meeting server
 keeps no copy once Hearth has saved it.
 
 If your storage is full, a notification says so at once. Free some
@@ -763,20 +817,6 @@ Open Chat details from the chat's header. Media shows the pictures and
 videos sent in the chat as a grid (Show all media for the rest), Files
 lists the files, and Voice messages the recordings. They are opened on
 your device.
-
-## Chatting about a file
-
-Every file in Files can have its own chat. Select Chat in the file's
-menu or its details. The chat is listed in Talk under the file's name.
-
-Documents, spreadsheets and presentations that open in
-[Office](office.md) use the editor's own chat and comments instead,
-inside the document.
-
-Anyone who can read the file can join its chat.
-
-> Note: Someone who loses access to the file leaves its chat. Messages
-> written after that are sealed under a key they never get.
 
 ## Asking the Copilot in a chat
 

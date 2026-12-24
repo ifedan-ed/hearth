@@ -359,14 +359,14 @@ test('manage files', async ({ page, baseURL }, info) => {
   await signedIn(page)
   await openFiles(page)
 
-  // Row menu, rename. A file's menu opens its chat (Talk; talk.spec has
-  // the chat itself), a folder's has none.
+  // Row menu, rename. A file can be sent to a chat (talk-send-file.spec),
+  // a folder cannot.
   await page.getByRole('button', { name: 'Actions for Archive' }).click()
   await expect(page.getByRole('menuitem', { name: 'Details' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: 'Chat' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'Send to a chat' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Actions for budget.txt' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Chat' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Send to a chat' })).toBeVisible()
   await shot(page, info, '68-row-menu')
   await page.getByRole('menuitem', { name: 'Rename' }).click()
   const rn = page.getByRole('dialog', { name: 'Rename' })

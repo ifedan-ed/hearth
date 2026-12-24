@@ -71,6 +71,78 @@ func (q *Queries) TalkAddMember(ctx context.Context, arg TalkAddMemberParams) er
 	return err
 }
 
+const talkAllCleared = `-- name: TalkAllCleared :one
+SELECT (r.kind IN ('direct', 'self') AND NOT EXISTS (
+    SELECT 1 FROM talk_members m JOIN talk_messages x ON x.room_id = m.room_id AND x.seq > m.cleared_seq
+    WHERE m.room_id = r.id AND (x.ref = 0 OR x.ref > m.cleared_seq)))::boolean
+FROM talk_rooms r WHERE r.id = $1
+`
+
+// Whether nobody can read anything a direct chat or Note to self still
+// holds: every member deleted all that was written. By what each can
+// read, not by the room's last number: a reaction to, or an edit of, a
+// message already deleted by one of them moves that number and gives them
+// nothing (TalkMessagesBefore).
+func (q *Queries) TalkAllCleared(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, talkAllCleared, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const talkClear = `-- name: TalkClear :execrows
+UPDATE talk_members m SET cleared_seq = r.last_seq, hidden_upto = r.msgs, read_msgs = r.msgs, unread_mark = false, favourite = false
+FROM talk_rooms r WHERE m.room_id = $1 AND m.user_id = $2 AND r.id = m.room_id
+`
+
+type TalkClearParams struct {
+	RoomID int64
+	UserID int64
+}
+
+// The chat deleted for one person (deletechat.go): what it held is not
+// given to them again, it leaves their list until its next written
+// message, with nothing unread and out of the favourites. Muted stays.
+// read_seq stays too: the other person of a direct chat must not see it
+// as read.
+func (q *Queries) TalkClear(ctx context.Context, arg TalkClearParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkClear, arg.RoomID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const talkClearScheduled = `-- name: TalkClearScheduled :exec
+DELETE FROM talk_scheduled WHERE room_id = $1 AND sender_id = $2
+`
+
+type TalkClearScheduledParams struct {
+	RoomID   int64
+	SenderID int64
+}
+
+func (q *Queries) TalkClearScheduled(ctx context.Context, arg TalkClearScheduledParams) error {
+	_, err := q.db.Exec(ctx, talkClearScheduled, arg.RoomID, arg.SenderID)
+	return err
+}
+
+const talkClearThreads = `-- name: TalkClearThreads :exec
+DELETE FROM talk_thread_members WHERE room_id = $1 AND user_id = $2
+`
+
+type TalkClearThreadsParams struct {
+	RoomID int64
+	UserID int64
+}
+
+// Their place in the chat's threads, and their messages to send later in
+// it, go with it.
+func (q *Queries) TalkClearThreads(ctx context.Context, arg TalkClearThreadsParams) error {
+	_, err := q.db.Exec(ctx, talkClearThreads, arg.RoomID, arg.UserID)
+	return err
+}
+
 const talkCommitments = `-- name: TalkCommitments :many
 SELECT gen, commitment FROM talk_generations WHERE room_id = $1 ORDER BY gen
 `
@@ -180,24 +252,6 @@ UPDATE talk_rooms SET members = (SELECT count(*) FROM talk_members WHERE room_id
 func (q *Queries) TalkCountMembers(ctx context.Context, roomID int64) error {
 	_, err := q.db.Exec(ctx, talkCountMembers, roomID)
 	return err
-}
-
-const talkCreateFileRoom = `-- name: TalkCreateFileRoom :one
-INSERT INTO talk_rooms (kind, name, file_id, created_by, members) VALUES ('file', $1, $2, $3, 1)
-ON CONFLICT (file_id) DO NOTHING RETURNING id
-`
-
-type TalkCreateFileRoomParams struct {
-	Name      string
-	FileID    *int64
-	CreatedBy *int64
-}
-
-func (q *Queries) TalkCreateFileRoom(ctx context.Context, arg TalkCreateFileRoomParams) (int64, error) {
-	row := q.db.QueryRow(ctx, talkCreateFileRoom, arg.Name, arg.FileID, arg.CreatedBy)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const talkCreateGroup = `-- name: TalkCreateGroup :one
@@ -325,6 +379,20 @@ func (q *Queries) TalkDeleteRequest(ctx context.Context, arg TalkDeleteRequestPa
 	return err
 }
 
+const talkDeleteRoom = `-- name: TalkDeleteRoom :execrows
+DELETE FROM talk_rooms WHERE id = $1 AND kind = 'group'
+`
+
+// A group deleted for everyone: all that names it goes with it (every
+// foreign key to it cascades).
+func (q *Queries) TalkDeleteRoom(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, talkDeleteRoom, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const talkDirectRooms = `-- name: TalkDirectRooms :many
 SELECT id, standard FROM talk_rooms
 WHERE kind = 'direct' AND split_part(direct_key, ':', 1) = $1::text AND split_part(direct_key, ':', 2) = $2::text
@@ -363,187 +431,52 @@ func (q *Queries) TalkDirectRooms(ctx context.Context, arg TalkDirectRoomsParams
 	return items, nil
 }
 
-const talkFileRoom = `-- name: TalkFileRoom :one
-SELECT id, name, gen FROM talk_rooms WHERE file_id = $1 FOR UPDATE
+const talkEmptyAttachments = `-- name: TalkEmptyAttachments :exec
+DELETE FROM talk_attachments WHERE room_id = $1
 `
 
-type TalkFileRoomRow struct {
-	ID   int64
-	Name string
-	Gen  int32
+func (q *Queries) TalkEmptyAttachments(ctx context.Context, roomID int64) error {
+	_, err := q.db.Exec(ctx, talkEmptyAttachments, roomID)
+	return err
 }
 
-// A file's room, locked while someone joins it.
-func (q *Queries) TalkFileRoom(ctx context.Context, fileID *int64) (TalkFileRoomRow, error) {
-	row := q.db.QueryRow(ctx, talkFileRoom, fileID)
-	var i TalkFileRoomRow
-	err := row.Scan(&i.ID, &i.Name, &i.Gen)
-	return i, err
-}
-
-const talkFileRoomsAll = `-- name: TalkFileRoomsAll :many
-SELECT id, file_id::bigint AS file_id FROM talk_rooms WHERE file_id IS NOT NULL AND members > 0
+const talkEmptyMedia = `-- name: TalkEmptyMedia :exec
+DELETE FROM talk_media WHERE room_id = $1
 `
 
-type TalkFileRoomsAllRow struct {
-	ID     int64
-	FileID int64
+func (q *Queries) TalkEmptyMedia(ctx context.Context, roomID int64) error {
+	_, err := q.db.Exec(ctx, talkEmptyMedia, roomID)
+	return err
 }
 
-// Every file chat with members (the daily sweep).
-func (q *Queries) TalkFileRoomsAll(ctx context.Context) ([]TalkFileRoomsAllRow, error) {
-	rows, err := q.db.Query(ctx, talkFileRoomsAll)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkFileRoomsAllRow{}
-	for rows.Next() {
-		var i TalkFileRoomsAllRow
-		if err := rows.Scan(&i.ID, &i.FileID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const talkFileRoomsInStorage = `-- name: TalkFileRoomsInStorage :many
-SELECT r.id, r.file_id::bigint AS file_id FROM talk_rooms r JOIN fs_entries e ON e.id = r.file_id
-WHERE r.file_id IS NOT NULL AND r.members > 0 AND e.storage_key = $1
+const talkEmptyMessages = `-- name: TalkEmptyMessages :exec
+DELETE FROM talk_messages WHERE room_id = $1
 `
 
-type TalkFileRoomsInStorageRow struct {
-	ID     int64
-	FileID int64
+// What a chat holds, when nobody can read it any more: the messages and
+// what hangs on them. The room, its keys and its count stay, so it goes
+// on where it was.
+func (q *Queries) TalkEmptyMessages(ctx context.Context, roomID int64) error {
+	_, err := q.db.Exec(ctx, talkEmptyMessages, roomID)
+	return err
 }
 
-// The file chats of every file in a storage.
-func (q *Queries) TalkFileRoomsInStorage(ctx context.Context, storageKey string) ([]TalkFileRoomsInStorageRow, error) {
-	rows, err := q.db.Query(ctx, talkFileRoomsInStorage, storageKey)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkFileRoomsInStorageRow{}
-	for rows.Next() {
-		var i TalkFileRoomsInStorageRow
-		if err := rows.Scan(&i.ID, &i.FileID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const talkFileRoomsLost = `-- name: TalkFileRoomsLost :many
-SELECT r.id, r.file_id::bigint AS file_id FROM talk_rooms r LEFT JOIN fs_entries e ON e.id = r.file_id
-WHERE r.file_id IS NOT NULL AND r.members > 0 AND (e.id IS NULL OR starts_with(e.storage_key, 'trash:'))
+const talkEmptyPins = `-- name: TalkEmptyPins :exec
+DELETE FROM talk_pins WHERE room_id = $1
 `
 
-type TalkFileRoomsLostRow struct {
-	ID     int64
-	FileID int64
+func (q *Queries) TalkEmptyPins(ctx context.Context, roomID int64) error {
+	_, err := q.db.Exec(ctx, talkEmptyPins, roomID)
+	return err
 }
 
-// File chats with members whose file is gone or in the trash, where
-// nobody can read it: looked at after every delete or move (a move to
-// other storage, or over another file, leaves the old id behind).
-func (q *Queries) TalkFileRoomsLost(ctx context.Context) ([]TalkFileRoomsLostRow, error) {
-	rows, err := q.db.Query(ctx, talkFileRoomsLost)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkFileRoomsLostRow{}
-	for rows.Next() {
-		var i TalkFileRoomsLostRow
-		if err := rows.Scan(&i.ID, &i.FileID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const talkFileRoomsOfUsers = `-- name: TalkFileRoomsOfUsers :many
-
-SELECT DISTINCT r.id, r.file_id::bigint AS file_id FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
-WHERE m.user_id = ANY($1::bigint[]) AND r.file_id IS NOT NULL
+const talkEmptyThreads = `-- name: TalkEmptyThreads :exec
+DELETE FROM talk_threads WHERE room_id = $1
 `
 
-type TalkFileRoomsOfUsersRow struct {
-	ID     int64
-	FileID int64
-}
-
-// A file's chat follows the file's access (internal/talk/fileaccess): the
-// rooms to look at after a change that may have taken someone's sight of
-// a file, and their members. These run in a job, never on a request.
-// The file chats of the given people.
-func (q *Queries) TalkFileRoomsOfUsers(ctx context.Context, users []int64) ([]TalkFileRoomsOfUsersRow, error) {
-	rows, err := q.db.Query(ctx, talkFileRoomsOfUsers, users)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkFileRoomsOfUsersRow{}
-	for rows.Next() {
-		var i TalkFileRoomsOfUsersRow
-		if err := rows.Scan(&i.ID, &i.FileID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const talkFileRoomsUnder = `-- name: TalkFileRoomsUnder :many
-SELECT r.id, r.file_id::bigint AS file_id FROM fs_entries e JOIN talk_rooms r ON r.file_id = e.id
-WHERE e.storage_key = $1 AND (e.path = $2::text OR starts_with(e.path, $2::text || '/')) AND r.members > 0
-`
-
-type TalkFileRoomsUnderParams struct {
-	StorageKey string
-	Path       string
-}
-
-type TalkFileRoomsUnderRow struct {
-	ID     int64
-	FileID int64
-}
-
-// The file chats of files at or below a place in a storage.
-func (q *Queries) TalkFileRoomsUnder(ctx context.Context, arg TalkFileRoomsUnderParams) ([]TalkFileRoomsUnderRow, error) {
-	rows, err := q.db.Query(ctx, talkFileRoomsUnder, arg.StorageKey, arg.Path)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkFileRoomsUnderRow{}
-	for rows.Next() {
-		var i TalkFileRoomsUnderRow
-		if err := rows.Scan(&i.ID, &i.FileID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) TalkEmptyThreads(ctx context.Context, roomID int64) error {
+	_, err := q.db.Exec(ctx, talkEmptyThreads, roomID)
+	return err
 }
 
 const talkGenerations = `-- name: TalkGenerations :many
@@ -804,7 +737,7 @@ const talkMarkRead = `-- name: TalkMarkRead :one
 WITH target AS (
     SELECT least($3::bigint, r.last_seq) AS seq FROM talk_rooms r WHERE r.id = $1
 )
-UPDATE talk_members m SET read_seq = greatest(m.read_seq, target.seq),
+UPDATE talk_members m SET unread_mark = false, read_seq = greatest(m.read_seq, target.seq),
     read_msgs = greatest(m.read_msgs, coalesce((SELECT x.num FROM talk_messages x
         WHERE x.room_id = m.room_id AND x.seq = greatest(m.read_seq, target.seq)), 0))
 FROM target WHERE m.room_id = $1 AND m.user_id = $2 RETURNING m.read_seq, m.read_msgs
@@ -840,6 +773,24 @@ UPDATE talk_rooms SET rotate = true WHERE id = $1 AND NOT standard
 func (q *Queries) TalkMarkRotate(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, talkMarkRotate, id)
 	return err
+}
+
+const talkMarkUnread = `-- name: TalkMarkUnread :execrows
+UPDATE talk_members SET unread_mark = true WHERE room_id = $1 AND user_id = $2
+`
+
+type TalkMarkUnreadParams struct {
+	RoomID int64
+	UserID int64
+}
+
+// Marked unread by the person, to come back to.
+func (q *Queries) TalkMarkUnread(ctx context.Context, arg TalkMarkUnreadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkMarkUnread, arg.RoomID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const talkMemberIDs = `-- name: TalkMemberIDs :many
@@ -1002,7 +953,10 @@ SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
 FROM talk_messages m
 LEFT JOIN talk_threads t ON t.room_id = m.room_id AND t.root_seq = m.seq
 LEFT JOIN talk_thread_members tm ON tm.room_id = t.room_id AND tm.root_seq = t.root_seq AND tm.user_id = $1
-WHERE m.room_id = $2 AND m.seq > $3 AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT $4
+WHERE m.room_id = $2 AND m.seq > $3
+  AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0)
+  AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0))
+  AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT $4
 `
 
 type TalkMessagesAfterParams struct {
@@ -1074,7 +1028,10 @@ SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
 FROM talk_messages m
 LEFT JOIN talk_threads t ON t.room_id = m.room_id AND t.root_seq = m.seq
 LEFT JOIN talk_thread_members tm ON tm.room_id = t.room_id AND tm.root_seq = t.root_seq AND tm.user_id = $1
-WHERE m.room_id = $2 AND m.seq < $3 AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT $4
+WHERE m.room_id = $2 AND m.seq < $3
+  AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0)
+  AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0))
+  AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT $4
 `
 
 type TalkMessagesBeforeParams struct {
@@ -1104,7 +1061,9 @@ type TalkMessagesBeforeRow struct {
 // replies shown are those not deleted (a deletion is a kind-3 message of
 // the reply's sender naming it; talk_threads.replies counts every reply
 // ever written, which the unread counts are kept against), counted from
-// talk_messages_ref only for a root that has a thread.
+// talk_messages_ref only for a root that has a thread. What the person
+// deleted with the chat (cleared_seq) is not theirs any more, and nor is
+// what refers to it since: an edit carries the message's words again.
 func (q *Queries) TalkMessagesBefore(ctx context.Context, arg TalkMessagesBeforeParams) ([]TalkMessagesBeforeRow, error) {
 	rows, err := q.db.Query(ctx, talkMessagesBefore,
 		arg.UserID,
@@ -1696,6 +1655,19 @@ func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, er
 	return i, err
 }
 
+const talkRoomHeld = `-- name: TalkRoomHeld :one
+SELECT EXISTS (SELECT 1 FROM legal_holds h WHERE EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = $1 AND m.user_id = h.user_id)
+    OR EXISTS (SELECT 1 FROM talk_messages x WHERE x.room_id = $1 AND x.sender_id = h.user_id))::boolean
+`
+
+// Whether anyone who is or was in the chat is under a legal hold.
+func (q *Queries) TalkRoomHeld(ctx context.Context, roomID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, talkRoomHeld, roomID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const talkRoomKeysAfter = `-- name: TalkRoomKeysAfter :many
 SELECT k.room_id, k.gen, k.wrap, k.n, g.creator_id, g.creator_pgen, g.commitment, g.signature
 FROM talk_room_keys k JOIN talk_generations g ON g.room_id = k.room_id AND g.gen = k.gen
@@ -1750,23 +1722,23 @@ func (q *Queries) TalkRoomKeysAfter(ctx context.Context, arg TalkRoomKeysAfterPa
 }
 
 const talkRoomList = `-- name: TalkRoomList :many
-SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, m.read_seq, m.role, r.msgs, m.read_msgs, r.copilot, r.file_id, r.standard,
+SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, m.read_seq, m.role, r.msgs, m.read_msgs, r.copilot, r.standard,
        r.description, r.open_org, r.open_team, r.link_token, r.picture_at,
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted,
+       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted, m.cleared_seq, m.unread_mark,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
        (SELECT coalesce(sum(t.replies - tw.read_replies), 0) FROM talk_thread_members tw
         JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
         WHERE tw.user_id = m.user_id AND tw.room_id = r.id)::bigint AS thread_unread,
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id)::bigint AS scheduled,
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale,
-       EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id)::boolean AS pinned
+       EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id AND tp.seq > m.cleared_seq)::boolean AS pinned
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
-    WHERE x.room_id = r.id AND x.kind = 1 AND x.ref = 0
+    WHERE x.room_id = r.id AND x.kind = 1 AND x.ref = 0 AND x.seq > m.cleared_seq
       AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = r.id AND d.ref = x.seq AND d.kind = 3)
     ORDER BY x.seq DESC LIMIT 1
 ) lm ON true
@@ -1792,7 +1764,6 @@ type TalkRoomListRow struct {
 	Msgs            int64
 	ReadMsgs        int64
 	Copilot         bool
-	FileID          *int64
 	Standard        bool
 	Description     string
 	OpenOrg         bool
@@ -1809,6 +1780,8 @@ type TalkRoomListRow struct {
 	PeerRead        int64
 	Favourite       bool
 	Muted           bool
+	ClearedSeq      int64
+	UnreadMark      bool
 	Waiting         bool
 	ThreadUnread    int64
 	Scheduled       int64
@@ -1846,7 +1819,6 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.Msgs,
 			&i.ReadMsgs,
 			&i.Copilot,
-			&i.FileID,
 			&i.Standard,
 			&i.Description,
 			&i.OpenOrg,
@@ -1863,49 +1835,13 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.PeerRead,
 			&i.Favourite,
 			&i.Muted,
+			&i.ClearedSeq,
+			&i.UnreadMark,
 			&i.Waiting,
 			&i.ThreadUnread,
 			&i.Scheduled,
 			&i.ScheduledStale,
 			&i.Pinned,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const talkRoomPeople = `-- name: TalkRoomPeople :many
-SELECT m.user_id, u.username, u.kind, (u.disabled_at IS NOT NULL)::boolean AS disabled
-FROM talk_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = $1
-`
-
-type TalkRoomPeopleRow struct {
-	UserID   int64
-	Username string
-	Kind     string
-	Disabled bool
-}
-
-// The members of a room as Files needs them to check what they see.
-func (q *Queries) TalkRoomPeople(ctx context.Context, roomID int64) ([]TalkRoomPeopleRow, error) {
-	rows, err := q.db.Query(ctx, talkRoomPeople, roomID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkRoomPeopleRow{}
-	for rows.Next() {
-		var i TalkRoomPeopleRow
-		if err := rows.Scan(
-			&i.UserID,
-			&i.Username,
-			&i.Kind,
-			&i.Disabled,
 		); err != nil {
 			return nil, err
 		}
@@ -1964,7 +1900,7 @@ WITH r AS (
     SELECT $4, r.last_seq, $3, $8, $1::smallint, $2::bigint, $5, $9, r.msgs, $10::text FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
-    UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins)
+    UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins), unread_mark = false
     WHERE rm.room_id = $4 AND rm.user_id = $3 AND EXISTS (SELECT 1 FROM ins)
 ), th AS (
     INSERT INTO talk_threads AS t (room_id, root_seq, replies, last_seq, last_at)
@@ -1980,6 +1916,8 @@ WITH r AS (
     SELECT $4, $2::bigint, rt.sender_id FROM th, talk_messages rt
     WHERE rt.room_id = $4 AND rt.seq = $2::bigint AND rt.sender_id <> $3
       AND EXISTS (SELECT 1 FROM users u WHERE u.id = rt.sender_id)
+      -- Not into a thread of a chat they deleted since (cleared_seq).
+      AND NOT EXISTS (SELECT 1 FROM talk_members cm WHERE cm.room_id = $4 AND cm.user_id = rt.sender_id AND cm.cleared_seq >= rt.seq)
     ON CONFLICT DO NOTHING
 )
 SELECT ins.seq, ins.created_at, ins.num, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
@@ -1993,7 +1931,7 @@ SELECT ins.seq, ins.created_at, ins.num, m.members, m.notified, r.kind AS room_k
            UNION SELECT rt.sender_id FROM talk_messages rt WHERE rt.room_id = $4 AND rt.seq = $2::bigint AND EXISTS (SELECT 1 FROM th)
        ) f) AS following
 FROM ins, r, LATERAL (
-    SELECT array_agg(tm.user_id)::bigint[] AS members,
+    SELECT array_agg(tm.user_id) FILTER (WHERE $2::bigint = 0 OR tm.cleared_seq < $2::bigint)::bigint[] AS members,
            array_agg(tm.user_id) FILTER (WHERE tm.user_id <> $3 AND NOT tm.muted)::bigint[] AS notified
     FROM talk_members tm WHERE tm.room_id = $4) m
 `
@@ -2033,7 +1971,8 @@ type TalkSendRow struct {
 // ref names its root, a written message of the chat). A reply counts in
 // its thread (talk_threads.replies) instead: its writer is in the thread
 // and has read it, its root's writer is in it from the first reply.
-// Gives the members to deliver to and, for a reply, the thread's replies
+// Gives the members to deliver to (not one who deleted the chat with the
+// message this one refers to) and, for a reply, the thread's replies
 // and who is in it. No row: not a member, the generation is not current,
 // the room is of the other kind (standard: a Standard room's message in
 // the clear, else a sealed one), the root is not a message of the chat,
@@ -2304,7 +2243,7 @@ func (q *Queries) TalkUnhideAll(ctx context.Context, roomID int64) error {
 }
 
 const talkUnreadTotal = `-- name: TalkUnreadTotal :one
-SELECT coalesce(sum(greatest(r.msgs - m.read_msgs, 0)), 0)::bigint
+SELECT coalesce(sum(greatest(r.msgs - m.read_msgs, m.unread_mark::int, 0)), 0)::bigint
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 WHERE m.user_id = $1 AND NOT m.muted AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
 `

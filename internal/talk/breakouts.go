@@ -599,6 +599,9 @@ func (s *Service) breakoutHook(ctx context.Context, q *store.Queries, call int64
 		return true, err
 	}
 	s.tellCall(ctx, callOf(row), false, false)
+	if h.Event == "participant_joined" {
+		s.arrived(ctx, row.RoomID, uid)
+	}
 	// The plan's people changed (someone came late, someone left): every
 	// room hears it, so a host's panel shows who is where now.
 	if b, err := q.TalkBreakout(ctx, call); err == nil {

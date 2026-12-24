@@ -111,7 +111,7 @@ func (m talkMeetings) Changed(ctx context.Context, c pim.Change) {
 		}
 		// Appointments follows the first occurrence. A native Talk
 		// invitation still lasts through the entire series.
-		event.FirstEnd = &first.End
+		event.FirstEnd, event.Repeats = &first.End, first.Recurring
 	}
 	m.report(ctx, m.t.ScheduleCalendarMeeting(ctx, owner, event, c.New.Title, first.Start, end, m.invitees(ctx, c)))
 }

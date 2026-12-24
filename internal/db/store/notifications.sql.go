@@ -73,6 +73,44 @@ func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotification
 	return result.RowsAffected(), nil
 }
 
+const deleteNotificationsAt = `-- name: DeleteNotificationsAt :many
+DELETE FROM notifications WHERE user_id = ANY($1::bigint[]) AND kind = $2
+  AND (link = $3::text OR starts_with(link, $3::text || '?')) RETURNING id, user_id
+`
+
+type DeleteNotificationsAtParams struct {
+	Users []int64
+	Kind  string
+	Link  string
+}
+
+type DeleteNotificationsAtRow struct {
+	ID     int64
+	UserID int64
+}
+
+// People's notifications of one kind that open one place or something in
+// it (its address with a query), when the place is gone for them.
+func (q *Queries) DeleteNotificationsAt(ctx context.Context, arg DeleteNotificationsAtParams) ([]DeleteNotificationsAtRow, error) {
+	rows, err := q.db.Query(ctx, deleteNotificationsAt, arg.Users, arg.Kind, arg.Link)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteNotificationsAtRow{}
+	for rows.Next() {
+		var i DeleteNotificationsAtRow
+		if err := rows.Scan(&i.ID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteNotificationsThrough = `-- name: DeleteNotificationsThrough :many
 DELETE FROM notifications WHERE user_id = $1 AND ($2::bigint = 0 OR id <= $2::bigint)
   AND kind <> ALL ($3::text[]) RETURNING id

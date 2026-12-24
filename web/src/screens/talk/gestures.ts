@@ -68,7 +68,8 @@ export function useSwipeReply(onReply?: () => void) {
 // pointer: a touch laptop's main pointer is fine but its taps are touch.
 export let touched = false
 
-export function useHold(onHold?: () => void) {
+// onHold is told where the finger or the mouse is, for a menu there.
+export function useHold(onHold?: (at: { x: number; y: number }) => void) {
   const press = useRef<{ timer: number; x: number; y: number } | null>(null)
   const held = useRef(false)
   const end = () => {
@@ -83,14 +84,15 @@ export function useHold(onHold?: () => void) {
       held.current = false
       end()
       if (!touched || !e.isPrimary) return
+      const at = { x: e.clientX, y: e.clientY }
       const timer = window.setTimeout(() => {
         press.current = null
         held.current = true
         // A light tick where there is one (Android); iOS Safari has none.
         navigator.vibrate?.(15)
-        onHold()
+        onHold(at)
       }, HOLD_MS)
-      press.current = { timer, x: e.clientX, y: e.clientY }
+      press.current = { timer, ...at }
     },
     onPointerMove: (e: PointerEvent) => {
       const p = press.current
@@ -103,7 +105,7 @@ export function useHold(onHold?: () => void) {
       // press with this event); a mouse's right click shows them now.
       if (held.current || !String(getSelection() ?? '')) {
         e.preventDefault()
-        if (!held.current) onHold()
+        if (!held.current) onHold({ x: e.clientX, y: e.clientY })
       }
     },
     onClickCapture: (e: MouseEvent) => {

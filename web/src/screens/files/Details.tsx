@@ -47,23 +47,19 @@ function rememberOpen(ids: string[]) {
   }
 }
 
-// CONVERSATION are the sections where people talk about a file (Files'
-// Comments, Talk's Chat); KEEP_THEIR_OWN the openers that keep a file's
-// comments and chat inside the file (Office: the editor's own, on the
-// text, seen live by every co-editor; docs/decisions.md, 2026-12-02,
-// "One place to talk about an Office document"). Both are named here,
-// not as flags on the registrations, which are on the first page (it
-// sits at its ceiling).
-const CONVERSATION = new Set(['comments', 'chat'])
+// KEEP_THEIR_OWN are the openers that keep a file's comments inside the
+// file (Office: the editor's own, on the text, seen live by every
+// co-editor; docs/decisions.md, 2026-12-02, "One place to talk about an
+// Office document"). Named here, not as a flag on the registrations, which
+// are on the first page (it sits at its ceiling).
 const KEEP_THEIR_OWN = new Set(['office'])
 
 // paneSections are the sections the pane shows for an item: those that
-// accept it, without the conversation ones when the app that opens it
-// keeps its own.
+// accept it, without Comments when the app that opens it keeps its own.
 export function paneSections(registry: Registry, item: Item): DetailSection[] {
   const opener = item.isDir ? undefined : registry.openWith(item)?.id
   const own = !!opener && KEEP_THEIR_OWN.has(opener)
-  return registry.detailSections(item).filter((s) => !(own && CONVERSATION.has(s.id)))
+  return registry.detailSections(item).filter((s) => !(own && s.id === 'comments'))
 }
 
 type OpenAction = { button: Ref<HTMLButtonElement>; run: () => void }

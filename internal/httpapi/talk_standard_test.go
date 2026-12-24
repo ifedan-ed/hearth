@@ -343,14 +343,14 @@ func TestTalkOwnMessagesOnly(t *testing.T) {
 	if f := must(t, a.do("GET", "/api/v1/talk/search?q=budget+thousand", nil), 200).body["found"].([]any); len(f) != 1 {
 		t.Fatalf("alice's words in search: %v", f)
 	}
-	lines, err := e.app.Talk.RecentLines(ctx, group, 0, 10)
+	lines, err := e.app.Talk.RecentLines(ctx, 0, group, 0, 10)
 	if err != nil || len(lines) != 2 || lines[0].Text != "The budget is ten thousand" || lines[1].Text != "Bob pays for dinner" {
 		t.Fatalf("what the Copilot reads: %v %v", lines, err)
 	}
 	// One's own message is edited and deleted as before.
 	must(t, change(a, talk.KindEdit, s1), 200)
 	must(t, change(b, talk.KindDelete, s2), 200)
-	lines, err = e.app.Talk.RecentLines(ctx, group, 0, 10)
+	lines, err = e.app.Talk.RecentLines(ctx, 0, group, 0, 10)
 	if err != nil || len(lines) != 1 || lines[0].Text != "The budget is one hundred" {
 		t.Fatalf("after one's own edit and deletion: %v %v", lines, err)
 	}
@@ -571,7 +571,7 @@ func TestTalkStandardWriterNames(t *testing.T) {
 	if _, err := e.app.Talk.Post(ctx, group, talk.Poster{Bot: "copilot", Name: "Copilot"}, talk.KindMessage, 0, map[string]any{"text": "Noted"}); err != nil {
 		t.Fatal(err)
 	}
-	lines, err := e.app.Talk.RecentLines(ctx, group, 0, 10)
+	lines, err := e.app.Talk.RecentLines(ctx, 0, group, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

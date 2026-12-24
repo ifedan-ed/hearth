@@ -383,8 +383,8 @@ func TestMountNaming(t *testing.T) {
 // and the jobs process both finding a new mount) place it once, at its
 // name. Before placeMount read the mount's own record in its hold, the
 // second went on to "Name (2)" and recorded it there, so a write to the
-// first name answered 404 (TestTalkFileChatFollowsAccess, "space access
-// taken", 2026-11-30). Shown failing with that read taken out: about
+// first name answered 404 (found by a test of access taken from a space,
+// 2026-11-30). Shown failing with that read taken out: about
 // half the rounds put the share at "Name (2)".
 func TestMountPlacedOnce(t *testing.T) {
 	rounds := 30

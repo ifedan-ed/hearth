@@ -68,7 +68,7 @@ Comments and chat about a document live in the editor itself: comment
 on the text from the editor's Comments, and talk with the people editing
 it in the editor's Chat. Everyone in the document sees them as they are
 written, and comments stay in the file when it is downloaded. Hearth's
-own comments and file chat are not offered for Office documents, so
+own comments are not offered for Office documents, so
 everything said about a document is in one place.
 
 ## Comparing with an earlier version

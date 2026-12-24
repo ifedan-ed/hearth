@@ -19,8 +19,8 @@ import { api, csrfToken, type Schemas } from '../../../api/client'
 import { useBackCloses } from '../../../lib/viewport'
 import { ErrorText, Loading } from '../../../ui/ui'
 import { call } from '../crypt'
-import { sendRich } from '../store'
-import type { Gif } from './types'
+import { send as sendMessage } from '../store'
+import type { Gif, Rich } from './types'
 import '../../../ui/emoji/picker.css'
 import './media.css'
 
@@ -125,12 +125,12 @@ export default function MediaPicker({ room, anchor, tab: first, query, onClose }
 
   const tabs: Array<[Tab, string]> = [...(m?.gifs ? [['gifs', 'GIFs'] as [Tab, string]] : []), ['stickers', 'Stickers'], ['xkcd', 'xkcd']]
   const shownTab = m && !m.gifs && tab === 'gifs' ? 'stickers' : tab
-  const send = async (make: () => Promise<Parameters<typeof sendRich>[1]>) => {
+  const send = async (make: () => Promise<Rich>) => {
     setBusy(true)
     try {
       const rich = await make()
       onClose()
-      void sendRich(room, rich)
+      void sendMessage(room, '', rich)
     } catch (e) {
       setError(e)
       setBusy(false)

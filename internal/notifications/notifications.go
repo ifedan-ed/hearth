@@ -301,6 +301,24 @@ func (s *Service) ReadAt(ctx context.Context, userID int64, kind, link string, b
 	return nil
 }
 
+// RemoveAt removes people's notifications of one kind that open link, or
+// something in it (link with a query): the place is gone for them, as a
+// Talk chat they deleted. Their tabs and phones are told.
+func (s *Service) RemoveAt(ctx context.Context, userIDs []int64, kind, link string) error {
+	rows, err := store.New(s.pool).DeleteNotificationsAt(ctx, store.DeleteNotificationsAtParams{Users: userIDs, Kind: kind, Link: link})
+	if err != nil {
+		return err
+	}
+	of := map[int64][]int64{}
+	for _, r := range rows {
+		of[r.UserID] = append(of[r.UserID], r.ID)
+	}
+	for user, ids := range of {
+		s.changedEach(ctx, user, "removed", ids)
+	}
+	return nil
+}
+
 // Delete removes one notification; the person's other tabs and phones
 // are told when there was one to remove.
 func (s *Service) Delete(ctx context.Context, userID, id int64) error {

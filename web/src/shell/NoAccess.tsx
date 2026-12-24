@@ -37,6 +37,7 @@ const things = {
   form: ['forms', orShared('form')],
   library: ['references', orShared('library')],
   list: ['table', orShared('list')],
+  meeting: ['video', "This meeting doesn't exist, or you weren't invited to it"],
   notebook: ['notebook', "This notebook doesn't exist, or isn't shared with you any more"],
   note: ['doc', orShared('page')],
   bookingPage: ['calendar', "This booking page doesn't exist, or belongs to another account"],

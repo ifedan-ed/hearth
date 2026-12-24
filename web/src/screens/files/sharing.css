@@ -46,6 +46,7 @@
 .share-mail input { max-width: 220px; }
 
 /* ---- the internal link ---- */
+.share-send { padding-top: 12px; }
 .share-internal { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
 .share-internal-label { font-size: var(--font-size-300); color: var(--muted); }
 .share-internal .copy code { font-size: var(--font-size-300); }

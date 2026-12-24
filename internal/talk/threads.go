@@ -44,7 +44,7 @@ type ThreadPage struct {
 func (s *Service) Thread(ctx context.Context, user, room, root, after int64, limit int) (ThreadPage, error) {
 	q := store.New(s.d.Pool)
 	out := ThreadPage{Page: Page{Messages: []Message{}}}
-	rows, err := q.TalkThreadMessages(ctx, store.TalkThreadMessagesParams{RoomID: room, After: after, Root: root, Lim: int32(limit + 1)})
+	rows, err := q.TalkThreadMessages(ctx, store.TalkThreadMessagesParams{RoomID: room, UserID: user, After: after, Root: root, Lim: int32(limit + 1)})
 	if err != nil {
 		return ThreadPage{}, err
 	}

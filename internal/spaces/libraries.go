@@ -128,13 +128,11 @@ func (s *Service) UpdateLibrary(ctx context.Context, actor Actor, spaceID, id in
 		return Library{}, err
 	}
 	var out Library
-	var key string // the library's storage, for Narrowed
 	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		a, l, err := s.library(ctx, q, actor, spaceID, id)
 		if err != nil {
 			return err
 		}
-		key = l.StorageKey
 		if err := acl.Need(a.at(l.ScopeID), acl.Full); err != nil {
 			return err
 		}
@@ -166,11 +164,6 @@ func (s *Service) UpdateLibrary(ctx context.Context, actor Actor, spaceID, id in
 	})
 	if err == nil {
 		s.files.Invalidate()
-		// Content approval turned on takes the library out of viewers'
-		// files: whatever keeps people per file (a file's chat) follows.
-		if e.ContentApproval {
-			s.files.Narrowed(ctx, files.Narrowing{Storage: key})
-		}
 	}
 	return out, err
 }
@@ -178,13 +171,11 @@ func (s *Service) UpdateLibrary(ctx context.Context, actor Actor, spaceID, id in
 // DeleteLibrary removes a library (full control); its files go with it
 // (the sweep removes them from storage), unless it or a file in it is held.
 func (s *Service) DeleteLibrary(ctx context.Context, actor Actor, spaceID, id int64) error {
-	var key string // the library's storage, for Narrowed
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		a, l, err := s.library(ctx, q, actor, spaceID, id)
 		if err != nil {
 			return err
 		}
-		key = l.StorageKey
 		if err := acl.Need(a.at(l.ScopeID), acl.Full); err != nil {
 			return err
 		}
@@ -203,7 +194,6 @@ func (s *Service) DeleteLibrary(ctx context.Context, actor Actor, spaceID, id in
 	})
 	if err == nil {
 		s.files.Invalidate()
-		s.files.Narrowed(ctx, files.Narrowing{Storage: key})
 		s.sweepSoon(ctx)
 	}
 	return err

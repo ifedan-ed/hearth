@@ -31,9 +31,9 @@ type Pins struct {
 	Signers []Signer `json:"signers"`
 }
 
-// Pins lists a chat's pinned messages, the newest pin first.
-func (s *Service) Pins(ctx context.Context, room int64) (Pins, error) {
-	rows, err := store.New(s.d.Pool).TalkPins(ctx, room)
+// Pins lists a chat's pinned messages as user has them, the newest pin first.
+func (s *Service) Pins(ctx context.Context, user, room int64) (Pins, error) {
+	rows, err := store.New(s.d.Pool).TalkPins(ctx, store.TalkPinsParams{RoomID: room, UserID: user})
 	if err != nil {
 		return Pins{}, err
 	}

@@ -62,6 +62,7 @@ import (
 	"hearth/internal/mailapp"
 	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
+	"hearth/internal/meetings"
 	"hearth/internal/meetingsettings"
 	"hearth/internal/mounts"
 	"hearth/internal/notes"
@@ -219,6 +220,7 @@ type Server struct {
 	notes      *notifications.Service
 	deck       *deck.Service
 	appts      *appointments.Service
+	meetings   *meetings.Service
 	refs       *references.Service
 	push       *push.Service
 	hub        *events.Hub
@@ -394,6 +396,7 @@ func New(mux Mux, d Deps) *Server {
 	s.conferences = d.Conferences
 	s.bigbluebutton = d.BigBlueButton
 	s.jitsi = d.Jitsi
+	s.meetings = meetings.New(meetings.Deps{Pool: d.Pool, PIM: d.PIM, Talk: d.Talk, Files: d.Files, Shares: d.Shares})
 	s.savedMeetings, s.bootedAt = d.MeetingSettings, time.Now()
 	s.releases, s.installLimit = appreleases.New(d.Config.AppReleasesDir), d.InstallLimit
 	if len(d.Config.MasterKey) > 0 {
@@ -480,7 +483,6 @@ func New(mux Mux, d Deps) *Server {
 	s.registerTalkCopilot()
 	s.registerTalkMedia()
 	s.registerTalkStickerSets()
-	s.registerTalkFiles()
 	s.registerDeck()
 	s.registerPhotos()
 	s.registerImmich()
@@ -490,6 +492,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerReferences()
 	s.registerIndex()
 	s.registerAppointments()
+	s.registerMeetings()
 	s.registerPlugNmeet()
 	s.registerMeetingConnections()
 	s.registerAdminMeetings()

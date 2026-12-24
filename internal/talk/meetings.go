@@ -41,8 +41,8 @@ import (
 // organiser chose, or when the event is cancelled or deleted (the
 // calendar's hook, internal/app talkmeetings.go). Ending deletes the room
 // and everything in it (calls, guests, notices); only the meeting's row
-// stays, so the link says "This meeting has ended", and it is deleted
-// MeetingsKept after.
+// stays, with who came, so the link says "This meeting has ended" and it
+// is among past meetings; it is deleted MeetingsKept after.
 //
 // Calls use Talk's call stack (calls.go, LiveKit) with two differences.
 // The server starts a meeting's call itself, with a notice it writes (no
@@ -56,10 +56,10 @@ import (
 // ends, when the organiser chose no time of their own.
 const MeetingGrace = time.Hour
 
-// MeetingsKept is how long an ended meeting's row (its token, title and
-// times; nothing anyone said or who came) is kept, so the link says it
-// ended.
-const MeetingsKept = 30
+// MeetingsKept is how many days an ended meeting's row is kept, with who
+// came (arrivals.go; nothing anyone said): so long it is among its
+// people's past meetings (internal/meetings), and its link says it ended.
+const MeetingsKept = 365
 
 // MeetingEndKind is the job that ends meetings whose time is up, each
 // minute, and forgets ended ones.
@@ -236,6 +236,8 @@ type MeetingEvent struct {
 	ObjectID, CollectionID int64
 	BookingMove            bool
 	FirstEnd               *time.Time
+	// Repeats: the event is a series.
+	Repeats bool
 }
 
 // ScheduleMeeting sets a schedule directly, without a calendar hook.
@@ -272,7 +274,7 @@ func (s *Service) scheduleMeeting(ctx context.Context, owner int64, token, title
 		StartsAt: start, EndsAt: end, Invitees: invitees, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner, NextRoomID: plugnmeet.NewRoomID()}
 	if event != nil {
 		args.ExpectedObjectID, args.ExpectedCollectionID, args.ExpectedEtag = &event.ObjectID, event.CollectionID, event.ETag
-		args.BookingMove, args.FirstEnd = event.BookingMove, event.FirstEnd
+		args.BookingMove, args.FirstEnd, args.Repeats = event.BookingMove, event.FirstEnd, event.Repeats
 	}
 	_, err := store.New(s.d.Pool).TalkScheduleMeeting(ctx, args)
 	if db.NotFound(err) {

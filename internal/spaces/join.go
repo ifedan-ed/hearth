@@ -9,7 +9,6 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
-	"hearth/internal/files"
 )
 
 // Asking to join: someone who opened a link to a space they are not in
@@ -183,7 +182,6 @@ func (s *Service) DecideJoin(ctx context.Context, actor Actor, spaceID, userID i
 	if approve {
 		// Its libraries reach the person's Files, as after SetPermissions.
 		s.files.Invalidate()
-		s.files.Narrowed(ctx, files.Narrowing{All: true})
 	}
 	tell()
 	return nil

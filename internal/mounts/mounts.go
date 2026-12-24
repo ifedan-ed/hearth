@@ -298,7 +298,6 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, owner *int64, id 
 	}
 	s.files.ForgetExternal(id)
 	s.files.Invalidate()
-	s.files.Narrowed(ctx, files.Narrowing{Storage: "ext:" + strconv.FormatInt(id, 10)})
 	list, err := s.List(ctx, owner)
 	if err != nil {
 		return Mount{}, err
@@ -329,7 +328,6 @@ func (s *Service) Delete(ctx context.Context, actor audit.Actor, owner *int64, i
 	if err == nil {
 		s.files.ForgetExternal(id)
 		s.files.Invalidate()
-		s.files.Narrowed(ctx, files.Narrowing{Storage: "ext:" + strconv.FormatInt(id, 10)})
 	}
 	return err
 }

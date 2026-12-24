@@ -79,6 +79,7 @@ need, they are turned off with it, and come back with it as they were.
 | Mail | `mail` | New mail is no longer announced. It still arrives at the mail server, and mail already scheduled is still sent. |
 | Talk | `talk` | Chats and their calls. A call going on lasts until people leave it. Hearth Talk on phones no longer connects. Meeting links from Calendar and Appointments go on, on LiveKit, BigBlueButton or any other service you have set up. |
 | Calendar | `calendar` | Calendars stop syncing with phones and other programs. No reminders and no invitations by mail; answer links and published calendars say they are not available. |
+| Meetings | `meetings` | The list of coming and past meetings, and Meet now. Meeting links from Calendar and Appointments go on. Who came to a meeting is still kept for a year, for its organiser to see if you turn Meetings on again. |
 | Contacts | `contacts` | Contacts stop syncing. Mail and Calendar still suggest the people in it. |
 | Tasks | `tasks` | Lists that hold only tasks stop syncing. No reminders. |
 | Copilot | `copilot` | The panel, its chats and drafted replies. The assistant inside Office has its own switch. |

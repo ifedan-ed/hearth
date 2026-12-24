@@ -2,7 +2,6 @@ package talk
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -327,40 +326,20 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 
 // RemoveMember takes someone out of a group: themselves (leaving) or, by
 // its owner, anyone else. The next sender makes a new generation, so they
-// open nothing sent after.
+// open nothing sent after. Under the room's lock; the members and the one
+// removed hear of it (the removed person's list drops the room).
 func (s *Service) RemoveMember(ctx context.Context, p Person, role string, room, uid int64) error {
 	if uid != p.ID && role != "owner" {
 		return ErrNotAllowed
 	}
-	// A group or a file's chat: anyone may leave (a file's chat is joined
-	// again by opening it). Nobody leaves a direct chat or a Note to self.
-	return s.removeMember(ctx, room, uid, func(kind string) bool { return kind == "group" || kind == "file" })
-}
-
-// DropFromFileRoom takes someone out of a file's chat because they can no
-// longer read the file (internal/talk/fileaccess decides): as leaving, the
-// next sender makes a new generation without them. Gone already is no
-// error.
-func (s *Service) DropFromFileRoom(ctx context.Context, room, uid int64) error {
-	err := s.removeMember(ctx, room, uid, func(kind string) bool { return kind == "file" })
-	if errors.Is(err, ErrNoRoom) {
-		return nil
-	}
-	return err
-}
-
-// removeMember takes uid out of room under the room's lock, when allows
-// says the room's kind may lose members: the member's row and key request go, the
-// room is marked to rotate, and its members and the one removed hear of it
-// (the removed person's list drops the room).
-func (s *Service) removeMember(ctx context.Context, room, uid int64, allows func(kind string) bool) error {
 	var everyone []int64
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		r, err := q.TalkRoomForUpdate(ctx, room)
 		if err != nil {
 			return orNoRoomIfMissing(err)
 		}
-		if !allows(r.Kind) {
+		// Nobody leaves a direct chat or a Note to self.
+		if r.Kind != "group" {
 			return ErrNotAllowed
 		}
 		n, err := q.TalkRemoveMember(ctx, store.TalkRemoveMemberParams{RoomID: room, UserID: uid})
@@ -474,8 +453,6 @@ type RoomView struct {
 	// Standard: the server can read this room (plain.go); otherwise it is
 	// Encrypted. Fixed when the room is made.
 	Standard bool `json:"standard"`
-	// File: the file a "file" room is the chat of (files.go).
-	File int64 `json:"file,omitempty"`
 	// Description, Open, Link and Picture: a group's (conversations.go).
 	// Picture changes when the picture does (0: none); Link is the
 	// token of its link, if it has one.
@@ -496,7 +473,12 @@ type RoomView struct {
 	// Muted: the person muted the chat (every device of theirs): its
 	// thread replies bring no notification, and the apps leave it out of
 	// their unread badge.
-	Muted          bool  `json:"muted"`
+	Muted bool `json:"muted"`
+	// Cleared: the person deleted the chat up to this message, and it came
+	// back: a device drops what it still holds up to it. UnreadMark: they
+	// marked it unread; Unread is then at least 1.
+	Cleared        int64 `json:"cleared,omitempty"`
+	UnreadMark     bool  `json:"unreadMark,omitempty"`
 	PeerRead       int64 `json:"peerRead,omitempty"`
 	ThreadUnread   int64 `json:"threadUnread"`
 	Scheduled      int64 `json:"scheduled"`
@@ -566,8 +548,9 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
 			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned}
-		if r.FileID != nil {
-			v.File = *r.FileID
+		v.Cleared, v.UnreadMark = r.ClearedSeq, r.UnreadMark
+		if r.UnreadMark {
+			v.Unread = max(1, v.Unread)
 		}
 		v.Description, v.Picture, v.Open.Org = r.Description, pictureStamp(r.PictureAt), r.OpenOrg
 		if r.OpenTeam != nil {
@@ -629,8 +612,8 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 // list (every device of theirs) until a new written message comes in it,
 // as one puts away a conversation that is over; nothing is deleted, and
 // the other person's list is untouched. Starting the chat again (New
-// chat, Note to self) or a call in it brings it back at once. A group or
-// a file's chat is left instead (RemoveMember).
+// chat, Note to self) or a call in it brings it back at once. A group is
+// left instead (RemoveMember).
 func (s *Service) Hide(ctx context.Context, p Person, room int64) error {
 	n, err := store.New(s.d.Pool).TalkHide(ctx, store.TalkHideParams{RoomID: room, UserID: p.ID})
 	if err != nil {

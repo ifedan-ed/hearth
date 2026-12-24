@@ -19,6 +19,7 @@ tables
 forms
 mail
 calendar
+meetings
 contacts
 tasks
 deck

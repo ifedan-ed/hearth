@@ -8,7 +8,8 @@
 // In the panels' chunk with them: nothing here is on a chat's first draw.
 import { api, type Schemas } from '../../api/client'
 import { call, csrf } from './crypt'
-import { joinable, keepsSealedCopy, refresh, type Room } from './store'
+import { joinable } from './generation'
+import { keepsSealedCopy, refresh, type Room } from './store'
 
 export async function addMembers(room: Room, users: number[]) {
   const keys = await api<Schemas['TalkPeopleKeysOutputBody']>('GET', `/talk/people/keys?ids=${users.join(',')}`)

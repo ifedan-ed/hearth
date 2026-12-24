@@ -4,8 +4,7 @@
 // - a message's actions (React, Reply, Copy) on anyone's message, by
 //   hover, a right click or a hold, not only on one's own;
 // - a document made in a chat: in the maker's Talk/<chat> folder, shared
-//   for the members to edit, opened over the chat and closed back to it,
-//   with no file chat of its own;
+//   for the members to edit, opened over the chat and closed back to it;
 // - a whiteboard opened again from its card: over the whole window while
 //   a finger draws on it (it was drawn inside the message, which a finger
 //   pulled aside as a swipe to reply), Done back in the chat;

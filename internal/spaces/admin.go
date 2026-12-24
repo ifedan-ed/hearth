@@ -8,7 +8,6 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
-	"hearth/internal/files"
 )
 
 // Administration, Spaces (sharing step S5): every space with its managers,
@@ -155,8 +154,6 @@ func (s *Service) AdminDelete(ctx context.Context, actor audit.Actor, spaceID in
 	})
 	if err == nil {
 		s.files.Invalidate()
-		// Its libraries are gone: their files' chats lose everyone.
-		s.files.Narrowed(ctx, files.Narrowing{All: true})
 		s.sweepSoon(ctx)
 	}
 	return err

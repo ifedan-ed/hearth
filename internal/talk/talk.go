@@ -109,6 +109,9 @@ type Notifier interface {
 	// ReadAt marks a person's notifications of a kind and place, with a
 	// subject beginning so, as read.
 	ReadAt(ctx context.Context, userID int64, kind, link string, begins ...string) error
+	// RemoveAt takes away people's notifications of a kind that open link
+	// or something in it.
+	RemoveAt(ctx context.Context, userIDs []int64, kind, link string) error
 }
 
 // Phones is what Talk asks of Hearth's push: a call's state to people's

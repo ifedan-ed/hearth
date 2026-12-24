@@ -26,7 +26,6 @@ func (s *Service) DeleteHome(ctx context.Context, userID int64) error {
 	}
 	// Others' views of the files shared from here change.
 	s.Invalidate()
-	s.Narrowed(ctx, Narrowing{Storage: homeKey(userID)})
 	return nil
 }
 

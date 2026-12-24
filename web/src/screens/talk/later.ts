@@ -13,7 +13,8 @@
 // messages or a message waiting to be sealed again first need it.
 import { api, ApiError, type Schemas } from '../../api/client'
 import { call, csrf } from './crypt'
-import { joinable, keepsSealedCopy, makeGeneration, me, newClient, ready, refresh, roomOf, sealGen } from './store'
+import { joinable, makeGeneration } from './generation'
+import { keepsSealedCopy, me, newClient, ready, refresh, roomOf, sealGen } from './store'
 import type { Payload } from './worker'
 
 type Item = Schemas['TalkScheduled']

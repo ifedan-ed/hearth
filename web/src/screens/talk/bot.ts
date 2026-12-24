@@ -12,7 +12,14 @@
 // and nobody else's device sends their messages anywhere.
 import { api, ApiError, type Schemas } from '../../api/client'
 import { streamTurn } from '../copilot/capi'
-import { me, newClient, roomMessages, roomOf, send, showDraft, type Msg } from './store'
+import { me, newClient, roomOf, roomState, send, setRoom, type Msg } from './store'
+
+// showDraft puts or updates a message of one's own that is not sent yet
+// (the Copilot's answer while it is being written).
+function showDraft(id: number, m: Msg) {
+  const rs = roomState(id)
+  setRoom(id, { messages: rs.messages.some((x) => x.client === m.client) ? rs.messages.map((x) => (x.client === m.client ? m : x)) : [...rs.messages, m] })
+}
 
 const MAX_LINES = 50
 const MAX_LINE = 8_000
@@ -59,7 +66,7 @@ export async function answer(room: number, question: string, seq: number) {
   try {
     await streamTurn(`/talk/rooms/${room}/copilot/ask`, {
       question: question.replace(/^\s*@copilot\b[\s,:]*/i, '').trim() || 'summarise',
-      messages: window(roomMessages(room), seq, names),
+      messages: window(roomState(room).messages, seq, names),
     }, (e) => {
       if (e.type === 'text' && e.text) {
         text += e.text

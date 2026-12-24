@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { audiobooks } from './audiobooks'
 import { pickDay } from './booking'
 import { adminPassword, api, makeUser, password, placeShare, signIn, signedIn, section, openDetails, uploadFile } from './helpers'
+import { showSamples } from './meetings-sample'
 import { boxes, connect, deliver, message } from './mail'
 import { savedPagesFor } from './savedpages'
 
@@ -378,6 +379,21 @@ test('spaces, notes, tables, deck', async ({ page, baseURL }) => {
   await shot(page, 'deck-card', async () => {
     await page.getByText('New navigation').click()
     await page.waitForTimeout(800)
+  })
+})
+
+// Meetings of every service cannot be made here: the page shows samples.
+test('meetings', async ({ page, baseURL }) => {
+  await asAlex(page, baseURL!)
+  await showSamples(page)
+  await shot(page, 'meetings-coming', async () => {
+    await page.goto('/meetings')
+    await expect(page.locator('.mtg-row').first()).toBeVisible()
+  })
+  await shot(page, 'meetings-past', async () => {
+    await page.goto('/meetings/past')
+    await page.getByRole('link', { name: 'Extension: first look at the drawings', exact: true }).click()
+    await expect(page.getByText('Only you')).toBeVisible()
   })
 })
 

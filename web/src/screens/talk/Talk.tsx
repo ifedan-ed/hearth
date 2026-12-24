@@ -53,6 +53,9 @@ const PinBar = lazy(() => import('./pinbar'))
 // The list search's message matches (Standard chats, on the server).
 const FoundMessages = lazy(() => import('./found'))
 const EmojiHost = lazy(loadPicker)
+// A chat's menu in the list.
+const loadMenu = () => import('./listmenu')
+const ListMenu = lazy(loadMenu)
 const Reactions = lazy(() => import('./Reactions'))
 
 // Keep the component's inferred props when several share a lazy chunk.
@@ -186,7 +189,7 @@ export default function Talk({ boot, path }: ScreenProps) {
     <AppFrame className={`talk${!failed && (roomId || link || threads) ? ' has-room' : ''}`}>
       <div className="talk-body">
         <section className="talk-list-col" aria-label="Chats">
-          <RoomList rooms={st.rooms} status={st.status} selected={roomId} threads={threads}
+          <RoomList rooms={st.rooms} me={user.id} status={st.status} selected={roomId} threads={threads}
             onNew={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
               setMenu({ x: r.left, y: r.bottom + 4 })
@@ -213,8 +216,8 @@ function unread(n: number, muted = false) {
 }
 
 // RoomList is the person's chats, most recent first, filtered as typed.
-function RoomList({ rooms, status, selected, threads, onNew }: {
-  rooms: Room[]; status: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
+function RoomList({ rooms, me, status, selected, threads, onNew }: {
+  rooms: Room[]; me: number; status: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
 }) {
   // Replies unread in the threads the person is in, over every room.
   const threadUnread = useMemo(() => rooms.reduce((n, r) => n + r.threadUnread, 0), [rooms])
@@ -226,6 +229,8 @@ function RoomList({ rooms, status, selected, threads, onNew }: {
   }, [rooms, query])
   const box = useRef<HTMLDivElement>(null)
   const win = useScrollWindow(box, shown.length, ROW)
+  // The menu open on a chat, where, and what had the focus before it.
+  const [menu, setMenu] = useState<RowMenuAt | null>(null)
   return (
     <>
       <div className="talk-list-title">
@@ -251,13 +256,17 @@ function RoomList({ rooms, status, selected, threads, onNew }: {
       ) : (
         <div ref={box} className="talk-list" role="list" aria-label="Chats">
           <div style={{ height: win.padTop }} />
-          {shown.slice(win.start, win.end).map((r) => <RoomRow key={r.id} r={r} active={r.id === selected} twin={!!r.peer && rooms.some((o) => o !== r && o.peer?.user === r.peer!.user)} />)}
+          {shown.slice(win.start, win.end).map((r) => <RoomRow key={r.id} r={r} active={r.id === selected} onMenu={setMenu} twin={!!r.peer && rooms.some((o) => o !== r && o.peer?.user === r.peer!.user)} />)}
           <div style={{ height: win.padBottom }} />
         </div>
       )}
+      {menu && <Suspense fallback={null}><ListMenu room={menu.room} at={menu.at} me={me} open={menu.room.id === selected}
+        close={() => (menu.from.focus(), setMenu(null))} /></Suspense>}
     </>
   )
 }
+
+type RowMenuAt = { room: Room; at: { x: number; y: number }; from: HTMLElement }
 
 // ListSkeleton stands for the list while it first loads: rows of the
 // same size, so nothing moves when the chats come.
@@ -280,13 +289,27 @@ function ListSkeleton() {
 // other kind (decisions.md, "Two direct chats per pair"); both rows then
 // carry their kind's mark, so the two of one name read apart. A Standard
 // chat is marked in any case.
-const RoomRow = memo(function RoomRow({ r, active, twin }: { r: Room; active: boolean; twin: boolean }) {
+const RoomRow = memo(function RoomRow({ r, active, twin, onMenu }: { r: Room; active: boolean; twin: boolean; onMenu: (m: RowMenuAt) => void }) {
   const kind = r.standard ? 'Standard' : twin ? 'Encrypted' : ''
   const name = roomName(r)
   const preview = usePlainText(r.preview)
   const line = r.typing.length ? typingLine(r) : r.waiting ? 'Waiting for a member to share the keys' : preview ? `${r.previewMine ? 'You: ' : ''}${preview}` : ''
+  // The menu: a right click, a press and hold, the menu key or Shift+F10
+  // (at the row's end), and the … button.
+  const row = useRef<HTMLDivElement>(null)
+  const show = (at?: { x: number; y: number }) => {
+    const b = row.current!.getBoundingClientRect()
+    onMenu({ room: r, at: at ?? { x: b.right - 48, y: b.bottom - 16 }, from: row.current!.querySelector('a')! })
+  }
+  const count = r.unread || +!!r.unreadMark
   return (
-    <Link href={`/talk/r/${r.id}`} role="listitem" className={`talk-row${active ? ' active' : ''}${r.unread > 0 ? ' unread' : ''}`} aria-current={active ? 'true' : undefined}>
+    <div ref={row} role="listitem" className="talk-row-box" {...useHold(show)}
+      onKeyDown={(e) => {
+        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+        e.preventDefault()
+        show()
+      }}>
+    <Link href={`/talk/r/${r.id}`} className={`talk-row${active ? ' active' : ''}${count ? ' unread' : ''}`} aria-current={active ? 'true' : undefined}>
       <RoomAvatar r={r} size={44} />
       <span className="talk-row-text">
         <span className="talk-row-top">
@@ -298,10 +321,12 @@ const RoomRow = memo(function RoomRow({ r, active, twin }: { r: Room; active: bo
         </span>
         <span className="talk-row-bottom">
           <span className={`talk-row-line${r.typing.length ? ' typing' : ''}`}>{line}</span>
-          {unread(r.unread, r.muted)}
+          {unread(count, r.muted)}
         </span>
       </span>
     </Link>
+    <IconButton icon="more" label={`Actions for ${name}`} aria-haspopup="menu" className="icon-btn talk-row-more" {...warmOn(loadMenu)} onClick={() => show()} />
+    </div>
   )
 })
 
@@ -310,7 +335,7 @@ const RoomRow = memo(function RoomRow({ r, active, twin }: { r: Room; active: bo
 // someone not in it yet came by (its picture is theirs to see).
 export function RoomAvatar({ r, size, link }: { r: Pick<Room, 'id' | 'kind' | 'picture' | 'peer' | 'name'>; size: number; link?: string }) {
   const state = r.peer?.presence?.state
-  const icon = r.kind === 'file' ? 'file' : r.kind === 'self' ? 'notes' : 'users'
+  const icon = r.kind === 'self' ? 'notes' : 'users'
   return (
     <span className="talk-avatar">
       {r.picture ? <img className="talk-picture" src={pictureUrl(r.id, r.picture, link)} alt="" width={size} height={size} decoding="async" />
@@ -358,9 +383,8 @@ function presenceLine(r: Room): string {
 
 // RoomPane is the open chat: its header, messages and composer.
 // copilot: the Copilot is available to this person (the room's own
-// switch is room.copilot). embedded: inside another screen's panel (a
-// file's chat in its details), which has its own title: no header.
-export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; me: number; copilot: boolean; embedded?: boolean; calls?: boolean }) {
+// switch is room.copilot).
+export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number; copilot: boolean; calls?: boolean }) {
   const msgs = useRoomMessages(room.id)
   // The chat's pins (pinbar.tsx, its own chunk): the bar tells which
   // messages are pinned, for their actions' Pin or Unpin.
@@ -383,6 +407,13 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
   // The thread open beside the chat (?thread=<root>), or a new one.
   const search = useSearch()
   const linked = Number(new URLSearchParams(search).get('thread')) || 0
+  // ?details=1 (the list's menu) opens Chat details.
+  useEffect(() => {
+    if (search.includes('details=')) {
+      setDetails(true)
+      navigate(`/talk/r/${room.id}`, true)
+    }
+  }, [search, room.id])
   const [making, setMaking] = useState(false)
   const thread: number | 'new' | null = making ? 'new' : linked || null
   const openThreadAt = useCallback((root: number) => {
@@ -421,12 +452,12 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
   const zone = useFileDrop((dt) => {
     const dropped = captureDrop(dt)
     if (dropped.length) void loadAttachments().then((a) => a.sendDropped(room.id, dropped))
-  }, room.kind !== 'file')
+  })
   return (
     <OpenCard.Provider value={openCard}>
     <div className="talk-room" {...zone.area}>
       {zone.over !== null && <DropOverlay text="Attach" />}
-      {!embedded && <header className="talk-room-head" data-ring-above>
+      <header className="talk-room-head" data-ring-above>
         <span className="only-phone"><IconButton icon="chevronLeft" label="Back to chats" className="icon-btn talk-back" onClick={() => navigate('/talk')} /></span>
         {/* The name opens the details too, as a phone's chat apps do (the
             info button is the keyboard's way). */}
@@ -446,7 +477,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
           className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void loadPanels().then((p) => p.setFavourite(room.id, !room.favourite))} />
         <IconButton icon="info" label="Chat details" aria-pressed={details} {...warmOn(loadPanels)} onClick={() => setDetails(!details)} />
-      </header>}
+      </header>
       {finding !== null && (
         <div className="talk-find" data-ring-above>
           <div className="search-field">
@@ -458,8 +489,8 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
       )}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
       <Suspense fallback={null}><PinBar room={room.id} pinned={!!room.pinned} onPinned={setPinnedSeqs} /></Suspense>
-      <Messages room={room} me={me} pinned={room.kind === 'file' ? undefined : pinnedSeqs} msgs={msgs.messages} through={thread ? 0 : msgs.maxSeq} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
-        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} embedded={embedded}
+      <Messages room={room} me={me} pinned={pinnedSeqs} msgs={msgs.messages} through={thread ? 0 : msgs.maxSeq} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
+        onThread={openThreadAt} onQuote={onQuote} find={finding ?? ''}
         onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
@@ -474,7 +505,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </button>
       )}
       <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
-        onPlus={room.kind === 'file' ? undefined : setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.kind === 'file' ? undefined : () => setPicker(true)} />
+        onPlus={setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={() => setPicker(true)} />
       {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onOpen={setOpened} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
       {picker && <Suspense fallback={null}><SmartPicker room={room} start={picker === 'image' ? 'image' : undefined} onClose={() => setPicker(false)} onGifs={gifs}
         commandField={room.standard ? composer : undefined} /></Suspense>}
@@ -511,10 +542,10 @@ const GROUP_GAP = 5 * 60_000
 // an older page added above moves nothing; each row's size is kept by the
 // browser once drawn (content-visibility), so long histories scroll at
 // full speed.
-function Messages({ room, me, msgs, through, calls, reacts, more, loading, onMore, onThread, onQuote, find, embedded, onDraft, pinned }: {
+function Messages({ room, me, msgs, through, calls, reacts, more, loading, onMore, onThread, onQuote, find, onDraft, pinned }: {
   room: Room; me: number; msgs: Msg[]; through: number; calls: Map<number, Call>; reacts: Map<number, Reaction[]>; more: boolean; loading: boolean; onMore: (seq: number, at: DOMRect) => void
-  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string; embedded?: boolean; onDraft?: (seq: number) => void
-  // pinned: the chat's pinned messages (none in a file's chat, which has no pins).
+  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string; onDraft?: (seq: number) => void
+  // pinned: the chat's pinned messages.
   pinned?: Set<number>
 }) {
   // On a touch screen a tap on a message shows its reaction button (no
@@ -529,10 +560,10 @@ function Messages({ room, me, msgs, through, calls, reacts, more, loading, onMor
     // Embedded, the messages do not scroll on their own (the panel they
     // are in does, talk.css): older ones load as the panel brings the top
     // into view.
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void older(room.id), { root: embedded ? null : box.current, rootMargin: '400px 0px 0px 0px' })
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void older(room.id), { root: box.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [room.id, more, msgs.length, embedded])
+  }, [room.id, more, msgs.length])
   // A message of one's own brings the view back to the foot.
   const last = msgs[msgs.length - 1]
   useLayoutEffect(() => {
@@ -579,7 +610,7 @@ function Messages({ room, me, msgs, through, calls, reacts, more, loading, onMor
   const edge = useRef<HTMLDivElement>(null)
   // Never infer a read from a fetched page, a placeholder, or a filter.
   // The last sequence also includes edits and reactions folded into rows.
-  const seen = !hold && !find && !room.waiting && through > room.readSeq &&
+  const seen = !hold && !find && !room.waiting && (room.unreadMark || through > room.readSeq) &&
     (last ? last.ok && !last.pending : !loading && !more) ? through : 0
   useEffect(() => {
     if (seen && edge.current) return watchRead(room.id, seen, edge.current)
@@ -598,7 +629,7 @@ function Messages({ room, me, msgs, through, calls, reacts, more, loading, onMor
         <div ref={top} className="talk-top">{loading && msgs.length > 0 && <Loading />}</div>
         {((loading && !msgs.length) || hold) && <MessagesSkeleton />}
         {/* An empty chat's picture and name: not in a panel, which has its own title. */}
-        {!loading && !msgs.length && !find && !embedded && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
+        {!loading && !msgs.length && !find && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
         {!hold && rows.map(({ m, first, last, day, grid }) => (
           <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
             name={m.sender <= 0 ? m.botName || m.from || '' : m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''}
@@ -881,7 +912,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         onPaste={(e) => {
           // Files on the clipboard (a screenshot, files copied) are sent.
           const files = Array.from(e.clipboardData.files)
-          if (!files.length || room.kind === 'file') return
+          if (!files.length) return
           e.preventDefault()
           void loadAttachments().then((a) => a.sendDeviceFiles(room.id, files, thread))
         }}
@@ -909,7 +940,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         <IconButton icon="emoji" label="Emoji" type="button" {...warmOn(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
         {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" {...warmOn(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       </div>
-      {!has && room.kind !== 'file' && typeof MediaRecorder !== 'undefined' ? (
+      {!has && typeof MediaRecorder !== 'undefined' ? (
         <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" {...warmOn(loadVoice)} onClick={() => setRecording(true)} />
       ) : <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-round talk-send" />}
       </div>

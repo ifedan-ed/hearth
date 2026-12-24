@@ -179,7 +179,6 @@ func (s *Service) leaveShare(ctx context.Context, u User, m *mount) error {
 		return err
 	}
 	s.Invalidate(u.ID)
-	s.Narrowed(ctx, Narrowing{Users: []int64{u.ID}})
 	return nil
 }
 

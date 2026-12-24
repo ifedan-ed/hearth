@@ -94,6 +94,14 @@ var All = []App{
 		Stops: []string{"Calendars stop syncing with phones and other programs", "No reminders for events and no invitations by mail", "Answer links in invitations and published calendars stop working"},
 	},
 	{
+		// The page that lists meetings only: they are made in Calendar and
+		// Appointments, whose links go on (Talk's entry). A meeting server
+		// reports below its address.
+		ID: "meetings", Name: "Meetings",
+		API: []string{"/meetings"}, Except: []string{"/meetings/plugnmeet"}, Pages: []string{"/meetings"},
+		Stops: []string{"No list of past meetings, and no Meet now", "Meeting links from Calendar and Appointments go on"},
+	},
+	{
 		ID: "contacts", Name: "Contacts",
 		API: []string{"/contacts"}, Pages: []string{"/contacts"}, DAV: []string{"/remote.php/dav/addressbooks"},
 		Kinds: []string{"contact"}, Tools: []string{"save_contact", "search_contacts"},
@@ -211,14 +219,14 @@ var All = []App{
 // Core are the API's addresses that belong to no app: what every app
 // stands on, and Administration. A new address joins an app or this list.
 //
-// Named as narrowly as they are used: a whole "/me" or "/meetings" here
-// would let a new module's addresses pass without saying what off means.
+// Named as narrowly as they are used: a whole "/me" here would let a new
+// module's addresses pass without saying what off means.
 var Core = []string{
 	"/me/app-passwords", "/me/backup-codes", "/me/backups", "/me/dav-profile", "/me/dictate", "/me/email", "/me/home", "/me/index",
 	"/me/kerberos-link", "/me/mounts", "/me/notification-prefs", "/me/passkeys", "/me/password", "/me/profile", "/me/reader",
 	"/me/security", "/me/sessions", "/me/share-settings", "/me/theming", "/me/timezone", "/me/totp", "/me/upload-folder", "/me/wipe",
 	"/activity", "/admin", "/apps", "/auth", "/client-errors", "/crypt", "/dictate", "/documents", "/elink", "/events", "/files", "/home", "/immich",
-	"/index", "/invite", "/mail-console", "/meeting-connections", "/meetings/plugnmeet", "/mounts", "/native", "/notifications", "/people", "/pictures",
+	"/index", "/invite", "/mail-console", "/meeting-connections", "/mounts", "/native", "/notifications", "/people", "/pictures",
 	"/pim/attendees", "/pim/collections", "/public", "/push", "/scim", "/search", "/security", "/shares", "/sync", "/tags", "/theming",
 	"/trash", "/typst", "/wopi",
 }

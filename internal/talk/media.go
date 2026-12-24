@@ -213,11 +213,11 @@ func (s *Service) MarkMedia(ctx context.Context, p Person, room, seq int64, kind
 
 // MediaPage gives the messages of one of the details' sections before a
 // sequence number, newest first, with their senders' keys.
-func (s *Service) MediaPage(ctx context.Context, room int64, kind string, before int64, limit int) (Page, error) {
+func (s *Service) MediaPage(ctx context.Context, user, room int64, kind string, before int64, limit int) (Page, error) {
 	if !MediaKinds[kind] {
 		return Page{}, ErrBadMessage
 	}
-	rows, err := store.New(s.d.Pool).TalkMediaMessages(ctx, store.TalkMediaMessagesParams{RoomID: room, Kind: kind, Before: before, Lim: int32(limit + 1)})
+	rows, err := store.New(s.d.Pool).TalkMediaMessages(ctx, store.TalkMediaMessagesParams{RoomID: room, UserID: user, Kind: kind, Before: before, Lim: int32(limit + 1)})
 	if err != nil {
 		return Page{}, err
 	}

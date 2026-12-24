@@ -285,7 +285,7 @@ download together as one zip.
 
 Right-click a row, or use its menu button, for:
 
-- Open, Download, Add to favourites, Details, Chat;
+- Open, Download, Add to favourites, Details, Send to a chat;
 - Rename, Move, Copy;
 - Compress, and Extract for archives;
 - actions other apps add, such as Repair a copy for office files;
@@ -361,6 +361,22 @@ Contents section. Select the items you want, then click Extract.
 > much one archive may unpack. Archives cannot be compressed or extracted
 > in end-to-end encrypted folders.
 
+## Sending a file to a chat
+
+To talk about a file, put it into a chat in [Talk](talk.md):
+
+1. Select Send to a chat in the file's menu, in the Sharing section of
+   its details, or in the bar over an open picture or video. To send
+   several files, select them first.
+2. Choose the chat.
+
+The file is shared with everyone in the chat, who can view it, and
+appears there as a card that opens it. Change or end that access in the
+file's Sharing, as for any [share](sharing.md).
+
+Send to a chat is there for files you may share. Folders and files in
+end-to-end encrypted folders cannot be sent.
+
 ## Viewing a file's details
 
 Choose Details from a row's menu, or Folder details for the open
@@ -376,8 +392,6 @@ pane opens the sections you left open.
 
 - Sharing: who can reach the item and why, and its links. See
   [Sharing](sharing.md).
-- Chat: a conversation about the file with the people who share it
-  (files only). See [Chatting about a file](talk.md#chatting-about-a-file).
 - Activity: what happened to it.
 - Versions: its earlier versions (files only).
 - Comments: notes for the people who share it.
@@ -387,8 +401,8 @@ Other apps add their own sections, such as Contents for an archive,
 Encryption for a folder, PDF for a PDF or a file that can be converted
 to one, and Signatures for a PDF.
 
-> Note: Word, Excel and PowerPoint files have no Chat or Comments
-> section: their comments and chat are in the editor. See
+> Note: Word, Excel and PowerPoint files have no Comments
+> section: their comments are in the editor. See
 > [Office](office.md#comments-and-chat).
 
 Each item also has an Internal link. It opens the item in its folder for

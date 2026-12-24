@@ -513,7 +513,6 @@ func (s *Service) Notified(ctx context.Context, n IncomingNotification) error {
 					return err
 				}
 				s.files.Invalidate(r.UserID)
-				s.files.Narrowed(ctx, files.Narrowing{Users: []int64{r.UserID}})
 			}
 		}
 		if !found {
@@ -602,7 +601,6 @@ func (s *Service) LeaveRemote(ctx context.Context, actor files.User, id int64) e
 		return err
 	}
 	s.files.Invalidate(actor.ID)
-	s.files.Narrowed(ctx, files.Narrowing{Users: []int64{actor.ID}})
 	s.tellRemote(ctx, r, "SHARE_DECLINED")
 	return nil
 }

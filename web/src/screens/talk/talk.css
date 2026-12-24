@@ -24,6 +24,13 @@
 .talk-row:hover { background: var(--surface-2); }
 .talk-row.active { background: var(--accent-soft); }
 .talk-row.active:hover { background: var(--accent-soft-hover); }
+.talk-row-box { position: relative; -webkit-touch-callout: none; user-select: none; }
+/* The row's … button, over its end while the mouse is on the row or the
+   keyboard in it. A touch screen has none: a press and hold opens the
+   menu there. */
+.talk-row-more { position: absolute; right: 8px; top: 18px; opacity: 0; background: var(--surface-raised); box-shadow: var(--shadow-4, none); }
+.talk-row-box:hover .talk-row-more, .talk-row-more:focus-visible, .talk-row:focus-visible + .talk-row-more { opacity: 1; }
+@media (hover: none) { .talk-row-more { display: none; } }
 .talk-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .talk-row-top, .talk-row-bottom { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .talk-row-top .icon { flex: none; color: var(--favourite); }
@@ -314,15 +321,6 @@
 .talk-call-people { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
 .talk-call-count { margin-left: 4px; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-note { margin: 0 16px 4px; font-size: var(--font-size-300); color: var(--muted); }
-
-/* A file's chat inside its details pane: as tall as its messages, in the
-   pane's one scroll like Comments and Tags (no box of its own scrolling
-   inside the pane, no height kept empty), its composer under the last
-   message. */
-.talk-file-chat { display: flex; flex-direction: column; }
-.talk-file-chat .talk-room, .talk-file-chat .talk-messages { flex: none; min-height: 0; overflow: visible; }
-.talk-file-chat .talk-messages-inner { padding: 0; }
-.talk-file-chat .talk-composer { padding: 8px 0 0; }
 
 /* Avatars are also in the list and the room header. */
 .talk-picture { display: block; border-radius: 50%; object-fit: cover; background: var(--surface-3); }

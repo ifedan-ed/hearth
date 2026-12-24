@@ -133,9 +133,9 @@ func (s *Service) DeleteGroup(ctx context.Context, actor audit.Actor, id int64) 
 }
 
 // OnLeftGroups adds a listener of people who are in fewer groups than
-// before (taken out of one, or its group deleted): what was shared with
-// the group is no longer theirs (internal/app passes it to Files'
-// Narrowed). It must not fail. Called at start-up only.
+// before (taken out of one, or its group deleted): the group's security
+// policy no longer covers them. It must not fail. Called at start-up
+// only.
 func (s *Service) OnLeftGroups(f func(ctx context.Context, users []int64)) {
 	s.leftGroups = append(s.leftGroups, f)
 }

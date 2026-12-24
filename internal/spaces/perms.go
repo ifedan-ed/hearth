@@ -7,7 +7,6 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
-	"hearth/internal/files"
 )
 
 // Permissions as SharePoint's, kept small (docs/spaces.md, "Permissions"),
@@ -185,10 +184,8 @@ func (s *Service) SetPermissions(ctx context.Context, actor Actor, spaceID int64
 		return err
 	})
 	if err == nil {
-		// Libraries in Files follow permissions, and so does whatever keeps
-		// people per file (a file's chat).
+		// Libraries in Files follow permissions.
 		s.files.Invalidate()
-		s.files.Narrowed(ctx, files.Narrowing{All: true})
 	}
 	return out, err
 }

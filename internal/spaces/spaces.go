@@ -572,12 +572,8 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, e SpaceEdit
 	if err != nil {
 		return Space{}, err
 	}
-	// The libraries' rights in Files follow the sharing switch and title;
-	// members may have lost sharing.
+	// The libraries' rights in Files follow the sharing switch and title.
 	s.files.Invalidate()
-	if !e.MembersShare {
-		s.files.Narrowed(ctx, files.Narrowing{All: true})
-	}
 	return s.Get(ctx, actor, id)
 }
 
@@ -611,7 +607,6 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
 	})
 	if err == nil {
 		s.files.Invalidate()
-		s.files.Narrowed(ctx, files.Narrowing{All: true})
 		s.sweepSoon(ctx)
 		s.changed(ctx, Change{SpaceID: id, Gone: true})
 	}

@@ -129,7 +129,6 @@ import (
 	"hearth/internal/storage/s3"
 	"hearth/internal/tables"
 	"hearth/internal/talk"
-	"hearth/internal/talk/fileaccess"
 	"hearth/internal/talkbots"
 	"hearth/internal/teams"
 	"hearth/internal/telegram"
@@ -988,16 +987,6 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		a.Users.OnDelete(a.Passwords.Remove)
 		a.Users.OnDisable(a.Passwords.SetDisabled)
 	}
-	// Leaving a team or a group, or being switched off, narrows what one
-	// sees in Files: whatever keeps people per file hears it there.
-	a.teams.OnLeft(func(ctx context.Context, users []int64) { a.Files.Narrowed(ctx, files.Narrowing{Users: users}) })
-	a.Users.OnLeftGroups(func(ctx context.Context, users []int64) { a.Files.Narrowed(ctx, files.Narrowing{Users: users}) })
-	a.Users.OnDisable(func(ctx context.Context, id int64, disabled bool) error {
-		if disabled {
-			a.Files.Narrowed(ctx, files.Narrowing{Users: []int64{id}})
-		}
-		return nil
-	})
 	// What admins saved in Administration, Meetings for the meeting
 	// services the deployment's settings leave off, read once at start as
 	// the environment is: a change applies at the next start. A service
@@ -1089,8 +1078,6 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet,
 			BigBlueButton: a.BigBlueButton, Jitsi: a.Jitsi, Grants: a.Conferences, Conferences: a.ConferenceRooms,
 			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
-		// A file's chat keeps only those who can read the file.
-		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
 		// Bots reach their addresses through the link fetcher's rules:
 		// the open internet, or any address for a bot an admin allowed
 		// on a private network.

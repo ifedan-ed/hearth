@@ -76,10 +76,9 @@ test('the details pane: summary, sections, keyboard, versions, activity', async 
   // converter run (scripts/e2e-server.sh): the PDF module's section then
   // comes last.
   const convert = !!process.env.E2E_OFFICE_RELAY && !!process.env.E2E_OFFICE_JWT_SECRET && existsSync(join(import.meta.dirname, '../../pdf/bin/hearth-pdf'))
-  // Chat is Talk's (a file's own chat; talk.spec covers it).
-  await expect(heads.locator('.dp-label')).toHaveText(['Sharing', 'Chat', 'Activity', 'Versions', 'Comments', 'Tags', ...(convert ? ['PDF'] : [])])
+  await expect(heads.locator('.dp-label')).toHaveText(['Sharing', 'Activity', 'Versions', 'Comments', 'Tags', ...(convert ? ['PDF'] : [])])
   await expect(heads.first()).toHaveAttribute('aria-expanded', 'true')
-  for (const i of [1, 2, 3, 4, 5]) await expect(heads.nth(i)).toHaveAttribute('aria-expanded', 'false')
+  for (const i of [1, 2, 3, 4]) await expect(heads.nth(i)).toHaveAttribute('aria-expanded', 'false')
   await expect(details.getByRole('button', { name: 'Comments 1' })).toBeVisible()
   await expect(details.getByRole('region', { name: 'Sharing' }).getByLabel('Role of Felix Friend')).toHaveValue('view')
 

@@ -56,6 +56,8 @@ async function garden(baseURL: string, who: string) {
   const cal = (await a.call('GET', '/pim/collections?kind=calendar')).collections[0].id as number
   const book = (await a.call('GET', '/pim/collections?kind=addressbook')).collections[0].id as number
   const event = await a.call('POST', `/pim/calendars/${cal}/events`, { title: 'Seed swap', start: '2027-03-27T09:00:00', end: '2027-03-27T10:00:00', timeZone: 'Europe/Berlin' })
+  await a.call('POST', `/pim/calendars/${cal}/events`, { title: 'Plot call', start: '2027-06-27T09:00:00', end: '2027-06-27T10:00:00', timeZone: 'Europe/Berlin', location: 'https://us02web.zoom.us/j/5550100' })
+  const meeting = (await a.call('GET', '/meetings/coming')).meetings.find((m: { title: string }) => m.title === 'Plot call')
   const task = await a.call('POST', '/tasks', { list: cal, task: { summary: 'Order bulbs' } })
   const contact = await a.call('POST', '/contacts', { book, contact: { fn: 'Pat Card' } })
   const nb = await a.call('POST', '/notes/notebooks', { name: 'Garden' })
@@ -79,7 +81,7 @@ async function garden(baseURL: string, who: string) {
   const ids: Record<string, string> = {
     event: encodeURIComponent(`${cal}/${event.uri}/`), task: at(task, task.list ?? cal), contact: at(contact, contact.book ?? book), note: note.id, section: String(nb.sections[0].id),
     board: String(board.id), table: String(table.id), form: String(form.id), team: String(team.id), space: space.slug, list: String(list.id), room: String(room?.id ?? NONE),
-    bookingPage: String(bookingPage.id), poll: String(poll.id), file: String(file), none: NONE,
+    bookingPage: String(bookingPage.id), poll: String(poll.id), meeting: meeting.key, file: String(file), none: NONE,
   }
   const fill = (path: string) => path.replace(/:(\w+)/g, (_, k: string) => ids[k])
   const links: Links = [
@@ -93,6 +95,7 @@ async function garden(baseURL: string, who: string) {
     { path: fill('/contacts/c/:contact'), shows: 'Pat Card' },
     { path: fill('/calendar/day/2027-03-27?event=:event'), shows: 'Seed swap' },
     { path: `/appointments/polls/${poll.id}`, shows: 'Summer fete' },
+    { path: `/meetings/${meeting.key}`, shows: 'Plot call' },
     { path: `/files/id/${file}`, shows: 'Lease.pdf' },
     { path: '/settings/security', shows: 'Two-factor and passkeys' },
     ...(room ? [{ path: `/talk/r/${room.id}`, shows: 'Growers' }] : []),

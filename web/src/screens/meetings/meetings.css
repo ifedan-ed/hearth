@@ -1,0 +1,67 @@
+/* Meetings (screens/meetings): coming and past meetings as rows of one
+   card under their day or month, and one meeting's page. Solid surfaces
+   from the tokens; the accent only on what is on now. Loaded with the
+   screen only. */
+.mtg .app-content { background: var(--page-bg); }
+.mtg .app-page { max-width: 800px; }
+.mtg-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; }
+.mtg-group > :is(h2, h3) { margin: 0; padding-inline: 4px; font-size: var(--font-size-400); font-weight: 600; }
+.mtg-group > .card { list-style: none; margin: 0; padding: 0; }
+/* A row is one press to its meeting: the name's link covers it, and the
+   button on the right stands above that. */
+.mtg-row, .mtg-rec { position: relative; display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 10px 16px; }
+:is(.mtg-row, .mtg-rec):hover { background: var(--surface-2); }
+:is(.mtg-row, .mtg-rec):first-child { border-radius: var(--radius) var(--radius) 0 0; }
+:is(.mtg-row, .mtg-rec):last-child { border-radius: 0 0 var(--radius) var(--radius); }
+:is(.mtg-row, .mtg-rec):only-child { border-radius: var(--radius); }
+:is(.mtg-row, .mtg-rec) + :is(.mtg-row, .mtg-rec) { border-top: 1px solid var(--border-dark); }
+.mtg-when { flex: 0 0 4.5rem; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.mtg-when b { font-size: var(--font-size-400); font-weight: 600; line-height: var(--line-height-400); white-space: nowrap; }
+.mtg-when span, .mtg-line { color: var(--muted); font-size: var(--font-size-200); line-height: var(--line-height-200); }
+.mtg-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mtg-title { color: var(--text); font-size: var(--font-size-400); font-weight: 600; line-height: var(--line-height-400); text-decoration: none; overflow-wrap: anywhere; }
+/* The whole row is the target, so the name itself needs no finger's height
+   (styles.css gives links one on touch screens). */
+.mtg .mtg-title { min-width: 0; min-height: 0; }
+.mtg-title::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.mtg-title:focus-visible { outline: none; }
+.mtg-title:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.mtg-line { display: flex; align-items: center; gap: 6px; }
+.mtg-line .icon, .mtg-line svg { flex: none; }
+:is(.mtg-row, .mtg-rec) > :is(.btn, .badge) { position: relative; flex: none; }
+.mtg-row > .badge { gap: 4px; pointer-events: none; }
+.mtg-join { min-width: 84px; justify-content: center; }
+.mtg-was .mtg-title { font-weight: 500; }
+.mtg-find { max-width: 320px; margin-bottom: 20px; }
+.mtg-more { justify-content: center; }
+/* One meeting. */
+.mtg-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 28px; }
+.mtg-head p { margin: 0; }
+.mtg-date { font-size: var(--font-size-400); font-weight: 600; }
+.mtg-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.mtg-acts:empty { display: none; }
+.mtg-head .copy { margin-top: 8px; max-width: 100%; }
+.mtg-film { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--muted); }
+.mtg-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.mtg-group > .mtg-people { padding: 8px; }
+.mtg-people li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; overflow-wrap: anywhere; }
+.mtg-people .muted { font-size: var(--font-size-200); }
+.mtg-none { margin: 0; padding-inline: 4px; }
+.mtg-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* Past meetings and the one open beside them (Meetings.tsx, WIDE): the
+   list scrolls with the page, the meeting stays and scrolls by itself. */
+.mtg .app-page:has(.mtg-split) { max-width: 1360px; }
+.mtg-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px; align-items: start; }
+.mtg-pane { position: sticky; top: calc(var(--bar) + 8px); max-height: calc(100 * var(--dvh) - var(--bar) - 24px); overflow-y: auto; padding: 4px 4px 4px 24px; border-left: 1px solid var(--border-dark); }
+.mtg-pane > h2 { margin: 0 0 8px; font-size: var(--font-size-500); overflow-wrap: anywhere; }
+.mtg-split .mtg-row:has([aria-current]) { background: var(--surface-2); box-shadow: inset 4px 0 0 var(--accent); }
+@media (max-width: 640px) {
+  .mtg-row, .mtg-rec { gap: 12px; padding: 10px 12px; }
+  .mtg-when { flex-basis: 3.75rem; }
+  .mtg-find { max-width: none; }
+  /* The header names the app already: the lists start with their tabs,
+     Meet now on the same line. */
+  .mtg-lists .app-page { position: relative; }
+  .mtg-lists .page-head { position: absolute; top: 4px; right: 16px; min-height: 44px; margin: 0; }
+  .mtg-lists h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

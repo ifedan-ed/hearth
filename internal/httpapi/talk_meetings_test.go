@@ -259,7 +259,7 @@ func TestTalkMeetings(t *testing.T) {
 	must(t, anon.do("POST", meet+"/guest", map[string]any{"name": "Late"}), 410)
 	// Its row is forgotten after the days kept, and the link is then
 	// just not there.
-	if _, err := e.app.Pool.Exec(t.Context(), `UPDATE talk_meetings SET ended_at = now() - interval '31 days' WHERE token = $1`, tok); err != nil {
+	if _, err := e.app.Pool.Exec(t.Context(), `UPDATE talk_meetings SET ended_at = now() - interval '366 days' WHERE token = $1`, tok); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.app.Talk.EndDueMeetings(t.Context()); err != nil {

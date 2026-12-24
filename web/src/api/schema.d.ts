@@ -8588,6 +8588,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a meeting right now, on no calendar */
+        post: operations["meetings-start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/coming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your meetings going on and to come, soonest first: those you organise and those you were invited to */
+        get: operations["meetings-coming"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your past meetings of the last year, newest first, a page at a time */
+        get: operations["meetings-past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meetings/plugnmeet/hook": {
         parameters: {
             query?: never;
@@ -8599,6 +8650,41 @@ export interface paths {
         put?: never;
         /** Accept a signed plugNmeet session notification */
         post: operations["plugnmeet-hook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of your meetings: who was invited, its recordings you may open and, for its organiser, who came */
+        get: operations["meetings-get"];
+        put?: never;
+        post?: never;
+        /** Delete a past meeting you organised, with who came; its event, booking and recordings stay */
+        delete: operations["meetings-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{key}/recordings/{file}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Share a recording of your meeting with the people invited: an ordinary share of the file, view only */
+        post: operations["meetings-share-recording"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15383,23 +15469,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/talk/files/{file}/room": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Open a file's own chat: made by the first who opens it, joined by anyone who can read the file */
-        post: operations["talk-file-room"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/talk/guest/messages": {
         parameters: {
             query?: never;
@@ -15993,7 +16062,8 @@ export interface paths {
         get: operations["talk-room"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a chat with its history for oneself, or (a group's owner) for everyone in it */
+        delete: operations["talk-delete-chat"];
         options?: never;
         head?: never;
         patch?: never;
@@ -16766,6 +16836,23 @@ export interface paths {
         put?: never;
         /** Tell the room the person is typing */
         post: operations["talk-typing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark a chat unread for the person on all their devices, until they read it again */
+        put: operations["talk-unread"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22594,6 +22681,17 @@ export interface components {
             /** @description Who to let in or turn away, as the call knows them; absent: everyone waiting */
             who?: number[];
         };
+        MeetNowInputBody: {
+            /** @description talk, plugnmeet, or new:<provider>:<connection> as an event's talkMeeting */
+            service: string;
+            title: string;
+        };
+        MeetNowOutputBody: {
+            link: string;
+            service: string;
+            /** @description The meeting's page */
+            token: string;
+        };
         MeetProviderOutputBody: {
             url: string;
         };
@@ -22611,6 +22709,31 @@ export interface components {
              */
             until?: string;
         };
+        Meeting: {
+            /** Format: date-time */
+            end: string;
+            /** @description Names the meeting in /meetings/{key} */
+            key: string;
+            /** @description Going on, or about to start */
+            now: boolean;
+            organiser: string;
+            /** @description The one asking organises it */
+            organising: boolean;
+            /** Format: int64 */
+            people?: number;
+            /** Format: int64 */
+            recordings?: number;
+            repeats: boolean;
+            /** @description talk, plugnmeet, bigbluebutton, jitsi, google_meet, zoom, teams, webex, or link for another address */
+            service: string;
+            /** Format: date-time */
+            start: string;
+            /** @enum {string} */
+            state: "open" | "preparing" | "failed" | "uncertain" | "unavailable" | "ended";
+            title: string;
+            token?: string;
+            url?: string;
+        };
         MeetingConnection: {
             email?: string;
             id: string;
@@ -22625,6 +22748,62 @@ export interface components {
             jitsi: boolean;
             jitsiConnectionId?: string;
             scheduling: boolean;
+        };
+        MeetingOutputBody: {
+            /** Format: int64 */
+            booking?: number;
+            came?: components["schemas"]["MeetingPerson"][];
+            canDelete: boolean;
+            /** @description Came holds who came through Hearth; false where Hearth cannot know, or the one asking is not the organiser */
+            counted: boolean;
+            /** Format: date-time */
+            end: string;
+            event?: string;
+            /** @description Its recordings */
+            files: components["schemas"]["MeetingRecording"][];
+            invited: components["schemas"]["MeetingPerson"][];
+            /** @description Names the meeting in /meetings/{key} */
+            key: string;
+            /** @description Going on, or about to start */
+            now: boolean;
+            organiser: string;
+            /** @description The one asking organises it */
+            organising: boolean;
+            past: boolean;
+            /** Format: int64 */
+            people?: number;
+            recordingComing: boolean;
+            /** @description Recording was allowed and a video may still be being made */
+            recordingLikely: boolean;
+            /** Format: int64 */
+            recordings?: number;
+            repeats: boolean;
+            /** @description talk, plugnmeet, bigbluebutton, jitsi, google_meet, zoom, teams, webex, or link for another address */
+            service: string;
+            /** Format: date-time */
+            start: string;
+            /** @enum {string} */
+            state: "open" | "preparing" | "failed" | "uncertain" | "unavailable" | "ended";
+            title: string;
+            token?: string;
+            url?: string;
+            zone: string;
+        };
+        MeetingPerson: {
+            /** @description Came without an account */
+            guest?: boolean;
+            name: string;
+        };
+        MeetingRecording: {
+            /** Format: int64 */
+            file: number;
+            name: string;
+            /** Format: date-time */
+            recordedAt: string;
+            /** Format: int64 */
+            shared: number;
+            /** Format: int64 */
+            waiting: number;
         };
         MeetingSaveInputBody: {
             remove?: string[];
@@ -22664,6 +22843,13 @@ export interface components {
             ok: boolean;
             /** @enum {string} */
             problem?: "timeout" | "unreachable" | "certificate" | "refused" | "busy" | "joinHost";
+        };
+        MeetingsOutputBody: {
+            meetings: components["schemas"]["Meeting"][];
+            /** @description Asks for the page after, as after; absent on the last */
+            next?: string;
+            /** @description The person's time zone; empty: the browser's */
+            zone: string;
         };
         MemberInfo: {
             displayName: string;
@@ -28172,11 +28358,11 @@ export interface components {
         };
         TalkRoomView: {
             call?: components["schemas"]["TalkCall"];
+            /** Format: int64 */
+            cleared?: number;
             copilot: boolean;
             description?: string;
             favourite: boolean;
-            /** Format: int64 */
-            file?: number;
             /** Format: int32 */
             gen: number;
             /** Format: int64 */
@@ -28214,6 +28400,7 @@ export interface components {
             threadUnread: number;
             /** Format: int64 */
             unread: number;
+            unreadMark?: boolean;
             waiting: boolean;
         };
         TalkScheduleEditInputBody: {
@@ -48786,6 +48973,102 @@ export interface operations {
             };
         };
     };
+    "meetings-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetNowInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetNowOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meetings-coming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meetings-past": {
+        parameters: {
+            query?: {
+                /** @description Only meetings whose title has this */
+                q?: string;
+                /** @description The next of the page before */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "plugnmeet-hook": {
         parameters: {
             query?: never;
@@ -48806,6 +49089,98 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meetings-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meetings-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meetings-share-recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                file: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -64931,37 +65306,6 @@ export interface operations {
             };
         };
     };
-    "talk-file-room": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                file: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkIDOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "talk-guest-messages": {
         parameters: {
             query?: {
@@ -66284,6 +66628,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkDetails"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-delete-chat": {
+        parameters: {
+            query: {
+                /** @description me: gone from the person's own list and devices, kept for the others; everyone: the group goes, with all it holds */
+                for: "me" | "everyone";
+            };
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -68008,6 +68384,35 @@ export interface operations {
         };
     };
     "talk-typing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-unread": {
         parameters: {
             query?: never;
             header?: never;

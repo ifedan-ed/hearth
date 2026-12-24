@@ -40,7 +40,7 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   expect((await answered).ok(), 'the sign-in').toBe(true)
   await expect(page.getByLabel('Password', { exact: true })).toBeHidden({ timeout: 20_000 })
   const found: Record<string, string[]> = {}
-  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/saved', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/settings/sessions', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`, `/reader/${audio}`]) {
+  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/saved', '/files/recent', '/tasks', '/contacts', '/calendar', '/meetings', '/notes', '/settings', '/settings/sessions', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`, `/reader/${audio}`]) {
     await page.goto(path)
     await page.waitForTimeout(1500)
     found[path] = await underBar(page)

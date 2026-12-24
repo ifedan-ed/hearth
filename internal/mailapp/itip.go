@@ -1,7 +1,6 @@
 package mailapp
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -141,8 +140,6 @@ func seq(c *ical.Component) int {
 	return n
 }
 
-var meetingRe = regexp.MustCompile(`(?i)https://[\w.-]*(zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|meet\.jit\.si)/[^\s<>"]+`)
-
 // meetingLink is the video meeting's address: Google's and Microsoft's
 // own properties, URL, or the first meeting link in the text.
 func meetingLink(c *ical.Component) string {
@@ -157,9 +154,7 @@ func meetingLink(c *ical.Component) string {
 // MeetingLinkIn is the first video meeting link (Zoom, Meet, Teams,
 // Webex, Whereby, Jitsi) in any text: an invitation's description, or a
 // message's own text and HTML for its "Add to calendar" suggestions.
-func MeetingLinkIn(s string) string {
-	return strings.TrimRight(meetingRe.FindString(s), ".,;)>")
-}
+func MeetingLinkIn(s string) string { return pim.VideoLinkIn(s) }
 
 func iso(w pim.When) string {
 	if w.AllDay {

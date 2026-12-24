@@ -8,7 +8,7 @@ import (
 // Hiding a chat (internal/talk rooms.go Hide): a direct chat leaves the
 // person's list (every device), not the other person's; a new message
 // brings it back; starting the chat again does too; Note to self the
-// same; a group or a file's chat cannot be hidden (it is left), and a
+// same; a group cannot be hidden (it is left), and a
 // non-member learns nothing.
 func TestTalkHide(t *testing.T) {
 	e := talkEnv(t)

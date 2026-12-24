@@ -188,6 +188,7 @@ func (s *Server) appsOf(ctx context.Context, u *users.User) []App {
 	}
 	out = append(out,
 		App{ID: "calendar", Name: "Calendar", Path: "/calendar"},
+		App{ID: "meetings", Name: "Meetings", Path: "/meetings"},
 		App{ID: "contacts", Name: "Contacts", Path: "/contacts"},
 		App{ID: "tasks", Name: "Tasks", Path: "/tasks"},
 		App{ID: "files", Name: "Files", Path: "/files"},

@@ -246,8 +246,6 @@ type Service struct {
 	mountSources []MountSource
 	// watchers hear of every change in every storage (index.go).
 	watchers []Observer
-	// narrowed hear that access may have shrunk (narrow.go).
-	narrowed []func(context.Context, Narrowing)
 }
 
 type cachedMounts struct {

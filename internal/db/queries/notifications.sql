@@ -24,6 +24,12 @@ WHERE user_id = @user_id AND kind = @kind AND link = @link AND read_at IS NULL
   AND subject LIKE ANY (@subjects::text[])
 RETURNING id;
 
+-- People's notifications of one kind that open one place or something in
+-- it (its address with a query), when the place is gone for them.
+-- name: DeleteNotificationsAt :many
+DELETE FROM notifications WHERE user_id = ANY(@users::bigint[]) AND kind = @kind
+  AND (link = @link::text OR starts_with(link, @link::text || '?')) RETURNING id, user_id;
+
 -- name: DeleteNotification :execrows
 DELETE FROM notifications WHERE id = $1 AND user_id = $2;
 

@@ -12,6 +12,7 @@ import { files } from './files'
 import { forms } from './forms'
 import { home } from './home'
 import { mail } from './mail'
+import { meetings } from './meetings'
 import { notes } from './notes'
 import { settings } from './settings'
 import { help } from './help'
@@ -37,4 +38,4 @@ import { talk } from './talk'
 import { savedPages } from './savedPages'
 import { search } from './search'
 
-export const registry = new Registry([home, mail, talk, files, calendar, appointments, contacts, tasks, notes, deck, tables, forms, teams, spaces, settings, help, admin, theming, dictate, encryption, office, copilot, reader, signing, pdf, passwords, photos, immich, pictures, typst, devices, references, backups, savedPages, search])
+export const registry = new Registry([home, mail, talk, files, calendar, meetings, appointments, contacts, tasks, notes, deck, tables, forms, teams, spaces, settings, help, admin, theming, dictate, encryption, office, copilot, reader, signing, pdf, passwords, photos, immich, pictures, typst, devices, references, backups, savedPages, search])

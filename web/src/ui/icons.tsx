@@ -9,13 +9,13 @@
 // waits for them before drawing one), keeping the first page as light as
 // it was.
 import {
-  mdiAccountGroupOutline, mdiAccountOutline, mdiBellOutline, mdiCalendarBlankOutline, mdiCalendarToday, mdiCheck, mdiCheckboxMarkedOutline, mdiClockOutline, mdiClose, mdiCogOutline, mdiDotsGrid, mdiDotsHorizontal, mdiEmailOutline, mdiFileOutline, mdiFingerprint, mdiFolder, mdiFolderPlusOutline, mdiInformationOutline, mdiKeyOutline, mdiLogout, mdiMagnify, mdiMenu, mdiMessageOutline, mdiMonitor, mdiPhoneOutline, mdiPlus, mdiShieldOutline, mdiViewDashboardOutline, mdiWeatherNight, mdiWeatherSunny,
+  mdiAccountGroupOutline, mdiAccountOutline, mdiBellOutline, mdiCalendarBlankOutline, mdiCalendarToday, mdiCheck, mdiCheckboxMarkedOutline, mdiClockOutline, mdiClose, mdiCogOutline, mdiDotsGrid, mdiDotsHorizontal, mdiEmailOutline, mdiFileOutline, mdiFolder, mdiFolderPlusOutline, mdiInformationOutline, mdiKeyOutline, mdiLogout, mdiMagnify, mdiMenu, mdiMessageOutline, mdiMonitor, mdiPhoneOutline, mdiPlus, mdiShieldOutline, mdiViewDashboardOutline, mdiWeatherNight, mdiWeatherSunny,
   mdiWeb,
   mdiFolderOutline, mdiContactsOutline,
   mdiImageMultipleOutline,
   mdiFilePdfBox, mdiCreation, mdiNotebookOutline, mdiCardsOutline, mdiBookshelf,
   mdiEye, mdiEyeOff,
-  mdiCalendarAccountOutline, mdiTable, mdiClipboardTextOutline,
+  mdiCalendarAccountOutline, mdiTable, mdiClipboardTextOutline, mdiVideoOutline,
 } from '@mdi/js'
 import { useEffect, useState } from 'react'
 import type { more } from './iconsMore'
@@ -53,7 +53,6 @@ const core = {
   more: mdiDotsHorizontal,
   info: mdiInformationOutline,
   folderPlus: mdiFolderPlusOutline,
-  fingerprint: mdiFingerprint,
   // The sign-in page's password field: show and hide what was typed.
   eye: mdiEye,
   eyeOff: mdiEyeOff,
@@ -82,6 +81,8 @@ const core = {
   tables: mdiTable,
   // Forms, in the launcher.
   forms: mdiClipboardTextOutline,
+  // Meetings, in the launcher.
+  video: mdiVideoOutline,
 }
 
 export type IconName = keyof typeof core | keyof typeof more

@@ -18,7 +18,7 @@ import { useRegistry } from '../../shell/registry'
 import { useRetryOnline } from '../../lib/online'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
-import { Details, paneSections } from './Details'
+import { Details } from './Details'
 import { viewable } from './viewerKinds'
 import { askFolder, forget, keep, rest, seen, unchanged } from './listings'
 import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
@@ -750,8 +750,6 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // A person's own Immich (Settings, Immich): a picture or video sent
     // there as a new asset.
     { label: 'Send to Immich', icon: 'upload', hidden: !immich || it.isDir || !!it.crypt || !isMedia(it.mime), run: () => void sendToImmich(it) },
-    // A file's own chat, when a module gives the file one (Talk).
-    { label: 'Chat', icon: 'chat', hidden: !paneSections(registry, it).some((d) => d.id === 'chat'), run: () => pane(it, 'chat') },
     'sep',
     { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename', item: it }), hidden: !can(it, P.update) && !can(it, P.delete) },
     { label: 'Move', icon: 'move', run: () => setDialog({ kind: 'move', items: [it] }), hidden: !can(it, P.delete) },
@@ -814,18 +812,19 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
 
   // The selection bar's actions: Files' own around the modules' (Edit pictures).
   const deletable = selected.length > 0 && selected.every((s) => can(s, P.delete))
+  const more = registry.selectionActions(selected)
   const barActions: BarAction[] = [
     { label: 'Share', icon: 'userPlus', hidden: selected.length !== 1, run: () => pane(selected[0], 'sharing') },
     { label: 'Download', icon: 'download', run: () => download(selected.length === 1 && !selected[0].isDir ? urls.content(selected[0].path, true) : urls.zip(selected.map((s) => s.path), basename(dir) || 'files')) },
     // Pictures' and the modules' actions (Edit pictures) next: a phone shows the first
     // four and puts the rest in More, where the danger item goes last
     // (docs/design-system.md, "Menus").
-    ...[...editPictures(selected), ...registry.selectionActions(selected)].map(starts(selected)),
+    ...[...editPictures(selected), ...more.filter((a) => a.order < 70)].map(starts(selected)),
     { label: 'Move', icon: 'move', hidden: !deletable, run: () => setDialog({ kind: 'move', items: selected }) },
     { label: 'Copy', icon: 'copy', run: () => setDialog({ kind: 'copy', items: selected }) },
     { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => withNow(selected, (items) => setArchiving({ kind: 'compress', items })) },
     { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => withNow(selected, (items) => setArchiving({ kind: 'extract', items })) },
-    ...makeOfPictures(selected).map(starts(selected)),
+    ...[...makeOfPictures(selected), ...more.filter((a) => a.order >= 70)].map(starts(selected)),
     { label: 'Request signatures', icon: 'send', hidden: selected.length !== 1 || !mayRequest(selected[0]), run: () => navigate(requestHref(selected[0].id)) },
     { label: 'Rename', icon: 'pencil', hidden: selected.length < 2 || !deletable, run: () => withNow(selected, setRenaming) },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !deletable, run: () => void remove(selected) },

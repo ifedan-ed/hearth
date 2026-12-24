@@ -18,6 +18,7 @@ DELETE FROM talk_pins WHERE room_id = $1 AND seq = $2;
 -- name: TalkPins :many
 SELECT p.seq, p.pinned_by, p.pinned_at, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at
 FROM talk_pins p JOIN talk_messages m ON m.room_id = p.room_id AND m.seq = p.seq
-WHERE p.room_id = $1
+WHERE p.room_id = @room_id AND p.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
+  AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0))
   AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = p.room_id AND d.kind = 3 AND d.ref = p.seq)
 ORDER BY p.pinned_at DESC, p.seq DESC;

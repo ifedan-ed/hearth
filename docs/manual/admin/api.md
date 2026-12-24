@@ -335,6 +335,28 @@ directly inside it), `bad_audiobook` (not an audio file that can be
 read), `protected` (copy-protected by a store), `too_many_tracks` (more
 than 1000 audio files in one folder).
 
+## Meetings
+
+A person's meetings of every service, as the Meetings page lists them:
+those they organise and those they were invited to.
+
+- `GET /api/v1/meetings/coming`: going on and to come, soonest first.
+- `GET /api/v1/meetings/past?q=&after=`: the last year's, newest first, a
+  page at a time. Send `next` as `after` for the page after it. `q` finds
+  by title.
+- `GET /api/v1/meetings/{key}`: one meeting. `files` are the recordings
+  the caller may open. `came` and `counted` are for the organiser only.
+- `POST /api/v1/meetings` with `title` and `service`: a meeting for right
+  now. `service` is `talk`, `plugnmeet`, or `new:<provider>:<id>` as for
+  an event's `talkMeeting`. Open the meeting's page with the `link`.
+- `DELETE /api/v1/meetings/{key}`: the organiser deletes a past meeting.
+- `POST /api/v1/meetings/{key}/recordings/{file}/share`: the organiser
+  shares a recording's file, view only, with each person invited.
+
+A `token` in an answer is a meeting with a page in Hearth: join it as
+described under [Scheduling and joining provider meetings](#scheduling-and-joining-provider-meetings).
+A `url` is somebody's own address and is opened as it is.
+
 ## Deck cards and boards
 
 Reading needs access to the board, and changes need the right to edit it.
@@ -438,6 +460,21 @@ when it is locked) and leaves both sections as they were.
   `shortened` when its end is left out.
 
 Both need the right to add pages to the section, and refuse guests.
+
+## Deleting a chat and marking it unread
+
+`DELETE /api/v1/talk/rooms/{room}?for=me` deletes a chat for the caller:
+it leaves their list, and nothing up to its last message is given to them
+again. The other members keep it. When a new message brings it back, the
+room in `GET /api/v1/talk/rooms` has `cleared`: a client drops the
+messages it holds up to that number. `for=everyone` deletes a group for
+all its members, and only its owner may. Without `for` the answer is 422.
+During a call it is 409 `talk_call_going`, and a group under a legal hold
+answers 403 `legal_hold`.
+
+`PUT /api/v1/talk/rooms/{room}/unread` marks a chat unread. The room then
+has `unreadMark` and an `unread` of at least 1, until it is read
+(`PUT .../read`, also with the last number read before) or written in.
 
 ## Webhooks and bots
 

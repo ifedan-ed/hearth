@@ -86,7 +86,6 @@ func (s *Service) settleUnder(ctx context.Context, key, path string, makers []in
 			continue
 		}
 		s.files.Invalidate(who...)
-		s.files.Narrowed(ctx, files.Narrowing{Entries: []int64{r.FileID}})
 		s.settleUnder(ctx, key, r.ItemPath, who, seen, depth+1)
 	}
 }

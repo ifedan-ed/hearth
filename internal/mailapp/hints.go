@@ -4,7 +4,7 @@ package mailapp
 // core/eventHints.ts) are read from the message in the browser; this file
 // answers the two things only the server knows or already does: whether
 // the person has the event (or the deadline's task) already, and the video
-// meeting link in the message, found as invitations find it (meetingRe).
+// meeting link in the message, found as invitations find it (pim.VideoLinkIn).
 
 import (
 	"context"

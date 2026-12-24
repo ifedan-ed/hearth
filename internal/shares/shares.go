@@ -658,9 +658,6 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 	if err == nil {
 		s.files.Invalidate(who...)
 	}
-	// An expiry moved closer, or fewer rights: whoever no longer reads it
-	// leaves what follows its access (a file's chat).
-	s.files.Narrowed(ctx, files.Narrowing{Entries: []int64{row.FileID}})
 	if files.Perm(row.Permissions)&^perm != 0 {
 		// Fewer rights: what its recipients shared on is held to them
 		// (derived.go).
@@ -681,7 +678,6 @@ func (s *Service) Delete(ctx context.Context, actor files.User, id int64) error 
 		return err
 	}
 	s.files.Invalidate(who...)
-	s.files.Narrowed(ctx, files.Narrowing{Entries: []int64{row.FileID}})
 	// What its recipients shared on goes with it (derived.go).
 	s.settle(ctx, row, who)
 	if row.ShareType == TypeRemote {
@@ -842,7 +838,6 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 			return 0, err
 		}
 		s.files.Invalidate(who...)
-		s.files.Narrowed(ctx, files.Narrowing{Entries: []int64{row.FileID}})
 		s.settle(ctx, row, who)
 		if row.ShareType == TypeRemote {
 			s.notifyRemoteUnshare(ctx, row)

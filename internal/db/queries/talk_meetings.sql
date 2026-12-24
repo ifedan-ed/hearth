@@ -83,7 +83,7 @@ FROM (
 -- events never look up a reservation. The booking tracks the first
 -- occurrence if an owner later makes a native Talk event repeat.
 -- name: TalkScheduleMeeting :one
-UPDATE talk_meetings SET title = @title, starts_at = @starts_at, ends_at = sqlc.narg(ends_at), invitees = @invitees::bigint[],
+UPDATE talk_meetings SET title = @title, starts_at = @starts_at, ends_at = sqlc.narg(ends_at), invitees = @invitees::bigint[], repeats = @repeats::boolean,
     plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND
         (starts_at IS DISTINCT FROM @starts_at OR ends_at IS DISTINCT FROM sqlc.narg(ends_at)
          OR title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[])
@@ -103,7 +103,7 @@ WHERE talk_meetings.token = @token AND talk_meetings.owner_id = @owner_id AND ta
   AND CASE
     WHEN NOT @booking_move::boolean THEN true
     WHEN starts_at = @starts_at AND ends_at IS NOT DISTINCT FROM sqlc.narg(ends_at)::timestamptz
-      THEN title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[]
+      THEN title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[] OR repeats IS DISTINCT FROM @repeats::boolean
     ELSE plugnmeet_connection_id IS NULL AND conference_provider IS NULL AND bigbluebutton_connection_id IS NULL
       AND jitsi_connection_id IS NULL
   END

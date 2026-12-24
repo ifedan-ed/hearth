@@ -105,6 +105,13 @@ type talkPinInput struct {
 	Seq  int64 `path:"seq" minimum:"1"`
 }
 
+// talkDeleteInput: For has no default, so no request deletes a group for
+// everyone, or a history, by leaving a word out.
+type talkDeleteInput struct {
+	Room int64  `path:"room"`
+	For  string `query:"for" required:"true" enum:"me,everyone" doc:"me: gone from the person's own list and devices, kept for the others; everyone: the group goes, with all it holds"`
+}
+
 func (s *Server) registerTalkThreads(need func() error) {
 	tags := []string{"Talk"}
 
@@ -113,7 +120,7 @@ func (s *Server) registerTalkThreads(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-pins", Method: http.MethodGet, Path: "/talk/rooms/{room}/pins", Tags: tags,
 		Summary: "A chat's pinned messages, the newest pin first, with their senders' keys"}, TalkRoom,
 		func(ctx context.Context, in *talkRoomPath) (*talkPinsOutput, error) {
-			p, err := s.talk.Pins(ctx, in.Room)
+			p, err := s.talk.Pins(ctx, principal(ctx).User.ID, in.Room)
 			return &talkPinsOutput{Body: p}, err
 		})
 	register(s, huma.Operation{OperationID: "talk-pin", Method: http.MethodPut, Path: "/talk/rooms/{room}/pins/{seq}", Tags: tags,
@@ -137,6 +144,22 @@ func (s *Server) registerTalkThreads(need func() error) {
 		Summary: "Take a direct chat or Note to self out of the person's list until a new message comes in it", DefaultStatus: 204}, TalkRoom,
 		func(ctx context.Context, in *talkRoomPath) (*empty, error) {
 			return nil, s.talk.Hide(ctx, talkPerson(principal(ctx)), in.Room)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-unread", Method: http.MethodPut, Path: "/talk/rooms/{room}/unread", Tags: tags,
+		Summary: "Mark a chat unread for the person on all their devices, until they read it again", DefaultStatus: 204}, TalkRoom,
+		func(ctx context.Context, in *talkRoomPath) (*empty, error) {
+			return nil, s.talk.MarkUnread(ctx, talkPerson(principal(ctx)), in.Room)
+		})
+
+	// Deleting a chat (internal/talk deletechat.go).
+	register(s, huma.Operation{OperationID: "talk-delete-chat", Method: http.MethodDelete, Path: "/talk/rooms/{room}", Tags: tags,
+		Summary: "Delete a chat with its history for oneself, or (a group's owner) for everyone in it", DefaultStatus: 204}, TalkRoom,
+		func(ctx context.Context, in *talkDeleteInput) (*empty, error) {
+			if in.For == "everyone" {
+				return nil, s.talk.DeleteRoom(ctx, talkRole(ctx), in.Room)
+			}
+			return nil, s.talk.ClearRoom(ctx, talkPerson(principal(ctx)), in.Room)
 		})
 
 	register(s, huma.Operation{OperationID: "talk-favourite", Method: http.MethodPut, Path: "/talk/rooms/{room}/favourite", Tags: tags,
@@ -171,7 +194,7 @@ func (s *Server) registerTalkThreads(need func() error) {
 			if before == 0 {
 				before = 1 << 62
 			}
-			p, err := s.talk.MediaPage(ctx, in.Room, in.Kind, before, in.Limit)
+			p, err := s.talk.MediaPage(ctx, principal(ctx).User.ID, in.Room, in.Kind, before, in.Limit)
 			return &talkPageOutput{Body: p}, err
 		})
 

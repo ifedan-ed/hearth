@@ -107,8 +107,7 @@ func (s *Service) tellInPlugNmeet(ctx context.Context, m store.TalkMeetingByToke
 // plugNmeetVisit reads the current invitation and visitor on every check.
 // Only the first check needs to knock. Subsequent checks must see an
 // admission, without rewriting the lobby row or notifying the host again.
-func (s *Service) plugNmeetVisit(token string, visitor func(context.Context) (Visitor, error)) plugnmeet.Authorize {
-	var first int64
+func (s *Service) plugNmeetVisit(token string, visitor func(context.Context) (Visitor, error), first *int64) plugnmeet.Authorize {
 	return func(ctx context.Context) (plugnmeet.Visit, error) {
 		var out plugnmeet.Visit
 		q := store.New(s.d.Pool)
@@ -119,7 +118,7 @@ func (s *Service) plugNmeetVisit(token string, visitor func(context.Context) (Vi
 		if !s.plugNmeetReady(m) {
 			return out, ErrPlugNmeetOff
 		}
-		v, err := s.checkProviderVisitor(ctx, q, m, visitor, &first)
+		v, err := s.checkProviderVisitor(ctx, q, m, visitor, first)
 		if err != nil {
 			return out, err
 		}
@@ -138,7 +137,12 @@ func (s *Service) JoinPlugNmeet(ctx context.Context, token string, visitor func(
 	if s.d.PlugNmeet == nil {
 		return "", ErrPlugNmeetOff
 	}
-	return s.d.PlugNmeet.Join(ctx, s.plugNmeetVisit(token, visitor))
+	var first int64
+	url, err := s.d.PlugNmeet.Join(ctx, s.plugNmeetVisit(token, visitor, &first))
+	if err == nil {
+		s.arrivedBy(ctx, token, first)
+	}
+	return url, err
 }
 
 // ErrNoRecorder: recording was asked for where the provider has no recorder.

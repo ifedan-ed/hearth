@@ -544,7 +544,8 @@ accounts, then change the booking's time to try again.
 A meeting link works for an hour after the end, or until the time you set
 on the meeting page. After that the booking shows Meeting ended. You can
 still copy the link, and Meeting page opens the Hearth page of the
-meeting for 30 days.
+meeting for a year. [Meetings](meetings.md) lists past meetings of every
+service with their recordings and who came.
 
 > Note: If two people try to take the last free time at once, one gets
 > it and the other is told it is taken.

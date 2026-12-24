@@ -26,17 +26,21 @@ FROM talk_members m
 JOIN talk_rooms r ON r.id = m.room_id AND r.standard
 JOIN talk_messages x ON x.room_id = m.room_id
 WHERE m.user_id = @user_id AND x.words IS NOT NULL
+  AND x.seq > m.cleared_seq AND (x.ref = 0 OR x.ref > m.cleared_seq)
   AND to_tsvector('simple', x.words) @@ to_tsquery('simple', @query::text)
   AND (@room_id::bigint = 0 OR x.room_id = @room_id::bigint)
 ORDER BY x.created_at DESC, x.room_id, x.seq DESC
 OFFSET @off LIMIT @lim;
 
 -- The recent written messages of a Standard room, newest first, for the
--- Copilot: the chat (ref 0) and threads alike, edits as themselves.
+-- Copilot: the chat (ref 0) and threads alike, edits as themselves; what
+-- the person asking deleted with the chat is left out.
 -- name: TalkRecentPlain :many
-SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
-WHERE room_id = @room_id AND kind IN (1, 2, 3) AND seq <= @upto
-ORDER BY seq DESC LIMIT @lim;
+SELECT x.seq, x.sender_id, x.kind, x.ref, x.body, x.created_at FROM talk_messages x
+WHERE x.room_id = @room_id AND x.kind IN (1, 2, 3) AND x.seq <= @upto
+  AND x.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
+  AND (x.ref = 0 OR x.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0))
+ORDER BY x.seq DESC LIMIT @lim;
 
 -- One message by its place.
 -- name: TalkMessageAt :one

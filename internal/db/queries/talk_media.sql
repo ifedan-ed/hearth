@@ -70,4 +70,7 @@ ON CONFLICT DO NOTHING;
 -- name: TalkMediaMessages :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_media d
 JOIN talk_messages m ON m.room_id = d.room_id AND m.seq = d.seq
-WHERE d.room_id = @room_id AND d.kind = @kind AND d.seq < @before ORDER BY d.seq DESC LIMIT @lim;
+WHERE d.room_id = @room_id AND d.kind = @kind AND d.seq < @before
+  AND d.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
+  AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0))
+ORDER BY d.seq DESC LIMIT @lim;

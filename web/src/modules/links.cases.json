@@ -18,6 +18,10 @@
   "calendar": [
     {"path": "/calendar/day/2027-03-27?event=:event", "says": "This event doesn't exist"}
   ],
+  "meetings": [
+    {"path": "/meetings/:meeting", "says": "This meeting doesn't exist"},
+    {"path": "/meetings/past/:meeting", "says": "This meeting doesn't exist"}
+  ],
   "appointments": [
     {"path": "/appointments/pages/:bookingPage", "says": "This booking page doesn't exist"},
     {"path": "/appointments/polls/:poll", "says": "This poll doesn't exist"}

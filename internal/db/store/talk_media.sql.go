@@ -124,13 +124,17 @@ func (q *Queries) TalkMarkMedia(ctx context.Context, arg TalkMarkMediaParams) er
 const talkMediaMessages = `-- name: TalkMediaMessages :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_media d
 JOIN talk_messages m ON m.room_id = d.room_id AND m.seq = d.seq
-WHERE d.room_id = $1 AND d.kind = $2 AND d.seq < $3 ORDER BY d.seq DESC LIMIT $4
+WHERE d.room_id = $1 AND d.kind = $2 AND d.seq < $3
+  AND d.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $4), 0)
+  AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $4), 0))
+ORDER BY d.seq DESC LIMIT $5
 `
 
 type TalkMediaMessagesParams struct {
 	RoomID int64
 	Kind   string
 	Before int64
+	UserID int64
 	Lim    int32
 }
 
@@ -151,6 +155,7 @@ func (q *Queries) TalkMediaMessages(ctx context.Context, arg TalkMediaMessagesPa
 		arg.RoomID,
 		arg.Kind,
 		arg.Before,
+		arg.UserID,
 		arg.Lim,
 	)
 	if err != nil {

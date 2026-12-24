@@ -58,7 +58,7 @@ func TestOwners(t *testing.T) {
 	for path, want := range map[string]string{
 		"/tasks": "tasks", "/tasks/lists/3/sections": "tasks", "/tasksx": "", "/files/list": "", "/pim/collections/4": "",
 		"/reader/3": "reader", "/reader/lookup": "", "/reader/lookup/state": "", "/sign/abc/sign": "pdf", "/signing/ca.crl": "pdf",
-		"/talk/calls/hook": "", "/talk/meet/tok/call": "", "/meetings/coming": "", "/me/reader": "", "/talk/rooms": "talk", "/wopi/files/1": "", "/admin/talk/stickers": "",
+		"/talk/calls/hook": "", "/talk/meet/tok/call": "", "/meetings/coming": "meetings", "/meetings/plugnmeet/webhook": "", "/me/reader": "", "/talk/rooms": "talk", "/wopi/files/1": "", "/admin/talk/stickers": "",
 	} {
 		if got := apps.OfAPI(path); got != want {
 			t.Errorf("OfAPI(%s) = %q, want %q", path, got, want)

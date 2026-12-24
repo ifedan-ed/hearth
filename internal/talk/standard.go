@@ -136,14 +136,15 @@ type ChatLine struct {
 // RecentLines reads a Standard room's last written messages up to seq
 // (0: the newest), oldest first, as text with each writer's name, edits
 // applied and deleted messages left out: what the Copilot reads of the
-// chat. At most limit messages.
-func (s *Service) RecentLines(ctx context.Context, room, upto int64, limit int) ([]ChatLine, error) {
+// chat, for user, without what they deleted with the chat. At most limit
+// messages.
+func (s *Service) RecentLines(ctx context.Context, user, room, upto int64, limit int) ([]ChatLine, error) {
 	q := store.New(s.d.Pool)
 	if upto <= 0 {
 		upto = 1 << 62
 	}
 	// Edits and deletions come among the messages: read a little more.
-	rows, err := q.TalkRecentPlain(ctx, store.TalkRecentPlainParams{RoomID: room, Upto: upto, Lim: int32(limit * 2)})
+	rows, err := q.TalkRecentPlain(ctx, store.TalkRecentPlainParams{RoomID: room, UserID: user, Upto: upto, Lim: int32(limit * 2)})
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +334,7 @@ func (s *Service) CopilotJob(ctx context.Context, raw json.RawMessage) error {
 	if err != nil {
 		return nil
 	}
-	lines, err := s.RecentLines(ctx, j.Room, j.Seq-1, CopilotLines)
+	lines, err := s.RecentLines(ctx, j.Asker, j.Room, j.Seq-1, CopilotLines)
 	if err != nil {
 		return err
 	}

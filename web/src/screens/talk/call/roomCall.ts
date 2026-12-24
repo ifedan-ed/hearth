@@ -2,7 +2,8 @@
 // client. Meeting guests use live.ts directly and never load the store.
 import { api, type Schemas } from '../../../api/client'
 import { call } from '../crypt'
-import { applyCall, generationSent, hasCallEnded, makeGeneration, ready, roomOf, sealGen } from '../store'
+import { generationSent, makeGeneration } from '../generation'
+import { applyCall, hasCallEnded, ready, roomOf, sealGen } from '../store'
 
 export { enter, onEvent, resumeChat } from './live'
 

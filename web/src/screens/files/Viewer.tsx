@@ -12,6 +12,7 @@ import { Icon } from '../../ui/icons'
 import { Button, IconButton, Loading } from '../../ui/ui'
 import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
+import { ItemAction } from './ItemAction'
 import { iconOf, isArchive, kindOf, size, TEXT_MAX } from './paths'
 import { isPDF } from '../../modules/pdf'
 import { isPage, isPlainText, PLAIN_TEXT_MAX, viewable } from './viewerKinds'
@@ -51,6 +52,8 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   useBackCloses(true, onClose, true)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      // A dialog over the viewer (Send to a chat) keeps its keys.
+      if (document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && prev && moves) onOpen(prev)
       else if (e.key === 'ArrowRight' && next && moves) onOpen(next)
@@ -72,6 +75,7 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
         <span className="vname">{item.name}</span>
         {kind === 'image' && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
         {page && <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Page' : 'Source'} onClick={() => setSource(!source)} />}
+        <ItemAction id="talk-send" item={item} />
         <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
         <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
       </div>

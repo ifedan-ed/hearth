@@ -9,7 +9,16 @@
 // Its own chunk: fetched at the first Delete pressed.
 import { ask, toast } from '../../ui/ui'
 import { call } from './crypt'
-import { applyDeletes, deliver, inOrder, KIND_DELETE, makeGeneration, me, ready, roomOf, sealGen, undelete, type Msg } from './store'
+import { makeGeneration } from './generation'
+import { applyDeletes, deliver, inOrder, KIND_DELETE, me, merge, mergeThread, ready, removed, roomOf, sealGen, threadStates, tkey, type Msg } from './store'
+
+// undelete puts back a message whose deletion the server refused.
+function undelete(id: number, m: Msg) {
+  removed.get(id)?.delete(m.seq)
+  if (m.ref) {
+    if (threadStates.has(tkey(id, m.ref))) mergeThread(id, m.ref, [m])
+  } else merge(id, [m])
+}
 
 // deleteMessage asks once, then deletes one of the person's own messages
 // for everyone; a refusal (a legal hold, no longer a member) is said.

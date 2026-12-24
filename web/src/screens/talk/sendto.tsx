@@ -1,41 +1,40 @@
-// Sending files into a chat from outside Talk (Photos' Immich side): the
-// person's chats to choose from, and the files sent as Upload from device
-// sends them. Its own chunk, fetched when the action is chosen; it brings
-// Talk's store with it, as a file's chat does (FileChat.tsx).
-import { useEffect, useState } from 'react'
+// Sending something into a chat from outside Talk: the person's chats to
+// choose from (ChatSend), and Photos' Immich side, whose files go as
+// Upload from device sends them (SendTo). Files' own Send to a chat is
+// SendToChat.tsx. Its own chunk, fetched when the action is chosen; it
+// brings Talk's store with it.
+import { useEffect, type ReactNode } from 'react'
 import { currentBoot } from '../../lib/boot'
-import { Button, Dialog, ErrorText, Loading, toast } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { sendDeviceFile } from './attach'
 import { Chats } from './forward'
 import { open, useTalk, wire, type Room } from './store'
 import { roomName } from './Talk'
 
-/** files brings the files once a chat is chosen (they may take a while to arrive). */
-export default function SendTo({ files, onClose }: { files: () => Promise<File[]>; onClose: () => void }) {
+/** ChatSend asks for a chat and has send put something into it. children: what is said above the chats. */
+export function ChatSend({ title, send, onClose, children }: { title: string; send: (r: Room) => Promise<void>; onClose: () => void; children?: ReactNode }) {
   const { rooms, status } = useTalk()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<unknown>(null)
   useEffect(() => {
     wire()
-    open(currentBoot()?.user?.id ?? 0).catch(setError)
+    void open(currentBoot()?.user?.id ?? 0)
   }, [])
-  const go = async (r: Room) => {
-    setBusy(true)
-    setError(null)
-    try {
-      for (const f of await files()) await sendDeviceFile(r.id, f)
-      toast(`Sent to ${roomName(r)}`)
-      onClose()
-    } catch (e) {
-      setError(e)
-      setBusy(false)
-    }
-  }
+  const go = useAction(async (r: Room) => {
+    await send(r)
+    toast(`Sent to ${roomName(r)}`)
+    onClose()
+  })
   return (
-    <Dialog open title="Send in Talk" onClose={onClose}>
-      <ErrorText error={error} />
-      {status === 'error' ? <p className="muted">Talk did not open</p> : status !== 'ready' ? !error && <Loading /> : rooms.length === 0 ? <p className="muted">No chats yet</p> : <Chats rooms={rooms} busy={busy} onPick={(r) => void go(r)} />}
+    <Dialog open title={title} onClose={onClose}>
+      {children}
+      <ErrorText error={go.error} />
+      {status === 'error' ? <p className="muted">Talk did not open</p> : status !== 'ready' ? <Loading />
+        : rooms.length === 0 ? <p className="muted">No chats yet</p> : <Chats rooms={rooms} busy={go.busy} onPick={(r) => void go.run(r)} />}
       <div className="actions"><Button kind="ghost" onClick={onClose}>Cancel</Button></div>
     </Dialog>
   )
+}
+
+/** files brings the files once a chat is chosen (they may take a while to arrive). */
+export default function SendTo({ files, onClose }: { files: () => Promise<File[]>; onClose: () => void }) {
+  return <ChatSend title="Send in Talk" onClose={onClose} send={async (r) => { for (const f of await files()) await sendDeviceFile(r.id, f) }} />
 }

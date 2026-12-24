@@ -15,6 +15,7 @@ import { currentBoot } from '../../lib/boot'
 import { RecipientSearch, type Recipient } from '../../people/RecipientSearch'
 import { Icon } from '../../ui/icons'
 import { ask, Avatar, Button, Copy, ErrorText, Field, IconButton, toast } from '../../ui/ui'
+import { ItemAction } from './ItemAction'
 import './sharing.css'
 
 // The node the details pane shows (the Files API's item).
@@ -218,6 +219,7 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
           )}
         </>
       )}
+      {!e2ee && <div className="share-send"><ItemAction id="talk-send" item={node} text onDone={() => void load()} /></div>}
       <div className="share-internal">
         <span className="share-internal-label">Internal link</span>
         <Copy value={`${location.origin}/files/id/${node.id}`} label="Internal link" />

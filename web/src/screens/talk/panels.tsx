@@ -11,8 +11,9 @@ import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
-import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
-import { addMembers, join, leave, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
+import { Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { deleteChat, leaveChat } from './deletechat'
+import { addMembers, join, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
 import { canWrite, deliver, inOrder, refresh, state, type Room } from './store'
 import { call } from './crypt'
 import { RoomAvatar, roomName, type MakingWhat } from './Talk'
@@ -57,12 +58,13 @@ export async function setMuted(id: number, on: boolean) {
 
 // hide puts a direct chat or Note to self out of one's list (every
 // device) until a new message comes in it; New chat or Note to self
-// brings it back sooner. A group is left instead.
-async function hide(id: number) {
+// brings it back sooner. A group is left instead. away: it is the chat on
+// screen, which closes.
+export async function hide(id: number, away = true) {
   try {
     await api('PUT', `/talk/rooms/${id}/hide`)
     await refresh()
-    navigate('/talk')
+    if (away) navigate('/talk')
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Not hidden')
   }
@@ -198,11 +200,6 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
   const doAccess = useAction(async (open: Openness, link: 'keep' | 'new' | 'off') => {
     await setAccess(room, open, link)
   })
-  const doLeave = async () => {
-    if (!(await ask(`Leave ${roomName(room)}?`, 'Leave'))) return
-    await leave(room.id, me)
-    navigate('/talk')
-  }
   return (
     <AppSidebar label="Chat details" title={roomName(room)} subtitle={room.kind === 'direct' ? 'Direct chat' : room.kind === 'self' ? undefined : room.members === 1 ? '1 member' : `${room.members} members`} onClose={onClose}>
       <div className="stack talk-details">
@@ -274,16 +271,18 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </ul>
         )}
         <Suspense fallback={<Loading />}><MediaSections room={room.id} /></Suspense>
-        {room.standard && room.kind !== 'self' && room.kind !== 'file' && <Suspense fallback={null}><RoomBots room={room} /></Suspense>}
+        {room.standard && room.kind !== 'self' && <Suspense fallback={null}><RoomBots room={room} /></Suspense>}
         {room.kind === 'group' && (
           <div className="actions">
             <Button icon="plus" onClick={() => setAdding(true)}>Add people</Button>
-            <Button onClick={() => void doLeave()}>Leave</Button>
+            <Button onClick={() => void leaveChat(room, me, true)}>Leave</Button>
+            <Button onClick={() => void deleteChat(room, true)}>Delete chat</Button>
           </div>
         )}
         {(room.kind === 'direct' || room.kind === 'self') && (
           <div className="actions">
             <Button onClick={() => void hide(room.id)}>Hide chat</Button>
+            <Button onClick={() => void deleteChat(room, true)}>Delete chat</Button>
           </div>
         )}
       </div>

@@ -518,6 +518,11 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		return nil
 	}
 	s.tellCall(ctx, c, false, false)
+	if h.Event == "participant_joined" {
+		if uid, ok := userOf(h.Participant.Identity); ok {
+			s.arrived(ctx, row.RoomID, uid)
+		}
+	}
 	return nil
 }
 

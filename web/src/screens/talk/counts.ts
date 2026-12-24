@@ -1,7 +1,9 @@
 // A sequence counts everything, including edits and reactions. The
 // room's unread badge counts only written messages outside threads.
 // A receipt can get here before the message or the list it refers to.
-type Counts = { lastSeq: number; readSeq: number; msgs: number; unread: number; readMsgs?: number }
+// unreadMark: the person marked the chat unread; reading it, on any
+// device, takes the mark away.
+type Counts = { lastSeq: number; readSeq: number; msgs: number; unread: number; readMsgs?: number; unreadMark?: boolean }
 const covered = (r: Counts) => r.readMsgs ?? r.msgs - r.unread
 
 /** Keep any progress the stream made while opening a room list. */
@@ -20,7 +22,7 @@ export function fromList(next: Counts, old: Counts | undefined) {
 export function receipt<T extends Counts>(r: T, seq: number, n?: number) {
   if (seq < r.readSeq) return r
   const readMsgs = Math.max(covered(r), n ?? 0, seq >= r.lastSeq ? r.msgs : 0)
-  return { ...r, readSeq: seq, readMsgs, unread: Math.max(0, r.msgs - readMsgs) }
+  return { ...r, unreadMark: undefined, readSeq: seq, readMsgs, unread: Math.max(0, r.msgs - readMsgs) }
 }
 
 /** Each message's number is absolute. Counting notifications instead

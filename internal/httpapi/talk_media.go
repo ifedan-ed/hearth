@@ -242,34 +242,3 @@ func (s *Server) registerTalkMedia() {
 			return picture(mime, data, "private, max-age=86400"), nil
 		})
 }
-
-type talkFilePath struct {
-	File int64 `path:"file" minimum:"1"`
-}
-
-var errTalkNoFile = fault.New(404, "talk_no_file", "That file is not there")
-
-// registerTalkFiles: a file's own chat (internal/talk files.go). The
-// person must be able to read the file now, through Files as them. The
-// web offers it on files outside end-to-end folders only (a room's name
-// is not sealed).
-func (s *Server) registerTalkFiles() {
-	register(s, huma.Operation{OperationID: "talk-file-room", Method: http.MethodPost, Path: "/talk/files/{file}/room", Tags: []string{"Talk"},
-		Summary: "Open a file's own chat: made by the first who opens it, joined by anyone who can read the file"}, Browser,
-		func(ctx context.Context, in *talkFilePath) (*talkIDOutput, error) {
-			if s.talk == nil {
-				return nil, errTalkOff
-			}
-			nodes, err := s.files.ByIDs(ctx, fuser(principal(ctx)), []int64{in.File})
-			if err != nil {
-				return nil, err
-			}
-			if len(nodes) != 1 || nodes[0].IsDir {
-				return nil, errTalkNoFile
-			}
-			id, err := s.talk.FileRoom(ctx, talkPerson(principal(ctx)), in.File, nodes[0].Name)
-			out := &talkIDOutput{}
-			out.Body.ID = id
-			return out, err
-		})
-}

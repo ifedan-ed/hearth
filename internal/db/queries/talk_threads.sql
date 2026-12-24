@@ -4,10 +4,12 @@
 -- A thread's root, its replies and the reactions on them, and the
 -- deletions of its replies (so a reply deleted stays gone), oldest first,
 -- after a sequence number (paging forward): index ranges of the
--- primary key and of talk_messages_ref.
+-- primary key and of talk_messages_ref. None when the person deleted the
+-- chat with the root in it.
 -- name: TalkThreadMessages :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_messages m
-WHERE m.room_id = @room_id AND m.seq > @after::bigint AND (
+WHERE m.room_id = @room_id AND m.seq > @after::bigint
+  AND @root::bigint > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0) AND (
     m.seq = @root::bigint
     OR (m.kind IN (1, 4) AND m.ref = @root::bigint)
     OR (m.kind IN (3, 4) AND m.ref > 0 AND m.ref IN (
@@ -33,7 +35,7 @@ SELECT t.room_id, t.root_seq, t.replies, t.last_at, tm.read_replies, rt.sender_i
                           WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id))::bigint AS shown
 FROM talk_thread_members tm
 JOIN talk_members rm ON rm.room_id = tm.room_id AND rm.user_id = tm.user_id
-JOIN talk_threads t ON t.room_id = tm.room_id AND t.root_seq = tm.root_seq
+JOIN talk_threads t ON t.room_id = tm.room_id AND t.root_seq = tm.root_seq AND t.root_seq > rm.cleared_seq
 JOIN talk_messages rt ON rt.room_id = t.room_id AND rt.seq = t.root_seq
 WHERE tm.user_id = $1
 ORDER BY t.last_at DESC LIMIT 200;

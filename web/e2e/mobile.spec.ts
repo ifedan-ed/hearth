@@ -822,6 +822,7 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   const at = (o: number, h: number) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + o, h)).toISOString()
   const poll = await a.call('POST', '/appointments/polls', { title: 'Team dinner before the holidays', description: '', location: 'The Old Mill', zone: 'Europe/London', calendarId: cal,
     options: [{ start: at(3, 18), end: at(3, 20) }, { start: at(4, 18), end: at(4, 20) }] })
+  await a.call('POST', `/pim/calendars/${cal}/events`, { title: 'The extension at the back of the house, second look at the drawings', start: at(2, 9).slice(0, 19), end: at(2, 10).slice(0, 19), timeZone: 'UTC', location: 'https://us02web.zoom.us/j/5550100?pwd=a-very-long-password-in-the-address-of-the-meeting' })
   await a.dispose()
   for (const [path, name] of [['/appointments', 'appointments'], ['/appointments/bookings', 'appointments-bookings'], ['/appointments/bookings/past', 'appointments-bookings-past'], ['/appointments/polls', 'appointments-polls'],
     [`/appointments/pages/${pg.id}`, 'appointments-editor'], ['/appointments/polls/new', 'appointments-poll-new'], [`/appointments/polls/${poll.id}`, 'appointments-poll']]) {
@@ -831,6 +832,23 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
       await w.step(name)
     })
   }
+  // Meetings (screens/meetings): the lists, one of them, Meet now.
+  await w.part('meetings', async () => {
+    await page.goto('/meetings')
+    await expect(page.getByRole('link', { name: 'Join The extension at the back of the house, second look at the drawings' })).toBeVisible()
+    await w.step('meetings-coming')
+    await page.getByRole('link', { name: 'The extension at the back of the house, second look at the drawings', exact: true }).click()
+    await expect(page.getByLabel('Meeting link')).toBeVisible()
+    await w.step('meetings-one')
+    await page.goto('/meetings/past')
+    await page.waitForTimeout(700)
+    await w.step('meetings-past')
+    await page.goto('/meetings')
+    await page.getByRole('button', { name: 'Meet now' }).click()
+    await expect(page.getByRole('dialog', { name: 'Meet now' })).toBeVisible()
+    await page.waitForTimeout(400)
+    await w.step('meetings-start')
+  })
   await w.part('appointments nav', async () => { await page.goto('/appointments'); await openNav(page); await w.step('appointments-nav'); await closeNav(page) })
   // The public pages, as someone without an account opens them.
   const ctx = await browser.newContext({ ...info.project.use, baseURL })
