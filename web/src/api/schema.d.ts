@@ -6961,6 +6961,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview/{token}/items/{item}/calls/{call}/breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The breakout rooms of a common session: which is yours, and until when */
+        get: operations["interview-breakouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview/{token}/items/{item}/calls/{call}/breakouts/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Come into your breakout room, or back from it */
+        post: operations["interview-breakouts-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interview/{token}/items/{item}/calls/{call}/leave": {
         parameters: {
             query?: never;
@@ -22372,6 +22406,8 @@ export interface components {
             id: number;
             /** Format: int64 */
             length: number;
+            /** @description People come in with camera and microphone off */
+            quiet?: boolean;
             /**
              * Format: int64
              * @description Minutes after midnight
@@ -22461,6 +22497,7 @@ export interface components {
             more?: number;
             /** Format: date-time */
             opens?: string;
+            quiet?: boolean;
             room?: string;
             sent?: boolean;
             /** Format: date-time */
@@ -46143,6 +46180,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InterviewCallInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                item: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-breakouts-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                item: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsJoinBody"];
             };
         };
         responses: {

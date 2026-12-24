@@ -1101,6 +1101,7 @@ type InterviewEvent struct {
 	Who       string
 	Video     bool
 	MeetingID *int64
+	Quiet     bool
 }
 
 type InterviewMessage struct {

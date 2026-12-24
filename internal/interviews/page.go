@@ -36,6 +36,7 @@ type item struct {
 	// closes is when nobody comes in any more: the time between included.
 	closes  time.Time
 	video   bool
+	quiet   bool
 	meeting *int64
 	// finished: an interviewer ended it. extra: minutes added to it, out of
 	// the time between; spare is how many can still be.
@@ -49,7 +50,7 @@ func (w whole) items() []item {
 	for _, e := range w.events {
 		end := w.at(int(e.Starts + e.Length))
 		out = append(out, item{id: "e" + strconv.FormatInt(e.ID, 10), title: e.Title, event: e.ID, who: e.Who,
-			start: w.at(int(e.Starts)), end: end, closes: end.Add(early), video: e.Video, meeting: e.MeetingID})
+			start: w.at(int(e.Starts)), end: end, closes: end.Add(early), video: e.Video, quiet: e.Quiet, meeting: e.MeetingID})
 	}
 	starts := w.rounds()
 	for _, x := range w.places {
@@ -128,6 +129,8 @@ type PageItem struct {
 	// Opens and Closes are when this person can join; absent without video.
 	Opens  *time.Time `json:"opens,omitempty"`
 	Closes *time.Time `json:"closes,omitempty"`
+	// Quiet: they come in with camera and microphone off.
+	Quiet bool `json:"quiet,omitempty"`
 	// Finished: the interviewer ended it before its time.
 	Finished bool `json:"finished"`
 	// More: an interviewer can add so many minutes to it.
@@ -227,7 +230,7 @@ func pageOf(w whole, me store.InterviewPerson, calls bool) Page {
 			continue
 		}
 		line := PageItem{ID: it.id, Title: it.title, Start: it.start, End: it.end, With: []string{}}
-		line.Finished = it.finished
+		line.Finished, line.Quiet = it.finished, it.quiet
 		if it.event == 0 {
 			if me.RoomID != nil && !it.finished {
 				line.More = min(moreMinutes, it.spare)
@@ -385,6 +388,64 @@ func (s *Service) lead(ctx context.Context, token, id string, fn func(q *store.Q
 		return Page{}, err
 	}
 	return s.Page(ctx, token)
+}
+
+// inCall is the holder of a link in the call of a common session, as Talk
+// knows them there. Interviews have no rooms to split into.
+func (s *Service) inCall(ctx context.Context, token, id string, call int64) (talk.CallSide, error) {
+	if !s.callsOn() {
+		return talk.CallSide{}, ErrNoCalls
+	}
+	r, err := s.byLink(ctx, token)
+	if err != nil {
+		return talk.CallSide{}, err
+	}
+	w, err := readWhole(ctx, s.q, r.InterviewDay)
+	if err != nil {
+		return talk.CallSide{}, err
+	}
+	it, ok := find(w.items(), func(i item) bool { return i.id == id })
+	if !ok || it.event == 0 || it.meeting == nil || !it.has(r.InterviewPerson) {
+		return talk.CallSide{}, ErrNotFound
+	}
+	meeting, err := s.q.InterviewMeetingOpen(ctx, *it.meeting)
+	if db.NotFound(err) {
+		return talk.CallSide{}, ErrNotNow
+	}
+	if err != nil {
+		return talk.CallSide{}, err
+	}
+	v, err := s.d.Calls.NamedGuest(ctx, meeting, s.guest(r.InterviewPerson, id, meeting), r.InterviewPerson.Name)
+	if err != nil {
+		return talk.CallSide{}, err
+	}
+	return s.d.Calls.MeetingCallSide(ctx, meeting, v, call)
+}
+
+// Rooms are a common session's breakout rooms for the holder of a link: which
+// one is theirs and until when. The organiser makes them, in Talk; who else
+// is in which is not said.
+func (s *Service) Rooms(ctx context.Context, token, id string, call int64) (talk.Breakouts, error) {
+	side, err := s.inCall(ctx, token, id, call)
+	if err != nil {
+		return talk.Breakouts{}, err
+	}
+	b, err := s.d.Calls.BreakoutState(ctx, side)
+	if err != nil {
+		return talk.Breakouts{}, err
+	}
+	b.Seats = []talk.BreakoutSeat{}
+	b.People = slices.DeleteFunc(b.People, func(p talk.BreakoutPerson) bool { return p.Who != b.Me && !slices.Contains(b.Hosts, p.Who) })
+	return b, nil
+}
+
+// RoomJoin lets the holder of a link into their breakout room, or back.
+func (s *Service) RoomJoin(ctx context.Context, token, id string, call int64, room int) (talk.Joining, error) {
+	side, err := s.inCall(ctx, token, id, call)
+	if err != nil {
+		return talk.Joining{}, err
+	}
+	return s.d.Calls.BreakoutJoin(ctx, side, room)
 }
 
 // PageToken is the token in the address of a person's own page.

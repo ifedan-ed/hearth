@@ -129,20 +129,25 @@ test('a day set up from nothing', async ({ page, baseURL }, info) => {
 
 // A day held now: the third round began two minutes ago. Its zone is the
 // one where that is about noon, so no test runs over midnight.
-// ago: how many minutes ago that round began; 20 is its length.
-async function heldNow(baseURL: string, info: TestInfo, ago = 2) {
+// ago: how many minutes ago that round began; 20 is its length. welcome: the
+// welcome is what is on, ago minutes old, and the interviews come later.
+async function heldNow(baseURL: string, info: TestInfo, ago = 2, welcome = false) {
   const who = unique(info, 'ivn')
   await makeUser(baseURL, who, { displayName: 'Alex Morgan' })
   const a = await api(baseURL, who, password)
   const utc = new Date()
-  const ahead = 12 - utc.getUTCHours()
+  // Never Chicago's own time, where the visitors are: their page names their
+  // zone only when it is another than the day's.
+  let ahead = 12 - utc.getUTCHours()
+  const chicago = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'shortOffset' }).formatToParts(utc).find((x) => x.type === 'timeZoneName')!.value.replace('GMT', ''))
+  if (ahead === chicago) ahead++
   const there = new Date(utc.getTime() + ahead * 3_600_000)
   const minute = there.getUTCHours() * 60 + there.getUTCMinutes()
   const zone = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`
   const d = await a.call('POST', '/interviews', { title: 'Residency interviews', day: there.toISOString().slice(0, 10), zone: ahead ? zone : 'UTC' })
   const at = `/interviews/${d.id}`
-  await a.call('PUT', at, { title: d.title, day: d.day, zone: d.zone, starts: minute - 50 - ago, length: 20, gap: 5, each: 0,
-    events: [{ id: 0, title: 'Welcome', starts: minute - 120, length: 30, who: 'everyone', video: true }, { id: 0, title: 'Social hour', starts: minute + 150, length: 60, who: 'applicants', video: true }] })
+  await a.call('PUT', at, { title: d.title, day: d.day, zone: d.zone, starts: welcome ? minute + 60 : minute - 50 - ago, length: 20, gap: 5, each: 0,
+    events: [{ id: 0, title: 'Welcome', starts: welcome ? minute - ago : minute - 120, length: 30, who: 'everyone', video: true, quiet: true }, { id: 0, title: 'Social hour', starts: minute + 150, length: 60, who: 'applicants', video: true }] })
   for (const [i, people] of rooms.entries()) await a.call('POST', `${at}/rooms`, { name: `Room ${i + 1}`, people: people.map((name) => ({ name, email: address(name) })) })
   await a.call('POST', `${at}/applicants`, { people: applicants.map((name) => ({ name, email: address(name) })) })
   const day = await a.call('POST', `${at}/timetable`)
@@ -181,6 +186,8 @@ test('a link opens its own part of the day, and its calls', async ({ browser, ba
   const applicant = await visitor(browser, info, baseURL!, now.link)
   await expect(applicant.page.getByRole('region', { name: 'Next' }).getByRole('heading', { name: 'Dr. Priya Nair' })).toBeVisible()
   if (!process.env.E2E_CALLS_PORT) {
+    // A timetable without video says what is on all the same.
+    await expect(applicant.page.getByRole('region', { name: 'Next' }).getByText(/^Now, /)).toBeVisible()
     await expect(applicant.page.getByRole('button', { name: 'Join' })).toHaveCount(0)
     await applicant.ctx.close()
     return
@@ -337,6 +344,57 @@ test('the day as its organiser sees it', async ({ page, browser, baseURL }, info
   await expect(card(0).getByText(/^Next at/)).toBeVisible()
   await expect(applicant.page.getByRole('dialog', { name: /^Call: / })).toBeHidden({ timeout: 20_000 })
   for (const v of [doctor, applicant, other, waits]) {
+    expect(v.policy).toEqual([])
+    await v.ctx.close()
+  }
+  expect(policy).toEqual([])
+})
+
+// A welcome: people come in listening, camera and microphone off, and can
+// turn them on; the organiser, who speaks, comes in as they chose. Then the
+// organiser splits the call into rooms, and each page goes into its own and
+// comes back.
+test('a welcome, and small rooms', async ({ page, browser, baseURL }, info) => {
+  test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs it with a real LiveKit')
+  test.setTimeout(150_000)
+  const day = await heldNow(baseURL!, info, 2, true)
+  const policy = watchPolicy(page)
+  await signIn(page, day.who, password)
+  await signedIn(page)
+  const come = async (link: string) => {
+    const v = await visitor(browser, info, baseURL!, link)
+    await v.page.getByRole('button', { name: 'Join', exact: true }).click()
+    const call = v.page.getByRole('dialog', { name: 'Call: Welcome' })
+    await expect(call.getByRole('button', { name: 'Unmute' })).toBeEnabled({ timeout: 40_000 })
+    await expect(call.getByRole('button', { name: 'Turn camera on' })).toBeVisible()
+    return { ...v, call }
+  }
+  const one = await come(day.applicants[0].link)
+  const two = await come(day.applicants[1].link)
+  // Two who only listen see each other, whoever came first.
+  await expect(one.call.getByText(`${day.applicants[1].name} (guest)`).first()).toBeVisible()
+  await expect(two.call.getByText(`${day.applicants[0].name} (guest)`).first()).toBeVisible()
+  await one.call.getByRole('button', { name: 'Unmute' }).click()
+  await expect(one.call.getByRole('button', { name: 'Mute' })).toBeVisible()
+  await shot(one.page, info, 'interviews-5-welcome')
+
+  await page.goto(`/meetings/interviews/${day.id}`)
+  const [organiser] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'Join Welcome' }).click()])
+  await organiser.getByRole('button', { name: /^(Start|Join)$/ }).click()
+  const call = organiser.getByRole('dialog', { name: 'Call: Welcome' })
+  await expect(call.getByText(`${day.applicants[0].name} (guest)`).first()).toBeVisible({ timeout: 40_000 })
+  await call.getByRole('button', { name: 'Breakout rooms' }).click()
+  const panel = call.getByRole('region', { name: 'Breakout rooms' })
+  await panel.getByLabel('Rooms').fill('2')
+  await panel.getByRole('button', { name: 'Open rooms' }).click()
+  // Two people in two rooms: each alone in theirs.
+  for (const v of [one, two]) await expect(v.call.getByText(/^Room [12]$/)).toBeVisible({ timeout: 30_000 })
+  await expect(one.call.locator('.call-tile')).toHaveCount(1)
+  await shot(organiser, info, 'interviews-5-rooms')
+  await panel.getByRole('button', { name: 'Bring everyone back' }).click()
+  await expect(one.call.locator('.call-tile')).toHaveCount(3, { timeout: 30_000 })
+  await expect(one.call.getByText(/^Room [12]$/)).toHaveCount(0)
+  for (const v of [one, two]) {
     expect(v.policy).toEqual([])
     await v.ctx.close()
   }

@@ -100,6 +100,9 @@ type Calls interface {
 	EndMeetingOf(ctx context.Context, owner int64, token string) error
 	NamedGuest(ctx context.Context, token, secret, name string) (talk.Visitor, error)
 	MeetingCall(ctx context.Context, token string, v talk.Visitor, video bool) (talk.Joining, error)
+	MeetingCallSide(ctx context.Context, token string, v talk.Visitor, call int64) (talk.CallSide, error)
+	BreakoutState(ctx context.Context, side talk.CallSide) (talk.Breakouts, error)
+	BreakoutJoin(ctx context.Context, side talk.CallSide, room int) (talk.Joining, error)
 	MeetingLeave(ctx context.Context, token string, v talk.Visitor, call int64) (talk.Call, error)
 }
 
@@ -184,6 +187,7 @@ type Event struct {
 	Length int    `json:"length" minimum:"5" maximum:"720"`
 	Who    string `json:"who" enum:"everyone,applicants,interviewers"`
 	Video  bool   `json:"video" doc:"Held in a call"`
+	Quiet  bool   `json:"quiet,omitempty" doc:"People come in with camera and microphone off"`
 }
 
 // Person is an applicant or an interviewer, as the organiser sees them.
@@ -372,7 +376,7 @@ func (s *Service) shown(w whole) Day {
 	out := Day{ID: d.ID, Title: d.Title, Day: d.HeldOn.Time.Format(time.DateOnly), Zone: d.Zone, Starts: int(d.Starts), Length: int(d.Length), Gap: int(d.Gap),
 		Each: int(d.Each), Rounds: w.rounds(), Events: []Event{}, Rooms: []Room{}, Applicants: []Person{}, Places: []Place{}, Mail: s.mailOn(), Calls: s.callsOn()}
 	for _, e := range w.events {
-		out.Events = append(out.Events, Event{ID: e.ID, Title: e.Title, Starts: int(e.Starts), Length: int(e.Length), Who: e.Who, Video: e.Video})
+		out.Events = append(out.Events, Event{ID: e.ID, Title: e.Title, Starts: int(e.Starts), Length: int(e.Length), Who: e.Who, Video: e.Video, Quiet: e.Quiet})
 	}
 	clashes, has := w.clashes(), map[int64]int{}
 	for _, x := range w.places {

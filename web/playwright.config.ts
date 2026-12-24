@@ -97,6 +97,9 @@ const kerberosReal = process.env.E2E_KERBEROS_REAL === '1'
 // (pdf-measure.spec.ts: --project pdf-measure, --project pdf-measure-phone).
 if (process.argv.some((a) => /(^|=)pdf-measure(-phone)?$/.test(a))) process.env.E2E_PDF_MEASURE = '1'
 const pdfMeasure = process.env.E2E_PDF_MEASURE === '1'
+// And for large calls (calls-measure.spec.ts: --project calls-measure).
+if (process.argv.some((a) => /(^|=)calls-measure$/.test(a))) process.env.E2E_CALLS_MEASURE = '1'
+const callsMeasure = process.env.E2E_CALLS_MEASURE === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -122,8 +125,8 @@ export default defineConfig({
   // regression checks: iPhone 15, the 375 px iPhone SE, and the 320 px
   // first iPhone SE as the narrowest phone still in use.
   projects: [
-    { name: 'desktop', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'phone', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    { name: 'desktop', testIgnore: /(mobile|old-engine|calls-measure)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', testIgnore: /(mobile|old-engine|calls-measure)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     // Photos, PDF detection and form fields, the Copilot's chat, Typst
     // documents, selecting by touch and the Connect a device page (the
     // one press that gives a device the person's files) on an iPhone
@@ -172,6 +175,11 @@ export default defineConfig({
     ...(pdfMeasure ? [
       { name: 'pdf-measure', testMatch: /pdf-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
       { name: 'pdf-measure-phone', testMatch: /pdf-measure\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    ] : []),
+    // What a large call and a day of interviews cost, when asked for by name
+    // (calls-measure.spec.ts; ten minutes of a whole machine).
+    ...(callsMeasure ? [
+      { name: 'calls-measure', testMatch: /calls-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     ] : []),
     { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
     { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },

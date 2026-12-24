@@ -87,8 +87,11 @@ export default function MyDay({ token }: { token: string }) {
   }, [day])
 
   const open = items.filter((it) => it.opens && standing(it, now) === 'open')
-  // The latest to begin is where they belong now.
+  // The latest call to begin is where they belong now.
   const current = open.at(-1)
+  // What is on without a call: a break, or everything where the server has
+  // no video calls.
+  const held = current ?? items.filter((it) => !it.opens && standing(it, now) === 'open').at(-1)
   const next = items.find((it) => Date.parse(it.start) > now && it !== current)
   // Led: out of a call that is over or that something later has taken the
   // place of, then into the one that is on, unless they left it themselves.
@@ -105,7 +108,7 @@ export default function MyDay({ token }: { token: string }) {
     return <Frame><div className="meet-card iv-gone"><h1>{gone ? 'This link opens nothing' : 'The page could not be opened'}</h1>{gone ? <p className="meet-muted">Ask the organiser for a new one.</p> : <ErrorText error={error} />}</div></Frame>
   }
   if (!day) return <Frame><Loading /></Frame>
-  const shown = current ?? next
+  const shown = held ?? next
   const video = items.some((it) => it.opens && standing(it, now) !== 'past')
   const preparing = !inCall && video && (checking || !!current || (!!next?.opens && standing(next, now) === 'soon'))
   // Whom the interviewer in a call is talking to.
@@ -126,8 +129,8 @@ export default function MyDay({ token }: { token: string }) {
             {shown ? (
               <div className="iv-next-head">
                 <Avatar name={bareName(shown.with[0] ?? shown.title)} size={48} />
-                <div><span className="muted">{current ? 'Now' : 'Next'}, {time(shown.start)}</span><h2>{shown.with.join(' and ') || shown.title}</h2></div>
-                {!current && <Badge tone="accent">{until(Date.parse(shown.start) - now)}</Badge>}
+                <div><span className="muted">{held ? 'Now' : 'Next'}, {time(shown.start)}</span><h2>{shown.with.join(' and ') || shown.title}</h2></div>
+                {!held && <Badge tone="accent">{until(Date.parse(shown.start) - now)}</Badge>}
               </div>
             ) : <h2 className="iv-over">Your day is over</h2>}
             {preparing && (
@@ -141,7 +144,7 @@ export default function MyDay({ token }: { token: string }) {
                 <Button kind="primary" icon={camera ? 'video' : 'phone'} busy={call.joining} onClick={() => void call.join(current, ready.current).then(() => (here ? undefined : arrive()))}>Join</Button>
               </div>
             )}
-            {!current && shown?.opens && <p className="iv-by" role="status">{here ? 'Opens by itself at' : 'Opens at'} {time(shown.opens)}</p>}
+            {!held && shown?.opens && <p className="iv-by" role="status">{here ? 'Opens by itself at' : 'Opens at'} {time(shown.opens)}</p>}
             {!current && !here && preparing && <div className="meet-form"><ErrorText error={arriving.error} /><Button kind="primary" icon="check" busy={arriving.busy} onClick={() => void arriving.run()}>I am here</Button></div>}
             {video && !preparing && !inCall && <div className="meet-form"><Button icon="video" onClick={() => setChecking(true)}>Check camera and microphone</Button></div>}
             {preparing && <div ref={setUnder} className="meet-form" />}
@@ -156,7 +159,7 @@ export default function MyDay({ token }: { token: string }) {
                     <span className="iv-time">{time(it.start)}</span>
                     <span className="iv-what"><b>{it.with.join(' and ') || it.title}</b><span>{[it.room, `until ${time(it.end)}`].filter(Boolean).join(' · ')}</span></span>
                     {!!it.applicant && <Button kind="ghost" icon={it.sent ? 'check' : 'forms'} aria-label={`Scores for ${it.with[0]}${it.sent ? ', sent' : ''}`} onClick={() => setSheet(it)}>Scores</Button>}
-                    {past ? !it.applicant && <Icon name="check" label="Over" /> : it === shown && <Badge tone="accent">{current ? 'Now' : 'Next'}</Badge>}
+                    {past ? !it.applicant && <Icon name="check" label="Over" /> : it === shown && <Badge tone="accent">{held ? 'Now' : 'Next'}</Badge>}
                   </li>
                 )
               })}
@@ -211,7 +214,7 @@ function useCall(base: string, setInCall: (on: boolean) => void, ended: () => vo
   const stop = useRef<(() => void) | null>(null)
   const busy = useRef(false)
   const kept = useRef<{ mic: boolean; camera: boolean } | null>(null)
-  const now = useRef({ id: '', moving: false, ended })
+  const now = useRef({ id: '', moving: false, quiet: false, ended })
   now.current.ended = ended
   useEffect(() => () => stop.current?.(), [])
   const way = (it: MyItem) => `interview:${base}/${it.id}`
@@ -219,7 +222,8 @@ function useCall(base: string, setInCall: (on: boolean) => void, ended: () => vo
     stop.current ??= live.subscribe(() => {
       const l = live.getLive()
       setInCall(!!l)
-      if (l?.phase === 'in') kept.current = { mic: l.mic, camera: l.camera }
+      // What a person has off only to listen says nothing of the next call.
+      if (l?.phase === 'in' && !now.current.quiet) kept.current = { mic: l.mic, camera: l.camera }
       if (l) return setBeen(true)
       const was = now.current
       if (!was.id) return
@@ -240,7 +244,7 @@ function useCall(base: string, setInCall: (on: boolean) => void, ended: () => vo
     busy.current = true
     const at = `${base}/items/${it.id}`
     const attempt = crypto.randomUUID()
-    const camera = restore?.video ?? kept.current?.camera ?? !!ready?.get().camera.on
+    const camera = it.quiet ? !!restore?.camera : restore?.video ?? kept.current?.camera ?? !!ready?.get().camera.on
     const ticket = () => api<Joining>('POST', `${at}/call`, { video: camera }, { headers: { 'X-Talk-Attempt': attempt } })
     const leave = (id: number, page: boolean, cancel: boolean) => fetch(`/api/v1${at}/calls/${id}/leave`, {
       method: 'POST', credentials: 'same-origin', keepalive: page,
@@ -252,9 +256,15 @@ function useCall(base: string, setInCall: (on: boolean) => void, ended: () => vo
       let given: Joining | null = await ticket()
       const live = await import('../talk/call/live')
       watch(live)
-      now.current = { ...now.current, id: keyOf(it), moving: false }
+      now.current = { ...now.current, id: keyOf(it), moving: false, quiet: !!it.quiet }
       setOn(keyOf(it))
-      const start = kept.current && !ready?.get().camera.on ? { ...kept.current, tracks: [] } : ready?.take()
+      let start = kept.current && !ready?.get().camera.on ? { ...kept.current, tracks: [] } : ready?.take()
+      if (it.quiet) {
+        // Listening first: what they got ready is for the next call.
+        if (start) kept.current = { mic: start.mic, camera: start.camera }
+        start?.tracks.forEach((t) => t.stop())
+        start = { mic: false, camera: false, tracks: [] }
+      }
       await live.enterBy(0, camera, {
         title: it.room ? `${it.title}, ${it.room}` : it.title, direct: false, mini: false, noAnswer: 0, layer: () => {}, resume: way(it), restore,
         start: restore ? undefined : start,
@@ -265,6 +275,9 @@ function useCall(base: string, setInCall: (on: boolean) => void, ended: () => vo
           given = null
           return { j, key: null }
         },
+        // A common session can be split into rooms by its organiser; this
+        // page goes where it is put.
+        breakouts: it.room ? undefined : { base: (c) => `${at}/calls/${c.id}`, headers: () => ({}) },
         leave: (c, page) => leave(c.id, page, live.getLive()?.phase !== 'in'),
       })
     } catch (e) {

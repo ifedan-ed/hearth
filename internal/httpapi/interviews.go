@@ -217,6 +217,25 @@ func (s *Server) registerInterviews() {
 			j, err := s.interviews.Call(ctx, in.Token, in.Item, in.Attempt, in.Body.Video)
 			return &talkJoiningOutput{Body: j}, err
 		})
+	register(s, op("interview-breakouts", http.MethodGet, "/interview/{token}/items/{item}/calls/{call}/breakouts", "The breakout rooms of a common session: which is yours, and until when"), Public,
+		func(ctx context.Context, in *struct {
+			Token string `path:"token" pattern:"^[A-Za-z0-9_-]{32}$"`
+			Item  string `path:"item" pattern:"^e[0-9]{1,18}$"`
+			Call  int64  `path:"call"`
+		}) (*breakoutsOutput, error) {
+			b, err := s.interviews.Rooms(ctx, in.Token, in.Item, in.Call)
+			return &breakoutsOutput{Body: b}, err
+		})
+	register(s, op("interview-breakouts-join", http.MethodPost, "/interview/{token}/items/{item}/calls/{call}/breakouts/join", "Come into your breakout room, or back from it"), Public,
+		func(ctx context.Context, in *struct {
+			Token string `path:"token" pattern:"^[A-Za-z0-9_-]{32}$"`
+			Item  string `path:"item" pattern:"^e[0-9]{1,18}$"`
+			Call  int64  `path:"call"`
+			Body  breakoutsJoinBody
+		}) (*talkJoiningOutput, error) {
+			j, err := s.interviews.RoomJoin(ctx, in.Token, in.Item, in.Call, in.Body.Room)
+			return &talkJoiningOutput{Body: j}, err
+		})
 	register(s, op("interview-here", http.MethodPost, "/interview/{token}/here", "Say that you have arrived"), Public,
 		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Page], error) {
 			return out(s.interviews.Here(ctx, in.Token))

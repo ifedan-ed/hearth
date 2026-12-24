@@ -120,7 +120,7 @@ func (s *Service) Create(ctx context.Context, owner int64, in NewDay) (Day, erro
 		if err != nil {
 			return err
 		}
-		if err := q.InterviewEventAdd(ctx, store.InterviewEventAddParams{DayID: d.ID, Title: "Welcome", Starts: 9 * 60, Length: 30, Who: "everyone", Video: true}); err != nil {
+		if err := q.InterviewEventAdd(ctx, store.InterviewEventAddParams{DayID: d.ID, Title: "Welcome", Starts: 9 * 60, Length: 30, Who: "everyone", Video: true, Quiet: true}); err != nil {
 			return err
 		}
 		w, err = readWhole(ctx, q, d)
@@ -182,9 +182,9 @@ func (s *Service) Save(ctx context.Context, owner, id int64, in Settings) (Day, 
 				return ErrBadTimes
 			}
 			if e.ID == 0 {
-				err = q.InterviewEventAdd(ctx, store.InterviewEventAddParams{DayID: id, Title: name, Starts: int32(e.Starts), Length: int32(e.Length), Who: e.Who, Video: e.Video})
+				err = q.InterviewEventAdd(ctx, store.InterviewEventAddParams{DayID: id, Title: name, Starts: int32(e.Starts), Length: int32(e.Length), Who: e.Who, Video: e.Video, Quiet: e.Quiet})
 			} else {
-				_, err = q.InterviewEventSave(ctx, store.InterviewEventSaveParams{ID: e.ID, DayID: id, Title: name, Starts: int32(e.Starts), Length: int32(e.Length), Who: e.Who, Video: e.Video})
+				_, err = q.InterviewEventSave(ctx, store.InterviewEventSaveParams{ID: e.ID, DayID: id, Title: name, Starts: int32(e.Starts), Length: int32(e.Length), Who: e.Who, Video: e.Video, Quiet: e.Quiet})
 			}
 			if err != nil {
 				return err

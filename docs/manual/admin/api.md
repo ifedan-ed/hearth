@@ -405,6 +405,10 @@ A person's own link needs no sign-in. `GET /api/v1/interview/{token}` is
 their part of the day. `POST .../items/{item}/call` lets them into a call
 of theirs at its time, and answers with LiveKit's address and a token;
 `POST .../items/{item}/calls/{call}/leave` hangs up.
+An event with `quiet` is one people come into with camera and microphone off.
+In an event's call, `GET .../items/{item}/calls/{call}/breakouts` says which
+breakout room is theirs and until when, and `POST .../breakouts/join` gives a
+token for it. Who is in the other rooms is not said.
 `POST /api/v1/interview/{token}/here` says that they have arrived, which
 the page's `here` then holds for that day. While an interview is on, its
 interviewers, and nobody else, can call `POST .../items/{item}/finish`,

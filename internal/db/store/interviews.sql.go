@@ -397,7 +397,7 @@ func (q *Queries) InterviewDaysOf(ctx context.Context, ownerID int64) ([]Intervi
 }
 
 const interviewEventAdd = `-- name: InterviewEventAdd :exec
-INSERT INTO interview_events (day_id, title, starts, length, who, video) VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO interview_events (day_id, title, starts, length, who, video, quiet) VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InterviewEventAddParams struct {
@@ -407,6 +407,7 @@ type InterviewEventAddParams struct {
 	Length int32
 	Who    string
 	Video  bool
+	Quiet  bool
 }
 
 func (q *Queries) InterviewEventAdd(ctx context.Context, arg InterviewEventAddParams) error {
@@ -417,6 +418,7 @@ func (q *Queries) InterviewEventAdd(ctx context.Context, arg InterviewEventAddPa
 		arg.Length,
 		arg.Who,
 		arg.Video,
+		arg.Quiet,
 	)
 	return err
 }
@@ -436,7 +438,7 @@ func (q *Queries) InterviewEventMeeting(ctx context.Context, arg InterviewEventM
 }
 
 const interviewEventSave = `-- name: InterviewEventSave :execrows
-UPDATE interview_events SET title = $1, starts = $2, length = $3, who = $4, video = $5 WHERE id = $6 AND day_id = $7
+UPDATE interview_events SET title = $1, starts = $2, length = $3, who = $4, video = $5, quiet = $6 WHERE id = $7 AND day_id = $8
 `
 
 type InterviewEventSaveParams struct {
@@ -445,6 +447,7 @@ type InterviewEventSaveParams struct {
 	Length int32
 	Who    string
 	Video  bool
+	Quiet  bool
 	ID     int64
 	DayID  int64
 }
@@ -456,6 +459,7 @@ func (q *Queries) InterviewEventSave(ctx context.Context, arg InterviewEventSave
 		arg.Length,
 		arg.Who,
 		arg.Video,
+		arg.Quiet,
 		arg.ID,
 		arg.DayID,
 	)
@@ -466,7 +470,7 @@ func (q *Queries) InterviewEventSave(ctx context.Context, arg InterviewEventSave
 }
 
 const interviewEvents = `-- name: InterviewEvents :many
-SELECT id, day_id, title, starts, length, who, video, meeting_id FROM interview_events WHERE day_id = $1 ORDER BY starts, id
+SELECT id, day_id, title, starts, length, who, video, meeting_id, quiet FROM interview_events WHERE day_id = $1 ORDER BY starts, id
 `
 
 func (q *Queries) InterviewEvents(ctx context.Context, dayID int64) ([]InterviewEvent, error) {
@@ -487,6 +491,7 @@ func (q *Queries) InterviewEvents(ctx context.Context, dayID int64) ([]Interview
 			&i.Who,
 			&i.Video,
 			&i.MeetingID,
+			&i.Quiet,
 		); err != nil {
 			return nil, err
 		}

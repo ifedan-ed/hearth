@@ -42,10 +42,10 @@ DELETE FROM interview_rooms WHERE id = $1 AND day_id = $2;
 SELECT * FROM interview_events WHERE day_id = $1 ORDER BY starts, id;
 
 -- name: InterviewEventAdd :exec
-INSERT INTO interview_events (day_id, title, starts, length, who, video) VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO interview_events (day_id, title, starts, length, who, video, quiet) VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: InterviewEventSave :execrows
-UPDATE interview_events SET title = @title, starts = @starts, length = @length, who = @who, video = @video WHERE id = @id AND day_id = @day_id;
+UPDATE interview_events SET title = @title, starts = @starts, length = @length, who = @who, video = @video, quiet = @quiet WHERE id = @id AND day_id = @day_id;
 
 -- name: InterviewEventsKeep :exec
 DELETE FROM interview_events WHERE day_id = @day_id AND id <> ALL(@keep::bigint[]);

@@ -66,7 +66,9 @@ a Hearth account.
    time Between. Interviews each is how many interviews an applicant has;
    leave it empty for one in every room. Times are saved as you leave a field.
 4. Under Together, select Add for what everybody does at one time, such as a
-   break or a social hour. Turn on Video call if it is held in a call.
+   break or a social hour. Turn on Video call if it is held in a call, and
+   Come in with camera and microphone off for a session with a few speakers,
+   as the Welcome of a new day has it.
    The interviews go round these times.
 5. Select Add room, type the Interviewer and their Email, and select Save. A
    room can have several interviewers.
@@ -115,6 +117,20 @@ Interviewers come in as soon as the interview before is over, at most ten
 minutes early; applicants when theirs begins. Each interview is a call of its
 own: nobody else's link opens it. If somebody selects Leave, Join on their
 page brings them back.
+
+### The welcome and the social hour
+
+At a welcome people come in with their camera and microphone off, and those
+who speak turn theirs on. Anybody else can too. What they had chosen before
+is back in their first interview. You come in with Join beside the welcome,
+as you choose on the page that opens.
+
+To talk in small groups, for example at a social hour, join its call and
+select Breakout rooms, as in any
+[Talk meeting](talk.md#splitting-a-call-into-breakout-rooms). Each person's
+page goes into its room by itself, and comes back when the time is over or you
+bring everyone back. Residents who came by the address you gave them are put
+into rooms too.
 
 ### Keeping to the time
 

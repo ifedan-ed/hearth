@@ -524,6 +524,62 @@ func TestInterviewMoveKeepsSheets(t *testing.T) {
 	}
 }
 
+// TestInterviewSocialHour: the organiser splits a common session's call into
+// rooms, and each person's page is told its own room, never who is in the
+// others; an interview has no such rooms.
+func TestInterviewSocialHour(t *testing.T) {
+	e, _ := callsEnv(t)
+	alex := newTalker(t, e, "alex")
+	i := newInterviewDay(t, e, alex.client)
+	i.do("PUT", "", map[string]any{"title": "Interviews", "day": "2032-01-14", "zone": "UTC", "starts": 570, "length": 20, "gap": 5, "each": 0, "events": []any{
+		map[string]any{"id": 0, "title": "Welcome", "starts": 480, "length": 30, "who": "everyone", "video": true, "quiet": true},
+		map[string]any{"id": 0, "title": "Social hour", "starts": 780, "length": 60, "who": "applicants", "video": true}}})
+	i.do("POST", "/timetable", nil)
+	now := time.Date(2032, 1, 14, 13, 1, 0, 0, time.UTC)
+	e.app.Interviews.SetClock(func() time.Time { return now })
+	anon := e.client()
+	amara, lucas := ownPage(i.applicant(0)), ownPage(i.applicant(1))
+	items := must(t, anon.do("GET", amara, nil), 200).body["items"].([]any)
+	first, last := items[0].(map[string]any), items[len(items)-1].(map[string]any)
+	if first["quiet"] != true || last["quiet"] != nil || last["title"] != "Social hour" {
+		t.Fatalf("the common sessions: %v and %v", first, last)
+	}
+	social := "/items/" + last["id"].(string)
+	call := num(t, must(t, anon.do("POST", amara+social+"/call", map[string]any{"video": true}), 200).body, "call.id")
+	must(t, anon.do("POST", lucas+social+"/call", map[string]any{"video": true}), 200)
+	guest := map[string]int64{}
+	for _, n := range []string{"Amara Osei", "Lucas Meyer"} {
+		var id int64
+		if err := e.app.Pool.QueryRow(t.Context(), `SELECT id FROM talk_guests WHERE name = $1`, n).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		guest[n] = -id
+		if st := hookAs(t, anon, lkSecret, "participant_joined", call, -id); st != 204 {
+			t.Fatalf("hook %d", st)
+		}
+	}
+	// The organiser, by the call's own link, as everywhere in Talk.
+	link := i.do("POST", social+"/join", nil)["link"].(string)
+	meet := "/api/v1/talk/meet/" + link[strings.LastIndex(link, "/")+1:]
+	must(t, alex.do("POST", fmt.Sprintf("%s/calls/%d/breakouts", meet, call), map[string]any{"rooms": 2, "minutes": 10,
+		"seats": []any{map[string]any{"who": guest["Amara Osei"], "room": 1}, map[string]any{"who": guest["Lucas Meyer"], "room": 2}}}), 200)
+
+	rooms := fmt.Sprintf("%s/calls/%d/breakouts", social, call)
+	got := must(t, anon.do("GET", amara+rooms, nil), 200)
+	if got.body["open"] != true || got.body["room"] != 1.0 || got.body["host"] != false || got.body["endsAt"] == nil {
+		t.Fatalf("Amara's room: %s", got.raw)
+	}
+	if strings.Contains(string(got.raw), "Lucas") || len(got.body["seats"].([]any)) != 0 {
+		t.Fatalf("who is in the other room is said: %s", got.raw)
+	}
+	must(t, anon.do("POST", amara+rooms+"/join", map[string]any{"room": 1}), 200)
+	must(t, anon.do("POST", amara+rooms+"/join", map[string]any{"room": 2}), 422)
+	must(t, anon.do("POST", lucas+rooms+"/join", map[string]any{"room": 2}), 200)
+	// Interviewers are not at the social hour, and an interview is not split.
+	must(t, anon.do("GET", ownPage(i.interviewer(0))+rooms, nil), 404)
+	must(t, anon.do("GET", fmt.Sprintf("%s/items/%s/calls/%d/breakouts", amara, items[1].(map[string]any)["id"], call), nil), 422)
+}
+
 // TestInterviewPeopleFile: names and addresses are read from what people
 // have, whatever its columns are called.
 func TestInterviewPeopleFile(t *testing.T) {

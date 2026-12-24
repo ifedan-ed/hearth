@@ -158,12 +158,12 @@ export function RoomEditor({ room, ...edit }: Edit & { room?: Room }) {
 export function EventEditor({ event, ...edit }: Edit & { event?: Event }) {
   const { day, open } = edit
   const [was] = useState(() => ({
-    title: event?.title ?? '', starts: wall(event?.starts ?? day.starts), length: String(event?.length ?? 30), who: event?.who ?? 'everyone' as Event['who'], video: event?.video ?? false,
+    title: event?.title ?? '', starts: wall(event?.starts ?? day.starts), length: String(event?.length ?? 30), who: event?.who ?? 'everyone' as Event['who'], video: event?.video ?? false, quiet: event?.quiet ?? false,
   }))
   const [form, setForm] = useState(was)
   const starts = minutesOf(form.starts)
   const withEvents = (events: Event[]) => kept(edit, () => iapi.save(day.id, { ...settingsOf(day), events }))
-  const next: Event = { id: event?.id ?? 0, title: form.title.trim(), starts, length: Number(form.length), who: form.who, video: form.video }
+  const next: Event = { id: event?.id ?? 0, title: form.title.trim(), starts, length: Number(form.length), who: form.who, video: form.video, quiet: form.video && form.quiet }
   const others = day.events.filter((e) => e.id !== event?.id)
   return (
     <Editor title={event?.title ?? 'Add to the day'} dirty={JSON.stringify(form) !== JSON.stringify(was)} valid={!!next.title && Number.isInteger(starts) && next.length >= 5} close={() => open(null)}
@@ -181,6 +181,7 @@ export function EventEditor({ event, ...edit }: Edit & { event?: Event }) {
         </select>
       </div>
       <div className="iv-switch"><span>Video call</span><Switch label="Video call" checked={form.video} onChange={(video) => setForm({ ...form, video })} /></div>
+      {form.video && <div className="iv-switch"><span>Come in with camera and microphone off</span><Switch label="Come in with camera and microphone off" checked={form.quiet} onChange={(quiet) => setForm({ ...form, quiet })} /></div>}
     </Editor>
   )
 }
