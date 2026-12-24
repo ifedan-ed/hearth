@@ -110,7 +110,7 @@ INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, 
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13,
     $14, $15, $16, $17)
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats, interview
 `
 
 type TalkCreateMeetingParams struct {
@@ -180,6 +180,7 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		&i.JitsiRoomID,
 		&i.BigbluebuttonRecording,
 		&i.Repeats,
+		&i.Interview,
 	)
 	return i, err
 }
@@ -260,7 +261,7 @@ func (q *Queries) TalkForgetMeetings(ctx context.Context, days int32) (int64, er
 }
 
 const talkMeetingByToken = `-- name: TalkMeetingByToken :one
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, m.interview, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
     (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1
@@ -292,6 +293,7 @@ type TalkMeetingByTokenRow struct {
 	JitsiRoomID               *string
 	BigbluebuttonRecording    bool
 	Repeats                   bool
+	Interview                 bool
 	OwnerDisplay              string
 	OwnerUsername             string
 	OwnerDisabled             bool
@@ -327,6 +329,7 @@ func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMee
 		&i.JitsiRoomID,
 		&i.BigbluebuttonRecording,
 		&i.Repeats,
+		&i.Interview,
 		&i.OwnerDisplay,
 		&i.OwnerUsername,
 		&i.OwnerDisabled,
@@ -359,7 +362,7 @@ const talkMeetingDoor = `-- name: TalkMeetingDoor :one
 
 UPDATE talk_meetings SET open_door = $1
 WHERE token = $2 AND owner_id = $3 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats, interview
 `
 
 type TalkMeetingDoorParams struct {
@@ -399,6 +402,7 @@ func (q *Queries) TalkMeetingDoor(ctx context.Context, arg TalkMeetingDoorParams
 		&i.JitsiRoomID,
 		&i.BigbluebuttonRecording,
 		&i.Repeats,
+		&i.Interview,
 	)
 	return i, err
 }
@@ -625,7 +629,7 @@ UPDATE talk_meetings SET until_at = $1,
         THEN $2::text ELSE jitsi_room_id END,
     expires_at = coalesce($1::timestamptz, ends_at + make_interval(secs => $3::float8))
 WHERE token = $4 AND owner_id = $5 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats, interview
 `
 
 type TalkMeetingUntilParams struct {
@@ -673,6 +677,7 @@ func (q *Queries) TalkMeetingUntil(ctx context.Context, arg TalkMeetingUntilPara
 		&i.JitsiRoomID,
 		&i.BigbluebuttonRecording,
 		&i.Repeats,
+		&i.Interview,
 	)
 	return i, err
 }
@@ -796,7 +801,7 @@ func (q *Queries) TalkMoveEventBinding(ctx context.Context, arg TalkMoveEventBin
 }
 
 const talkOwnMeetings = `-- name: TalkOwnMeetings :many
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, m.interview, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
     (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = ANY($1::text[]) AND m.owner_id = $2
@@ -833,6 +838,7 @@ type TalkOwnMeetingsRow struct {
 	JitsiRoomID               *string
 	BigbluebuttonRecording    bool
 	Repeats                   bool
+	Interview                 bool
 	OwnerDisplay              string
 	OwnerUsername             string
 	OwnerDisabled             bool
@@ -875,6 +881,7 @@ func (q *Queries) TalkOwnMeetings(ctx context.Context, arg TalkOwnMeetingsParams
 			&i.JitsiRoomID,
 			&i.BigbluebuttonRecording,
 			&i.Repeats,
+			&i.Interview,
 			&i.OwnerDisplay,
 			&i.OwnerUsername,
 			&i.OwnerDisabled,
@@ -994,7 +1001,7 @@ WHERE talk_meetings.token = $8 AND talk_meetings.owner_id = $9 AND talk_meetings
       FOR SHARE OF b
     ), true) ELSE true END
   ))
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id, bigbluebutton_recording, repeats, interview
 `
 
 type TalkScheduleMeetingParams struct {
@@ -1078,6 +1085,7 @@ func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeeti
 		&i.JitsiRoomID,
 		&i.BigbluebuttonRecording,
 		&i.Repeats,
+		&i.Interview,
 	)
 	return i, err
 }

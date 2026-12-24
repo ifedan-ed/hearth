@@ -12,13 +12,13 @@ import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavToggle } from '../../ui/layout'
 import { NoAccess } from '../../shell/noaccess'
-import { Button, IconButton, toast } from '../../ui/ui'
+import { Button, IconButton } from '../../ui/ui'
 import type { ChatInfo } from './capi'
 import { Conversation, Welcome } from './Conversation'
 import { History } from './History'
 import { touchScreen, useChatKeys } from './keys'
 import { useChatStore, useStore } from './store'
-import { ThreadView } from './Thread'
+import { copyText, ThreadView } from './Thread'
 import { shownRun } from './thread'
 import './copilot.css'
 
@@ -97,7 +97,7 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
     },
     copy: () => {
       const text = last()?.items.filter((x) => x.kind === 'answer').map((x) => x.text ?? '').join('\n\n')
-      if (text) void navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => {})
+      if (text) copyText(text)
     },
     help: () => setHelp(true),
   })

@@ -63,6 +63,7 @@ const steps: Step[] = [
   screen('mail', '/mail'),
   screen('calendar', '/calendar'),
   screen('meetings', '/meetings'),
+  screen('interviews', '/meetings/interviews'),
   screen('contacts', '/contacts'),
   screen('tasks', '/tasks'),
   screen('passwords', '/passwords'),

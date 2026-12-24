@@ -1,0 +1,107 @@
+/* Interview days (screens/interviews): one day being set up (DayPage.tsx),
+   its editors, and a person's own page (MyDay.tsx), which stands in the
+   meeting page's frame (meet.css). Solid surfaces from the tokens. */
+.iv .app-content { background: var(--page-bg); }
+.iv .app-page { max-width: 1360px; }
+.iv-sub { margin: -12px 0 16px; padding-left: 40px; color: var(--muted); }
+.iv-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.iv-set { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; align-items: start; }
+.iv-foot { margin-top: 32px; }
+.iv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; margin-bottom: 4px; padding-inline: 4px; }
+.iv-head h2 { flex: 1; margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.iv-times .iv-head { padding-inline: 0; }
+.iv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.iv-pair :is(input, select) { width: 100%; min-width: 0; }
+
+/* Lists of rows; a row with an editor is one press (the button's shadow
+   covers it). */
+.iv-list { list-style: none; margin: 0; padding: 0; }
+.iv-list > li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; }
+.iv-list > li + li { border-top: 1px solid var(--border); }
+.iv-list > li:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.iv-list > li:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.iv-list > li:only-child { border-radius: var(--radius); }
+.iv-list .icon { flex: none; }
+.iv-press:hover { background: var(--surface-2); }
+.iv-what { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; overflow-wrap: anywhere; }
+button.iv-what { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.iv-what::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+button.iv-what:focus-visible { outline: none; }
+button.iv-what:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+.iv-what b { font-weight: 600; }
+.iv-what b.muted { font-weight: 400; }
+.iv-what span { color: var(--muted); font-size: var(--font-size-200); line-height: var(--line-height-200); }
+.iv-what .iv-warn { color: var(--warn); }
+.iv-tile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); }
+.iv-time { flex: 0 0 4.5rem; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.iv-events > li { padding-inline: 0; }
+.iv-choose [aria-pressed='true'] { color: var(--accent); }
+
+/* The timetable: times down, rooms across, scrolling sideways in itself
+   when there are many rooms. */
+.iv-table { min-width: 0; }
+.iv-grid { padding: 0; overflow-x: auto; }
+.iv-grid table { width: 100%; border-collapse: collapse; }
+.iv-grid :is(th, td) { padding: 6px; border-top: 1px solid var(--border); text-align: left; }
+.iv-grid td { min-width: 150px; }
+.iv-grid thead th { padding: 12px; border-top: 0; font-weight: 400; vertical-align: bottom; }
+.iv-grid thead :is(b, span) { display: block; }
+.iv-grid thead span { color: var(--muted); font-size: var(--font-size-200); }
+.iv-grid tr > th:first-child { width: 92px; padding-left: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iv-all td > div { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 4px 0 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.iv-all td span { color: var(--muted); font-size: var(--font-size-300); }
+.iv-all .btn span { color: inherit; }
+.iv-end { margin-left: auto; }
+.iv-seat { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.iv-seat:hover { background: var(--surface-2); }
+.iv-seat-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.iv-seat-name span:not(.sr-only) { display: block; color: var(--warn); font-size: var(--font-size-200); }
+.iv-free { border-style: dashed; color: var(--muted); }
+.iv-clash { border-color: var(--warn); }
+.iv-room { margin-bottom: 12px; }
+
+/* The editors. */
+.field textarea.iv-names { font-family: inherit; }
+.iv-link { display: flex; flex-wrap: wrap; gap: 8px; }
+.iv-link .error-text { flex-basis: 100%; margin: 0; }
+.iv-apart { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); margin: 0; padding: 0; border: 0; }
+.iv-apart legend { padding: 0; font-size: var(--font-size-300); }
+.iv-apart label { display: flex; align-items: center; gap: 8px; min-height: max(36px, var(--click)); }
+.iv-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--click); }
+.iv-one { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--border); }
+.iv-one-row { display: flex; align-items: flex-end; gap: 8px; }
+.iv-one-row .field { flex: 1; }
+
+/* A person's own page. */
+.iv-mine { display: grid; grid-template-columns: repeat(2, minmax(0, 480px)); justify-content: center; align-items: start; gap: 8px 32px; padding: 32px 16px max(48px, var(--safe-bottom)); }
+.iv-gone { grid-column: 1 / -1; justify-self: center; }
+.iv-hello { grid-column: 1 / -1; margin: 0 0 16px; }
+.iv-hello h1 { margin: 0 0 4px; font-size: var(--font-size-600); overflow-wrap: anywhere; }
+.iv-hello p { margin: 0; }
+.iv-next { display: flex; flex-direction: column; padding: 20px; }
+.iv-next-head { display: flex; align-items: center; gap: 12px; }
+.iv-next-head > div { flex: 1; min-width: 0; }
+.iv-next-head h2, .iv-over { margin: 0; font-size: var(--font-size-500); overflow-wrap: anywhere; }
+.iv-next .meet-preview { margin-top: 16px; }
+.iv-next .meet-preview p { margin: 0; font-size: var(--font-size-300); }
+.iv-by { margin: 16px 0 4px; font-weight: 600; text-align: center; }
+.iv-mine .iv-time { flex-basis: 5rem; }
+.iv-mine .iv-list > li { min-height: 60px; padding-inline: 16px; }
+.iv-on { background: var(--surface-2); box-shadow: inset 4px 0 0 var(--accent); }
+.iv-past { color: var(--muted); }
+
+@media (max-width: 1100px) and (min-width: 721px) {
+  .iv-set { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .iv-sub { margin: 0 0 12px; padding: 0; }
+  .iv-mine { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 16px; }
+  .iv-hello { margin: 0; }
+  .iv-hello h1 { font-size: var(--font-size-500); }
+}
+/* On paper the timetable alone, with the day's name. */
+@media print {
+  .topbar, .iv-side, .iv-foot, .page-action, .iv .icon-btn, .iv-table .iv-head, .iv-grid .btn, .iv-free .icon { display: none; }
+  .iv-set { display: block; }
+  .iv-seat { border-color: transparent; }
+}

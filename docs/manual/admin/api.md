@@ -357,6 +357,37 @@ A `token` in an answer is a meeting with a page in Hearth: join it as
 described under [Scheduling and joining provider meetings](#scheduling-and-joining-provider-meetings).
 A `url` is somebody's own address and is opened as it is.
 
+## Interview days
+
+An interview day belongs to the member who made it, and only they reach
+it ([Interview days](../user/meetings.md)). Every change answers with
+the whole day.
+
+- `GET /api/v1/interviews`, `POST /api/v1/interviews`: the caller's days,
+  and a new one from `title`, `day` and `zone`.
+- `GET`, `PUT`, `DELETE /api/v1/interviews/{id}`: the day; its name and
+  times (`starts` in minutes after midnight, `length`, `gap`, `each`,
+  `events`); deleting it with everybody in it.
+- `POST /api/v1/interviews/{id}/rooms` and `PUT`, `DELETE` on
+  `/rooms/{room}`: a room with its interviewers.
+- `POST /api/v1/interviews/{id}/applicants` and `PUT`, `DELETE` on
+  `/applicants/{person}`: applicants, and whom they never meet.
+  `POST /api/v1/interviews/read` reads names and addresses from a CSV, TSV
+  or Excel file and keeps nothing.
+- `POST /api/v1/interviews/{id}/timetable` works the timetable out;
+  `PUT` puts one applicant in one place by hand.
+- `POST /api/v1/interviews/{id}/send` mails the links to whoever has not
+  had theirs, or to one `person` again.
+  `POST /api/v1/interviews/{id}/people/{person}/link` makes a new link;
+  the old one opens nothing.
+- `POST /api/v1/interviews/{id}/items/{item}/join`: the organiser's link
+  into one of the day's calls.
+
+A person's own link needs no sign-in. `GET /api/v1/interview/{token}` is
+their part of the day. `POST .../items/{item}/call` lets them into a call
+of theirs at its time, and answers with LiveKit's address and a token;
+`POST .../items/{item}/calls/{call}/leave` hangs up.
+
 ## Deck cards and boards
 
 Reading needs access to the board, and changes need the right to edit it.

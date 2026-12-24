@@ -33,6 +33,7 @@ const things = {
   contact: ['contacts', orShared('contact')],
   copilotChat: ['sparkles', orShared('chat')],
   event: ['calendar', orShared('event')],
+  interview: ['people', "This interview day doesn't exist, or isn't yours"],
   file: ['file', "This file or folder doesn't exist, or isn't shared with you any more"],
   form: ['forms', orShared('form')],
   library: ['references', orShared('library')],

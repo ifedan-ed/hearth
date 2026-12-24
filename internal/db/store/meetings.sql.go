@@ -583,7 +583,7 @@ func (q *Queries) MeetingUserCame(ctx context.Context, arg MeetingUserCameParams
 }
 
 const meetingsByID = `-- name: MeetingsByID :many
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, m.interview, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
     (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.id = ANY($1::bigint[]) AND (m.owner_id = $2::bigint OR m.invitees @> ARRAY[$2::bigint])
@@ -620,6 +620,7 @@ type MeetingsByIDRow struct {
 	JitsiRoomID               *string
 	BigbluebuttonRecording    bool
 	Repeats                   bool
+	Interview                 bool
 	OwnerDisplay              string
 	OwnerUsername             string
 	OwnerDisabled             bool
@@ -662,6 +663,7 @@ func (q *Queries) MeetingsByID(ctx context.Context, arg MeetingsByIDParams) ([]M
 			&i.JitsiRoomID,
 			&i.BigbluebuttonRecording,
 			&i.Repeats,
+			&i.Interview,
 			&i.OwnerDisplay,
 			&i.OwnerUsername,
 			&i.OwnerDisabled,
@@ -679,7 +681,7 @@ func (q *Queries) MeetingsByID(ctx context.Context, arg MeetingsByIDParams) ([]M
 const meetingsComing = `-- name: MeetingsComing :many
 SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at FROM (
     (SELECT 1 AS src, m.id, m.starts_at AS at FROM talk_meetings m
-     WHERE m.owner_id = $1::bigint AND m.ended_at IS NULL AND m.room_id IS NOT NULL
+     WHERE m.owner_id = $1::bigint AND NOT m.interview AND m.ended_at IS NULL AND m.room_id IS NOT NULL
        AND (m.expires_at IS NULL OR m.expires_at > $2::timestamptz)
        AND (m.repeats OR (m.starts_at > $2::timestamptz - interval '7 days' AND m.ends_at IS NOT NULL
          AND (m.ends_at > $2::timestamptz OR EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL AND c.people <> '{}'))))
@@ -746,7 +748,7 @@ const meetingsPast = `-- name: MeetingsPast :many
 
 SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at FROM (
     (SELECT 1 AS src, m.id, m.starts_at AS at FROM talk_meetings m
-     WHERE m.owner_id = $1::bigint AND NOT m.repeats AND m.ends_at IS NOT NULL AND m.title ILIKE $2::text
+     WHERE m.owner_id = $1::bigint AND NOT m.interview AND NOT m.repeats AND m.ends_at IS NOT NULL AND m.title ILIKE $2::text
        AND m.starts_at >= $3::timestamptz AND m.starts_at <= $4::timestamptz
        AND (m.starts_at, 1, m.id) < ($4::timestamptz, $5::int, $6::bigint)
        AND (m.ended_at IS NOT NULL OR m.ends_at <= $7::timestamptz)

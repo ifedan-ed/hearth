@@ -39,6 +39,10 @@ function Glyph({ name, size = 20 }: { name: keyof typeof glyphs; size?: number }
 // chunk, loaded only for that address.
 const Meeting = lazy(() => import('../meet/Meeting'))
 
+// Somebody's own page on an interview day (/interview/<token>,
+// Boot.public.interview), likewise.
+const MyDay = lazy(() => import('../interviews/MyDay'))
+
 // The editor loads only when a document is opened in Office.
 const LinkEditor = lazy(() => import('../office/LinkEditor'))
 // A Typst document's preview, only when a .typ file is shown: the
@@ -63,6 +67,7 @@ type PublicShare = Schemas['PublicShare']
 type PublicItem = Schemas['PublicItem']
 
 export default function Public({ boot }: { boot: PublicBoot }) {
+  if (boot.interview) return <Suspense fallback={null}><MyDay token={boot.token} /></Suspense>
   if (boot.meeting) return <Suspense fallback={null}><Meeting token={boot.token} /></Suspense>
   // A notebook shared with this signed-in visitor directly opens in their
   // own Notes, with that share's rights (the server says where).

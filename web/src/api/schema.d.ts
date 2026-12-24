@@ -6875,6 +6875,250 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own part of an interview day, by your link */
+        get: operations["interview-page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview/{token}/items/{item}/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Come into one of your calls at its time: LiveKit's address and a token */
+        post: operations["interview-call"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview/{token}/items/{item}/calls/{call}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hang up in one of your calls */
+        post: operations["interview-leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your interview days, the latest first */
+        get: operations["interviews"];
+        put?: never;
+        /** Begin an interview day */
+        post: operations["interview-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read names and addresses from a CSV, TSV or Excel file; nothing is kept */
+        post: operations["interview-people-read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An interview day: its times, rooms, people and timetable */
+        get: operations["interview-get"];
+        /** Set an interview day's name and times; the timetable's times follow */
+        put: operations["interview-save"];
+        post?: never;
+        /** Delete an interview day with everybody in it */
+        delete: operations["interview-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/applicants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add applicants; one whose address is there already is left out */
+        post: operations["interview-applicants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/applicants/{person}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change an applicant, who they never meet, and whether they come */
+        put: operations["interview-applicant-save"];
+        post?: never;
+        /** Take an applicant out of the day */
+        delete: operations["interview-applicant-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/items/{item}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The organiser's way into a call of the day: its link, which also lets in whoever they give it to */
+        post: operations["interview-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/people/{person}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give somebody another link; the old one opens nothing */
+        post: operations["interview-link-new"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a room with its interviewers */
+        post: operations["interview-room-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/rooms/{room}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a room and its interviewers */
+        put: operations["interview-room-save"];
+        post?: never;
+        /** Delete a room with its interviewers and its places */
+        delete: operations["interview-room-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mail people their links: everybody who has not had theirs, or one person again */
+        post: operations["interview-send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/timetable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put an applicant (0: nobody) in a room for a round, by hand; fixed false gives the place back */
+        put: operations["interview-place"];
+        /** Work the timetable out; places set by hand stay */
+        post: operations["interview-timetable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invite/accept": {
         parameters: {
             query?: never;
@@ -21797,6 +22041,218 @@ export interface components {
             slogan: string;
             userTheming: boolean;
         };
+        "Interview-applicantsRequest": {
+            people: components["schemas"]["InterviewNamed"][];
+        };
+        InterviewApplicantChange: {
+            /** @description Interviewers they never meet */
+            apart: number[];
+            email: string;
+            name: string;
+            /** @description Does not come: their places become free */
+            out: boolean;
+        };
+        InterviewBrief: {
+            /** Format: int64 */
+            applicants: number;
+            /** @description YYYY-MM-DD */
+            day: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            interviewers: number;
+            title: string;
+        };
+        InterviewCallInputBody: {
+            video: boolean;
+        };
+        InterviewDay: {
+            applicants: components["schemas"]["InterviewPerson"][];
+            /** @description Video calls are set up */
+            calls: boolean;
+            /** @description YYYY-MM-DD */
+            day: string;
+            /**
+             * Format: int64
+             * @description Interviews for each applicant; 0: one in every room
+             */
+            each: number;
+            events: components["schemas"]["InterviewEvent"][];
+            /**
+             * Format: int64
+             * @description Minutes between two interviews
+             */
+            gap: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Minutes
+             */
+            length: number;
+            /** @description Links can be mailed */
+            mail: boolean;
+            places: components["schemas"]["InterviewPlace"][];
+            rooms: components["schemas"]["InterviewRoom"][];
+            rounds: number[];
+            /**
+             * Format: int64
+             * @description The first interview, minutes after midnight
+             */
+            starts: number;
+            title: string;
+            zone: string;
+        };
+        InterviewDaysOutputBody: {
+            days: components["schemas"]["InterviewBrief"][];
+        };
+        InterviewEvent: {
+            /**
+             * Format: int64
+             * @description 0 for a new one
+             */
+            id: number;
+            /** Format: int64 */
+            length: number;
+            /**
+             * Format: int64
+             * @description Minutes after midnight
+             */
+            starts: number;
+            title: string;
+            /** @description Held in a call */
+            video: boolean;
+            /** @enum {string} */
+            who: "everyone" | "applicants" | "interviewers";
+        };
+        InterviewJoin: {
+            link: string;
+        };
+        InterviewNamed: {
+            email?: string;
+            /**
+             * Format: int64
+             * @description Absent for somebody new
+             */
+            id?: number;
+            name: string;
+        };
+        InterviewNewDay: {
+            /** @description YYYY-MM-DD */
+            day: string;
+            title: string;
+            zone: string;
+        };
+        InterviewPage: {
+            interviewer: boolean;
+            items: components["schemas"]["InterviewPageItem"][];
+            name: string;
+            /**
+             * Format: date-time
+             * @description The server's clock
+             */
+            now: string;
+            organiser: string;
+            out: boolean;
+            title: string;
+            /** @description The day's own time zone */
+            zone: string;
+        };
+        InterviewPageItem: {
+            /** Format: date-time */
+            closes?: string;
+            /** Format: date-time */
+            end: string;
+            id: string;
+            /** Format: date-time */
+            opens?: string;
+            room?: string;
+            /** Format: date-time */
+            start: string;
+            title: string;
+            with: string[];
+        };
+        InterviewPeopleReadBody: {
+            people: components["schemas"]["InterviewNamed"][];
+        };
+        InterviewPerson: {
+            /** @description Interviewers they never meet */
+            apart: number[];
+            email: string;
+            /**
+             * Format: int64
+             * @description Interviews in the timetable
+             */
+            has: number;
+            /** Format: int64 */
+            id: number;
+            link: string;
+            name: string;
+            /** @description Does not come */
+            out: boolean;
+            /** Format: date-time */
+            sentAt?: string;
+            /** @description The mail with the link did not go out */
+            undelivered: boolean;
+            /**
+             * Format: int64
+             * @description Interviews they are to have
+             */
+            wants: number;
+        };
+        InterviewPlace: {
+            /**
+             * Format: int64
+             * @description 0: kept free
+             */
+            applicant: number;
+            /** @description What is wrong with it */
+            clash?: string;
+            /** @description Set by hand */
+            fixed: boolean;
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            round: number;
+        };
+        InterviewRoom: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            people: components["schemas"]["InterviewPerson"][];
+        };
+        InterviewRoomChange: {
+            name: string;
+            people: components["schemas"]["InterviewNamed"][];
+        };
+        InterviewSent: {
+            day: components["schemas"]["InterviewDay"];
+            limited: string[];
+            noAddress: string[];
+            /** Format: int64 */
+            sent: number;
+        };
+        InterviewSettings: {
+            /** @description YYYY-MM-DD */
+            day: string;
+            /**
+             * Format: int64
+             * @description Interviews for each applicant; 0: one in every room
+             */
+            each: number;
+            events: components["schemas"]["InterviewEvent"][];
+            /** Format: int64 */
+            gap: number;
+            /** Format: int64 */
+            length: number;
+            /**
+             * Format: int64
+             * @description The first interview, minutes after midnight
+             */
+            starts: number;
+            title: string;
+            zone: string;
+        };
         Invitation: {
             allDay: boolean;
             attendees: components["schemas"]["Invitee"][];
@@ -24944,6 +25400,7 @@ export interface components {
         };
         PublicBoot: {
             error?: string;
+            interview?: boolean;
             meeting?: boolean;
             needsPassword?: boolean;
             notes?: string;
@@ -45084,6 +45541,667 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndexSearchPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-call": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description A fresh identifier for this join, sent again on leave */
+                "X-Talk-Attempt"?: string;
+            };
+            path: {
+                token: string;
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewCallInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-leave": {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Talk-Attempt"?: string;
+                /** @description Cancel a pending join without hanging up an established connection */
+                "X-Talk-Cancel"?: boolean;
+            };
+            path: {
+                token: string;
+                item: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    interviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDaysOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewNewDay"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-people-read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewPeopleReadBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-applicants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-applicantsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-applicant-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                person: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewApplicantChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-applicant-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                person: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewJoin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-link-new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                person: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-room-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewRoomChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-room-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewRoomChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-room-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-send": {
+        parameters: {
+            query?: {
+                /** @description Only this one, again */
+                person?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewPlace"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-timetable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
                 };
             };
             /** @description Error */

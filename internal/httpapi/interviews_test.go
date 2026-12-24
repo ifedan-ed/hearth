@@ -1,0 +1,268 @@
+package httpapi_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"hearth/internal/interviews"
+)
+
+// Meetings' interview days (internal/interviews): what a link tells and
+// opens, and to whom. The timetable and the mails are that package's tests.
+
+type interviewDay struct {
+	t    *testing.T
+	c    *client
+	base string
+	d    map[string]any
+}
+
+func (i *interviewDay) do(method, path string, in any) map[string]any {
+	i.t.Helper()
+	r := i.c.do(method, i.base+path, in)
+	if r.status != 200 && r.status != 201 {
+		i.t.Fatalf("%s %s: %d %s", method, path, r.status, r.raw)
+	}
+	if r.body["applicants"] != nil {
+		i.d = r.body
+	}
+	return r.body
+}
+
+func (i *interviewDay) applicant(n int) map[string]any {
+	return i.d["applicants"].([]any)[n].(map[string]any)
+}
+
+func (i *interviewDay) room(n int) map[string]any { return i.d["rooms"].([]any)[n].(map[string]any) }
+
+func (i *interviewDay) interviewer(room int) map[string]any {
+	return i.room(room)["people"].([]any)[0].(map[string]any)
+}
+
+// ownPage is the API's address of somebody's page.
+func ownPage(p map[string]any) string {
+	_, token, _ := strings.Cut(p["link"].(string), interviews.PagePrefix)
+	return "/api/v1/interview/" + token
+}
+
+func newInterviewDay(t *testing.T, e *env, c *client) *interviewDay {
+	t.Helper()
+	made := must(t, c.do("POST", "/api/v1/interviews", map[string]any{"title": "Residency interviews", "day": "2032-01-14", "zone": "America/New_York"}), 201)
+	i := &interviewDay{t: t, c: c, base: fmt.Sprintf("/api/v1/interviews/%d", num(t, made.body, "id")), d: made.body}
+	for n, who := range []string{"Dr. Priya Nair", "Dr. Sam Okafor"} {
+		i.do("POST", "/rooms", map[string]any{"name": fmt.Sprintf("Room %d", n+1), "people": []any{map[string]any{"name": who, "email": fmt.Sprintf("doctor%d@example.org", n)}}})
+	}
+	i.do("POST", "/applicants", map[string]any{"people": []any{
+		map[string]any{"name": "Amara Osei", "email": "amara@example.org"}, map[string]any{"name": "Lucas Meyer", "email": "lucas@example.org"},
+		map[string]any{"name": "Hana Sato", "email": "hana@example.org"}}})
+	return i
+}
+
+// TestInterviewLinksTellNothing: whatever a person's link answers, now and
+// for what is added later, holds nothing of the other applicants, no
+// address, no conflict of interest and no score.
+func TestInterviewLinksTellNothing(t *testing.T) {
+	e, _ := callsEnv(t)
+	alex := newTalker(t, e, "alex")
+	i := newInterviewDay(t, e, alex.client)
+	// Hana never meets Dr. Nair; Lucas does not come after all.
+	i.do("PUT", fmt.Sprintf("/applicants/%d", num(t, i.applicant(2), "id")), map[string]any{"name": "Hana Sato", "email": "hana@example.org", "out": false,
+		"apart": []any{i.interviewer(0)["id"]}})
+	i.do("POST", "/timetable", nil)
+	if n := i.applicant(2)["has"].(float64); n != 1 {
+		t.Fatalf("Hana has %v interviews, one room is not for her", n)
+	}
+	now := time.Date(2032, 1, 14, 9, 30, 0, 0, mustZone(t, "America/New_York"))
+	e.app.Interviews.SetClock(func() time.Time { return now })
+
+	secret := []string{"Amara", "Lucas", "Hana", "Osei", "Meyer", "Sato", "@", "apart", "clash", "score", "undelivered", "/meet/"}
+	for n, own := range []string{"Amara Osei", "Lucas Meyer", "Hana Sato"} {
+		anon := e.client()
+		page := ownPage(i.applicant(n))
+		view := must(t, anon.do("GET", page, nil), 200)
+		answers := map[string]string{"their page": string(view.raw)}
+		if view.body["name"] != own || view.body["interviewer"] != false {
+			t.Fatalf("%s's page: %s", own, view.raw)
+		}
+		// Every call of the day, theirs or not, and leaving it.
+		for _, p := range i.d["places"].([]any) {
+			p := p.(map[string]any)
+			item := fmt.Sprintf("%s/items/r%d-%d", page, int(p["room"].(float64)), int(p["round"].(float64)))
+			r := anon.do("POST", item+"/call", map[string]any{"video": true})
+			theirs := p["applicant"] == i.applicant(n)["id"]
+			if want := map[bool]int{true: 200, false: 404}[theirs]; r.status != want && !(theirs && r.code() == "interview_not_now") {
+				t.Fatalf("%s into %s: %d %s", own, item, r.status, r.raw)
+			}
+			answers["a call"] += string(r.raw)
+			answers["leaving"] += string(anon.do("POST", item+"/calls/1/leave", nil).raw)
+		}
+		if n == 0 {
+			// The person is shown to be a guest by their number, which is
+			// all a call says of who is in it.
+			if !strings.Contains(answers["a call"], `"people"`) {
+				t.Fatalf("no call was joined: %s", answers["a call"])
+			}
+		}
+		boot := anon.do("GET", strings.TrimPrefix(page, "/api/v1"), nil)
+		answers["the page itself"] = string(boot.raw)
+		if boot.header.Get("Referrer-Policy") != "no-referrer" || boot.header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("the page's headers: %v", boot.header)
+		}
+		for what, text := range answers {
+			for _, word := range secret {
+				if !strings.Contains(own, word) && strings.Contains(text, word) {
+					t.Errorf("%s of %s says %q: %s", what, own, word, text)
+				}
+			}
+		}
+	}
+	// An interviewer reads the names of their own applicants, and no address.
+	text := string(must(t, e.client().do("GET", ownPage(i.interviewer(0)), nil), 200).raw)
+	if !strings.Contains(text, "Amara Osei") || strings.Contains(text, "Hana") || strings.Contains(text, "@") {
+		t.Fatalf("Dr. Nair's page: %s", text)
+	}
+}
+
+func mustZone(t *testing.T, name string) *time.Location {
+	t.Helper()
+	z, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return z
+}
+
+// TestInterviewCalls: each interview has a call of its own, open to its
+// people at its time and to nobody else; the organiser reaches every call;
+// none of them is in the Meetings page's lists.
+func TestInterviewCalls(t *testing.T) {
+	e, _ := callsEnv(t)
+	alex, ben := newTalker(t, e, "alex"), newTalker(t, e, "ben")
+	i := newInterviewDay(t, e, alex.client)
+	i.do("POST", "/timetable", nil)
+	zone := mustZone(t, "America/New_York")
+	now := time.Date(2032, 1, 14, 0, 0, 0, 0, zone)
+	e.app.Interviews.SetClock(func() time.Time { return now })
+	place := func(room, round int) (item string, who map[string]any) {
+		t.Helper()
+		for _, p := range i.d["places"].([]any) {
+			p := p.(map[string]any)
+			if p["room"] == i.room(room)["id"] && int(p["round"].(float64)) == round {
+				for n := range 3 {
+					if i.applicant(n)["id"] == p["applicant"] {
+						who = i.applicant(n)
+					}
+				}
+				return fmt.Sprintf("/items/r%d-%d", int(p["room"].(float64)), round), who
+			}
+		}
+		t.Fatalf("nothing in room %d round %d", room, round)
+		return "", nil
+	}
+	join := func(p map[string]any, item string, status int) int64 {
+		t.Helper()
+		r := must(t, e.client().do("POST", ownPage(p)+item+"/call", map[string]any{"video": true}), status)
+		if status != 200 {
+			return 0
+		}
+		return num(t, r.body, "call.id")
+	}
+	first, applicant := place(0, 0)
+	second, next := place(0, 1)
+	nair, okafor := i.interviewer(0), i.interviewer(1)
+
+	// 9:15: too early for both. Without the welcome the interviewer comes
+	// in at 9:21, ten minutes early; the applicant does not.
+	now = time.Date(2032, 1, 14, 9, 15, 0, 0, zone)
+	join(nair, first, 409)
+	now = now.Add(6 * time.Minute)
+	join(nair, first, 409)
+	i.do("PUT", "", map[string]any{"title": "Residency interviews", "day": "2032-01-14", "zone": "America/New_York", "starts": 570, "length": 20, "gap": 5, "each": 0, "events": []any{}})
+	call := join(nair, first, 200)
+	join(applicant, first, 409)
+	// The next one not yet, while this one can go on.
+	now = time.Date(2032, 1, 14, 9, 49, 0, 0, zone)
+	join(nair, second, 409)
+	now = time.Date(2032, 1, 14, 9, 21, 0, 0, zone)
+	// 9:30: the applicant, into the same call. Nobody else.
+	now = now.Add(9 * time.Minute)
+	if got := join(applicant, first, 200); got != call {
+		t.Fatalf("the applicant is in call %d, the interviewer in %d", got, call)
+	}
+	join(okafor, first, 404)
+	join(next, first, 404)
+	join(next, second, 409)
+	// A second visit is the same guest, not another.
+	join(applicant, first, 200)
+	var guests int
+	if err := e.app.Pool.QueryRow(t.Context(), `SELECT count(*) FROM talk_guests WHERE name = $1`, applicant["name"]).Scan(&guests); err != nil || guests != 1 {
+		t.Fatalf("%d guests for one applicant, %v", guests, err)
+	}
+	// 9:55, the next round: another call, and the first is closed to both.
+	now = time.Date(2032, 1, 14, 9, 55, 0, 0, zone)
+	if got := join(next, second, 200); got == call {
+		t.Fatal("the next applicant came into the call of the one before")
+	}
+	join(applicant, first, 409)
+	join(nair, first, 409)
+
+	// The organiser's way in, for each of them; nobody else's.
+	link := i.do("POST", first+"/join", nil)["link"].(string)
+	if !strings.Contains(link, "/meet/") {
+		t.Fatalf("link %s", link)
+	}
+	must(t, ben.do("POST", i.base+first+"/join", nil), 404)
+	must(t, ben.do("GET", i.base, nil), 404)
+	must(t, ben.do("POST", i.base+"/timetable", nil), 404)
+	must(t, ben.do("DELETE", i.base, nil), 404)
+	sameMeetings(t, "coming", meetingTitles(t, alex, "coming"))
+	sameMeetings(t, "past", meetingTitles(t, alex, "past"))
+
+	// Taken off the day while waiting: their page says so and opens nothing,
+	// and the others' times stay.
+	before := fmt.Sprint(i.d["rounds"])
+	i.do("PUT", fmt.Sprintf("/applicants/%d", num(t, next, "id")), map[string]any{"name": next["name"], "email": next["email"], "out": true, "apart": []any{}})
+	if after := fmt.Sprint(i.d["rounds"]); after != before {
+		t.Fatalf("rounds were %s, are %s", before, after)
+	}
+	join(next, second, 404)
+	if p := must(t, e.client().do("GET", ownPage(next), nil), 200).body; p["out"] != true || len(p["items"].([]any)) != 0 {
+		t.Fatalf("the page of somebody who does not come: %v", p)
+	}
+
+	// Deleted: every link is gone, and the calls with it.
+	must(t, alex.do("DELETE", i.base, nil), 204)
+	must(t, e.client().do("GET", ownPage(applicant), nil), 404)
+	var open int
+	if err := e.app.Pool.QueryRow(t.Context(), `SELECT count(*) FROM talk_meetings WHERE interview AND ended_at IS NULL`).Scan(&open); err != nil || open != 0 {
+		t.Fatalf("%d calls left open, %v", open, err)
+	}
+}
+
+// TestInterviewPeopleFile: names and addresses are read from what people
+// have, whatever its columns are called.
+func TestInterviewPeopleFile(t *testing.T) {
+	e := newEnv(t)
+	e.user("alex", false, "user")
+	c := e.client()
+	must(t, c.signin("alex", pw), 200)
+	for what, file := range map[string]string{
+		"headings":      "AAMC ID,Last Name,First Name,Email\n1,Osei,Amara,amara@example.org\n2,Meyer,Lucas,lucas@example.org\n",
+		"one name":      "Name;E-mail\nAmara Osei;amara@example.org\nLucas Meyer;lucas@example.org\n",
+		"no heading":    "Amara Osei\tamara@example.org\nLucas Meyer\tlucas@example.org\n",
+		"address first": "amara@example.org,Amara Osei\nlucas@example.org,Lucas Meyer\n",
+	} {
+		r := must(t, c.do("POST", "/api/v1/interviews/read", []byte(file)), 200)
+		got := []string{}
+		for _, p := range r.body["people"].([]any) {
+			p := p.(map[string]any)
+			got = append(got, fmt.Sprint(p["name"], " ", p["email"]))
+		}
+		if fmt.Sprint(got) != "[Amara Osei amara@example.org Lucas Meyer lucas@example.org]" {
+			t.Errorf("%s: %q", what, got)
+		}
+	}
+	must(t, c.do("POST", "/api/v1/interviews/read", []byte("\x00\x01\x02")), 422)
+}

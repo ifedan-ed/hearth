@@ -1,0 +1,202 @@
+// A person's own page on an interview day (/interview/<token>; docs/
+// interviews-plan.md): an applicant's or an interviewer's part of the
+// timetable, in their own time zone, and the way into each call at its
+// time. Their link is who they are: no account and no name to type. The
+// page asks again now and then, so a changed timetable is there by itself.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
+import { useUsable } from '../../lib/usable'
+import { Icon } from '../../ui/icons'
+import { Avatar, Badge, Button, ErrorText, Loading } from '../../ui/ui'
+import { browserZone, format, offsetAt } from '../calendar/tz'
+import type { Capture } from '../meet/capture'
+import { resumable, type Resume } from '../talk/call/resume'
+import { Brand } from '../Brand'
+import { standing, zoneName, type MyItem, type MyPage } from './iapi'
+import { bareName } from './names'
+import '../meet/meet.css'
+import './interviews.css'
+
+type Joining = Schemas['TalkJoining']
+
+const LiveView = lazy(() => import('../talk/call/LiveView'))
+const Ready = lazy(() => import('../meet/Ready'))
+
+// POLL: how often the page asks for the timetable again.
+const POLL = 20_000
+
+export default function MyDay({ token }: { token: string }) {
+  const base = `/interview/${encodeURIComponent(token)}`
+  const [day, setDay] = useState<MyPage | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  useUsable(!!day || !!error)
+  // ahead is how much the server's clock is before this one: its time
+  // decides when a call opens.
+  const [ahead, setAhead] = useState(0)
+  const [, tick] = useState(0)
+  const load = useCallback(() => api<MyPage>('GET', base).then((d) => {
+    setDay(d)
+    setAhead(Date.parse(d.now) - Date.now())
+    setError(null)
+  }, setError), [base])
+  useEffect(() => {
+    void load()
+    const seen = () => { if (document.visibilityState === 'visible') void load() }
+    const poll = setInterval(seen, POLL)
+    const second = setInterval(() => tick((n) => n + 1), 1000)
+    document.addEventListener('visibilitychange', seen)
+    return () => { clearInterval(poll); clearInterval(second); document.removeEventListener('visibilitychange', seen) }
+  }, [load])
+  useEffect(() => { document.title = day ? `${day.title} - Hearth Suite` : 'Hearth Suite' }, [day?.title])
+
+  const [inCall, setInCall] = useState(false)
+  const call = useCall(base, setInCall)
+  const ready = useRef<Capture | null>(null)
+  const [under, setUnder] = useState<HTMLElement | null>(null)
+  const [camera, setCamera] = useState(false)
+  const [checking, setChecking] = useState(false)
+
+  const zone = useMemo(browserZone, [])
+  const now = Date.now() + ahead
+  const items = day?.items ?? []
+  // A reload during a call comes back into it.
+  const back = useRef(false)
+  useEffect(() => {
+    if (!day || back.current) return
+    back.current = true
+    for (const it of day.items) {
+      const r = resumable(call.way(it))
+      if (r && standing(it, Date.now() + ahead) === 'open') return void call.join(it, null, r)
+    }
+  }, [day])
+
+  if (error && !day) {
+    const gone = error instanceof ApiError && [404, 410, 422].includes(error.status)
+    return <Frame><div className="meet-card iv-gone"><h1>{gone ? 'This link opens nothing' : 'The page could not be opened'}</h1>{gone ? <p className="meet-muted">Ask the organiser for a new one.</p> : <ErrorText error={error} />}</div></Frame>
+  }
+  if (!day) return <Frame><Loading /></Frame>
+  const open = items.filter((it) => it.opens && standing(it, now) === 'open')
+  // The latest to begin is where they belong now.
+  const current = open.at(-1)
+  const next = items.find((it) => Date.parse(it.start) > now && it !== current)
+  const shown = current ?? next
+  const video = items.some((it) => it.opens && standing(it, now) !== 'past')
+  const preparing = !inCall && video && (checking || !!current || (!!next?.opens && standing(next, now) === 'soon'))
+  const other = offsetAt(now, zone) !== offsetAt(now, day.zone)
+  const time = (t: string) => format(Date.parse(t), zone, { hour: 'numeric', minute: '2-digit' })
+  const date = (t: string) => format(Date.parse(t), zone, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  return (
+    <Frame>
+      <div className="iv-hello">
+        <h1>{day.name}</h1>
+        <p>{day.title}, organised by {day.organiser}</p>
+        {items.length > 0 && <p className="meet-muted">{date(items[0].start)}{other && ` · ${zoneName(zone)} time`}</p>}
+      </div>
+      {day.out || !items.length ? <p className="iv-hello">{day.out ? 'You are no longer on this interview day.' : 'Your timetable is not ready yet.'}</p> : (
+        <>
+          <section className="card iv-next" data-surface="card" aria-label="Next">
+            {shown ? (
+              <div className="iv-next-head">
+                <Avatar name={bareName(shown.with[0] ?? shown.title)} size={48} />
+                <div><span className="muted">{current ? 'Now' : 'Next'}, {time(shown.start)}</span><h2>{shown.with.join(' and ') || shown.title}</h2></div>
+                {!current && <Badge tone="accent">{until(Date.parse(shown.start) - now)}</Badge>}
+              </div>
+            ) : <h2 className="iv-over">Your day is over</h2>}
+            {preparing && (
+              <Suspense fallback={<div className="meet-preview" />}>
+                <Ready key={String(call.been)} name={bareName(day.name)} quiet={call.been} hold={ready} under={under} onCamera={setCamera} />
+              </Suspense>
+            )}
+            {current && (
+              <div className="meet-form">
+                <ErrorText error={call.error} />
+                <Button kind="primary" icon={camera ? 'video' : 'phone'} busy={call.joining} onClick={() => void call.join(current, ready.current)}>Join</Button>
+              </div>
+            )}
+            {!current && shown?.opens && <p className="iv-by" role="status">Opens at {time(shown.opens)}</p>}
+            {video && !preparing && !inCall && <div className="meet-form"><Button icon="video" onClick={() => setChecking(true)}>Check camera and microphone</Button></div>}
+            {preparing && <div ref={setUnder} className="meet-form" />}
+          </section>
+          <section aria-label="Your day">
+            <div className="iv-head"><h2>Your day</h2></div>
+            <ol className="card iv-list" data-surface="card">
+              {items.map((it) => {
+                const past = standing(it, now) === 'past'
+                return (
+                  <li key={it.id} className={it === shown ? 'iv-on' : past ? 'iv-past' : undefined}>
+                    <span className="iv-time">{time(it.start)}</span>
+                    <span className="iv-what"><b>{it.with.join(' and ') || it.title}</b><span>{[it.room, `until ${time(it.end)}`].filter(Boolean).join(' · ')}</span></span>
+                    {past ? <Icon name="check" label="Over" /> : it === shown && <Badge tone="accent">{current ? 'Now' : 'Next'}</Badge>}
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
+        </>
+      )}
+      {inCall && <Suspense fallback={null}><LiveView full /></Suspense>}
+    </Frame>
+  )
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  return <div className="meet-page iv-page"><header className="meet-bar"><Brand small /></header><main className="iv-mine">{children}</main></div>
+}
+
+// until says how long it is to something: days, hours or minutes.
+function until(ms: number): string {
+  const min = Math.ceil(ms / 60_000)
+  if (min < 60) return `In ${min} min`
+  if (min < 1440) return `In ${Math.floor(min / 60)} h ${min % 60} min`
+  const days = Math.floor(min / 1440)
+  return days === 1 ? 'In 1 day' : `In ${days} days`
+}
+
+// useCall joins one of the page's calls and leaves it (talk/call/live.ts,
+// loaded with the first press). been: a call was on here, so the camera
+// does not open by itself after it.
+function useCall(base: string, setInCall: (on: boolean) => void) {
+  const [joining, setJoining] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const [been, setBeen] = useState(false)
+  const stop = useRef<(() => void) | null>(null)
+  useEffect(() => () => stop.current?.(), [])
+  const way = (it: MyItem) => `interview:${base}/${it.id}`
+  const join = async (it: MyItem, ready: Capture | null, restore?: Resume) => {
+    const at = `${base}/items/${it.id}`
+    const attempt = crypto.randomUUID()
+    const camera = restore?.video ?? !!ready?.get().camera.on
+    const ticket = () => api<Joining>('POST', `${at}/call`, { video: camera }, { headers: { 'X-Talk-Attempt': attempt } })
+    const leave = (id: number, page: boolean, cancel: boolean) => fetch(`/api/v1${at}/calls/${id}/leave`, {
+      method: 'POST', credentials: 'same-origin', keepalive: page,
+      headers: { 'X-CSRF-Token': csrfToken(), 'X-Talk-Attempt': attempt, 'X-Talk-Cancel': String(cancel) },
+    }).then(() => {}, () => {})
+    setJoining(true)
+    setError(null)
+    try {
+      let given: Joining | null = await ticket()
+      const live = await import('../talk/call/live')
+      stop.current ??= live.subscribe(() => {
+        setInCall(!!live.getLive())
+        if (live.getLive()) setBeen(true)
+      })
+      await live.enterBy(0, camera, {
+        title: it.room ? `${it.title}, ${it.room}` : it.title, direct: false, mini: false, noAnswer: 0, layer: () => {}, resume: way(it), restore,
+        start: restore ? undefined : ready?.take(),
+        // The first join has its ticket; a later one (back after a lost
+        // connection) asks again.
+        join: async () => {
+          const j = given ?? await ticket()
+          given = null
+          return { j, key: null }
+        },
+        leave: (c, page) => leave(c.id, page, live.getLive()?.phase !== 'in'),
+      })
+    } catch (e) {
+      setError(e)
+    } finally {
+      setJoining(false)
+    }
+  }
+  return { join, way, joining, error, been }
+}

@@ -98,8 +98,9 @@ var All = []App{
 		// Appointments, whose links go on (Talk's entry). A meeting server
 		// reports below its address.
 		ID: "meetings", Name: "Meetings",
-		API: []string{"/meetings"}, Except: []string{"/meetings/plugnmeet"}, Pages: []string{"/meetings"},
-		Stops: []string{"No list of past meetings, and no Meet now", "Meeting links from Calendar and Appointments go on"},
+		// Interview days are its own, with the pages of the people in them.
+		API: []string{"/meetings", "/interviews", "/interview"}, Except: []string{"/meetings/plugnmeet"}, Pages: []string{"/meetings"}, Public: []string{"/interview"},
+		Stops: []string{"No list of past meetings, and no Meet now", "Links of interview days say they are not available", "Meeting links from Calendar and Appointments go on"},
 	},
 	{
 		ID: "contacts", Name: "Contacts",

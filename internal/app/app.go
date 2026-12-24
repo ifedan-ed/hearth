@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hearth/internal/interviews"
 	"hearth/internal/moderation"
 	"hearth/internal/orgpolicy"
 	"hearth/internal/signinways"
@@ -212,6 +213,8 @@ type App struct {
 	Sched *sched.Service
 	// Appointments is booking pages and date polls (internal/appointments).
 	Appointments *appointments.Service
+	// Interviews is Meetings' interview days (internal/interviews).
+	Interviews *interviews.Service
 	// Spaces is SharePoint's part (internal/spaces).
 	Spaces *spaces.Service
 	// Moderation checks comments under Spaces' pages (internal/moderation).
@@ -679,7 +682,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		apptMail = a.Apps.Mail("appointments", mailer)
 	}
 	a.Appointments = appointments.New(appointments.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: apptMail, Notes: a.notes, Jobs: a.Jobs,
-		Limit: publink.NewLimiter(a.KV, "appt"), AddressLimit: publink.NewLimiterOf(a.KV, "apptmail", appointments.AddressMails, appointments.AddressWindow), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
+		Limit: publink.NewLimiter(a.KV, "appt"), AddressLimit: publink.NewAddressLimiter(a.KV), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
 	a.Appointments.Register()
 	a.Mounts = mounts.New(a.Pool, a.KV, box, a.Files, cfg.Files.LocalRoots, cfg.Origin(), cfg.Files.OwnStorageAllowPrivate)
 	// Spaces: a space is made with each team, in the team's transaction
@@ -1153,6 +1156,15 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	}})
 	a.PIM.AddHook(talkMeetings{t: meetingCalendar, pim: a.PIM, log: a.Log})
 	a.Appointments.SetMeetings(meetingCalendar)
+	// Meetings' interview days: their calls are Talk's meetings, and what
+	// they mail to an address counts with what booking pages do.
+	var interviewMail interviews.Mailer
+	if mailer != nil {
+		interviewMail = a.Apps.Mail("meetings", mailer)
+	}
+	a.Interviews = interviews.New(interviews.Deps{Pool: a.Pool, Calls: meetingCalendar, Mailer: interviewMail, Jobs: a.Jobs,
+		AddressLimit: publink.NewAddressLimiter(a.KV), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
+	a.Interviews.Register()
 	// The weekly summary for admins, through the same mail as invitations,
 	// with its checks on what this deploy has set up.
 	a.Digest = digest.New(digest.Deps{Pool: a.Pool, Mailer: mailer, Jobs: a.Jobs, Origin: cfg.Origin(), Checks: a.digestChecks(), Log: a.Log,
@@ -1336,7 +1348,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
 	api := httpapi.New(mux, httpapi.Deps{Apps: a.Apps, Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, SavedPages: a.SavedPages, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
-		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
+		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, Interviews: a.Interviews, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
 		// One install asks for three things; a link is for a few people.

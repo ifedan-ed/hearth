@@ -20,7 +20,7 @@
 -- name: MeetingsPast :many
 SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at FROM (
     (SELECT 1 AS src, m.id, m.starts_at AS at FROM talk_meetings m
-     WHERE m.owner_id = sqlc.arg(user_id)::bigint AND NOT m.repeats AND m.ends_at IS NOT NULL AND m.title ILIKE sqlc.arg(title_like)::text
+     WHERE m.owner_id = sqlc.arg(user_id)::bigint AND NOT m.interview AND NOT m.repeats AND m.ends_at IS NOT NULL AND m.title ILIKE sqlc.arg(title_like)::text
        AND m.starts_at >= sqlc.arg(since)::timestamptz AND m.starts_at <= sqlc.arg(before)::timestamptz
        AND (m.starts_at, 1, m.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_src)::int, sqlc.arg(before_id)::bigint)
        AND (m.ended_at IS NOT NULL OR m.ends_at <= sqlc.arg(now)::timestamptz)
@@ -76,7 +76,7 @@ ORDER BY at DESC, src DESC, id DESC LIMIT sqlc.arg(n)::int;
 -- name: MeetingsComing :many
 SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at FROM (
     (SELECT 1 AS src, m.id, m.starts_at AS at FROM talk_meetings m
-     WHERE m.owner_id = sqlc.arg(user_id)::bigint AND m.ended_at IS NULL AND m.room_id IS NOT NULL
+     WHERE m.owner_id = sqlc.arg(user_id)::bigint AND NOT m.interview AND m.ended_at IS NULL AND m.room_id IS NOT NULL
        AND (m.expires_at IS NULL OR m.expires_at > sqlc.arg(now)::timestamptz)
        AND (m.repeats OR (m.starts_at > sqlc.arg(now)::timestamptz - interval '7 days' AND m.ends_at IS NOT NULL
          AND (m.ends_at > sqlc.arg(now)::timestamptz OR EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL AND c.people <> '{}'))))

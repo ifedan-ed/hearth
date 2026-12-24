@@ -9,6 +9,9 @@ package publink
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"strings"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -53,4 +56,31 @@ func (l *Limiter) Allow(ctx context.Context, key string) (bool, error) {
 		return true, err
 	}
 	return n <= l.limit, nil
+}
+
+// What people without an account can be mailed at one address, over every
+// app that writes to addresses it was only given (Appointments' bookers,
+// Meetings' interview days, counted together): more than anybody booking,
+// moving and cancelling a few appointments a day needs.
+const (
+	AddressMails  = 10
+	AddressWindow = 24 * time.Hour
+)
+
+// NewAddressLimiter is the count AddressMails names, by AddressKey.
+func NewAddressLimiter(c valkey.Client) *Limiter {
+	return NewLimiterOf(c, "apptmail", AddressMails, AddressWindow)
+}
+
+// AddressKey names a mailbox to the counter: a hash, so no address goes to
+// it. The part after a "+" names the same mailbox. "" for what is no
+// address.
+func AddressKey(address string) string {
+	name, host, _ := strings.Cut(strings.ToLower(strings.TrimSpace(address)), "@")
+	if host == "" {
+		return ""
+	}
+	name, _, _ = strings.Cut(name, "+")
+	sum := sha256.Sum256([]byte(name + "@" + host))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
 }

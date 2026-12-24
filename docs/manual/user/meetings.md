@@ -49,6 +49,78 @@ connected under [Meetings in Settings](settings.md#meetings). Google
 Meet, Zoom, Microsoft Teams and Webex take a moment to prepare the
 meeting.
 
+## Holding a day of interviews
+
+Interviews plans a day on which applicants go from one interviewer to the
+next, as for a residency place or a job. Hearth works out the timetable, and
+everybody gets a link of their own to their part of it. Nobody but you needs
+a Hearth account.
+
+![An interview day with its rooms, applicants and timetable.](../images/interviews-day.png)
+
+### Setting up the day
+
+1. In Meetings, open Interviews and select New interview day.
+2. Type a Name, choose the Date and select Create.
+3. Under Times, set the First interview, how long an Interview takes and the
+   time Between. Interviews each is how many interviews an applicant has;
+   leave it empty for one in every room. Times are saved as you leave a field.
+4. Under Together, select Add for what everybody does at one time, such as a
+   break or a social hour. Turn on Video call if it is held in a call.
+   The interviews go round these times.
+5. Select Add room, type the Interviewer and their Email, and select Save. A
+   room can have several interviewers.
+6. Select Add applicants. Type or paste one person a line, the name and the
+   email address, or select Import a file for a CSV or Excel file.
+7. Select Work out timetable.
+
+If an applicant must not meet an interviewer, select the applicant and tick
+the interviewer under Never with, before you work the timetable out.
+
+### Changing the timetable by hand
+
+Select a place in the timetable and choose who comes, or Free. An applicant
+who had this room at another time changes places with whoever was here. A place
+set by hand has a pin, and Work out again leaves it as it is.
+
+If somebody is in two rooms at once, or in a room they are kept apart from,
+both places say so and the links cannot be sent until it is put right.
+
+If an applicant withdraws, open them and turn on Does not come. Their places
+become free and everybody else keeps their times.
+
+### Sending the links
+
+Select Send links. Each person gets a mail with their own link, and the list
+says Link sent. Not delivered means that the mail did not go out: open the
+person and select Copy link to give it to them another way. New link makes the
+old one stop working.
+
+The page behind a link always shows the timetable as it is now, so a change
+needs no new mail. Applicants see their own times and interviewers, never the
+other applicants.
+
+> Note: Hearth sends at most ten such mails a day to one address, together
+> with those of booking pages.
+
+### On the day
+
+People open their link. It shows their timetable in their own time zone, what
+is next, and a check of their camera and microphone. At its time each
+interview has a Join button. An interviewer can come in ten minutes earlier,
+an applicant when it begins. Each interview is a call of its own: nobody
+else's link opens it.
+
+To come into a call yourself, select its place in the timetable and then Join
+the call, or Join beside a welcome or a social hour. The address that opens
+can be given to others too, such as residents at a social hour; it lets
+anybody in who has it.
+
+### Deleting the day
+
+Open the day and select Delete interview day. Its people, their links and the
+timetable are deleted.
+
 ## Looking up a past meeting
 
 Past lists the meetings of the last year, newest first, by month. Type in
@@ -103,3 +175,7 @@ It does not keep how long anyone stayed or anything said. Only the
 organiser sees who came. All of it is deleted a year after the meeting
 ended, when the organiser deletes the meeting, or, for one person, when
 their Hearth account is deleted.
+
+Of an interview day Hearth keeps the names and addresses you typed and the
+timetable, until you delete the day. The people in it have no Hearth account
+and see no more than their own page.

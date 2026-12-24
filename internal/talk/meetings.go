@@ -588,6 +588,27 @@ func (s *Service) MeetingGuestJoin(ctx context.Context, token, name string) (Mee
 	return MeetingGuestSession{Token: secret, Name: name}, nil
 }
 
+// NamedGuest is somebody another part of Hearth lets into a meeting under a
+// name it vouches for (an interview day's people), known there by a secret
+// of its making: the same secret is the same person, whenever they come back.
+func (s *Service) NamedGuest(ctx context.Context, token, secret, name string) (Visitor, error) {
+	v, err := s.MeetingGuest(ctx, token, secret)
+	if !errors.Is(err, ErrNoGuest) {
+		return v, err
+	}
+	q := store.New(s.d.Pool)
+	m, err := s.openMeeting(ctx, q, token)
+	if err != nil {
+		return Visitor{}, err
+	}
+	_, err = q.TalkGuestAdd(ctx, store.TalkGuestAddParams{RoomID: *m.RoomID, Name: name, TokenHash: guestHash(secret), Link: token})
+	if err != nil && !db.IsUniqueViolation(err) {
+		return Visitor{}, err
+	}
+	// Somebody pressing twice was added by the other press.
+	return s.MeetingGuest(ctx, token, secret)
+}
+
 // MeetingGuest is the guest a token belongs to in this meeting, while it
 // is open; ErrNoGuest otherwise (another meeting's or a chat's guest too).
 func (s *Service) MeetingGuest(ctx context.Context, token, secret string) (Visitor, error) {

@@ -835,6 +835,11 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   const poll = await a.call('POST', '/appointments/polls', { title: 'Team dinner before the holidays', description: '', location: 'The Old Mill', zone: 'Europe/London', calendarId: cal,
     options: [{ start: at(3, 18), end: at(3, 20) }, { start: at(4, 18), end: at(4, 20) }] })
   await a.call('POST', `/pim/calendars/${cal}/events`, { title: 'The extension at the back of the house, second look at the drawings', start: at(2, 9).slice(0, 19), end: at(2, 10).slice(0, 19), timeZone: 'UTC', location: 'https://us02web.zoom.us/j/5550100?pwd=a-very-long-password-in-the-address-of-the-meeting' })
+  // An interview day with long names, worked out.
+  const iv = (await a.call('POST', '/interviews', { title: 'Family medicine residency, second day of interviews', day: at(9, 9).slice(0, 10), zone: 'America/New_York' })).id as number
+  await a.call('POST', `/interviews/${iv}/rooms`, { name: 'Room 1', people: [{ name: 'Dr. Bartholomew Featherstonehaugh-Cholmondeley', email: 'bartholomew.featherstonehaugh@example.org' }] })
+  const ivDay = await a.call('POST', `/interviews/${iv}/applicants`, { people: [{ name: 'Maximiliana Oluwaseun-Vandenberghe', email: 'maximiliana.oluwaseun@example.org' }, { name: 'Bo Li', email: 'bo@example.org' }] })
+  await a.call('POST', `/interviews/${iv}/timetable`)
   await a.dispose()
   for (const [path, name] of [['/appointments', 'appointments'], ['/appointments/bookings', 'appointments-bookings'], ['/appointments/bookings/past', 'appointments-bookings-past'], ['/appointments/polls', 'appointments-polls'],
     [`/appointments/pages/${pg.id}`, 'appointments-editor'], ['/appointments/polls/new', 'appointments-poll-new'], [`/appointments/polls/${poll.id}`, 'appointments-poll']]) {
@@ -861,11 +866,42 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
     await page.waitForTimeout(400)
     await w.step('meetings-start')
   })
+  // Interview days (screens/interviews): the list, one day and its editors.
+  await w.part('interviews', async () => {
+    await page.goto('/meetings/interviews')
+    await expect(page.getByRole('link', { name: 'Family medicine residency, second day of interviews' })).toBeVisible()
+    await w.step('interviews-list')
+    await page.goto(`/meetings/interviews/${iv}`)
+    await expect(page.getByText('No clashes')).toBeVisible()
+    await w.step('interviews-day')
+    for (const [button, dialog] of [['Times', 'Times'], ['Rooms', 'Rooms'], ['Applicants', 'Applicants']]) {
+      await page.getByRole('button', { name: button }).first().click()
+      await expect(page.getByRole('dialog', { name: dialog })).toBeVisible()
+      await page.waitForTimeout(400)
+      await w.step(`interviews-${dialog.toLowerCase()}`)
+      if (dialog === 'Applicants') {
+        await page.getByRole('dialog', { name: dialog }).getByRole('button', { name: /^Maximiliana/ }).click()
+        await expect(page.getByLabel('Email')).toBeVisible()
+        await page.waitForTimeout(400)
+        await w.step('interviews-applicant')
+      }
+      await page.goto(`/meetings/interviews/${iv}`)
+      await expect(page.getByText('No clashes')).toBeVisible()
+    }
+    await page.locator('.iv-table .iv-press').first().getByRole('button').click()
+    await page.waitForTimeout(400)
+    await w.step('interviews-place')
+  })
   await w.part('appointments nav', async () => { await page.goto('/appointments'); await openNav(page); await w.step('appointments-nav'); await closeNav(page) })
   // The public pages, as someone without an account opens them.
   const ctx = await browser.newContext({ ...info.project.use, baseURL })
   const pub = await ctx.newPage()
   const pw = new Walk(pub, info)
+  await pw.part('interviews public', async () => {
+    await pub.goto(new URL(ivDay.applicants[0].link).pathname)
+    await expect(pub.getByRole('heading', { level: 1, name: 'Maximiliana Oluwaseun-Vandenberghe' })).toBeVisible()
+    await pw.step('interviews-mine')
+  })
   await pw.part('appointments public', async () => {
     await pub.goto(pg.url)
     await expect(pub.locator('.days')).toBeVisible()

@@ -20,7 +20,8 @@
   ],
   "meetings": [
     {"path": "/meetings/:meeting", "says": "This meeting doesn't exist"},
-    {"path": "/meetings/past/:meeting", "says": "This meeting doesn't exist"}
+    {"path": "/meetings/past/:meeting", "says": "This meeting doesn't exist"},
+    {"path": "/meetings/interviews/:interview", "says": "This interview day doesn't exist"}
   ],
   "appointments": [
     {"path": "/appointments/pages/:bookingPage", "says": "This booking page doesn't exist"},

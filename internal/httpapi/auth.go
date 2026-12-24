@@ -14,6 +14,7 @@ import (
 	"hearth/internal/auth/session"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/interviews"
 	"hearth/internal/lookback"
 	"hearth/internal/mailapp"
 	"hearth/internal/office"
@@ -328,8 +329,8 @@ func (s *Server) themingFor(ctx context.Context, userID int64) *theming.Effectiv
 }
 
 // linkBoot is the first screen's data of a link's page (an end-to-end
-// link's, a Talk meeting's, a public link's); ok is false for every other
-// page.
+// link's, a Talk meeting's, an interview day's, a public link's); ok is
+// false for every other page.
 func (s *Server) linkBoot(r *http.Request) (Boot, bool) {
 	if token, ok := strings.CutPrefix(r.URL.Path, ELinkPagePrefix); ok && s.elinks != nil {
 		// An end-to-end link's page: its facts, nobody's session.
@@ -340,6 +341,18 @@ func (s *Server) linkBoot(r *http.Request) (Boot, bool) {
 		// small app, for everyone with the link, signed in here or not;
 		// a signed-in visitor's CSRF token so they join as themselves.
 		b := Boot{Apps: []App{}, Public: &PublicBoot{Token: strings.Trim(token, "/"), Meeting: true}}
+		if c, err := r.Cookie(s.cookieName); err == nil {
+			if sess, err := s.auth.Sessions().GetBrowser(r.Context(), c.Value); err == nil && sess != nil {
+				b.CSRF = sess.CSRF
+			}
+		}
+		return b, true
+	}
+	if token, ok := interviews.PageToken(r.URL.Path); ok && s.interviews != nil {
+		// An interview day's page: whoever holds the link, never as the
+		// account this browser is signed in with, whose CSRF token its
+		// requests carry all the same, as the browser sends the cookie.
+		b := Boot{Apps: []App{}, Public: &PublicBoot{Token: token, Interview: true}}
 		if c, err := r.Cookie(s.cookieName); err == nil {
 			if sess, err := s.auth.Sessions().GetBrowser(r.Context(), c.Value); err == nil && sess != nil {
 				b.CSRF = sess.CSRF

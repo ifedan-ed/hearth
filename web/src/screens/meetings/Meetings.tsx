@@ -4,10 +4,12 @@
 // the middle, the one thing to do on the right. A meeting's name opens
 // everything Hearth knows of it.
 //
-// Routes: /meetings (coming up), /meetings/<key>, /meetings/past and
-// /meetings/past/<key>: a past meeting opens beside the list where there is
-// room for both, and in its place where there is not.
-import { useEffect, useMemo, useState } from 'react'
+// Routes: /meetings (coming up), /meetings/<key>, /meetings/interviews
+// (screens/interviews), /meetings/past and /meetings/past/<key>: a past
+// meeting opens beside the list where there is room for both, and in its
+// place where there is not.
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -25,6 +27,11 @@ import './meetings.css'
 
 export default function Meetings({ path }: ScreenProps) {
   const wide = useWide()
+  // /meetings/interviews and /meetings/interviews/<id>: interview days,
+  // each its own chunk.
+  const interview = match('/meetings/interviews/:id', path)?.id
+  if (interview) return <AppFrame className="iv"><Suspense fallback={<Loading />}><InterviewDay key={interview} id={Number(interview)} /></Suspense></AppFrame>
+  if (match('/meetings/interviews', path)) return <AppFrame className="mtg mtg-lists"><Interviews /></AppFrame>
   const past = path === '/meetings/past' || path.startsWith('/meetings/past/')
   const key = match(past ? '/meetings/past/:key' : '/meetings/:key', path)?.key
   const alone = !!key && !(past && wide)
@@ -32,6 +39,19 @@ export default function Meetings({ path }: ScreenProps) {
     <AppFrame className={alone ? 'mtg' : 'mtg mtg-lists'}>
       {alone ? <MeetingDetail key={key} id={key} /> : past ? <Past key="past" open={key} wide={wide} /> : <Coming key="coming" />}
     </AppFrame>
+  )
+}
+
+const InterviewDays = lazy(() => import('../interviews/Days'))
+const InterviewDay = lazy(() => import('../interviews/DayPage'))
+
+function Interviews() {
+  const [adding, setAdding] = useState(false)
+  return (
+    <Page title="Meetings" action={<Button kind="primary" icon="plus" onClick={() => setAdding(true)}>New interview day</Button>}>
+      <Tabs at="interviews" />
+      <Suspense fallback={<Loading />}><InterviewDays adding={adding} onAdded={() => setAdding(false)} /></Suspense>
+    </Page>
   )
 }
 
@@ -49,11 +69,14 @@ function useWide() {
   return wide
 }
 
-function Tabs({ past }: { past?: boolean }) {
+const TABS = [['coming', '/meetings', 'Coming up'], ['past', '/meetings/past', 'Past'], ['interviews', '/meetings/interviews', 'Interviews']] as const
+
+function Tabs({ at }: { at: (typeof TABS)[number][0] }) {
+  // Guests are invited to meetings and hold no interviews.
+  const tabs = currentBoot()?.user?.kind === 'guest' ? TABS.slice(0, 2) : TABS
   return (
     <nav className="tabs" aria-label="Meetings">
-      <Link href="/meetings" className={past ? undefined : 'active'} aria-current={past ? undefined : 'page'}>Coming up</Link>
-      <Link href="/meetings/past" className={past ? 'active' : undefined} aria-current={past ? 'page' : undefined}>Past</Link>
+      {tabs.map(([id, href, name]) => <Link key={id} href={href} className={at === id ? 'active' : undefined} aria-current={at === id ? 'page' : undefined}>{name}</Link>)}
     </nav>
   )
 }
@@ -93,7 +116,7 @@ function Coming() {
   }, [data, zone])
   return (
     <Page title="Meetings" action={<Button kind="primary" icon="video" onClick={() => setStarting(true)}>Meet now</Button>}>
-      <Tabs />
+      <Tabs at="coming" />
       {error ? <ErrorText error={error} /> : !data ? <Loading /> : !groups.length ? <Empty icon="video" text="No coming meetings" /> : groups.map((g, i) => (
         <section key={g.name} className="mtg-group" aria-label={g.name}>
           <h2>{g.name}</h2>
@@ -182,7 +205,7 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
   )
   return (
     <Page title="Meetings">
-      <Tabs past />
+      <Tabs at="past" />
       {/* One shape with and without a meeting beside the list: the find field
           keeps the focus while a search finds nothing. */}
       <div className={shown && 'mtg-split'}>

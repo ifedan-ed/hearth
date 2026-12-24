@@ -9,6 +9,7 @@ import (
 
 	"hearth/internal/audit"
 	"hearth/internal/auth"
+	"hearth/internal/interviews"
 	"hearth/internal/pim"
 )
 
@@ -180,7 +181,7 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 		path := r.URL.Path
 		_, meeting := pim.MeetingPageToken(path)
 		if strings.HasPrefix(path, "/p/") || meeting ||
-			strings.HasPrefix(path, "/s/") || strings.HasPrefix(path, Prefix+"/talk/meet/") {
+			strings.HasPrefix(path, "/s/") || strings.HasPrefix(path, interviews.PagePrefix) || strings.HasPrefix(path, Prefix+"/talk/meet/") {
 			referrer = "no-referrer"
 			h.Set("Cache-Control", "no-store")
 		}

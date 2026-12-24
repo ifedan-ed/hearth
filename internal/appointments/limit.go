@@ -11,17 +11,8 @@ package appointments
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"strings"
-	"time"
-)
 
-// What visitors can have mailed to one address: more than somebody
-// booking, moving and cancelling a few appointments a day needs.
-const (
-	AddressMails  = 10
-	AddressWindow = 24 * time.Hour
+	"hearth/internal/publink"
 )
 
 // allowed asks the limiter; a limiter that cannot answer lets the
@@ -31,16 +22,13 @@ func (s *Service) allowed(ctx context.Context, key string) bool {
 }
 
 // addressAllowed counts a mail a visitor causes to an address, whichever
-// page it comes from. The part after a "+" names the same mailbox. Only a
-// hash of the address goes to the counter.
+// page it comes from (publink.AddressMails).
 func (s *Service) addressAllowed(ctx context.Context, address string) bool {
-	name, host, _ := strings.Cut(strings.ToLower(strings.TrimSpace(address)), "@")
-	if host == "" {
+	key := publink.AddressKey(address)
+	if key == "" {
 		return true // no address: the form says so
 	}
-	name, _, _ = strings.Cut(name, "+")
-	sum := sha256.Sum256([]byte(name + "@" + host))
-	return s.within(ctx, s.addressLimit, base64.RawURLEncoding.EncodeToString(sum[:16]))
+	return s.within(ctx, s.addressLimit, key)
 }
 
 func (s *Service) within(ctx context.Context, l Limiter, key string) bool {

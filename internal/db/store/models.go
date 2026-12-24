@@ -1070,6 +1070,62 @@ type IndexTidy struct {
 	Removed    int64
 }
 
+type InterviewApart struct {
+	ApplicantID   int64
+	InterviewerID int64
+}
+
+type InterviewDay struct {
+	ID        int64
+	OwnerID   int64
+	Title     string
+	HeldOn    pgtype.Date
+	Zone      string
+	Starts    int32
+	Length    int32
+	Gap       int32
+	Each      int32
+	CreatedAt time.Time
+}
+
+type InterviewEvent struct {
+	ID        int64
+	DayID     int64
+	Title     string
+	Starts    int32
+	Length    int32
+	Who       string
+	Video     bool
+	MeetingID *int64
+}
+
+type InterviewPerson struct {
+	ID          int64
+	DayID       int64
+	RoomID      *int64
+	Name        string
+	Email       string
+	Out         bool
+	LinkNo      int32
+	TokenHash   []byte
+	SentAt      *time.Time
+	Undelivered bool
+}
+
+type InterviewPlace struct {
+	RoomID      int64
+	Round       int32
+	ApplicantID *int64
+	Fixed       bool
+	MeetingID   *int64
+}
+
+type InterviewRoom struct {
+	ID    int64
+	DayID int64
+	Name  string
+}
+
 type Invite struct {
 	ID           int64
 	Email        string
@@ -2911,6 +2967,7 @@ type TalkMeeting struct {
 	JitsiRoomID               *string
 	BigbluebuttonRecording    bool
 	Repeats                   bool
+	Interview                 bool
 }
 
 type TalkMeetingEvent struct {

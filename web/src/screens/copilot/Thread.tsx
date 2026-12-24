@@ -337,7 +337,8 @@ function AnswerTools({ turn, text, copy, actions, last, more }: { turn: Turn; te
   )
 }
 
-function copyText(t: string) {
+// copyText is also the screen's copy key (Copilot.tsx).
+export function copyText(t: string) {
   void navigator.clipboard?.writeText(t).then(() => toast('Copied'), () => {})
 }
 
