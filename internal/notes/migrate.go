@@ -379,7 +379,7 @@ func (s *Service) migrateSection(ctx context.Context, u files.User, sec files.No
 		if err != nil {
 			return err
 		}
-		rw := s.linkWriter(ctx, e)
+		rw := s.linkWriter(ctx, u, e)
 		links, broken := 0, 0
 		for _, id := range doc.NoteIDs(f.Doc) {
 			if strings.HasPrefix(rw(doc.NoteScheme+id), doc.WikiScheme) {
@@ -573,7 +573,7 @@ func (s *Service) upgradeLinks(ctx context.Context, u files.User, id string) (bo
 	if err != nil {
 		return false, err
 	}
-	saved, err := s.write(ctx, u, id, n, f, doc.MapLinks(f.Doc, s.linkWriter(ctx, e)), doc.MetaChange{})
+	saved, err := s.write(ctx, u, id, n, f, doc.MapLinks(f.Doc, s.linkWriter(ctx, u, e)), doc.MetaChange{})
 	return saved.Written, err
 }
 

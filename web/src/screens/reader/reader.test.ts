@@ -9,7 +9,17 @@ import { epubPercent, pdfPercent, sentences } from './api'
 import { isPrint } from './keep'
 import { LayerText } from './layer'
 import { readingOrder, type Box } from './order'
-import { foundAround, foundNth, locate, pickFound, TextMap, wrap } from './text'
+import { foundAround, foundNth, locate, passageIn, pickFound, TextMap, wrap } from './text'
+
+describe('passageIn', () => {
+  it('finds the passage a link carries, not the same words elsewhere, whatever stands between them', () => {
+    const text = 'A lantern by day.At midnight the\n  kestrels tore the lantern\u00a0(ours) from the mast.'
+    const found = passageIn(text, 'midnight the kestrels tore the lantern (ours) from', 'kestrels lantern')!
+    expect(found.map((f) => text.slice(f.start, f.end))).toEqual(['kestrels', 'lantern'])
+    expect(found[1].start).toBe(text.lastIndexOf('lantern'))
+    expect(passageIn(text, 'words of another edition', 'lantern')).toBeNull()
+  })
+})
 
 describe('TextMap and wrap', () => {
   it('finds the same words after marks are wrapped round them', () => {

@@ -75,7 +75,16 @@ export type FirstStep = { id: string; label: string; icon: IconName; order: numb
 
 // One search result, as the header's search box lists it. snippet: a
 // passage with the matched words (marks: [start, end) in its text).
-export type SearchResult = { href: string; title: string; sub?: string; icon: IconName; snippet?: Snippet }
+// - in: the kind it is listed under, when that is not its provider's id
+//   (the index's hits: a file under files, a task under tasks).
+// - key: the thing itself, so that a file found by its name and by its
+//   words is one result; its address when absent.
+// - date: when it was changed, sent or (an event) is; at: where in a
+//   document its passage is ("Page 12", a book's chapter).
+export type SearchResult = {
+  href: string; title: string; sub?: string; icon: IconName; snippet?: Snippet
+  in?: string; key?: string; date?: string; at?: string
+}
 export type Snippet = { text: string; marks: [number, number][] }
 
 // One page of a provider's results; next asks for the page after it
@@ -88,7 +97,10 @@ export type SearchPage = { items: SearchResult[]; next?: string; note?: string }
 // page before), and paged: asked by the search's group view, which pages
 // on (a provider whose order is fused from several lists, Mail and the
 // contents, then ranks the same deeper lists for every page).
-export type PageAsk = { limit: number; cursor?: string; paged?: boolean }
+// kind: only this kind of the index's things; since: only what is dated
+// after this moment (the index narrows by it, the rest are sifted by
+// their dates, screens/search/found.ts).
+export type PageAsk = { limit: number; cursor?: string; paged?: boolean; kind?: string; since?: string }
 
 // A search provider: `local` answers at once while typing (no request);
 // `remote` is asked after a pause, a page at a time. Results are listed by

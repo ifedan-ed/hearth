@@ -9,6 +9,7 @@ import type { IconName } from '../../../ui/icons'
 import { LineIcon as Icon } from '../../../ui/lineIcons'
 import { Avatar } from '../../../ui/ui'
 import * as live from './live'
+import { guestMark } from './names'
 import './live.css'
 
 // Devices: choosing the microphone, camera and speaker, its own chunk
@@ -30,8 +31,11 @@ const screenShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'fu
 
 // tools are a page's own controls among the call's (a meeting's Chat),
 // and aside what it shows over the call (the meeting's chat): passed in,
-// so the call's view carries nothing of them.
-export default function LiveView({ full, tools, aside }: { full: boolean; tools?: ReactNode; aside?: ReactNode }) {
+// so the call's view carries nothing of them. So does what may be done
+// with one person, on their tile (the meeting's Remove).
+type OnTile = (who: number, name: string) => ReactNode
+
+export default function LiveView({ full, tools, aside, onTile }: { full: boolean; tools?: ReactNode; aside?: ReactNode; onTile?: OnTile }) {
   const l = useSyncExternalStore(live.subscribe, live.getLive)
   // devices: the kind whose arrow, or '' when Devices itself, was pressed.
   const [devices, setDevices] = useState<string | null>(null)
@@ -63,7 +67,7 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
       </header>
       {(status || l.weak) && <div className={status ? 'call-status' : 'call-status call-weak'} role="status">{status || 'Your connection is weak'}</div>}
       {l.muteAudio && <button type="button" className="btn btn-primary call-sound" onClick={() => void live.hearSound()}>Turn on sound</button>}
-      <Stage tiles={tiles} grid={l.grid} />
+      <Stage tiles={tiles} grid={l.grid} onTile={onTile} />
       <footer className="call-controls" role="toolbar" aria-label="Call controls">
         <Ctl big icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={live.toggleMic} disabled={off} />
         {arrow('microphone')}
@@ -103,7 +107,7 @@ type Tile = live.Tile
 // screen, else the latest to speak, else the first other person) large
 // and the rest in a strip. A grid larger than a page goes in pages, the
 // one speaking always on the first (live.gridPage).
-export function Stage({ tiles, grid, mini }: { tiles: Tile[]; grid: boolean; mini?: boolean }) {
+export function Stage({ tiles, grid, mini, onTile }: { tiles: Tile[]; grid: boolean; mini?: boolean; onTile?: OnTile }) {
   const main = live.mainOf(tiles)
   if (!main) return <div className="call-stage" />
   if (mini) return <div className="call-stage mini"><TileView t={main} /></div>
@@ -112,20 +116,20 @@ export function Stage({ tiles, grid, mini }: { tiles: Tile[]; grid: boolean; min
     const cols = Math.ceil(Math.sqrt(shown.length))
     return (
       <>
-        <div className="call-stage grid" style={{ ['--cols' as string]: cols }}>{shown.map((t) => <TileView key={t.key} t={t} />)}</div>
+        <div className="call-stage grid" style={{ ['--cols' as string]: cols }}>{shown.map((t) => <TileView key={t.key} t={t} onTile={onTile} />)}</div>
         {pages > 1 && <Suspense><Pages at={at} pages={pages} /></Suspense>}
       </>
     )
   }
   return (
     <div className="call-stage speaker">
-      <div className="call-main"><TileView t={main} /></div>
-      <div className="call-strip">{tiles.filter((t) => t !== main).map((t) => <TileView key={t.key} t={t} small />)}</div>
+      <div className="call-main"><TileView t={main} onTile={onTile} /></div>
+      <div className="call-strip">{tiles.filter((t) => t !== main).map((t) => <TileView key={t.key} t={t} small onTile={onTile} />)}</div>
     </div>
   )
 }
 
-function TileView({ t, small }: { t: Tile; small?: boolean }) {
+function TileView({ t, small, onTile }: { t: Tile; small?: boolean; onTile?: OnTile }) {
   const pub = t.p.getTrackPublication(t.screen ? Track.Source.ScreenShare : Track.Source.Camera)
   const video = pub && !pub.isMuted ? (pub.track as LkVideo | undefined) : undefined
   const mic = t.p.getTrackPublication(Track.Source.Microphone)
@@ -140,9 +144,10 @@ function TileView({ t, small }: { t: Tile; small?: boolean }) {
         {t.p.attributes.hand === '1' && <span className="call-hand" aria-label="Hand raised"><Icon name="hand" size={16} /></span>}
         {muted && !t.screen && <Icon name="micOff" size={16} label="Muted" />}
         {poor && <span className="call-poor" role="img" aria-label={t.p.connectionQuality === ConnectionQuality.Lost ? 'Connection lost' : 'Weak connection'} />}
-        {t.screen ? `${name}: screen` : name}
+        {name}{guestMark(t.p.identity)}{t.screen && ': screen'}
         {t.screen && t.p.getTrackPublication(Track.Source.ScreenShareAudio) && <Icon name="shareSound" size={16} label="With sound" />}
       </span>
+      {!t.p.isLocal && !t.screen && onTile?.(Number(t.p.identity), name)}
     </div>
   )
 }

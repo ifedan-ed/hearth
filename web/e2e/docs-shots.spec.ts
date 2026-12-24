@@ -296,7 +296,11 @@ test('home, files and sharing', async ({ page, baseURL }) => {
   await shot(page, 'search-results', async () => {
     await page.goto('/files/all')
     await page.getByPlaceholder('Search', { exact: true }).first().fill('budget')
-    await expect(page.getByRole('listbox', { name: 'Search results' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('option', { name: /^Files \d+\+?, show all$/ })).toBeVisible({ timeout: 15_000 })
+  })
+  await shot(page, 'search-page', async () => {
+    await page.goto('/search?q=budget')
+    await expect(page.getByText(/^\d+\+? results$/)).toBeVisible({ timeout: 15_000 })
   })
 })
 

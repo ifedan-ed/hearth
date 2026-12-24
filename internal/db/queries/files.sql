@@ -486,15 +486,17 @@ SELECT DISTINCT x.uid::bigint FROM (
 
 -- Who a change in a space's library concerns (activity, open tabs): the
 -- people, groups' and teams' members named by the library's scope (its
--- own or its space's). Everyone-grants are left out: a change is not news to every
--- account.
+-- own or its space's) with at least a level there. Everyone-grants are
+-- left out: a change is not news to every account.
 -- name: LibraryAudience :many
 SELECT DISTINCT x.uid::bigint FROM (
-    SELECT g.principal_id AS uid FROM acl_grants g WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.kind = 'user'
+    SELECT g.principal_id AS uid FROM acl_grants g
+          WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.kind = 'user' AND g.level >= sqlc.arg(min_level)::smallint
     UNION SELECT gm.user_id FROM acl_grants g JOIN group_members gm ON gm.group_id = g.principal_id
-          WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.kind = 'group'
+          WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.kind = 'group' AND g.level >= sqlc.arg(min_level)::smallint
     UNION SELECT tm.user_id FROM acl_grants g JOIN team_members tm ON tm.team_id = g.principal_id
-          WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.kind IN ('team', 'team_admins')
+          WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.level >= sqlc.arg(min_level)::smallint
+            AND (g.kind = 'team' OR (g.kind = 'team_admins' AND tm.role IN ('owner', 'admin')))
 ) x;
 
 -- name: GetExternalMount :one

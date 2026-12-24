@@ -518,7 +518,8 @@ the booking page says that they wait.
 3. Select Save.
 
 Each new booking's meeting then keeps the visitor waiting until you let
-them in. The booking page tells visitors before they book. When someone
+them in. This includes visitors who have an account on your Hearth. The
+booking page tells visitors before they book. When someone
 waits you get a notification, and the meeting page shows a button with
 their name at the top. See [The lobby](talk.md#the-lobby).
 

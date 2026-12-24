@@ -237,6 +237,7 @@ func (c *Client) MonthItems(ctx context.Context, f Filter, bucket string) (Immic
 		}
 		out.add(id, ratio, hash, taken, flags, dur, stack)
 	}
+	c.shownIDs.add(out.IDs...)
 	return out, nil
 }
 
@@ -380,6 +381,7 @@ func (c *Client) page(a searchAnswer) ImmichPage {
 		}
 		out.Items.add(x.ID, ratio, str(x.Thumbhash), x.LocalDateTime, flags, dur, 0)
 	}
+	c.shownIDs.add(out.Items.IDs...)
 	if a.Assets.NextPage != nil {
 		out.Next, _ = strconv.Atoi(*a.Assets.NextPage)
 	}
@@ -405,8 +407,11 @@ func (c *Client) Picture(ctx context.Context, id, size string) (*http.Response, 
 }
 
 // Original streams an asset's original file (a picked photo attached or
-// inserted elsewhere in Hearth).
+// inserted elsewhere in Hearth), if Hearth shows it (shown.go).
 func (c *Client) Original(ctx context.Context, id string) (*http.Response, error) {
+	if err := c.Allowed(ctx, id, fullTime); err != nil {
+		return nil, err
+	}
 	return c.do(ctx, request{method: http.MethodGet, path: "/api/assets/" + id + "/original"})
 }
 
@@ -472,6 +477,8 @@ func (c *Client) SetFavourite(ctx context.Context, id string, on bool) error {
 // Trash asks Immich to move assets to its trash (asset.delete), never
 // to force deletion. The Immich server sets the retention period.
 func (c *Client) Trash(ctx context.Context, ids []string) error {
+	// After it, so a list read meanwhile does not bring them back.
+	defer c.shownIDs.remove(ids...)
 	return c.send(ctx, http.MethodDelete, "/api/assets", map[string]any{"ids": ids, "force": false}, nil)
 }
 

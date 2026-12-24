@@ -121,7 +121,7 @@ func TestBookingTalkMeeting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.made) != 1 || m.made[0].owner != ada.ID || m.made[0].title != "Office hours: Sam" ||
+	if len(m.made) != 1 || m.made[0].owner != ada.ID || m.made[0].title != "Office hours" ||
 		!m.made[0].start.Equal(b.Start) || !m.made[0].end.Equal(b.End) {
 		t.Fatalf("meetings made: %+v", m.made)
 	}

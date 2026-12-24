@@ -32,7 +32,7 @@ export type From = { node: Node; offset: number } | { x: number; y: number; targ
 // Found is a place a search inside the file found (internal/reader
 // find.go): a chapter and offset in a book, a page in a PDF; text and
 // marks are the words around it.
-export type Found = { chapter: number; page?: number; offset: number; length: number; text: string; marks: [number, number][] | null }
+export type Found = { chapter: number; page?: number; offset: number; length: number; text: string; marks: [number, number][] | null; title?: string; link?: string }
 
 // ViewHandle is what the screen asks of a view.
 export type ViewHandle = {

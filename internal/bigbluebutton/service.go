@@ -106,6 +106,9 @@ func (s *Service) admit(ctx context.Context, authorize Authorize) (admission, er
 		return admission{}, fault.Forbidden
 	}
 	name = strings.Join(strings.Fields(name), " ")
+	if v.GuestID != 0 {
+		name += " (guest)" // they chose it, and may have chosen somebody's
+	}
 	if !label(name, 255) {
 		return admission{}, fault.Forbidden
 	}

@@ -1,5 +1,5 @@
 // The search's groups (docs/decisions.md, 2026-12-02, "Search: one
-// group, page by page"): the header's box shows a few of each group and
+// group, page by page"): the header's box shows a few of each kind and
 // Show all; a group's page lists a page of it with Load more, which
 // brings the next page (keyboard focus on its first result); the tabs
 // switch between All and the groups; the address keeps the term and the
@@ -31,11 +31,11 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   if (isPhone(info)) await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('combobox', { name: 'Search' }).fill('peony')
   const box = page.getByRole('listbox', { name: 'Search results' })
-  const files = box.getByRole('group', { name: 'Files' })
-  await expect(files.getByRole('option', { name: /peony bed/ })).toHaveCount(8)
+  // Three among the best, three under Files.
+  await expect(box.getByRole('option', { name: /peony bed/ })).toHaveCount(6)
   await expect(box.getByRole('option', { name: 'All results' })).toBeVisible()
   await picture(page, info.project.name, '1-header')
-  await files.getByRole('option', { name: 'Show all Files' }).click()
+  await box.getByRole('option', { name: /^Files 8\+, show all$/ }).click()
 
   // The group's page: Files chosen, the first 20, then Load more.
   await expect(page).toHaveURL(/\/search\?q=peony&group=files$/)
@@ -54,15 +54,15 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   await expect(more).toBeHidden()
   // The first new result has the focus; every name is there once.
   await expect(rows.nth(20).getByRole('link')).toBeFocused()
-  const names = await rows.locator('.list-title').allTextContents()
+  const names = await rows.locator('.found-name').allTextContents()
   expect(new Set(names).size).toBe(27)
   await picture(page, info.project.name, '3-page-two')
 
-  // All: every group's few, with Show all on Files.
-  await tabs.getByRole('link', { name: 'All', exact: true }).click()
+  // Everything: the best, then each kind's few, with Show all on Files.
+  await tabs.getByRole('link', { name: 'Everything', exact: true }).click()
   await expect(page).toHaveURL(/\/search\?q=peony$/)
   const group = page.getByRole('region', { name: 'Files' })
-  await expect(group.locator('.search-list > li')).toHaveCount(8)
+  await expect(group.locator('.search-list > li')).toHaveCount(5)
   await expect(group.getByRole('link', { name: 'Show all Files' })).toBeVisible()
   await noSideways(page)
   await picture(page, info.project.name, '4-all')
@@ -83,7 +83,7 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   // A new term typed on the page keeps the group.
   await page.getByRole('searchbox', { name: 'Search' }).fill('peony bed 2')
   await expect(page).toHaveURL(/q=peony%20bed%202&group=files$/)
-  await expect(rows).toHaveCount(7)
+  await expect(rows.nth(6)).toContainText('peony bed 2')
   // The phone's dark look.
   await page.emulateMedia({ colorScheme: 'dark' })
   await picture(page, info.project.name, '5-dark')
@@ -99,14 +99,14 @@ async function noSideways(page: Page) {
     const out: string[] = []
     const doc = document.documentElement
     if (doc.scrollWidth > doc.clientWidth + 1) out.push(`page ${doc.scrollWidth} wide in ${doc.clientWidth}`)
-    // No tab's name over the next one's (they once shrank on a phone).
-    const tabs = [...document.querySelectorAll<HTMLElement>('.search-tabs a')]
+    // No kind's name over the next one's in the phone's row.
+    const tabs = [...document.querySelectorAll<HTMLElement>('.search-kinds a')]
     for (let i = 1; i < tabs.length; i++) {
       const a = tabs[i - 1].getBoundingClientRect(), b = tabs[i].getBoundingClientRect()
-      if (b.left < a.right - 1 || tabs[i - 1].scrollWidth > tabs[i - 1].clientWidth + 1) out.push(`${tabs[i - 1].textContent} runs into ${tabs[i].textContent}`)
+      if ((b.top < a.bottom - 1 && b.left < a.right - 1) || tabs[i - 1].scrollWidth > tabs[i - 1].clientWidth + 1) out.push(`${tabs[i - 1].textContent} runs into ${tabs[i].textContent}`)
     }
     if (matchMedia('(pointer: coarse)').matches) {
-      for (const el of document.querySelectorAll<HTMLElement>('.search-tabs a, .search-list a, .search-more button, .search-group-head a')) {
+      for (const el of document.querySelectorAll<HTMLElement>('.search-kinds a, .search-list a, .search-more button, .search-head a')) {
         const r = el.getBoundingClientRect()
         if (r.height && r.height < 44) out.push(`${el.textContent?.trim().slice(0, 20)} is ${Math.round(r.height)} px tall`)
       }
@@ -133,7 +133,7 @@ test('names show while the contents are still searched, and an old answer is dro
   const field = page.getByRole('combobox', { name: 'Search' }), box = page.getByRole('listbox', { name: 'Search results' })
   await field.fill('nothingofthename')
   await expect.poll(() => held.length).toBeGreaterThan(0)
-  await expect(box).toHaveText('Searching…')
+  await expect(page.locator('.search-results')).toHaveText('Searching…')
   await field.fill('peony')
   await expect(box.getByRole('option', { name: /peony list/ })).toBeVisible()
   const first = held.length
@@ -147,5 +147,5 @@ test('names show while the contents are still searched, and an old answer is dro
   await page.unroute('**/api/v1/index/search?*')
   for (const go of held.splice(0)) go()
   await field.fill('nothingofthenameeither')
-  await expect(box).toHaveText('No results')
+  await expect(page.locator('.search-results')).toContainText('Nothing found')
 })

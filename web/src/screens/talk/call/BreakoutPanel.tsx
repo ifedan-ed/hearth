@@ -5,6 +5,7 @@
 // way), Join for a visit, a broadcast to every room, the timer, and Bring
 // everyone back. A panel on the right on a computer, over the call on a
 // phone (as the meeting's chat). In the extras' chunk (Extras.tsx).
+import { guestMark } from './names'
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Button, ErrorText, Field, IconButton, useAction } from '../../../ui/ui'
 import * as bo from './breakouts'
@@ -97,7 +98,7 @@ function Rooms({ plan }: { plan: bo.Breakouts }) {
               <ul className="call-room-people">
                 {here.map((p) => (
                   <li key={p.who}>
-                    <span className="call-room-name">{p.name}{p.who === plan.me ? ' (you)' : ''}</span>
+                    <span className="call-room-name">{p.name}{guestMark(p.who)}{p.who === plan.me ? ' (you)' : ''}</span>
                     {p.who !== plan.me && (
                       <select aria-label={`Room for ${p.name}`} value={p.room} onChange={(e) => void act.run(() => bo.place([{ who: p.who, room: Number(e.target.value) }]))}>
                         {numbers.map((m) => <option key={m} value={m}>{bo.roomName(m)}</option>)}

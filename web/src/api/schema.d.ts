@@ -15872,7 +15872,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let people waiting in the meeting's lobby in, or turn them away (the organiser and the event's Hearth people) */
+        /** Let people waiting in the meeting's lobby in, or turn them away, also out of the call (the organiser and the event's Hearth people) */
         post: operations["talk-meeting-lobby"];
         delete?: never;
         options?: never;
@@ -20822,12 +20822,14 @@ export interface components {
             chapter: number;
             /** Format: int64 */
             length: number;
+            link?: string;
             marks: number[][];
             /** Format: int64 */
             offset: number;
             /** Format: int64 */
             page?: number;
             text: string;
+            title?: string;
         };
         FoundMail: {
             /** Format: int64 */
@@ -21544,13 +21546,17 @@ export interface components {
             versions: number;
         };
         IndexPassage: {
+            /** Format: int64 */
+            chapter?: number;
             heading?: string;
+            link?: string;
             marks: number[][];
             /** Format: int64 */
             n: number;
             /** Format: int64 */
             page?: number;
             text: string;
+            title?: string;
         };
         IndexProblem: {
             /** Format: date-time */
@@ -44940,6 +44946,8 @@ export interface operations {
                 /** @description Only inside this folder of yours */
                 folder?: string;
                 limit?: number;
+                /** @description Only what is dated after this moment */
+                after?: string;
                 /** @description Which finders: both (default), words only, meaning only */
                 match?: "both" | "words" | "meaning" | "";
                 /** @description Paged through (the search's group view): every page ranks the same, deeper lists */

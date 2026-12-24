@@ -377,8 +377,18 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		s.showCalendar(w, r, x, at, http.StatusConflict, saidChanged)
 		return
 	}
+	to := x.kept.Email
+	if x.mv != nil {
+		to = x.mv.Email
+	}
+	var refused error
 	if !s.allowed(ctx, "book:"+r.PathValue("slug")) {
-		d.Error = ErrBusy.Message
+		refused = ErrBusy
+	} else if !s.addressAllowed(ctx, to) {
+		refused = ErrAddressBusy
+	}
+	if refused != nil {
+		d.Error = errorText(refused)
 		s.render(r.Context(), w, http.StatusTooManyRequests, "form", d, x.v)
 		return
 	}

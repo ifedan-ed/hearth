@@ -200,7 +200,7 @@ func (s *Service) bookingInvitation(ctx context.Context, q *store.Queries, b sto
 	if err != nil {
 		return m, false, err
 	}
-	return m, m.RoomID == nil || m.EndedAt != nil || m.ExpiresAt != nil && !m.ExpiresAt.After(s.now()), nil
+	return m, m.OwnerDisabled || m.RoomID == nil || m.EndedAt != nil || m.ExpiresAt != nil && !m.ExpiresAt.After(s.now()), nil
 }
 
 // Check the exact invitation as well as the connection before offering
@@ -289,7 +289,8 @@ func (s *Service) createBookingMeeting(ctx context.Context, q *store.Queries, o 
 	if !r.hasMeeting() {
 		return nil
 	}
-	// Keep the personal calendar summary out of provider requests.
+	// Whoever has the link reads the meeting's title: never the personal
+	// calendar summary.
 	title := b.Title
 	var m talk.Meeting
 	var err error
@@ -319,7 +320,7 @@ func (s *Service) createBookingMeeting(ctx context.Context, q *store.Queries, o 
 		// without it rather than refused.
 		m, err = s.meetings.CreatePlugNmeetIn(ctx, q, b.OwnerID, title, b.StartsAt, &b.EndsAt, r.PlugNmeetRecording && s.meetings.PlugNmeetRecorder())
 	case r.TalkMeeting && s.TalkMeetingsOn():
-		m, err = s.meetings.CreateMeetingIn(ctx, q, b.OwnerID, title+": "+b.Name, b.StartsAt, &b.EndsAt)
+		m, err = s.meetings.CreateMeetingIn(ctx, q, b.OwnerID, title, b.StartsAt, &b.EndsAt)
 	default:
 		return ErrMeetingUnavailable
 	}

@@ -361,7 +361,7 @@ func (s *Service) stateOf(ctx context.Context, m store.TalkMeetingByTokenRow, no
 	st := MeetingState{Provider: meetingProvider(m), State: MeetingOpen}
 	v := MeetingView{Provider: st.Provider, Calls: s.CallsOn()}
 	switch {
-	case m.EndedAt != nil || m.RoomID == nil || m.ExpiresAt != nil && !m.ExpiresAt.After(now):
+	case m.OwnerDisabled || m.EndedAt != nil || m.RoomID == nil || m.ExpiresAt != nil && !m.ExpiresAt.After(now):
 		st.State = MeetingEnded
 		v.Calls = true
 	case st.Provider != "":

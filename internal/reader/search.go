@@ -73,21 +73,9 @@ func (s *Service) SearchLibrary(ctx context.Context, u files.User, text string) 
 				hit.Places = append(hit.Places, pdfPlace(p))
 				continue
 			}
-			hit.Places = append(hit.Places, bookPlace(p))
+			hit.Places = append(hit.Places, bookPlace(h.Ref, p))
 		}
 		out.Hits = append(out.Hits, hit)
 	}
 	return out, nil
-}
-
-// chapterOf is the chapter a book's passage is under: the index's text
-// of a book heads each chapter "--- Chapter N ---" (1-based); -1 when it
-// has no such heading.
-func chapterOf(heading string) int {
-	if n, ok := strings.CutPrefix(heading, "Chapter "); ok {
-		if v, err := strconv.Atoi(n); err == nil && v >= 1 {
-			return v - 1
-		}
-	}
-	return -1
 }

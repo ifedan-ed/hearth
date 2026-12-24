@@ -1,14 +1,14 @@
 // The search's asking, one chunk off the first page fetched with the
 // first search (the header's box and the modules' remote import it):
-// allGroups, the All view's request to every provider, and the providers'
+// askAll, the All view's request to every provider, and the providers'
 // remote halves (modules/*.ts register each provider; its request and the
 // shaping of its answer live here). Each asks its module's own search
 // route for one page (limit, cursor, paged) and hands back the route's
 // next.
 import { api, type Schemas, type User } from '../../api/client'
 import type { PageAsk, SearchContext, SearchPage, SearchProvider, SearchResult } from '../../shell/modules'
-import { FEW, localGroups, type Group } from '../../shell/searchAll'
-import { placeOf } from '../files/paths'
+import { iconOf, placeOf } from '../files/paths'
+import { marksOf } from './marks'
 
 // pageQuery is a page's part of a search address: its limit, cursor and
 // paged (the server's searches take the same three).
@@ -23,7 +23,7 @@ export async function mail(term: string, ask: PageAsk): Promise<SearchPage> {
   return {
     items: (r.results ?? []).map((m) => ({
       href: `/mail?open=${m.account}:${encodeURIComponent(m.emailId)}`, title: m.subject || '(no subject)',
-      sub: m.from?.name || m.from?.email || 'Mail', icon: 'mail',
+      sub: m.from?.name || m.from?.email || 'Mail', icon: 'mail', date: m.receivedAt, snippet: marksOf(m.preview, term),
     })),
     next: r.next,
   }
@@ -35,8 +35,8 @@ export async function files(term: string, ask: PageAsk): Promise<SearchPage> {
   return {
     items: (f.items ?? []).map((it) => ({
       href: '/files/all' + it.path.split('/').map(encodeURIComponent).join('/'), title: it.name,
-      // A file shared with the person but not in their files says so.
-      sub: it.notInMyFiles ? placeOf(it.path) : it.path.slice(0, it.path.lastIndexOf('/')) || '/', icon: it.isDir ? 'folder' : 'file',
+      // "Shared with you" for one shared but not in their files.
+      sub: placeOf(it.path), icon: iconOf(it.mime, it.isDir), key: `file ${it.id}`, date: it.mtime,
     })),
     next: f.next,
   }
@@ -45,7 +45,7 @@ export async function files(term: string, ask: PageAsk): Promise<SearchPage> {
 // notes: Notes pages by their words and titles.
 export async function notes(term: string, ask: PageAsk): Promise<SearchPage> {
   const r = await api<Schemas['NotesSearchOutputBody']>('GET', `/notes/search?q=${q(term)}${pageQuery(ask)}`)
-  return { items: (r.pages ?? []).map((p): SearchResult => ({ href: `/notes/p/${p.id}`, title: p.title, sub: `${p.notebook} › ${p.section}`, icon: 'notes' })), next: r.next }
+  return { items: (r.pages ?? []).map((p): SearchResult => ({ href: `/notes/p/${p.id}`, title: p.title, sub: `${p.notebook} › ${p.section}`, icon: 'notes', snippet: marksOf(p.snippet, term) })), next: r.next }
 }
 
 // deck: boards by title (with the first page; the header shows three)
@@ -53,7 +53,7 @@ export async function notes(term: string, ask: PageAsk): Promise<SearchPage> {
 export async function deck(term: string, ask: PageAsk): Promise<SearchPage> {
   const r = await api<Schemas['DeckFoundPage']>('GET', `/deck/search?q=${q(term)}${pageQuery(ask)}`)
   const boards = (r.boards ?? []).slice(0, ask.paged ? undefined : 3).map((b): SearchResult => ({ href: `/deck/board/${b.id}`, title: b.title, sub: 'Board', icon: 'deck' }))
-  const cards = (r.cards ?? []).map((c): SearchResult => ({ href: `/deck/board/${c.boardId}/card/${c.id}`, title: c.title, sub: `${c.board} › ${c.stack}`, icon: 'deck' }))
+  const cards = (r.cards ?? []).map((c): SearchResult => ({ href: `/deck/board/${c.boardId}/card/${c.id}`, title: c.title, sub: `${c.board} › ${c.stack}`, icon: 'deck', snippet: marksOf(c.snippet, term) }))
   return { items: [...boards, ...cards], next: r.next }
 }
 
@@ -78,24 +78,47 @@ export async function spaces(term: string, { limit, cursor }: PageAsk): Promise<
   }
 }
 
-// allGroups asks every provider at once for its first few; one that
-// fails is left out, the others still show. A group with nothing found
-// is left out too, unless it has a note to show. so(groups) is told what
-// has come, in the providers' order, at each answer: searching inside
-// documents can take seconds, and names found at once must not wait for it.
-export async function allGroups(providers: SearchProvider[], term: string, ctx: SearchContext, so?: (groups: Group[]) => void): Promise<Group[]> {
-  const local = new Map(localGroups(providers, term, ctx).map((g) => [g.id, g]))
-  const found = providers.map((p) => local.get(p.id))
-  const groups = () => found.filter((g): g is Group => !!g && (g.items.length > 0 || !!g.note))
-  await Promise.all(providers.map(async (p, i) => {
-    if (p.local) return
+// A provider's answer; more: it has more than it gave. note: its state
+// (SearchPage.note).
+export type Group = { id: string; items: SearchResult[]; more: boolean; note?: string }
+
+// Asked is where a search stands: what has come, in the providers' order,
+// the names of those still looking and of those that did not answer.
+export type Asked = { groups: Group[]; looking: string[]; failed: string[] }
+
+// FEW is how many results a provider is asked for unless it says (few).
+const FEW = 8
+
+// localGroups are the providers that answer at once, with no request.
+export function localGroups(providers: SearchProvider[], term: string, ctx: SearchContext): Group[] {
+  return providers.filter((p) => p.local).map((p) => {
+    const all = p.local!(term.toLowerCase(), ctx), few = p.few ?? FEW
+    return { id: p.id, items: all.slice(0, few), more: all.length > few }
+  })
+}
+
+// askAll asks every provider at once for its first few and tells so() at
+// each answer: searching inside documents can take seconds, and names
+// found at once must not wait for it. since narrows by date: each is then
+// asked for more, as what is older is sifted out of its answer.
+export async function askAll(providers: SearchProvider[], term: string, ctx: SearchContext, so: (a: Asked) => void, since?: string): Promise<Asked> {
+  const local = localGroups(providers, term, ctx)
+  const got = new Map<SearchProvider, Group | 'failed' | undefined>(providers.map((p) => [p, local.find((g) => g.id === p.id)]))
+  const asked = (): Asked => ({
+    groups: [...got.values()].filter((g): g is Group => !!g && g !== 'failed'),
+    looking: providers.filter((p) => !got.get(p)).map((p) => p.name),
+    failed: providers.filter((p) => got.get(p) === 'failed').map((p) => p.name),
+  })
+  await Promise.all(providers.filter((p) => !p.local).map(async (p) => {
     try {
-      const page = await p.remote!(term, ctx, { limit: p.few ?? FEW })
-      found[i] = { id: p.id, name: p.name, items: page.items, more: !!page.next, ...(page.note && { note: page.note }) }
-      so?.(groups())
-    } catch { /* left out */ }
+      const page = await p.remote!(term, ctx, { limit: since ? 50 : p.few ?? FEW, since })
+      got.set(p, { id: p.id, items: page.items, more: !!page.next, ...(page.note && { note: page.note }) })
+    } catch {
+      got.set(p, 'failed')
+    }
+    so(asked())
   }))
-  return groups()
+  return asked()
 }
 
 // snippetOf turns a passage with its matched words between << and >> (as
@@ -120,6 +143,7 @@ export async function talk(term: string, ask: PageAsk): Promise<SearchPage> {
   return {
     items: (r.found ?? []).map((f): SearchResult => ({
       href: `/talk/r/${f.room}${f.thread ? `?thread=${f.thread}` : ''}`, title: f.roomName || 'Chat', sub: 'Talk', icon: 'chat', snippet: snippetOf(f.snippet),
+      key: `talk ${f.room} ${f.seq}`, date: f.at,
     })),
     next: r.next,
   }

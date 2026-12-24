@@ -134,6 +134,9 @@ func (s *Service) admit(ctx context.Context, authorize Authorize) (admission, st
 	a.name = row.AccountName
 	if v.GuestID != 0 {
 		a.name = strings.Join(strings.Fields(v.GuestName), " ")
+		if a.name != "" {
+			a.name += " (guest)" // they chose it, and may have chosen somebody's
+		}
 	}
 	if strings.TrimSpace(a.name) == "" || utf8.RuneCountInString(a.name) > 128 {
 		return a, row, fault.Forbidden

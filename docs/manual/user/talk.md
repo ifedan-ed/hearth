@@ -743,8 +743,9 @@ others in. If you are further down the list or your address does not
 match, you may need to wait for admission.
 
 Visitors who enter a name wait for admission unless the organiser has
-turned on Let people in directly. A guest chooses their own name.
-Check who is asking before you admit them.
+turned on Let people in directly. A guest chooses their own name, and
+Hearth writes (guest) after it. Check who is asking before you admit
+them.
 
 If you see Waiting for someone to let you in, leave the page open.
 You join when someone lets you in. Reloading the page keeps your place.
@@ -757,6 +758,16 @@ Hearth page and at the top of a Talk call.
 - Select Turn away to refuse them.
 - When several people are waiting, select Let everyone in. In a Talk
   call, scroll the list to see everyone.
+
+To put a guest out of a Talk call again:
+
+1. In the call, select the cross on the guest's picture.
+2. Select Remove.
+
+The guest leaves the call and cannot come back in as that guest.
+
+> Warning: While Let people in directly is on, anyone with the link can
+> join under a new name. Turn it off to decide who comes in.
 
 When the meeting runs in another tab, return to the Hearth tab to let
 people in. Its title says who is waiting, and it plays a short sound.

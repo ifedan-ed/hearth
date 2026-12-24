@@ -442,9 +442,9 @@ func (s *Server) immichPicture(ctx context.Context, id, size, version, ifNoneMat
 		}
 	}
 	if ifNoneMatch == etag {
-		// Still connected? A disconnected person's browser keeps its
-		// copies, but is not told they hold.
-		if _, err := s.immich.Of(ctx, user); err != nil {
+		// Still connected, and still shown? The browser keeps its copies,
+		// but is not told they hold.
+		if err := s.immich.Holds(ctx, user, id, size); err != nil {
 			return nil, err
 		}
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {

@@ -107,6 +107,15 @@ func (v Visitor) identity() int64 {
 	return -v.Guest
 }
 
+// shown is the visitor's name for others to read: a guest chose theirs
+// and may have chosen somebody's here, so it says that they are a guest.
+func (v Visitor) shown() string {
+	if v.User == 0 {
+		return v.Name + " (guest)"
+	}
+	return v.Name
+}
+
 // MeetingView is what the meeting's page shows.
 type MeetingView struct {
 	Title     string     `json:"title"`
@@ -250,20 +259,33 @@ func (s *Service) ScheduleMeeting(ctx context.Context, owner int64, token, title
 // delayed hook cannot roll back a newer edit or calendar move.
 func (s *Service) ScheduleCalendarMeeting(ctx context.Context, owner int64, event MeetingEvent, title string, start time.Time, end *time.Time, invitees []int64) error {
 	// The calendar summary can include the visitor's name and private
-	// edits. Only the original public title may reach an external room.
-	// Booking identity and title are fixed when the reservation is made.
+	// edits, and the meeting's page shows its title to anyone with the
+	// link: only the booking's public title goes to it, whichever service
+	// holds the meeting. Booking identity and title are fixed when the
+	// reservation is made.
 	if strings.HasPrefix(event.UID, "appt-") {
 		b, err := store.New(s.d.Pool).ApptBookingByUID(ctx, event.UID)
 		if err != nil && !db.NotFound(err) {
 			return err
 		}
-		if err == nil && b.OwnerID == owner && b.Meeting != nil && *b.Meeting == event.Token &&
-			(b.PlugnmeetConnectionID != nil || b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil ||
-				b.JitsiConnectionID != nil) {
+		if err == nil && b.OwnerID == owner && b.Meeting != nil && *b.Meeting == event.Token {
 			title = b.Title
 		}
 	}
 	return s.scheduleMeeting(ctx, owner, event.Token, title, start, end, invitees, &event)
+}
+
+// MeetingBooker is the address a booking's event (by its UID) was made
+// with, "" for any other event.
+func (s *Service) MeetingBooker(ctx context.Context, uid string) (string, error) {
+	if !strings.HasPrefix(uid, "appt-") {
+		return "", nil
+	}
+	b, err := store.New(s.d.Pool).ApptBookingByUID(ctx, uid)
+	if db.NotFound(err) {
+		return "", nil
+	}
+	return b.Email, err
 }
 
 func (s *Service) scheduleMeeting(ctx context.Context, owner int64, token, title string, start time.Time, end *time.Time, invitees []int64, event *MeetingEvent) error {
@@ -458,7 +480,9 @@ func (s *Service) SetMeetingUntil(ctx context.Context, owner int64, token string
 }
 
 // openMeeting reads a meeting by its token: ErrNoMeeting for none,
-// ErrMeetingEnded for one over (or due: the job may not have run yet).
+// ErrMeetingEnded for one over (or due: the job may not have run yet), or
+// whose organiser's account is disabled: nobody holds it, and it opens
+// again if the account does.
 func (s *Service) openMeeting(ctx context.Context, q *store.Queries, token string) (store.TalkMeetingByTokenRow, error) {
 	m, err := q.TalkMeetingByToken(ctx, token)
 	if db.NotFound(err) {
@@ -467,7 +491,7 @@ func (s *Service) openMeeting(ctx context.Context, q *store.Queries, token strin
 	if err != nil {
 		return m, err
 	}
-	if m.EndedAt != nil || m.RoomID == nil || (m.ExpiresAt != nil && !m.ExpiresAt.After(time.Now())) {
+	if m.OwnerDisabled || m.EndedAt != nil || m.RoomID == nil || (m.ExpiresAt != nil && !m.ExpiresAt.After(time.Now())) {
 		return m, ErrMeetingEnded
 	}
 	return m, nil

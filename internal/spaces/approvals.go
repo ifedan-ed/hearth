@@ -464,7 +464,7 @@ func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceAp
 			}
 		}
 	case ap.Target == "file" && ap.Purpose == "content":
-		err = q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: ap.TargetID, Approval: &outcome, ApprovalComment: comment})
+		err = s.decideFile(ctx, q, by, ap.TargetID, ap.ContainerID, ap.Title, outcome, comment)
 	case ap.Target == "item" && ap.Purpose == "content":
 		err = q.SetRowApproval(ctx, store.SetRowApprovalParams{ID: ap.TargetID, TableID: ap.ContainerID, Approval: &outcome})
 		if err == nil && ok && ap.DraftVersion != nil {
@@ -831,7 +831,7 @@ func (s *Service) SetAlert(ctx context.Context, actor Actor, spaceID int64, al A
 // (not the person who made the change), and schedules the "at once"
 // ones a few seconds later, so a burst of changes is one notification.
 // Failures are logged: an alert never fails the change.
-func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID *int64, by Actor, line string) {
+func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID *int64, by Actor, line string, min acl.Level) {
 	rows, err := q.AlertsFor(ctx, store.AlertsForParams{ListID: listID, LibraryID: libraryID})
 	if err != nil {
 		s.log.ErrorContext(ctx, "spaces: alerts not read", "err", err)
@@ -847,7 +847,7 @@ func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID
 		}
 	}
 	for _, al := range rows {
-		if al.UserID == by.ID {
+		if al.UserID == by.ID || (min > acl.Read && !s.libraryLevel(ctx, q, al.UserID, *libraryID, min)) {
 			continue
 		}
 		if err := q.QueueAlert(ctx, store.QueueAlertParams{ID: al.ID, Line: who + " " + line}); err != nil {
@@ -861,6 +861,20 @@ func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID
 			}
 		}
 	}
+}
+
+// libraryLevel is whether someone has at least a level in a library.
+func (s *Service) libraryLevel(ctx context.Context, q *store.Queries, userID, libraryID int64, min acl.Level) bool {
+	lib, err := q.LibraryByID(ctx, libraryID)
+	if err != nil {
+		return false
+	}
+	u, err := q.GetUser(ctx, userID)
+	if err != nil {
+		return false
+	}
+	a, err := s.open(ctx, q, Actor{ID: userID, Guest: u.Kind == "guest"}, lib.SpaceID)
+	return err == nil && a.at(lib.ScopeID) >= min
 }
 
 // sendAlert sends one alert's queued lines as one notification, if its

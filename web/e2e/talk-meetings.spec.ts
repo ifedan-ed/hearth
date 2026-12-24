@@ -8,7 +8,8 @@
 // waits in the lobby until the organiser lets them in, both are in the
 // call's screen, they write to each other in the meeting's chat (the
 // unread count, the panel), and with "Let people in directly" on a late
-// guest comes straight in and finds what was said so far. The meeting is
+// guest comes straight in, finds what was said so far and is put out
+// again by the organiser. The meeting is
 // in neither person's Talk list. Screenshots m0-m12.
 import { expect, test, type Page } from '@playwright/test'
 import { api, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
@@ -395,8 +396,9 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     // Each sees the other in the call.
     const adaCall = page.getByRole('dialog', { name: `Call: ${title}` })
     const gailCall = guest.getByRole('dialog', { name: `Call: ${title}` })
-    await expect(adaCall.getByText('Gail Guest')).toBeVisible({ timeout: 20_000 })
-    await expect(gailCall.getByText('Ada Organiser')).toBeVisible({ timeout: 20_000 })
+    await expect(adaCall.getByText('Gail Guest (guest)')).toBeVisible({ timeout: 20_000 })
+    await expect(gailCall.getByText('Ada Organiser', { exact: true })).toBeVisible({ timeout: 20_000 })
+    await expect(gailCall.getByRole('button', { name: /^Remove / })).toHaveCount(0)
     await shot(page, info, 'm6-organiser-in-call')
 
     // The meeting's chat: the guest writes, the organiser sees a count on
@@ -482,6 +484,22 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await expect(halChat.getByText('Hello from Gail')).toBeVisible({ timeout: 15_000 })
     await expect(halChat.getByText('Welcome, Gail')).toBeVisible()
     await shot(late, info, 'm9-late-chat-history')
+    // The organiser puts the late guest out again, from their tile: they
+    // leave the call and cannot come back, open door or not.
+    await page.getByRole('button', { name: /^(Start|Join)$/ }).click()
+    await inCall(page, title)
+    await adaCall.getByRole('button', { name: 'Remove Hal Late' }).click({ timeout: 20_000 })
+    const sure = page.getByRole('dialog', { name: 'Remove Hal Late?' })
+    await expect(sure).toBeVisible()
+    await shot(page, info, 'm10-remove-guest')
+    await sure.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(sure).toBeHidden()
+    await expect(halCall).toBeHidden({ timeout: 20_000 })
+    await expect(late.getByText('You were not let into this meeting')).toBeVisible()
+    await expect(adaCall.getByText('Hal Late')).toHaveCount(0, { timeout: 20_000 })
+    await expect(adaCall.getByText('Gail Guest (guest)')).toBeVisible()
+    await adaCall.getByRole('button', { name: 'Leave' }).click()
+    await expect(adaCall).toBeHidden()
     await lateCtx.close()
     // On a phone the chat covers the call: closed first.
     await gailChat.getByRole('button', { name: 'Close the chat' }).click()

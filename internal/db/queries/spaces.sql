@@ -460,6 +460,45 @@ UPDATE space_doc_meta SET approval = sqlc.narg(approval), approval_comment = sql
        approved_at = CASE WHEN sqlc.narg(approval)::text = 'approved' THEN now() ELSE approved_at END
 WHERE file_id = sqlc.arg(file_id);
 
+-- Whether a library's readers may hear of a file under content approval:
+-- its newest content is approved, or was there when approval was turned on.
+-- name: DocShownToReaders :one
+SELECT EXISTS (SELECT 1 FROM space_doc_meta
+    WHERE file_id = sqlc.arg(file_id)::bigint AND library_id = sqlc.arg(library_id)::bigint
+      AND (approval = 'approved' OR (approval IS NULL AND approved_at IS NOT NULL)));
+
+-- The files at or below a path that came to this library from elsewhere:
+-- never recorded here, recorded for another library, or (when they were
+-- moved) back with other content than was approved. Nothing when what was moved (root) is no
+-- longer there: whoever changed it since tells of it. Locked, as
+-- LockApprovalFile locks one.
+-- name: LockArrivedFiles :many
+SELECT e.id, e.name, e.etag FROM fs_entries e
+LEFT JOIN space_doc_meta m ON m.file_id = e.id
+LEFT JOIN space_approved_files a ON a.file_id = e.id
+WHERE e.storage_key = sqlc.arg(storage_key)::text AND NOT e.is_dir
+  AND (e.path = sqlc.arg(path)::text OR starts_with(e.path, sqlc.arg(path)::text || '/'))
+  AND (m.file_id IS NULL OR m.library_id <> sqlc.arg(library_id)::bigint
+       OR (sqlc.arg(moved)::boolean AND COALESCE(m.approval, 'approved') = 'approved' AND a.etag <> e.etag AND a.content_hash IS DISTINCT FROM e.content_hash))
+  AND (e.id <> sqlc.arg(root_id)::bigint OR e.etag = sqlc.arg(root_etag)::text)
+  AND EXISTS (SELECT 1 FROM fs_entries r WHERE r.id = sqlc.arg(root_id)::bigint
+              AND r.storage_key = sqlc.arg(storage_key)::text AND r.path = sqlc.arg(path)::text)
+ORDER BY e.id FOR UPDATE OF e;
+
+-- Files new to a library start with no decision and nothing approved,
+-- whatever another library decided about them.
+-- name: ResetArrivedDocs :exec
+WITH docs AS (
+    INSERT INTO space_doc_meta (file_id, library_id)
+    SELECT unnest(sqlc.arg(ids)::bigint[]), sqlc.arg(library_id)::bigint
+    ON CONFLICT (file_id) DO UPDATE SET library_id = EXCLUDED.library_id, approval = NULL, approval_comment = '', approved_at = NULL
+), requests AS (
+    UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+    WHERE target = 'file' AND target_id = ANY(sqlc.arg(ids)::bigint[]) AND status = 'pending'
+      AND (purpose = 'content' OR container_id IS DISTINCT FROM sqlc.arg(library_id)::bigint)
+)
+DELETE FROM space_approved_files WHERE file_id = ANY(sqlc.arg(ids)::bigint[]);
+
 -- name: SetDocHold :exec
 UPDATE space_doc_meta SET hold = $2 WHERE file_id = $1;
 

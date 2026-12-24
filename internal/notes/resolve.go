@@ -2,6 +2,7 @@ package notes
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"hearth/internal/files"
@@ -15,7 +16,7 @@ import (
 // B2, "Links"). A link to a page that is gone, or in another person's
 // storage (no name the linking page's owner could write), stays as it is;
 // every other address too.
-func (s *Service) linkWriter(ctx context.Context, from entryOf) func(string) string {
+func (s *Service) linkWriter(ctx context.Context, u files.User, from entryOf) func(string) string {
 	memo := map[string]string{}
 	return func(href string) string {
 		id, ok := strings.CutPrefix(href, doc.NoteScheme)
@@ -26,7 +27,7 @@ func (s *Service) linkWriter(ctx context.Context, from entryOf) func(string) str
 			return v
 		}
 		out := href
-		if t := s.nameFor(ctx, from, id); t != "" {
+		if t := s.nameFor(ctx, u, from, id); t != "" {
 			out = doc.WikiScheme + t
 		}
 		memo[href] = out
@@ -34,14 +35,19 @@ func (s *Service) linkWriter(ctx context.Context, from entryOf) func(string) str
 	}
 }
 
-// nameFor is the target a page at from writes for the page id, or "".
-func (s *Service) nameFor(ctx context.Context, from entryOf, id string) string {
+// nameFor is the target a page at from writes for the page id, or "" when
+// it has none or u, who writes it, may not see that page: its name says
+// where it is, to everyone who reads from.
+func (s *Service) nameFor(ctx context.Context, u files.User, from entryOf, id string) string {
 	q := s.q()
 	row, err := q.NotePage(ctx, id)
 	if err != nil || row.StorageKey != from.key {
 		return ""
 	}
 	full := strings.TrimSuffix(strings.TrimPrefix(row.Path, Root+"/"), ".md") // Notebook/Section/.../Title
+	if _, _, err := s.pageAt(ctx, u, id); err != nil {
+		return ""
+	}
 	esc := escapeTarget
 	nb := notebookOf(from.path)
 	if notebookOf(row.Path) != nb {
@@ -68,7 +74,8 @@ func escapeTarget(t string) string {
 
 // ResolveFrom is the page a [[target]] in page from names, as the index
 // resolves it (the editor follows a link with it): "" when no page does
-// yet, ErrNotFound when u cannot see the page from or the one it names.
+// yet, ErrNotFound when u cannot see the page from. A page u may not see is
+// no page: any other answer would tell them that it is there.
 func (s *Service) ResolveFrom(ctx context.Context, u files.User, from, target string) (string, error) {
 	row, _, err := s.pageAt(ctx, u, from)
 	if err != nil {
@@ -91,7 +98,9 @@ func (s *Service) ResolveFrom(ctx context.Context, u files.User, from, target st
 	if id == "" {
 		return "", nil
 	}
-	if _, _, err := s.pageAt(ctx, u, id); err != nil {
+	if _, _, err := s.pageAt(ctx, u, id); errors.Is(err, ErrNotFound) {
+		return "", nil
+	} else if err != nil {
 		return "", err
 	}
 	return id, nil

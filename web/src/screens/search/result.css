@@ -1,0 +1,16 @@
+/* A search result (Result.tsx), in the header's box and on the search page. */
+.found-mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius); background: var(--surface-3); color: var(--text); }
+.found-mark[data-type='pdf'] { background: var(--danger-soft); color: var(--danger); }
+.found-mark[data-type='sheet'] { background: var(--ok-soft); color: var(--ok); }
+.found-mark[data-type='slides'] { background: var(--warn-soft); color: var(--warn); }
+.found-mark:is([data-type='doc'], [data-type='folder'], [data-type='notes']) { background: var(--accent-soft); color: var(--accent); }
+.found-day { place-content: center; font-weight: 600; line-height: 1.1; }
+.found-day small { font-size: var(--font-size-100); font-weight: 500; }
+.found-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+/* flex: none: a line never shrinks under the next (WebKit). */
+.found-text > * { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found-name { font-weight: 500; }
+.found-facts, .found-passage { font-size: var(--font-size-300); color: var(--muted); }
+.found-facts > .found-passage::before { content: ' · '; }
+.found-kind { flex: none; font-size: var(--font-size-200); color: var(--muted); }
+.found-text mark { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-xs); font-weight: 600; }

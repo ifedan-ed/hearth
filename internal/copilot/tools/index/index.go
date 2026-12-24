@@ -30,6 +30,7 @@ import (
 	filesvc "hearth/internal/files"
 	indexsvc "hearth/internal/index"
 	"hearth/internal/index/spacesrc"
+	"hearth/internal/reader"
 )
 
 // Deps is what the module works with.
@@ -164,6 +165,8 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			switch {
 			case p.Page > 0:
 				where = "page " + strconv.Itoa(p.Page) + ": "
+			case p.Title != "":
+				where = p.Title + ": "
 			case p.Heading != "":
 				where = p.Heading + ": "
 			}
@@ -194,8 +197,15 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 // place: screens/reader/Reader.tsx, linked), so a number in the answer
 // shows the passage rather than the file's first page. ok is false for a
 // passage that is not on a page of a PDF file; it is cited by its
-// document's number.
+// document's number. A book's chapter is cited the same way ("<id>#c<n>",
+// "The Storm · name"), its link opening at the passage itself.
 func pageCite(h indexsvc.Hit, p indexsvc.Passage, query string) (ref, title, link string, ok bool) {
+	if book := reader.PlaceLink(h.Cite, p); book != "" && citeKind(h.Kind) == "file" {
+		if title = p.Title; title == "" {
+			title = "Section " + strconv.Itoa(p.Chapter)
+		}
+		return h.Cite + "#c" + strconv.Itoa(p.Chapter-1), title + " · " + h.Title, book, true
+	}
 	if p.Page <= 0 || citeKind(h.Kind) != "file" || h.Mime != "application/pdf" || h.Cite == "" || strings.Trim(h.Cite, "0123456789") != "" {
 		return "", "", "", false
 	}

@@ -982,7 +982,7 @@ func (s *Service) Approve(ctx context.Context, actor Actor, spaceID, id int64, p
 		} else if !db.NotFound(err) {
 			return err
 		}
-		return q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: n.ID, Approval: &decision, ApprovalComment: comment})
+		return s.decideFile(ctx, q, actor, n.ID, id, n.Name, decision, comment)
 	})
 	if err != nil {
 		return Doc{}, err
@@ -991,6 +991,20 @@ func (s *Service) Approve(ctx context.Context, actor Actor, spaceID, id int64, p
 		after()
 	}
 	return s.doc(ctx, q, o, path)
+}
+
+// decideFile records a decision about a file's content and, when it is
+// approved, tells the library's alerts: its readers heard nothing before.
+func (s *Service) decideFile(ctx context.Context, q *store.Queries, by Actor, fileID, libraryID int64, name, decision, comment string) error {
+	if err := q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: fileID, Approval: &decision, ApprovalComment: comment}); err != nil || decision != "approved" {
+		return err
+	}
+	lib, err := q.LibraryByID(ctx, libraryID)
+	if err != nil {
+		return err
+	}
+	s.alert(ctx, q, nil, &libraryID, by, "approved "+name+" in "+lib.Title, acl.Read)
+	return nil
 }
 
 // SetHold puts a file (or folder) on hold, or takes it off (full
@@ -1096,16 +1110,17 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 		name := e.Name
 		switch action {
 		case "deleted":
-			s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, "deleted "+name+" in "+row.Title)
+			hears, err := s.hearsOf(ctx, q, row, e)
+			if err != nil {
+				return err
+			}
+			s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, "deleted "+name+" in "+row.Title, hears)
 			return nil
 		case "created", "changed", "moved", "copied", "restored_version":
 		default:
 			return nil
 		}
-		if e.IsDir {
-			return nil
-		}
-		if action != "moved" {
+		if !e.IsDir {
 			// Ignore an old, delayed observer. It must not pin the next
 			// writer's draft or cancel a newer review request.
 			tag, err := q.LockApprovalFile(ctx, store.LockApprovalFileParams{FileID: e.ID, LibraryID: id})
@@ -1116,16 +1131,29 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 				return err
 			}
 		}
-		if _, err := q.EnsureDocMeta(ctx, store.EnsureDocMetaParams{FileID: e.ID, LibraryID: id}); err != nil {
+		// What came from elsewhere is new here, also inside a folder: a
+		// decision made in another library says nothing about this one.
+		isNew, tells, err := s.arrived(ctx, q, u, row, e, action == "moved")
+		if after = tells; err != nil || e.IsDir {
 			return err
 		}
 		verb := "changed "
 		if action == "created" {
 			verb = "added "
 		}
-		s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, verb+name+" in "+row.Title)
-		if action == "moved" {
-			return nil
+		// Told last, when the change's own approval is known.
+		tell := func() error {
+			hears, err := s.hearsOf(ctx, q, row, e)
+			if err == nil {
+				s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, verb+name+" in "+row.Title, hears)
+			}
+			return err
+		}
+		if isNew || action == "moved" {
+			return tell()
+		}
+		if _, err := q.EnsureDocMeta(ctx, store.EnsureDocMetaParams{FileID: e.ID, LibraryID: id}); err != nil {
+			return err
 		}
 		// Sign-offs also exist in libraries without content approval. A
 		// request for this revision may already have arrived before its
@@ -1133,23 +1161,16 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 		if err := q.CancelObsoleteFileApprovals(ctx, store.CancelObsoleteFileApprovalsParams{FileID: e.ID, Etag: e.Etag}); err != nil {
 			return err
 		}
-		if !row.ContentApproval {
-			return nil
+		if row.ContentApproval {
+			a, mayApprove, err := s.writers(ctx, q, u, row)
+			if err != nil {
+				return err
+			}
+			if after, err = s.judgeFile(ctx, q, a, mayApprove, row, e.ID, name, e.Etag); err != nil {
+				return err
+			}
 		}
-		a, mayApprove, err := s.writers(ctx, q, u, row)
-		if err != nil {
-			return err
-		}
-		if mayApprove {
-			approved := "approved"
-			return q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: e.ID, Approval: &approved})
-		}
-		pending := "pending"
-		if err := q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: e.ID, Approval: &pending}); err != nil {
-			return err
-		}
-		after, err = s.askContentApproval(ctx, q, a, "file", e.ID, id, row.ScopeID, name, &e.Etag)
-		return err
+		return tell()
 	})
 	if err == nil && after != nil {
 		after()
@@ -1157,6 +1178,73 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 	if err != nil {
 		s.log.ErrorContext(ctx, "spaces: library change not recorded", "library", id, "err", err)
 	}
+}
+
+// judgeFile records a file's new content in a library under content
+// approval: approved when its writers may approve it, otherwise waiting,
+// with its owners asked. It returns what to call after commit.
+func (s *Service) judgeFile(ctx context.Context, q *store.Queries, a access, mayApprove bool, lib store.LibraryForChangeRow, fileID int64, name, etag string) (func(), error) {
+	state := "pending"
+	if mayApprove {
+		state = "approved"
+	}
+	if err := q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: fileID, Approval: &state}); err != nil || mayApprove {
+		return nil, err
+	}
+	return s.askContentApproval(ctx, q, a, "file", fileID, lib.ID, lib.ScopeID, name, &etag)
+}
+
+// arrived treats the files that came with e (itself, or those in it) to a
+// library from elsewhere as new ones: nothing decided about them before
+// counts, and under content approval whoever brought them is judged as
+// their writer. What was only renamed or changed inside the library keeps
+// its state. It answers whether there were any, and what to call after
+// commit.
+func (s *Service) arrived(ctx context.Context, q *store.Queries, u files.User, lib store.LibraryForChangeRow, e *store.FsEntry, moved bool) (bool, func(), error) {
+	rows, err := q.LockArrivedFiles(ctx, store.LockArrivedFilesParams{StorageKey: e.StorageKey, Path: e.Path, LibraryID: lib.ID,
+		Moved: moved, RootID: e.ID, RootEtag: e.Etag})
+	if err != nil || len(rows) == 0 {
+		return false, nil, err
+	}
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	if err := q.ResetArrivedDocs(ctx, store.ResetArrivedDocsParams{Ids: ids, LibraryID: lib.ID}); err != nil || !lib.ContentApproval {
+		return true, nil, err
+	}
+	a, mayApprove, err := s.writers(ctx, q, u, lib)
+	if err != nil {
+		return true, nil, err
+	}
+	var tells []func()
+	for _, r := range rows {
+		tell, err := s.judgeFile(ctx, q, a, mayApprove, lib, r.ID, r.Name, r.Etag)
+		if err != nil {
+			return true, nil, err
+		}
+		if tell != nil {
+			tells = append(tells, tell)
+		}
+	}
+	return true, func() {
+		for _, tell := range tells {
+			tell()
+		}
+	}, nil
+}
+
+// hearsOf is the level at which someone may hear of a change to a file:
+// under content approval its editors alone, until its content is approved.
+func (s *Service) hearsOf(ctx context.Context, q *store.Queries, lib store.LibraryForChangeRow, e *store.FsEntry) (acl.Level, error) {
+	if !lib.ContentApproval || e.IsDir {
+		return acl.Read, nil
+	}
+	shown, err := q.DocShownToReaders(ctx, store.DocShownToReadersParams{FileID: e.ID, LibraryID: lib.ID})
+	if err != nil || !shown {
+		return acl.Edit, err
+	}
+	return acl.Read, nil
 }
 
 // writers answers whether a change to a library under content approval may

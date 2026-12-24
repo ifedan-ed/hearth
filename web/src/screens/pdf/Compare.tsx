@@ -6,6 +6,7 @@
 // share little are said to be mostly different, in one line, rather than
 // drawn as one change over every word (compare.ts).
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { when } from '../../lib/format'
 import { Button, Dialog, Loading } from '../../ui/ui'
 import type { Comparison } from './api'
 import { boxesOn, byPage, clip, common, lookRegions, MOSTLY_DIFFERENT, type Result } from './compare'
@@ -39,7 +40,7 @@ export default function CompareView({ result, oldUrl, newUrl, onClose }: { resul
     : page
   const oldMarks = useMemo(() => here.flatMap((c) => boxesOn(c.old, oldPage)), [here, oldPage])
   const newMarks = useMemo(() => here.flatMap((c) => boxesOn(c.new, page)), [here, page])
-  const title = `${result.oldTime ? 'Version of ' + new Date(result.oldTime).toLocaleString() : result.old} → ${result.new}`
+  const title = `${result.oldTime ? 'Version of ' + when(result.oldTime) : result.old} → ${result.new}`
   return (
     <Dialog open wide={showing ? 'full' : true} title={title} onClose={onClose}>
       {r.identical ? <p>The two read the same.</p> : !showing ? (

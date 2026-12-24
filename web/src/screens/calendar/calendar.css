@@ -107,7 +107,7 @@
 .mv-num { border: 0; background: transparent; font: inherit; font-size: var(--font-size-200); font-weight: 600; min-width: 26px; height: 24px; border-radius: var(--radius-lg); cursor: pointer; color: var(--text); padding: 0 6px; }
 .mv-num:hover { background-color: var(--surface-2); }
 .mv-day.today .mv-num { background-color: var(--accent); color: var(--accent-text); }
-.mv-more { border: 0; background: transparent; font: inherit; font-size: var(--font-size-200); color: var(--muted); cursor: pointer; padding: 0 4px; border-radius: var(--radius-sm); }
+.mv-more { border: 0; background: transparent; font: inherit; font-size: var(--font-size-200); color: var(--muted); cursor: pointer; padding: 0 4px; border-radius: var(--radius-sm); white-space: pre; }
 .mv-more:hover { color: var(--text); background: var(--surface-2); }
 .mv-ev { margin: 0 4px; padding: 0 6px; font-size: var(--font-size-200); display: flex; align-items: center; gap: 4px; height: 22px; z-index: 1; min-width: 0; }
 .mv-ev.dot { background: transparent; color: var(--text); }
@@ -238,7 +238,7 @@
   .cal-bar { gap: 4px; }
   .cal-title { font-size: var(--font-size-400); flex-basis: 100%; order: 10; margin: 0; }
   .cal-views { order: 11; flex-basis: 100%; justify-content: space-between; }
-  .cal-views button { flex: 1; padding: 6px 0; white-space: nowrap; }
+  .cal-views button { flex: 1 0 auto; min-width: 0; padding: 6px 0; white-space: nowrap; }
   .cal-new { margin-left: auto; }
   .cal-new .label-text { display: none; }
   .tg { height: calc(var(--frame-h) - 120px); }
@@ -251,7 +251,7 @@
   .tg-dayname strong { font-size: var(--font-size-400); width: 28px; height: 28px; }
   .ev-block { padding: 2px 4px; font-size: var(--font-size-200); }
   .tg:not(.tg-day) .ev-block .ev-time { display: none; }
-  .mv-week { grid-template-rows: 22px repeat(2, 18px) 1fr; row-gap: 1px; min-height: 76px; }
+  .mv-week { grid-template-rows: 22px repeat(2, 18px) 1fr; row-gap: 1px; min-height: 80px; }
   .mv-ev { margin: 0 1px; padding: 0 4px; font-size: var(--font-size-200); height: 18px; }
   .mv-more { font-size: var(--font-size-100); line-height: 14px; }
   .mv-ev.dot .ev-time { display: none; }
@@ -285,6 +285,12 @@
   /* Viewing: the name is the bar's title. */
   .dialog-page .ed-details .ed-title { display: none; }
   .dialog-page .ed-details { gap: 12px; }
+}
+
+/* A day of a month is 45 px wide at 320: "+4", as "+4 more" went over two
+   lines there and lay under an event. */
+@media (max-width: 360px) {
+  .mv-more span { display: none; }
 }
 
 /* Touch screens: a month day's number keeps its 24 px circle and is touched

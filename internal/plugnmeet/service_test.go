@@ -126,7 +126,7 @@ func TestPlugNmeetJoin(t *testing.T) {
 		host        bool
 	}{
 		{owner, 0, "owner", true}, {delegate, 0, "delegate", true}, {member, 0, "member", false},
-		{guest, 0, "visitor", false}, {0, owner, "owner", false},
+		{guest, 0, "visitor", false}, {0, owner, "owner (guest)", false},
 	} {
 		v := visit
 		v.UserID, v.GuestID = test.user, test.guest

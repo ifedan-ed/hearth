@@ -39,15 +39,18 @@ WHERE m.token = @token AND m.ended_at IS NULL AND
        AND m.conference_provider IS NULL AND m.bigbluebutton_connection_id IS NULL AND m.jitsi_connection_id IS NULL
        AND m.owner_id IN (@calendar_owner::bigint, @actor::bigint)));
 
+-- owner_disabled: their account is switched off, and their meetings with it.
 -- name: TalkMeetingByToken :one
-SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+    (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1;
 
 -- An organiser's own meetings by their tokens, for a list of bookings:
 -- the same row as TalkMeetingByToken's.
 -- name: TalkOwnMeetings :many
-SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+    (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = ANY(@tokens::text[]) AND m.owner_id = @owner_id;
 
@@ -277,6 +280,29 @@ ORDER BY asked_at, who LIMIT 100;
 UPDATE talk_meeting_waits SET state = @state
 WHERE room_id = @room_id AND state = 'waiting' AND (cardinality(@who::bigint[]) = 0 OR who = ANY(@who::bigint[]));
 
+-- Turning named people away, whether they wait, were let in or came
+-- straight in: the meeting's own guests, and accounts that knocked or are
+-- in its call. Gives those it holds for.
+-- name: TalkMeetingRefuse :many
+INSERT INTO talk_meeting_waits AS w (room_id, who, name, state)
+SELECT @room_id::bigint, -g.id, g.name, 'refused' FROM talk_guests g
+WHERE g.room_id = @room_id::bigint AND -g.id = ANY(@who::bigint[])
+UNION ALL
+SELECT @room_id::bigint, u.id, coalesce(nullif(u.display_name, ''), u.username), 'refused' FROM users u
+WHERE u.id = ANY(@who::bigint[]) AND (
+    EXISTS (SELECT 1 FROM talk_meeting_waits o WHERE o.room_id = @room_id::bigint AND o.who = u.id)
+    OR EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = @room_id::bigint AND c.ended_at IS NULL AND u.id = ANY(c.people)))
+ON CONFLICT (room_id, who) DO UPDATE SET state = 'refused'
+RETURNING w.who;
+
+-- Whether someone who came into a call was turned away from its meeting
+-- (a join ticket outlives the decision by minutes). Never the organiser
+-- or an invited person.
+-- name: TalkCallRefused :one
+SELECT EXISTS (SELECT 1 FROM talk_calls c
+    JOIN talk_meetings m ON m.room_id = c.room_id
+    JOIN talk_meeting_waits w ON w.room_id = c.room_id AND w.who = @who::bigint AND w.state = 'refused'
+    WHERE c.id = @call::bigint AND m.owner_id <> @who::bigint AND NOT m.invitees @> ARRAY[@who::bigint])::boolean;
 
 -- name: TalkMeetingUsesPlugNmeet :one
 SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND plugnmeet_connection_id IS NOT NULL)::boolean;

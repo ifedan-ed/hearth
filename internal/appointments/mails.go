@@ -264,6 +264,11 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 	if !s.mailOn() || mail.Placeholder(b.Email) {
 		return
 	}
+	// Cancelling always works; past the address's limit only its mail is
+	// left out, as the page the visitor pressed the button on says it.
+	if kind == mailCancelled && !s.addressAllowed(ctx, b.Email) {
+		return
+	}
 	if token == "" {
 		token = s.bookingToken(b.EventUid)
 	}

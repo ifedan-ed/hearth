@@ -100,7 +100,7 @@ export function MonthView({ ctx, first, month, events, phone, onDay }: {
                   <button className="mv-num" onClick={() => onDay(d)} aria-label={formatDay(d, { weekday: 'long', day: 'numeric', month: 'long' })}>
                     {parseDay(d).d === 1 && !phone ? formatDay(d, { day: 'numeric', month: 'short' }) : parseDay(d).d}
                   </button>
-                  {hidden[i] > 0 && <button className="mv-more" onClick={() => onDay(d)}>+{hidden[i]} more</button>}
+                  {hidden[i] > 0 && <button className="mv-more" onClick={() => onDay(d)} aria-label={`+${hidden[i]} more`}>+{hidden[i]}<span> more</span></button>}
                 </div>
               )
             })}

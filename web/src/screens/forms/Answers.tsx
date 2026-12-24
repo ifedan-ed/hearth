@@ -7,7 +7,7 @@
 // Excel file, or answers brought in from such a file (Tables' import
 // into the form's table: each of the file's columns to a question's).
 // In the parts' chunk (parts.ts), loaded with the tab.
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
@@ -24,6 +24,10 @@ const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 
 export default function Answers({ form, onSaved }: FormProps) {
   const { data, error, reload } = useData(() => fapi.summary(form.id), [form.id, form.answers])
+  // An answer came in while the form was open: the tab counts it too.
+  useEffect(() => {
+    if (data && data.answers !== form.answers) onSaved({ ...form, answers: data.answers })
+  }, [data])
   // The form's table's columns, for the import: read when it is opened.
   const [importing, setImporting] = useState<Schemas['Column'][] | null>(null)
   const openImport = useAction(async () => setImporting((await api<Schemas['RowsPage']>('GET', `/tables/${form.tableId}/rows?limit=1`)).columns))

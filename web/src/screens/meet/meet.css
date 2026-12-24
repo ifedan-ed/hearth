@@ -53,6 +53,9 @@
   width: min(420px, calc(100% - 32px)); padding: 4px 16px 16px; color: var(--text);
   background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
 }
+/* Remove, at the top of a guest's tile: on its own dark ground, as the
+   picture under it may be any colour. */
+.call-ctl.meet-remove { position: absolute; top: 4px; right: 4px; background: var(--media-bg); }
 /* Join by phone: each number and the PIN, a name and its value a row. */
 .meet-dial { width: 100%; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); text-align: left; }
 .meet-dial h2 { margin: 0 0 8px; font-size: var(--font-size-400); }

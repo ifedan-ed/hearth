@@ -215,6 +215,22 @@ export function pickFound(text: string, words: string, around: { before: string;
   return all[picked]
 }
 
+// passageIn is where a passage a search found (a link's near) is in a
+// chapter's text, and in it each of the words found; null when it is not
+// there (the book has changed since). Letters and digits only are
+// compared, in their order: the index holds the text with its white space
+// and line ends laid out otherwise.
+export function passageIn(text: string, near: string, words: string): { start: number; end: number }[] | null {
+  const parts = near.match(/[\p{L}\p{M}\p{N}]+/gu)
+  const m = parts && new RegExp(parts.join('[^\\p{L}\\p{N}]*'), 'iu').exec(text)
+  if (!m) return null
+  const found = words.split(/\s+/).flatMap((w) => {
+    const re = wordsPattern(w)
+    return re ? [...m[0].matchAll(new RegExp(re.source, 'giu'))].map((x) => ({ start: m.index + x.index, end: m.index + x.index + x[0].length })) : []
+  })
+  return found.length ? found.sort((a, b) => a.start - b.start) : [{ start: m.index, end: m.index + m[0].length }]
+}
+
 // markedWords are the words a result's marks pick out of its text.
 export function markedWords(text: string, marks: [number, number][] | null): string {
   const m = marks?.[0]

@@ -35,8 +35,8 @@ test('search, theme and navigation', async ({ page, baseURL }, info) => {
   if (isPhone(info)) await page.getByRole('button', { name: 'Search' }).click()
   await page.getByRole('combobox', { name: 'Search' }).fill('pass')
   await expect(page.getByRole('option', { name: /App passwords/ })).toBeVisible()
-  // Results are grouped under what they are.
-  await expect(page.getByRole('listbox', { name: 'Search results' }).getByRole('group', { name: 'Settings' })).toBeVisible()
+  // Each says what it is.
+  await expect(page.getByRole('option', { name: /App passwords/ })).toContainText('Settings')
   await shot(page, info, '12-search')
   await page.getByRole('option', { name: /App passwords/ }).click()
   await expect(page.getByRole('heading', { name: 'App passwords', level: 1 })).toBeVisible()

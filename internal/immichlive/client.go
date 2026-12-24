@@ -19,6 +19,7 @@
 //     words, one picture's details, a video's bytes).
 //   - service.go: the connections (the key sealed with the master key),
 //     the admins' default address and a short-lived cache of clients.
+//   - shown.go: which pictures may be opened by address.
 //   - cache.go: a small bounded disk cache of thumbnails and previews,
 //     so scrolling back in a picker costs Immich nothing.
 package immichlive
@@ -239,6 +240,8 @@ type Client struct {
 	// anyone else are marked (FlagOthers), since only their owner may
 	// change them.
 	me string
+	// shownIDs are the ids its answers gave (shown.go).
+	shownIDs *shownIDs
 }
 
 // NewClient makes a client for base (normalised by NormalizeURL) and

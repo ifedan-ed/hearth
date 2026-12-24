@@ -78,7 +78,7 @@ func TestPlugNmeetJoin(t *testing.T) {
 			fmt.Fprintf(w, `{"status":true,"room":{"room_info":{"room_id":%q,"sid":"session-one","is_running":1}}}`, room)
 		case "/auth/room/getJoinToken":
 			user := req.User
-			if !active || user.Name != name || user.Admin == nil || *user.Admin != (joins == 0) ||
+			if !active || user.Name != name+map[bool]string{true: " (guest)"}[joins > 0] || user.Admin == nil || *user.Admin != (joins == 0) ||
 				len(user.ID) != 32 || user.ID == firstID || user.ID == room {
 				t.Error("wrong participant identity or moderator rights")
 			}

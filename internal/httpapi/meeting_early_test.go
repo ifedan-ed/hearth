@@ -87,7 +87,7 @@ func TestBookedMeetingStartedEarly(t *testing.T) {
 				must(t, late.do("POST", meet+"/plugnmeet", nil), 409)
 				select {
 				case text := <-notices:
-					if text != "Dr  Kim is waiting. Let them in on the Hearth page" {
+					if text != "Dr  Kim (guest) is waiting. Let them in on the Hearth page" {
 						t.Errorf("the notice: %q", text)
 					}
 				case <-time.After(10 * time.Second):
@@ -171,7 +171,7 @@ func startedEarly(t *testing.T, e *env, action string, kind func(*appointments.R
 				found = append(found, n)
 			}
 		}
-		if len(found) != 1 || found[0]["subject"] != "Sam is waiting to join "+fmt.Sprint(must(t, host.do("GET", meet, nil), 200).body["title"]) {
+		if len(found) != 1 || found[0]["subject"] != "Sam (guest) is waiting to join "+fmt.Sprint(must(t, host.do("GET", meet, nil), 200).body["title"]) {
 			t.Fatalf("the organiser heard: %v", found)
 		}
 		return found[0]

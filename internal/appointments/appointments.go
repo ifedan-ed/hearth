@@ -76,7 +76,10 @@ type Deps struct {
 	Notes  Notifier
 	Jobs   Jobs
 	Limit  Limiter
-	Log    *slog.Logger
+	// AddressLimit counts what visitors have mailed to one address
+	// (AddressMails in AddressWindow). Nil: no limit (tests).
+	AddressLimit Limiter
+	Log          *slog.Logger
 	// Origin is the public address (https://hearth.example.org).
 	Origin string
 	// MasterKey makes the secrets in bookers' links (bookingToken).
@@ -114,8 +117,10 @@ type Service struct {
 	notes  Notifier
 	jobs   Jobs
 	limit  Limiter
-	log    *slog.Logger
-	origin string
+	// addressLimit is per recipient over every page (limit.go).
+	addressLimit Limiter
+	log          *slog.Logger
+	origin       string
 	// linkKey signs the bookers' links, derived from the master key.
 	linkKey []byte
 	now     func() time.Time
@@ -157,7 +162,7 @@ func (s *Service) PlugNmeetRecordingOn() bool {
 func New(d Deps) *Service {
 	m := hmac.New(sha256.New, d.MasterKey)
 	m.Write([]byte("appointments-links"))
-	s := &Service{pool: d.Pool, q: store.New(d.Pool), pim: d.PIM, mailer: d.Mailer, notes: d.Notes, jobs: d.Jobs, limit: d.Limit,
+	s := &Service{pool: d.Pool, q: store.New(d.Pool), pim: d.PIM, mailer: d.Mailer, notes: d.Notes, jobs: d.Jobs, limit: d.Limit, addressLimit: d.AddressLimit,
 		log: d.Log, origin: strings.TrimRight(d.Origin, "/"), linkKey: m.Sum(nil), look: d.Look, now: d.Now}
 	if s.now == nil {
 		s.now = time.Now
@@ -189,6 +194,7 @@ var (
 	ErrUnavailable        = fault.Conflict("unavailable", "This page takes no bookings now")
 	ErrMeetingUnavailable = fault.New(503, "meeting_unavailable", "The video meeting could not be arranged. Try again later.")
 	ErrClosed             = fault.Conflict("poll_closed", "This poll is closed")
+	ErrAddressBusy        = fault.New(429, "too_many", "This address has had too many booking mails today. Contact the organiser, or try again tomorrow")
 	ErrBusy               = fault.New(429, "too_many", "Too many at once; try again in a few minutes")
 	ErrSlugTaken          = fault.Conflict("slug_taken", "This address is taken")
 	ErrBadEmail           = fault.Invalid("email", "Give a real email address")

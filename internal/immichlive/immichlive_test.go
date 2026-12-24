@@ -133,6 +133,9 @@ func TestPendingThumbnail(t *testing.T) {
 					}
 					return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader("picture"))}, nil
 				}))
+				// The timeline has just listed it.
+				c.shownIDs = &shownIDs{}
+				c.shownIDs.add(id)
 				connect(c, "member")
 				ctx := t.Context()
 				if tc.name == "cancelled" {

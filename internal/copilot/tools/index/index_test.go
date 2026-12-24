@@ -18,6 +18,11 @@ func TestPageCite(t *testing.T) {
 	if !ok || ref != "42#p7" || title != "Page 7 · Guide.pdf" || link != "/reader/42?page=7&q=dose+%26+route" {
 		t.Fatalf("pdf page: %q %q %q %v", ref, title, link, ok)
 	}
+	book := indexsvc.Passage{Chapter: 12, Title: "The Storm", Text: "all night the kestrels wheeled", Marks: [][2]int{{14, 22}}}
+	ref, title, link, ok = pageCite(indexsvc.Hit{Kind: "file", Cite: "9", Title: "Sea.epub", Mime: "application/epub+zip"}, book, "kestrel")
+	if !ok || ref != "9#c11" || title != "The Storm · Sea.epub" || link != "/reader/9?chapter=11&q=kestrels&near=all+night+the+kestrels+wheeled" {
+		t.Fatalf("book chapter: %q %q %q %v", ref, title, link, ok)
+	}
 	for name, c := range map[string]struct {
 		h indexsvc.Hit
 		p indexsvc.Passage

@@ -636,7 +636,7 @@ func (s *Service) write(ctx context.Context, u files.User, id string, n files.No
 	if err != nil {
 		return NoteSaved{}, err
 	}
-	rw := s.linkWriter(ctx, e)
+	rw := s.linkWriter(ctx, u, e)
 	saved := f.Save(d, doc.SaveOptions{Meta: mc, Rewrite: rw})
 	if saved.Changed && (f.Meta.ID != id || f.Meta.Created.IsZero()) {
 		// The first real change of a page another tool made: its id and

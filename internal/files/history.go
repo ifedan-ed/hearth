@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"hearth/internal/acl"
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/events"
@@ -479,8 +480,10 @@ func (r rows) limitOf(ctx context.Context, key string) int64 {
 
 // audience is everyone a change at l concerns: the storage's people (its
 // owner, the people a space's library is open to) and whoever it, or a
-// folder above it, is shared with.
-func (s *Service) audience(ctx context.Context, u User, l loc) []int64 {
+// folder above it, is shared with. Of a file in a library under content
+// approval only the editors hear until its content is approved: its name
+// and what is said of it are as unapproved as the file.
+func (s *Service) audience(ctx context.Context, u User, l loc, e *store.FsEntry) []int64 {
 	q := store.New(s.pool)
 	set := map[int64]bool{u.ID: true}
 	kind, idText, _ := strings.Cut(l.m.key, ":")
@@ -494,7 +497,16 @@ func (s *Service) audience(ctx context.Context, u User, l loc) []int64 {
 			if lib.ScopeID != nil {
 				scope = *lib.ScopeID
 			}
-			if ids, err := q.LibraryAudience(ctx, scope); err == nil {
+			least := acl.Read
+			if lib.ContentApproval && (e == nil || !e.IsDir) {
+				least = acl.Edit
+				if e != nil {
+					if shown, err := q.DocShownToReaders(ctx, store.DocShownToReadersParams{FileID: e.ID, LibraryID: lib.ID}); err == nil && shown {
+						least = acl.Read
+					}
+				}
+			}
+			if ids, err := q.LibraryAudience(ctx, store.LibraryAudienceParams{ScopeID: scope, MinLevel: int16(least)}); err == nil {
 				for _, x := range ids {
 					set[x] = true
 				}
@@ -529,7 +541,10 @@ type FileEvent struct {
 // everyone it concerns. Failures here are logged, never fail the change.
 func (s *Service) activity(ctx context.Context, u User, l loc, action string, e *store.FsEntry, details map[string]any) {
 	ctx = context.WithoutCancel(ctx)
-	who := s.audience(ctx, u, l)
+	// The storage's observer first: it settles whether the change is
+	// approved, which decides who hears of it.
+	s.observe(ctx, u, l, action, e)
+	who := s.audience(ctx, u, l, e)
 	var fileID *int64
 	name := storage.Name(l.inner)
 	if e != nil {
@@ -545,7 +560,6 @@ func (s *Service) activity(ctx context.Context, u User, l loc, action string, e 
 		Name: name, Path: l.shown(), Details: raw, UserIds: who}); err != nil {
 		s.log.ErrorContext(ctx, "activity not recorded", "err", err)
 	}
-	s.observe(ctx, u, l, action, e)
 	ev := FileEvent{Action: action, Name: name}
 	if e != nil {
 		ev.FileID = e.ID

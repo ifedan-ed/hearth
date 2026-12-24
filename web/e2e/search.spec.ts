@@ -1,6 +1,5 @@
 // The content index in the web app: the header's search finds words
-// inside files, notes and mail ("In contents", the matched words
-// marked), and a hit opens in its own app; events, tasks and contacts
+// inside files, notes and mail (the matched words marked), and a hit opens in its own app; events, tasks and contacts
 // are found the same way and open in their apps, a space's published
 // page and a row of its list open in their space; another person finds none of it; the admin's
 // Search index screen and a person's folders kept out of search; a
@@ -41,9 +40,7 @@ test('search inside files and notes', async ({ page, baseURL }, info) => {
   await signedIn(page)
   await searchFor(page, info, 'zebracode')
   const results = page.getByRole('listbox', { name: 'Search results' })
-  const group = results.getByRole('group', { name: 'In contents' })
-  await expect(group).toBeVisible()
-  const hit = group.getByRole('option', { name: /Minutes\.md/ })
+  const hit = results.getByRole('option', { name: /Minutes\.md/ })
   await expect(hit.locator('mark', { hasText: 'zebracode' })).toBeVisible()
   await shot(page, info, 'search-01-contents')
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -55,7 +52,7 @@ test('search inside files and notes', async ({ page, baseURL }, info) => {
   // Words of a code find the invoice by its contents, not its name.
   await page.goto('/')
   await searchFor(page, info, 'INV-2026-0412')
-  await expect(group.getByRole('option', { name: /Harper invoice\.txt/ })).toBeVisible()
+  await expect(results.getByRole('option', { name: /Harper invoice\.txt/ })).toBeVisible()
 
   // Ben finds none of it.
   const b = await api(baseURL!, ben, password)
@@ -102,12 +99,12 @@ test('what is shared with you is found before it is added', async ({ page, baseU
   await signedIn(page)
   await searchFor(page, info, 'fluorimetry')
   const results = page.getByRole('listbox', { name: 'Search results' })
-  const hit = results.getByRole('group', { name: 'In contents' }).getByRole('option', { name: /Assay notes\.txt/ })
+  const hit = results.getByRole('option', { name: /Assay notes\.txt/ })
   await expect(hit).toContainText('Shared with you')
   await shot(page, info, 'search-shared-01-contents')
   // Files' own name search marks it too.
   await page.getByRole('combobox', { name: 'Search' }).fill('Assay')
-  await expect(results.getByRole('group', { name: 'Files' }).getByRole('option', { name: /Assay notes\.txt/ })).toContainText('Shared with you')
+  await expect(results.getByRole('option', { name: /Assay notes\.txt/ })).toContainText('Shared with you')
   await page.getByRole('combobox', { name: 'Search' }).fill('fluorimetry')
   await hit.click()
   // Opened where it is, without adding it.
@@ -185,10 +182,9 @@ test('mail is in the one index, listed once in the header and opened in Mail', a
 
 // One index (docs/plans/one-index.md, step b): an event, a task and a
 // contact are found by their words, each with its app's icon and where it
-// is, and each opens in its own app. Tasks are In contents; events have
-// their own Events group (under their day and calendar) and contacts are
-// in People after the directory (under their address book), so none is
-// listed twice.
+// is, and each opens in its own app: a task under its list, an event
+// under its day and calendar, a contact under its address book, each
+// listed once.
 test('events, tasks and contacts are found by their words and open in their apps', async ({ page, baseURL }, info) => {
   const ada = unique(info, 'ada'), ben = unique(info, 'ben')
   await makeUser(baseURL!, ada)
@@ -210,16 +206,16 @@ test('events, tasks and contacts are found by their words and open in their apps
   await signIn(page, ada, password)
   await signedIn(page)
   const results = page.getByRole('listbox', { name: 'Search results' })
-  // found opens the search with a word and gives the hit named so in its
-  // group, with the word marked, its place under it and an icon drawn;
-  // it is in no other group.
-  const found = async (word: string, title: string, groupName: string, where: string) => {
+  // found opens the search with a word and gives the one hit named so,
+  // with the word marked, its kind, its place under it and its mark drawn.
+  const found = async (word: string, title: string, kind: string, where: string) => {
     await page.goto('/')
     await searchFor(page, info, word)
-    const hit = results.getByRole('group', { name: groupName }).getByRole('option', { name: new RegExp(title) })
+    const hit = results.getByRole('option', { name: new RegExp(title) })
     await expect(hit.locator('mark', { hasText: word })).toBeVisible()
-    await expect(hit.getByText(where, { exact: true })).toBeVisible()
-    await expect(hit.locator('svg.icon path')).toHaveCount(1)
+    await expect(hit.locator('.found-facts')).toContainText(where)
+    await expect(hit.locator('.found-kind')).toHaveText(kind)
+    await expect(hit.locator('.found-mark')).toHaveCount(1)
     await expect(results.getByRole('option', { name: new RegExp(title) })).toHaveCount(1)
     return hit
   }
@@ -230,7 +226,7 @@ test('events, tasks and contacts are found by their words and open in their apps
   await expect(page).toHaveURL(/\/calendar\/day\/2026-12-03/)
   await expect(page.getByText('Kestrel budget review').first()).toBeVisible()
 
-  hit = await found('micaschist', 'Order feldsparite samples', 'In contents', '/' + cal.name)
+  hit = await found('micaschist', 'Order feldsparite samples', 'Tasks', cal.name)
   await shot(page, info, 'search-11-task')
   await hit.click()
   await expect(page).toHaveURL(new RegExp(`/tasks/t/${cal.id}/`))
@@ -251,7 +247,7 @@ test('events, tasks and contacts are found by their words and open in their apps
   await b.dispose()
 })
 
-test('a space page and a list row are found in contents and open in their space', async ({ page, baseURL }, info) => {
+test('a space page and a list row are found by their words and open in their space', async ({ page, baseURL }, info) => {
   const ada = unique(info, 'ada'), ben = unique(info, 'ben')
   await makeUser(baseURL!, ada)
   await makeUser(baseURL!, ben)
@@ -270,7 +266,7 @@ test('a space page and a list row are found in contents and open in their space'
   await signIn(page, ada, password)
   await signedIn(page)
   await searchFor(page, info, 'heronmark')
-  const group = page.getByRole('listbox', { name: 'Search results' }).getByRole('group', { name: 'In contents' })
+  const group = page.getByRole('listbox', { name: 'Search results' })
   const hit = group.getByRole('option', { name: /Mooring rules/ })
   await expect(hit.locator('mark', { hasText: 'heronmark' })).toBeVisible()
   // Where it is: its space.
@@ -287,7 +283,7 @@ test('a space page and a list row are found in contents and open in their space'
   await page.goto('/')
   await searchFor(page, info, 'ternmark')
   const rowHit = group.getByRole('option', { name: /Pontoon/ })
-  await expect(rowHit.locator('mark', { hasText: 'ternmark' })).toBeVisible()
+  await expect(rowHit.locator('mark', { hasText: 'ternmark' }).first()).toBeVisible()
   await expect(rowHit).toContainText('Berths')
   await shot(page, info, 'search-08-row')
   await rowHit.click()
@@ -442,11 +438,11 @@ test("a result's lines never overlap", async ({ page, baseURL }, info) => {
   await searchFor(page, info, 'quillcode')
   const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('option', { name: /Minutes\.md/ })
   await expect(hit.locator('mark', { hasText: 'quillcode' })).toBeVisible()
-  await stacked([hit.locator('.result-title'), hit.locator('.result-text > .muted'), hit.locator('.result-snippet')])
+  await stacked([hit.locator('.found-name'), hit.locator('.found-facts'), hit.locator('.found-passage')])
 
   await page.goto('/search?q=quillcode')
   const row = page.locator('.search-list li', { hasText: 'Minutes.md' })
   await expect(row.locator('mark', { hasText: 'quillcode' })).toBeVisible()
-  await stacked([row.locator('.list-title'), row.locator('.list-meta'), row.locator('.search-snippet')])
+  await stacked([row.locator('.found-name'), row.locator('.found-facts'), row.locator('.found-passage')])
   await shot(page, info, 'search-lines-stacked')
 })

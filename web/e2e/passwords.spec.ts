@@ -241,9 +241,9 @@ test('set up a vault, every kind of item, generator, search, trash', async ({ pa
   // The header's search finds items while the vault is unlocked.
   if (isPhone(info)) await page.getByRole('button', { name: 'Search' }).click()
   await page.getByRole('combobox', { name: 'Search' }).fill('fake visa')
-  await expect(page.getByRole('group', { name: 'Passwords' }).getByRole('option', { name: /Fake visa/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: /Fake visa/ })).toBeVisible()
   await shot(page, info, 'passwords-header-search')
-  await page.getByRole('group', { name: 'Passwords' }).getByRole('option', { name: /Fake visa/ }).click()
+  await page.getByRole('option', { name: /Fake visa/ }).click()
   await expect(page.getByRole('article', { name: 'Fake visa' })).toBeVisible()
 
   // Trash, restore, delete for good.
@@ -389,7 +389,7 @@ test('settings, lock and unlock both ways, import and export', async ({ page }, 
   // Locked: the header's search knows nothing of the vault.
   if (isPhone(info)) await page.getByRole('button', { name: 'Search' }).click()
   await page.getByRole('combobox', { name: 'Search' }).fill('fake router')
-  await expect(page.getByRole('group', { name: 'Passwords' })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /Fake router/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
   if (isPhone(info) && (await page.getByRole('button', { name: 'Close search' }).isVisible())) await page.getByRole('button', { name: 'Close search' }).click()
   await page.getByRole('button', { name: 'Unlock', exact: true }).click()

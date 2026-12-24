@@ -40,6 +40,10 @@ type Found struct {
 	// UTF-16 code units (as the reading view counts); books only.
 	Offset int `json:"offset"`
 	Length int `json:"length"`
+	// Title is the chapter's, and Link opens the book at the words; a
+	// Library search's places in books only.
+	Title string `json:"title,omitempty"`
+	Link  string `json:"link,omitempty"`
 	// Text is the words around it, and Marks the matched words in Text,
 	// as [start, end) in UTF-16 code units.
 	Text  string   `json:"text"`
@@ -102,81 +106,14 @@ var pageMark = regexp.MustCompile(`\s*-*\s*Page (\d+)\s*-+\s*|\s*-+\s*Page (\d+)
 // first match (a passage can run across a page's end), with the index's
 // page lines taken out of its words.
 func pdfPlace(p index.Passage) Found {
-	page, text, marks := markedPlace(p, pageMark, p.Page)
+	page, text, marks := index.Placed(p, pageMark, p.Page)
 	return Found{Page: page, Text: text, Marks: marks}
 }
 
-// chapterMark is how the index's text of a book starts each chapter
-// (BookText): "--- Chapter 3 ---", perhaps cut at the passage's edge.
-var chapterMark = regexp.MustCompile(`\s*-*\s*Chapter (\d+)\s*-+\s*|\s*-+\s*Chapter (\d+)\s*-*\s*`)
-
-// bookPlace is a passage of a book as a place found: in the chapter of
-// its first match (a short chapter shares a passage with the next), with
-// the chapter lines taken out of its words; -1 when no chapter is named.
-func bookPlace(p index.Passage) Found {
-	n, text, marks := markedPlace(p, chapterMark, chapterOf(p.Heading)+1)
-	return Found{Chapter: n - 1, Text: text, Marks: marks}
-}
-
-// markedPlace reads a passage cut into numbered sections by lines that
-// mark matches ("--- Page 3 ---"): the number of the section its first
-// match is in (from, when no line comes before it), and its words with
-// those lines taken out and the matches moved to stay on their words.
-func markedPlace(p index.Passage, mark *regexp.Regexp, from int) (int, string, [][2]int) {
-	units := utf16.Encode([]rune(p.Text))
-	first := len(units)
-	if len(p.Marks) > 0 {
-		first = p.Marks[0][0]
-	}
-	n := from
-	var text []uint16
-	cuts := mark.FindAllStringSubmatchIndex(p.Text, -1)
-	removed := [][2]int{}
-	at := 0
-	for _, c := range cuts {
-		a := len(utf16.Encode([]rune(p.Text[:c[0]])))
-		b := len(utf16.Encode([]rune(p.Text[:c[1]])))
-		num := ""
-		if c[2] >= 0 {
-			num = p.Text[c[2]:c[3]]
-		} else {
-			num = p.Text[c[4]:c[5]]
-		}
-		if b <= first {
-			if v, err := strconv.Atoi(num); err == nil {
-				n = v
-			}
-		}
-		text = append(text, units[at:a]...)
-		if len(text) > 0 && a > 0 && b < len(units) {
-			text = append(text, ' ')
-			removed = append(removed, [2]int{a, b - 1})
-		} else {
-			removed = append(removed, [2]int{a, b})
-		}
-		at = b
-	}
-	text = append(text, units[at:]...)
-	// shift maps an offset in the passage to one in the text kept, less
-	// the white space trimmed off its start.
-	kept := string(utf16.Decode(text))
-	lead := len(utf16.Encode([]rune(kept[:len(kept)-len(strings.TrimLeftFunc(kept, unicode.IsSpace))])))
-	shift := func(o int) int {
-		d := 0
-		for _, r := range removed {
-			if o >= r[1] {
-				d += r[1] - r[0]
-			} else if o > r[0] {
-				d += o - r[0]
-			}
-		}
-		return max(0, o-d-lead)
-	}
-	marks := make([][2]int, 0, len(p.Marks))
-	for _, m := range p.Marks {
-		marks = append(marks, [2]int{shift(m[0]), shift(m[1])})
-	}
-	return n, strings.TrimSpace(kept), marks
+// bookPlace is a passage of a book as a place found: the index has said
+// which chapter it is in (index.Passage.Chapter), -1 when none is named.
+func bookPlace(id string, p index.Passage) Found {
+	return Found{Chapter: p.Chapter - 1, Title: p.Title, Text: p.Text, Marks: p.Marks, Link: PlaceLink(id, p)}
 }
 
 // bookText is a chapter's text as the reading view's TextMap counts it:

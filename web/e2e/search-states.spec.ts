@@ -9,8 +9,8 @@
 //   Reload under a header that is still there.
 // - Each state of the index (Administration, Search index): search by
 //   meaning off with the cutoff 0, the index off, and a backlog. From the
-//   header's box and by address; names are always found, and In contents
-//   says when it is off or still indexing.
+//   header's box and by address; names are always found, and the page
+//   says when contents are off or still being indexed.
 // - The settings screen names the two finders alike, and the meaning's
 //   choice rests on the index.
 //
@@ -77,7 +77,7 @@ test('a page from before a deploy searches after loading itself again', async ({
   await expect(page).toHaveURL(/\/search\?q=quillname$/)
   await expect(page.getByRole('banner')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Search', level: 1 })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Files' }).getByRole('link', { name: /quillname ledger\.txt/ })).toBeVisible()
+  await expect(page.locator('.search-list').getByRole('link', { name: /quillname ledger\.txt/ })).toBeVisible()
   expect(loads, 'the page loaded itself again').toBe(1)
 })
 
@@ -92,7 +92,7 @@ test('a search screen that cannot be fetched says so under the header', async ({
   await page.route(SCREEN, (route) => route.fulfill(gone))
   await type(page, info, 'quillname')
   const results = page.getByRole('listbox', { name: 'Search results' })
-  await expect(results.getByRole('group', { name: 'Files' }).getByRole('option', { name: /quillname ledger/ })).toBeVisible()
+  await expect(results.getByRole('option', { name: /quillname ledger/ })).toBeVisible()
   await results.getByRole('option', { name: 'All results' }).click()
 
   const said = page.getByRole('alert').filter({ hasText: 'This page could not be shown' })
@@ -104,7 +104,7 @@ test('a search screen that cannot be fetched says so under the header', async ({
   // The file back, Reload shows the search.
   await page.unroute(SCREEN)
   await said.getByRole('button', { name: 'Reload' }).click()
-  await expect(page.getByRole('region', { name: 'Files' }).getByRole('link', { name: /quillname ledger\.txt/ })).toBeVisible()
+  await expect(page.locator('.search-list').getByRole('link', { name: /quillname ledger\.txt/ })).toBeVisible()
 })
 
 test('search in each state of the index', async ({ page, baseURL }, info) => {
@@ -117,10 +117,8 @@ test('search in each state of the index', async ({ page, baseURL }, info) => {
   const was = ((await admin.call('GET', '/admin/index')) as { settings: Record<string, unknown> }).settings
   const set = (change: Record<string, unknown>) => admin.call('PUT', '/admin/index', { ...was, ...change })
 
-  const files = page.getByRole('region', { name: 'Files' })
-  const contents = page.getByRole('region', { name: 'In contents' })
-  const byName = files.getByRole('link', { name: /quillname ledger\.txt/ })
-  const byWord = contents.getByRole('link', { name: /quillname ledger\.txt/ })
+  const byName = page.locator('.search-list').getByRole('link', { name: /quillname ledger\.txt/ })
+  const byWord = page.locator('.search-list').getByRole('link', { name: /quillname ledger\.txt/ })
   const off = page.getByRole('status').filter({ hasText: 'Search in contents is off' })
   const behind = page.getByRole('status').filter({ hasText: 'Still indexing: not everything is found yet' })
   const shell = async () => {
@@ -139,7 +137,7 @@ test('search in each state of the index', async ({ page, baseURL }, info) => {
     await set({ enabled: true, embedModel: '', minScore: 0 })
     await type(page, info, 'tarnword')
     const results = page.getByRole('listbox', { name: 'Search results' })
-    await expect(results.getByRole('group', { name: 'In contents' }).getByRole('option', { name: /quillname ledger/ })).toBeVisible()
+    await expect(results.getByRole('option', { name: /quillname ledger/ })).toBeVisible()
     await results.getByRole('option', { name: 'All results' }).click()
     await expect(page).toHaveURL(/\/search\?q=tarnword$/)
     await shell()
@@ -152,7 +150,7 @@ test('search in each state of the index', async ({ page, baseURL }, info) => {
     await expect(byName).toBeVisible()
     await expect(page.locator('.search-note')).toHaveCount(0)
 
-    // 2. A backlog: what is ready is found, and In contents says the
+    // 2. A backlog: what is ready is found, and the page says the
     // index is still behind (the answer marked on its way; see above).
     await page.route('**/api/v1/index/search?*', async (route) => {
       const answer = await route.fetch()
@@ -161,39 +159,39 @@ test('search in each state of the index', async ({ page, baseURL }, info) => {
     await page.goto('/search?q=tarnword')
     await shell()
     await expect(byWord).toBeVisible()
-    await expect(contents.locator(behind)).toBeVisible()
+    await expect(behind).toBeVisible()
     await shot(page, info, 'search-states-03-indexing')
     await page.unroute('**/api/v1/index/search?*')
 
     // 3. The index off. By address: nothing in contents, said so; the
-    // name still found. In contents' own page says it too.
+    // name still found. An address from when contents were a group of
+    // their own says it too.
     await set({ enabled: false, embedModel: '', minScore: 0 })
     await page.goto('/search?q=tarnword')
     await shell()
-    await expect(contents.locator(off)).toBeVisible()
+    await expect(off).toBeVisible()
     await expect(byWord).toHaveCount(0)
-    await expect(page.getByText('No results')).toBeVisible()
+    await expect(page.getByText('Nothing found')).toBeVisible()
     await shot(page, info, 'search-states-04-index-off')
     await page.goto('/search?q=quillname')
     await shell()
     await expect(byName).toBeVisible()
-    await expect(contents.locator(off)).toBeVisible()
+    await expect(off).toBeVisible()
     await shot(page, info, 'search-states-05-index-off-names')
     await page.goto('/search?q=tarnword&group=contents')
     await shell()
     await expect(off).toBeVisible()
-    await expect(page.getByText('No results')).toBeVisible()
+    await expect(page.getByText('Nothing found')).toBeVisible()
     // From the header's box: the name, and on to the search page.
     await page.goto('/')
     await signedIn(page)
     await type(page, info, 'quillname')
-    await expect(results.getByRole('group', { name: 'Files' }).getByRole('option', { name: /quillname ledger/ })).toBeVisible()
-    await expect(results.getByRole('group', { name: 'In contents' })).toHaveCount(0)
+    await expect(results.getByRole('option', { name: /quillname ledger/ })).toBeVisible()
     await results.getByRole('option', { name: 'All results' }).click()
     await expect(page).toHaveURL(/\/search\?q=quillname$/)
     await shell()
     await expect(byName).toBeVisible()
-    await expect(contents.locator(off)).toBeVisible()
+    await expect(off).toBeVisible()
     // No sideways scroll with the note, at any width.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
   } finally {

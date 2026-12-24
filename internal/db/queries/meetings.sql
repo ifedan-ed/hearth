@@ -107,7 +107,8 @@ ORDER BY at, src, id;
 -- Hearth's meetings by id, for someone who organises them or was invited
 -- (nobody else's come back). The row is TalkMeetingByToken's.
 -- name: MeetingsByID :many
-SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+    (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.id = ANY(sqlc.arg(ids)::bigint[]) AND (m.owner_id = sqlc.arg(user_id)::bigint OR m.invitees @> ARRAY[sqlc.arg(user_id)::bigint]);
 

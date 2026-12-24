@@ -53,7 +53,7 @@ export function InText({ q }: { q: string }) {
   // open goes to a place with the words shown on it.
   const open = (h: Hit, f: Found) => {
     const at = h.kind === 'pdf' ? `page=${f.page ?? 1}` : f.chapter >= 0 ? `chapter=${f.chapter}` : ''
-    navigate(`/reader/${h.file}?${at}${at ? '&' : ''}q=${encodeURIComponent(words)}`)
+    navigate(f.link || `/reader/${h.file}?${at}${at ? '&' : ''}q=${encodeURIComponent(words)}`)
   }
   return (
     <section aria-label="In the text" className="library-intext">
@@ -62,7 +62,7 @@ export function InText({ q }: { q: string }) {
         {hits.flatMap((h) => h.places.map((f, i) => (
           <li key={`${h.file}-${i}`}>
             <button onClick={() => open(h, f)}>
-              <span className="reader-mark-where">{h.title} · {h.kind === 'pdf' ? `Page ${f.page ?? 1}` : f.chapter >= 0 ? `Part ${f.chapter + 1}` : 'Book'}</span>
+              <span className="reader-mark-where">{h.title} · {h.kind === 'pdf' ? `Page ${f.page ?? 1}` : f.title || (f.chapter >= 0 ? `Part ${f.chapter + 1}` : 'Book')}</span>
               <span className="reader-found-text">{marked(f)}</span>
             </button>
           </li>

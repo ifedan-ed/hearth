@@ -81,6 +81,28 @@ func (q *Queries) TalkCalendarOwner(ctx context.Context, arg TalkCalendarOwnerPa
 	return owner_id, err
 }
 
+const talkCallRefused = `-- name: TalkCallRefused :one
+SELECT EXISTS (SELECT 1 FROM talk_calls c
+    JOIN talk_meetings m ON m.room_id = c.room_id
+    JOIN talk_meeting_waits w ON w.room_id = c.room_id AND w.who = $1::bigint AND w.state = 'refused'
+    WHERE c.id = $2::bigint AND m.owner_id <> $1::bigint AND NOT m.invitees @> ARRAY[$1::bigint])::boolean
+`
+
+type TalkCallRefusedParams struct {
+	Who  int64
+	Call int64
+}
+
+// Whether someone who came into a call was turned away from its meeting
+// (a join ticket outlives the decision by minutes). Never the organiser
+// or an invited person.
+func (q *Queries) TalkCallRefused(ctx context.Context, arg TalkCallRefusedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, talkCallRefused, arg.Who, arg.Call)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const talkCreateMeeting = `-- name: TalkCreateMeeting :one
 INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id,
     conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id, jitsi_connection_id, jitsi_room_id,
@@ -238,7 +260,8 @@ func (q *Queries) TalkForgetMeetings(ctx context.Context, days int32) (int64, er
 }
 
 const talkMeetingByToken = `-- name: TalkMeetingByToken :one
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+    (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1
 `
@@ -271,8 +294,10 @@ type TalkMeetingByTokenRow struct {
 	Repeats                   bool
 	OwnerDisplay              string
 	OwnerUsername             string
+	OwnerDisabled             bool
 }
 
+// owner_disabled: their account is switched off, and their meetings with it.
 func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMeetingByTokenRow, error) {
 	row := q.db.QueryRow(ctx, talkMeetingByToken, token)
 	var i TalkMeetingByTokenRow
@@ -304,6 +329,7 @@ func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMee
 		&i.Repeats,
 		&i.OwnerDisplay,
 		&i.OwnerUsername,
+		&i.OwnerDisabled,
 	)
 	return i, err
 }
@@ -526,6 +552,47 @@ func (q *Queries) TalkMeetingRecording(ctx context.Context, arg TalkMeetingRecor
 	return id, err
 }
 
+const talkMeetingRefuse = `-- name: TalkMeetingRefuse :many
+INSERT INTO talk_meeting_waits AS w (room_id, who, name, state)
+SELECT $1::bigint, -g.id, g.name, 'refused' FROM talk_guests g
+WHERE g.room_id = $1::bigint AND -g.id = ANY($2::bigint[])
+UNION ALL
+SELECT $1::bigint, u.id, coalesce(nullif(u.display_name, ''), u.username), 'refused' FROM users u
+WHERE u.id = ANY($2::bigint[]) AND (
+    EXISTS (SELECT 1 FROM talk_meeting_waits o WHERE o.room_id = $1::bigint AND o.who = u.id)
+    OR EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = $1::bigint AND c.ended_at IS NULL AND u.id = ANY(c.people)))
+ON CONFLICT (room_id, who) DO UPDATE SET state = 'refused'
+RETURNING w.who
+`
+
+type TalkMeetingRefuseParams struct {
+	RoomID int64
+	Who    []int64
+}
+
+// Turning named people away, whether they wait, were let in or came
+// straight in: the meeting's own guests, and accounts that knocked or are
+// in its call. Gives those it holds for.
+func (q *Queries) TalkMeetingRefuse(ctx context.Context, arg TalkMeetingRefuseParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkMeetingRefuse, arg.RoomID, arg.Who)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var who int64
+		if err := rows.Scan(&who); err != nil {
+			return nil, err
+		}
+		items = append(items, who)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkMeetingTell = `-- name: TalkMeetingTell :execrows
 UPDATE talk_meeting_waits w SET told = true
 WHERE w.room_id = $1 AND w.who = $2 AND w.state = 'waiting' AND NOT w.told
@@ -729,7 +796,8 @@ func (q *Queries) TalkMoveEventBinding(ctx context.Context, arg TalkMoveEventBin
 }
 
 const talkOwnMeetings = `-- name: TalkOwnMeetings :many
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+    (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = ANY($1::text[]) AND m.owner_id = $2
 `
@@ -767,6 +835,7 @@ type TalkOwnMeetingsRow struct {
 	Repeats                   bool
 	OwnerDisplay              string
 	OwnerUsername             string
+	OwnerDisabled             bool
 }
 
 // An organiser's own meetings by their tokens, for a list of bookings:
@@ -808,6 +877,7 @@ func (q *Queries) TalkOwnMeetings(ctx context.Context, arg TalkOwnMeetingsParams
 			&i.Repeats,
 			&i.OwnerDisplay,
 			&i.OwnerUsername,
+			&i.OwnerDisabled,
 		); err != nil {
 			return nil, err
 		}

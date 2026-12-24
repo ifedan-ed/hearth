@@ -41,11 +41,18 @@ const FaceSize = "face"
 // PictureOf reads an asset's thumbnail or preview (size) from the cache
 // or from Immich, or a person's face (FaceSize). version is the
 // asset's ThumbHash as the timeline had it ("" when unknown: then
-// nothing is cached).
+// nothing is cached). A picture Hearth does not show (shown.go) is not
+// found.
 func (s *Service) PictureOf(ctx context.Context, user int64, id, size, version string) (Picture, error) {
 	c, err := s.Of(ctx, user)
 	if err != nil {
 		return Picture{}, err
+	}
+	// Before the cache: a picture kept there may be archived by now.
+	if size != FaceSize {
+		if err := c.Allowed(ctx, id, ageOf(size)); err != nil {
+			return Picture{}, Public(err)
+		}
 	}
 	key := cacheKey(user, id, size, version)
 	etag := ETagOf(user, id, size, version)
@@ -110,6 +117,16 @@ func (s *Service) PictureOf(ctx context.Context, user int64, id, size, version s
 		s.cache.Put(key, mime, data)
 	}
 	return Picture{Data: data, Mime: mime, ETag: etag}, nil
+}
+
+// Holds is nil when the browser's own copy of a picture may still be shown:
+// the person is connected and it is a picture Hearth shows.
+func (s *Service) Holds(ctx context.Context, user int64, id, size string) error {
+	c, err := s.Of(ctx, user)
+	if err != nil || size == FaceSize {
+		return err
+	}
+	return Public(c.Allowed(ctx, id, ageOf(size)))
 }
 
 // CacheBytes is what the disk cache holds (Administration, Immich).

@@ -160,7 +160,7 @@ func TestTalkMeetingDelayedCalendarHook(t *testing.T) {
 }
 
 // A reservation mirrors its time into the calendar. The attendee list
-// follows the organiser's edits. An external room only sees the public
+// follows the organiser's edits. A booking's meeting only shows the public
 // booking title, even when the organiser changes the private summary.
 func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 	for _, path := range []string{"talk", "talk-calendar-only", "plugnmeet"} {
@@ -202,7 +202,7 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 				}
 				hash := sha256.Sum256([]byte("booking"))
 				in := store.ApptCreateBookingParams{OwnerID: owner.ID, Title: "Initial", StartsAt: at(9), EndsAt: end,
-					Name: early.Username, Email: early.Email, Zone: "UTC", Answers: []byte("[]"), TokenHash: hash[:],
+					Name: "Sam", Email: "sam@booker.test", Zone: "UTC", Answers: []byte("[]"), TokenHash: hash[:],
 					EventUid: "appt-one", CalendarID: &cal.ID, EventUri: "appt-one.ics"}
 				var err error
 				if kind == "talk" {
@@ -239,13 +239,12 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 				}
 				return held.last
 			}
-			check := func(title string, hour int, guest int64) string {
+			// The meeting keeps the booking's title, whatever the owner's
+			// calendar says.
+			check := func(hour int, guest int64) string {
 				t.Helper()
-				if kind == "plugnmeet" {
-					title = b.Title
-				}
 				r, err := q.TalkMeetingByToken(ctx, m.Token)
-				if err != nil || r.EndedAt != nil || r.Title != title || !r.StartsAt.Equal(at(hour)) || r.EndsAt == nil ||
+				if err != nil || r.EndedAt != nil || r.Title != b.Title || !r.StartsAt.Equal(at(hour)) || r.EndsAt == nil ||
 					!r.EndsAt.Equal(at(hour+1)) || !slices.Equal(r.Invitees, []int64{guest}) || (r.PlugnmeetRoomID != nil) != (kind == "plugnmeet") {
 					t.Fatal("wrong meeting time, title, provider or admission list", err)
 				}
@@ -273,7 +272,7 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 			}
 			initial := save("Initial", 9, early, true)
 			hook.Changed(ctx, initial)
-			check("Initial", 9, early.ID)
+			check(9, early.ID)
 			edited := save("Edited", 9, late, false)
 			reserve(10)
 			// The organiser's edit still has the current ETag. It cannot
@@ -281,13 +280,13 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 			hook.Changed(ctx, edited)
 			var before string
 			if !legacy {
-				before = check("Initial", 10, early.ID)
+				before = check(10, early.ID)
 			} else {
-				check("Initial", 9, early.ID)
+				check(9, early.ID)
 			}
 			moved := save("Edited", 10, late, true)
 			hook.Changed(ctx, moved)
-			room := check("Edited", 10, late.ID)
+			room := check(10, late.ID)
 			if kind == "plugnmeet" && room == before {
 				t.Fatal("changed admission list reused the previous room")
 			}
@@ -305,7 +304,7 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 			saved := version()
 			hook.Changed(ctx, edited)
 			hook.Changed(ctx, moved)
-			if check("Edited", 10, late.ID) != room {
+			if check(10, late.ID) != room {
 				t.Fatal("a stale or repeated calendar hook rotated the provider room")
 			}
 			if version() != saved {
@@ -324,21 +323,21 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 				reserve(11)
 				slow := save("Next", 11, early, true)
 				reserve(12)
-				room = check("Edited", 12, late.ID)
+				room = check(12, late.ID)
 				hook.Changed(ctx, slow)
-				if check("Edited", 12, late.ID) != room {
+				if check(12, late.ID) != room {
 					t.Fatal("an earlier slot rotated the newer reservation")
 				}
 				hook.Changed(ctx, save("Next", 12, early, true))
-				check("Next", 12, early.ID)
+				check(12, early.ID)
 				reserve(13)
-				room = check("Next", 13, early.ID)
+				room = check(13, early.ID)
 				saved = version()
 				hook.Changed(ctx, save("Next", 13, early, true))
 				if version() != saved {
 					t.Fatal("Calendar rewrote the time already set by the reservation")
 				}
-				if check("Next", 13, early.ID) != room {
+				if check(13, early.ID) != room {
 					t.Fatal("a time-only move rotated the provider room twice")
 				}
 			}
@@ -348,7 +347,7 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 				t.Fatal("owner's calendar edit did not move the booking", err)
 			}
 			hook.Changed(ctx, ownerEdit)
-			check("Owner", 14, late.ID)
+			check(14, late.ID)
 			if kind == "talk" {
 				// Changing a booking to a native Talk series keeps its
 				// first slot, while the link spans the whole series.

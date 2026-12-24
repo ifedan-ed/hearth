@@ -132,7 +132,7 @@ func TestJitsiCalendarAndJoin(t *testing.T) {
 		return user["id"].(string)
 	}
 	hostID := join(host, first, "Alex Organiser", true)
-	if guestID := join(guest, first, "Sam Guest", false); guestID == hostID || guestID == "" {
+	if guestID := join(guest, first, "Sam Guest (guest)", false); guestID == hostID || guestID == "" {
 		t.Fatal("participants share an identity")
 	}
 	uri := events + "/" + ev.body["uri"].(string)

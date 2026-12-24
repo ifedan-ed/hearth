@@ -142,7 +142,7 @@ for (const way of ['plugnmeet', 'zoom'] as const) {
     await shotThemes(guest, info, `flow-${way}-4-visitor-waiting`)
     // Behind the meeting's tab, the page's title says who is there.
     await tab.bringToFront()
-    await expect(page).toHaveTitle(`${visitor} is waiting - Review - Hearth Suite`, { timeout: 15_000 })
+    await expect(page).toHaveTitle(`${visitor} (guest) is waiting - Review - Hearth Suite`, { timeout: 15_000 })
     await page.bringToFront()
     const letIn = page.getByRole('button', { name: `Let ${visitor} in` })
     await expect(letIn).toHaveText(`Let ${visitor} in`)
@@ -222,7 +222,7 @@ test('the bell’s notification opens the meeting with whoever waits on top', as
   await page.goto('/')
   await wait()
   await page.getByRole('button', { name: /^Notifications/ }).click()
-  await page.getByRole('dialog', { name: 'Notifications' }).getByRole('link', { name: `${visitor} is waiting to join Review` }).click()
+  await page.getByRole('dialog', { name: 'Notifications' }).getByRole('link', { name: `${visitor} (guest) is waiting to join Review` }).click()
   const letIn = page.getByRole('button', { name: `Let ${visitor} in` })
   await expect(letIn).toBeInViewport()
   await shotThemes(page, info, 'flow-notification')

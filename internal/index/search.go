@@ -131,7 +131,14 @@ type Passage struct {
 	N       int    `json:"n"`
 	Heading string `json:"heading,omitempty"`
 	// Page is the PDF page the passage is on (0: not paged).
-	Page int    `json:"page,omitempty"`
+	Page int `json:"page,omitempty"`
+	// Chapter is the EPUB chapter it is in, 1-based (0: not a book), and
+	// Title that chapter's title, when its text opens with one.
+	Chapter int    `json:"chapter,omitempty"`
+	Title   string `json:"title,omitempty"`
+	// Link opens the document at the passage, where its reader can (a
+	// book: reader.PlaceLink, set by the search's route).
+	Link string `json:"link,omitempty"`
 	Text string `json:"text"`
 	// Marks are the matched words in Text, as [start, end) offsets in
 	// UTF-16 code units (as JavaScript counts a string).
@@ -792,7 +799,12 @@ func (s *Service) passages(ctx context.Context, kept []fused, text string) (map[
 		WITH q AS (SELECT `+wordQuery+` AS tq)
 		SELECT x.id, x.n, p.heading,
 		       ts_headline('english', `+unhyphened+`, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=45, MinWords=20, MaxFragments=2, FragmentDelimiter=" … "'),
-		       t.chars
+		       t.chars, d.mime,
+		       -- A book's chapter opens with its title: the first part under
+		       -- the heading, read by the parts' key. Books only.
+		       coalesce((SELECT left(c.body, 400) FROM index_parts c
+		           WHERE d.mime = '`+epubMime+`' AND c.hash = d.hash AND c.n <= x.n AND c.heading = p.heading
+		           ORDER BY c.n LIMIT 1), '')
 		FROM q, unnest($2::bigint[], $3::int[]) WITH ORDINALITY AS x (id, n, o)
 		JOIN index_docs d ON d.id = x.id
 		JOIN index_parts p ON p.hash = d.hash AND p.n = x.n
@@ -809,13 +821,18 @@ func (s *Service) passages(ctx context.Context, kept []fused, text string) (map[
 			n             int32
 			heading, body string
 			chars         int32
+			mime, opening string
 		)
-		if err := rows.Scan(&id, &n, &heading, &body, &chars); err != nil {
+		if err := rows.Scan(&id, &n, &heading, &body, &chars, &mime, &opening); err != nil {
 			return nil, err
 		}
 		dp := out[id]
 		plain, marks := unmark(body)
-		dp.list = append(dp.list, Passage{N: int(n), Heading: heading, Page: pageOf(heading), Text: plain, Marks: marks})
+		p := Passage{N: int(n), Heading: heading, Page: pageOf(heading), Text: plain, Marks: marks}
+		if mime == epubMime {
+			p.inBook(opening)
+		}
+		dp.list = append(dp.list, p)
 		dp.words = int(chars) / 6
 		out[id] = dp
 	}

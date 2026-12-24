@@ -169,7 +169,11 @@ new and changed files reviewed.
 
 With Content approval on, readers see the last approved version while
 an editor works on a change. A new file appears to readers after its
-first approval. Only editors and managers can see this library in Files.
+first approval. Until then only editors and managers see its name in the
+activity list and in alerts. Only they can see this library in Files.
+
+A file moved here from somewhere else needs approval here, even if it was
+approved in another library. A manager who moves a file here approves it.
 
 ## Reading a document
 

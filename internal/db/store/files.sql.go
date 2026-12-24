@@ -1020,20 +1020,27 @@ func (q *Queries) LabelVersion(ctx context.Context, arg LabelVersionParams) (int
 
 const libraryAudience = `-- name: LibraryAudience :many
 SELECT DISTINCT x.uid::bigint FROM (
-    SELECT g.principal_id AS uid FROM acl_grants g WHERE g.scope_id = $1::bigint AND g.kind = 'user'
+    SELECT g.principal_id AS uid FROM acl_grants g
+          WHERE g.scope_id = $1::bigint AND g.kind = 'user' AND g.level >= $2::smallint
     UNION SELECT gm.user_id FROM acl_grants g JOIN group_members gm ON gm.group_id = g.principal_id
-          WHERE g.scope_id = $1::bigint AND g.kind = 'group'
+          WHERE g.scope_id = $1::bigint AND g.kind = 'group' AND g.level >= $2::smallint
     UNION SELECT tm.user_id FROM acl_grants g JOIN team_members tm ON tm.team_id = g.principal_id
-          WHERE g.scope_id = $1::bigint AND g.kind IN ('team', 'team_admins')
+          WHERE g.scope_id = $1::bigint AND g.level >= $2::smallint
+            AND (g.kind = 'team' OR (g.kind = 'team_admins' AND tm.role IN ('owner', 'admin')))
 ) x
 `
 
+type LibraryAudienceParams struct {
+	ScopeID  int64
+	MinLevel int16
+}
+
 // Who a change in a space's library concerns (activity, open tabs): the
 // people, groups' and teams' members named by the library's scope (its
-// own or its space's). Everyone-grants are left out: a change is not news to every
-// account.
-func (q *Queries) LibraryAudience(ctx context.Context, scopeID int64) ([]int64, error) {
-	rows, err := q.db.Query(ctx, libraryAudience, scopeID)
+// own or its space's) with at least a level there. Everyone-grants are
+// left out: a change is not news to every account.
+func (q *Queries) LibraryAudience(ctx context.Context, arg LibraryAudienceParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, libraryAudience, arg.ScopeID, arg.MinLevel)
 	if err != nil {
 		return nil, err
 	}

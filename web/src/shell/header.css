@@ -56,7 +56,6 @@
     padding: calc(4px + var(--safe-top)) max(8px, var(--safe-right)) 4px max(8px, var(--safe-left)); }
   .search.expanded .search-box { display: flex; flex: 1; }
   .search.expanded .search-toggle { display: none; }
-  .search.expanded .search-results { position: fixed; top: var(--bar); left: 0; right: 0; bottom: var(--kb); max-height: none; border-radius: 0; padding-bottom: calc(8px + var(--safe-bottom)); }
 }
 @media (pointer: coarse) {
   .topbar .icon-btn { width: 44px; height: 44px; }

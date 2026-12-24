@@ -278,7 +278,7 @@ func (s *Server) registerTalkMeetings(need func() error) {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-meeting-lobby", Method: http.MethodPost, Path: "/talk/meet/{token}/lobby", Tags: tags,
-		Summary: "Let people waiting in the meeting's lobby in, or turn them away (the organiser and the event's Hearth people)"}, Member,
+		Summary: "Let people waiting in the meeting's lobby in, or turn them away, also out of the call (the organiser and the event's Hearth people)"}, Member,
 		func(ctx context.Context, in *meetLobbyInput) (*meetViewOutput, error) {
 			if err := need(); err != nil {
 				return nil, err

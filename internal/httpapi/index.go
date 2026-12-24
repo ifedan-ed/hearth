@@ -13,6 +13,7 @@ import (
 
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
+	"hearth/internal/reader"
 	"hearth/internal/searchpage"
 	"hearth/internal/signals"
 )
@@ -39,14 +40,15 @@ func viewer(p *Principal) index.Viewer {
 }
 
 type indexSearchInput struct {
-	Q       string   `query:"q" minLength:"1" maxLength:"500"`
-	Kind    string   `query:"kind" enum:"file,note,mail,event,task,contact,page,row," doc:"Only one kind of thing"`
-	Without []string `query:"without" maxItems:"8" enum:"file,note,mail,event,task,contact,page,row" doc:"Every kind but these, comma-separated (the header's In contents leaves mail, events and contacts to their own groups)"`
-	Folder  string   `query:"folder" maxLength:"4000" doc:"Only inside this folder of yours"`
-	Limit   int      `query:"limit" minimum:"1" maximum:"50" default:"10"`
-	Match   string   `query:"match" enum:"both,words,meaning," doc:"Which finders: both (default), words only, meaning only"`
-	Paged   bool     `query:"paged" doc:"Paged through (the search's group view): every page ranks the same, deeper lists"`
-	Cursor  string   `query:"cursor" maxLength:"200" doc:"The next page of a paged search: the answer's next, as it was"`
+	Q       string    `query:"q" minLength:"1" maxLength:"500"`
+	Kind    string    `query:"kind" enum:"file,note,mail,event,task,contact,page,row," doc:"Only one kind of thing"`
+	Without []string  `query:"without" maxItems:"8" enum:"file,note,mail,event,task,contact,page,row" doc:"Every kind but these, comma-separated (the header's In contents leaves mail, events and contacts to their own groups)"`
+	Folder  string    `query:"folder" maxLength:"4000" doc:"Only inside this folder of yours"`
+	Limit   int       `query:"limit" minimum:"1" maximum:"50" default:"10"`
+	After   time.Time `query:"after" doc:"Only what is dated after this moment"`
+	Match   string    `query:"match" enum:"both,words,meaning," doc:"Which finders: both (default), words only, meaning only"`
+	Paged   bool      `query:"paged" doc:"Paged through (the search's group view): every page ranks the same, deeper lists"`
+	Cursor  string    `query:"cursor" maxLength:"200" doc:"The next page of a paged search: the answer's next, as it was"`
 }
 
 // indexSearchPage is a page of hits; next asks for the page after it.
@@ -89,7 +91,7 @@ func (s *Server) registerIndex() {
 				return nil, err
 			}
 			// A cursor is only ever a paged search's.
-			q := index.Query{Text: in.Q, Folder: in.Folder, Limit: in.Limit, Match: in.Match, Offset: at, Paged: in.Paged || in.Cursor != ""}
+			q := index.Query{Text: in.Q, Folder: in.Folder, After: in.After, Limit: in.Limit, Match: in.Match, Offset: at, Paged: in.Paged || in.Cursor != ""}
 			if in.Kind != "" {
 				q.Kinds = []string{in.Kind}
 			} else if len(in.Without) > 0 {
@@ -98,6 +100,11 @@ func (s *Server) registerIndex() {
 			start := time.Now()
 			res, err := s.content.Search(ctx, viewer(principal(ctx)), q)
 			s.log.DebugContext(ctx, "index search", "ms", time.Since(start).Milliseconds(), "hits", len(res.Hits), "meaning", res.Meaning)
+			for _, h := range res.Hits {
+				for i, p := range h.Passages {
+					h.Passages[i].Link = reader.PlaceLink(h.Ref, p)
+				}
+			}
 			return &indexSearchOutput{Body: indexSearchPage{Result: res, Next: searchpage.Next(res.End, res.More)}}, err
 		})
 	register(s, op("admin-index", http.MethodGet, "/admin/index", "The content index's settings and state"), Admin,

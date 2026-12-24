@@ -636,7 +636,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		apptMail = a.Apps.Mail("appointments", mailer)
 	}
 	a.Appointments = appointments.New(appointments.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: apptMail, Notes: a.notes, Jobs: a.Jobs,
-		Limit: publink.NewLimiter(a.KV, "appt"), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
+		Limit: publink.NewLimiter(a.KV, "appt"), AddressLimit: publink.NewLimiterOf(a.KV, "apptmail", appointments.AddressMails, appointments.AddressWindow), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
 	a.Appointments.Register()
 	a.Mounts = mounts.New(a.Pool, a.KV, box, a.Files, cfg.Files.LocalRoots, cfg.Origin(), cfg.Files.OwnStorageAllowPrivate)
 	// Spaces: a space is made with each team, in the team's transaction

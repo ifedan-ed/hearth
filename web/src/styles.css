@@ -421,25 +421,6 @@ select { width: auto; padding-right: 28px; }
 .popover { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; background: var(--surface-raised); border: 1px solid var(--border-dark); color: var(--text); border-radius: var(--radius); box-shadow: var(--shadow-16); }
 
 
-/* Search results, grouped by what they are. */
-.search-results { left: 0; right: 0; list-style: none; margin: 0; padding: 8px; max-height: calc(70 * var(--dvh)); overflow: auto; overscroll-behavior: contain; }
-.search-results ul { list-style: none; margin: 0; padding: 0; }
-.search-results li[role='option'], .search-results > li.muted { display: flex; align-items: center; gap: 12px; padding: 6px 10px; min-height: 44px; border-radius: var(--radius-sm); cursor: pointer; }
-.search-results .group { display: block; padding: 10px 10px 2px; font-weight: 600; font-size: var(--font-size-300); color: var(--text); }
-.search-results li[aria-selected='true'], .search-results li[role='option']:hover { background: var(--surface-2); }
-.search-results li[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent); }
-/* A group's Show all and the foot's All results: links, not results. */
-.search-results .result-more { color: var(--accent); font-weight: 600; }
-.search-results .result-all { border-top: 1px solid var(--border); margin-top: 4px; border-radius: 0; }
-.result-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-/* Its lines keep their height: with overflow hidden a line could shrink to
-   nothing in WebKit and the snippet was drawn over the folder line. */
-.result-text > * { flex: none; }
-.result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.result-text .muted { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.result-snippet { font-size: var(--font-size-300); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.result-snippet mark { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-xs); font-weight: 600; }
-
 .mail-top { position: relative; }
 
 

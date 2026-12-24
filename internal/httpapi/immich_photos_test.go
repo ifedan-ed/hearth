@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"hearth/internal/immichlive"
 	"hearth/internal/immichlive/standin"
 )
 
@@ -120,6 +121,34 @@ func TestImmichPhotos(t *testing.T) {
 	for _, id := range kept {
 		must(t, ada.do("GET", base+"/assets/"+id, nil), 404)
 		must(t, ada.do("POST", base+"/assets/"+id+"/save", map[string]string{"folder": "/"}), 404)
+	}
+
+	// Nor do its bytes open by address, in any size, whatever a browser
+	// says it has; Immich is asked about it, never for it.
+	for _, id := range kept {
+		for _, p := range []string{"/picture/thumbnail", "/picture/thumbnail?v=x", "/picture/preview", "/original", "/original?download=true", "/video"} {
+			if res, _ := ada.raw("GET", base+"/assets/"+id+p, nil, nil); res.StatusCode != 404 {
+				t.Fatalf("a kept picture's %s: %d", p, res.StatusCode)
+			}
+		}
+		etag := immichlive.ETagOf(e.idOf("ada"), id, "thumbnail", "x")
+		if res, _ := ada.raw("GET", base+"/assets/"+id+"/picture/thumbnail?v=x", nil, map[string]string{"If-None-Match": etag}); res.StatusCode != 404 {
+			t.Fatalf("a kept picture the browser says it has: %d", res.StatusCode)
+		}
+		if slices.ContainsFunc(im.Requests(), func(r string) bool { return strings.HasPrefix(r, "GET /api/assets/"+id+"/") }) {
+			t.Fatalf("Immich was asked for a kept picture's bytes: %s", id)
+		}
+	}
+	// The timeline's thumbnails cost Immich one request each and no more:
+	// its own lists said they may be shown.
+	asked := len(im.Requests())
+	for _, id := range ids[:8] {
+		if res, _ := ada.raw("GET", base+"/assets/"+id.(string)+"/picture/thumbnail?v=y", nil, nil); res.StatusCode != 200 {
+			t.Fatalf("a thumbnail: %d", res.StatusCode)
+		}
+	}
+	if n := len(im.Requests()) - asked; n != 8 {
+		t.Fatalf("8 thumbnails cost Immich %d requests", n)
 	}
 
 	// A video: whole, a range (seeking), past its end; never as a page.

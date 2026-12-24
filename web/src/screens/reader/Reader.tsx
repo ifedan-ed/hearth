@@ -24,7 +24,7 @@ import { urls } from '../files/fapi'
 import { fromOf } from '../../lib/from'
 import { parent, routeOf } from '../files/paths'
 import { useAloud } from './aloud'
-import { COLORS, langOf, readerApi, STYLES, type Bookmark, type Color, type EpubAnchor, type Mark, type Opened, type PdfAnchor, type ReaderSettings, type Style } from './api'
+import { COLORS, langOf, readerApi, STYLES, type Bookmark, type Color, type EpubAnchor, type EpubPosition, type Mark, type Opened, type PdfAnchor, type ReaderSettings, type Style } from './api'
 import { Display } from './Display'
 import { Export } from './Export'
 import { asZoom, clampZoom, stepZoom, type Zoom } from './layout'
@@ -107,7 +107,14 @@ function Reading({ id }: { id: number }) {
       if (!live) return
       // Opened by a link to a place (the hub's ?mark=, ?page=, ?chapter=):
       // there rather than where one last was.
-      setOpened(linked(o, new URLSearchParams(location.search)))
+      const at = linked(o, new URLSearchParams(location.search))
+      setOpened(at)
+      // A search opened the book away from where one was reading: Back
+      // returns there, as after a link inside the book.
+      const was = o.progress.position as EpubPosition | null
+      if (at.near && was && o.progress.percent > 0) {
+        setJumps([{ position: was, label: `${o.chapters?.[was.chapter]?.title || `Part ${was.chapter + 1}`} · ${Math.round(o.progress.percent)}%` }])
+      }
       if (o.kind === 'pdf') setZoom(asZoom((o.progress.position as { zoom?: unknown } | null)?.zoom) ?? 1)
       setMarks(o.marks)
       setBookmarks((o.bookmarks ?? []) as Bookmark[])
@@ -438,12 +445,13 @@ function lastStyle(): Style {
 // Opened is a file as opened, with where a link asked for (link), the
 // words it asked to show (words) and the highlight it opened at (mark),
 // which flashes once on screen.
-type Linked = Opened & { link?: boolean; words?: string; mark?: number }
+type Linked = Opened & { link?: boolean; words?: string; near?: string; mark?: number }
 
 // linked is a file opened by a link to a place in it: at one of one's
 // highlights (?mark=<id>), a PDF's page (?page=N), or a book's chapter
 // (?chapter=N, with &fragment=<id> as its contents name a place in it),
-// with words to show there (?q=). The views start at the place given, as
+// with words to show there (?q=) and, from a search, the passage they are
+// in (?near=). The views start at the place given, as
 // they would at one's last place, and save nothing until one moves on
 // (progress.ts), so a link never moves where one was reading.
 function linked(o: Opened, q: URLSearchParams): Linked {
@@ -459,7 +467,7 @@ function linked(o: Opened, q: URLSearchParams): Linked {
     position = { chapter: Math.floor(Number(q.get('chapter'))), at: 0, ...(q.get('fragment') ? { fragment: q.get('fragment') } : {}) }
   }
   if (!position && !words) return o
-  return { ...o, ...(position ? { progress: { ...o.progress, position }, link: true } : {}), words, mark: m?.id }
+  return { ...o, ...(position ? { progress: { ...o.progress, position }, link: true } : {}), words, near: q.get('near') ?? undefined, mark: m?.id }
 }
 
 // samePlace says whether a bookmark is the place on screen: the same

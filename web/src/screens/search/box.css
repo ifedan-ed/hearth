@@ -1,0 +1,24 @@
+/* What opens under the header's search field (Box.tsx). */
+/* The list itself scrolls: it is what the field's keys move in. */
+.search-results { left: 0; right: 0; max-height: calc(76 * var(--dvh)); display: flex; flex-direction: column; overflow: hidden; }
+.search-results ul { list-style: none; margin: 0; padding: 0; }
+/* scroll-padding: a row the arrow keys reach is not left under the foot. */
+.search-results > ul { flex: 0 1 auto; min-height: 0; padding: 4px 8px 0; overflow: auto; overscroll-behavior: contain; scroll-padding-bottom: 64px; }
+.search-results li[role='option'] { display: flex; align-items: center; gap: 12px; padding: 6px 8px; min-height: 44px; border-radius: var(--radius-sm); cursor: pointer; }
+.search-results li[role='option']:hover, .search-results li[aria-selected='true'] { background: var(--surface-2); }
+.search-results li[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent); }
+.box-head { display: flex; gap: 8px; padding: 8px 8px 4px; font-weight: 600; font-size: var(--font-size-300); }
+.box-count { color: var(--muted); font-weight: 400; }
+.search-results li.box-link { color: var(--text); }
+.search-results li.box-quiet { color: var(--muted); }
+.box-note { margin: 0; padding: 12px 16px; font-size: var(--font-size-300); color: var(--muted); }
+/* The foot stays in view; its kinds scroll sideways inside it. */
+.box-foot { position: sticky; bottom: 0; margin: 4px -8px 0; padding: 0 8px; background: var(--surface-raised); border-top: 1px solid var(--border-dark); }
+.box-foot ul { display: flex; gap: 4px; padding: 6px 0; overflow-x: auto; scrollbar-width: none; }
+.search-results li.box-chip { flex: none; gap: 6px; padding: 0 10px; min-height: 36px; color: var(--accent); font-size: var(--font-size-300); font-weight: 500; }
+@media (pointer: coarse) { .search-results li.box-chip { min-height: 44px; } }
+/* A phone's search covers the screen under the header. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .search.expanded .search-results { position: fixed; top: var(--bar); left: 0; right: 0; bottom: var(--kb); max-height: none; border-width: 1px 0 0; border-radius: 0; }
+  .search.expanded .box-foot { padding-bottom: var(--safe-bottom); }
+}

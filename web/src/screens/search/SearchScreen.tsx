@@ -1,47 +1,63 @@
-// The search page (/search?q=<term>&group=<provider>): the header's
-// search box at full size. All shows every group's first few, as the box
-// does, each with Show all; a group (Files, Mail, Notes, ...) lists all
-// of its results a page at a time with Load more, one
-// provider at a time. The term and the group are in the
-// address, so back, forward and a reload keep them; the pages loaded are
-// not (a reload starts the group from its first page).
+// The search page (/search?q=<term>&group=<kind>&when=<how far back>):
+// the header's search at full size. Everything shows the best few, then
+// each kind's first few (found.ts lays them out, as in the header's box);
+// one kind (Files, Mail, ...) lists all of its results a page at a time.
+// The choices are in the address, so back, forward and a reload keep
+// them; the pages loaded are not.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, navigate, useSearch } from '../../lib/router'
 import { useRegistry } from '../../shell/registry'
-import { marked } from '../../shell/marked'
-import type { ScreenProps, SearchContext, SearchProvider, SearchResult } from '../../shell/modules'
-import { groupHref, type Group } from '../../shell/searchAll'
-import { allGroups } from './remotes'
+import type { ScreenProps, SearchContext, SearchPage, SearchResult } from '../../shell/modules'
+import { groupHref } from '../../shell/searchAll'
 import { Icon, useMoreIcons } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
+import { contents, inContents } from './contents'
+import { isSince, keyOf, kindsOf, sinceOf, useFound, whens, type Found } from './found'
+import { recentSearches, remember } from './recent'
+import { countOf, instead, missing, notesOf, Result } from './Result'
 import './search.css'
 
 // PAGE is how many results one Load more brings.
 const PAGE = 20
 
-// SearchScreen reads the term and the group from the address.
+type Asking = { q: string; group?: string; when: string; ctx: SearchContext }
+
+// SearchScreen reads the term and the choices from the address.
 export default function SearchScreen({ boot }: ScreenProps) {
   const registry = useRegistry()
   const params = new URLSearchParams(useSearch())
   const q = (params.get('q') ?? '').trim()
-  const group = params.get('group') ?? ''
-  const providers = useMemo(() => registry.search(boot), [registry, boot])
+  const when = whens.find(([id]) => id === params.get('when'))?.[0] ?? ''
+  const kinds = useMemo(() => kindsOf(registry, boot), [registry, boot])
+  const group = kinds.find((k) => k.id === params.get('group'))?.id
   const ctx: SearchContext = useMemo(() => ({ user: boot.user!, apps: boot.apps.map((a) => a.id), registry }), [boot, registry])
-  const provider = providers.find((p) => p.id === group)
+  const [found, again] = useFound(boot, registry, q, { when, on: !group })
+  // The counts of this very search only.
+  const counts = found?.term === q && found.when === when ? found.kinds : undefined
   // Results carry any app's icon.
   useMoreIcons(true)
+  const asking = { q, group, when, ctx }
   return (
     <AppFrame>
       <Page title="Search">
-        <Field q={q} group={provider?.id} />
-        <nav className="tabs search-tabs" aria-label="Search groups">
-          <Link href={groupHref(q)} className={provider ? undefined : 'active'} aria-current={provider ? undefined : 'page'}>All</Link>
-          {providers.map((p) => (
-            <Link key={p.id} href={groupHref(q, p.id)} className={p === provider ? 'active' : undefined} aria-current={p === provider ? 'page' : undefined}>{p.name}</Link>
-          ))}
-        </nav>
-        {!q ? null : provider ? <GroupView key={`${provider.id}:${q}`} provider={provider} q={q} ctx={ctx} /> : <AllView q={q} providers={providers} ctx={ctx} />}
+        <Field q={q} group={group} when={when} user={boot.user!.id} />
+        {!q ? <Recent user={boot.user!.id} /> : (
+          <div className="search-body">
+            <nav className="search-kinds" aria-label="Search groups">
+              {[{ id: undefined, name: 'Everything', icon: 'search' as const }, ...kinds].map((k) => (
+                <Link key={k.name} href={groupHref(q, k.id, when)} aria-current={k.id === group ? 'page' : undefined}>
+                  <Icon name={k.icon} size={18} /><span>{k.name}</span>
+                  {k.id && <span className="search-count">{countOf(counts?.get(k.id))}</span>}
+                </Link>
+              ))}
+            </nav>
+            <div className="search-found" onClick={(e) => { if ((e.target as Element).closest('.search-list a')) remember(boot.user!.id, q) }}>
+              {group ? <OneKind key={JSON.stringify([group, q, when])} {...asking} first={counts?.get(group)?.items} />
+                : found && <Everything {...asking} found={found} again={again} names={new Map(kinds.map((k) => [k.id, k.name]))} />}
+            </div>
+          </div>
+        )}
       </Page>
     </AppFrame>
   )
@@ -49,7 +65,7 @@ export default function SearchScreen({ boot }: ScreenProps) {
 
 // Field is the term, written into the address as it is typed (replacing
 // the entry, so back leaves the page rather than walking the letters).
-function Field({ q, group }: { q: string; group?: string }) {
+function Field({ q, group, when, user }: { q: string; group?: string; when: string; user: number }) {
   const [text, setText] = useState(q)
   const typed = useRef(q)
   // Back or forward to another term: the field follows.
@@ -58,11 +74,11 @@ function Field({ q, group }: { q: string; group?: string }) {
   }, [q])
   useEffect(() => {
     if (text.trim() === q) return
-    const t = setTimeout(() => navigate(groupHref(text.trim(), group), true), 300)
+    const t = setTimeout(() => navigate(groupHref(text.trim(), group, when), true), 300)
     return () => clearTimeout(t)
-  }, [text, q, group])
+  }, [text, q, group, when])
   return (
-    <form className="search-field search-page-field" role="search" onSubmit={(e) => { e.preventDefault(); navigate(groupHref(text.trim(), group), true) }}>
+    <form className="search-field search-page-field" role="search" onSubmit={(e) => { e.preventDefault(); remember(user, text); navigate(groupHref(text.trim(), group, when), true) }}>
       <Icon name="search" size={20} />
       <input type="search" aria-label="Search" placeholder="Search" value={text} autoFocus={!q}
         onChange={(e) => { typed.current = e.target.value; setText(e.target.value) }} />
@@ -70,124 +86,168 @@ function Field({ q, group }: { q: string; group?: string }) {
   )
 }
 
-// AllView is every group's first few, as the header's box shows them: each
-// group as it comes, a spinner under them until all have answered.
-function AllView({ q, providers, ctx }: { q: string; providers: SearchProvider[]; ctx: SearchContext }) {
-  const [groups, setGroups] = useState<Group[]>([])
-  const [done, setDone] = useState(false)
-  useEffect(() => {
-    let now = true
-    setDone(false)
-    void allGroups(providers, q, ctx, (g) => now && setGroups(g)).then((g) => {
-      if (!now) return
-      setGroups(g)
-      setDone(true)
-    })
-    return () => { now = false }
-  }, [q, providers, ctx])
+// Recent are the searches made last on this device, before one types.
+function Recent({ user }: { user: number }) {
+  const [terms, setTerms] = useState(() => recentSearches(user))
+  if (!terms.length) return null
+  return (
+    <section className="search-group" aria-labelledby="search-recent">
+      <div className="search-head">
+        <h2 id="search-recent">Recent searches</h2>
+        <Button kind="ghost" onClick={() => { remember(user); setTerms([]) }}>Clear</Button>
+      </div>
+      <ul className="list compact search-list">
+        {terms.map((t) => <li key={t}><Link className="list-main" href={groupHref(t)}><Icon name="history" size={20} />{t}</Link></li>)}
+      </ul>
+    </section>
+  )
+}
+
+// Bar says where the search stands, and holds When.
+function Bar({ q, group, when, said }: Asking & { said: string }) {
+  return (
+    <div className="search-head">
+      <p className="muted search-said" role="status">{said}</p>
+      <select aria-label="When" value={when} onChange={(e) => navigate(groupHref(q, group, e.target.value))}>
+        {whens.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </div>
+  )
+}
+
+const results = (n: number, more: boolean) => `${n}${more ? '+' : ''} ${n === 1 && !more ? 'result' : 'results'}`
+
+// Everything is the best few and then each kind, with what the sources
+// say of themselves at the end, where it moves nothing.
+function Everything({ found, again, names, ...asking }: Asking & { found: Found; again: () => void; names: Map<string, string> }) {
+  const { q, when } = asking, kinds = [...found.kinds.values()]
+  const name = (id = '') => names.get(id) ?? asking.ctx.registry.modules.find((m) => m.id === id)?.name ?? id
+  const all = results(kinds.reduce((n, k) => n + k.items.length, 0), kinds.some((k) => k.more))
+  const gone = missing(found.failed)
   return (
     <>
-      {done && !groups.some((g) => g.items.length) && <Empty icon="search" text="No results" />}
-      {groups.map((g) => (
-        <section key={g.id} className="search-group" aria-labelledby={`search-g-${g.id}`}>
-          <div className="search-group-head">
-            <h2 id={`search-g-${g.id}`}>{g.name}</h2>
-            {g.more && <Link href={groupHref(q, g.id)} className="card-link" aria-label={`Show all ${g.name}`}>Show all</Link>}
-          </div>
-          <Note text={g.note} />
-          <Results items={g.items} />
+      <Bar {...asking} said={found.done ? found.best.length ? all : '' : `Still looking: ${found.looking.join(', ')}`} />
+      {found.done && !found.best.length && <Nothing {...asking} />}
+      {found.best.length > 0 && (
+        <section className="search-group" aria-labelledby="search-best">
+          <div className="search-head"><h2 id="search-best">Best matches</h2></div>
+          <List items={found.best} term={found.term} kind={(r) => name(r.in)} />
         </section>
-      ))}
-      {!done && <Loading />}
+      )}
+      {found.sections.map((s, i) => {
+        const kind = found.kinds.get(s.id)
+        return (
+          <section key={s.id + i} className="search-group" aria-labelledby={`search-g-${i}`}>
+            <div className="search-head">
+              <h2 id={`search-g-${i}`}>{s.again ? `More in ${name(s.id)}` : name(s.id)}</h2>
+              {!s.again && <span className="muted">{countOf(kind)}</span>}
+              {names.has(s.id) && kind && (kind.more || kind.items.length > s.items.length) && <Link href={groupHref(q, s.id, when)} className="card-link" aria-label={`Show all ${name(s.id)}`}>Show all</Link>}
+            </div>
+            <List items={s.items} term={found.term} />
+          </section>
+        )
+      })}
+      {notesOf(found).map((n) => <p key={n} className="muted search-note" role="status">{n}</p>)}
+      {found.done && gone && <p className="muted search-note" role="status">{gone}<Button kind="ghost" onClick={again}>Try again</Button></p>}
     </>
   )
 }
 
-// GroupView pages through one provider: the server's pages for a remote
-// one (its cursor handed back), slices of the answer for a local one.
-function GroupView({ provider, q, ctx }: { provider: SearchProvider; q: string; ctx: SearchContext }) {
-  const [items, setItems] = useState<SearchResult[] | null>(null)
-  const [next, setNext] = useState<string | undefined>()
-  // The provider's state, as its latest page gave it.
+function Nothing({ q, group, when, ctx }: Asking) {
+  const other = instead(q, ctx.apps, group, when)
+  return <Empty icon="search" text={`Nothing found for “${q}”`}>{other && <Link className="btn btn-secondary" href={other.href}>{other.label}</Link>}</Empty>
+}
+
+// OneKind pages through one kind: what its own provider finds, then, for
+// the kinds the index holds, what has the words inside. first: what the
+// whole search found of it already, on screen at once.
+function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] }) {
+  const { q, group, when, ctx } = asking
+  const [items, setItems] = useState(first)
   const [note, setNote] = useState<string | undefined>()
-  const [busy, setBusy] = useState(false)
+  const [state, setState] = useState<'busy' | 'more' | 'all'>('busy')
   const [error, setError] = useState<unknown>(null)
   const list = useRef<HTMLUListElement>(null)
   // The first new result takes the focus after Load more, so a keyboard
   // goes on reading where the new page starts.
   const focusAt = useRef(-1)
+  const had = useRef(new Set(first.map(keyOf)))
+  // Each source gives a page from its cursor; the next one follows where
+  // one ends. An older result than When allows is left out, so a page may
+  // bring nothing and the one after it is fetched, a few times at most.
+  const at = useRef({ source: 0, cursor: undefined as string | undefined })
+  const since = useMemo(() => sinceOf(when), [when])
+  const sources = useMemo((): ((cursor?: string) => Promise<SearchPage>)[] => {
+    const own = ctx.registry.modules.flatMap((m) => m.search ?? []).find((p) => p.id === group)
+    const ask = (cursor?: string) => ({ limit: PAGE, cursor, paged: true, kind: group, since })
+    const local = own?.local?.(q.toLowerCase(), ctx)
+    return [
+      ...(local ? [async () => ({ items: local })] : own ? [(cursor?: string) => own.remote!(q, ctx, ask(cursor))] : []),
+      ...(inContents(group!) ? [(cursor?: string) => contents(q, ask(cursor))] : []),
+    ]
+  }, [ctx, group, q, since])
 
-  const load = async (cursor?: string) => {
-    if (provider.local) {
-      const all = provider.local(q, ctx)
-      const at = Number(cursor ?? 0) || 0
-      return { items: all.slice(at, at + PAGE), next: all.length > at + PAGE ? String(at + PAGE) : undefined }
+  const load = async (live = () => true) => {
+    setState('busy')
+    setError(null)
+    try {
+      let more = true
+      for (let n = 0, brought = 0; more && n < 5 && !brought; n++) {
+        const { source, cursor } = at.current
+        const page = await sources[source](cursor)
+        if (!live()) return
+        at.current = page.next ? { source, cursor: page.next } : { source: source + 1, cursor: undefined }
+        more = at.current.source < sources.length
+        const fresh = page.items.filter((r) => isSince(r, since) && !had.current.has(keyOf(r)) && had.current.add(keyOf(r)))
+        // A short page of names is filled up from the contents.
+        brought = page.next || !more ? fresh.length : 0
+        if (page.note) setNote(page.note)
+        setItems((was) => [...was, ...fresh])
+      }
+      setState(more ? 'more' : 'all')
+    } catch (e) {
+      if (!live()) return
+      setError(e)
+      setState('more')
     }
-    const page = await provider.remote!(q, ctx, { limit: PAGE, cursor, paged: true })
-    setNote(page.note)
-    return page
   }
-  // The first page; the view is keyed by group and term, so a stale
-  // answer never lands in another's list.
+  // The first page; the view is keyed by its search, so a stale answer
+  // never lands in another's list.
   useEffect(() => {
     let live = true
-    load().then((p) => { if (live) { setItems(p.items); setNext(p.next) } }, (e) => live && setError(e))
+    at.current = { source: 0, cursor: undefined }
+    void load(() => live)
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const more = async () => {
-    setBusy(true)
-    try {
-      const p = await load(next)
-      focusAt.current = items?.length ?? 0
-      setItems((was) => [...(was ?? []), ...p.items])
-      setNext(p.next)
-      setError(null)
-    } catch (e) {
-      setError(e)
-    } finally {
-      setBusy(false)
-    }
-  }
   useEffect(() => {
-    if (focusAt.current < 0) return
-    list.current?.querySelectorAll('a')[focusAt.current]?.focus()
+    const next = focusAt.current < 0 ? undefined : list.current?.querySelectorAll('a')[focusAt.current]
+    if (!next) return
+    next.focus()
     focusAt.current = -1
   }, [items])
 
-  if (error && !items) return <ErrorText error={error} />
-  if (!items) return <Loading />
-  if (!items.length) return <><Empty icon="search" text="No results" /><Note text={note} /></>
   return (
-    <section className="search-group" aria-label={provider.name}>
-      <Note text={note} />
-      <Results items={items} ref={list} />
+    <>
+      <Bar {...asking} said={state === 'busy' ? 'Still looking' : items.length ? results(items.length, state === 'more') : ''} />
+      {items.length > 0 ? <List items={items} term={q} ref={list} /> : state === 'busy' ? <Loading /> : state === 'all' && <Nothing {...asking} />}
+      {note && <p className="muted search-note" role="status">{note}</p>}
       <ErrorText error={error} />
-      {next && <div className="actions search-more"><Button onClick={() => void more()} busy={busy}>Load more</Button></div>}
-    </section>
+      {(state === 'more' || (state === 'busy' && items.length > 0)) && (
+        <div className="actions search-more">
+          <Button busy={state === 'busy'} onClick={() => { focusAt.current = items.length; void load() }}>{error ? 'Try again' : 'Load more'}</Button>
+        </div>
+      )}
+    </>
   )
 }
 
-// Note is a provider's state beside its results (SearchPage.note).
-function Note({ text }: { text?: string }) {
-  return text ? <p className="muted search-note" role="status">{text}</p> : null
-}
-
-// Results are rows of links: Tab and Enter reach and open each.
-function Results({ items, ref }: { items: SearchResult[]; ref?: React.Ref<HTMLUListElement> }) {
+// List is rows of links: Tab and Enter reach and open each.
+function List({ items, term, kind, ref }: { items: SearchResult[]; term: string; kind?: (r: SearchResult) => string; ref?: React.Ref<HTMLUListElement> }) {
   return (
     <ul className="list search-list" ref={ref}>
-      {items.map((r, i) => (
-        <li key={r.href + '\u0000' + r.title + i}>
-          <Link href={r.href} className="list-main">
-            <span className="list-icon"><Icon name={r.icon} size={20} /></span>
-            <span className="list-text">
-              <span className="list-title">{r.title}</span>
-              {r.sub && <span className="muted list-meta">{r.sub}</span>}
-              {r.snippet && <span className="search-snippet">{marked(r.snippet)}</span>}
-            </span>
-          </Link>
-        </li>
+      {items.map((r) => (
+        <li key={keyOf(r)}><Link href={r.href} className="list-main"><Result r={r} term={term} kind={kind?.(r)} /></Link></li>
       ))}
     </ul>
   )

@@ -195,12 +195,11 @@ type ImmichDetails struct {
 func (c *Client) DetailsOf(ctx context.Context, id string) (ImmichDetails, error) {
 	var a struct {
 		found
-		Name       string    `json:"originalFileName"`
-		Mime       string    `json:"originalMimeType"`
-		Created    time.Time `json:"fileCreatedAt"`
-		Visibility string    `json:"visibility"`
-		IsTrashed  bool      `json:"isTrashed"`
-		Stack      *struct {
+		Name    string    `json:"originalFileName"`
+		Mime    string    `json:"originalMimeType"`
+		Created time.Time `json:"fileCreatedAt"`
+		state
+		Stack *struct {
 			Count int `json:"assetCount"`
 		} `json:"stack"`
 		Exif struct {
@@ -222,7 +221,7 @@ func (c *Client) DetailsOf(ctx context.Context, id string) (ImmichDetails, error
 	if err := c.get(ctx, "/api/assets/"+id, nil, &a); err != nil {
 		return ImmichDetails{}, err
 	}
-	if a.Visibility != shown || a.IsTrashed {
+	if !c.noted(id, a.state) {
 		return ImmichDetails{}, ErrNotFound
 	}
 	x := a.Exif
@@ -274,11 +273,10 @@ func (c *Client) DetailsOf(ctx context.Context, id string) (ImmichDetails, error
 // is.
 func (c *Client) CoverOf(ctx context.Context, album, cover string) (id, hash string, err error) {
 	var a struct {
-		Visibility string  `json:"visibility"`
-		IsTrashed  bool    `json:"isTrashed"`
-		Thumbhash  *string `json:"thumbhash"`
+		state
+		Thumbhash *string `json:"thumbhash"`
 	}
-	if err := c.get(ctx, "/api/assets/"+cover, nil, &a); err == nil && a.Visibility == shown && !a.IsTrashed {
+	if err := c.get(ctx, "/api/assets/"+cover, nil, &a); err == nil && c.noted(cover, a.state) {
 		return cover, str(a.Thumbhash), nil
 	}
 	f := Filter{Album: album}
@@ -303,6 +301,9 @@ func (c *Client) CoverOf(ctx context.Context, album, cover string) (id, hash str
 // browsers, else the original. The range asked for is passed on, so
 // seeking reads only what plays. It starts no transcoding (policy).
 func (c *Client) Video(ctx context.Context, id, rng, ifRange string) (*http.Response, error) {
+	if err := c.Allowed(ctx, id, fullTime); err != nil {
+		return nil, err
+	}
 	// Named, so no transport compresses the answer: the lengths and ranges
 	// are the file's.
 	h := http.Header{"Accept-Encoding": {"identity"}}

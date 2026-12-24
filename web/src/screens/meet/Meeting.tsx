@@ -25,10 +25,11 @@ import { useUsable } from '../../lib/usable'
 import { handheld } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { LineIcon } from '../../ui/lineIcons'
-import { Button, ErrorText, Field, Loading, Switch } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Field, Loading, Switch, useAction } from '../../ui/ui'
 import { Brand } from '../Brand'
 import { chime } from '../shared/chime'
 import { holdsVisitors, meetingPage, providerName } from '../shared/providers'
+import { guestMark } from '../talk/call/names'
 import { resumable, type Resume } from '../talk/call/resume'
 import type { Capture } from './capture'
 import './meet.css'
@@ -176,6 +177,8 @@ export default function Meeting({ token }: { token: string }) {
   // read yet (live.ts keeps the count; the chat's own chunk counts).
   const [chatOpen, setChatOpen] = useState(false)
   const [unread, setUnread] = useState(0)
+  // removing: the guest somebody who lets people in is putting out.
+  const [removing, setRemoving] = useState<{ who: number; name: string } | null>(null)
   // status: what the visitor waits for (to be let in, or the service to
   // open in this tab); refused: turned away.
   const [status, setStatus] = useState<'' | 'lobby' | 'opening'>('')
@@ -253,7 +256,7 @@ export default function Meeting({ token }: { token: string }) {
   // Someone waits: the tab's title says so and two notes play, as whoever
   // lets people in may be in the meeting's own tab.
   const waiting = view?.admits && !view.ended ? view.waiting ?? [] : []
-  const atDoor = waiting.length === 1 ? `${waiting[0].name} is waiting - ` : waiting.length ? `${waiting.length} waiting - ` : ''
+  const atDoor = waiting.length === 1 ? `${waiting[0].name}${guestMark(waiting[0].who)} is waiting - ` : waiting.length ? `${waiting.length} waiting - ` : ''
   useEffect(() => {
     document.title = view ? `${atDoor}${view.title} - Hearth Suite` : 'Hearth Suite'
   }, [view, atDoor])
@@ -503,8 +506,9 @@ export default function Meeting({ token }: { token: string }) {
   }
 
   if (error && !view) {
-    const gone = error instanceof ApiError && error.status === 404
-    return <Frame><div className="meet-card"><h1>{gone ? 'This meeting is not there' : 'The meeting could not be opened'}</h1>{!gone && <ErrorText error={error} />}</div></Frame>
+    // 422: the address cannot be a meeting's (a letter lost in copying).
+    const gone = error instanceof ApiError && (error.status === 404 || error.status === 422)
+    return <Frame><div className="meet-card"><h1>{!gone ? 'The meeting could not be opened' : error.status === 404 ? 'This meeting is not there' : 'This meeting link is not right'}</h1>{!gone && <ErrorText error={error} />}</div></Frame>
   }
   if (!view) return <Frame><Loading /></Frame>
   const notice = providerNotice(view)
@@ -551,9 +555,15 @@ export default function Meeting({ token }: { token: string }) {
         <Suspense fallback={null}>
           <LiveView full
             tools={<ChatButton open={chatOpen} unread={unread} onClick={() => setChatOpen(!chatOpen)} />}
-            aside={chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />} />
+            aside={chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
+            onTile={(who, name) => view.admits && who < 0 && (
+              <button type="button" className="call-ctl meet-remove" aria-label={`Remove ${name}`} title="Remove" onClick={() => setRemoving({ who, name })}>
+                <Icon name="x" size={20} />
+              </button>
+            )} />
         </Suspense>
       )}
+      {inCall && removing && <Remove base={base} guest={removing} onChange={update} onClose={() => setRemoving(null)} />}
       {inCall && waiting.length > 0 && (
         <div className="meet-lobby-float" data-surface="card"><Lobby base={base} waiting={waiting} onChange={update} /></div>
       )}
@@ -704,7 +714,7 @@ function Lobby({ base, waiting: list, onChange, first }: { base: string; waiting
       <ul>
         {list.map((w) => (
           <li key={w.who}>
-            <span className="meet-lobby-name">{w.name}{w.who < 0 && <span className="meet-muted"> (guest)</span>}</span>
+            <span className="meet-lobby-name">{w.name}<span className="meet-muted">{guestMark(w.who)}</span></span>
             <Button kind="primary" onClick={() => void decide(true, w.who)} aria-label={`Let ${w.name} in`}>{first ? `Let ${w.name} in` : 'Let in'}</Button>
             <Button onClick={() => void decide(false, w.who)} aria-label={`Turn ${w.name} away`}>Turn away</Button>
           </li>
@@ -713,6 +723,24 @@ function Lobby({ base, waiting: list, onChange, first }: { base: string; waiting
       {list.length > 1 && <Button onClick={() => void decide(true)}>Let everyone in</Button>}
       <ErrorText error={error} />
     </section>
+  )
+}
+
+// Remove asks before a guest is put out: they cannot come back.
+function Remove({ base, guest, onChange, onClose }: { base: string; guest: { who: number; name: string }; onChange: (v: View) => void; onClose: () => void }) {
+  const remove = useAction(async () => {
+    onChange(await api<View>('POST', `${base}/lobby`, { who: [guest.who], admit: false }))
+    onClose()
+  })
+  return (
+    <Dialog open title={`Remove ${guest.name}?`} onClose={onClose}>
+      <p>They leave the call and cannot come back.</p>
+      <ErrorText error={remove.error} />
+      <div className="actions">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button kind="danger" busy={remove.busy} onClick={() => void remove.run()}>Remove</Button>
+      </div>
+    </Dialog>
   )
 }
 

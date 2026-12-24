@@ -40,6 +40,8 @@ type Service struct {
 
 	mu    sync.Mutex
 	conns map[int64]*connEntry
+	// shown are the ids each connection's answers gave (shown.go).
+	shown map[shownKey]*shownIDs
 }
 
 // Changing a key removes the entry itself. A read already in flight
@@ -59,7 +61,8 @@ type Deps struct {
 
 // New makes the service.
 func New(d Deps) *Service {
-	return &Service{pool: d.Pool, box: d.Box, log: d.Log, cache: d.Cache, rt: d.Transport, conns: map[int64]*connEntry{}}
+	return &Service{pool: d.Pool, box: d.Box, log: d.Log, cache: d.Cache, rt: d.Transport, conns: map[int64]*connEntry{},
+		shown: map[shownKey]*shownIDs{}}
 }
 
 // Conn is one person's connection, as used by a request.
@@ -174,6 +177,9 @@ func (s *Service) Of(ctx context.Context, user int64) (*Conn, error) {
 	}
 	client := NewClient(row.Url, string(key), sameURL(def, row.Url), s.rt)
 	client.me = row.ImmichUser
+	s.mu.Lock()
+	client.shownIDs = s.shownOf(user, row.Url, row.ImmichUser)
+	s.mu.Unlock()
 	c = &Conn{Client: client, User: user, URL: row.Url, Name: row.Name,
 		ImmichUser: row.ImmichUser, Permissions: row.Permissions, at: time.Now()}
 	return s.remember(entry, c)

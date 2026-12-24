@@ -455,8 +455,8 @@ func (s *Service) linksBefore(ctx context.Context, u files.User, dir string) ([]
 
 // relink looks at links again after their pages moved. One that still
 // finds its page stays as written; another is written anew by the page's
-// new name, in the file. Where that cannot be (a page one may not edit),
-// the index goes on knowing the page, and the link opens it.
+// new name, in the file. Where that cannot be (a page one may not edit, or
+// a link to one they may not see), the index goes on knowing the page, and the link opens it.
 func (s *Service) relink(ctx context.Context, u files.User, was []store.NoteLinksAroundRow) {
 	for len(was) > 0 {
 		n := slices.IndexFunc(was, func(l store.NoteLinksAroundRow) bool { return l.FromID != was[0].FromID })
@@ -486,7 +486,7 @@ func (s *Service) relinkPage(ctx context.Context, u files.User, links []store.No
 			continue
 		}
 		lost = append(lost, l)
-		if name := s.nameFor(ctx, from, l.ToID); name != "" {
+		if name := s.nameFor(ctx, u, from, l.ToID); name != "" {
 			to[l.Target] = name
 		}
 	}
@@ -519,8 +519,8 @@ func (s *Service) relinkPage(ctx context.Context, u files.User, links []store.No
 	if errors.Is(err, ErrChanged) {
 		err = write()
 	}
-	if err == nil && len(to) > 0 {
-		return nil
+	if err == nil {
+		lost = slices.DeleteFunc(lost, func(l store.NoteLinksAroundRow) bool { return to[l.Target] != "" })
 	}
 	for _, l := range lost {
 		if err := q.SetNoteLinkTarget(ctx, store.SetNoteLinkTargetParams{FromID: l.FromID, Seq: l.Seq, ToID: l.ToID}); err != nil {

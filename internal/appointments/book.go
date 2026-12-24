@@ -101,10 +101,12 @@ type offer struct {
 	page  store.ApptPage
 	rules Rules
 	owner pim.User
+	// away: the owner's account is disabled.
+	away bool
 }
 
 // bookable says whether the page takes bookings now.
-func (o offer) bookable() bool { return o.page.Active && o.page.CalendarID != nil }
+func (o offer) bookable() bool { return o.page.Active && o.page.CalendarID != nil && !o.away }
 
 func (s *Service) offerOf(ctx context.Context, r store.ApptPage) (offer, error) {
 	o := offer{page: r}
@@ -116,7 +118,9 @@ func (s *Service) offerOf(ctx context.Context, r store.ApptPage) (offer, error) 
 		return o, err
 	}
 	o.owner = u
-	return o, nil
+	here, err := s.q.TalkMeetingHostEnabled(ctx, r.OwnerID)
+	o.away = !here
+	return o, err
 }
 
 // offerBySlug reads a page by its public address.

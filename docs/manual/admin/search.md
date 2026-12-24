@@ -33,7 +33,7 @@ read at that moment. A share that is withdrawn stops matching at once.
 
 While a backlog is being read (after an import, or Read every file
 again), a search finds what is ready and the search page says Still
-indexing under In contents.
+indexing under the results.
 
 Changes are indexed a few seconds after a save. Files that existed
 before the index was turned on are read by a backfill that pauses while
@@ -46,8 +46,8 @@ Go to Administration > Search index.
 ![Administration, Search index.](../images/admin-search-index.png)
 
 - Search contents by words: the index on or off. Off, nothing is found
-  by its contents, and the search page says so under In contents; file
-  and folder names, Notes, Mail and the other groups are still searched.
+  by its contents, and the search page says so; file
+  and folder names, Notes, Mail and the other kinds are still searched.
 - Search contents by meaning: Off, or an embedding model LiteLLM offers.
   The number of parts to embed is shown before you choose, so you can
   judge the cost. Off, contents are still found by their words. Turning

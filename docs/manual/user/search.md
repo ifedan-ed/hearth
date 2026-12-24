@@ -9,54 +9,75 @@ finds only what you are allowed to see at that moment.
 
 1. Click Search in the header, or press `/` from anywhere. On a phone,
    tap the magnifying glass.
-2. Start typing. Results appear as you type, grouped by what they are:
-   Mail, Files, Events, In contents, People, Notes, Deck, References,
-   Spaces, Passwords and Settings.
+2. Start typing. The best matches come first, whatever they are. Under
+   them, each kind shows its first few: Files, Mail, Events, Notes,
+   Tasks and so on, with how many were found.
 3. Use the arrow keys and Enter, or click a result, to open it in its
-   app.
+   app. Escape closes the results.
+
+Every result shows its name with your words marked, where it is and when
+it was changed or sent. A result found by the words inside it also shows
+the passage. A file whose name and contents both match is listed once.
 
 In Files, you can type part of a file or folder name. If no name
 matches, Hearth also checks for a typing mistake in a single word of
 6 to 24 letters. For example, `quatrerly` can find `Quarterly notes.txt`.
 The other groups keep the spelling you typed.
 
-![Search results grouped by kind.](../images/search-results.png)
+![Search results, the best matches first.](../images/search-results.png)
 
-## Seeing all the results of one group
+## Seeing all the results
 
-The search box shows a few results of each group. To see all of them:
+Press Enter before choosing a result, or click All results at the foot of
+the search box, to open the search page.
 
-1. Under the group, click Show all. The search page opens with that
-   group chosen.
+![The search page, with the best matches first.](../images/search-page.png)
+
+To see one kind only:
+
+1. Click it beside the results, for example Files. On a phone, the kinds
+   are in a row above the results. In the search box, the kinds are at
+   the foot.
 2. Click Load more at the end of the list for the next results.
-3. Click another group above the results, or All for every group again.
+3. Click Everything for all kinds again.
 
-Click All results at the foot of the search box, or press Enter before
-choosing a result, to open the search page with every group.
+To see only what is recent, choose Past week, Past month or Past year in
+the list above the results. Results without a date, such as people and
+settings, are then left out.
 
-The address of the search page holds what you searched for and the group,
-so the browser's Back and Forward buttons and reloading the page keep
-them. A reloaded group starts again from its first results.
+The address of the search page holds what you searched for and your
+choices, so the browser's Back and Forward buttons and reloading the page
+keep them. A reloaded kind starts again from its first results.
 
-> Note: Mail and In contents list their best few hundred results. The
-> other groups list every match.
+> Note: Mail and the words inside files list their best few hundred
+> results. With a time chosen, Everything looks through the best 50 of
+> each kind; choose one kind to go further.
 
-Under In contents, each result shows a passage with the words you typed
-marked. A PDF opens at the page of that passage.
+A PDF found by the words inside it shows the page of the passage and opens
+there. A book (EPUB) shows its chapter and opens at the passage, with your
+words marked; click Back in the reader to return to where you were
+reading.
 
-On the search page, In contents also says when it cannot find
-everything: Search in contents is off when your administrator has
-switched the index off (names are still searched), and Still indexing
-while many files are waiting to be read, for example after a large
-import.
+Under the results, the search page says when it cannot find everything:
+
+- Search in contents is off: your administrator has switched the index
+  off. Names are still searched.
+- Still indexing: many files are waiting to be read, for example after a
+  large import.
+- Mail did not answer: that part of Hearth could not be asked. Click Try
+  again.
+
+## Your recent searches
+
+Click the search box before typing to see your last six searches. They are
+kept in this browser only. To remove them, click Clear recent searches.
 
 Calendar events, tasks and contacts are found by their words too: an
 event by its title, place, description or attendees, a contact by name,
-organisation, address, phone number or note. Events have their own
-group, each under its day and calendar, and open on that day in
+organisation, address, phone number or note. Events show their
+day and calendar, and open on that day in
 Calendar. People lists teams and people of your organisation first,
-then your contacts, each under its address book. Tasks are under In
-contents.
+then your contacts, each under its address book.
 
 ## What is searched
 

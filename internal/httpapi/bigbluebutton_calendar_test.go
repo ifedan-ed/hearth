@@ -78,7 +78,7 @@ func (p *calendarBBB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "join":
 		guest := p.joined == 1
 		if !p.active || q.Get("redirect") != "false" || q.Get("createTime") != fmt.Sprint(1700000000000+p.created) ||
-			q.Get("fullName") != bbbName || len(q.Get("userID")) != 32 || q.Get("userID") == p.room || q.Get("userID") == p.hostID ||
+			q.Get("fullName") != bbbName+map[bool]string{true: " (guest)"}[guest] || len(q.Get("userID")) != 32 || q.Get("userID") == p.room || q.Get("userID") == p.hostID ||
 			q.Get("role") != map[bool]string{true: "VIEWER", false: "MODERATOR"}[guest] || q.Has("guest") {
 			p.t.Error("incorrect provider identity, role or session")
 		}

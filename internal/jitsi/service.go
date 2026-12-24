@@ -92,6 +92,9 @@ func (s *Service) Join(ctx context.Context, authorize Authorize) (string, error)
 		return "", fault.Forbidden
 	}
 	name = strings.Join(strings.Fields(name), " ")
+	if v.GuestID != 0 {
+		name += " (guest)" // they chose it, and may have chosen somebody's
+	}
 	// Scope each participant id to the room and keep account numbers and
 	// guest numbers apart. A server without tokens gets no id at all.
 	user := "x"

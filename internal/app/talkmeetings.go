@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"hearth/internal/pim"
@@ -136,15 +137,26 @@ func meetingTimes(c pim.Change) (pim.Occurrence, *time.Time, bool) {
 // invitees are the accounts here among the event's attendees (by their
 // address, as scheduling delivers invitations), read once per change. An
 // address that is nobody here, or more than one account, invites nobody.
+// Whoever booked the time is not among them: the owner invited nobody, so
+// they come in as any visitor does, with an account here or without
+// (the meeting's door says whether visitors wait).
 func (m talkMeetings) invitees(ctx context.Context, c pim.Change) []int64 {
 	e, err := pim.ReadEvent(*c.New, c.Collection, "")
 	if err != nil {
+		return nil
+	}
+	booker, err := m.t.MeetingBooker(ctx, c.New.UID)
+	if err != nil {
+		m.report(ctx, err)
 		return nil
 	}
 	var out []int64
 	for i, a := range e.Attendees {
 		if i == maxInvitees {
 			break
+		}
+		if booker != "" && strings.EqualFold(a.Email, booker) {
+			continue
 		}
 		u, ok, err := m.pim.LocalUser(ctx, a.Email)
 		if err != nil {

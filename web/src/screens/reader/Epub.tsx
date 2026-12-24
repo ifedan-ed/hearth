@@ -10,7 +10,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { Button, ErrorText, Loading } from '../../ui/ui'
 import { epubPercent, readerApi, sentences, type EpubAnchor, type EpubPosition, type Mark, type Opened } from './api'
 import { useProgress } from './progress'
-import { caretAt, firstShown, locate, markedWords, showFound, TextMap, wordsPattern, wrap } from './text'
+import { caretAt, firstShown, locate, markedWords, showFound, TextMap, wordsPattern, wrap, passageIn } from './text'
 import type { From, ReadSource, Segment, Selected, ViewHandle } from './view'
 import './fonts.css'
 
@@ -61,6 +61,8 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     ? { at: start.at ?? 0, offset: start.offset, target: (start as { fragment?: string }).fragment } : null)
   // A link's words (?q=), shown where it opened, once.
   const words = useRef((opened as { words?: string }).words)
+  // And the passage around them (?near=), which says the very place.
+  const near = (opened as { near?: string }).near
   const cache = useRef(new Map<number, string>())
   const save = useProgress(id, !!(opened as { link?: boolean }).link)
   // The chapter's text as drawn (rebuilt only when it is drawn again), and
@@ -128,7 +130,14 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
       sc.scrollTop = keep.top
       sc.scrollLeft = keep.left
     }
-    if (words.current) {
+    const text = map.current
+    const passage = words.current && near ? passageIn(text.text, near, words.current) : null
+    if (passage) {
+      words.current = undefined
+      const ranges = passage.map((f) => text.range(f.start, f.end)).filter((r) => !!r)
+      showFound(ranges)
+      if (ranges[0]) showBox(ranges[0].getBoundingClientRect(), Math.min(96, sc.clientHeight / 4))
+    } else if (words.current) {
       const re = wordsPattern(words.current)
       words.current = undefined
       const from = shownFrom(map.current, sc)

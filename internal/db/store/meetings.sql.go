@@ -582,7 +582,8 @@ func (q *Queries) MeetingUserCame(ctx context.Context, arg MeetingUserCameParams
 }
 
 const meetingsByID = `-- name: MeetingsByID :many
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, m.bigbluebutton_recording, m.repeats, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username,
+    (u.disabled_at IS NOT NULL)::boolean AS owner_disabled
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.id = ANY($1::bigint[]) AND (m.owner_id = $2::bigint OR m.invitees @> ARRAY[$2::bigint])
 `
@@ -620,6 +621,7 @@ type MeetingsByIDRow struct {
 	Repeats                   bool
 	OwnerDisplay              string
 	OwnerUsername             string
+	OwnerDisabled             bool
 }
 
 // Hearth's meetings by id, for someone who organises them or was invited
@@ -661,6 +663,7 @@ func (q *Queries) MeetingsByID(ctx context.Context, arg MeetingsByIDParams) ([]M
 			&i.Repeats,
 			&i.OwnerDisplay,
 			&i.OwnerUsername,
+			&i.OwnerDisabled,
 		); err != nil {
 			return nil, err
 		}

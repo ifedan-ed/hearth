@@ -472,6 +472,18 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 	if err != nil {
 		return err
 	}
+	// Somebody put out of a meeting comes back with the ticket they had.
+	if h.Event == "participant_joined" && h.Participant != nil {
+		if who, ok := userOf(h.Participant.Identity); ok {
+			refused, err := q.TalkCallRefused(ctx, store.TalkCallRefusedParams{Who: who, Call: call})
+			if err != nil {
+				return err
+			}
+			if refused {
+				return s.d.LiveKit.removeFrom(ctx, breakoutRoom(call, n), who)
+			}
+		}
+	}
 	if handled, err := s.breakoutHook(ctx, q, call, n, h, snap); handled {
 		return err
 	}

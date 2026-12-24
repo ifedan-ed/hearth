@@ -1128,6 +1128,26 @@ func (q *Queries) DocMetaUnder(ctx context.Context, arg DocMetaUnderParams) ([]D
 	return items, nil
 }
 
+const docShownToReaders = `-- name: DocShownToReaders :one
+SELECT EXISTS (SELECT 1 FROM space_doc_meta
+    WHERE file_id = $1::bigint AND library_id = $2::bigint
+      AND (approval = 'approved' OR (approval IS NULL AND approved_at IS NOT NULL)))
+`
+
+type DocShownToReadersParams struct {
+	FileID    int64
+	LibraryID int64
+}
+
+// Whether a library's readers may hear of a file under content approval:
+// its newest content is approved, or was there when approval was turned on.
+func (q *Queries) DocShownToReaders(ctx context.Context, arg DocShownToReadersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, docShownToReaders, arg.FileID, arg.LibraryID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const dropDocValue = `-- name: DropDocValue :exec
 UPDATE space_doc_meta SET data = data - $2::text WHERE library_id = $1
 `
@@ -2200,6 +2220,67 @@ func (q *Queries) LockApprovalStatus(ctx context.Context, id int64) (string, err
 	return status, err
 }
 
+const lockArrivedFiles = `-- name: LockArrivedFiles :many
+SELECT e.id, e.name, e.etag FROM fs_entries e
+LEFT JOIN space_doc_meta m ON m.file_id = e.id
+LEFT JOIN space_approved_files a ON a.file_id = e.id
+WHERE e.storage_key = $1::text AND NOT e.is_dir
+  AND (e.path = $2::text OR starts_with(e.path, $2::text || '/'))
+  AND (m.file_id IS NULL OR m.library_id <> $3::bigint
+       OR ($4::boolean AND COALESCE(m.approval, 'approved') = 'approved' AND a.etag <> e.etag AND a.content_hash IS DISTINCT FROM e.content_hash))
+  AND (e.id <> $5::bigint OR e.etag = $6::text)
+  AND EXISTS (SELECT 1 FROM fs_entries r WHERE r.id = $5::bigint
+              AND r.storage_key = $1::text AND r.path = $2::text)
+ORDER BY e.id FOR UPDATE OF e
+`
+
+type LockArrivedFilesParams struct {
+	StorageKey string
+	Path       string
+	LibraryID  int64
+	Moved      bool
+	RootID     int64
+	RootEtag   string
+}
+
+type LockArrivedFilesRow struct {
+	ID   int64
+	Name string
+	Etag string
+}
+
+// The files at or below a path that came to this library from elsewhere:
+// never recorded here, recorded for another library, or (when they were
+// moved) back with other content than was approved. Nothing when what was moved (root) is no
+// longer there: whoever changed it since tells of it. Locked, as
+// LockApprovalFile locks one.
+func (q *Queries) LockArrivedFiles(ctx context.Context, arg LockArrivedFilesParams) ([]LockArrivedFilesRow, error) {
+	rows, err := q.db.Query(ctx, lockArrivedFiles,
+		arg.StorageKey,
+		arg.Path,
+		arg.LibraryID,
+		arg.Moved,
+		arg.RootID,
+		arg.RootEtag,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockArrivedFilesRow{}
+	for rows.Next() {
+		var i LockArrivedFilesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Etag); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFileContentApproval = `-- name: LockFileContentApproval :one
 SELECT id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at, file_etag, draft_version FROM space_approvals
 WHERE target = 'file' AND target_id = $1 AND container_id = $2 AND purpose = 'content' AND status = 'pending'
@@ -3121,6 +3202,31 @@ type RemoveColumnFromViewsParams struct {
 // filters, sort and grouping.
 func (q *Queries) RemoveColumnFromViews(ctx context.Context, arg RemoveColumnFromViewsParams) error {
 	_, err := q.db.Exec(ctx, removeColumnFromViews, arg.LibraryID, arg.Key)
+	return err
+}
+
+const resetArrivedDocs = `-- name: ResetArrivedDocs :exec
+WITH docs AS (
+    INSERT INTO space_doc_meta (file_id, library_id)
+    SELECT unnest($1::bigint[]), $2::bigint
+    ON CONFLICT (file_id) DO UPDATE SET library_id = EXCLUDED.library_id, approval = NULL, approval_comment = '', approved_at = NULL
+), requests AS (
+    UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+    WHERE target = 'file' AND target_id = ANY($1::bigint[]) AND status = 'pending'
+      AND (purpose = 'content' OR container_id IS DISTINCT FROM $2::bigint)
+)
+DELETE FROM space_approved_files WHERE file_id = ANY($1::bigint[])
+`
+
+type ResetArrivedDocsParams struct {
+	Ids       []int64
+	LibraryID int64
+}
+
+// Files new to a library start with no decision and nothing approved,
+// whatever another library decided about them.
+func (q *Queries) ResetArrivedDocs(ctx context.Context, arg ResetArrivedDocsParams) error {
+	_, err := q.db.Exec(ctx, resetArrivedDocs, arg.Ids, arg.LibraryID)
 	return err
 }
 

@@ -299,7 +299,7 @@ test('deck: boards, stacks, cards, details, moves, archive and undo', async ({ p
   // Search from the header finds the card and opens it.
   if (isPhone(info)) await page.getByRole('button', { name: 'Search' }).click()
   await page.getByRole('combobox', { name: 'Search' }).fill('bulbs')
-  const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('group', { name: 'Deck' }).getByRole('option', { name: /Order seeds and bulbs/ })
+  const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('option', { name: /Order seeds and bulbs/ })
   await expect(hit).toBeVisible()
   await shot(page, info, 'deck-10-search')
   await hit.click()

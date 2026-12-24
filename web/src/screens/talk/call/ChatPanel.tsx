@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { IconButton } from '../../../ui/ui'
 import { Icon } from '../../../ui/icons'
+import { guestMark } from './names'
 import * as chat from './chat'
 import './chat.css'
 
@@ -44,7 +45,7 @@ export default function ChatPanel({ onClose }: { onClose: () => void }) {
         <ol className="call-chat-list" ref={list} aria-live="polite">
           {c.msgs.map((m) => (
             <li key={m.id} className={m.mine ? 'mine' : undefined}>
-              <span className="call-chat-meta"><span className="call-chat-name">{m.mine ? 'You' : m.name}</span> <time>{time.format(m.at)}</time></span>
+              <span className="call-chat-meta"><span className="call-chat-name">{m.mine ? 'You' : m.name + guestMark(m.from)}</span> <time>{time.format(m.at)}</time></span>
               <span className="call-chat-text">{m.text}</span>
             </li>
           ))}

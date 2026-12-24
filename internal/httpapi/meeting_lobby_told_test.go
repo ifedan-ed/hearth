@@ -63,7 +63,7 @@ func TestMeetingLobbyTellsOrganiser(t *testing.T) {
 	expect := func(when string, all, unread int, name string) {
 		t.Helper()
 		a, u, last := heard()
-		if a != all || u != unread || name != "" && !strings.HasPrefix(last, name+" is waiting") {
+		if a != all || u != unread || name != "" && !strings.HasPrefix(last, name+" (guest) is waiting") {
 			t.Fatalf("%s: %d notifications, %d unread, the last %q; want %d and %d, %s", when, a, u, last, all, unread, name)
 		}
 	}

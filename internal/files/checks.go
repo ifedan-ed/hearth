@@ -184,7 +184,7 @@ func (s *Service) announce(ctx context.Context, e store.FsEntry, action string) 
 	}
 	l := loc{m: &mount{key: e.StorageKey, backend: b}, inner: e.Path, user: "/" + e.Path}
 	u := s.ownerUser(ctx, e.StorageKey)
-	who := s.audience(ctx, u, l)
+	who := s.audience(ctx, u, l, &e)
 	if s.hub != nil {
 		if err := s.hub.Publish(ctx, who, nil, events.Files, FileEvent{Action: action, FileID: e.ID, Name: e.Name}); err != nil {
 			s.log.WarnContext(ctx, "file event not sent", "err", err)

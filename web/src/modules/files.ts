@@ -57,12 +57,12 @@ export const files: HearthModule = {
     id: 'files', name: 'Files', order: 20, launcher: true,
     remote: lazyRemote(() => import('../screens/search/remotes'), 'files'),
   }, {
-    // The content index (internal/index): words inside files and notes,
-    // with the matched passage; a PDF opens at the passage's page. The
+    // The content index (internal/index): words inside files, notes,
+    // tasks and spaces, each listed under its own kind. The
     // words and titles only: what was typed shows marked in the passage,
     // and half a word typed does not list whatever is nearest in meaning
     // (the Copilot's search uses both).
-    id: 'contents', name: 'In contents', order: 40, few: 6,
+    id: 'contents', name: 'Contents', order: 40, few: 6,
     remote: lazyRemote(() => import('../screens/search/contents'), 'contents'),
   }],
   fileActions: {

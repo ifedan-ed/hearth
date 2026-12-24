@@ -261,7 +261,7 @@ func (h listHooks) RowWritten(ctx context.Context, q *store.Queries, t store.Tbl
 	}
 	line := map[string]string{"add": "added " + titleOf(w.Values, "an item") + " to ", "change": "changed " + titleOf(w.Values, "an item") + " in ",
 		"delete": "deleted " + titleOf(w.Values, "an item") + " from "}[w.Kind]
-	s.alert(ctx, q, &t.ID, nil, a.actor, line+t.Title)
+	s.alert(ctx, q, &t.ID, nil, a.actor, line+t.Title, acl.Read)
 	return after, nil
 }
 

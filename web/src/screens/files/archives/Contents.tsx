@@ -13,6 +13,7 @@ import { Button, ErrorText, Loading, PasswordField, useAction } from '../../../u
 import { useData } from '../../../lib/data'
 import { size } from '../paths'
 import { archivesApi, type Listing } from './api'
+import { withFolders } from './folders'
 import './archives.css'
 
 const ExtractDialog = lazy(() => import('./Extract').then((m) => ({ default: m.ExtractDialog })))
@@ -43,7 +44,7 @@ export function ContentsSection({ item }: DetailSectionProps) {
 }
 
 function Entries({ item, list, password }: { item: DetailSectionProps['item']; list: Listing; password: string }) {
-  const rows = useMemo(() => list.items.filter((r) => r.path !== ''), [list])
+  const rows = useMemo(() => withFolders(list.items.filter((r) => r.path !== '')), [list])
   const skipped = list.items.length - rows.length + rows.filter((r) => r.skipped).length
   const source = useMemo(() => arraySource(rows, (r) => r.path), [rows])
   // Nothing in an archive opens: a click on a row selects it.

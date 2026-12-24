@@ -201,7 +201,7 @@ func TestBigBlueButtonJoin(t *testing.T) {
 	}{
 		{w.owner.UserID, 0, "organiser", "MODERATOR"},
 		{w.member, 0, "participant", "VIEWER"},
-		{0, w.owner.UserID, "organiser", "VIEWER"},
+		{0, w.owner.UserID, "organiser (guest)", "VIEWER"},
 	} {
 		v := w.owner
 		v.UserID, v.GuestID, v.GuestName = tt.user, tt.guest, "organiser"

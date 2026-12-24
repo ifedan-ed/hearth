@@ -216,6 +216,13 @@ func (s *Server) Locked() []string {
 	return out
 }
 
+// Archive archives a picture, as its owner does in Immich.
+func (s *Server) Archive(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byID[id].Visibility = "archive"
+}
+
 // Kept are the ids of every picture that must never show: locked, archived
 // and hidden ones.
 func (s *Server) Kept() []string {

@@ -74,8 +74,9 @@ repository.
      (`label`, `icon` from the first page's set, `href` into its app or
      `upload`, and `done`, read from the server's `started` answer).
    - `search`: providers for the header's search (a `local` one answers
-     while typing; a `remote` one is asked after a pause; results are
-     grouped under the provider's name).
+     while typing; a `remote` one is asked after a pause). Its results are
+     listed under its name, or under the kind each names itself (`in`);
+     `key` is the thing itself, so one found twice is listed once.
    - `fileActions`: entries in Files' New menu (each runs at once, or
      opens its own `dialog`, which `?new=<entry id>` on a Files address
      opens too; `visible(boot)` hides it when the person cannot use

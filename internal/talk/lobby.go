@@ -19,10 +19,9 @@ import (
 // knocks: their knock is a row in talk_meeting_waits, part of the meeting's
 // room, so it goes when the meeting ends.
 //
-// Who lets people in follows Talk's rooms: in a group any member may add
-// people and only the owner may take them out; in a meeting the members
-// are the organiser and the event's Hearth people, so each of them may let
-// someone in or turn them away, and only the organiser changes the door.
+// The organiser and the event's Hearth people may each let someone in,
+// turn them away or put them out again; only the organiser changes the
+// door. Someone turned away stays so, whatever the door says after.
 //
 // The waiting page knocks every few seconds by asking for the call
 // (MeetingCall): the knock is the request that gets them in the moment
@@ -37,6 +36,8 @@ var (
 	ErrLobby = fault.New(409, "talk_meeting_lobby", "Waiting for someone to let you in")
 	// ErrTurnedAway: someone in the meeting decided not to let them in.
 	ErrTurnedAway = fault.New(403, "talk_meeting_turned_away", "You were not let into this meeting")
+	// ErrNotThere: none of those named is someone who can be turned away.
+	ErrNotThere = fault.New(409, "talk_meeting_not_there", "They are no longer in this meeting")
 	// ErrNotAdmitter: only the organiser and the event's Hearth people
 	// let others in.
 	ErrNotAdmitter = fault.New(403, "talk_not_admitter", "Only the organiser and the people invited can let others in")
@@ -73,12 +74,15 @@ func invited(m store.TalkMeetingByTokenRow, v Visitor) bool {
 // lobbyOf is where the visitor stands: straight in, or their knock's
 // state (LobbyAsk before the first).
 func lobbyOf(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, v Visitor) (string, error) {
-	if m.OpenDoor || invited(m, v) {
+	if invited(m, v) {
 		return LobbyNone, nil
 	}
 	st, err := q.TalkMeetingWaitState(ctx, store.TalkMeetingWaitStateParams{RoomID: *m.RoomID, Who: v.identity()})
 	if db.NotFound(err) {
-		return LobbyAsk, nil
+		st, err = LobbyAsk, nil
+	}
+	if m.OpenDoor && st != LobbyRefused {
+		st = LobbyNone
 	}
 	return st, err
 }
@@ -89,7 +93,11 @@ func lobbyOf(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRo
 // any knock the organiser when nobody there can let them in.
 func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, v Visitor) error {
 	if m.OpenDoor || invited(m, v) {
-		return nil
+		at, err := lobbyOf(ctx, q, m, v)
+		if err == nil && at == LobbyRefused {
+			err = ErrTurnedAway
+		}
+		return err
 	}
 	k, err := q.TalkMeetingKnock(ctx, store.TalkMeetingKnockParams{RoomID: *m.RoomID, Who: v.identity(), Name: v.Name})
 	if err != nil {
@@ -106,7 +114,7 @@ func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeeti
 		s.tellOrganiser(ctx, q, m, v)
 	}
 	if k.Fresh && !nudged {
-		s.tellInPlugNmeet(ctx, m, v.Name)
+		s.tellInPlugNmeet(ctx, m, v.shown())
 	}
 	return ErrLobby
 }
@@ -136,7 +144,7 @@ func (s *Service) tellOrganiser(ctx context.Context, q *store.Queries, m store.T
 	if n, err := q.TalkMeetingTell(ctx, store.TalkMeetingTellParams{RoomID: *m.RoomID, Who: v.identity()}); err != nil || n == 0 {
 		return
 	}
-	announce, err := s.d.Notify.Notify(ctx, nil, m.OwnerID, notifications.KindCalendar, v.Name+" is waiting to join "+m.Title, meetingPath(m))
+	announce, err := s.d.Notify.Notify(ctx, nil, m.OwnerID, notifications.KindCalendar, v.shown()+" is waiting to join "+m.Title, meetingPath(m))
 	if err != nil {
 		s.d.Log.Warn("talk: organiser not told of the lobby", "err", err)
 		return
@@ -175,8 +183,9 @@ func waiting(ctx context.Context, q *store.Queries, room int64) ([]Waiter, error
 }
 
 // DecideLobby lets people in (admit) or turns them away, by who the call
-// knows them as; none named: everyone waiting. Only the organiser and the
-// event's Hearth people decide.
+// knows them as; none named: everyone waiting. Turning away names people
+// who are already in as well: they leave the call and cannot come back.
+// Only the organiser and the event's Hearth people decide.
 func (s *Service) DecideLobby(ctx context.Context, token string, v Visitor, who []int64, admit bool) error {
 	q := store.New(s.d.Pool)
 	m, err := s.openMeeting(ctx, q, token)
@@ -186,15 +195,35 @@ func (s *Service) DecideLobby(ctx context.Context, token string, v Visitor, who 
 	if !invited(m, v) {
 		return ErrNotAdmitter
 	}
-	state := LobbyRefused
-	if admit {
-		state = LobbyAdmitted
-	}
 	if who == nil {
 		who = []int64{}
 	}
-	n, err := q.TalkMeetingDecide(ctx, store.TalkMeetingDecideParams{State: state, RoomID: *m.RoomID, Who: who})
-	if err == nil && n > 0 {
+	changed := false
+	if !admit && len(who) > 0 {
+		who = slices.DeleteFunc(slices.Clone(who), func(id int64) bool { return invited(m, Visitor{User: max(id, 0)}) })
+		out, err := q.TalkMeetingRefuse(ctx, store.TalkMeetingRefuseParams{RoomID: *m.RoomID, Who: who})
+		if err != nil {
+			return err
+		}
+		if len(out) == 0 {
+			return ErrNotThere
+		}
+		for _, id := range out {
+			s.putOut(ctx, q, *m.RoomID, id)
+		}
+		changed = true
+	} else {
+		state := LobbyRefused
+		if admit {
+			state = LobbyAdmitted
+		}
+		n, err := q.TalkMeetingDecide(ctx, store.TalkMeetingDecideParams{State: state, RoomID: *m.RoomID, Who: who})
+		if err != nil {
+			return err
+		}
+		changed = n > 0
+	}
+	if changed {
 		s.tellLobby(ctx, q, *m.RoomID)
 		if s.d.Notify != nil {
 			if w, err := waiting(ctx, q, *m.RoomID); err == nil && len(w) == 0 {
@@ -202,7 +231,23 @@ func (s *Service) DecideLobby(ctx context.Context, token string, v Visitor, who 
 			}
 		}
 	}
-	return err
+	return nil
+}
+
+// putOut takes someone turned away out of the meeting's call, if they are
+// in it; LiveKit's word that they left updates who is there.
+func (s *Service) putOut(ctx context.Context, q *store.Queries, room, who int64) {
+	if s.d.LiveKit == nil {
+		return
+	}
+	c, err := q.TalkLiveCall(ctx, room)
+	if err != nil {
+		return
+	}
+	if err := s.d.LiveKit.removeParticipant(ctx, c.ID, who); err != nil {
+		s.d.Log.WarnContext(ctx, "talk: not taken out of the meeting", "call", c.ID, "err", err)
+	}
+	s.removeFromBreakouts(ctx, c.ID, who)
 }
 
 // SetMeetingDoor is the organiser's "Let people in directly": open, nobody
