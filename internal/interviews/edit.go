@@ -19,6 +19,7 @@ import (
 func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.Queries, w whole) error) (Day, error) {
 	var after whole
 	var before, still []store.InterviewMeetingsRow
+	var people []store.InterviewPerson
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		d, err := q.InterviewDayLock(ctx, store.InterviewDayLockParams{ID: id, OwnerID: owner})
 		if db.NotFound(err) {
@@ -31,6 +32,7 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 		if err != nil {
 			return err
 		}
+		people = w.people
 		if before, err = q.InterviewMeetings(ctx, id); err != nil {
 			return err
 		}
@@ -43,6 +45,11 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 		if still, err = q.InterviewMeetings(ctx, id); err != nil {
 			return err
 		}
+		if d.Blind {
+			if err := q.InterviewNumbers(ctx, id); err != nil {
+				return err
+			}
+		}
 		after, err = readWhole(ctx, q, d)
 		return err
 	})
@@ -50,6 +57,7 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 		return Day{}, err
 	}
 	s.follow(ctx, after, before, still)
+	s.forgotten(ctx, owner, people, after.people)
 	return s.shown(after), nil
 }
 
@@ -189,6 +197,7 @@ func (s *Service) Save(ctx context.Context, owner, id int64, in Settings) (Day, 
 // Delete deletes a day with everybody in it; its links say so.
 func (s *Service) Delete(ctx context.Context, owner int64, name string, id int64) error {
 	var made []store.InterviewMeetingsRow
+	var people []store.InterviewPerson
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		d, err := q.InterviewDayLock(ctx, store.InterviewDayLockParams{ID: id, OwnerID: owner})
 		if db.NotFound(err) {
@@ -201,6 +210,7 @@ func (s *Service) Delete(ctx context.Context, owner int64, name string, id int64
 		if err != nil {
 			return err
 		}
+		people = w.people
 		if made, err = q.InterviewMeetings(ctx, id); err != nil {
 			return err
 		}
@@ -214,6 +224,7 @@ func (s *Service) Delete(ctx context.Context, owner int64, name string, id int64
 		return err
 	}
 	s.follow(ctx, whole{day: store.InterviewDay{OwnerID: owner}}, made, nil)
+	s.forgotten(ctx, owner, people, nil)
 	return nil
 }
 

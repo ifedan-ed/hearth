@@ -382,6 +382,15 @@ the whole day.
   the old one opens nothing.
 - `POST /api/v1/interviews/{id}/items/{item}/join`: the organiser's link
   into one of the day's calls.
+- `GET /api/v1/interviews/{id}/scores`: for each applicant the averages,
+  the interviewers' sheets and what is missing, and in `scoring` how the
+  day is scored. While `blind` is on, names and notes are left out.
+  `GET /api/v1/interviews/{id}/scores.xlsx` is the same as an Excel file.
+- `PATCH /api/v1/interviews/{id}/scores` changes `criteria`, `blind`,
+  `filesHidden`, `filesFor` (interviewers who get the applications all the
+  same) and `closed`. What is left out stays as it is.
+- `PUT /api/v1/interviews/{id}/applicants/{person}/application` with a PDF
+  as the body gives an applicant their application; `DELETE` takes it away.
 
 A person's own link needs no sign-in. `GET /api/v1/interview/{token}` is
 their part of the day. `POST .../items/{item}/call` lets them into a call
@@ -393,6 +402,13 @@ interviewers, and nobody else, can call `POST .../items/{item}/finish`,
 which closes its call and opens their next one, and
 `POST .../items/{item}/more`, which adds up to two minutes out of the time
 between: `more` in the page's item is how many are left to add.
+
+With an interviewer's link, `GET .../applicants/{applicant}/sheet` is their
+score sheet on an applicant they meet. `PUT` saves its `marks` (1 to 5, by
+the criterion's id) and `notes`, and `done` sends it. `others` holds the
+other interviewers' sheets once it is sent.
+`GET .../applicants/{applicant}/application` is the PDF. An applicant's link
+gets 404 from all of them.
 
 ## Deck cards and boards
 

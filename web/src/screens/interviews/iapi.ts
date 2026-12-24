@@ -11,6 +11,9 @@ export type Event = Schemas['InterviewEvent']
 export type Place = Schemas['InterviewPlace']
 export type Named = Schemas['InterviewNamed']
 export type Settings = Schemas['InterviewSettings']
+export type Scores = Schemas['InterviewScores']
+export type ScoreRow = Schemas['InterviewRow']
+export type Criterion = Schemas['InterviewCriterion']
 export type MyPage = Schemas['InterviewPage']
 export type MyItem = Schemas['InterviewPageItem']
 
@@ -35,6 +38,10 @@ export const iapi = {
   // person: only this one, again.
   send: (id: number, person = 0) => api<Schemas['InterviewSent']>('POST', `${at(id)}/send${person ? `?person=${person}` : ''}`),
   join: (id: number, item: string) => api<{ link: string }>('POST', `${at(id)}/items/${item}/join`).then((r) => r.link),
+  scores: (id: number) => api<Scores>('GET', `${at(id)}/scores`),
+  scoring: (id: number, body: Schemas['InterviewScoringChange']) => api<Scores>('PATCH', `${at(id)}/scores`, body),
+  setApplication: (id: number, person: number, file: File) => api<Day>('PUT', `${at(id)}/applicants/${person}/application`, undefined, { raw: file, type: 'application/pdf' }),
+  dropApplication: (id: number, person: number) => api<Day>('DELETE', `${at(id)}/applicants/${person}/application`),
   read: (file: File) => api<{ people: Named[] }>('POST', '/interviews/read', undefined, { raw: file, type: 'application/octet-stream' }).then((r) => r.people),
 }
 

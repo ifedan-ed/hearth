@@ -63,7 +63,7 @@ func (q *Queries) InterviewAparts(ctx context.Context, dayID int64) ([]Interview
 }
 
 const interviewByLink = `-- name: InterviewByLink :one
-SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, p.here_at, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
+SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, p.here_at, p.blind_no, p.file_id, p.sees_file, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, d.criteria, d.blind, d.files_hidden, d.scoring_closed, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
 FROM interview_people p JOIN interview_days d ON d.id = p.day_id JOIN users u ON u.id = d.owner_id
 WHERE p.token_hash = $1
 `
@@ -91,6 +91,9 @@ func (q *Queries) InterviewByLink(ctx context.Context, tokenHash []byte) (Interv
 		&i.InterviewPerson.SentAt,
 		&i.InterviewPerson.Undelivered,
 		&i.InterviewPerson.HereAt,
+		&i.InterviewPerson.BlindNo,
+		&i.InterviewPerson.FileID,
+		&i.InterviewPerson.SeesFile,
 		&i.InterviewDay.ID,
 		&i.InterviewDay.OwnerID,
 		&i.InterviewDay.Title,
@@ -101,6 +104,10 @@ func (q *Queries) InterviewByLink(ctx context.Context, tokenHash []byte) (Interv
 		&i.InterviewDay.Gap,
 		&i.InterviewDay.Each,
 		&i.InterviewDay.CreatedAt,
+		&i.InterviewDay.Criteria,
+		&i.InterviewDay.Blind,
+		&i.InterviewDay.FilesHidden,
+		&i.InterviewDay.ScoringClosed,
 		&i.Organiser,
 		&i.Closed,
 	)
@@ -108,7 +115,7 @@ func (q *Queries) InterviewByLink(ctx context.Context, tokenHash []byte) (Interv
 }
 
 const interviewDay = `-- name: InterviewDay :one
-SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at FROM interview_days WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed FROM interview_days WHERE id = $1 AND owner_id = $2
 `
 
 type InterviewDayParams struct {
@@ -130,12 +137,16 @@ func (q *Queries) InterviewDay(ctx context.Context, arg InterviewDayParams) (Int
 		&i.Gap,
 		&i.Each,
 		&i.CreatedAt,
+		&i.Criteria,
+		&i.Blind,
+		&i.FilesHidden,
+		&i.ScoringClosed,
 	)
 	return i, err
 }
 
 const interviewDayAdd = `-- name: InterviewDayAdd :one
-INSERT INTO interview_days (owner_id, title, held_on, zone, starts, length, gap) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, owner_id, title, held_on, zone, starts, length, gap, each, created_at
+INSERT INTO interview_days (owner_id, title, held_on, zone, starts, length, gap) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed
 `
 
 type InterviewDayAddParams struct {
@@ -170,6 +181,10 @@ func (q *Queries) InterviewDayAdd(ctx context.Context, arg InterviewDayAddParams
 		&i.Gap,
 		&i.Each,
 		&i.CreatedAt,
+		&i.Criteria,
+		&i.Blind,
+		&i.FilesHidden,
+		&i.ScoringClosed,
 	)
 	return i, err
 }
@@ -184,7 +199,7 @@ func (q *Queries) InterviewDayDelete(ctx context.Context, id int64) error {
 }
 
 const interviewDayLock = `-- name: InterviewDayLock :one
-SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at FROM interview_days WHERE id = $1 AND owner_id = $2 FOR UPDATE
+SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed FROM interview_days WHERE id = $1 AND owner_id = $2 FOR UPDATE
 `
 
 type InterviewDayLockParams struct {
@@ -207,12 +222,16 @@ func (q *Queries) InterviewDayLock(ctx context.Context, arg InterviewDayLockPara
 		&i.Gap,
 		&i.Each,
 		&i.CreatedAt,
+		&i.Criteria,
+		&i.Blind,
+		&i.FilesHidden,
+		&i.ScoringClosed,
 	)
 	return i, err
 }
 
 const interviewDayLockAny = `-- name: InterviewDayLockAny :one
-SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at FROM interview_days WHERE id = $1 FOR UPDATE
+SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed FROM interview_days WHERE id = $1 FOR UPDATE
 `
 
 // The same for somebody who came by their own link.
@@ -230,6 +249,10 @@ func (q *Queries) InterviewDayLockAny(ctx context.Context, id int64) (InterviewD
 		&i.Gap,
 		&i.Each,
 		&i.CreatedAt,
+		&i.Criteria,
+		&i.Blind,
+		&i.FilesHidden,
+		&i.ScoringClosed,
 	)
 	return i, err
 }
@@ -481,7 +504,7 @@ func (q *Queries) InterviewMeetings(ctx context.Context, dayID int64) ([]Intervi
 }
 
 const interviewPeople = `-- name: InterviewPeople :many
-SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at FROM interview_people WHERE day_id = $1 ORDER BY id
+SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file FROM interview_people WHERE day_id = $1 ORDER BY id
 `
 
 func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]InterviewPerson, error) {
@@ -505,6 +528,9 @@ func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]Interview
 			&i.SentAt,
 			&i.Undelivered,
 			&i.HereAt,
+			&i.BlindNo,
+			&i.FileID,
+			&i.SeesFile,
 		); err != nil {
 			return nil, err
 		}
@@ -517,7 +543,7 @@ func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]Interview
 }
 
 const interviewPerson = `-- name: InterviewPerson :one
-SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at FROM interview_people WHERE id = $1
+SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file FROM interview_people WHERE id = $1
 `
 
 func (q *Queries) InterviewPerson(ctx context.Context, id int64) (InterviewPerson, error) {
@@ -535,12 +561,15 @@ func (q *Queries) InterviewPerson(ctx context.Context, id int64) (InterviewPerso
 		&i.SentAt,
 		&i.Undelivered,
 		&i.HereAt,
+		&i.BlindNo,
+		&i.FileID,
+		&i.SeesFile,
 	)
 	return i, err
 }
 
 const interviewPersonAdd = `-- name: InterviewPersonAdd :one
-INSERT INTO interview_people (day_id, room_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at
+INSERT INTO interview_people (day_id, room_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at, blind_no, file_id, sees_file
 `
 
 type InterviewPersonAddParams struct {
@@ -570,6 +599,9 @@ func (q *Queries) InterviewPersonAdd(ctx context.Context, arg InterviewPersonAdd
 		&i.SentAt,
 		&i.Undelivered,
 		&i.HereAt,
+		&i.BlindNo,
+		&i.FileID,
+		&i.SeesFile,
 	)
 	return i, err
 }

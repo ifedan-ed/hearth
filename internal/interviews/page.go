@@ -131,6 +131,10 @@ type PageItem struct {
 	Finished bool `json:"finished"`
 	// More: an interviewer can add so many minutes to it.
 	More int `json:"more,omitempty"`
+	// Applicant is whom an interviewer's sheet is about.
+	Applicant int64 `json:"applicant,omitempty"`
+	// Sent: the interviewer's sheet on them is sent.
+	Sent bool `json:"sent,omitempty"`
 }
 
 // Page is a person's own day.
@@ -171,6 +175,11 @@ func (s *Service) Page(ctx context.Context, token string) (Page, error) {
 		return Page{}, err
 	}
 	out := pageOf(w, r.InterviewPerson, s.callsOn())
+	if r.InterviewPerson.RoomID != nil {
+		if err := s.markSent(ctx, &out, r.InterviewPerson); err != nil {
+			return Page{}, err
+		}
+	}
 	out.Organiser, out.Now = r.Organiser, s.d.Now()
 	if at := r.InterviewPerson.HereAt; at != nil {
 		out.Here = !at.Before(w.at(0))
@@ -191,6 +200,9 @@ func pageOf(w whole, me store.InterviewPerson, calls bool) Page {
 		if it.event == 0 {
 			if me.RoomID != nil && !it.finished {
 				line.More = min(moreMinutes, it.spare)
+			}
+			if me.RoomID != nil {
+				line.Applicant = it.applicant
 			}
 			line.Title, line.Room = "Interview", it.title
 			for _, p := range w.people {

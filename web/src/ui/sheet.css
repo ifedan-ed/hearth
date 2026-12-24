@@ -42,6 +42,8 @@
   .dialog.dialog-page .dialog-back, .dialog.dialog-page .dialog-action { display: flex; align-items: center; }
   .dialog.dialog-page .dialog-action { padding-right: 12px; }
   .dialog-head-back > .icon-btn:last-child { display: none; }
+  /* A long title with nothing after it ends in the gutter. */
+  .dialog-head-back > h2:nth-last-child(2) { margin-right: 12px; }
   /* 16 px gutters, safe areas included, and room under the last field
      for the home indicator. */
   .dialog.dialog-page .dialog-body { padding: 12px max(16px, var(--safe-right)) calc(24px + var(--safe-bottom)) max(16px, var(--safe-left)); }

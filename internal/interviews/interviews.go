@@ -108,6 +108,7 @@ type Calls interface {
 type Deps struct {
 	Pool         *pgxpool.Pool
 	Calls        Calls
+	Files        Files
 	Mailer       Mailer
 	Jobs         Jobs
 	AddressLimit Limiter
@@ -197,6 +198,7 @@ type Person struct {
 	Apart []int64 `json:"apart" doc:"Interviewers they never meet"`
 	Has   int     `json:"has" doc:"Interviews in the timetable"`
 	Wants int     `json:"wants" doc:"Interviews they are to have"`
+	File  *int64  `json:"file,omitempty" doc:"Their application, a PDF in the organiser's Files"`
 }
 
 // Room is a room with its interviewers.
@@ -359,7 +361,7 @@ func (w whole) clashes() map[[2]int64]string {
 }
 
 func (s *Service) person(p store.InterviewPerson) Person {
-	return Person{ID: p.ID, Name: p.Name, Email: p.Email, Link: s.link(p), SentAt: p.SentAt, Undelivered: p.Undelivered, Out: p.Out, Apart: []int64{}}
+	return Person{ID: p.ID, Name: p.Name, Email: p.Email, Link: s.link(p), SentAt: p.SentAt, Undelivered: p.Undelivered, Out: p.Out, Apart: []int64{}, File: p.FileID}
 }
 
 // shown is the day for its organiser.

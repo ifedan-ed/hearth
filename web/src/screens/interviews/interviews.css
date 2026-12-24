@@ -109,6 +109,12 @@ button.iv-what:focus-visible::after { outline: 2px solid var(--focus); outline-o
   .iv-hello { margin: 0; }
   .iv-hello h1 { font-size: var(--font-size-500); }
 }
+@media (max-width: 360px) {
+  /* On the narrowest phones Scores stands under a long name, not beside it. */
+  .iv-mine .iv-list > li:has(> .btn) { flex-wrap: wrap; row-gap: 0; }
+  .iv-mine .iv-list > li:has(> .btn) > .iv-what { flex-basis: calc(100% - 5rem - 12px); }
+  .iv-mine .iv-list > li > .btn { margin-left: calc(5rem - 4px); }
+}
 /* On paper the timetable alone, with the day's name. */
 @media print {
   .topbar, .iv-side, .iv-foot, .page-action, .iv .icon-btn, .iv-table .iv-head, .iv-grid .btn, .iv-free .icon { display: none; }

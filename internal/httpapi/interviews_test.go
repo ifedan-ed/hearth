@@ -71,13 +71,15 @@ func TestInterviewLinksTellNothing(t *testing.T) {
 	i.do("PUT", fmt.Sprintf("/applicants/%d", num(t, i.applicant(2), "id")), map[string]any{"name": "Hana Sato", "email": "hana@example.org", "out": false,
 		"apart": []any{i.interviewer(0)["id"]}})
 	i.do("POST", "/timetable", nil)
+	// Everybody has a sheet with a mark and a note, sent, and an application.
+	i.scoreAll(e)
 	if n := i.applicant(2)["has"].(float64); n != 1 {
 		t.Fatalf("Hana has %v interviews, one room is not for her", n)
 	}
 	now := time.Date(2032, 1, 14, 9, 30, 0, 0, mustZone(t, "America/New_York"))
 	e.app.Interviews.SetClock(func() time.Time { return now })
 
-	secret := []string{"Amara", "Lucas", "Hana", "Osei", "Meyer", "Sato", "@", "apart", "clash", "score", "undelivered", "/meet/"}
+	secret := []string{"Amara", "Lucas", "Hana", "Osei", "Meyer", "Sato", "@", "apart", "clash", "score", "undelivered", "/meet/", "Communication", "Teamwork", "criteri", "marks", "Private note", "%PDF"}
 	for n, own := range []string{"Amara Osei", "Lucas Meyer", "Hana Sato"} {
 		anon := e.client()
 		page := ownPage(i.applicant(n))
@@ -108,6 +110,13 @@ func TestInterviewLinksTellNothing(t *testing.T) {
 			if !strings.Contains(answers["a call"], `"people"`) {
 				t.Fatalf("no call was joined: %s", answers["a call"])
 			}
+		}
+		// A sheet or an application, their own or another's, by any way in.
+		for _, a := range i.d["applicants"].([]any) {
+			about := fmt.Sprintf("%s/applicants/%d", page, num(t, a.(map[string]any), "id"))
+			answers["a sheet"] += string(must(t, anon.do("GET", about+"/sheet", nil), 404).raw)
+			answers["a sheet"] += string(must(t, anon.do("PUT", about+"/sheet", map[string]any{"marks": map[string]any{"1": 5}, "notes": "", "done": true}), 404).raw)
+			answers["an application"] += string(must(t, anon.do("GET", about+"/application", nil), 404).raw)
 		}
 		answers["arriving"] = string(must(t, anon.do("POST", page+"/here", nil), 200).raw)
 		boot := anon.do("GET", strings.TrimPrefix(page, "/api/v1"), nil)

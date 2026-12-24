@@ -4,13 +4,14 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { usePhone } from '../../lib/media'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Switch, toast, useAction } from '../../ui/ui'
+import { Application } from './Application'
 import { counted } from './Days'
 import { sentText, useJoin, type Edit } from './DayPage'
 import { clock, iapi, itemOf, minutesOf, parsePeople, settingsOf, wall, writePeople, type Day, type Event, type Named, type Person, type Room } from './iapi'
 
 // Editor is one form over the day: Save changes it, and typed words are not
 // lost to Close without a question. more stands left of Save.
-function Editor({ title, dirty, valid = true, save, word = 'Save', close, more, children }: {
+export function Editor({ title, dirty, valid = true, save, word = 'Save', close, more, children }: {
   title: string; dirty: boolean; valid?: boolean; save: () => Promise<unknown>; word?: string; close: () => void; more?: ReactNode; children: ReactNode
 }) {
   const act = useAction(async () => {
@@ -100,6 +101,7 @@ export function ApplicantEditor({ one, ...edit }: Edit & { one: Person }) {
       <Field label="Name" value={form.name} required maxLength={100} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       <Field label="Email" type="email" value={form.email} maxLength={254} onChange={(e) => setForm({ ...form, email: e.target.value })} />
       <TheirLink edit={edit} p={one} />
+      <Application edit={edit} p={one} />
       {day.rooms.some((r) => r.people.length > 0) && (
         <fieldset className="iv-apart">
           <legend>Never with</legend>

@@ -2,7 +2,7 @@
 // people on the left, the timetable on the right; on a phone the three are
 // rows that open, and the timetable shows a room at a time. Every change
 // answers with the whole day, which is then what is shown.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 import { useData } from '../../lib/data'
 import { usePhone } from '../../lib/media'
@@ -28,19 +28,24 @@ export type Open =
 // itself, and a way to open an editor.
 export type Edit = { day: Day; change: (f: () => Promise<Day>, said?: string) => Promise<boolean>; error: unknown; set: (d: Day) => void; open: (o: Open) => void }
 
-export default function DayPage({ id }: { id: number }) {
+const Scores = lazy(() => import('./Scores'))
+
+// tab: '' for setting the day up, 'scores' for its scores.
+export default function DayPage({ id, tab }: { id: number; tab: string }) {
   const { data, error, setData } = useData(() => iapi.get(id), [id])
   useUsable(!!data || !!error)
   if (error) return <NoAccess what="interview" error={error} />
   if (!data) return <Page title="Interview day" back={<Back />}><Loading /></Page>
-  return <Shown day={data} setDay={setData} />
+  return <Shown day={data} setDay={setData} tab={tab} />
 }
 
 const Back = () => <Link className="icon-btn" href="/meetings/interviews" aria-label="Back to interview days"><Icon name="back" /></Link>
 
 const peopleOf = (d: Day) => [...d.rooms.flatMap((r) => r.people), ...d.applicants.filter((a) => !a.out)]
 
-function Shown({ day, setDay }: { day: Day; setDay: (d: Day) => void }) {
+const TABS = [['', 'Set up'], ['scores', 'Scores']] as const
+
+function Shown({ day, setDay, tab }: { day: Day; setDay: (d: Day) => void; tab: string }) {
   const phone = usePhone()
   const [open, setOpen] = useState<Open>(null)
   const act = useAction(async (f: () => Promise<Day>, said?: string) => {
@@ -92,10 +97,13 @@ function Shown({ day, setDay }: { day: Day; setDay: (d: Day) => void }) {
   )
   return (
     <Page title={day.title} back={<Back />}
-      action={day.mail && day.places.length > 0 && waiting > 0 && <Button kind="primary" icon="send" busy={act.busy} disabled={clash} onClick={() => void send()}>{`Send ${counted(waiting, 'link')}`}</Button>}>
+      action={!tab && day.mail && day.places.length > 0 && waiting > 0 && <Button kind="primary" icon="send" busy={act.busy} disabled={clash} onClick={() => void send()}>{`Send ${counted(waiting, 'link')}`}</Button>}>
       <p className="iv-sub">{formatDay(day.day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {zoneName(day.zone)} time</p>
+      <nav className="tabs" aria-label="Interview day">
+        {TABS.map(([to, name]) => <Link key={to} href={`/meetings/interviews/${day.id}${to && `/${to}`}`} className={tab === to ? 'active' : undefined} aria-current={tab === to ? 'page' : undefined}>{name}</Link>)}
+      </nav>
       {!open && <ErrorText error={act.error} />}
-      {phone ? (
+      {tab === 'scores' ? <Suspense fallback={<Loading />}><Scores day={day} /></Suspense> : phone ? (
         <div className="iv-col">
           <ul className="card iv-list" data-surface="card">
             <Way icon="clock" name="Times" line={`From ${clock(day.starts)} · ${day.length} min each · ${day.gap} min between`} onClick={() => setOpen({ what: 'times' })} />
@@ -114,7 +122,7 @@ function Shown({ day, setDay }: { day: Day; setDay: (d: Day) => void }) {
           {timetable}
         </div>
       )}
-      <div className="iv-foot"><Button kind="ghost" icon="trash" onClick={() => void remove()}>Delete interview day</Button></div>
+      {!tab && <div className="iv-foot"><Button kind="ghost" icon="trash" onClick={() => void remove()}>Delete interview day</Button></div>}
       <Editors {...edit} at={open} />
     </Page>
   )

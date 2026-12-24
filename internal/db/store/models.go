@@ -1076,16 +1076,20 @@ type InterviewApart struct {
 }
 
 type InterviewDay struct {
-	ID        int64
-	OwnerID   int64
-	Title     string
-	HeldOn    pgtype.Date
-	Zone      string
-	Starts    int32
-	Length    int32
-	Gap       int32
-	Each      int32
-	CreatedAt time.Time
+	ID            int64
+	OwnerID       int64
+	Title         string
+	HeldOn        pgtype.Date
+	Zone          string
+	Starts        int32
+	Length        int32
+	Gap           int32
+	Each          int32
+	CreatedAt     time.Time
+	Criteria      []byte
+	Blind         bool
+	FilesHidden   bool
+	ScoringClosed bool
 }
 
 type InterviewEvent struct {
@@ -1111,6 +1115,9 @@ type InterviewPerson struct {
 	SentAt      *time.Time
 	Undelivered bool
 	HereAt      *time.Time
+	BlindNo     *int32
+	FileID      *int64
+	SeesFile    bool
 }
 
 type InterviewPlace struct {
@@ -1127,6 +1134,14 @@ type InterviewRoom struct {
 	ID    int64
 	DayID int64
 	Name  string
+}
+
+type InterviewSheet struct {
+	ApplicantID   int64
+	InterviewerID int64
+	Marks         []byte
+	Notes         string
+	Done          bool
 }
 
 type Invite struct {

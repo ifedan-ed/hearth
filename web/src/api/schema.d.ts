@@ -6892,6 +6892,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview/{token}/applicants/{applicant}/application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An applicant's application, for an interviewer who meets them */
+        get: operations["interview-application"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview/{token}/applicants/{applicant}/sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An interviewer's own sheet on an applicant they meet; the others' once it is sent */
+        get: operations["interview-sheet"];
+        /** Save it; done sends it */
+        put: operations["interview-sheet-save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interview/{token}/here": {
         parameters: {
             query?: never;
@@ -7066,6 +7101,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interviews/{id}/applicants/{person}/application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give an applicant their application, a PDF kept in your Files */
+        put: operations["interview-application-set"];
+        post?: never;
+        /** Take an applicant's application away */
+        delete: operations["interview-application-drop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interviews/{id}/items/{item}/join": {
         parameters: {
             query?: never;
@@ -7130,6 +7183,41 @@ export interface paths {
         post?: never;
         /** Delete a room with its interviewers and its places */
         delete: operations["interview-room-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The interviewers' scores of an interview day, without names while they are hidden */
+        get: operations["interview-scores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change how an interview day is scored: its criteria, its two switches, closed or not; what is absent stays */
+        patch: operations["interview-scoring"];
+        trace?: never;
+    };
+    "/interviews/{id}/scores.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The scores as an Excel file, as the table shows them */
+        get: operations["interview-scores-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -18178,7 +18266,6 @@ export interface components {
         AdminView: {
             settings: components["schemas"]["OfficeSettings"];
             status: components["schemas"]["OfficeStatus"];
-            /** @description Tags names the watermark's tags */
             tags: components["schemas"]["WatermarkTag"][];
         };
         Alarm: {
@@ -22117,6 +22204,14 @@ export interface components {
         InterviewCallInputBody: {
             video: boolean;
         };
+        InterviewCriterion: {
+            /**
+             * Format: int64
+             * @description 0 for a new one
+             */
+            id: number;
+            name: string;
+        };
         InterviewDay: {
             applicants: components["schemas"]["InterviewPerson"][];
             /** @description Video calls are set up */
@@ -22176,6 +22271,15 @@ export interface components {
             /** @enum {string} */
             who: "everyone" | "applicants" | "interviewers";
         };
+        InterviewGiven: {
+            /** Format: double */
+            average?: number;
+            marks: {
+                [key: string]: number;
+            };
+            name: string;
+            notes: string;
+        };
         InterviewJoin: {
             link: string;
         };
@@ -22211,6 +22315,8 @@ export interface components {
             zone: string;
         };
         InterviewPageItem: {
+            /** Format: int64 */
+            applicant?: number;
             /** Format: date-time */
             closes?: string;
             /** Format: date-time */
@@ -22222,6 +22328,7 @@ export interface components {
             /** Format: date-time */
             opens?: string;
             room?: string;
+            sent?: boolean;
             /** Format: date-time */
             start: string;
             title: string;
@@ -22234,6 +22341,11 @@ export interface components {
             /** @description Interviewers they never meet */
             apart: number[];
             email: string;
+            /**
+             * Format: int64
+             * @description Their application, a PDF in the organiser's Files
+             */
+            file?: number;
             /**
              * Format: int64
              * @description Interviews in the timetable
@@ -22280,6 +22392,44 @@ export interface components {
             name: string;
             people: components["schemas"]["InterviewNamed"][];
         };
+        InterviewRow: {
+            /**
+             * Format: double
+             * @description The mean of the sheets' averages
+             */
+            average?: number;
+            each: {
+                [key: string]: number;
+            };
+            missing: string[];
+            /** @description Applicant 1, 2, 3 while the names are hidden */
+            name: string;
+            sheets: components["schemas"]["InterviewGiven"][];
+            /**
+             * Format: int64
+             * @description How many sheets there will be
+             */
+            wanted: number;
+        };
+        InterviewScores: {
+            rows: components["schemas"]["InterviewRow"][];
+            scoring: components["schemas"]["InterviewScoring"];
+        };
+        InterviewScoring: {
+            blind: boolean;
+            /** @description Sheets can no longer be changed */
+            closed: boolean;
+            criteria: components["schemas"]["InterviewCriterion"][];
+            filesFor: number[];
+            filesHidden: boolean;
+        };
+        InterviewScoringChange: {
+            blind?: boolean;
+            closed?: boolean;
+            criteria?: components["schemas"]["InterviewCriterion"][];
+            filesFor?: number[];
+            filesHidden?: boolean;
+        };
         InterviewSent: {
             day: components["schemas"]["InterviewDay"];
             limited: string[];
@@ -22307,6 +22457,28 @@ export interface components {
             starts: number;
             title: string;
             zone: string;
+        };
+        InterviewSheet: {
+            applicant: string;
+            /** @description It can no longer be changed */
+            closed: boolean;
+            criteria: components["schemas"]["InterviewCriterion"][];
+            /** @description Sent */
+            done: boolean;
+            /** @description There is an application to read */
+            file: boolean;
+            marks: {
+                [key: string]: number;
+            };
+            notes: string;
+            others: components["schemas"]["InterviewGiven"][];
+        };
+        InterviewSheetChange: {
+            done: boolean;
+            marks: {
+                [key: string]: number;
+            };
+            notes: string;
         };
         Invitation: {
             allDay: boolean;
@@ -26357,6 +26529,21 @@ export interface components {
             times: components["schemas"]["ReportTimes"];
             title: string;
         };
+        RequestOnFile: {
+            /** Format: date-time */
+            expiresAt?: string;
+            file: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            sender: string;
+            /** Format: date-time */
+            sentAt?: string;
+            /** Format: int64 */
+            signed: number;
+            /** Format: int64 */
+            signers: number;
+        };
         RequestSigner: {
             /** Format: date-time */
             consentedAt?: string;
@@ -26381,23 +26568,7 @@ export interface components {
             /** @enum {string} */
             verify: "link" | "email_code" | "account";
         };
-        RequestOnFile: {
-            /** Format: date-time */
-            expiresAt?: string;
-            file: string;
-            /** Format: int64 */
-            id: number;
-            name: string;
-            sender: string;
-            /** Format: date-time */
-            sentAt?: string;
-            /** Format: int64 */
-            signed: number;
-            /** Format: int64 */
-            signers: number;
-        };
         RequestsOutputBody: {
-            /** @description OnYourFiles are open requests other people sent. */
             onYourFiles: components["schemas"]["RequestOnFile"][];
             requests: components["schemas"]["SignRequest"][];
         };
@@ -29836,6 +30007,11 @@ export interface components {
             /** Format: double */
             size: number;
             text?: string;
+        };
+        WatermarkTag: {
+            /** Format: int64 */
+            id: number;
+            name: string;
         };
         Ways: {
             emailCodes: boolean;
@@ -45640,6 +45816,103 @@ export interface operations {
             };
         };
     };
+    "interview-application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                applicant: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                applicant: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSheet"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-sheet-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewSheetChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSheet"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "interview-here": {
         parameters: {
             query?: never;
@@ -46098,6 +46371,70 @@ export interface operations {
             };
         };
     };
+    "interview-application-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                person: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-application-drop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                person: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "interview-join": {
         parameters: {
             query?: never;
@@ -46252,6 +46589,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewScores"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-scoring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewScoringChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewScores"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-scores-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scores */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
             /** @description Error */

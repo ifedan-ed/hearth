@@ -1,0 +1,68 @@
+/* An interviewer's score sheet (Sheet.tsx) and the Scores tab (Scores.tsx). */
+.iv-panel {
+  position: absolute; z-index: 2; right: max(16px, var(--safe-right)); top: calc(56px + var(--safe-top)); bottom: calc(96px + var(--safe-bottom));
+  width: 340px; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface); color: var(--text); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+.iv-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); }
+.iv-panel h2 { margin: 0; font-size: var(--font-size-400); font-weight: 600; overflow-wrap: anywhere; }
+.iv-panel-body { flex: 1; min-height: 0; overflow-y: auto; }
+.iv-sheet .iv-panel-body { padding: 16px; }
+/* The application stands where the videos are, beside the sheet. */
+.iv-paper { right: calc(max(16px, var(--safe-right)) + 348px); left: max(16px, var(--safe-left)); width: auto; }
+@media (min-width: 721px) {
+  .call-full:has(> .iv-sheet) > :is(.call-stage, .call-status) { margin-right: 348px; }
+}
+
+.iv-form { display: flex; flex-direction: column; gap: 16px; }
+.iv-file { justify-content: flex-start; }
+.iv-marks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.iv-marks legend { padding: 0; margin-bottom: 4px; font-size: var(--font-size-300); overflow-wrap: anywhere; }
+.iv-marks button { min-height: max(40px, var(--click)); border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.iv-marks button:hover:enabled { background: var(--surface-2); }
+.iv-marks button[aria-pressed='true'], .iv-marks button[aria-pressed='true']:hover:enabled { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.iv-marks button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.iv-marks button:disabled { cursor: default; }
+.iv-sent { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.iv-sent > span { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--font-size-300); }
+
+.iv-others { display: flex; flex-direction: column; gap: 16px; }
+.iv-others h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.iv-others p { display: flex; justify-content: space-between; gap: 12px; margin: 0; overflow-wrap: anywhere; }
+.iv-others dl { margin: 4px 0 0; color: var(--muted); font-size: var(--font-size-300); }
+.iv-others dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.iv-others dd { margin: 0; font-variant-numeric: tabular-nums; }
+.iv-others .iv-note, .iv-note { display: block; margin: 4px 0 0; font-size: var(--font-size-300); font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* From the timetable: the application and the sheet side by side. */
+@media (min-width: 721px) {
+  .dialog.dialog-full:has(.iv-both) { width: min(1200px, calc(100vw - 48px)); }
+}
+.iv-both { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; }
+.iv-pdf { height: calc(72 * var(--dvh)); background: var(--surface-2); }
+
+.iv-scores { padding: 0; overflow-x: auto; }
+.iv-scores table { width: 100%; border-collapse: collapse; }
+.iv-scores :is(th, td) { padding: 0 12px; height: 44px; border-top: 1px solid var(--border); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+.iv-scores tr > :first-child { text-align: left; }
+.iv-scores thead th { border-top: 0; color: var(--muted); font-size: var(--font-size-300); }
+.iv-scores th button { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.iv-scores tbody th button { width: 100%; font-weight: 600; }
+.iv-scores th button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.iv-scores thead [aria-sort] { color: var(--text); font-weight: 600; }
+.iv-given { background: var(--surface-2); }
+.iv-scores .iv-given > :is(th, td) { padding-block: 8px; vertical-align: top; }
+.iv-scores .iv-given > :first-child { padding-left: 28px; }
+.iv-scores .iv-note { max-width: 60ch; color: var(--muted); }
+.iv-criteria { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.iv-criteria legend { padding: 0; margin-bottom: 8px; font-size: var(--font-size-300); }
+
+.iv-list > li.iv-card { flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+.iv-card > .iv-press { position: relative; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 16px; }
+.iv-average { font-size: var(--font-size-500); font-variant-numeric: tabular-nums; }
+.iv-card > .iv-others { padding: 8px 16px 16px; background: var(--surface-2); }
+
+@media (max-width: 720px) {
+  /* Over the call, as its chat is (call/chat.css). */
+  .iv-panel { inset: var(--vv-top) 0 var(--kb); width: auto; border-radius: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+}

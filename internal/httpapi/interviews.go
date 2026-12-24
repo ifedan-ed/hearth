@@ -177,6 +177,8 @@ func (s *Server) registerInterviews() {
 	register(s, op("interview-people-read", http.MethodPost, "/interviews/read", "Read names and addresses from a CSV, TSV or Excel file; nothing is kept"), Member,
 		readInterviewPeople)
 
+	s.registerInterviewScores(op)
+
 	register(s, op("interview-page", http.MethodGet, "/interview/{token}", "Your own part of an interview day, by your link"), Public,
 		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Page], error) {
 			return out(s.interviews.Page(ctx, in.Token))

@@ -14,8 +14,10 @@ import '../talk/call/extras.css'
 // SOON: the word comes with this much left.
 const SOON = 2 * 60_000
 
-export function RoundTools({ item, next, left, time, ask }: {
+export function RoundTools({ item, next, left, time, ask, scores }: {
   item: MyItem; next?: MyItem; left: number; time: (t: string) => string; ask: (what: 'finish' | 'more') => Promise<unknown>
+  // scores: the button of the score sheet beside the call.
+  scores: { open: boolean; press: () => void }
 }) {
   const at = useRef<HTMLSpanElement>(null)
   const [parts, setParts] = useState<{ top: Element | null; full: Element | null }>({ top: null, full: null })
@@ -31,6 +33,7 @@ export function RoundTools({ item, next, left, time, ask }: {
   return (
     <>
       <span ref={at} hidden />
+      <button type="button" className={`call-ctl big${scores.open ? ' active' : ''}`} aria-label="Scores" title="Scores" aria-pressed={scores.open} onClick={scores.press}><Icon name="forms" size={24} /></button>
       {parts.top && createPortal(
         <>
           <span className={`call-room-line iv-line${soon ? ' iv-soon' : ''}`}>

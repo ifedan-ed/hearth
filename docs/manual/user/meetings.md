@@ -135,10 +135,55 @@ the call, or Join beside a welcome or a social hour. The address that opens
 can be given to others too, such as residents at a social hour; it lets
 anybody in who has it.
 
+### Scoring
+
+Interviewers mark each applicant they meet from 1 to 5 on the criteria you
+choose, and add notes.
+
+![An interviewer's score sheet beside the call.](../images/interviews-scores-call.png)
+
+As an interviewer:
+
+1. In the call, select Scores. Outside a call, select Scores beside the
+   applicant on your page, before or after the interview.
+2. Select Application.pdf to read the application next to the sheet, if there
+   is one.
+3. Select a mark for each criterion and type your Notes. The sheet is saved as
+   you fill it in. Select a mark again to take it back.
+4. Select Done to send it.
+
+After Done you see the other interviewers' sheets on this applicant. You can
+still change yours until the organiser closes scoring. Applicants never see
+any of it.
+
+As the organiser, open the day and select Scores. There is a line for each
+applicant with the average and how many sheets were sent. Select an applicant
+for each interviewer's marks and notes and for who has not sent theirs. Select
+a column's heading to sort by it, and Export to Excel for a file of the table.
+
+![The Scores tab with the averages of each applicant.](../images/interviews-scores-table.png)
+
+Select Set up scoring to change how the day is scored:
+
+- Criteria are what interviewers mark. A criterion you remove takes its marks
+  with it.
+- Blind scores shows Applicant 1, 2, 3 in a random order instead of names, and
+  leaves out the interviewers' names and the notes, in the table and in the
+  Excel file. Select Show names to bring them back. The audit log records who
+  did and when.
+- Interviewers without the application keeps the applications from the
+  interviewers, except those you tick.
+- Scoring closed stops every change to the sheets.
+
+To give interviewers an applicant's application, open the applicant under
+Set up and select Add application. It is a PDF of at most 50 MB, kept in
+your Files under Interviews.
+
 ### Deleting the day
 
-Open the day and select Delete interview day. Its people, their links and the
-timetable are deleted.
+Open the day and select Delete interview day. Its people, their links, the
+timetable and the scores are deleted, and the applications go to the trash in
+Files.
 
 ## Looking up a past meeting
 
@@ -195,6 +240,6 @@ organiser sees who came. All of it is deleted a year after the meeting
 ended, when the organiser deletes the meeting, or, for one person, when
 their Hearth account is deleted.
 
-Of an interview day Hearth keeps the names and addresses you typed and the
-timetable, until you delete the day. The people in it have no Hearth account
+Of an interview day Hearth keeps the names and addresses you typed, the
+timetable, the applications and the scores, until you delete the day. The people in it have no Hearth account
 and see no more than their own page.

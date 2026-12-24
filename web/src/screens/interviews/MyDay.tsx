@@ -9,6 +9,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
+import { usePhone } from '../../lib/media'
 import { Avatar, Badge, Button, ErrorText, Loading, useAction } from '../../ui/ui'
 import { browserZone, format, offsetAt } from '../calendar/tz'
 import type { Capture } from '../meet/capture'
@@ -24,6 +25,7 @@ type Joining = Schemas['TalkJoining']
 
 const LiveView = lazy(() => import('../talk/call/LiveView'))
 const Ready = lazy(() => import('../meet/Ready'))
+const Sheet = lazy(() => import('./Sheet'))
 
 // POLL: how often the page asks for the timetable again.
 const POLL = 20_000
@@ -58,6 +60,12 @@ export default function MyDay({ token }: { token: string }) {
   const [under, setUnder] = useState<HTMLElement | null>(null)
   const [camera, setCamera] = useState(false)
   const [checking, setChecking] = useState(false)
+
+  // sheet is the item whose score sheet is open on the page; beside a call it
+  // stands from the start where there is room.
+  const phone = usePhone()
+  const [sheet, setSheet] = useState<MyItem | null>(null)
+  const [beside, setBeside] = useState(!phone)
 
   const zone = useMemo(browserZone, [])
   const now = Date.now() + ahead
@@ -95,6 +103,8 @@ export default function MyDay({ token }: { token: string }) {
   const shown = current ?? next
   const video = items.some((it) => it.opens && standing(it, now) !== 'past')
   const preparing = !inCall && video && (checking || !!current || (!!next?.opens && standing(next, now) === 'soon'))
+  // Whom the interviewer in a call is talking to.
+  const scoring = day.interviewer && current?.applicant && call.on === current.id ? current : undefined
   const other = offsetAt(now, zone) !== offsetAt(now, day.zone)
   const time = (t: string) => format(Date.parse(t), zone, { hour: 'numeric', minute: '2-digit' })
   const date = (t: string) => format(Date.parse(t), zone, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -140,7 +150,8 @@ export default function MyDay({ token }: { token: string }) {
                   <li key={it.id} className={it === shown ? 'iv-on' : past ? 'iv-past' : undefined}>
                     <span className="iv-time">{time(it.start)}</span>
                     <span className="iv-what"><b>{it.with.join(' and ') || it.title}</b><span>{[it.room, `until ${time(it.end)}`].filter(Boolean).join(' · ')}</span></span>
-                    {past ? <Icon name="check" label="Over" /> : it === shown && <Badge tone="accent">{current ? 'Now' : 'Next'}</Badge>}
+                    {!!it.applicant && <Button kind="ghost" icon={it.sent ? 'check' : 'forms'} aria-label={`Scores for ${it.with[0]}${it.sent ? ', sent' : ''}`} onClick={() => setSheet(it)}>Scores</Button>}
+                    {past ? !it.applicant && <Icon name="check" label="Over" /> : it === shown && <Badge tone="accent">{current ? 'Now' : 'Next'}</Badge>}
                   </li>
                 )
               })}
@@ -150,11 +161,12 @@ export default function MyDay({ token }: { token: string }) {
       )}
       {inCall && (
         <Suspense fallback={null}>
-          {/* Beside the call (LiveView's aside) is the place of an interviewer's score sheet. */}
-          <LiveView full tools={day.interviewer && current?.room && call.on === current.id
-            ? <RoundTools item={current} next={next} left={Date.parse(current.end) - now} time={time} ask={(what) => api<MyPage>('POST', `${base}/items/${current.id}/${what}`).then(setDay)} /> : undefined} />
+          <LiveView full aside={scoring && beside && <Sheet key={scoring.applicant} base={base} item={scoring} call onClose={() => setBeside(false)} />} tools={day.interviewer && current?.room && call.on === current.id
+            ? <RoundTools item={current} next={next} left={Date.parse(current.end) - now} time={time} ask={(what) => api<MyPage>('POST', `${base}/items/${current.id}/${what}`).then(setDay)}
+              scores={{ open: beside, press: () => setBeside(!beside) }} /> : undefined} />
         </Suspense>
       )}
+      {sheet && !inCall && <Suspense fallback={null}><Sheet key={sheet.applicant} base={base} item={sheet} onClose={() => { setSheet(null); void load() }} /></Suspense>}
     </Frame>
   )
 }

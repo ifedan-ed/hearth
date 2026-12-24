@@ -27,10 +27,10 @@ import './meetings.css'
 
 export default function Meetings({ path }: ScreenProps) {
   const wide = useWide()
-  // /meetings/interviews and /meetings/interviews/<id>: interview days,
-  // each its own chunk.
-  const interview = match('/meetings/interviews/:id', path)?.id
-  if (interview) return <AppFrame className="iv"><Suspense fallback={<Loading />}><InterviewDay key={interview} id={Number(interview)} /></Suspense></AppFrame>
+  // /meetings/interviews, /meetings/interviews/<id> and its tabs: interview
+  // days, each its own chunk.
+  const [interview, tab = ''] = path.startsWith('/meetings/interviews/') ? path.split('/').slice(3) : []
+  if (interview) return <AppFrame className="iv"><Suspense fallback={<Loading />}><InterviewDay key={interview} id={Number(interview)} tab={tab} /></Suspense></AppFrame>
   if (match('/meetings/interviews', path)) return <AppFrame className="mtg mtg-lists"><Interviews /></AppFrame>
   const past = path === '/meetings/past' || path.startsWith('/meetings/past/')
   const key = match(past ? '/meetings/past/:key' : '/meetings/:key', path)?.key

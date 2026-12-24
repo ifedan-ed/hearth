@@ -1162,7 +1162,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	if mailer != nil {
 		interviewMail = a.Apps.Mail("meetings", mailer)
 	}
-	a.Interviews = interviews.New(interviews.Deps{Pool: a.Pool, Calls: meetingCalendar, Mailer: interviewMail, Jobs: a.Jobs,
+	a.Interviews = interviews.New(interviews.Deps{Pool: a.Pool, Calls: meetingCalendar, Files: a.Files, Mailer: interviewMail, Jobs: a.Jobs,
 		AddressLimit: publink.NewAddressLimiter(a.KV), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
 	a.Interviews.Register()
 	// The weekly summary for admins, through the same mail as invitations,
