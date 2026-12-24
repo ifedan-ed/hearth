@@ -36,6 +36,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/jobs"
 	"hearth/internal/mail"
+	"hearth/internal/plaintext"
 	"hearth/internal/talk"
 )
 
@@ -65,6 +66,7 @@ var (
 	ErrBadPlace   = fault.Invalid("interview_place", "That is not a place in the timetable")
 	ErrClashes    = fault.Conflict("interview_clashes", "Somebody is in two places at once. Correct the timetable first")
 	ErrNoPlaces   = fault.Conflict("interview_no_places", "Work out the timetable first")
+	ErrNoSpare    = fault.Conflict("interview_no_spare", "The next interview begins too soon for that")
 	ErrNoCalls    = fault.New(503, "interview_no_calls", "Video calls are not set up on this server")
 	ErrNothingNew = fault.Conflict("interview_all_sent", "Everybody has their link already")
 )
@@ -442,7 +444,7 @@ func cleanZone(zone string) error {
 
 // cleanName keeps a name to one line of at most n characters.
 func cleanName(name string, n int) (string, error) {
-	name = strings.Join(strings.Fields(name), " ")
+	name = strings.Join(strings.Fields(plaintext.Typed(name)), " ")
 	if name == "" || len([]rune(name)) > n {
 		return "", ErrBadName
 	}
@@ -451,7 +453,7 @@ func cleanName(name string, n int) (string, error) {
 
 // cleanEmail is an address as written, or none.
 func cleanEmail(address string) (string, error) {
-	address = strings.TrimSpace(address)
+	address = strings.TrimSpace(plaintext.Typed(address))
 	if address == "" {
 		return "", nil
 	}

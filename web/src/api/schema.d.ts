@@ -6892,6 +6892,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview/{token}/here": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that you have arrived */
+        post: operations["interview-here"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interview/{token}/items/{item}/call": {
         parameters: {
             query?: never;
@@ -6920,6 +6937,40 @@ export interface paths {
         put?: never;
         /** Hang up in one of your calls */
         post: operations["interview-leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview/{token}/items/{item}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An interviewer ends the interview going on */
+        post: operations["interview-finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview/{token}/items/{item}/more": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An interviewer adds two minutes to the interview going on, out of the time between */
+        post: operations["interview-more"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22144,6 +22195,7 @@ export interface components {
             zone: string;
         };
         InterviewPage: {
+            here: boolean;
             interviewer: boolean;
             items: components["schemas"]["InterviewPageItem"][];
             name: string;
@@ -22163,7 +22215,10 @@ export interface components {
             closes?: string;
             /** Format: date-time */
             end: string;
+            finished: boolean;
             id: string;
+            /** Format: int64 */
+            more?: number;
             /** Format: date-time */
             opens?: string;
             room?: string;
@@ -45585,6 +45640,37 @@ export interface operations {
             };
         };
     };
+    "interview-here": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "interview-call": {
         parameters: {
             query?: never;
@@ -45647,6 +45733,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-more": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewPage"];
+                };
             };
             /** @description Error */
             default: {

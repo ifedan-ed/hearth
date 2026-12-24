@@ -63,7 +63,7 @@ func (q *Queries) InterviewAparts(ctx context.Context, dayID int64) ([]Interview
 }
 
 const interviewByLink = `-- name: InterviewByLink :one
-SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
+SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, p.here_at, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
 FROM interview_people p JOIN interview_days d ON d.id = p.day_id JOIN users u ON u.id = d.owner_id
 WHERE p.token_hash = $1
 `
@@ -90,6 +90,7 @@ func (q *Queries) InterviewByLink(ctx context.Context, tokenHash []byte) (Interv
 		&i.InterviewPerson.TokenHash,
 		&i.InterviewPerson.SentAt,
 		&i.InterviewPerson.Undelivered,
+		&i.InterviewPerson.HereAt,
 		&i.InterviewDay.ID,
 		&i.InterviewDay.OwnerID,
 		&i.InterviewDay.Title,
@@ -480,7 +481,7 @@ func (q *Queries) InterviewMeetings(ctx context.Context, dayID int64) ([]Intervi
 }
 
 const interviewPeople = `-- name: InterviewPeople :many
-SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered FROM interview_people WHERE day_id = $1 ORDER BY id
+SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at FROM interview_people WHERE day_id = $1 ORDER BY id
 `
 
 func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]InterviewPerson, error) {
@@ -503,6 +504,7 @@ func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]Interview
 			&i.TokenHash,
 			&i.SentAt,
 			&i.Undelivered,
+			&i.HereAt,
 		); err != nil {
 			return nil, err
 		}
@@ -515,7 +517,7 @@ func (q *Queries) InterviewPeople(ctx context.Context, dayID int64) ([]Interview
 }
 
 const interviewPerson = `-- name: InterviewPerson :one
-SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered FROM interview_people WHERE id = $1
+SELECT id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at FROM interview_people WHERE id = $1
 `
 
 func (q *Queries) InterviewPerson(ctx context.Context, id int64) (InterviewPerson, error) {
@@ -532,12 +534,13 @@ func (q *Queries) InterviewPerson(ctx context.Context, id int64) (InterviewPerso
 		&i.TokenHash,
 		&i.SentAt,
 		&i.Undelivered,
+		&i.HereAt,
 	)
 	return i, err
 }
 
 const interviewPersonAdd = `-- name: InterviewPersonAdd :one
-INSERT INTO interview_people (day_id, room_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered
+INSERT INTO interview_people (day_id, room_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id, day_id, room_id, name, email, out, link_no, token_hash, sent_at, undelivered, here_at
 `
 
 type InterviewPersonAddParams struct {
@@ -566,6 +569,7 @@ func (q *Queries) InterviewPersonAdd(ctx context.Context, arg InterviewPersonAdd
 		&i.TokenHash,
 		&i.SentAt,
 		&i.Undelivered,
+		&i.HereAt,
 	)
 	return i, err
 }
@@ -585,6 +589,20 @@ func (q *Queries) InterviewPersonDelete(ctx context.Context, arg InterviewPerson
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const interviewPersonHere = `-- name: InterviewPersonHere :exec
+UPDATE interview_people SET here_at = $2 WHERE id = $1
+`
+
+type InterviewPersonHereParams struct {
+	ID     int64
+	HereAt *time.Time
+}
+
+func (q *Queries) InterviewPersonHere(ctx context.Context, arg InterviewPersonHereParams) error {
+	_, err := q.db.Exec(ctx, interviewPersonHere, arg.ID, arg.HereAt)
+	return err
 }
 
 const interviewPersonLink = `-- name: InterviewPersonLink :exec
@@ -674,6 +692,36 @@ func (q *Queries) InterviewPlaceDelete(ctx context.Context, arg InterviewPlaceDe
 	return err
 }
 
+const interviewPlaceExtra = `-- name: InterviewPlaceExtra :exec
+UPDATE interview_places SET extra = $3 WHERE room_id = $1 AND round = $2
+`
+
+type InterviewPlaceExtraParams struct {
+	RoomID int64
+	Round  int32
+	Extra  int32
+}
+
+func (q *Queries) InterviewPlaceExtra(ctx context.Context, arg InterviewPlaceExtraParams) error {
+	_, err := q.db.Exec(ctx, interviewPlaceExtra, arg.RoomID, arg.Round, arg.Extra)
+	return err
+}
+
+const interviewPlaceFinish = `-- name: InterviewPlaceFinish :exec
+UPDATE interview_places SET finished_at = $3 WHERE room_id = $1 AND round = $2 AND finished_at IS NULL
+`
+
+type InterviewPlaceFinishParams struct {
+	RoomID     int64
+	Round      int32
+	FinishedAt *time.Time
+}
+
+func (q *Queries) InterviewPlaceFinish(ctx context.Context, arg InterviewPlaceFinishParams) error {
+	_, err := q.db.Exec(ctx, interviewPlaceFinish, arg.RoomID, arg.Round, arg.FinishedAt)
+	return err
+}
+
 const interviewPlaceMeeting = `-- name: InterviewPlaceMeeting :exec
 UPDATE interview_places SET meeting_id = $3 WHERE room_id = $1 AND round = $2
 `
@@ -706,7 +754,10 @@ func (q *Queries) InterviewPlaceRelease(ctx context.Context, arg InterviewPlaceR
 const interviewPlaceSet = `-- name: InterviewPlaceSet :exec
 INSERT INTO interview_places (room_id, round, applicant_id, fixed) VALUES ($1, $2, $3, $4)
 ON CONFLICT (room_id, round) DO UPDATE SET applicant_id = excluded.applicant_id, fixed = excluded.fixed,
-    meeting_id = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.meeting_id END
+    -- Somebody else's interview begins with a call and a time of its own.
+    meeting_id = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.meeting_id END,
+    finished_at = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.finished_at END,
+    extra = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.extra ELSE 0 END
 `
 
 type InterviewPlaceSetParams struct {
@@ -727,7 +778,7 @@ func (q *Queries) InterviewPlaceSet(ctx context.Context, arg InterviewPlaceSetPa
 }
 
 const interviewPlaces = `-- name: InterviewPlaces :many
-SELECT p.room_id, p.round, p.applicant_id, p.fixed, p.meeting_id FROM interview_places p JOIN interview_rooms r ON r.id = p.room_id WHERE r.day_id = $1 ORDER BY p.round, p.room_id
+SELECT p.room_id, p.round, p.applicant_id, p.fixed, p.meeting_id, p.finished_at, p.extra FROM interview_places p JOIN interview_rooms r ON r.id = p.room_id WHERE r.day_id = $1 ORDER BY p.round, p.room_id
 `
 
 func (q *Queries) InterviewPlaces(ctx context.Context, dayID int64) ([]InterviewPlace, error) {
@@ -745,6 +796,8 @@ func (q *Queries) InterviewPlaces(ctx context.Context, dayID int64) ([]Interview
 			&i.ApplicantID,
 			&i.Fixed,
 			&i.MeetingID,
+			&i.FinishedAt,
+			&i.Extra,
 		); err != nil {
 			return nil, err
 		}

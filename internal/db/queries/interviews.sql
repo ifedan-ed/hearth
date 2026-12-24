@@ -104,7 +104,19 @@ SELECT p.* FROM interview_places p JOIN interview_rooms r ON r.id = p.room_id WH
 -- name: InterviewPlaceSet :exec
 INSERT INTO interview_places (room_id, round, applicant_id, fixed) VALUES ($1, $2, $3, $4)
 ON CONFLICT (room_id, round) DO UPDATE SET applicant_id = excluded.applicant_id, fixed = excluded.fixed,
-    meeting_id = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.meeting_id END;
+    -- Somebody else's interview begins with a call and a time of its own.
+    meeting_id = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.meeting_id END,
+    finished_at = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.finished_at END,
+    extra = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.extra ELSE 0 END;
+
+-- name: InterviewPlaceFinish :exec
+UPDATE interview_places SET finished_at = $3 WHERE room_id = $1 AND round = $2 AND finished_at IS NULL;
+
+-- name: InterviewPlaceExtra :exec
+UPDATE interview_places SET extra = $3 WHERE room_id = $1 AND round = $2;
+
+-- name: InterviewPersonHere :exec
+UPDATE interview_people SET here_at = $2 WHERE id = $1;
 
 -- name: InterviewPlaceRelease :exec
 UPDATE interview_places SET fixed = false WHERE room_id = $1 AND round = $2;

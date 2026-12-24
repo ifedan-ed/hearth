@@ -96,6 +96,10 @@ func TestInterviewLinksTellNothing(t *testing.T) {
 				t.Fatalf("%s into %s: %d %s", own, item, r.status, r.raw)
 			}
 			answers["a call"] += string(r.raw)
+			for _, what := range []string{"/finish", "/more"} {
+				// An interviewer's, whoever asks with an applicant's link.
+				answers["an interviewer's part"] += string(must(t, anon.do("POST", item+what, nil), 404).raw)
+			}
 			answers["leaving"] += string(anon.do("POST", item+"/calls/1/leave", nil).raw)
 		}
 		if n == 0 {
@@ -105,6 +109,7 @@ func TestInterviewLinksTellNothing(t *testing.T) {
 				t.Fatalf("no call was joined: %s", answers["a call"])
 			}
 		}
+		answers["arriving"] = string(must(t, anon.do("POST", page+"/here", nil), 200).raw)
 		boot := anon.do("GET", strings.TrimPrefix(page, "/api/v1"), nil)
 		answers["the page itself"] = string(boot.raw)
 		if boot.header.Get("Referrer-Policy") != "no-referrer" || boot.header.Get("Cache-Control") != "no-store" {
@@ -238,6 +243,71 @@ func TestInterviewCalls(t *testing.T) {
 	var open int
 	if err := e.app.Pool.QueryRow(t.Context(), `SELECT count(*) FROM talk_meetings WHERE interview AND ended_at IS NULL`).Scan(&open); err != nil || open != 0 {
 		t.Fatalf("%d calls left open, %v", open, err)
+	}
+}
+
+// TestInterviewRounds: an interviewer adds two minutes out of the time
+// between, never more than there is, and finishes an interview, which closes
+// its call to everybody and opens the next one to its interviewers.
+func TestInterviewRounds(t *testing.T) {
+	e, _ := callsEnv(t)
+	alex := newTalker(t, e, "alex")
+	i := newInterviewDay(t, e, alex.client)
+	i.do("PUT", "", map[string]any{"title": "Interviews", "day": "2032-01-14", "zone": "UTC", "starts": 570, "length": 20, "gap": 3, "each": 0, "events": []any{}})
+	i.do("POST", "/timetable", nil)
+	now := time.Date(2032, 1, 14, 9, 45, 0, 0, time.UTC)
+	e.app.Interviews.SetClock(func() time.Time { return now })
+	anon := e.client()
+	nair := ownPage(i.interviewer(0))
+	items := func(r resp) []any { t.Helper(); return must(t, r, 200).body["items"].([]any) }
+	line := func(r resp, n int) map[string]any { t.Helper(); return items(r)[n].(map[string]any) }
+	first := line(anon.do("GET", nair, nil), 0)
+	item := nair + "/items/" + first["id"].(string)
+	if first["more"] != 2.0 || first["end"] != "2032-01-14T09:50:00Z" {
+		t.Fatalf("the interview going on: %v", first)
+	}
+	// Dr. Okafor is in the other room; nobody leads what has not begun.
+	must(t, anon.do("POST", ownPage(i.interviewer(1))+"/items/"+first["id"].(string)+"/finish", nil), 404)
+	must(t, anon.do("POST", nair+"/items/"+line(anon.do("GET", nair, nil), 1)["id"].(string)+"/finish", nil), 409)
+
+	if m := line(anon.do("POST", item+"/more", nil), 0); m["end"] != "2032-01-14T09:52:00Z" || m["more"] != 1.0 {
+		t.Fatalf("two more: %v", m)
+	}
+	if m := line(anon.do("POST", item+"/more", nil), 0); m["end"] != "2032-01-14T09:53:00Z" || m["more"] != nil {
+		t.Fatalf("one more: %v", m)
+	}
+	if r := must(t, anon.do("POST", item+"/more", nil), 409); r.code() != "interview_no_spare" {
+		t.Fatalf("past the next one's start: %s", r.raw)
+	}
+	if m := line(anon.do("GET", nair, nil), 1); m["start"] != "2032-01-14T09:53:00Z" || m["opens"] != "2032-01-14T09:53:00Z" {
+		t.Fatalf("the next one: %v", m)
+	}
+
+	call := map[string]any{"video": true}
+	must(t, anon.do("POST", item+"/call", call), 200)
+	now = now.Add(2 * time.Minute)
+	after := anon.do("POST", item+"/finish", nil)
+	if m := line(after, 0); m["finished"] != true || m["closes"] != "2032-01-14T09:47:00Z" {
+		t.Fatalf("finished: %v", m)
+	}
+	if m := line(after, 1); m["opens"] != "2032-01-14T09:47:00Z" {
+		t.Fatalf("the next one opens at once: %v", m)
+	}
+	must(t, anon.do("POST", item+"/call", call), 409)
+	must(t, anon.do("POST", nair+"/items/"+line(after, 1)["id"].(string)+"/call", call), 200)
+	var open int
+	if err := e.app.Pool.QueryRow(t.Context(), `SELECT count(*) FROM talk_meetings WHERE interview AND ended_at IS NULL`).Scan(&open); err != nil || open != 1 {
+		t.Fatalf("%d calls open, want the next one's alone; %v", open, err)
+	}
+
+	// Arrived, on that day only.
+	if p := must(t, anon.do("POST", nair+"/here", nil), 200).body; p["here"] != true {
+		t.Fatalf("arrived: %v", p)
+	}
+	i.do("PUT", "", map[string]any{"title": "Interviews", "day": "2032-01-15", "zone": "UTC", "starts": 570, "length": 20, "gap": 3, "each": 0, "events": []any{}})
+	p := must(t, anon.do("GET", nair, nil), 200).body
+	if m := p["items"].([]any)[0].(map[string]any); p["here"] != false || m["finished"] != false {
+		t.Fatalf("moved to another day: %v", p)
 	}
 }
 

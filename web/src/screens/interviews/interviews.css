@@ -90,6 +90,16 @@ button.iv-what:focus-visible::after { outline: 2px solid var(--focus); outline-o
 .iv-on { background: var(--surface-2); box-shadow: inset 4px 0 0 var(--accent); }
 .iv-past { color: var(--muted); }
 
+/* An interviewer's time in the call (RoundTools.tsx): in its top bar, in
+   place of the call's own clock, and the quiet word before the end. */
+.call-top:has(> .iv-line) > .call-timer { display: none; }
+.iv-line .call-timer { opacity: 1; }
+.iv-line.iv-soon { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.iv-line > span { overflow: hidden; max-width: 40vw; text-overflow: ellipsis; }
+.iv-said .call-said-item { align-items: center; padding: 8px 12px; }
+.iv-said .call-said-text { padding: 0; }
+.iv-after { display: block; }
+
 @media (max-width: 1100px) and (min-width: 721px) {
   .iv-set { grid-template-columns: minmax(0, 1fr); }
 }

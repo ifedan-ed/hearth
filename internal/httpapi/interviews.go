@@ -49,6 +49,11 @@ type interviewLinkPath struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{32}$"`
 }
 
+type interviewItemPath struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{32}$"`
+	Item  string `path:"item" pattern:"^(e[0-9]{1,18}|r[0-9]{1,18}-[0-9]{1,3})$"`
+}
+
 type interviewCallInput struct {
 	Token   string `path:"token" pattern:"^[A-Za-z0-9_-]{32}$"`
 	Item    string `path:"item" pattern:"^(e[0-9]{1,18}|r[0-9]{1,18}-[0-9]{1,3})$"`
@@ -180,6 +185,18 @@ func (s *Server) registerInterviews() {
 		func(ctx context.Context, in *interviewCallInput) (*talkJoiningOutput, error) {
 			j, err := s.interviews.Call(ctx, in.Token, in.Item, in.Attempt, in.Body.Video)
 			return &talkJoiningOutput{Body: j}, err
+		})
+	register(s, op("interview-here", http.MethodPost, "/interview/{token}/here", "Say that you have arrived"), Public,
+		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Page], error) {
+			return out(s.interviews.Here(ctx, in.Token))
+		})
+	register(s, op("interview-finish", http.MethodPost, "/interview/{token}/items/{item}/finish", "An interviewer ends the interview going on"), Public,
+		func(ctx context.Context, in *interviewItemPath) (*body[interviews.Page], error) {
+			return out(s.interviews.Finish(ctx, in.Token, in.Item))
+		})
+	register(s, op("interview-more", http.MethodPost, "/interview/{token}/items/{item}/more", "An interviewer adds two minutes to the interview going on, out of the time between"), Public,
+		func(ctx context.Context, in *interviewItemPath) (*body[interviews.Page], error) {
+			return out(s.interviews.More(ctx, in.Token, in.Item))
 		})
 	register(s, op("interview-leave", http.MethodPost, "/interview/{token}/items/{item}/calls/{call}/leave", "Hang up in one of your calls"), Public,
 		func(ctx context.Context, in *interviewLeaveInput) (*empty, error) {

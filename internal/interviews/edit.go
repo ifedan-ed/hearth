@@ -54,7 +54,7 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 }
 
 // follow brings the calls made so far after the timetable: those without a
-// place end, the others are open until their new time.
+// place and those finished end, the others are open until their new time.
 func (s *Service) follow(ctx context.Context, w whole, before, still []store.InterviewMeetingsRow) {
 	if s.d.Calls == nil {
 		return
@@ -72,6 +72,12 @@ func (s *Service) follow(ctx context.Context, w whole, before, still []store.Int
 	}
 	for _, it := range w.items() {
 		if it.meeting == nil || tokens[*it.meeting] == "" {
+			continue
+		}
+		if it.finished {
+			if err := s.d.Calls.EndMeetingOf(ctx, w.day.OwnerID, tokens[*it.meeting]); err != nil {
+				s.d.Log.WarnContext(ctx, "interviews: a finished call was not ended", "err", err)
+			}
 			continue
 		}
 		if err := s.d.Calls.ScheduleMeeting(ctx, w.day.OwnerID, tokens[*it.meeting], it.title, it.start, &it.closes, nil); err != nil {

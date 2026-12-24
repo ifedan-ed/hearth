@@ -1110,6 +1110,7 @@ type InterviewPerson struct {
 	TokenHash   []byte
 	SentAt      *time.Time
 	Undelivered bool
+	HereAt      *time.Time
 }
 
 type InterviewPlace struct {
@@ -1118,6 +1119,8 @@ type InterviewPlace struct {
 	ApplicantID *int64
 	Fixed       bool
 	MeetingID   *int64
+	FinishedAt  *time.Time
+	Extra       int32
 }
 
 type InterviewRoom struct {

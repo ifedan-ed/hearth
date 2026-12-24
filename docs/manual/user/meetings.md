@@ -106,10 +106,29 @@ other applicants.
 ### On the day
 
 People open their link. It shows their timetable in their own time zone, what
-is next, and a check of their camera and microphone. At its time each
-interview has a Join button. An interviewer can come in ten minutes earlier,
-an applicant when it begins. Each interview is a call of its own: nobody
-else's link opens it.
+is next, and a check of their camera and microphone. Half an hour before the
+first thing on their day it has the button I am here. After that press the page
+opens each call by itself at its time, and goes on to the next one when it is
+over. Without it each call has a Join button.
+
+Interviewers come in as soon as the interview before is over, at most ten
+minutes early; applicants when theirs begins. Each interview is a call of its
+own: nobody else's link opens it. If somebody selects Leave, Join on their
+page brings them back.
+
+### Keeping to the time
+
+At the top of the call an interviewer sees who they are talking to and the
+time left. Shortly before the end the time changes colour and a line says who
+is next. The applicant sees none of this.
+
+- Select 2 more minutes to go on a little. They are taken from the time
+  between, so the next interview still begins on time.
+- Select Finish to end the interview. The applicant is back on their own page,
+  and yours opens the next call.
+
+When the next interview begins, everybody goes on to theirs, whether anyone
+selected Finish or not.
 
 To come into a call yourself, select its place in the timetable and then Join
 the call, or Join beside a welcome or a social hour. The address that opens

@@ -387,6 +387,12 @@ A person's own link needs no sign-in. `GET /api/v1/interview/{token}` is
 their part of the day. `POST .../items/{item}/call` lets them into a call
 of theirs at its time, and answers with LiveKit's address and a token;
 `POST .../items/{item}/calls/{call}/leave` hangs up.
+`POST /api/v1/interview/{token}/here` says that they have arrived, which
+the page's `here` then holds for that day. While an interview is on, its
+interviewers, and nobody else, can call `POST .../items/{item}/finish`,
+which closes its call and opens their next one, and
+`POST .../items/{item}/more`, which adds up to two minutes out of the time
+between: `more` in the page's item is how many are left to add.
 
 ## Deck cards and boards
 

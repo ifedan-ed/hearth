@@ -36,6 +36,10 @@ type item struct {
 	closes  time.Time
 	video   bool
 	meeting *int64
+	// finished: an interviewer ended it. extra: minutes added to it, out of
+	// the time between; spare is how many can still be.
+	finished     bool
+	extra, spare int
 }
 
 // items are the whole day's, in order.
@@ -54,8 +58,18 @@ func (w whole) items() []item {
 		}
 		r, _ := find(w.rooms, func(r store.InterviewRoom) bool { return r.ID == l.room })
 		from := starts[l.round]
-		out = append(out, item{id: "r" + strconv.FormatInt(l.room, 10) + "-" + strconv.Itoa(l.round), title: r.Name, room: l.room, round: l.round,
-			applicant: l.applicant, start: w.at(from), end: w.at(from + int(w.day.Length)), closes: w.at(from + int(w.day.Length+w.day.Gap)), video: true, meeting: x.MeetingID})
+		it := item{id: "r" + strconv.FormatInt(l.room, 10) + "-" + strconv.Itoa(l.round), title: r.Name, room: l.room, round: l.round,
+			applicant: l.applicant, start: w.at(from), end: w.at(from + int(w.day.Length)), closes: w.at(from + int(w.day.Length+w.day.Gap)), video: true, meeting: x.MeetingID,
+			extra: int(x.Extra), spare: int(w.day.Gap - x.Extra)}
+		it.end = it.end.Add(time.Duration(x.Extra) * time.Minute)
+		// One finished before the day was moved to a later time is not.
+		if x.FinishedAt != nil && !x.FinishedAt.Before(it.start) {
+			it.finished = true
+			if x.FinishedAt.Before(it.closes) {
+				it.closes = *x.FinishedAt
+			}
+		}
+		out = append(out, it)
 	}
 	slices.SortStableFunc(out, func(a, b item) int { return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.room, b.room)) })
 	return out
@@ -113,6 +127,10 @@ type PageItem struct {
 	// Opens and Closes are when this person can join; absent without video.
 	Opens  *time.Time `json:"opens,omitempty"`
 	Closes *time.Time `json:"closes,omitempty"`
+	// Finished: the interviewer ended it before its time.
+	Finished bool `json:"finished"`
+	// More: an interviewer can add so many minutes to it.
+	More int `json:"more,omitempty"`
 }
 
 // Page is a person's own day.
@@ -122,7 +140,9 @@ type Page struct {
 	Name        string `json:"name"`
 	Interviewer bool   `json:"interviewer"`
 	// Out: they were taken off the day.
-	Out   bool       `json:"out"`
+	Out bool `json:"out"`
+	// Here: they said today that they have arrived.
+	Here  bool       `json:"here"`
 	Zone  string     `json:"zone" doc:"The day's own time zone"`
 	Now   time.Time  `json:"now" doc:"The server's clock"`
 	Items []PageItem `json:"items"`
@@ -152,6 +172,9 @@ func (s *Service) Page(ctx context.Context, token string) (Page, error) {
 	}
 	out := pageOf(w, r.InterviewPerson, s.callsOn())
 	out.Organiser, out.Now = r.Organiser, s.d.Now()
+	if at := r.InterviewPerson.HereAt; at != nil {
+		out.Here = !at.Before(w.at(0))
+	}
 	return out, nil
 }
 
@@ -164,7 +187,11 @@ func pageOf(w whole, me store.InterviewPerson, calls bool) Page {
 			continue
 		}
 		line := PageItem{ID: it.id, Title: it.title, Start: it.start, End: it.end, With: []string{}}
+		line.Finished = it.finished
 		if it.event == 0 {
+			if me.RoomID != nil && !it.finished {
+				line.More = min(moreMinutes, it.spare)
+			}
 			line.Title, line.Room = "Interview", it.title
 			for _, p := range w.people {
 				if (me.RoomID == nil && p.RoomID != nil && *p.RoomID == it.room) || (me.RoomID != nil && p.ID == it.applicant) {
@@ -252,6 +279,69 @@ func (s *Service) Leave(ctx context.Context, token, id, attempt string, call int
 	v.Attempt, v.CancelJoin = attempt, cancel
 	_, err = s.d.Calls.MeetingLeave(ctx, meeting, v, call)
 	return err
+}
+
+// moreMinutes is what "2 more minutes" adds.
+const moreMinutes = 2
+
+// Here is the holder of a link saying that they have arrived.
+func (s *Service) Here(ctx context.Context, token string) (Page, error) {
+	r, err := s.byLink(ctx, token)
+	if err != nil {
+		return Page{}, err
+	}
+	now := s.d.Now()
+	if err := s.q.InterviewPersonHere(ctx, store.InterviewPersonHereParams{ID: r.InterviewPerson.ID, HereAt: &now}); err != nil {
+		return Page{}, err
+	}
+	return s.Page(ctx, token)
+}
+
+// Finish is an interviewer ending the interview going on: its call closes,
+// which sends the applicant back to their page.
+func (s *Service) Finish(ctx context.Context, token, id string) (Page, error) {
+	return s.lead(ctx, token, id, func(q *store.Queries, it item) error {
+		now := s.d.Now()
+		return q.InterviewPlaceFinish(ctx, store.InterviewPlaceFinishParams{RoomID: it.room, Round: int32(it.round), FinishedAt: &now})
+	})
+}
+
+// More is an interviewer adding two minutes to the interview going on, as
+// long as the time between holds them: the next one's start never moves.
+func (s *Service) More(ctx context.Context, token, id string) (Page, error) {
+	return s.lead(ctx, token, id, func(q *store.Queries, it item) error {
+		add := min(moreMinutes, it.spare)
+		if add <= 0 {
+			return ErrNoSpare
+		}
+		return q.InterviewPlaceExtra(ctx, store.InterviewPlaceExtraParams{RoomID: it.room, Round: int32(it.round), Extra: int32(it.extra + add)})
+	})
+}
+
+// lead changes an interview while it is on, for one of its interviewers.
+func (s *Service) lead(ctx context.Context, token, id string, fn func(q *store.Queries, it item) error) (Page, error) {
+	r, err := s.byLink(ctx, token)
+	if err != nil {
+		return Page{}, err
+	}
+	me := r.InterviewPerson
+	if me.RoomID == nil {
+		return Page{}, ErrNotFound
+	}
+	_, err = s.change(ctx, r.InterviewDay.OwnerID, me.DayID, func(q *store.Queries, w whole) error {
+		it, ok := find(w.items(), func(i item) bool { return i.id == id })
+		if !ok || it.event != 0 || !it.has(me) {
+			return ErrNotFound
+		}
+		if now := s.d.Now(); now.Before(it.start) || !now.Before(it.closes) {
+			return ErrNotNow
+		}
+		return fn(q, it)
+	})
+	if err != nil {
+		return Page{}, err
+	}
+	return s.Page(ctx, token)
 }
 
 // PageToken is the token in the address of a person's own page.

@@ -129,7 +129,8 @@ test('a day set up from nothing', async ({ page, baseURL }, info) => {
 
 // A day held now: the third round began two minutes ago. Its zone is the
 // one where that is about noon, so no test runs over midnight.
-async function heldNow(baseURL: string, info: TestInfo) {
+// ago: how many minutes ago that round began; 20 is its length.
+async function heldNow(baseURL: string, info: TestInfo, ago = 2) {
   const who = unique(info, 'ivn')
   await makeUser(baseURL, who, { displayName: 'Alex Morgan' })
   const a = await api(baseURL, who, password)
@@ -140,8 +141,8 @@ async function heldNow(baseURL: string, info: TestInfo) {
   const zone = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`
   const d = await a.call('POST', '/interviews', { title: 'Residency interviews', day: there.toISOString().slice(0, 10), zone: ahead ? zone : 'UTC' })
   const at = `/interviews/${d.id}`
-  await a.call('PUT', at, { title: d.title, day: d.day, zone: d.zone, starts: minute - 52, length: 20, gap: 5, each: 0,
-    events: [{ id: 0, title: 'Welcome', starts: minute - 90, length: 30, who: 'everyone', video: true }, { id: 0, title: 'Social hour', starts: minute + 150, length: 60, who: 'applicants', video: true }] })
+  await a.call('PUT', at, { title: d.title, day: d.day, zone: d.zone, starts: minute - 50 - ago, length: 20, gap: 5, each: 0,
+    events: [{ id: 0, title: 'Welcome', starts: minute - 120, length: 30, who: 'everyone', video: true }, { id: 0, title: 'Social hour', starts: minute + 150, length: 60, who: 'applicants', video: true }] })
   for (const [i, people] of rooms.entries()) await a.call('POST', `${at}/rooms`, { name: `Room ${i + 1}`, people: people.map((name) => ({ name, email: address(name) })) })
   await a.call('POST', `${at}/applicants`, { people: applicants.map((name) => ({ name, email: address(name) })) })
   const day = await a.call('POST', `${at}/timetable`)
@@ -204,6 +205,46 @@ test('a link opens its own part of the day, and its calls', async ({ browser, ba
   expect(doctor.policy).toEqual([])
   await applicant.ctx.close()
   await doctor.ctx.close()
+})
+
+// The third round is about to end: the interviewer is told, adds two
+// minutes, finishes; the applicant is back on their page, and the page takes
+// the interviewer on to the next call by itself.
+test('an interview comes to its end', async ({ browser, baseURL }, info) => {
+  test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs it with a real LiveKit')
+  test.setTimeout(150_000)
+  const day = await heldNow(baseURL!, info, 18)
+  const person = (round: number) => day.applicants.find((a) => a.id === day.places.find((p) => p.room === day.rooms[0].id && p.round === round)!.applicant)!
+  const doctor = await visitor(browser, info, baseURL!, day.rooms[0].people[0].link)
+  const applicant = await visitor(browser, info, baseURL!, person(2).link)
+  const call = (p: Page) => p.getByRole('dialog', { name: 'Call: Interview, Room 1' })
+  await applicant.page.getByRole('button', { name: 'Join', exact: true }).click()
+  await doctor.page.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(call(doctor.page).getByText(`${person(2).name} (guest)`).first()).toBeVisible({ timeout: 40_000 })
+  await expect(call(doctor.page).getByText('Less than 2 minutes left')).toBeVisible({ timeout: 15_000 })
+  await expect(call(doctor.page).getByText(new RegExp(`^Next at .*: ${person(3).name}$`))).toBeVisible()
+  // Nothing of it on the applicant's side.
+  await expect(call(applicant.page).getByText('minutes left')).toHaveCount(0)
+  await expect(call(applicant.page).getByRole('button', { name: 'Finish' })).toHaveCount(0)
+  await shot(doctor.page, info, 'interviews-2-soon')
+  await call(doctor.page).getByRole('button', { name: '2 more minutes' }).click()
+  await expect(call(doctor.page).getByText('Less than 2 minutes left')).toHaveCount(0)
+  await shot(doctor.page, info, 'interviews-2-time')
+  await call(doctor.page).getByRole('button', { name: 'Finish' }).click()
+  await expect(call(applicant.page)).toBeHidden({ timeout: 20_000 })
+  await expect(applicant.page.getByRole('region', { name: 'Next' }).getByText('Opens by itself at')).toBeVisible()
+  await shot(applicant.page, info, 'interviews-2-between')
+  await expect(call(doctor.page).getByText(person(3).name).first()).toBeVisible({ timeout: 30_000 })
+  await expect(call(doctor.page).getByText(`${person(2).name} (guest)`)).toHaveCount(0)
+  // Somebody who is there when a call is open is led straight in.
+  const other = await visitor(browser, info, baseURL!, day.rooms[1].people[0].link)
+  await other.page.getByRole('button', { name: 'Join', exact: true }).click()
+  const second = other.page.getByRole('dialog', { name: 'Call: Interview, Room 2' })
+  await expect(second).toBeVisible({ timeout: 30_000 })
+  for (const v of [doctor, applicant, other]) {
+    expect(v.policy).toEqual([])
+    await v.ctx.close()
+  }
 })
 
 test('a link that is not there', async ({ page }) => {
