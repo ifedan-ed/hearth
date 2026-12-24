@@ -13,8 +13,13 @@ import { navigate } from '../../lib/router'
 import { PermissionsDialog } from '../../ui/perms'
 import { Icon } from '../../ui/icons'
 import { ask, Button, Copy, ErrorText, Field, Switch, useAction } from '../../ui/ui'
-import { fapi, qrHref, type Settings } from './fapi'
+import { fapi, type Settings } from './fapi'
+import { noConnection, passing } from './useDraft'
 import type { FormProps } from './Forms'
+
+/** The form's address as a QR code, drawn by the server. */
+const qrHref = (id: number, format: 'svg' | 'png', download = false) =>
+  `/api/v1/forms/${id}/qr?format=${format}${download ? '&download=true' : ''}`
 
 // local is an instant as a datetime-local field shows it, in the
 // browser's zone; iso is the other way.
@@ -44,24 +49,23 @@ const savePause = 800
 type Patch = Partial<Settings>
 const has = (p: Patch) => Object.keys(p).length > 0
 
-export default function FormSettings({ form, onStatus, putSettings }: FormProps) {
+export default function FormSettings({ form, onStatus, putSettings, flusher, waiting: pending }: FormProps) {
   const [people, setPeople] = useState(false)
   const full = form.level === 'full'
   // What was changed and is not saved yet, kept outside React's state so
   // a save that ends reads the latest: pending waits for the pause, sent
   // are on their way (in order). The cards show them over the saved
   // settings, so nothing typed is lost to a save landing.
-  const pending = useRef<Patch>({})
   const sent = useRef<Patch[]>([])
   const last = useRef<Promise<boolean>>(Promise.resolve(true))
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [shown, setShown] = useState<Patch>({})
+  const [shown, setShown] = useState<Patch>(pending.current)
   const [error, setError] = useState<unknown>(null)
-  const show = useCallback(() => setShown(Object.assign({}, ...sent.current, pending.current)), [])
+  const show = useCallback(() => setShown(Object.assign({}, ...sent.current, pending.current)), [pending])
   const st = { ...form.settings, ...shown }
   const signedIn = st.audience !== 'anyone'
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (leaving = false) => {
     if (timer.current) clearTimeout(timer.current)
     timer.current = null
     const p = pending.current
@@ -69,7 +73,7 @@ export default function FormSettings({ form, onStatus, putSettings }: FormProps)
     pending.current = {}
     sent.current.push(p)
     onStatus('saving')
-    const run = putSettings(p)
+    const run = putSettings(p, leaving)
     last.current = run.then(() => true, () => false)
     let ok = true
     try {
@@ -80,14 +84,18 @@ export default function FormSettings({ form, onStatus, putSettings }: FormProps)
       // changed after it, and sent again with the next change.
       const later: Patch = Object.assign({}, ...sent.current.slice(sent.current.indexOf(p) + 1), pending.current)
       for (const [k, v] of Object.entries(p)) if (!(k in later)) (pending.current as Record<string, unknown>)[k] = v
-      setError(e)
+      setError(passing(e) ? noConnection : e)
       ok = false
+      if (passing(e)) {
+        if (timer.current) clearTimeout(timer.current)
+        timer.current = setTimeout(() => void flush(), 5000)
+      }
     }
     sent.current = sent.current.filter((x) => x !== p)
     show()
     if (!sent.current.length) onStatus(!ok ? 'failed' : has(pending.current) ? 'saving' : 'saved')
     return ok
-  }, [onStatus, putSettings, show])
+  }, [onStatus, pending, putSettings, show])
 
   // set takes a change and saves it after a pause.
   const set = (p: Patch) => {
@@ -97,13 +105,22 @@ export default function FormSettings({ form, onStatus, putSettings }: FormProps)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => void flush(), savePause)
   }
-  // Leaving the tab or the page saves what waits.
-  useEffect(() => () => { void flush() }, [flush])
+  // Leaving the tab, the page or the app saves what waits.
   useEffect(() => {
-    const away = () => { void flush() }
+    flusher.current = () => flush()
+    // What another visit to this tab could not save.
+    void flush()
+    const away = () => { void flush(true) }
+    const hidden = () => { if (document.visibilityState === 'hidden') away() }
     window.addEventListener('pagehide', away)
-    return () => window.removeEventListener('pagehide', away)
-  }, [flush])
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      window.removeEventListener('pagehide', away)
+      document.removeEventListener('visibilitychange', hidden)
+      flusher.current = async () => {}
+      void flush()
+    }
+  }, [flush, flusher])
 
   const remove = useAction(async () => {
     if (!(await ask(`Delete “${form.title}”? Its answers stay in its table in Tables.`, 'Delete'))) return

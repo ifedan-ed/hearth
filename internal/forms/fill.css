@@ -17,6 +17,8 @@ a { color: var(--accent); }
 h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -.01em; margin: 0 0 8px; overflow-wrap: anywhere; }
 @media (max-width: 720px) { h1 { font-size: 1.375rem; } .card { padding: 16px; } }
 h2 { font-size: 1.125rem; margin: 0 0 4px; overflow-wrap: anywhere; }
+/* A section's heading takes the focus for a screen reader; it is no field. */
+h2:focus { outline: none; }
 p { margin: 0 0 8px; }
 .muted { color: var(--muted); }
 .desc { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -64,10 +66,12 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 .step input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .step input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .end { color: var(--muted); font-size: .9375rem; }
-.grid-wrap { overflow-x: auto; margin: 0 -4px; }
+/* Holds its cells' unseen labels too: placed from the page, they made
+   the whole page as wide as the grid. */
+.grid-wrap { position: relative; overflow-x: auto; margin: 0 -4px; }
 .grid { border-collapse: collapse; width: 100%; min-width: max-content; }
 .grid th, .grid td { padding: 4px; text-align: center; font-weight: 400; }
-.grid thead th { font-size: .9375rem; color: var(--muted); vertical-align: bottom; }
+.grid thead th { max-width: 7.5rem; overflow-wrap: break-word; font-size: .9375rem; color: var(--muted); vertical-align: bottom; }
 .grid tbody th { text-align: left; font-weight: 600; max-width: 40vw; overflow-wrap: anywhere; }
 .grid tbody tr + tr { border-top: 1px solid var(--border); }
 .cell { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }

@@ -25,7 +25,10 @@ Hearth also makes a table of the same name in Tables for its answers.
 
 Click a question to open it for editing. Changes are saved by themselves
 a moment after you stop typing; the form's bar, beside its state, says
-Saved.
+Saved. Without a connection it says Not saved: what you typed is kept on
+the page and saved when the connection is back. Two people can edit a
+form at once: each one's changes are added to the other's. When both
+change the same question, the later save stands.
 
 1. Type the question under Question.
 2. To change its kind, choose another under Kind.
@@ -35,7 +38,8 @@ Saved.
 Add question lists the kinds of question; the one you choose is put at
 the end of its section, open for editing. The buttons
 at the foot of an open question move it up or down, duplicate it or
-remove it.
+remove it. After a question, a section or a rule is removed, Undo is
+shown for a few seconds.
 
 The kinds of question:
 
@@ -43,7 +47,10 @@ The kinds of question:
   must match, with the message shown when it does not.
 - Number, Email, Phone, Date and Time.
 - One choice, Several choices and Dropdown: the choices you list. Press
-  Enter in a choice to add the next one. Several choices can ask for at
+  Enter in a choice to add the next one, or Backspace in an empty one to
+  remove it. A list pasted into a choice becomes one choice a line. A
+  rule or an answer key that names a choice follows it when you rename
+  it. Several choices can ask for at
   least or at most a number of them. Turn on Offer Other in One choice or
   Several choices to add the choice Other with a line for the person's
   own words.
@@ -168,7 +175,8 @@ PNG or Download SVG to save it for a poster or a slide.
 ## Opening the form and sharing the link
 
 A new form is a draft: nobody can answer it yet. Click Take answers in
-the form's bar, and Stop answers to end. Copy link copies the form's
+the form's bar, and Stop answers to end. A closing date that has passed is
+taken away when you click Take answers. Copy link copies the form's
 address; Preview opens the form as people see it.
 
 The link stays the same when you change who can answer.

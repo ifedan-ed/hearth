@@ -18,6 +18,9 @@
     if (main) window.parent.postMessage({ hearthForm: 'height', height: Math.ceil(main.getBoundingClientRect().bottom + window.scrollY) }, location.origin)
   }
   document.addEventListener('DOMContentLoaded', function () {
+    // When a form opens, in the visitor's own time.
+    var opens = document.querySelector('time')
+    if (opens) opens.textContent = new Date(opens.getAttribute('datetime')).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })
     tell()
     if (window.ResizeObserver) new ResizeObserver(tell).observe(document.body)
   })
@@ -256,12 +259,25 @@
     function go(step) {
       var live = apply()
       if (step > 0 && !check(live[at])) return
+      // Each section after the first is a place in the browser's history:
+      // Back (a phone's gesture) goes to the section before, not away from
+      // the form with everything typed.
+      if (step < 0 && history.state && history.state.section === at) { history.back(); return }
       at = Math.max(0, Math.min(live.length - 1, at + step))
-      live = apply()
+      if (step > 0 && !html.hasAttribute('data-embed')) history.pushState({ section: at }, '')
+      open()
+    }
+    function open() {
+      var live = apply()
       var h = live[at].querySelector('h2')
       if (h) { h.setAttribute('tabindex', '-1'); h.focus() }
       window.scrollTo(0, 0)
     }
+
+    window.addEventListener('popstate', function (ev) {
+      at = (ev.state && ev.state.section) || 0
+      open()
+    })
 
     // changed takes a change the script made (a ranking's move): the
     // rules again, and a message gone once the answer is right.
@@ -369,6 +385,30 @@
       if (q && q.classList.contains('bad')) show(q, q.getAttribute('data-q'), problem(q.getAttribute('data-q')))
     })
     form.addEventListener('change', apply)
+    // Enter in a line of text goes on to the next section, as Next does;
+    // it sent the form from its first section, the rest never seen.
+    form.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' || ev.isComposing || ev.target.tagName !== 'INPUT' || ev.target.type === 'file') return
+      var next = sections.filter(function (s) { return !s.hidden })[0].querySelector('.next')
+      if (next.hidden && !form.getAttribute('data-preview')) return
+      ev.preventDefault()
+      if (!next.hidden) go(1)
+    })
+    // Without a connection nothing is sent: the browser would leave the
+    // page for its own, and the answers with it.
+    var offline = document.createElement('p')
+    offline.className = 'msg'
+    offline.setAttribute('role', 'alert')
+    function sending(on) {
+      if (on) form.setAttribute('data-sent', '1'); else form.removeAttribute('data-sent')
+      Array.prototype.slice.call(form.querySelectorAll('.send')).forEach(function (b) {
+        if (!b.hasAttribute('data-label')) b.setAttribute('data-label', b.textContent)
+        b.textContent = on ? 'Sending…' : b.getAttribute('data-label')
+      })
+    }
+    window.addEventListener('online', function () { offline.remove(); sending(false) })
+    // Come back to with the browser's Back, as it was left.
+    window.addEventListener('pageshow', function (ev) { if (ev.persisted) sending(false) })
     form.addEventListener('submit', function (ev) {
       if (form.getAttribute('data-preview')) { ev.preventDefault(); return }
       var live = apply()
@@ -382,7 +422,13 @@
         }
       }
       if (form.getAttribute('data-sent')) { ev.preventDefault(); return }
-      form.setAttribute('data-sent', '1')
+      if (navigator.onLine === false) {
+        ev.preventDefault()
+        offline.textContent = 'There is no connection. Your answers are still here: send them when it is back.'
+        live[at].appendChild(offline)
+        return
+      }
+      sending(true)
     })
     form.addEventListener('change', tell)
     // A page drawn again by the server with problems opens at the first.

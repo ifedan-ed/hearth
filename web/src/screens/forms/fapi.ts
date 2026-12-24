@@ -1,8 +1,8 @@
 // Forms' API (internal/httpapi/forms.go) and the small helpers its
 // screens share: the question kinds in words, the tests a rule may make
-// of each kind (the server's opsOf, internal/forms body.go), new ids, and
-// a new question of a kind, the choice Other and a quiz's answer key.
-import { api, type Schemas } from '../../api/client'
+// of each kind (the server's opsOf, internal/forms body.go), new ids, a
+// new question of a kind and the choice Other.
+import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
 import type { IconName } from '../../ui/icons'
 
 export type Form = Schemas['FormsForm']
@@ -18,12 +18,26 @@ export type QuestionSum = Schemas['FormsQuestionSum']
 export type Kind = Question['kind']
 export type Grant = Schemas['Grant']
 
+// put saves; leaving when the page may be going away: such a request must
+// outlive it (fetch's keepalive, which api() lacks and which takes 64 KB
+// at most), or a phone drops it with the page.
+async function put(path: string, body: unknown, leaving: boolean): Promise<Form> {
+  const text = JSON.stringify(body)
+  if (!leaving || new Blob([text]).size > 60_000) return api<Form>('PUT', path, body)
+  const res = await fetch('/api/v1' + path, {
+    method: 'PUT', body: text, keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(res.status, data.code ?? 'error', data.message ?? res.statusText)
+  return data
+}
+
 export const fapi = {
   list: async () => (await api<Schemas['FormsList']>('GET', '/forms')).forms ?? [],
   create: (title: string) => api<Form>('POST', '/forms', { title }),
   get: (id: number) => api<Form>('GET', `/forms/${id}`),
-  save: (id: number, f: Schemas['FormSave']) => api<Form>('PUT', `/forms/${id}`, f),
-  settings: (id: number, s: Settings) => api<Form>('PUT', `/forms/${id}/settings`, s),
+  save: (id: number, f: Schemas['FormSave'], leaving = false) => put(`/forms/${id}`, f, leaving),
+  settings: (id: number, s: Settings, leaving = false) => put(`/forms/${id}/settings`, s, leaving),
   remove: (id: number) => api('DELETE', `/forms/${id}`),
   people: async (id: number) => (await api<Schemas['FormPeople']>('GET', `/forms/${id}/people`)).grants ?? [],
   setPeople: async (id: number, grants: Grant[]) => (await api<Schemas['FormPeople']>('PUT', `/forms/${id}/people`, { grants })).grants ?? [],
@@ -36,15 +50,8 @@ export const fapi = {
   removeHeader: (id: number) => api<Form>('DELETE', `/forms/${id}/header`),
 }
 
-/** The form's address as a QR code, drawn by the server. */
-export const qrHref = (id: number, format: 'svg' | 'png', download = false) =>
-  `/api/v1/forms/${id}/qr?format=${format}${download ? '&download=true' : ''}`
-
 /** The choice a single or multiple choice question offers with its Other switch (the server's OtherChoice). */
 export const otherChoice = 'Other'
-
-/** The kinds an answer key fits (the server's scorable). */
-export const scorable = (k: Kind) => k === 'single' || k === 'dropdown' || k === 'multiple' || k === 'short' || k === 'number'
 
 export const formHref = (id: number, tab: 'questions' | 'answers' | 'settings' = 'questions') =>
   tab === 'questions' ? `/forms/${id}` : `/forms/${id}/${tab}`
@@ -116,17 +123,4 @@ export function newQuestion(kind: Kind, title = ''): Question {
       break
   }
   return q
-}
-
-// retype changes a question's kind, keeping its title, help, rule and
-// whatever the new kind can use (its choices between the choice kinds).
-export function retype(q: Question, kind: Kind): Question {
-  const fresh = newQuestion(kind, q.title)
-  const choiceKinds: Kind[] = ['single', 'multiple', 'dropdown', 'grid', 'ranking']
-  const keeps = choiceKinds.includes(kind) && q.choices?.length && (kind !== 'ranking' || q.choices.length >= 2)
-  return {
-    ...fresh, id: q.id, help: q.help, required: q.required, showIf: q.showIf, columns: q.columns,
-    choices: keeps ? q.choices : fresh.choices,
-    other: (kind === 'single' || kind === 'multiple') && q.other ? true : undefined,
-  }
 }

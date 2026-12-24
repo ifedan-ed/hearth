@@ -234,7 +234,12 @@ func (s *Service) List(ctx context.Context, actor Actor) ([]Brief, error) {
 	now := time.Now()
 	out := make([]Brief, len(rows))
 	for i, r := range rows {
-		out[i] = Brief{ID: r.ID, TableID: r.TableID, Title: r.Title, State: r.State, Audience: r.Audience, Answers: r.RowCount,
+		state := r.State
+		if state == StateOpen && r.ClosesAt != nil && !now.Before(*r.ClosesAt) {
+			// Past its closing date it is closed, whoever left it open.
+			state = StateClosed
+		}
+		out[i] = Brief{ID: r.ID, TableID: r.TableID, Title: r.Title, State: state, Audience: r.Audience, Answers: r.RowCount,
 			Taking: taking(r.State, r.OpensAt, r.ClosesAt, now), ModifiedAt: r.ModifiedAt, Address: s.address(r.Token)}
 	}
 	return out, nil

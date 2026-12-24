@@ -8,7 +8,7 @@
 
 {{define "message"}}{{template "head" .}}
 <h1>{{.Heading}}</h1>
-{{if .Message}}<p class="card">{{.Message}}</p>{{end}}
+{{if .Message}}<p class="card">{{.Message}}{{if .Opens}} <time datetime="{{.Opens}}">{{.OpensText}}</time>.{{end}}</p>{{end}}
 {{if .Again}}<p><a class="button" href="{{.Again}}">{{.AgainLabel}}</a></p>{{end}}
 {{template "foot" .}}{{end}}
 

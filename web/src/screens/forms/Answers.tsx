@@ -142,7 +142,7 @@ function Bars({ counts, of, label }: { counts: { value: string; n: number }[]; o
         return (
           <li key={c.value} className="forms-bar">
             <span className="forms-bar-label">{c.value}</span>
-            <span className="forms-bar-track" aria-hidden><span className="forms-bar-fill" style={{ width: `${(c.n / most) * 100}%` }} /></span>
+            <span className="forms-bar-track" aria-hidden>{c.n > 0 && <span className="forms-bar-fill" style={{ width: `${(c.n / most) * 100}%` }} />}</span>
             <span className="forms-bar-n">{count.format(c.n)} <span className="muted">({share}%)</span></span>
           </li>
         )

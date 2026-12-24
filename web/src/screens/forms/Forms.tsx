@@ -8,7 +8,7 @@
 // /forms/<id>/settings, and /forms/answer/<token>: the fill page's way
 // through sign-in (a form for signed-in people sends a stranger here; the
 // web app signs them in, then this goes back to the fill page).
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
 import { Link, match, navigate } from '../../lib/router'
@@ -135,14 +135,23 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
     apply(cur ? { ...f, settings: cur.settings } : f)
   }, [apply])
   const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const putSettings = useCallback((p: Partial<Settings>) => {
-    const run = queue.current.then(async () => {
-      const s = { ...latest.current!.settings, ...p }
+  // The open tab's own way to save what waits, and the settings changed
+  // and not saved yet, which outlive the tab.
+  const flusher = useRef<() => Promise<unknown>>(async () => {})
+  const waiting = useRef<Partial<Settings>>({})
+  const putSettings = useCallback((p: Partial<Settings>, leaving = false) => {
+    const send = async () => {
+      // Over the settings as they are now, not as this page read them: a
+      // form opened or closed elsewhere stays so. (No time to ask when
+      // the page is going away.)
+      const now = leaving ? latest.current! : await fapi.get(id)
+      const s = { ...now.settings, ...p }
       const signedIn = s.audience !== 'anyone'
-      const f = await fapi.settings(id, { ...s, oneEach: signedIn && s.oneEach, allowEdit: signedIn && s.allowEdit })
+      const f = await fapi.settings(id, { ...s, oneEach: signedIn && s.oneEach, allowEdit: signedIn && s.allowEdit }, leaving)
       apply({ ...latest.current!, settings: f.settings, taking: f.taking })
       return f
-    })
+    }
+    const run = leaving ? send() : queue.current.then(send)
     queue.current = run.catch(() => {})
     return run
   }, [id, apply])
@@ -150,20 +159,34 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
   const toggle = useAction(async () => {
     if (!form) return
     const open = !form.taking
-    const next = await putSettings({ state: open ? 'open' : 'closed', opensAt: open ? undefined : form.settings.opensAt })
+    // Taking answers means now: a start still to come and an end already
+    // past are taken away.
+    const { closesAt } = form.settings
+    const next = await putSettings(open ? { state: 'open', opensAt: undefined, closesAt: closesAt && new Date(closesAt) > new Date() ? closesAt : undefined } : { state: 'closed' })
     toast(next.taking ? 'Taking answers' : 'Closed')
   })
   if (error) return <NoAccess what="form" error={error} />
   if (!form) return <Page title="Form"><Loading /></Page>
   const copy = async () => {
-    await navigator.clipboard?.writeText(form.address).catch(() => {})
-    toast('Link copied')
+    const ok = await navigator.clipboard?.writeText(form.address).then(() => true, () => false)
+    toast(ok ? 'Link copied' : 'The link could not be copied')
   }
   const tabs: { id: Tab; label: string }[] = [
     { id: 'questions', label: 'Questions' }, { id: 'answers', label: `Answers (${count.format(form.answers)})` }, { id: 'settings', label: 'Settings' },
   ]
-  const st = stateOf({ state: form.settings.state, taking: form.taking })
-  const props = { form, onSaved: keep, onStatus: setStatus, putSettings }
+  const ended = !!form.settings.closesAt && new Date(form.settings.closesAt) <= new Date()
+  const st = stateOf({ state: ended && form.settings.state === 'open' ? 'closed' : form.settings.state, taking: form.taking })
+  const props = { form, onSaved: keep, onStatus: setStatus, putSettings, flusher, waiting }
+  // Preview shows what was just typed: a change still waiting is saved
+  // first (the window opens in the press, or the browser refuses it).
+  const preview = (e: MouseEvent) => {
+    if (status !== 'saving') return
+    const w = window.open('', '_blank')
+    if (!w) return
+    e.preventDefault()
+    w.opener = null
+    void flusher.current().finally(() => { w.location.href = form.address })
+  }
   return (
     <Page title={form.title} back={<IconButton icon="back" label="Forms" onClick={() => navigate('/forms')} />}
       action={
@@ -172,7 +195,7 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
             <span className="forms-status" role="status" aria-live="polite">{status === 'saved' ? 'Saved' : status === 'failed' ? 'Not saved' : 'Saving…'}</span>
           )}
           <Badge tone={st.tone}>{st.label}</Badge>
-          <a className="btn btn-ghost forms-bar-wide" href={form.address} target="_blank" rel="noopener"><Icon name="eye" size={18} /><span>Preview</span></a>
+          <a className="btn btn-ghost forms-bar-wide" href={form.address} target="_blank" rel="noopener" aria-label="Preview" onClick={preview}><Icon name="eye" size={18} /><span>Preview</span></a>
           <IconButton icon="link" label="Copy link" onClick={() => void copy()} />
           {full && <Button kind={form.taking ? 'secondary' : 'primary'} busy={toggle.busy} onClick={() => void toggle.run()}>{form.taking ? 'Stop answers' : 'Take answers'}</Button>}
         </>
@@ -198,5 +221,6 @@ export type SaveStatus = 'saved' | 'saving' | 'failed'
 
 export type FormProps = {
   form: Form; onSaved: (f: Form) => void; onStatus: (s: SaveStatus) => void
-  putSettings: (p: Partial<Settings>) => Promise<Form>
+  putSettings: (p: Partial<Settings>, leaving?: boolean) => Promise<Form>
+  flusher: RefObject<() => Promise<unknown>>; waiting: RefObject<Partial<Settings>>
 }

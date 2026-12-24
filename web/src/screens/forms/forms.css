@@ -29,7 +29,10 @@
   .forms-bar-wide span { display: none; }
 }
 
-/* The editor: one column of cards. */
+/* The editor: one column of cards. The header picture's row keeps its
+   place while it loads, so the cards do not move down. */
+.forms-header-room { height: 32px; }
+@media (max-width: 720px) { .forms-header-room { height: 44px; } }
 .forms-editor { display: flex; flex-direction: column; gap: 12px; padding-bottom: 32px; }
 .forms-editor .card { border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
 .forms-head-card { border-top: 6px solid var(--accent); display: flex; flex-direction: column; gap: 8px; padding: 20px 24px; }
@@ -55,18 +58,9 @@
 .forms-q-meta { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-300); }
 .forms-preview { display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--font-size-300); }
 .forms-chip { padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-2); }
-.forms-q-top { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
-.forms-q-top .grow { flex: 1 1 260px; }
-.forms-kind { flex: 0 1 200px; }
-.forms-kind select { width: 100%; }
-.forms-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
-.forms-mono { font-family: var(--font-mono); }
-.forms-q-foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 8px; }
 .forms-list-editor, .forms-rule { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .forms-list-editor legend, .forms-rule legend { font-size: var(--font-size-300); font-weight: 500; padding: 0; margin-bottom: 4px; }
 .forms-list-editor > .btn, .forms-rule > .btn { align-self: flex-start; }
-.forms-list-row { display: flex; gap: 4px; align-items: center; }
-.forms-list-row input { flex: 1; min-width: 0; }
 .forms-rule { border-top: 1px solid var(--border); padding-top: 8px; }
 .forms-rule-off { display: flex; }
 .forms-rule-match { max-width: 220px; }
@@ -76,8 +70,6 @@
 @media (max-width: 720px) {
   .forms-cond { grid-template-columns: minmax(0, 1fr) auto; }
   .forms-cond > select:first-child { grid-column: 1 / -1; }
-  .forms-q-top { flex-direction: column; align-items: stretch; }
-  .forms-kind, .forms-q-top .grow { flex-basis: auto; }
   .forms-head-card { padding: 16px; }
 }
 

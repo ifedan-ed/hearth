@@ -5,6 +5,7 @@
 // is a quiz; in the parts' chunk (parts.ts).
 import { Field } from '../../ui/ui'
 import type { Question } from './fapi'
+import { readWhole, Typed } from './Typed'
 
 export default function QuizKey({ q, set }: { q: Question; set: (p: Partial<Question>) => void }) {
   const correct = q.correct ?? []
@@ -14,8 +15,8 @@ export default function QuizKey({ q, set }: { q: Question; set: (p: Partial<Ques
     case 'single': case 'dropdown': case 'multiple':
       key = (
         <div className="forms-key-choices">
-          {(q.choices ?? []).filter((c) => c.trim() !== '').map((c) => (
-            <label key={c} className="check-row forms-key-choice">
+          {(q.choices ?? []).filter((c) => c.trim() !== '').map((c, i) => (
+            <label key={i} className="check-row forms-key-choice">
               <input type="checkbox" checked={correct.includes(c)} onChange={(e) => toggle(c, e.target.checked)} /> {c}
             </label>
           ))}
@@ -40,8 +41,10 @@ export default function QuizKey({ q, set }: { q: Question; set: (p: Partial<Ques
     <fieldset className="forms-key">
       <legend>{q.kind === 'multiple' ? 'Answer key: every right choice' : 'Answer key'}</legend>
       {key}
-      <Field label="Points" type="number" inputMode="numeric" min={1} max={1000} className="forms-points" value={q.points ?? 1}
-        onChange={(e) => set({ points: Math.max(1, Math.min(1000, Math.trunc(Number(e.target.value) || 1))) })} />
+      <div className="field forms-points">
+        <label htmlFor={`${q.id}-points`}>Points</label>
+        <Typed id={`${q.id}-points`} inputMode="numeric" value={q.points ?? 1} show={String} read={readWhole(1000)} onChange={(points) => set({ points })} />
+      </div>
     </fieldset>
   )
 }

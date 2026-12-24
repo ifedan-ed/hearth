@@ -70,13 +70,16 @@ type view struct {
 	Title string
 	// CSS is the instance's colours (theming.PageLook) and the page's own;
 	// Site its name, at the foot.
-	CSS        template.CSS
-	JS         template.JS
-	Site       string
-	Heading    string
-	Message    string
-	Again      string
-	AgainLabel string
+	CSS     template.CSS
+	JS      template.JS
+	Site    string
+	Heading string
+	Message string
+	// Opens and OpensText: when a form not open yet opens, as the page's
+	// script reads it (it shows the visitor's own time) and in UTC.
+	Opens, OpensText string
+	Again            string
+	AgainLabel       string
 	// The form.
 	Description string
 	As          string
@@ -237,12 +240,14 @@ func (s *Service) refuse(w http.ResponseWriter, r *http.Request, err error, titl
 // sent form posts back to the same address, so it carries it too).
 func embedded(r *http.Request) bool { return r.URL.Query().Get("embed") == "1" }
 
-// whyClosed is what a form that takes no answers says.
-func whyClosed(f store.Form, now time.Time) string {
+// closedView is what a form that takes no answers says.
+func closedView(f store.Form, now time.Time, embedded bool) view {
+	d := view{Heading: f.Title, Message: errNotOpen.Message, Embedded: embedded}
 	if f.State == StateOpen && f.OpensAt != nil && now.Before(*f.OpensAt) {
-		return "This form opens on " + f.OpensAt.UTC().Format("2 January 2006 at 15:04") + " UTC."
+		at := f.OpensAt.UTC()
+		d.Message, d.Opens, d.OpensText = "This form opens on", at.Format(time.RFC3339), at.Format("2 January 2006 at 15:04")+" UTC"
 	}
-	return "This form is not taking answers."
+	return d
 }
 
 // serveFill draws the form: to fill in, to change one's answer (a form
@@ -300,7 +305,7 @@ func (s *Service) serveFill(w http.ResponseWriter, r *http.Request, v Visitor) {
 	preview := false
 	if !taking(e.f.State, e.f.OpensAt, e.f.ClosesAt, now) {
 		if !e.manager {
-			s.render(r.Context(), w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: whyClosed(e.f, now), Embedded: embedded(r)})
+			s.render(r.Context(), w, http.StatusForbidden, "message", closedView(e.f, now, embedded(r)))
 			return
 		}
 		preview = true
@@ -426,6 +431,10 @@ func questionOf(q *Question, v Value, kept bool, problem string) questionView {
 		qv.Input = "text"
 	case KindNumber:
 		qv.Input, qv.Mode = "text", "decimal"
+		if q.Min != nil && *q.Min < 0 {
+			// A phone's number keypad has no minus.
+			qv.Mode = ""
+		}
 	case KindEmail:
 		qv.Input, qv.Mode, qv.Auto = "email", "email", "email"
 	case KindPhone:

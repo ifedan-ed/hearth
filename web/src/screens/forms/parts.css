@@ -65,3 +65,25 @@
 /* At the foot of the form, not stuck over it: a sticky bar sat under the
    phone's keyboard by a few pixels (the mobile audit). */
 .forms-save { padding: 12px 0; border-top: 1px solid var(--border); }
+
+/* A question open for editing: its title and kind, pairs of fields, the
+   list of choices and the buttons at its foot. */
+.forms-q-top { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.forms-q-top .grow { flex: 1 1 260px; }
+.forms-kind { flex: 0 1 200px; }
+.forms-kind select { width: 100%; }
+.forms-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.forms-mono { font-family: var(--font-mono); }
+.forms-q-foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 8px; }
+.forms-list-row { display: flex; gap: 4px; align-items: center; }
+.forms-list-row input { flex: 1; min-width: 0; }
+@media (max-width: 720px) {
+  .forms-q-top { flex-direction: column; align-items: stretch; }
+  .forms-kind, .forms-q-top .grow { flex-basis: auto; }
+}
+
+/* Why the form was not saved: at the foot of the screen while the cards
+   scroll by, so it is seen beside the question being typed and nothing
+   moves when it comes or goes. */
+.forms-refused { position: sticky; bottom: calc(8px + var(--safe-bottom) + var(--kb)); z-index: 1; }
+.forms-refused .error-text { border: 1px solid var(--danger); }
