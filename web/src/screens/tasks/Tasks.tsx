@@ -14,6 +14,7 @@ import { useUsable } from '../../lib/usable'
 import { Icon, type IconName } from '../../ui/icons'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
+import { closePanel } from '../../ui/leave'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { TaskPanel } from './TaskPanel'
@@ -580,7 +581,8 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
           if ((e.target as Element).closest('.tcheck')) return
           openedFrom.current = e.detail === 0 ? k : ''
           setOpening(t.uid ? null : t)
-          if (t.uid) navigate(`/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`)
+          // Another task takes the open one's place: Back leads to the list.
+          if (t.uid) navigate(`/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`, !!selKey)
         }} onContextMenu={editable ? (e) => rowMenu(e, t) : undefined}>
         <button className={`tcheck${prio ? ' p-' + prio : ''}`} role="checkbox" aria-checked={done} aria-label={done ? `Open “${t.summary}” again` : `Complete “${t.summary}”`}
           disabled={!editable} onClick={(e) => { e.stopPropagation(); toggle(t, !done) }}>
@@ -701,7 +703,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
             onDelete={(t) => void remove(t)} onMove={(t, to) => void moveTo(t, to)} onAddSub={async (t, s) => {
               const n = await tapi.create(t.list, { summary: s, parent: t.uid })
               put([n])
-            }} onClose={() => navigate('/tasks')} />
+            }} onClose={() => closePanel('/tasks')} />
         </InSidebar>
       )}
 

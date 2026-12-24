@@ -14,7 +14,7 @@
 //   /mail/settings/signatures   signatures (SignatureSettings.tsx, with the editor)
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useDismiss } from '../../lib/dismiss'
-import { Link, match, navigate } from '../../lib/router'
+import { goBack, Link, match, navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { ask, Button, ErrorText, Field, IconButton, Loading } from '../../ui/ui'
 import { moveAccount, POLICY_OFF, removeAccount, setAccountHidden } from './core/accounts'
@@ -42,7 +42,7 @@ export default function Settings({ path, layout }: { path: string, layout: Layou
   useEffect(() => { document.title = 'Mail settings - Hearth Suite' }, [])
   const head = (title: string, back = '/mail/settings') => (
     <div className="mail-settings-head">
-      <IconButton icon="back" label="Back" onClick={() => navigate(back)} />
+      <IconButton icon="back" label="Back" onClick={() => goBack(back)} />
       <h1>{title}</h1>
     </div>
   )
@@ -418,7 +418,7 @@ function VacationPanel({ acct }: { acct: string }) {
         subject: form.subject.trim() || null, textBody: form.text }
       await saveVacation(acct, v)
       showSuccess(form.on ? 'Out of office is on' : 'Out of office is off')
-      navigate('/mail/settings')
+      navigate('/mail/settings', true)
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -441,7 +441,7 @@ function VacationPanel({ acct }: { acct: string }) {
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
-        <Button kind="ghost" type="button" onClick={() => navigate('/mail/settings')}>Cancel</Button>
+        <Button kind="ghost" type="button" onClick={() => navigate('/mail/settings', true)}>Cancel</Button>
         <Button kind="primary" type="submit" busy={busy} disabled={form.on && !form.text.trim()}>Save</Button>
       </div>
     </form>

@@ -99,7 +99,7 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
       if (!(await ask(`Leave ${b.title}? You will no longer see it.`, 'Leave'))) return
       await dapi.leave(b.id)
       await load()
-      if (boardId === b.id) navigate('/deck')
+      if (boardId === b.id) navigate('/deck', true)
     }) },
     { label: 'Delete board', icon: 'trash', hidden: !b.perm.manage, danger: true, run: () => void deleteBoard(b) },
   ]
@@ -113,7 +113,7 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
   const deleteBoard = (b: Board) => act(async () => {
     await dapi.deleteBoard(b.id)
     await load()
-    if (boardId === b.id) navigate('/deck')
+    if (boardId === b.id) navigate('/deck', true)
     toast(`${b.title} deleted`, { label: 'Undo', run: () => void act(async () => { await dapi.restoreBoard(b.id); await load() }) })
   })
 

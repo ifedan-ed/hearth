@@ -15,12 +15,14 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useMedia } from '../../lib/media'
 import { navigate } from '../../lib/router'
+import { useKept } from '../../lib/kept'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { useScrollWindow } from '../../ui/scrollwindow'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { closePanel } from '../../ui/leave'
 import { DRAG_RECORDS } from './CollectionTree'
 import { CollectionPicker, ScopeDialog } from './dialogs'
 import { placePath, type Place, type SearchScope } from './ReferencesScreen'
@@ -71,8 +73,8 @@ type Props = {
 export function LibraryList({ place, library, collections, tag, version, canEdit, canDelete, deep, setDeep, scope, setScope, onChanged, onExport, onAdd }: Props) {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const [words, setWords] = useState('')
-  const [query, setQuery] = useState('')
+  const [words, setWords] = useKept('words', '')
+  const [query, setQuery] = useState(words.trim())
   const [sort, setSort] = useState<Sort>(readSort)
   const [moving, setMoving] = useState(false)
   const [choosing, setChoosing] = useState(false)
@@ -110,8 +112,8 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
     setSort(s)
     try { localStorage.setItem('hearth.references.sort', s) } catch { /* not kept */ }
   }
-  const open = (id: number) => navigate(placePath({ ...place, record: id }))
-  const close = () => navigate(placePath({ ...place, record: 0 }))
+  const open = (id: number) => navigate(placePath({ ...place, record: id }), place.record > 0)
+  const close = () => closePanel(placePath({ ...place, record: 0 }))
   const source = useMemo(() => arraySource(shown, (r) => r.id), [shown])
   const sel = useSelection({ source, version: shown, reset: `${library.id}/${place.coll}/${trash}`, open: (i) => open(shown[i].id), reveal: win.scrollTo })
   const foot = useBarAtFoot()

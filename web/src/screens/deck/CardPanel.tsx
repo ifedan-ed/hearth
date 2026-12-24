@@ -12,6 +12,7 @@ import { navigate } from '../../lib/router'
 import { DocumentView, isPDF } from '../files/DocumentView'
 import { useLinkedFile } from '../files/useLinkedFile'
 import { useBackCloses } from '../../lib/viewport'
+import { useKept } from '../../lib/kept'
 import { CommentBox } from '../../ui/comments/CommentBox'
 import { CommentText } from '../../ui/comments/CommentText'
 import { DictateButton } from '../../ui/dictate/Dictate'
@@ -44,7 +45,7 @@ const tabs = [
 ]
 
 export function CardPanel({ card, view, me, tick, canEdit, onClose, onChange, onMenu }: Props) {
-  const [tab, setTab] = useState('details')
+  const [tab, setTab] = useKept('tab', 'details')
   const [editingTitle, setEditingTitle] = useState(false)
   const set = (local: (c: Card) => Card, send: () => Promise<Card>) =>
     onChange([card.id], (v) => ({ ...v, cards: v.cards.map((c) => (c.id === card.id ? local(c) : c)) }), async () => [await send()])

@@ -72,7 +72,8 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   // Back to the group, forward to All, and a reload keeps the group.
   await page.goBack()
   await expect(page).toHaveURL(/group=files$/)
-  await expect(rows).toHaveCount(20)
+  // As long as it was left, Load more included.
+  await expect(rows).toHaveCount(27)
   await page.goForward()
   await expect(page).toHaveURL(/\/search\?q=peony$/)
   await group.getByRole('link', { name: 'Show all Files' }).click()

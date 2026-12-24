@@ -10,6 +10,7 @@ import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle } 
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { useScrollWindow } from '../../ui/scrollwindow'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, useAction } from '../../ui/ui'
+import { closePanel } from '../../ui/leave'
 import { blankItem, subtitle, TYPE_NAMES, type CipherType, type Item } from './bw/model'
 import { search } from './bw/search'
 import type { Vault } from './bw/vault'
@@ -128,7 +129,7 @@ export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
     : open && r.pane?.kind === 'edit'
       ? <ItemEditor key={`edit-${open.id}`} vault={v} item={open} onDone={(it) => navigate(at(r.view, it ? `item/${it.id}` : `item/${open.id}`), true)} />
       : open
-        ? <ItemView key={open.id} vault={v} item={open} onEdit={() => navigate(at(r.view, `edit/${open.id}`))} onClose={() => navigate(at(r.view))} />
+        ? <ItemView key={open.id} vault={v} item={open} onEdit={() => navigate(at(r.view, `edit/${open.id}`))} onClose={() => closePanel(at(r.view))} />
         : null
 
   return (

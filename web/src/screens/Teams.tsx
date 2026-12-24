@@ -10,6 +10,7 @@ import { useUsable } from '../lib/usable'
 import { Icon } from '../ui/icons'
 import { NoAccess } from '../shell/noaccess'
 import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../ui/ui'
+import { BackButton } from '../ui/BackButton'
 
 type Team = Schemas['Team']
 type Member = Schemas['MemberInfo']
@@ -114,7 +115,7 @@ function TeamView({ id, user, onChanged }: { id: number; user: User; onChanged: 
     await api('DELETE', `/teams/${id}/members/${m.id}`)
     if (m.id === user.id) {
       void onChanged()
-      navigate('/teams')
+      navigate('/teams', true)
     } else void reload()
   })
   const del = () => act.run(async () => {
@@ -122,13 +123,13 @@ function TeamView({ id, user, onChanged }: { id: number; user: User; onChanged: 
     await api('DELETE', `/teams/${id}`)
     toast('Team deleted')
     void onChanged()
-    navigate('/teams')
+    navigate('/teams', true)
   })
   const canChange = (m: Member) => team.role === 'owner' || (team.role === 'admin' && m.role === 'member')
   // The only owner cannot leave (the team needs one); they delete it instead.
   const soleOwner = team.role === 'owner' && members.filter((x) => x.role === 'owner').length === 1
   return (
-    <Page title={team.name} back={<Link href="/teams" className="back" aria-label="Teams"><Icon name="back" /></Link>}
+    <Page title={team.name} back={<BackButton parent="/teams" />}
       action={
         <div className="row">
           {space.data && <Link href={`/spaces/${space.data.slug}`} className="btn btn-secondary"><Icon name="spaces" size={18} /><span>Space</span></Link>}

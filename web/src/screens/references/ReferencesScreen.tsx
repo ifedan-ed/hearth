@@ -15,6 +15,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import type { ScreenProps } from '../../shell/modules'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useKept } from '../../lib/kept'
 import { AppFrame, AppNavigation, NavCaption, NavItem } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
@@ -86,9 +87,9 @@ export default function ReferencesScreen({ path }: ScreenProps) {
   const [viewError, setViewError] = useState<unknown>(null)
   const error = librariesError ?? viewError
   const [dialog, setDialog] = useState<Dialogs | null>(null)
-  const [tag, setTag] = useState('')
+  const [tag, setTag] = useKept('tag', '')
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
-  const [scope, setScope] = useState<SearchScope>({ kind: 'here', ids: [] })
+  const [scope, setScope] = useKept<SearchScope>('scope', { kind: 'here', ids: [] })
   // Show items from subcollections (Zotero's View menu), for every library.
   const [deep, setDeepState] = useState(() => remembered('hearth.references.deep', false))
   const setDeep = (v: boolean) => { setDeepState(v); remember('hearth.references.deep', v) }

@@ -190,6 +190,10 @@ your device first. To save into a new folder, click New folder in the
 chooser, type its name and press Enter (see
 [Choosing a folder](files.md#choosing-a-folder)).
 
+To sign a PDF someone sent you, open the attachment and click Sign.
+Choose the folder to save it to: it opens there, with Sign and Request
+signatures.
+
 A message with several attachments also has Save all to Files under
 them. Choose a folder and select Save here: every attachment is copied
 there. Saving the same message into the same folder again does not

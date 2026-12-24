@@ -17,6 +17,7 @@ import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { NoAccess } from '../../shell/noaccess'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import { Editor } from './Editor'
 import { fapi, formHref, type Brief, type Form, type Settings } from './fapi'
 import './forms.css'
@@ -188,7 +189,7 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
     void flusher.current().finally(() => { w.location.href = form.address })
   }
   return (
-    <Page title={form.title} back={<IconButton icon="back" label="Forms" onClick={() => navigate('/forms')} />}
+    <Page title={form.title} back={<BackButton parent="/forms" />}
       action={
         <>
           {tab !== 'answers' && form.level !== 'read' && (

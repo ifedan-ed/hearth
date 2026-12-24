@@ -94,10 +94,11 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
     }
   }, [])
   const last = () => store.state.thread.turns.at(-1)
+  const fresh = () => navigate('/copilot')
   useChatKeys({
     focus: () => field.current?.focus(),
     stop: () => void store.stop(),
-    fresh: () => navigate('/copilot'),
+    fresh,
     again: () => {
       const t = last()
       if (t && !store.state.live) void store.again(store.state.thread.turns.length - 1, shownRun(t)?.model)
@@ -110,9 +111,9 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
   })
 
   const nav = (
-    <AppNavigation label="Chats" top={<Button kind="primary" icon="plus" className="nav-new" onClick={() => navigate('/copilot')}>New chat</Button>}>
+    <AppNavigation label="Chats" top={<Button kind="primary" icon="plus" className="nav-new" onClick={fresh}>New chat</Button>}>
       <History full active={id} version={version} href={(c) => `/copilot/c/${c.id}`}
-        onChanged={(c) => store.renamed(c)} onGone={(gone) => { if (gone === id) navigate('/copilot') }} />
+        onChanged={(c) => store.renamed(c)} onGone={(gone) => { if (gone === id) fresh() }} />
     </AppNavigation>
   )
   return (

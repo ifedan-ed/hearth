@@ -110,10 +110,14 @@ test('what is shared with you is found before it is added', async ({ page, baseU
   // Opened where it is, without adding it.
   await expect(page).toHaveURL(/\/files\/all\/(%3A|:)shared\/\d+\/Lab\/Assay%20notes\.txt/)
   await expect(page.getByText(/fluorimetry assay protocol/)).toBeVisible()
+  const folder = new URL(page.url()).pathname.replace(/\/[^/]*$/, '')
   await shot(page, info, 'search-shared-02-open')
+  // Closed, back to where it was searched from.
   await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/$/)
   // Its folder, with "Shared with you" in the breadcrumb (a phone shows
   // the folder alone).
+  await page.goto(folder)
   await expect(page.locator('.frow', { hasText: 'Assay notes.txt' }).first()).toBeVisible()
   if (!isPhone(info)) await expect(page.locator('.crumbs').getByText('Shared with you')).toBeVisible()
   await shot(page, info, 'search-shared-03-folder')

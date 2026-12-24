@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Boot } from '../../api/client'
 import { setCurrentBoot } from '../../lib/boot'
 import type { Item } from '../files/fapi'
-import { mayRequest } from './request'
+import { mayRequest, maySign } from './request'
 
 const boot = (kind: string, pdf: boolean) => ({ user: { id: 1, kind }, pdf: pdf ? {} : undefined }) as unknown as Boot
 const file = (over: Partial<Item> = {}) => ({ id: 1, name: 'Lease.pdf', path: '/Lease.pdf', isDir: false, mime: 'application/pdf', permissions: 31, ...over }) as Item
@@ -16,6 +16,8 @@ describe('Request signatures', () => {
     expect(mayRequest(file())).toBe(true)
     expect(mayRequest(file({ permissions: 1 | 16 }))).toBe(true)
     expect(mayRequest(file({ permissions: 1 }))).toBe(false)
+    // One may sign it, as a copy.
+    expect(maySign(file({ permissions: 1 }))).toBe(true)
     expect(mayRequest(file({ permissions: 15 }))).toBe(false)
     expect(mayRequest(file({ name: 'Lease.docx', mime: '' }))).toBe(false)
     expect(mayRequest(file({ name: 'Folder.pdf', isDir: true }))).toBe(false)

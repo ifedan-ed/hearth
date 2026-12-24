@@ -400,7 +400,7 @@ export default function FormsPanel({ info, openNext, surface, mode, setMode, edi
       </ul>
       <div className="stack">
         {info.canShare && !!fields?.some((f) => f.type === 'signature') && (
-          <Button icon="send" disabled={!!next} onClick={() => openNext(requestHref(info.id, `/pdf/${info.id}`))}>Request signatures</Button>
+          <Button icon="send" disabled={!!next} onClick={() => openNext(requestHref(info.id))}>Request signatures</Button>
         )}
         {!!fields?.length && (
           <Button disabled={!!next} onClick={async () => {

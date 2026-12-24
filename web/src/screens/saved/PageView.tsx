@@ -9,7 +9,7 @@
 import DOMPurify from 'dompurify'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useData } from '../../lib/data'
-import { navigate } from '../../lib/router'
+import { goBack } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Button, Empty, ErrorText, IconButton, Loading, Page } from '../../ui/ui'
 import { Icon } from '../../ui/icons'
@@ -41,7 +41,7 @@ export function PageView({ id, back: list }: { id: string; back: string }) {
     return () => clearInterval(t)
   }, [page?.pending, reload])
 
-  const back = <IconButton icon="back" label="Saved pages" onClick={() => navigate(list, false, true)} />
+  const back = <IconButton icon="back" label="Saved pages" onClick={() => goBack(list)} />
   if (!page) return <Page title="Saved page" back={back}>{error ? <ErrorText error={error} /> : <Loading />}</Page>
 
   const views: [View, string][] = []

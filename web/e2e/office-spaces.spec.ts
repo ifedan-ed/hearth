@@ -56,7 +56,7 @@ async function open(page: Page, who: string, url: string, name: string) {
   return frame
 }
 
-const back = (page: Page) => page.getByRole('button', { name: 'Back', exact: true }).click()
+const back = (page: Page) => page.getByRole('button', { name: /^Back/ }).click()
 
 for (const role of ['owner', 'editor', 'reader'] as const) {
   test(`a workbook and a document open in Office for the ${role}`, async ({ page, baseURL }, info) => {
@@ -72,7 +72,7 @@ for (const role of ['owner', 'editor', 'reader'] as const) {
       })()
       // The engine, on its own page, with the document drawn; never the
       // PDF rendering in a dialog.
-      await expect(page).toHaveURL(/\/office\/\d+\?from=/)
+      await expect(page).toHaveURL(/\/office\/\d+$/)
       await expect(page.getByRole('dialog', { name })).toHaveCount(0)
       expect(await canvasHash(frame)).not.toBe(0)
       await expect(page.locator('.office-badge')).toHaveCount(role === 'reader' ? 1 : 0)

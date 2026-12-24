@@ -73,7 +73,7 @@ const dark = (page: Page, canvas: string) => expect.poll(() => page.evaluate((se
 type Kind = { name: string; data: Buffer; draft?: Buffer; shows: (page: Page, role: Role, k: Kind) => Promise<void> }
 
 const dialog = (page: Page, k: { name: string }) => page.getByRole('dialog', { name: k.name, exact: true })
-const back = async (page: Page) => page.getByRole('button', { name: 'Back', exact: true }).click()
+const back = async (page: Page) => page.getByRole('button', { name: /^Back/ }).click()
 
 // swipe drags across a picture, from and to in parts of its width.
 async function swipe(page: Page, viewer: Locator, from: number, to: number) {

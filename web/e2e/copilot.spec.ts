@@ -143,13 +143,9 @@ test('copilot: actions wait for a yes', async ({ page, baseURL }, info) => {
   await expect(log.locator('.cp-md').getByText('Done.')).toBeVisible()
   await card.getByRole('link', { name: 'Open' }).click()
   await expect(page.getByText('Call Sam').first()).toBeVisible()
-  // On a touch screen the task's panel holds a history entry: back closes
-  // it first (lib/viewport.ts), then leaves Tasks.
-  if (isPhone(info)) {
-    await page.goBack()
-    await expect(page.getByRole('article', { name: 'Task Call Sam' })).toBeHidden()
-  }
+  // One step back, also on a phone: the task was opened from the chat.
   await page.goBack()
+  await expect(card).toBeVisible()
 
   // Declined: nothing made.
   await ask(page, "schedule an event 'Planning'")

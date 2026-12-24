@@ -14,6 +14,7 @@ import { captureDrop } from '../files/dropcapture'
 import { signature, usePlace } from '../files/place'
 import { fromDrop, fromInput, type Picked, type Source } from '../files/uploads'
 import { useData } from '../../lib/data'
+import { kept, useKept } from '../../lib/kept'
 import { arrival, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useRegistry } from '../../shell/registry'
@@ -64,23 +65,8 @@ type LibraryRoute = { ctx: SpaceCtx; libraryId: number; path: string; file?: str
 export default function LibraryScreen(props: LibraryRoute) {
   // Coming back from an editor's own page (Office) finds the view as it
   // was; any other visit starts with the library's default.
-  const kept = 'hearth-library-view:' + props.libraryId
-  const [viewId, setView] = useState(() => arrival() === 'push' ? 0 : Number(session(kept)) || 0)
-  const setViewId = (id: number) => {
-    setView(id)
-    session(kept, String(id))
-  }
+  const [viewId, setViewId] = useKept('view', 0)
   return <LibraryFolder key={props.path} {...props} viewId={viewId} setViewId={setViewId} />
-}
-
-// session reads, or keeps, a value for this tab.
-function session(key: string, value?: string): string | null {
-  try {
-    if (value !== undefined) sessionStorage.setItem(key, value)
-    return sessionStorage.getItem(key)
-  } catch {
-    return null
-  }
 }
 
 // Consume a deep link before the viewer takes a phone's history entry.
@@ -93,7 +79,7 @@ function clearFileLink() {
   q.delete('expectedEtag')
   q.delete('details')
   const search = q.toString()
-  navigate(location.pathname + (search ? '?' + search : '') + location.hash, true, false, true)
+  navigate(location.pathname + (search ? '?' + search : '') + location.hash, true, true)
 }
 
 function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: LibraryRoute & {
@@ -106,6 +92,12 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
   const f = folder.data
   // strict: opened by a link that names the revision, so only that one shows.
   const [open, setOpen] = useState<{ doc: Doc; folder: Folder; details?: boolean; strict?: boolean }>()
+  // The revision an approver opened, come back to (choose, below).
+  useEffect(() => {
+    const { reviewed } = kept()
+    kept().reviewed = ''
+    if (arrival() === 'pop' && reviewed) navigate(reviewed as string, true, true)
+  }, [])
   const [dialog, setDialog] = useState<'' | 'folder' | 'column' | 'view' | 'newview' | 'settings' | 'perms'>('')
   // A link can point outside the current view's filter. Resolve it through
   // the library grant, then keep the id and review revision through each
@@ -174,14 +166,9 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
   const viewing = !file && open && !open.details ? open : undefined
   const openDoc = !file && open?.details && (open.folder === f ? open.doc : f.items.find((d) =>
     d.id === open.doc.id && d.path === open.doc.path && !d.isDir && reviewETag(d) === reviewETag(open.doc)))
-  // A file waiting for approval opens only as the revision selected, and an
-  // approver comes back from an editor's own page to its details, bound to
-  // that revision: what they decide on is what they read.
+  // A file waiting for approval opens only as the revision selected.
   const review = !!viewing && lib.contentApproval && viewing.doc.approval === 'pending'
   const here = libraryHref(space.slug, libraryId, f.path)
-  const from = review && full && viewing
-    ? `${here}${here.includes('?') ? '&' : '?'}file=${encodeURIComponent(viewing.doc.name)}&expectedFileId=${viewing.doc.id}&expectedEtag=${encodeURIComponent(reviewETag(viewing.doc) ?? '')}&details=1`
-    : here
   const reload = () => void folder.reload()
   const opens = (doc: Doc) => !!openerFor(registry, asItem(doc, lib.contentApproval && !edit))
   const go = (p: string) => navigate(libraryHref(space.slug, libraryId, p))
@@ -189,6 +176,11 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
     if (doc.isDir) return go(doc.path)
     clearFileLink()
     place.leave(doc.id)
+    // An approver comes back from an editor's own page to its details,
+    // bound to that revision: what they decide on is what they read.
+    kept().reviewed = full && lib.contentApproval && doc.approval === 'pending'
+      ? `${here}${here.includes('?') ? '&' : '?'}file=${encodeURIComponent(doc.name)}&expectedFileId=${doc.id}&expectedEtag=${encodeURIComponent(reviewETag(doc) ?? '')}&details=1`
+      : ''
     setOpen({ doc, folder: f, details: !opens(doc) })
   }
 
@@ -222,9 +214,9 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
       </>} />
       </div>
       {viewing && (
-        <OpenDoc key={viewing.doc.id} doc={viewing.doc} docs={rows.current} strict={review || !!viewing.strict} from={from}
+        <OpenDoc key={viewing.doc.id} doc={viewing.doc} docs={rows.current} strict={review || !!viewing.strict}
           onNone={() => setOpen({ ...viewing, details: true })}
-          onClose={(id) => { setOpen(undefined); place.again(id); reload() }}
+          onClose={(id) => { kept().reviewed = ''; setOpen(undefined); place.again(id); reload() }}
           onDetails={(id, etag) => {
             const doc = f.items.find((d) => d.id === id) ?? (id === viewing.doc.id ? viewing.doc : undefined)
             setOpen(doc && { doc: { ...doc, etag, ...(edit ? { reviewEtag: etag } : {}) }, folder: f, details: true })
@@ -232,7 +224,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
             // are bound to, are the new version.
             if (doc?.etag !== etag) reload()
           }}
-          onChanged={() => { setOpen(undefined); toast('The document changed. Open it again to review the new version.'); reload() }} />
+          onChanged={() => { kept().reviewed = ''; setOpen(undefined); toast('The document changed. Open it again to review the new version.'); reload() }} />
       )}
       {openDoc && (
         <DocSidebar key={openDoc.id} ctx={ctx} lib={lib} doc={openDoc} columns={f.columns} names={names} folder={f.path}

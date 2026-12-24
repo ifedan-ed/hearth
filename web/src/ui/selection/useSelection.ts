@@ -47,6 +47,8 @@ export type SelectionOptions<K> = {
    * toggles. Rows that are not choosable (folders) carry no index.
    */
   pick?: boolean
+  /** A phone's Back, before it ends the selection: true when it led elsewhere. */
+  back?: () => boolean
   /** The list's own keys (Files: Delete, F2), given the focused row. Return true when handled. */
   keys?: (e: KeyboardEvent, focus: number) => boolean | void
 }
@@ -113,7 +115,7 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
   const selecting = M.selecting(state)
   // Back leaves selection first on a phone, as it closes overlays
   // (lib/viewport); not in a picker, whose dialog back closes.
-  useBackCloses(selecting && !pick, clear)
+  useBackCloses(selecting && !pick, () => { if (!live.current.back?.()) clear() })
 
   // focusRow moves the keyboard focus to row i, drawing it first. Rows may
   // come in above it meanwhile: the focus goes to the row meant, wherever

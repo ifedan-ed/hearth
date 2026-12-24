@@ -10,6 +10,7 @@ import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { Icon } from '../../ui/icons'
 import { ask, Avatar, Button, Copy, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import { dayOf, format, wallAt } from '../calendar/tz'
 import { timeSpan } from '../appointments/time'
 import { JoinButton } from './JoinButton'
@@ -23,13 +24,9 @@ export function MeetingDetail({ id, ...place }: { id: string } & Place) {
   const { data: m, error, setData } = useData(() => mapi.get(id), [id])
   useUsable(!!m || !!error)
   if (error) return <NoAccess what="meeting" error={error} />
-  if (!m) return place.pane ? <div className="mtg-pane"><Loading /></div> : <Page title="Meeting" back={<Back />}><Loading /></Page>
+  if (!m) return place.pane ? <div className="mtg-pane"><Loading /></div> : <Page title="Meeting" back={<BackButton parent="/meetings" />}><Loading /></Page>
   return <Shown m={m} setData={setData} {...place} />
 }
-
-const Back = ({ past }: { past?: boolean }) => (
-  <Link className="icon-btn" href={past ? '/meetings/past' : '/meetings'} aria-label="Back to meetings"><Icon name="back" /></Link>
-)
 
 // has: the person has this app. One that is switched off is no place to go.
 const has = (id: string) => !!currentBoot()?.apps?.some((a) => a.id === id)
@@ -84,7 +81,7 @@ function Shown({ m, setData, pane, onDeleted }: { m: Detail; setData: (d: Detail
     </>
   )
   if (pane) return <section className="mtg-pane" aria-label={m.title}><h2>{m.title}</h2>{body}</section>
-  return <Page title={m.title} back={<Back past={m.past} />}>{body}</Page>
+  return <Page title={m.title} back={<BackButton parent={m.past ? '/meetings/past' : '/meetings'} />}>{body}</Page>
 }
 
 // People: names with their picture's initials, a guest marked as one.

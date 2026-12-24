@@ -27,6 +27,7 @@ import { useRows } from './rows'
 import './tables.css'
 import { columnKinds, exportHref, rowBuiltIns, tapi, viewEdit, type Ask, type Column, type Filter, type Row, type Sort, type Summary, type View, type Where } from './tapi'
 import { download } from '../../lib/download'
+import { useKept } from '../../lib/kept'
 
 // The import dialog loads when it is first opened (TableImport.tsx).
 const TableImport = lazy(() => import('./TableImport'))
@@ -59,8 +60,8 @@ const ops: { op: Filter['op']; name: string; kinds?: string[] }[] = [
 export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookupLists, onOpenRow, refresh, untitled }: Props) {
   // What is shown but not saved in the view yet.
   const [draft, setDraft] = useState<{ where?: Where; sort?: Sort[]; group?: string; summary?: Record<string, string>; widths?: Record<string, number>; columns?: string[] }>({})
-  const [q, setQ] = useState('')
-  const [shownQ, setShownQ] = useState('')
+  const [q, setQ] = useKept('words', '')
+  const [shownQ, setShownQ] = useState(q.trim())
   useEffect(() => { const t = setTimeout(() => setShownQ(q.trim()), 250); return () => clearTimeout(t) }, [q])
   useEffect(() => setDraft({}), [id, viewId])
   const ask: Ask = useMemo(() => ({ view: viewId || undefined, where: draft.where, sort: draft.sort, group: draft.group, q: shownQ || undefined }), [viewId, draft.where, draft.sort, draft.group, shownQ])

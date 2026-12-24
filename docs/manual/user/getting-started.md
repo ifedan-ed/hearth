@@ -177,6 +177,11 @@ and has Manage account (your settings), Help, a choice of System, Light
 or Dark appearance, and Sign out. Administrators also see Administration
 there.
 
+Back, in Hearth and in your browser, returns you to where you came from,
+as you left it: the same folder, search, filter and place in the list. A
+page you opened from a link outside Hearth goes back to the folder or
+list it belongs to.
+
 ## Setting up two-factor authentication
 
 Two-factor authentication adds a second step to signing in, so a stolen

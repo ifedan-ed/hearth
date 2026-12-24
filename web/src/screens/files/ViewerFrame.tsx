@@ -2,7 +2,7 @@
 // file of an end-to-end folder, SealedViewer.tsx; one sent in a chat,
 // talk/media/open.tsx): the bar with the way out, the name and the
 // actions, the stage, and Previous and Next beside it. Escape, the arrows
-// and a phone's back gesture work it. Its look is files.css's.
+// and Back work it. Its look is files.css's.
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
@@ -16,7 +16,7 @@ export function ViewerFrame({ name, actions, prev, next, ground, onClose, childr
   name: string; actions: ReactNode; prev?: () => void; next?: () => void; ground?: boolean; onClose: () => void; children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
-  useBackCloses(true, onClose)
+  useBackCloses(true, onClose, true)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       // A dialog opened over the viewer has the keys; one it stands in has not.

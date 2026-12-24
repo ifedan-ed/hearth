@@ -9,10 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { ApiError } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useKept } from '../../lib/kept'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Empty, IconButton, Loading, toast } from '../../ui/ui'
+import { closePanel } from '../../ui/leave'
 import { afterFor, cardsIn, filterCount, matches, merge, moveCard, moveStack, noFilter, passes, stacksOf, type CardFilter } from './board'
 import { BoardPanel } from './BoardPanel'
 import { CardPanel } from './CardPanel'
@@ -40,10 +42,10 @@ type Moving = { kind: 'card'; id: number; drop: Drop | null } | { kind: 'stack';
 export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBoardsChanged }: Props) {
   const [view, setView] = useState<BoardView | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const [filter, setFilter] = useState('')
-  const [cardFilter, setCardFilter] = useState<CardFilter>(noFilter)
+  const [filter, setFilter] = useKept('cards', '')
+  const [cardFilter, setCardFilter] = useKept<CardFilter>('cardFilter', noFilter)
   const [filtering, setFiltering] = useState(false)
-  const [showArchived, setShowArchived] = useState(false)
+  const [showArchived, setShowArchived] = useKept('archived', false)
   const [archived, setArchived] = useState<Card[] | null>(null)
   const [moving, setMoving] = useState<Moving | null>(null)
   const [keyMove, setKeyMove] = useState(false)
@@ -85,7 +87,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
         // One's own delete has already left the board.
         if (c.by === me) return
         toast('This board is no longer available to you')
-        navigate('/deck')
+        navigate('/deck', true)
         return
       }
       if (c.reload || c.acl) {
@@ -298,7 +300,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     setAnnounce(`Position ${k + 1} of ${stacks.length}`)
   }
 
-  const open = (c: Card) => navigate(`/deck/board/${id}/card/${c.id}`)
+  const open = (c: Card) => navigate(`/deck/board/${id}/card/${c.id}`, !!cardId)
 
   const addCard = async (stackId: number, title: string) => {
     if (!title.trim() || !view) return
@@ -318,7 +320,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
 
   const deleteCard = (c: Card) => run([c.id], (v) => ({ ...v, cards: v.cards.filter((x) => x.id !== c.id) }), async () => {
     await dapi.deleteCard(c.id)
-    if (cardId === c.id) navigate(`/deck/board/${id}`)
+    if (cardId === c.id) navigate(`/deck/board/${id}`, true)
     toast(`${c.title} deleted`, { label: 'Undo', run: () => void run([c.id], (v) => v, async () => [await dapi.restoreCard(c.id)]) })
   })
   const setArchivedCard = (c: Card, on: boolean) => run([c.id], (v) => ({ ...v, cards: v.cards.map((x) => (x.id === c.id ? { ...x, archived: on } : x)) }), async () => {
@@ -402,7 +404,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
           {canManage && <IconButton icon="columnAdd" label="Add stack" onClick={() => setNewStack(true)} />}
           <IconButton icon={showArchived ? 'unarchive' : 'archive'} label={showArchived ? 'Show active cards' : 'Show archived cards'} aria-pressed={showArchived}
             onClick={() => setShowArchived((x) => !x)} />
-          <IconButton icon="people" label="Board details" aria-pressed={panel} onClick={() => { setPanel((x) => !x); if (cardId) navigate(`/deck/board/${id}`) }} />
+          <IconButton icon="people" label="Board details" aria-pressed={panel} onClick={() => { setPanel((x) => !x); if (cardId) navigate(`/deck/board/${id}`, true) }} />
           {summary && <IconButton icon="more" label="Board actions" onClick={(e) => onBoardMenu(e, summary)} />}
         </div>
       </div>
@@ -494,7 +496,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
 
       {openCard && (
         <CardPanel key={openCard.id} card={openCard} view={view} me={me} tick={detailTick} canEdit={!!perm?.edit && !b.archived}
-          onClose={() => navigate(`/deck/board/${id}`)}
+          onClose={() => closePanel(`/deck/board/${id}`)}
           onChange={(ids, local, send) => run(ids, local, send)}
           onMenu={cardMenu(openCard)} />
       )}

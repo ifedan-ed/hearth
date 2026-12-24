@@ -5,7 +5,7 @@
 // chunk: nothing here draws with the chat.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
-import { navigate } from '../../lib/router'
+import { goBack, navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Button, Empty, ErrorText, IconButton, Loading, useAction } from '../../ui/ui'
@@ -155,7 +155,7 @@ export function ThreadsView({ rooms, ready }: { rooms: Room[]; ready: boolean })
   return (
     <div className="talk-room talk-threads">
       <header className="talk-room-head">
-        <span className="only-phone"><IconButton icon="back" label="Back to chats" onClick={() => navigate('/talk')} /></span>
+        <span className="only-phone"><IconButton icon="back" label="Back to chats" onClick={() => goBack('/talk')} /></span>
         <Icon name="comment" size={24} />
         <div className="talk-room-title"><h1>Threads</h1></div>
       </header>

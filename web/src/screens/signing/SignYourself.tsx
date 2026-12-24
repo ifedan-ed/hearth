@@ -20,12 +20,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { useData } from '../../lib/data'
-import { Link, navigate } from '../../lib/router'
+import { kept } from '../../lib/kept'
+import { at, cameFrom, goBack, Link, navigate } from '../../lib/router'
+import { keptPage } from '../pdf/keptPage'
 import { holdPage } from '../../lib/stale'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, ErrorText, Field, Loading, Page, toast, useAction } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import { urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { AddMark } from './Marks'
@@ -126,7 +129,13 @@ function Signer({ file }: { file: number }) {
     // A copy has its own ID and may have been renamed. Back must skip
     // this finished form. A late reply cannot take someone back to it.
     if (!signing.current || location.href !== from) return
-    navigate(`/pdf/${out.fileId}${box.page > 1 ? `?page=${box.page}` : ''}`, true)
+    // Signed over the PDF it was opened from: back to it, at the signature.
+    keptPage(out.fileId, box.page)
+    if (cameFrom().split('?')[0] === `/pdf/${out.fileId}`) {
+      kept(at() - 1).scroll = undefined
+      goBack(`/pdf/${out.fileId}`)
+    }
+    else navigate(`/pdf/${out.fileId}${box.page > 1 ? `?page=${box.page}` : ''}`, true)
     if (out.level === 'picture') toast('Signed')
     else toast(`Signed (${out.level})`, { label: 'Verify', run: () => navigate(`/pdf/signing/verify?file=${out.fileId}`) })
   })
@@ -166,7 +175,6 @@ function Signer({ file }: { file: number }) {
   const folder = routeOf(parent(ref.data.path))
   // Back where the person came from (the file's PDF editor, its folder),
   // or to its folder when the page was opened directly.
-  const back = () => (history.length > 1 ? history.back() : navigate(folder))
   const certName = { own: 'Own certificate', hearth: 'Hearth certificate', none: 'Picture only' }[certChoice]
   const where = box ? (field ? `Page ${box.page}, field` : `Page ${box.page}`) : 'Not placed'
   // What stands on the pages: the empty fields not signed in (dashed),
@@ -182,7 +190,7 @@ function Signer({ file }: { file: number }) {
   const signButton = <Button type="button" kind="primary" busy={sign.busy} disabled={!box || !chosen || (confirming && open)} onClick={() => void sign.run()}>Sign</Button>
 
   return (
-    <Page title={ref.data.name} back={<button type="button" className="back" aria-label="Back" title="Back" onClick={back}><Icon name="back" /></button>}>
+    <Page title={ref.data.name} back={<BackButton parent={folder} />}>
       <div className={`sign-work sign-self${open ? ' sheet-open' : ''}`}>
         <aside ref={steps} id="sign-steps" className="sign-panel stack" aria-label="Signing">
           <div className="sign-sheet-head">

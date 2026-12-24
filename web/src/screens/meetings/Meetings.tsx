@@ -8,9 +8,10 @@
 // (screens/interviews), /meetings/past and /meetings/past/<key>: a past
 // meeting opens beside the list where there is room for both, and in its
 // place where there is not.
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
+import { useKept } from '../../lib/kept'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
@@ -155,13 +156,26 @@ function What({ m, more, past, shown, wide }: { m: Meeting; more?: string[]; pas
 }
 
 function Past({ open, wide }: { open?: string; wide: boolean }) {
-  const [typed, setTyped] = useState('')
-  const [q, setQ] = useState('')
+  const [typed, setTyped] = useKept('find', '')
+  const [q, setQ] = useState(typed.trim())
   useEffect(() => {
     const t = setTimeout(() => setQ(typed.trim()), 250)
     return () => clearTimeout(t)
   }, [typed])
-  const { data, error, reload, setData } = useData<List>(() => mapi.past(q), [q])
+  // Come back to, the list is as long as it was (Load more).
+  const [length, setLength] = useKept('length', 0)
+  const wanted = useRef(length)
+  const { data, error, reload, setData } = useData<List>(async () => {
+    const list = await mapi.past(q)
+    while (list.next && list.meetings.length < wanted.current) {
+      const page = await mapi.past(q, list.next)
+      list.meetings.push(...page.meetings)
+      list.next = page.next
+    }
+    wanted.current = 0
+    return list
+  }, [q])
+  useEffect(() => { if (data) setLength(data.meetings.length) }, [data, setLength])
   useUsable(!!data || !!error)
   const more = useAction(async () => {
     if (!data?.next) return
@@ -210,7 +224,7 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
           keeps the focus while a search finds nothing. */}
       <div className={shown && 'mtg-split'}>
         <div>{list}</div>
-        {shown && <MeetingDetail key={shown} id={shown} pane onDeleted={() => { navigate('/meetings/past', true, false, true); void reload() }} />}
+        {shown && <MeetingDetail key={shown} id={shown} pane onDeleted={() => { navigate('/meetings/past', true, true); void reload() }} />}
       </div>
     </Page>
   )

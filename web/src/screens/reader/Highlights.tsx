@@ -7,14 +7,15 @@ import { useEffect, useRef, useState } from 'react'
 import { ago } from '../../lib/format'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useKept } from '../../lib/kept'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
 import { COLORS, readerApi, type Color, type HubMark } from './api'
 import { Export } from './Export'
 import { warmReader } from './warm'
 
 export default function Highlights() {
-  const [q, setQ] = useState('')
-  const [color, setColor] = useState<Color | ''>('')
+  const [q, setQ] = useKept('words', '')
+  const [color, setColor] = useKept<Color | ''>('colour', '')
   const [marks, setMarks] = useState<HubMark[] | null>(null)
   const [more, setMore] = useState(false)
   const [error, setError] = useState<unknown>(null)

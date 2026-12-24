@@ -5,7 +5,7 @@
 // fragment is cleared at once, so a reload does not clip twice.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../../api/client'
-import { navigate } from '../../lib/router'
+import { navigate, readdress } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Field, Loading } from '../../ui/ui'
 import { rememberSection } from './napi'
@@ -36,7 +36,7 @@ export function ClipScreen() {
   const { books, section, setSection } = useSections(setError)
   useEffect(() => {
     document.title = 'Clip to Notes - Hearth Suite'
-    if (location.hash) history.replaceState(history.state, '', location.pathname)
+    if (location.hash) readdress(location.pathname)
   }, [])
   useUsable(books !== null)
   const words = useMemo(() => {

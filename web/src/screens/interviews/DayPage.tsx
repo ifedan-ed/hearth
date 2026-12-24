@@ -9,6 +9,7 @@ import { usePhone } from '../../lib/media'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
+import { BackButton } from '../../ui/BackButton'
 import { Icon, type IconName } from '../../ui/icons'
 import { ask, Avatar, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
 import { allZones, formatDay } from '../calendar/tz'
@@ -41,7 +42,7 @@ export default function DayPage({ id, tab }: { id: number; tab: string }) {
   return <Shown day={data} setDay={setData} tab={tab} />
 }
 
-const Back = () => <Link className="icon-btn" href="/meetings/interviews" aria-label="Back to interview days"><Icon name="back" /></Link>
+const Back = () => <BackButton parent="/meetings/interviews" />
 
 const peopleOf = (d: Day) => [...d.rooms.flatMap((r) => r.people), ...d.applicants.filter((a) => !a.out)]
 

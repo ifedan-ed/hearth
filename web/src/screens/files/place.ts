@@ -1,7 +1,6 @@
 // Where a Files list was left, so coming back to it lands where the person
-// was rather than at the top: Back (the browser's or a phone's gesture),
-// a viewer's close, or an editor's back arrow (navigate's `back`). A
-// fresh visit (the navigation, a link) starts at the top as always.
+// was rather than at the top: Back (the browser's, a phone's gesture, an
+// editor's arrow) or a viewer's close. A fresh visit (the navigation, a link) starts at the top as always.
 //
 // Kept per list for this tab's session (sessionStorage), never on the
 // server. A list is a folder ("files:" + its path) or a view's address
@@ -30,11 +29,6 @@ export type Place = {
 }
 
 const PREFIX = 'hearth-files-place:'
-// LAST is the list a file was last opened from: an editor's back arrow
-// (a new address, not a Back) restores only that list, so a folder
-// visited long ago and reached by an arrow from elsewhere starts at the top.
-const LAST = 'hearth-files-place-last'
-
 function read(list: string): Place | null {
   try {
     const v = sessionStorage.getItem(PREFIX + list)
@@ -44,10 +38,9 @@ function read(list: string): Place | null {
   }
 }
 
-function write(list: string, p: Place, left: boolean) {
+function write(list: string, p: Place) {
   try {
     sessionStorage.setItem(PREFIX + list, JSON.stringify(p))
-    if (left) sessionStorage.setItem(LAST, list)
   } catch {
     /* storage full or off: the list starts at the top, as before */
   }
@@ -70,20 +63,9 @@ export function signature(ids: readonly number[], layout = ''): string {
   return `${ids.length}.${h.toString(36)}`
 }
 
-// returning is the place to restore for list now, or null: only on a
-// Back or Forward, or an editor's back arrow to the list it was opened from.
-export function returning(list: string): Place | null {
-  const how = arrival()
-  if (how === 'push') return null
-  if (how === 'return') {
-    try {
-      if (sessionStorage.getItem(LAST) !== list) return null
-    } catch {
-      return null
-    }
-  }
-  return read(list)
-}
+// returning is the place to restore for list now, or null: only on a Back
+// or Forward to it.
+export const returning = (list: string): Place | null => (arrival() === 'pop' ? read(list) : null)
 
 // restoreTo works out the scroll for a place over the rows now: the same
 // rows, the same scroll; changed rows, the opened item's row where it was
@@ -163,7 +145,7 @@ export function usePlace({ list, sig, ready, version, locate = locateRow, focus 
         // Not while a place waits to be restored: the page is still at
         // the top it started from.
         if (location.pathname !== shownAt.current || !live.current.ready || pending.current) return
-        write(list, { y: scrollY, sig: live.current.sig }, false)
+        write(list, { y: scrollY, sig: live.current.sig })
       }, 150)
     }
     addEventListener('scroll', kept, { passive: true })
@@ -194,7 +176,7 @@ export function usePlace({ list, sig, ready, version, locate = locateRow, focus 
   const leave = useCallback((id: number) => {
     if (location.pathname !== shownAt.current) return
     const at = live.current.locate(id)
-    write(list, { y: scrollY, sig: live.current.sig, id, top: at === null ? undefined : at - scrollY }, true)
+    write(list, { y: scrollY, sig: live.current.sig, id, top: at === null ? undefined : at - scrollY })
   }, [list])
 
   // again restores the place kept by leave once the rows are next drawn

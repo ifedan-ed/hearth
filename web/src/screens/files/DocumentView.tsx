@@ -1,7 +1,7 @@
 // Read-only attachments use their own authorised URL, or bytes already
 // decrypted on this device. Only the explicit download saves a copy.
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Dialog, Loading } from '../../ui/ui'
+import { Button, Dialog, Loading } from '../../ui/ui'
 
 const PdfView = lazy(() => import('./PdfView'))
 const TextPreview = lazy(() => import('./TextPreview'))
@@ -11,8 +11,10 @@ export const isOffice = (name: string) => /\.(docx?|odt|rtf|xlsx?|ods|csv|pptx?|
 
 type Source = { url: string; data?: never; textBytes?: number } | { data: Uint8Array; url?: never; textBytes?: never }
 
-export function DocumentView({ name, download, onClose, onDetails, ...source }: Source & {
-  name: string; download?: string; onClose: () => void; onDetails?: () => void
+// onSign: a PDF that is not in Files yet can be signed all the same (a mail's
+// attachment: saved to Files first, Reader.tsx).
+export function DocumentView({ name, download, onClose, onDetails, onSign, ...source }: Source & {
+  name: string; download?: string; onClose: () => void; onDetails?: () => void; onSign?: () => void
 }) {
   const [local, setLocal] = useState<{ bytes: Uint8Array; url: string }>()
   const [zoom, setZoom] = useState(1)
@@ -39,6 +41,7 @@ export function DocumentView({ name, download, onClose, onDetails, ...source }: 
             {[125, 150, 200, 300].map((n) => <option key={n} value={n / 100}>{n}%</option>)}
           </select>
         )}
+        {onSign && <Button icon="signature" onClick={onSign}>Sign</Button>}
         {onDetails && <button className="btn" type="button" onClick={onDetails}>Details</button>}
         {source.textBytes === undefined && <span ref={setPrintAt} />}
         {href && <a className="btn" href={href} download={name}>Download</a>}

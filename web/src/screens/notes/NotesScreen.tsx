@@ -14,7 +14,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { ScreenProps } from '../../shell/modules'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
-import { match, navigate, useSearch } from '../../lib/router'
+import { goBack, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
@@ -543,7 +543,7 @@ function Notes({ path, me }: { path: string; me: number }) {
               <PageEditor key={page.id} page={page} me={me} reload={reload} fullWidth={wide} heading={diary && label(page.title) !== page.title ? label(page.title) : undefined}
                 onRenamed={(p) => { setPage((cur) => cur && { ...cur, title: p.title, path: p.path }); void loadPages(section) }}
                 onMenu={(e) => pageMenu(e, { id: page.id, title: label(page.title), placed: !!fromSection && fromSection !== page.section.id }, page)}
-                back={() => navigate(tag ? `/notes/tags?t=${encodeURIComponent(tag)}` : `/notes/s/${section || page.section.id}`)} />
+                back={() => goBack(`/notes/s/${section || page.section.id}`)} />
             ) : pageError ? <NoAccess what="note" error={pageError} /> : <Loading />
           ) : (
             <Empty icon="notebook" text={tags ? 'Pick a page' : section && !sectionError ? 'Pick a page, or make a new one' : 'Pick a section'} />

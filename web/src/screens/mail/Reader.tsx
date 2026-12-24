@@ -8,6 +8,8 @@
 import { offered } from '../../lib/boot'
 import { warmComposer } from './composerCode'
 import { DocumentView, isPDF } from '../files/DocumentView'
+import { filesApi } from '../files/fapi'
+import { currentBoot } from '../../lib/boot'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
 import { Icon, type IconName } from '../../ui/icons'
@@ -43,7 +45,8 @@ import '../../ui/shared.css'
 const EventDialog = lazy(() => import('./EventDialog'))
 const ContactDialog = lazy(() => import('./ContactDialog'))
 
-export function Reader({ layout }: { layout: Layout }) {
+// onBack: a phone's way out of the conversation.
+export function Reader({ layout, onBack }: { layout: Layout; onBack: () => void }) {
   const threadRef = state.selectedThread
   // A draft opens in the composer wherever it is met (core/open.ts), not
   // here: a reply being written is not part of the conversation read.
@@ -98,7 +101,7 @@ export function Reader({ layout }: { layout: Layout }) {
   return (
     <section className="mail-reader" aria-label="Conversation">
       <header className="mail-reader-bar">
-        {layout === 'phone' && <IconButton icon="back" label="Back" onClick={closeThread} />}
+        {layout === 'phone' && <IconButton icon="back" label="Back" onClick={onBack} />}
         <div className="mail-tools" role="toolbar" aria-label="Conversation">
           {role !== 'archive' && <Tool icon="archive" label="Archive (e)" onClick={() => void archive(threadRef)} />}
           <Tool icon="trash" label="Delete (#)" onClick={() => trash(threadRef)} />
@@ -444,7 +447,8 @@ function SaveAll({ email, sender }: { email: Email, sender?: string }) {
 /** A received attachment: open it, download it, or save it into Files. */
 function Attachment({ part, acct }: { part: EmailBodyPart, acct: string }) {
   const [reading, setReading] = useState(false)
-  const [picking, setPicking] = useState(false)
+  // picking: the folder it is saved to is asked for; 'sign': to be signed there.
+  const [picking, setPicking] = useState<'' | 'save' | 'sign'>('')
   const name = part.name || 'attachment'
   if (!part.blobId) return null
   const c = client(acct)
@@ -452,21 +456,24 @@ function Attachment({ part, acct }: { part: EmailBodyPart, acct: string }) {
     try {
       const path = await saveToFiles(connOf(acct), part.blobId!, name, folder, sharedOf(acct))
       showSuccess(`Saved to ${path}`)
+      // The PDF's own screen has Sign and Request signatures.
+      if (picking === 'sign') navigate(`/pdf/${(await filesApi.stat(path)).id}`)
     } catch (e) {
       handleError(e, acct)
     }
   }
   return (
     <div className="mail-file">
-      {reading && <DocumentView name={name} url={c.downloadUrl(part.blobId, name, part.type, true)} download={c.downloadUrl(part.blobId, name, part.type)} onClose={() => setReading(false)} />}
+      {reading && <DocumentView name={name} url={c.downloadUrl(part.blobId, name, part.type, true)} download={c.downloadUrl(part.blobId, name, part.type)} onClose={() => setReading(false)}
+        onSign={currentBoot()?.pdf ? () => { setReading(false); setPicking('sign') } : undefined} />}
       <a className="mail-file-open" href={c.downloadUrl(part.blobId, name, part.type, true)} target="_blank" rel="noopener noreferrer"
         onClick={(e) => { if (isPDF(name, part.type)) { e.preventDefault(); setReading(true) } }}>
         <Icon name={fileIcon(part.type)} size={22} />
         <span className="mail-file-text"><span className="mail-file-name">{name}</span><span className="muted">{fileSize(part.size)}</span></span>
       </a>
       <a className="icon-btn" href={c.downloadUrl(part.blobId, name, part.type)} download={name} aria-label={`Download ${name}`} title="Download"><Icon name="download" size={18} /></a>
-      <IconButton icon="folderPlus" label="Save to Files" onClick={() => setPicking(true)} />
-      {picking && <FolderPicker title="Save to Files" action="Save here" onClose={() => setPicking(false)} onPick={(f) => { setPicking(false); void save(f) }} />}
+      <IconButton icon="folderPlus" label="Save to Files" onClick={() => setPicking('save')} />
+      {picking && <FolderPicker title={picking === 'sign' ? 'Save to Files to sign' : 'Save to Files'} action="Save here" onClose={() => setPicking('')} onPick={(f) => { setPicking(''); void save(f) }} />}
     </div>
   )
 }

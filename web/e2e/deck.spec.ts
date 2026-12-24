@@ -333,6 +333,11 @@ test('deck: boards, stacks, cards, details, moves, archive and undo', async ({ p
   await nc.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByRole('complementary', { name: 'Card details' }).getByRole('button', { name: 'Water the beds' })).toBeVisible()
   await page.getByRole('complementary', { name: 'Card details' }).getByRole('button', { name: 'Close sidebar' }).click()
+  // On a phone the card covers the board, and closes to where it was made.
+  if (isPhone(info)) {
+    await expect(page).toHaveURL(/\/deck$/)
+    await page.getByRole('link', { name: /Garden plan/ }).filter({ visible: true }).first().click()
+  }
   await showStack(page, 'To do')
 
   // Dark.

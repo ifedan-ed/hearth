@@ -6,11 +6,10 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { ago } from '../../lib/format'
-import { Link, match, navigate, useSearch } from '../../lib/router'
+import { goBack, Link, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { useFileDrop } from '../../lib/filedrop'
-import { DropOverlay } from '../../ui/dropzone'
 import { Icon } from '../../ui/icons'
 import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
@@ -142,6 +141,8 @@ const FormatBar = named(loadFormat, (m) => m.FormatBar)
 const FORMAT = 'hearth.talk.format'
 // The smart picker ("/" in an empty composer, or the + menu).
 const SmartPicker = lazy(() => import('./picker'))
+// What says where a dragged file goes: fetched on the first drag, as Home does.
+const DropOverlay = named(() => import('../../ui/dropzone'), (m) => m.DropOverlay)
 // A card's file or a file made in the chat, opened over the chat.
 const Opened = lazy(() => import('./opening'))
 
@@ -198,9 +199,8 @@ export default function Talk({ boot, path }: ScreenProps) {
         <section className="talk-room-col" aria-label={room ? roomName(room) : 'Chat'}>
           {failed ? null : threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={ready} /></Suspense>
             : link ? <Suspense fallback={<Loading />}>{ready ? <JoinLink token={link} /> : <Loading />}</Suspense>
-            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId && ready ? (
-              <NoAccess what="chat" />
-            ) : roomId ? <Loading /> : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
+            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId ? ready ? <NoAccess what="chat" /> : <Loading />
+              : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
         </section>
       </div>
       {(menu || making) && <Suspense fallback={null}><Making menu={menu} making={making} guest={guest} closeMenu={() => setMenu(null)} onMake={setMaking} /></Suspense>}
@@ -406,7 +406,7 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
   }, [room.id])
   // The thread open beside the chat (?thread=<root>), or a new one.
   const search = useSearch()
-  const linked = Number(new URLSearchParams(search).get('thread')) || 0
+  const linked = Number(new URLSearchParams(search).get('thread'))
   // ?details=1 (the list's menu) opens Chat details.
   useEffect(() => {
     if (search.includes('details=')) {
@@ -422,7 +422,7 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
   }, [room.id])
   const closeThreadPanel = () => {
     setMaking(false)
-    if (linked) navigate(`/talk/r/${room.id}`)
+    if (linked) navigate(`/talk/r/${room.id}`, true)
   }
   // What a card or the + menu opened over the chat (opening.tsx); drawn
   // here, outside every message (openctx.ts says why).
@@ -456,9 +456,9 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
   return (
     <OpenCard.Provider value={openCard}>
     <div className="talk-room" {...zone.area}>
-      {zone.over !== null && <DropOverlay text="Attach" />}
+      {zone.over !== null && <Suspense fallback={null}><DropOverlay text="Attach" /></Suspense>}
       <header className="talk-room-head" data-ring-above>
-        <span className="only-phone"><IconButton icon="chevronLeft" label="Back to chats" className="icon-btn talk-back" onClick={() => navigate('/talk')} /></span>
+        <span className="only-phone"><IconButton icon="chevronLeft" label="Back to chats" className="icon-btn talk-back" onClick={() => goBack('/talk')} /></span>
         {/* The name opens the details too, as a phone's chat apps do (the
             info button is the keyboard's way). */}
         <div className="talk-room-who" onPointerEnter={warm(loadPanels)} onClick={() => setDetails(true)}>
@@ -529,7 +529,7 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
         </Suspense>
       )}
       {details && <Suspense fallback={null}><Details room={room} me={me} copilot={copilot} onClose={() => setDetails(false)} /></Suspense>}
-      {opened && <Suspense fallback={null}><Opened what={opened} room={room.id} onClose={closeOpened} /></Suspense>}
+      {opened && <Suspense fallback={null}><Opened what={opened} onClose={closeOpened} /></Suspense>}
     </div>
     </OpenCard.Provider>
   )

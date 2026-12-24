@@ -6,7 +6,7 @@ import { arraySource, NameLink, SelectBox, SelectionBar, useBarAtFoot, useSelect
 import { ApiError } from '../../api/client'
 import { on, onCatchUp } from '../../lib/events'
 import { ago, when } from '../../lib/format'
-import { Link, navigate, useSearch } from '../../lib/router'
+import { cameFrom, goBack, Link, navigate, readdress, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useMedia } from '../../lib/media'
 import { Icon } from '../../ui/icons'
@@ -32,7 +32,7 @@ import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './u
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
 import { editPictures, makeOfPictures } from './pictureActions'
-import { mayRequest, requestHref } from '../signing/request'
+import { mayRequest, maySign, requestHref } from '../signing/request'
 import { signature, usePlace } from './place'
 import { choose, isTimeline, loadMarks, saveMarks, settle } from './timelines'
 import { stickyHead } from './sticky'
@@ -329,7 +329,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       const requested = Number(query.get('open'))
       const detailsOf = Number(query.get('details')) || requested
       if (detailsOf) {
-        history.replaceState(null, '', location.pathname)
+        readdress(location.pathname)
         openAfter.current = null
         const opening = requested && !query.has('details')
         const name = query.get('name')
@@ -337,6 +337,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
           : r.children.find((c) => c.id === detailsOf && (!name || c.name === name))
         const opener = it && opening ? reader(it) : undefined
         if (it && opener) {
+          byAddress.current = true
           opener.prepare?.(it, 'open')
           setViewing(it)
         } else if (it) setDetails(it)
@@ -353,7 +354,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         toReveal.current = { id: selectOf, select: true }
       }
       if (want) {
-        history.replaceState(null, '', location.pathname)
+        readdress(location.pathname)
         const entry = registry.newFile(currentBoot()).find((n) => n.id === want && n.dialog)
         if (want === 'folder') setDialog({ kind: 'mkdir' })
         else if (entry) setNewDialog(entry)
@@ -487,7 +488,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       // view chosen now.
       const rest = new URLSearchParams(location.search)
       rest.delete('view')
-      history.replaceState(history.state, '', location.pathname + (rest.size ? '?' + rest : ''))
+      readdress(location.pathname + (rest.size ? '?' + rest : ''))
     }
     setVisit(null)
     const next = choose(timelines, dir, openID, v === 'timeline')
@@ -512,8 +513,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     if (!opener) return
     opener.prepare?.(it, 'open')
     place.leave(it.id)
+    byAddress.current = false
     setViewing(it)
   }
+  // byAddress: the file open was asked for by the address (?open=), not chosen
+  // in this folder.
+  const byAddress = useRef(false)
   const Opener = viewing ? registry.openWith(viewing)?.component : undefined
   // made puts a file just created here into the list at once (the New
   // menu's dialogs), rather than waiting for the event stream's word,
@@ -540,7 +545,14 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // row's name): the address becomes the folder's, so reloading the
     // page does not open the file again.
     const here = pathOf(location.pathname)
-    if (here !== dir && parent(here) === dir) navigate(routeOf(dir), true)
+    const own = here !== dir && parent(here) === dir
+    if (own || byAddress.current) {
+      // Chosen somewhere else (Recent, a search, Shared): back to there.
+      // Its details are the folder's to show.
+      byAddress.current = false
+      if (!showDetails && cameFrom()) return goBack(routeOf(dir))
+      if (own) navigate(routeOf(dir), true)
+    }
     if (!backToDetails.current) place.again(it.id)
     void reload()
   }
@@ -567,10 +579,18 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     if ((e.key === 'Delete' || e.key === 'Backspace') && selectedRef.current.length) { void remove(selectedRef.current); return true }
     if (e.key === 'F2' && cur && can(cur, P.update | P.delete)) { setDialog({ kind: 'rename', item: cur }); return true }
   }
+  // The file a link of another screen selected (?select=): while it alone is
+  // selected, a phone's Back leads to that screen.
+  const linked = useRef<number | null>(null)
   const sel = useSelection({
     source, version: sorted, reset: dir, columns: view === 'grid' ? cols : 1, keys: filesKeys,
     open: (i) => open(sorted[i]),
     reveal: (i) => (view === 'list' ? listWin : gridWin).scrollTo(i),
+    back: () => {
+      if (linked.current === null) return false
+      goBack('/files/all')
+      return true
+    },
   })
   const selected = useMemo(() => sorted.filter((i) => sel.keys.has(i.id)), [sorted, sel.keys])
 
@@ -599,6 +619,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   })
   const selectedRef = useRef(selected)
   selectedRef.current = selected
+  useEffect(() => { if (selected.length !== 1 || selected[0].id !== linked.current) linked.current = null }, [selected])
 
   useEffect(() => {
     const id = Number(new URLSearchParams(search).get('select'))
@@ -622,6 +643,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     toReveal.current = null
     if (want.select) {
       sel.setKeys([want.id])
+      linked.current = cameFrom() ? want.id : null
       if (!phone) setDetails(sorted[i])
     }
     sel.focusRow(i)
@@ -759,6 +781,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     { label: 'Extract', icon: 'unarchive', hidden: !extractable(it), run: () => withNow([it], (items) => setArchiving({ kind: 'extract', items })) },
     // A PDF's pages as pictures: the workspace's tool, open at once.
     { label: 'Make pictures', icon: 'pictures', hidden: !currentBoot()?.pdf || !!it.crypt || it.mime !== 'application/pdf', run: () => navigate(`/pdf/${it.id}?tool=images`) },
+    { label: 'Sign', icon: 'signature', hidden: !maySign(it), run: () => navigate(`/pdf/signing/sign?file=${it.id}`) },
     { label: 'Request signatures', icon: 'send', hidden: !mayRequest(it), run: () => navigate(requestHref(it.id)) },
     // Pictures' actions and the modules' on one file (Office's Repair a copy).
     ...[...editPictures([it]), ...makeOfPictures([it]), ...registry.selectionActions([it])].map(starts([it])),

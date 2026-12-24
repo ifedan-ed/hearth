@@ -5,6 +5,7 @@
 // The choices are in the address, so back, forward and a reload keep
 // them; the pages loaded are not.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useKept } from '../../lib/kept'
 import { Link, navigate, useSearch } from '../../lib/router'
 import { useRegistry } from '../../shell/registry'
 import type { ScreenProps, SearchContext, SearchPage, SearchResult } from '../../shell/modules'
@@ -172,6 +173,10 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
   // goes on reading where the new page starts.
   const focusAt = useRef(-1)
   const had = useRef(new Set(first.map(keyOf)))
+  // Come back to, the list is as long as it was (Load more).
+  const [length, setLength] = useKept('found', 0)
+  const wanted = useRef(length)
+  useEffect(() => { if (state !== 'busy') setLength(items.length) }, [state, items, setLength])
   // Each source gives a page from its cursor; the next one follows where
   // one ends. An older result than When allows is left out, so a page may
   // bring nothing and the one after it is fetched, a few times at most.
@@ -192,7 +197,7 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
     setError(null)
     try {
       let more = true
-      for (let n = 0, brought = 0; more && n < 5 && !brought; n++) {
+      for (let n = 0, brought = 0; more && (had.current.size < wanted.current || (n < 5 && !brought)); n++) {
         const { source, cursor } = at.current
         const page = await sources[source](cursor)
         if (!live()) return
@@ -204,6 +209,7 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
         if (page.note) setNote(page.note)
         setItems((was) => [...was, ...fresh])
       }
+      wanted.current = 0
       setState(more ? 'more' : 'all')
     } catch (e) {
       if (!live()) return

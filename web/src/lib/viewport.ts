@@ -116,7 +116,9 @@ export function installViewport() {
 // whether to lose changes): it takes a new entry at once.
 type Entry = { id: number; close: () => boolean | void }
 const open: Entry[] = []
-let seq = 0
+// (Loaded again, the page may stand on an entry of an overlay that is gone:
+// a new one never takes its number, or Back would take it for that one.)
+let seq: number = typeof history === 'undefined' ? 0 : history.state?.overlay ?? 0
 
 // True while back is closing overlays: a close that goes to another
 // address (a task's panel closing to the list) replaces the entry back
@@ -130,7 +132,41 @@ let closingFromBack = false
 // opened, an address the person went to). The next back steps over it.
 let staleTop = false
 
+// Every page of the visit has its number in the history (at, lib/router),
+// kept by the entries of the overlays over it; up counts those entries.
+const pageAt = () => history.state?.at as number | undefined
+export const up = (): number => history.state?.up ?? 0
+const above = () => ({ ...history.state, up: up() + 1 })
+// The page the left-behind entry is of.
+let staleAt: number | undefined
+
+// leaving: the page is being left by its own way back (leavePage), so its
+// overlays end with it, unasked. stepping: this step of the history only
+// passes over a left-behind entry; another follows, and no screen is to
+// draw the address between (lib/router).
+// uncovered: it closed an overlay, and the page under it stays.
+let leaving = false
+let stepping = false
+let uncovered = false
+export const isLeaving = () => leaving
+export const isStepping = () => stepping
+export const isUncovered = () => uncovered
+
+/** Leaves the page by the history: past its overlays' entries, to the page
+ * before it. */
+export function leavePage() {
+  leaving = true
+  history.go(-1 - up())
+}
+
+function step() {
+  stepping = true
+  history.back()
+}
+
 if (typeof window !== 'undefined') {
+  // Left for a page outside, and come back to as it stood.
+  window.addEventListener('pageshow', () => { leaving = false })
   window.addEventListener('popstate', (e) => {
     // Only the browser's own back and forward (a script may dispatch its
     // own popstate after a pushState, as a test does to move the router).
@@ -141,9 +177,15 @@ if (typeof window !== 'undefined') {
     // sidebar, or Back would take the person straight back to editing.
     // Keep staleTop across a run of closed overlays. Only reaching a
     // live entry tells us whether this Back closed anything.
-    if (at && !open.some((e) => e.id === at)) return history.back()
+    stepping = uncovered = false
+    if (at && !open.some((e) => e.id === at)) return step()
     const wasStale = staleTop
     staleTop = false
+    if (leaving) {
+      leaving = false
+      while (open.length && open[open.length - 1].id > at) open.pop()
+      return
+    }
     // Close every overlay above the entry landed on, newest first.
     let closed = 0
     const kept: Entry[] = []
@@ -161,24 +203,26 @@ if (typeof window !== 'undefined') {
     // anything it opens to ask (whose own entry goes above it).
     for (const e of kept) {
       open.push(e)
-      history.pushState({ ...history.state, overlay: e.id }, '')
+      history.pushState({ ...above(), overlay: e.id }, '')
     }
     if (kept.length) return
+    uncovered = closed > 0
     // Stepping off a stale top entry closed nothing, so go on.
-    if (wasStale && closed === 0) history.back()
+    if (wasStale && closed === 0 && pageAt() === staleAt) step()
   })
 }
 
 /**
- * Whether a navigation now should replace the current entry (lib/router):
- * it belongs to an overlay (open or left behind), or back is closing one.
- * Called as the navigation happens, so the entry it replaces is no longer
- * a left-behind one.
+ * How a navigation now takes its entry (lib/router): '' in the page's own,
+ * as back is closing an overlay to go elsewhere; 'replaceState' in that of
+ * an overlay (open or left behind), which gives way to the new page; or in
+ * a new one.
  */
-export function replaceOnNavigate(): boolean {
-  const replace = closingFromBack || (typeof history !== 'undefined' && !!history.state?.overlay)
+export function entryFor(): '' | 'replaceState' | 'pushState' {
+  if (closingFromBack) return ''
+  if (!history.state?.overlay) return 'pushState'
   staleTop = false
-  return replace
+  return 'replaceState'
 }
 
 /**
@@ -199,15 +243,17 @@ export function useBackCloses(isOpen: boolean, close: () => boolean | void, desk
     open.push(entry)
     // Reuse a closed entry between edits of the same document. Adding
     // an entry per save would eventually evict the previous page.
-    const state = { ...history.state, overlay: entry.id }
-    if (desktop && staleTop) history.replaceState(state, '')
-    else history.pushState(state, '')
+    if (desktop && staleTop) history.replaceState({ ...history.state, overlay: entry.id }, '')
+    else history.pushState({ ...above(), overlay: entry.id }, '')
     staleTop = false
     return () => {
       const i = open.indexOf(entry)
       if (i < 0) return // closed by back: its entry is gone already
       open.splice(i, 1)
-      if (history.state?.overlay === entry.id) staleTop = true
+      if (history.state?.overlay === entry.id) {
+        staleTop = true
+        staleAt = pageAt()
+      }
     }
   }, [isOpen, desktop])
 }

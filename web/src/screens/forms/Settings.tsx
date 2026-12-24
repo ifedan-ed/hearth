@@ -128,7 +128,7 @@ export default function FormSettings({ form, onStatus, putSettings, flusher, wai
     // Nothing left to save on leaving.
     if (timer.current) clearTimeout(timer.current)
     pending.current = {}
-    navigate('/forms')
+    navigate('/forms', true)
   })
   // Choosing people needs the audience saved first: what waits is sent,
   // and the dialog opens once the last save has landed.

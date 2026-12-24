@@ -94,10 +94,10 @@ test('a library PDF opens in the PDF workspace and comes back to the library', a
   await page.getByLabel('Files to upload').setInputFiles({ name, mimeType: 'application/pdf', buffer })
   const row = page.getByRole('grid', { name: 'Files' }).getByRole('row').filter({ hasText: name })
   await row.getByRole('button', { name }).click()
-  await expect(page).toHaveURL(/\/pdf\/\d+\?from=/)
+  await expect(page).toHaveURL(/\/pdf\/\d+$/)
   await expectPrintedPage(page.locator(canvasOf(1)).first())
   await expect(page.getByText('Read only')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: /^Back/ }).click()
   await expect(page).toHaveURL(url)
   // Its details are a press away on the row, with what a library adds.
   await row.getByRole('button', { name: 'Details' }).click()
@@ -144,9 +144,9 @@ test('a library link waits for its folder and a stale selection cannot open a re
     release()
   }
   // The one in Reports (two pages), not its namesake at the top.
-  await expect(page).toHaveURL(new RegExp(`/pdf/${selected.id}\\?`))
+  await expect(page).toHaveURL(new RegExp(`/pdf/${selected.id}$`))
   await expectPrintedPage(workspace)
-  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: /^Back/ }).click()
   await expect(page).toHaveURL(url + '?path=%2FReports')
 
   // Replace the file outside the tab, then follow its old row.
@@ -158,7 +158,7 @@ test('a library link waits for its folder and a stale selection cannot open a re
   // The row still names the file chosen, wherever it is now: never the
   // one that took its name.
   await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'Review.pdf' }).click()
-  await expect(page).toHaveURL(new RegExp(`/pdf/${selected.id}\\?`))
+  await expect(page).toHaveURL(new RegExp(`/pdf/${selected.id}$`))
   await expect(page.getByText('Original.pdf').first()).toBeVisible()
 
   // A fresh listing must also reject the old id in a shared link.
@@ -202,10 +202,10 @@ test('a PDF under review cannot switch revisions while the folder refreshes', as
   await page.reload()
   await listing
   await row.click()
-  await expect(page).toHaveURL(new RegExp(`/pdf/${first.id}\\?`))
+  await expect(page).toHaveURL(new RegExp(`/pdf/${first.id}$`))
   await expectPrintedPage(page.locator(canvasOf(1)).first())
   // Back lands on its details, bound to the revision just read.
-  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: /^Back/ }).click()
   const side = page.getByRole('complementary', { name: 'File details' })
   await expect(side.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
   await shot(page, info, 'spaces-library-review')

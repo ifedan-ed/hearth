@@ -26,9 +26,9 @@ Signing.
 
 Across the top of the workspace are:
 
-- Back to files (Back when you opened the PDF from the PDF app, which it
-  returns to), the file's name, and on the right Read (opens the PDF in
-  the [Reader](reader.md)), Sign, Save, Print and
+- Back, which names where it leads (Back to Files, Back to Talk): to where
+  you opened the PDF, as you left it. Then the file's name, and on the right
+  Read (opens the PDF in the [Reader](reader.md)), Sign, Save, Print and
   Download.
 - The toolbar. Its first group sets what a click on a page does: Select
   and fill in, Highlight, Draw, Text box, Stamp, Comment and Tick or cross.
@@ -519,7 +519,7 @@ editor. If saving fails, the editor stays open so you can try again.
 Going back with unsaved edits asks whether to discard them.
 
 1. Open the PDF and click Sign in the bar, or go to the PDF app, then
-   Signing > Sign a PDF.
+   Signing > Sign a PDF, or the PDF's menu in Files, then Sign.
 2. Click on the page where your signature goes. Until you do, a faint
    copy of it follows the pointer (on a touch screen, it stands on the
    first page); 1. Where says Not placed. The document's own empty

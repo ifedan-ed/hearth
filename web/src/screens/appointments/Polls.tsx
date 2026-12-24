@@ -11,6 +11,7 @@ import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Copy, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import { allZones, dayOf, format, instantOf, wallAt } from '../calendar/tz'
 import { aapi, minutesText, type Collection, type Poll, type PollInput } from './aapi'
 import { timeSpan, zoneLabel, type DisplayZone } from './time'
@@ -225,7 +226,7 @@ export function PollDetail({ id, zone, fallback, me }: DisplayZone & { id: numbe
     if (!(await ask(`Delete “${poll.title}”?`, 'Delete'))) return
     await aapi.deletePoll(poll.id)
     toast('Deleted')
-    if (body.current) navigate('/appointments/polls')
+    if (body.current) navigate('/appointments/polls', true)
   })
   const removeVote = (vote: number, name: string) => act.run(async () => {
     if (!(await ask(`Remove ${name}'s answers?`, 'Remove'))) return
@@ -233,9 +234,9 @@ export function PollDetail({ id, zone, fallback, me }: DisplayZone & { id: numbe
     await reload()
   })
   return (
-    <Page title={poll.title} action={
+    <Page title={poll.title} back={<BackButton parent="/appointments/polls" />} action={
       <div className="toolbar">
-        {!poll.closed && <IconButton icon="pencil" disabled={act.busy} label="Edit poll" onClick={() => { act.setError(null); navigate(`/appointments/polls/${poll.id}?edit=1`, true) }} />}
+        {!poll.closed && <IconButton icon="pencil" disabled={act.busy} label="Edit poll" onClick={() => { act.setError(null); navigate(`/appointments/polls/${poll.id}?edit=1`) }} />}
         <IconButton icon="trash" disabled={act.busy} label="Delete poll" onClick={() => void remove()} />
       </div>
     }>

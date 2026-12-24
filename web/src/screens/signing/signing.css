@@ -186,7 +186,6 @@
 }
 /* The header's back arrow is a button here (back where the person came
    from), drawn as the link-style back arrow of other pages. */
-.page-head button.back { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
 /* The file's name on one line, cut short rather than wrapped. */
 .app-page:has(.sign-self) .page-head h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 

@@ -9,9 +9,9 @@
 // /mail/compose?to=<address> (a person card's Send mail), /mail/settings/...,
 // and /mail/compose?window=1[&draft=<account>:<email>]: the composer alone
 // in a browser window of its own (its "Open in a new window").
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Boot } from '../../api/client'
-import { navigate, useSearch } from '../../lib/router'
+import { cameFrom, goBack, navigate, readdress, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
@@ -88,7 +88,7 @@ function startOnce(initial: MailBoot | undefined): Promise<void> {
     if (legacy) navigate(composeHref(legacy), true)
     // The query did its work (a sign-in coming back, a link to open); a
     // message to write is read once mail has started.
-    else if (location.search && !params.get('open') && !(location.pathname === '/mail/compose' && !ownWindow)) history.replaceState(history.state, '', location.pathname)
+    else if (location.search && !params.get('open') && !(location.pathname === '/mail/compose' && !ownWindow)) readdress(location.pathname)
   }
   return booting
 }
@@ -141,15 +141,25 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
       waitingLink = null
     }
   }, [path, search, state.booted, live])
+  // asked: the conversation a link on another screen opened. On a phone,
+  // where it covers the list, its Back leads to that screen.
+  const asked = useRef<string | null>(null)
+  const leave = useCallback(() => {
+    const from = asked.current !== null && asked.current === state.selectedThread
+    asked.current = null
+    closeThread()
+    if (from) goBack('/mail')
+  }, [])
   // A link into a message (a notification, the top bar's search).
   useEffect(() => {
     const ref = new URLSearchParams(search).get('open')
     if (state.booted && ref && account(ref.split(':')[0])?.connected) {
-      void openMessage(ref)
+      const elsewhere = !!cameFrom() && !cameFrom().startsWith('/mail')
+      void openMessage(ref).then(() => { asked.current = elsewhere ? state.selectedThread : null })
       // The query did its work: taken off through the router (in place,
       // the window left where it is), so useSearch hears of it and the
       // same link clicked again is a change, acted on again.
-      navigate(location.pathname, true, false, true)
+      navigate(location.pathname, true, true)
     }
   }, [search, state.booted])
   useUsable(state.booted)
@@ -181,7 +191,7 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   // open conversation is an overlay like the others (lib/viewport.ts), so a
   // dialog closed over it does not close it too.
   const reading = state.selectedThread !== null
-  useBackCloses(layout === 'phone' && reading, closeThread)
+  useBackCloses(layout === 'phone' && reading, leave)
 
   if (failed) return <AppFrame><div className="app-page"><div className="error-text" role="alert">{failed}</div></div></AppFrame>
   if (!state.booted && !state.view) return <Loading />
@@ -203,7 +213,7 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
       ) : (
         <>
           <MessageList />
-          <Reader layout={layout} />
+          <Reader layout={layout} onBack={leave} />
           {layout !== 'desktop' && !reading && !composer.open && (
             <button type="button" className="mail-fab" aria-label="New message" onPointerDown={warmComposer} onClick={() => compose()}><Icon name="pencil" size={22} /></button>
           )}

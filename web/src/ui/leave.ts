@@ -5,50 +5,56 @@
 // editor holds a history entry (useBackCloses), so back lands on the
 // editor itself and asks; No keeps everything typed.
 //
-// Leaving (after Save, or Discard) goes through go(), which hands that
-// entry back first: otherwise the next back would return to the editor
-// the person just left.
+// Leaving after Save goes through go(), which hands that entry back
+// first: otherwise the next back would return to the editor the person
+// just left. Cancel, and Discard, go back to where the person came from
+// (lib/router.tsx, goBack), cancelTo when that was outside Hearth.
 import { useRef } from 'react'
-import { navigate } from '../lib/router'
+import { goBack, navigate } from '../lib/router'
 import { handheld, useBackCloses } from '../lib/viewport'
 import { ask } from './ui'
 
-// An editor that is also a viewer can opt into guarding desktop Back
-// and returning through actual history after confirmation. Its own
-// Back button still returns to cancelTo.
-type HistoryGuard = { busy: boolean; back: () => void }
+// An editor that is also a viewer guards a computer's Back too (viewer);
+// busy: a save is under way, and Back waits for it. back goes on with the
+// browser's Back, once the page no longer asks about leaving itself.
+type Viewer = { busy: boolean; back: () => void }
 
-export function useLeaveGuard(dirty: boolean, cancelTo: string, question: string, browser?: HistoryGuard) {
+export function useLeaveGuard(dirty: boolean, cancelTo: string, question: string, viewer?: Viewer) {
   // Where to go once back has taken the entry away (go's second half).
   const target = useRef<string | null>(null)
   const held = useRef(false)
-  held.current = dirty && (!!browser || handheld())
+  held.current = dirty && (!!viewer || handheld())
   const go = (to: string) => {
     if (!held.current) return navigate(to, true)
     target.current = to
     history.back()
   }
+  const cancel = async () => {
+    if (!dirty || (await ask(question, 'Discard'))) goBack(cancelTo)
+  }
   useBackCloses(dirty, () => {
     if (target.current !== null) {
       const to = target.current
       target.current = null
-      // An editor opening another screen leaves its own page on the
+      // A viewer opening another screen leaves its own page on the
       // stack. Wait until Back has consumed the guard and the dialogs
       // above it. Otherwise a phone's Forward lands on a closed dialog.
-      if (browser && to !== cancelTo) queueMicrotask(() => navigate(to))
-      else navigate(to, true, !!browser)
+      if (viewer) queueMicrotask(() => navigate(to))
+      else navigate(to, true)
       return true
     }
     // A desktop dialog has no history entry of its own. Never replace
     // its question with another while a save or a decision is pending.
-    if (browser && (browser.busy || document.querySelector('dialog[open]'))) return false
+    if (viewer && (viewer.busy || document.querySelector('dialog[open]'))) return false
     void ask(question, 'Discard').then((yes) => {
-      if (yes) browser ? browser.back() : go(cancelTo)
+      if (yes) viewer ? viewer.back() : goBack(cancelTo, true)
     })
     return false
-  }, !!browser)
-  const cancel = async () => {
-    if (!dirty || (await ask(question, 'Discard'))) go(cancelTo)
-  }
+  }, !!viewer)
   return { go, cancel }
 }
+
+/** closePanel closes what is open beside its list at an address of its own
+ * (a task, a card): to the list, on a computer; on a phone, where it covers
+ * the list as a page does, its close is Back. */
+export const closePanel = (list: string) => handheld() ? goBack(list) : navigate(list, true)

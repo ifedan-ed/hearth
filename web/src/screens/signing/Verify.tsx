@@ -9,6 +9,7 @@ import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { Badge, Button, Empty, Loading, Page } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import { PdfPicker } from './Picker'
 import { sapi, type Verification } from './sapi'
 
@@ -34,7 +35,7 @@ function Report({ file }: { file: number }) {
   useUsable(data !== null || error !== null)
   if (error) return <NoAccess what="file" error={error} />
   return (
-    <Page title={data ? `Signatures in ${data.name}` : 'Verify'} action={<Button onClick={() => navigate('/pdf/signing/verify')}>Another file</Button>}>
+    <Page title={data ? `Signatures in ${data.name}` : 'Verify'} back={<BackButton parent="/pdf/signing/verify" />} action={<Button onClick={() => navigate('/pdf/signing/verify')}>Another file</Button>}>
       {!data && <Loading />}
       {data && <Signatures v={data} />}
     </Page>

@@ -43,7 +43,7 @@ go build -o /dev/null ./cmd/hearth ./cmd/hearth-jail
 # The full suite's shards stay independent of its startup and memory.
 for spec in "$@"; do
   case "${spec##*/}" in
-    spaces-library.spec.ts|references-office.spec.ts|office*.spec.ts|slides-office.spec.ts) ;;
+    spaces-library.spec.ts|references-office.spec.ts|back-everywhere-apps.spec.ts|office*.spec.ts|slides-office.spec.ts) ;;
     *) continue ;;
   esac
   export E2E_OFFICE_DIR="$PWD/.work/office"

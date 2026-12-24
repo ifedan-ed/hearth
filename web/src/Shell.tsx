@@ -8,6 +8,9 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { setHooks, type Boot } from './api/client'
 import { forgetDeviceKeys } from './lib/devicekeys'
 import { connect, disconnect, on } from './lib/events'
+// Back finds each page as it was left: importing it starts it. On the first
+// page, since many screens share it: alone it was a request more on each.
+import './lib/kept'
 import { followInApp } from './lib/mailtoLinks'
 import { navigate, usePath } from './lib/router'
 import { registry } from './modules'

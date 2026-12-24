@@ -8,14 +8,15 @@
 import { offered } from '../../lib/boot'
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { arrival, Link, navigate } from '../../lib/router'
+import { arrival, goBack, Link, navigate } from '../../lib/router'
+import { useBackLabel } from '../../shell/back'
+import { keptPage } from './keptPage'
 import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
 import { download, filesApi, urls } from '../files/fapi'
-import { fromOf } from '../../lib/from'
 import { parent, routeOf } from '../files/paths'
 import { ApiError } from '../../api/client'
 import type { Needs } from './needs'
@@ -72,18 +73,6 @@ export type Mode =
   | 'comment' | 'stamp' | 'edit' | 'field' | 'redact' | 'crop' | 'marks' | 'fill' // the server's tools
 
 // A scanned page can take a tick even if field detection is unavailable.
-// keptPage reads the page a PDF was last seen at in this tab (0: none),
-// or keeps it.
-function keptPage(id: number, page?: number): number {
-  const key = 'hearth-pdf-page:' + id
-  try {
-    if (page) sessionStorage.setItem(key, String(page))
-    return Number(sessionStorage.getItem(key)) || 0
-  } catch {
-    return 0
-  }
-}
-
 const noFields: Needs = { counts: { fill: 0, sign: 0 }, pages: 0, version: 0, fields: [], signatures: [], suggestions: [] }
 
 const editorOf: Partial<Record<Mode, number>> = {
@@ -252,7 +241,8 @@ export default function Workspace({ path }: ScreenProps) {
   // Come back to (from Sign, Request signatures, Read), it is the page
   // that was in view, kept for this tab.
   const restore = useRef(Math.max(1, (arrival() === 'pop' && keptPage(id)) || Number(new URLSearchParams(location.search).get('page')) || 1))
-  useEffect(() => { if (surface) keptPage(id, page) }, [id, page, surface])
+  // Once its pages are there: until then page is the first one's.
+  useEffect(() => { if (surface?.viewer.pagesCount) keptPage(id, page) }, [id, page, surface])
   // The zoom and scroll a change was made at, for its new version
   // (pagesinit), and keepView, which notes them.
   const kept = useRef<{ scale: number; top: number; left: number } | null>(null)
@@ -279,7 +269,7 @@ export default function Workspace({ path }: ScreenProps) {
     const s = makeSurface(box.current)
     // The view to come back to a second time (pagesloaded, below), until
     // the person moves the view themselves.
-    let again: { top: number; left: number } | null = null
+    let again: { top: number; left: number } | { page: number } | null = null
     s.bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
     s.bus.on('scalechanging', (e: { scale: number }) => { setZoom(e.scale); setTick((t) => t + 1) })
     // Entering a drawing mode can finish after a redraw, by which
@@ -303,9 +293,9 @@ export default function Workspace({ path }: ScreenProps) {
         s.viewer.container.scrollLeft = v.left
         again = { top: v.top, left: v.left }
       } else {
-        again = null
+        again = { page: Math.min(restore.current, s.viewer.pagesCount) }
         s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
-        s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
+        s.viewer.currentPageNumber = again.page
       }
       // pdf.js starts each document in no editing mode: a drawing tool
       // chosen before is put down, so the toolbar says what a press does
@@ -337,6 +327,10 @@ export default function Workspace({ path }: ScreenProps) {
       const a = again
       again = null
       if (!a) return
+      if ('page' in a) {
+        if (s.viewer.currentPageNumber !== a.page) s.viewer.currentPageNumber = a.page
+        return
+      }
       const c = s.viewer.container
       c.scrollTop = a.top
       c.scrollLeft = a.left
@@ -1024,25 +1018,23 @@ export default function Workspace({ path }: ScreenProps) {
     return !addedText || editMode.commitText()
   }
 
-  // Back to files returns to the folder. Browser Back returns to the
-  // previous address, which may instead be a search or the PDF home.
-  // Disarm both history and reload guards before resuming that Back.
-  const [from] = useState(() => fromOf(location.search))
-  const folder = from ?? (info ? routeOf(parent(info.path)) : '/files')
-  const previous = useRef(history.length > 1)
-  const [backing, setBacking] = useState(false)
+  // Back, the bar's and the browser's, returns to where the PDF was opened
+  // from; opened from outside Hearth, to its folder.
+  const folder = info ? routeOf(parent(info.path)) : '/files'
+  const backWords = useBackLabel(folder)
   const [continuing, setContinuing] = useState(false)
   const working = busy || saving || continuing
+  // The browser's Back, held by the question, goes on once the guards of
+  // the history and of a load are off.
+  const [backing, setBacking] = useState(false)
   const held = !backing && (pending || working)
-  const leave = useLeaveGuard(held, folder, 'Discard your unsaved changes to this PDF?', {
-    busy: working, back: () => previous.current ? setBacking(true) : navigate(folder, false, true),
-  })
+  const leave = useLeaveGuard(held, folder, 'Discard your unsaved changes to this PDF?', { busy: working, back: () => setBacking(true) })
   useEffect(() => held ? holdPage(() => true, true) : undefined, [held])
-  useEffect(() => { if (backing) history.back() }, [backing])
+  useEffect(() => { if (backing) goBack(folder, true) }, [backing])
   const back = () => {
     if (working) return
     if (pending) void leave.cancel()
-    else navigate(folder, false, true)
+    else goBack(folder)
   }
 
   // Sign and Read open the stored version. A cancelled save or a late
@@ -1198,8 +1190,7 @@ export default function Workspace({ path }: ScreenProps) {
   // the outline was not to be found); under 375 px, with the editing
   // tools there too (seven tools and Save need 364 px), Sign makes room
   // for it and goes under More.
-  // Asking others to sign comes back here, to the page in view.
-  const requesting = requestHref(id, `/pdf/${id}${page > 1 ? `?page=${page}` : ''}`)
+  const requesting = requestHref(id)
   const sign: PhoneItem = { label: 'Sign', icon: 'signature', run: () => void openNext(`/pdf/signing/sign?file=${id}`) }
   const signInMore = cramped && canEdit && outline.length > 0
   const phoneAfter: PhoneItem[] = [
@@ -1250,7 +1241,7 @@ export default function Workspace({ path }: ScreenProps) {
             (lib/inApp), so on a phone there is no row of them at all. */}
         {!(narrow && inApp) && (
           <div className="pdf-bar">
-            {!inApp && <IconButton icon="back" label={from ? 'Back' : 'Back to files'} onClick={back} />}
+            {!inApp && <IconButton icon="back" label={backWords} onClick={back} />}
             {!inApp && <span className="pdf-name" title={info?.name}>{info?.name ?? ''}</span>}
             {!narrow && badges}
             <span className="pdf-spacer" />

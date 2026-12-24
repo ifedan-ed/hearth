@@ -192,9 +192,8 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     await expect(page.getByRole('dialog', { name: label, exact: true }).locator('pre')).toBeVisible()
     await expect(page.locator('.files-main [data-sel-index]').first()).toBeVisible()
     await page.goBack()
-    // Back closes the reader over the folder first.
+    // Not to the folder it is in: it was chosen in Links.
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.goBack()
     await expect(page).toHaveURL(/\/files\/shared\/links$/)
     await backAt(page, item, before, item.getByRole('link', { name: label, exact: true }))
   })

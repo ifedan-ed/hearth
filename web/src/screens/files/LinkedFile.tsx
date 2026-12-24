@@ -62,7 +62,7 @@ export default function LinkedFile({ target, close }: { target: number | string;
   const Opener = item && openerFor(registry, item)?.component
   return item && Opener && createPortal(
     <Suspense fallback={<Loading />}>
-      <Opener item={item} items={[item]} from={location.pathname + location.search} onOpen={setItem}
+      <Opener item={item} items={[item]} onOpen={setItem}
         onClose={close} onDetails={(it) => {
           close()
           navigate(`${routeOf(parent(it.path))}?details=${it.id}&name=${encodeURIComponent(it.name)}`)

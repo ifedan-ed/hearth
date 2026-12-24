@@ -9,10 +9,11 @@
 // new text field would count as a change to what they signed).
 import { useState, type ReactNode } from 'react'
 import { useData } from '../../lib/data'
-import { Link, navigate } from '../../lib/router'
+import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import type { Rules } from '../pdf/rules'
 import { PdfPages } from './PdfPages'
 import { fieldWords, requestDocURL, sapi, type Box, type FieldKind, type Request } from './sapi'
@@ -23,7 +24,7 @@ type Placed = { kind: FieldKind; box: Box; label: string; rules?: Rules }
 export default function AddSigner({ id }: { id: number }) {
   const { data: r, error } = useData(() => sapi.request(id), [id])
   useUsable(r !== null || error !== null)
-  const back = <Link href={`/pdf/signing/requests/${id}`} className="icon-btn" aria-label="Back to the request">‹</Link>
+  const back = <BackButton parent={`/pdf/signing/requests/${id}`} />
   if (error) return <NoAccess what="signing" error={error} />
   if (!r) return <Loading />
   if (r.status !== 'active') return <Page title="Add signer" back={back}><p className="error-text" role="alert">This signing request is no longer open</p></Page>
@@ -53,7 +54,7 @@ function Compose({ r, back }: { r: Request; back: ReactNode }) {
       fields: fields.map((f) => ({ signer: 0, kind: f.kind, box: f.box, label: f.label || undefined, rules: f.kind === 'text' ? f.rules : undefined })),
     })
     toast('Signer added')
-    navigate(`/pdf/signing/requests/${r.id}`)
+    navigate(`/pdf/signing/requests/${r.id}`, true)
   })
   const change = (i: number, patch: Partial<Placed>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)))
   const remove = (i: number) => { setFields(fields.filter((_, j) => j !== i)); setPicked(null) }

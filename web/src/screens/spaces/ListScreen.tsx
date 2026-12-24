@@ -8,6 +8,7 @@ import { api, ApiError } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useKept } from '../../lib/kept'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { NoAccess } from '../../shell/noaccess'
@@ -27,7 +28,7 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 
 export default function ListScreen({ ctx, listId, item }: { ctx: SpaceCtx; listId: number; item?: number }) {
   const { space } = ctx
-  const [viewId, setViewId] = useState(0)
+  const [viewId, setViewId] = useKept('view', 0)
   const [open, setOpen] = useState<number | undefined>(item)
   const [names, setNames] = useState<Names>({ people: {}, lookups: {} })
   const [refresh, setRefresh] = useState(0)

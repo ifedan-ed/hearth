@@ -11,7 +11,7 @@
 // nowhere else.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
-import { navigate, useSearch } from '../../lib/router'
+import { goBack, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
@@ -72,7 +72,7 @@ export default function ImmichPhotos({ sides }: { sides: ReactNode }) {
       <div className="ft-bar">
         {sides}
         {inside || at.im === 'search'
-          ? <><IconButton icon="back" label={at.im === 'albums' ? 'Albums' : at.im === 'people' ? 'People' : 'All photos'} onClick={() => go(inside ? { im: at.im } : {})} />
+          ? <><IconButton icon="back" label={at.im === 'albums' ? 'Albums' : at.im === 'people' ? 'People' : 'All photos'} onClick={() => goBack(hrefOf(inside ? { im: at.im } : {}))} />
             <h2 className="ip-title">{at.im === 'search' ? 'Search' : title}</h2></>
           : <Button kind="ghost" icon="chevronDown" className="ft-mode" aria-haspopup="menu"
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }) }}>
@@ -249,8 +249,7 @@ function Grid({ lib, setLib, empty, head, at, can, onTools, onSelecting }: GridP
   ]
   const close = () => {
     scrollTo.current?.(at.photo)
-    if (history.length > 1) history.back()
-    else navigate(hrefOf({ ...at, photo: -1 }), true)
+    goBack(hrefOf({ ...at, photo: -1 }))
   }
   return (
     <>

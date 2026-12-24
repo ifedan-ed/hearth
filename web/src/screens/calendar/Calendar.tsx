@@ -7,7 +7,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ApiError, type Boot } from '../../api/client'
 import { on, onCatchUp } from '../../lib/events'
 import { usePhone } from '../../lib/media'
-import { navigate, useSearch } from '../../lib/router'
+import { kept } from '../../lib/kept'
+import { arrival, cameFrom, goBack, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, IconButton, Loading, toast } from '../../ui/ui'
@@ -94,7 +95,9 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   // event was not among its day's.
   const [loaded, setLoaded] = useState('')
   const [noEvent, setNoEvent] = useState(false)
-  const [editing, setEditing] = useState<Editing | null>(null)
+  // An event left open (for its file, its meeting) is open again on Back.
+  const [editing, setEditing] = useState<Editing | null>(() => arrival() === 'pop' && kept().event as Editing || null)
+  useEffect(() => { kept().event = editing?.kind === 'open' ? editing : undefined }, [editing, path])
   const [scopeAsk, setScopeAsk] = useState<{ verb: string; following: boolean; resolve: (s: Scope | null) => void } | null>(null)
   const range = rangeOf(view, day, weekStart)
   const from = dayStart(range.first, tz)
@@ -156,7 +159,9 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   // Copilot): that event opens once its day's events are in. Read on
   // each new address (Calendar may already be open beside the panel);
   // the address keeps it, so a reload or a copied link opens it again.
+  // linked: closed, it leads back to where the link was (a meeting).
   const wantedEvent = useRef<string | null>(null)
+  const linked = useRef(false)
   const search = useSearch()
   const [eventTick, setEventTick] = useState(0)
   useEffect(() => {
@@ -180,6 +185,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
     }
     setNoEvent(false)
     wantedEvent.current = null
+    linked.current = !!cameFrom()
     setEditing({ kind: 'open', occ })
   }, [events, eventTick, loaded, from, to])
 
@@ -371,7 +377,12 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
       {editing && (
         <Suspense fallback={null}>
           <Editor editing={editing} tz={tz} collections={collections ?? []} askScope={askScope}
-            close={(changed) => { setEditing(null); if (changed) void loadEvents() }} />
+            close={(changed) => {
+              setEditing(null)
+              if (linked.current) goBack('/calendar')
+              else if (changed) void loadEvents()
+              linked.current = false
+            }} />
         </Suspense>
       )}
       <ScopeDialog ask={scopeAsk} done={(s) => { scopeAsk?.resolve(s); setScopeAsk(null) }} />

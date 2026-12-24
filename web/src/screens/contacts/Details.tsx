@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
-import { Link, navigate } from '../../lib/router'
+import { goBack, Link, navigate } from '../../lib/router'
 import { Icon, type IconName } from '../../ui/icons'
 import { EditorBar } from '../../ui/editorbar'
 import { NoAccess } from '../../shell/noaccess'
@@ -132,7 +132,7 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
 }
 
 function Back() {
-  return <span className="only-phone"><IconButton icon="back" label="Back to the list" onClick={() => navigate('/contacts')} /></span>
+  return <span className="only-phone"><IconButton icon="back" label="Back to the list" onClick={() => goBack('/contacts')} /></span>
 }
 
 function Fact({ icon, label, value, href }: { icon: IconName; label: string; value: string; href?: string }) {

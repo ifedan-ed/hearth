@@ -12,6 +12,7 @@ import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Copy, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import { parent, routeOf } from '../files/paths'
 import { requestDocURL, requestRecordURL, sapi, statementURL, statusWords, verifyWords, type Request, type Signer } from './sapi'
 import { blankSigner, signerBody, signerComplete, SignerFields } from './SignerForm'
@@ -46,7 +47,7 @@ export default function RequestView({ id }: { id: number }) {
     } else {
       if (!(await ask('Delete this request and its trail? The signed files in Files stay.', 'Delete'))) return
       await sapi.remove(id)
-      navigate('/pdf/signing/sent')
+      navigate('/pdf/signing/sent', true)
     }
   })
   if (error) return <NoAccess what="signing" error={error} />
@@ -55,7 +56,7 @@ export default function RequestView({ id }: { id: number }) {
   // Finish without the rest: placeholders left, everyone named has signed.
   const rest = open && (r.signers ?? []).some((s) => s.status === 'unassigned') && !(r.signers ?? []).some((s) => s.status === 'waiting' || s.status === 'pending')
   return (
-    <Page title={r.name} back={<Link href="/pdf/signing/sent" className="icon-btn" aria-label="Back to Sent">‹</Link>}>
+    <Page title={r.name} back={<BackButton parent="/pdf/signing/sent" />}>
       <div className="stack sign-request">
         <div className="row wrap">
           <Badge tone={r.status === 'completed' ? 'ok' : r.status === 'active' ? 'accent' : 'warn'}>{statusWords[r.status]}</Badge>

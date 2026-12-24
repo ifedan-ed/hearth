@@ -19,7 +19,8 @@ Hearth Office reads and writes:
 Select the file in [Files](files.md). It opens full screen under
 Hearth's header, with a slim bar above the editor:
 
-- Back to files, on the left;
+- Back, on the left, to where you opened the document (Back to Files, Back
+  to Talk);
 - Versions (the file's earlier versions) and Share, on the right.
 
 When a document opens for reading only, the bar has Edit. Click Edit to
@@ -31,7 +32,7 @@ Hearth Office writes the file back to Files each time you click Save in
 the editor, and when the last person editing closes the file. Each save
 is a new version in Files, so you can always go back.
 
-When you use Back to files, Hearth waits for the editor to send your
+When you use Back, Hearth waits for the editor to send your
 last changes, including citations that are still being formatted.
 If you see Saving changes, choose Keep editing to stay in the document.
 If Hearth cannot confirm the save, it keeps the document open. Check

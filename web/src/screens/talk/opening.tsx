@@ -2,8 +2,8 @@
 // made in it) or a file just made from the + menu. A whiteboard opens in
 // the sketch editor for anyone who may change it, the others in the
 // picture viewer; any other file opens with Files' own opener for it,
-// told where it was opened from, so Office's Back returns to the chat
-// (lib/from.ts) and a viewer drawn over the page closes back to it. A card
+// whose Back returns to the chat, and a viewer drawn over the page closes
+// back to it. A card
 // that is not a file (a page, a conversation) goes to its address. Its own
 // chunk, fetched when something is first opened.
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -26,13 +26,13 @@ const UPDATE = 2
 
 const isSketch = (name: string) => /\.excalidraw\.png$/i.test(name)
 
-export default function Opened({ what, room, onClose }: { what: Opening; room: number; onClose: () => void }) {
+export default function Opened({ what, onClose }: { what: Opening; onClose: () => void }) {
   if ('create' in what) return createPortal(<Suspense fallback={null}><Sketch create={what.create} title={what.title} onClose={onClose} /></Suspense>, document.body)
-  return <OpenFile what={what} room={room} onClose={onClose} />
+  return <OpenFile what={what} onClose={onClose} />
 }
 
 // OpenFile opens a card's file or a file in hand.
-function OpenFile({ what, room, onClose }: { what: { card: Card } | { item: Item }; room: number; onClose: () => void }) {
+function OpenFile({ what, onClose }: { what: { card: Card } | { item: Item }; onClose: () => void }) {
   const registry = useRegistry()
   const [item, setItem] = useState<Item | null>('item' in what ? what.item : null)
   // A card names the file by id: its place differs for each member (the
@@ -57,7 +57,6 @@ function OpenFile({ what, room, onClose }: { what: { card: Card } | { item: Item
     }
   }, [what, onClose])
   if (!item) return null
-  const from = `/talk/r/${room}`
   if (isSketch(item.name) && item.permissions & UPDATE) {
     return createPortal(<Suspense fallback={null}><Sketch path={item.path} title={item.name} onClose={onClose} /></Suspense>, document.body)
   }
@@ -65,7 +64,7 @@ function OpenFile({ what, room, onClose }: { what: { card: Card } | { item: Item
   if (!Opener) return null
   return createPortal(
     <Suspense fallback={null}>
-      <Opener item={item} items={[item]} from={from} onOpen={setItem} onClose={onClose} onDetails={(it) => navigate(`/files/id/${it.id}`)} />
+      <Opener item={item} items={[item]} onOpen={setItem} onClose={onClose} onDetails={(it) => navigate(`/files/id/${it.id}`)} />
     </Suspense>,
     document.body,
   )

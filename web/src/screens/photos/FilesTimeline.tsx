@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ApiError } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { on } from '../../lib/events'
-import { navigate, useSearch } from '../../lib/router'
+import { goBack, navigate, useSearch } from '../../lib/router'
 import { Button, Empty, ErrorText, IconButton, Loading, ask, toast } from '../../ui/ui'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
@@ -163,7 +163,7 @@ function OwnTimeline({ dir, sides }: { dir: string; sides?: ReactNode }) {
   const index = open !== null ? Number(open) : -1
   const viewer = lib && index >= 0 && index < lib.count && (
     <OwnViewer lib={lib} index={index} onIndex={(i) => navigate(`${here()}?photo=${i}`, true)}
-      onClose={() => { scrollTo.current?.(index); history.length > 1 ? history.back() : navigate(here()) }} onChanged={() => reload(true)} />
+      onClose={() => { scrollTo.current?.(index); goBack(here()) }} onChanged={() => reload(true)} />
   )
   let content
   if (!lib) content = error ? <div className="ph-page-body"><ErrorText error={error} /></div> : <Loading />

@@ -6,6 +6,7 @@ import { useData } from '../../lib/data'
 import type { ScreenProps } from '../../shell/modules'
 import { ago, device, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
+import { useKept } from '../../lib/kept'
 import { Icon, type IconName } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
@@ -33,8 +34,8 @@ function randomPassword() {
 }
 
 function Users({ me }: { me: User }) {
-  const [q, setQ] = useState('')
-  const [term, setTerm] = useState('')
+  const [q, setQ] = useKept('users', '')
+  const [term, setTerm] = useState(q.trim())
   useEffect(() => {
     const t = setTimeout(() => setTerm(q.trim()), 200)
     return () => clearTimeout(t)

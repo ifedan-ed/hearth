@@ -3,7 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { arrival, navigate, usePath, useSearch } from '../../lib/router'
+import { arrival, goBack, navigate, usePath, useSearch } from '../../lib/router'
 import { OfficeFrame } from './Frame'
 import type { OfficeSession } from './api'
 import type { Claimed } from './standby'
@@ -12,8 +12,9 @@ vi.mock('../../ui/ui', () => ({ Button: 'button', Loading: () => null }))
 
 const ENGINE = 'https://office.example'
 const FILES = '/files?sort=name'
-const OFFICE = '/office/77?from=%2Ffiles'
-const state = { file: 77 }
+const OFFICE = '/office/77'
+// at: the page's number in the visit (lib/router.tsx).
+const state = { file: 77, at: 1 }
 let host: HTMLElement
 let root: Root
 
@@ -45,20 +46,22 @@ function Route() {
 }
 const screen = () => host.querySelector('output')!.textContent
 const address = () => location.pathname + location.search
-async function back() {
+// leaves waits for the step back that what it does ends in.
+async function leaves(what: () => unknown) {
   await act(async () => {
     const popped = new Promise((resolve) => addEventListener('popstate', resolve, { once: true }))
-    history.back()
+    await what()
     await popped
   })
 }
+const back = () => leaves(() => history.back())
 
 function open(mode: OfficeSession['mode'] = 'edit', standby?: Claimed) {
   const session: OfficeSession = {
     action: ENGINE + '/edit', engineOrigin: ENGINE, fields: {}, mode, canEdit: true,
     fileId: 77, path: '/draft.docx', name: 'draft.docx', secure: false,
   }
-  act(() => root.render(<><Route /><OfficeFrame session={session} standby={standby} onClose={() => navigate(FILES, false, true)} /></>))
+  act(() => root.render(<><Route /><OfficeFrame session={session} standby={standby} onClose={() => goBack(FILES)} /></>))
   const frame = standby?.frame ?? host.querySelector('iframe')!
   const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
   function request(index = 0): number {
@@ -84,11 +87,11 @@ test('old engines, unadvertised support and read-only documents can close immedi
     await editor.loaded(mode === 'view' ? true : undefined)
     if (mode === 'edit') await editor.loaded('true')
     await expect(window.hearthOfficeClose!()).resolves.toBe(true)
-    await editor.send('UI_Close', {})
+    await leaves(() => editor.send('UI_Close', {}))
     expect(screen()).toBe(FILES)
     expect(editor.post).not.toHaveBeenCalled()
     act(() => root.render(null))
-    history.replaceState(state, '', OFFICE)
+    history.pushState(state, '', OFFICE)
   }
 })
 
@@ -107,12 +110,13 @@ test('only the active editor can release its own return to Files, once', async (
   expect(editor.frame.inert).toBe(true)
   expect(address()).toBe(OFFICE)
   expect(screen()).toBe(OFFICE)
-  await editor.reply(Request, true)
+  await leaves(() => editor.reply(Request, true))
   await editor.reply(Request, true)
   expect(editor.frame.inert).toBe(false)
   expect(screen()).toBe(FILES)
-  expect(arrival()).toBe('return')
-  expect(window.scrollTo).toHaveBeenCalledTimes(1)
+  expect(arrival()).toBe('pop')
+  // The save was asked for once, not again as the address changed.
+  expect(editor.post).toHaveBeenCalledTimes(1)
 })
 
 test('Back closes a menu immediately, but the document only after a successful retry', async () => {

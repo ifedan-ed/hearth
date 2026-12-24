@@ -128,7 +128,7 @@ export default function SignatureSettings() {
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
-        <Button kind="ghost" type="button" onClick={() => navigate('/mail/settings')}>Cancel</Button>
+        <Button kind="ghost" type="button" onClick={() => navigate('/mail/settings', true)}>Cancel</Button>
         <Button kind="primary" type="submit" busy={busy}>Save</Button>
       </div>
     </form>

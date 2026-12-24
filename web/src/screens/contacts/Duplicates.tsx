@@ -3,7 +3,7 @@
 // keeps every distinct field of all of them on that card.
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
-import { Link, navigate } from '../../lib/router'
+import { goBack, Link } from '../../lib/router'
 import { EditorBar } from '../../ui/editorbar'
 import { Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { Dot, type Collection } from '../pim/collections'
@@ -41,7 +41,7 @@ export function Duplicates({ books, onChanged }: { books: Collection[]; onChange
 
   return (
     <div className="cdupes">
-      <EditorBar lead={<span className="only-phone"><IconButton icon="back" label="Back to the list" onClick={() => navigate('/contacts')} /></span>} title="Duplicates" />
+      <EditorBar lead={<span className="only-phone"><IconButton icon="back" label="Back to the list" onClick={() => goBack('/contacts')} /></span>} title="Duplicates" />
       <ErrorText error={error} />
       {sets === null ? <Loading /> : sets.length === 0 ? <Empty icon="checkSquare" text="No duplicates found" /> : (
         <>

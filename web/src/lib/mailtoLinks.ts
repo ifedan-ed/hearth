@@ -5,7 +5,7 @@
 // /mail/compose?uri=<link>, where Mail reads the whole link
 // (screens/mail/core/mailto.ts); the browser's handler for mailto: (Mail
 // settings, Email links) opens the same address from other programs.
-// Kept small and apart from Mail's code: it is on the first page.
+// Kept small and apart from Mail's code: every page loads it.
 import { navigate } from './router'
 
 /** The composer's address for a mailto: link. */

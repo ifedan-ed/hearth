@@ -19,8 +19,8 @@ import type { Doc } from './sapi'
 // onNone: nothing here shows the file; its details do.
 // onClose and onDetails name the file shown last (a picture's Next moves
 // on) and the version shown or saved.
-export default function OpenDoc({ doc, docs, strict, from, onNone, onClose, onDetails, onChanged }: {
-  doc: Doc; docs: Doc[]; strict: boolean; from: string
+export default function OpenDoc({ doc, docs, strict, onNone, onClose, onDetails, onChanged }: {
+  doc: Doc; docs: Doc[]; strict: boolean
   onNone: () => void; onClose: (id: number) => void; onDetails: (id: number, etag: string) => void; onChanged: () => void
 }) {
   const registry = useRegistry()
@@ -67,7 +67,7 @@ export default function OpenDoc({ doc, docs, strict, from, onNone, onClose, onDe
   if (!Opener) return null
   return createPortal(
     <Suspense fallback={<Loading />}>
-      <Opener item={item} items={beside} from={from} onOpen={next} onClose={() => onClose(item.id)}
+      <Opener item={item} items={beside} onOpen={next} onClose={() => onClose(item.id)}
         onDetails={(it) => onDetails(it.id, it.etag)} />
     </Suspense>, document.body)
 }

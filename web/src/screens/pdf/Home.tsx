@@ -38,8 +38,7 @@ export default function Home(props: ScreenProps) {
   return <AppFrame navigation={navigation}>{hosted ? <hosted.view {...props} /> : <Recent tool={tool} />}</AppFrame>
 }
 
-// A PDF opened from here comes back here, not to its folder (lib/from.ts).
-const pdfHref = (id: number) => `/pdf/${id}?from=/pdf`
+const pdfHref = (id: number) => `/pdf/${id}`
 
 // Recent is the PDF home's own view: the PDFs worked on lately, with the
 // open tool's dialog over it.

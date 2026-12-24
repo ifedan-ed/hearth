@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
-import { Link } from '../../lib/router'
+import { Link, readdress } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
@@ -68,7 +68,7 @@ export default function Meetings({ boot }: ScreenProps) {
   })
   useUsable(!!data || !!error)
   useEffect(() => {
-    if (location.search) history.replaceState(history.state, '', location.pathname)
+    if (location.search) readdress(location.pathname)
     // A slow start must not take the person away from another screen.
     return () => request.current?.abort()
   }, [])

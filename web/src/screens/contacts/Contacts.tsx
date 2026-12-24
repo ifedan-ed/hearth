@@ -11,6 +11,7 @@ import { api, ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useKept } from '../../lib/kept'
 import { Icon } from '../../ui/icons'
 import { ask, Avatar, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { CollectionDialog, collections, Dot, ShareDialog, type Collection } from '../pim/collections'
@@ -44,8 +45,8 @@ export default function Contacts({ path }: { path: string }) {
   const [books, setBooks] = useState<Collection[]>([])
   // null: Mail could not say (no Other contacts entry).
   const [others, setOthers] = useState<Others | null>(null)
-  const [filter, setFilter] = useState<Filter>({ kind: 'all' })
-  const [q, setQ] = useState('')
+  const [filter, setFilter] = useKept<Filter>('filter', { kind: 'all' })
+  const [q, setQ] = useKept('words', '')
   const [error, setError] = useState<unknown>(null)
   const [dialog, setDialog] = useState<null | { kind: 'book'; edit: Collection | null } | { kind: 'share'; coll: Collection } | { kind: 'import' } | { kind: 'group'; from: string }>(null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)

@@ -2,14 +2,14 @@
 // in the office engine, full screen inside Hearth's frame (the header
 // stays), with a slim bar for the way back, the name, and Hearth's own
 // sharing and versions panels, which the editor's Share and Version
-// history entries open too. Opened from somewhere else (?from=, a document
-// made in a Talk chat: lib/from.ts), Back returns there. Comments and chat
+// history entries open too. Back returns to where the document was opened
+// from (a folder, a Talk chat). Comments and chat
 // are the editor's own, in the document: the details pane leaves Hearth's
 // out for Office files (screens/files/Details.tsx, paneSections).
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { chatOf, fromOf } from '../../lib/from'
-import { navigate } from '../../lib/router'
+import { goBack, readdress } from '../../lib/router'
+import { useBackLabel } from '../../shell/back'
 import type { ScreenProps } from '../../shell/modules'
 import { AppFrame } from '../../ui/layout'
 import { NoAccess } from '../../shell/noaccess'
@@ -32,17 +32,16 @@ const LinkedFile = lazy(() => import('../files/LinkedFile'))
 export default function Editor({ path }: ScreenProps) {
   const id = Number(path.split('/')[2])
   // No Office for this person (an old link, or it was switched off): Files'
-  // viewer shows what it can of the document, and closes into its folder.
+  // viewer shows what it can of the document, and closes to where it was
+  // opened from, else into its folder.
   if (currentBoot()?.office?.enabled === false) {
-    return <Suspense fallback={null}><LinkedFile key={id} target={id} close={() => navigate(`/files/id/${id}`, true)} /></Suspense>
+    return <Suspense fallback={null}><LinkedFile key={id} target={id} close={() => goBack(`/files/id/${id}`)} /></Suspense>
   }
   return <Document id={id} />
 }
 
 function Document({ id }: { id: number }) {
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view') === '1')
-  // Read once: Edit (editNow) takes the query off the address.
-  const [from] = useState(() => fromOf(location.search))
   const [session, setSession] = useState<OfficeSession | null>(null)
   // The editor kept ready while the person was in Files, when it was kept
   // ready for this document (standby.ts); taken as the session arrives.
@@ -82,9 +81,9 @@ function Document({ id }: { id: number }) {
     if (name) document.title = `${name} - Hearth Suite`
   }, [name])
 
-  // back: a return (lib/router), so the folder comes back where it was left.
-  const back = () => navigate(from ?? (session ? routeOf(parent(session.path)) : '/files'), false, true)
-  const fromChat = chatOf(from) !== null
+  const folder = session ? routeOf(parent(session.path)) : '/files'
+  const back = () => goBack(folder)
+  const backWords = useBackLabel(folder)
   const details = async (section: string) => {
     // No place in Files (a library's approved version): nothing to show.
     if (!session?.path) return
@@ -103,7 +102,7 @@ function Document({ id }: { id: number }) {
   // onShare below).
   const bar = !inApp || session?.mode === 'view' || failed
   const editNow = () => {
-    history.replaceState(null, '', location.pathname)
+    readdress(location.pathname)
     setView(false)
   }
 
@@ -114,7 +113,7 @@ function Document({ id }: { id: number }) {
     <AppFrame className="office">
       <div className="office-content">
         {bar && <div className="office-bar">
-          {!inApp && <IconButton icon="back" label={fromChat ? 'Back to chat' : from ? 'Back' : 'Back to files'} onClick={back} />}
+          {!inApp && <IconButton icon="back" label={backWords} onClick={back} />}
           {!inApp && <span className="office-name" title={name}>{name}</span>}
           {session?.mode === 'view' && <span className="office-badge">{session.secure ? 'Secure view' : 'Read only'}</span>}
           {!inApp && session?.mode === 'edit' && <PhoneNote />}

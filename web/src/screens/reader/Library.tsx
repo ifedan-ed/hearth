@@ -12,6 +12,7 @@ import { useData } from '../../lib/data'
 import { ago } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useKept } from '../../lib/kept'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, Empty, ErrorText, IconButton, Loading, Page, ask, useAction } from '../../ui/ui'
@@ -46,8 +47,8 @@ export default function LibraryRoute({ path }: ScreenProps) {
 
 function Library() {
   const { data, error, reload } = useData(() => Promise.all([readerApi.library(), readerApi.shelves()]))
-  const [filter, setFilter] = useState<Filter>('all')
-  const [shelf, setShelf] = useState(0)
+  const [filter, setFilter] = useKept<Filter>('filter', 'all')
+  const [shelf, setShelf] = useKept('shelf', 0)
   const [shelving, setShelving] = useState<LibraryItem | null>(null)
   const [managing, setManaging] = useState(false)
   useUsable(data !== null || error !== null)
@@ -61,7 +62,7 @@ function Library() {
   useEffect(() => (listed ? warmReader(listed.split(',')) : undefined), [listed])
   const shelves = data?.[1].shelves ?? []
   // Search: the list narrowed as one types; Continue reading steps aside.
-  const [q, setQ] = useState('')
+  const [q, setQ] = useKept('words', '')
   const items = all.filter((it) => (filter === 'all' || it.kind === filter) && (!shelf || it.shelves.includes(shelf)) && matches(it, q, shelves))
   // Continue reading: what one read on in last, unfinished.
   const going = filter === 'all' && !shelf && !q.trim()

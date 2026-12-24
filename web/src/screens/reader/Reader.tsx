@@ -13,7 +13,7 @@ import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useDark } from '../../lib/dark'
 import { useMedia } from '../../lib/media'
-import { navigate } from '../../lib/router'
+import { goBack, navigate } from '../../lib/router'
 import type { ScreenProps } from '../../shell/modules'
 import { AppFrame, AppSidebar } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
@@ -21,7 +21,6 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, ErrorText, IconButton, Loading, ask, toast, useAction } from '../../ui/ui'
 import { urls } from '../files/fapi'
-import { fromOf } from '../../lib/from'
 import { parent, routeOf } from '../files/paths'
 import { useAloud } from './aloud'
 import { COLORS, langOf, readerApi, STYLES, type Bookmark, type Color, type EpubAnchor, type EpubPosition, type Mark, type Opened, type PdfAnchor, type PdfPosition, type ReaderSettings, type Style } from './api'
@@ -223,12 +222,7 @@ function Reading({ id }: { id: number }) {
     setBookmarks((bs) => [...bs, b])
   })
 
-  const back = () => {
-    const from = fromOf(location.search)
-    if (from) navigate(from, false, true)
-    else if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back()
-    else navigate(opened ? routeOf(parent(opened.file.path)) : '/files/library', false, true)
-  }
+  const back = () => goBack(opened ? routeOf(parent(opened.file.path)) : '/files/library')
 
   if (error) return <AppFrame className="reader"><div className="reader-content reader-message"><NoAccess what="file" error={error}><Button onClick={() => navigate('/files/library')}>Library</Button></NoAccess></div></AppFrame>
   if (!opened || !settings) return <AppFrame className="reader"><div className="reader-content"><Loading /></div></AppFrame>

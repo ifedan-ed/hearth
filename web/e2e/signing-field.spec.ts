@@ -70,7 +70,9 @@ for (const entry of ['original', 'renamed copy', 'original from the picker'] as 
     expect(out.level).toBe('picture')
     expect(out.path).toBe(copy ? '/Form (signed) 2.pdf' : '/Form.pdf')
     expect(out.fileId === id).toBe(!copy)
-    const signed = new RegExp(`/pdf/${out.fileId}\\?page=2$`)
+    // Signed over the PDF it was opened from, that PDF is gone back to, at
+    // the signature's page.
+    const signed = new RegExp(copy || picker ? `/pdf/${out.fileId}\\?page=2$` : `/pdf/${id}$`)
     await expect(page).toHaveURL(signed)
     await expect(page.locator('.pdf-name')).toHaveText(out.path.slice(1), { timeout: 30_000 })
     const canvas = page.locator(canvasOf(2)).first()
@@ -85,6 +87,10 @@ for (const entry of ['original', 'renamed copy', 'original from the picker'] as 
     }), { timeout: 30_000 }).toBe(true)
     await page.screenshot({ path: `screenshots/signing-field/${info.project.name}-picture-${picker ? 'picker' : copy ? 'copy' : 'original'}.png` })
     expect((await s.json('GET', `/pdf/${id}`)).etag === before).toBe(copy)
+    if (!copy && !picker) {
+      expect(posts).toBe(1)
+      return
+    }
     await page.goBack()
     if (picker) {
       await expect(page).toHaveURL(/\/pdf\/signing\/sign$/)

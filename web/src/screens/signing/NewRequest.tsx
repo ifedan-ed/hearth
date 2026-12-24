@@ -20,11 +20,11 @@
 // was left. A draft reaches nobody; Send sends it and removes the draft.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useData } from '../../lib/data'
-import { fromOf } from '../../lib/from'
-import { navigate } from '../../lib/router'
+import { cameFrom, goBack, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
+import { BackButton } from '../../ui/BackButton'
 import { RowMenu } from '../../ui/rowmenu'
 import { Icon, type IconName } from '../../ui/icons'
 import { urls } from '../files/fapi'
@@ -152,16 +152,12 @@ function Compose({ file, draft }: { file: number; draft?: Draft }) {
   const change = (i: number, patch: Partial<Placed>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch, auto: false } : f)))
   const remove = (i: number) => { setFields(fields.filter((_, j) => j !== i)); setPicked(null) }
 
-  // Where the PDF was when signatures were asked for (request.ts): Back,
-  // Send and Delete draft return there, through the history when it is in
-  // it. Opened from Signing itself there is none.
-  const [from] = useState(() => fromOf(location.search))
+  // Asked for from the PDF, its folder or its details, Send and Delete
+  // draft return there; opened in Signing itself, they show the request.
+  const [asked] = useState(() => !!cameFrom() && !cameFrom().startsWith('/pdf/signing'))
   const shown = useRef(true)
   useEffect(() => { shown.current = true; return () => { shown.current = false } }, [])
-  const back = () => {
-    if (history.length > 1) history.back()
-    else navigate(from ?? '/pdf/signing/sent', true)
-  }
+  const back = () => goBack('/pdf/signing/sent')
 
   const label = (i: number) => signerLabel(signers[i], i + 1)
   const send = useAction(async () => {
@@ -175,7 +171,7 @@ function Compose({ file, draft }: { file: number; draft?: Draft }) {
       })
       // An answer that comes after the person left takes them nowhere.
       if (!shown.current) return
-      if (!from) return navigate(`/pdf/signing/requests/${r.id}`, true)
+      if (!asked) return navigate(`/pdf/signing/requests/${r.id}`, true)
       back()
       toast('Sent for signing', { label: 'Open', run: () => navigate(`/pdf/signing/requests/${r.id}`) })
     } catch (e) {
@@ -193,7 +189,7 @@ function Compose({ file, draft }: { file: number; draft?: Draft }) {
       throw e
     }
     if (!shown.current) return
-    if (from) back()
+    if (asked) back()
     else navigate('/pdf/signing/sent', true)
   })
   const set = (i: number, patch: Partial<SignerRow>) => setSigners(signers.map((s, j) => (j === i ? { ...s, ...patch } : s)))
@@ -232,7 +228,7 @@ function Compose({ file, draft }: { file: number; draft?: Draft }) {
 
   if (ref.error) return <NoAccess what="file" error={ref.error} />
   if (!ref.data) return <Loading />
-  const wayBack = <button type="button" className="back" aria-label="Back" title="Back" onClick={back}><Icon name="back" /></button>
+  const wayBack = <BackButton parent="/pdf/signing/sent" />
   // The server refuses the request too (internal/signing Create).
   if (!ref.data.canShare) {
     return <Page title={ref.data.name} back={wayBack}><p className="muted">You may not share this PDF, so you cannot ask others to sign it.</p></Page>
