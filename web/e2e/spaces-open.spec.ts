@@ -116,7 +116,18 @@ const kinds: Kind[] = [
     },
   },
   text('notes.txt', 'Bring gloves'),
-  text('seeds.csv', 'seed,count\nbean,40'),
+  {
+    // A .csv is a table.
+    name: 'seeds.csv', data: Buffer.from('seed,count\nbean,40'), draft: Buffer.from('Not approved yet'),
+    shows: async (page, role, k) => {
+      const d = dialog(page, k)
+      const table = d.getByRole('region', { name: 'Table' })
+      await expect(table.getByRole('columnheader')).toHaveText(['seed', 'count'])
+      await expect(table.getByRole('cell')).toHaveText(['bean', '40'])
+      await expect(d.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(role === 'owner' || role === 'editor' ? 1 : 0)
+      await d.getByRole('button', { name: 'Close' }).click()
+    },
+  },
   text('water.py', 'print("water")'),
   {
     name: 'plot-1.png', data: makePng(120, 80),

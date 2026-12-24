@@ -45,6 +45,10 @@ on:
         description: Also every spec on Safari's engine at both widths (E2E_WEBKIT=1, for shell changes)
         type: boolean
         default: false
+      collage:
+        description: Make the sign-in page's collage again (scripts/gh-test.sh --collage brings it back)
+        type: boolean
+        default: false
 
 # A newer run of a branch makes the older one moot; on main every run
 # finishes, so each merge has its own result.
@@ -465,6 +469,78 @@ jobs:
           path: web/test-results
           retention-days: 7
           if-no-files-found: ignore
+
+  collage:
+    # The sign-in page's collage made again (scripts/signin-collage.sh),
+    # for when the app's frame has changed and the test machine is off.
+    # The pictures of invented data are an artifact, brought back into the
+    # worktree by scripts/gh-test.sh --collage; the screens they are made
+    # from come along, to look at.
+    if: inputs.collage
+    needs: [engines, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - name: Runner
+        run: |
+          scripts/ci/setup-runner.sh
+          sudo apt-get install -y -qq --no-install-recommends imagemagick libavif-bin webp fonts-noto-core >/dev/null
+          # The interface's font is the system's: Noto Sans, as on the test
+          # machine, not the runner's own.
+          mkdir -p ~/.config/fontconfig
+          printf '%s\n' '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>' \
+            '<match target="pattern"><test name="family"><string>system-ui</string></test><edit name="family" mode="prepend" binding="strong"><string>Noto Sans</string></edit></match>' \
+            '<match target="pattern"><test name="family"><string>sans-serif</string></test><edit name="family" mode="prepend" binding="strong"><string>Noto Sans</string></edit></match>' \
+            '</fontconfig>' > ~/.config/fontconfig/fonts.conf
+          # Ubuntu 24.04's ImageMagick is 6: its one program is convert.
+          command -v magick >/dev/null || sudo ln -s "$(command -v convert)" /usr/local/bin/magick
+      - uses: actions/cache/restore@v4
+        with:
+          path: web/node_modules
+          key: node-modules-${{ hashFiles('web/package-lock.json') }}
+          fail-on-cache-miss: true
+      - name: Browser
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          path: .work/engines
+      - name: Engines in place
+        run: scripts/ci/place-engines.sh .work/engines
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: internal/web/dist
+      - name: Typst and restic
+        run: |
+          scripts/fetch-typst.sh
+          scripts/fetch-restic.sh
+      - name: The collage
+        run: |
+          export MAIL_TEST_IMAGE=$(cat scripts/mail-image-upstream)
+          COLLAGE_KEEP=$PWD/.work/collage-screens scripts/signin-collage.sh
+      - name: Check the pictures
+        env:
+          DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+        run: scripts/ci/check-artifacts.py web/src/screens/signin/collage .work/collage-screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: collage
+          path: web/src/screens/signin/collage
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: collage-screens
+          path: .work/collage-screens
+          retention-days: 7
 
   safari-calls:
     # Three people in one call, one on real Safari: on a Mac, as WebKit's

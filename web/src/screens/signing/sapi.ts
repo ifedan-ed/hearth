@@ -26,7 +26,7 @@ export const sapi = {
   own: (p12: string, password: string) => api<Certs>('PUT', '/signing/certificates/own', { p12, password }),
   sign: (body: Schemas['SelfSign']) => api<Schemas['SignedFile']>('POST', '/signing/sign', body),
   verify: (file: number) => api<Verification>('GET', `/signing/verify?file=${file}`),
-  sent: () => api<Schemas['RequestsOutputBody']>('GET', '/signing/requests').then((r) => r.requests ?? []),
+  sent: () => api<Schemas['RequestsOutputBody']>('GET', '/signing/requests'),
   inbox: () => api<Schemas['InboxOutputBody']>('GET', '/signing/inbox').then((r) => r.items ?? []),
   create: (body: Schemas['NewSignRequest']) => api<Request>('POST', '/signing/requests', body),
   // Drafts: requests being prepared (draftsave.ts); sent through create

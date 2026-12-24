@@ -206,6 +206,10 @@ UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now(),
     pending_calendar_object_id = NULL, pending_calendar_start = NULL, pending_calendar_end = NULL
 WHERE id = $1 AND status = 'booked' RETURNING *;
 
+-- The booker's address was refused for good; no row when that was known.
+-- name: ApptMailRefused :one
+UPDATE appt_bookings SET mail_refused = true WHERE id = $1 AND NOT mail_refused RETURNING *;
+
 -- Polls --------------------------------------------------------------------
 
 -- name: ApptPolls :many

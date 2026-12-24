@@ -9,8 +9,9 @@
 // Policy or Trusted Types violation, and if any request the visitor's
 // page sends carries the address's fragment or a Referer.
 import { readFileSync } from 'node:fs'
-import { expect, request, test, type Page } from '@playwright/test'
-import { makeUser, password, shot, signIn, signedIn, unique, watchPolicy, wav } from './helpers'
+import { expect, request, test, type Page, type Request } from '@playwright/test'
+import { isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy, wav } from './helpers'
+import { dialog, record, send } from './pdfprint'
 import { audit, type Finding } from './phone-audit'
 
 const passphrase = 'correct horse battery staple'
@@ -89,6 +90,7 @@ test('end-to-end links: made, opened in a fresh browser, password, revoked', asy
   expect((await api.post('/api/v1/files/folder', { data: { path: '/Holiday', e2ee: true }, headers: { 'X-CSRF-Token': csrf } })).status()).toBe(201)
 
   const bad = watch(page)
+  await record(page, false)
   await signIn(page, owner, pass)
   await signedIn(page)
   await setUpKeys(page)
@@ -107,6 +109,20 @@ test('end-to-end links: made, opened in a fresh browser, password, revoked', asy
     await expect(page.getByRole('button', { name: n, exact: true })).toBeVisible({ timeout: 60_000 })
   }
 
+  // Printed from the copy opened on the device: nothing is sent.
+  await page.getByRole('button', { name: 'Tickets.pdf', exact: true }).click()
+  const reader = page.getByRole('dialog', { name: 'Tickets.pdf' })
+  const sent: string[] = []
+  const heard = (q: Request) => { if (q.method() !== 'GET') sent.push(q.url()) }
+  await reader.getByRole('button', { name: 'Print', exact: true }).click()
+  page.on('request', heard)
+  await dialog(page).getByRole('radio', { name: /^Current page/ }).check()
+  await send(page)
+  await expect(page.locator('.pdf-print-pages img')).toHaveAttribute('alt', 'Page 1')
+  page.off('request', heard)
+  expect(sent).toEqual([])
+  await reader.getByRole('button', { name: isPhone(info) ? 'Back' : 'Close', exact: true }).click()
+
   // The whole folder's link, download allowed.
   await page.getByRole('button', { name: 'Share link' }).click()
   const folderLink = await makeLink(page, {})
@@ -122,6 +138,7 @@ test('end-to-end links: made, opened in a fresh browser, password, revoked', asy
 
   // A visitor opens the folder's link: the names, opened in their browser.
   const v = await visitor(browser, info.project.use, baseURL!)
+  await record(v.page, false)
   await v.page.goto(folderLink.address)
   const list = v.page.getByRole('list')
   for (const n of ['Beach.png', 'Tickets.pdf', 'Waves.webm', 'Notes.txt']) await expect(list.getByText(n, { exact: true })).toBeVisible({ timeout: 30_000 })
@@ -144,6 +161,10 @@ test('end-to-end links: made, opened in a fresh browser, password, revoked', asy
   await expect(page1).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => page1.evaluate((c: HTMLCanvasElement) => c.style.aspectRatio !== ''), { timeout: 30_000 }).toBe(true)
   await shoot(v.page, '98-e2ee-link-pdf')
+  await pdf.getByRole('button', { name: 'Print', exact: true }).click()
+  await dialog(v.page).getByRole('radio', { name: /^Current page/ }).check()
+  await send(v.page)
+  await expect(v.page.locator('.pdf-print-pages img')).toHaveCount(1)
   await pdf.getByRole('button', { name: 'Close' }).click()
 
   // The video: its metadata (duration) read from the opened bytes.

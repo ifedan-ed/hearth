@@ -29,7 +29,7 @@ func (q *Queries) MeetingBooking(ctx context.Context, arg MeetingBookingParams) 
 }
 
 const meetingBookings = `-- name: MeetingBookings :many
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id FROM appt_bookings WHERE id = ANY($1::bigint[]) AND owner_id = $2::bigint
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused FROM appt_bookings WHERE id = ANY($1::bigint[]) AND owner_id = $2::bigint
 `
 
 type MeetingBookingsParams struct {
@@ -76,6 +76,7 @@ func (q *Queries) MeetingBookings(ctx context.Context, arg MeetingBookingsParams
 			&i.ConferenceConnectionID,
 			&i.BigbluebuttonConnectionID,
 			&i.JitsiConnectionID,
+			&i.MailRefused,
 		); err != nil {
 			return nil, err
 		}

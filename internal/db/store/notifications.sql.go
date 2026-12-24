@@ -300,6 +300,26 @@ func (q *Queries) MentionMailAddress(ctx context.Context, id int64) (string, err
 	return u_email, err
 }
 
+const notificationGiven = `-- name: NotificationGiven :one
+SELECT EXISTS (SELECT 1 FROM notifications
+    WHERE user_id = $1 AND subject = $2 AND right(link, length($3::text)) = $3::text)
+`
+
+type NotificationGivenParams struct {
+	UserID  int64
+	Subject string
+	LinkEnd string
+}
+
+// Whether a person has been told this of the thing the link ends in (an
+// event's address keeps its end when the event moves to another day).
+func (q *Queries) NotificationGiven(ctx context.Context, arg NotificationGivenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, notificationGiven, arg.UserID, arg.Subject, arg.LinkEnd)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const notificationMailAddress = `-- name: NotificationMailAddress :one
 SELECT u.email::text FROM users u WHERE u.id = $1 AND u.disabled_at IS NULL AND COALESCE(u.email, '') <> ''
 `

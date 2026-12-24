@@ -22,3 +22,18 @@ export function applyChange(items: Item[], c: BellChange, at: string): Item[] {
     ? items.map((x) => (x.readAt || !concerns(c, x.id) ? x : { ...x, readAt: at }))
     : items.filter((x) => !concerns(c, x.id))
 }
+
+/**
+ * The bell's notifications read or removed somewhere (the event stream's
+ * "notifications") leave the system's notification centre too. Those not
+ * shown here are simply not found. Beside the rest here, in the menus'
+ * chunk that every page fetches at idle: from webPush.ts it made this file
+ * a chunk of its own, one request more on every page.
+ */
+export async function closeFor(c: BellChange): Promise<void> {
+  const reg = await navigator.serviceWorker.getRegistration('/')
+  for (const n of (await reg?.getNotifications()) ?? []) {
+    const m = /^hearth-n:(\d+)$/.exec(n.tag)
+    if (m && concerns(c, Number(m[1]))) n.close()
+  }
+}

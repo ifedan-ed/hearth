@@ -27,8 +27,10 @@
 .appt-more { justify-content: center; }
 .appt-time { font-weight: 600; font-variant-numeric: tabular-nums; }
 .appt-answer { white-space: pre-wrap; }
-.appt-where { display: flex; align-items: center; gap: 6px; }
+.appt-where, .appt-refused { display: flex; align-items: center; gap: 6px; }
 .appt-where .icon { flex: none; color: var(--muted); }
+.appt-refused { color: var(--danger); }
+.appt-refused .icon { flex: none; }
 .meet-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .meet-link .copy { flex: 1 1 16rem; min-width: 0; max-width: 100%; }
 .meet-link .meet-wrong { flex: 1 1 100%; color: var(--danger); overflow-wrap: anywhere; }

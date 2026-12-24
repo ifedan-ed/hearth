@@ -40,7 +40,7 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
   // The menu closes before it runs the choice: an entry that opens a
   // dialog keeps this component (the check waits for the choice).
   const choosing = useRef(false)
-  const office = !!currentBoot()?.office
+  const office = !!currentBoot()?.office?.enabled
   const run = async (f: () => Promise<void>) => {
     try {
       await f()

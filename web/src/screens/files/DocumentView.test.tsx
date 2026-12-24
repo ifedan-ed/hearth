@@ -8,6 +8,8 @@ import { TEXT_MAX } from './paths'
 // the worker and mark each canvas with the document that drew on it.
 const getDocument = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/pdfjs', () => ({ pdfjs: { getDocument }, keptWorker: () => ({}), dataOptions: {} }))
+// Print has its own tests (e2e/pdf-print.spec.ts).
+vi.mock('../pdf/print/Print', () => ({ PrintHere: () => null }))
 vi.mock('../../modules/pdf', () => ({ isPDF: vi.fn() }))
 vi.mock('../../ui/ui', () => ({
   Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,

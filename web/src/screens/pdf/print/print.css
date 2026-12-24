@@ -1,0 +1,15 @@
+/* Printing a PDF (send.ts). The frame a browser prints a PDF from is on
+   the page but not seen; the pages drawn as pictures are seen on paper
+   only, and then nothing else is. */
+.pdf-print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; visibility: hidden; }
+.pdf-print-state { margin: 0; }
+.pdf-print-pages { display: none; }
+@media print {
+  html:has(> body > .pdf-print-pages), body:has(> .pdf-print-pages) { height: 100%; min-height: 0; margin: 0; overflow: visible !important; background: none; }
+  body:has(> .pdf-print-pages) > :not(.pdf-print-pages) { display: none !important; }
+  body > .pdf-print-pages { display: block; height: 100%; }
+  /* Each page fills one sheet, whatever paper the person chose. */
+  .pdf-print-pages > div { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; overflow: hidden; break-inside: avoid; break-after: page; }
+  .pdf-print-pages > div:last-child { break-after: auto; }
+  .pdf-print-pages img { max-width: 100%; max-height: 100%; object-fit: contain; }
+}

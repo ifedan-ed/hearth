@@ -1,6 +1,12 @@
 -- name: CreateNotification :one
 INSERT INTO notifications (user_id, kind, subject, link) VALUES ($1, $2, $3, $4) RETURNING *;
 
+-- Whether a person has been told this of the thing the link ends in (an
+-- event's address keeps its end when the event moves to another day).
+-- name: NotificationGiven :one
+SELECT EXISTS (SELECT 1 FROM notifications
+    WHERE user_id = @user_id AND subject = @subject AND right(link, length(@link_end::text)) = @link_end::text);
+
 -- The newest, leaving out some kinds (Talk's, in the Hearth phone apps of
 -- a person with Talk: push.Service.TalkOn). An empty list leaves out none;
 -- never NULL.

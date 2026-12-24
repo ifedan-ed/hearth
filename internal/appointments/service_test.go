@@ -101,13 +101,18 @@ func (f *fakeJobs) run(t *testing.T, kind string) int {
 type fakeMail struct {
 	mu   sync.Mutex
 	sent []mail.Message
+	// err is what the mail server says instead of taking a mail.
+	err error
 }
 
 func (m *fakeMail) Enabled() bool { return true }
 func (m *fakeMail) Send(_ context.Context, msg mail.Message) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
 	m.sent = append(m.sent, msg)
-	m.mu.Unlock()
 	return nil
 }
 

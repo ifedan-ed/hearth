@@ -97,6 +97,7 @@ func (s *Service) ownerList(ctx context.Context, u pim.User, rows []store.ApptBo
 	pages := map[int64]Rules{}
 	for _, r := range rows {
 		b := bookingOf(r)
+		b.MailRefused = r.MailRefused
 		b.Location, b.JoinURL = s.bookedPlace(ctx, u, r, pages)
 		if r.Meeting != nil {
 			b.JoinURL = s.meetingLink(r)

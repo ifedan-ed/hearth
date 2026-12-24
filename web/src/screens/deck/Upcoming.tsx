@@ -1,7 +1,8 @@
 // Upcoming cards, as Deck's: the open cards with a due date assigned to
 // one (or to nobody) on every board, in columns by when they fall due:
 // overdue, today, tomorrow, the next seven days, later.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useRetryOnline } from '../../lib/online'
 import { on } from '../../lib/events'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
@@ -22,14 +23,15 @@ export function groupOf(due: string, now = new Date()): (typeof groups)[number] 
 export function Upcoming() {
   const [cards, setCards] = useState<DueCard[] | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const load = useCallback(() => dapi.upcoming().then((c) => { setCards(c); setError(null) }, setError), [])
+  useRetryOnline(error, load)
   useEffect(() => {
-    const load = () => dapi.upcoming().then(setCards, setError)
     void load()
     let t: ReturnType<typeof setTimeout> | undefined
     const off = on('deck', () => { clearTimeout(t); t = setTimeout(load, 300) })
     return () => { off(); clearTimeout(t) }
-  }, [])
-  if (error) return <ErrorText error={error} />
+  }, [load])
+  if (error && !cards) return <ErrorText error={error} />
   if (!cards) return <Loading />
   if (!cards.length) return <Empty icon="calendarDay" text="No upcoming cards" />
   return (

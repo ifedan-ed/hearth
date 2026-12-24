@@ -478,8 +478,8 @@ func (s *Service) ForgetScope(ctx context.Context, scope string) error {
 }
 
 // forgetPoints deletes removed documents' points. Points left by a
-// failure here are harmless: every meaning hit is joined to its row, and
-// a point without one is never shown.
+// failure here are harmless (every meaning hit is joined to its row, and
+// a point without one is never shown) and go within the hour (tidy.go).
 func (s *Service) forgetPoints(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
@@ -490,6 +490,7 @@ func (s *Service) forgetPoints(ctx context.Context, ids []int64) error {
 	}
 	if err := vec.Delete(ctx, vectors.Filter{Must: []any{vectors.MatchAny("doc", ids)}}); err != nil {
 		s.Log.WarnContext(ctx, "index: vectors of forgotten documents not deleted", "docs", len(ids), "err", err)
+		return s.q.WantIndexTidy(ctx)
 	}
 	return nil
 }

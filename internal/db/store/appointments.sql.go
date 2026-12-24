@@ -80,7 +80,7 @@ func (q *Queries) ApptBookedBetween(ctx context.Context, arg ApptBookedBetweenPa
 }
 
 const apptBookingByID = `-- name: ApptBookingByID :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id FROM appt_bookings WHERE id = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused FROM appt_bookings WHERE id = $1
 `
 
 func (q *Queries) ApptBookingByID(ctx context.Context, id int64) (ApptBooking, error) {
@@ -116,12 +116,13 @@ func (q *Queries) ApptBookingByID(ctx context.Context, id int64) (ApptBooking, e
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }
 
 const apptBookingByToken = `-- name: ApptBookingByToken :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id FROM appt_bookings WHERE token_hash = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused FROM appt_bookings WHERE token_hash = $1
 `
 
 func (q *Queries) ApptBookingByToken(ctx context.Context, tokenHash []byte) (ApptBooking, error) {
@@ -157,12 +158,13 @@ func (q *Queries) ApptBookingByToken(ctx context.Context, tokenHash []byte) (App
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }
 
 const apptBookingByUID = `-- name: ApptBookingByUID :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id FROM appt_bookings WHERE event_uid = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused FROM appt_bookings WHERE event_uid = $1
 `
 
 func (q *Queries) ApptBookingByUID(ctx context.Context, eventUid string) (ApptBooking, error) {
@@ -198,12 +200,13 @@ func (q *Queries) ApptBookingByUID(ctx context.Context, eventUid string) (ApptBo
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }
 
 const apptBookings = `-- name: ApptBookings :many
-SELECT b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id FROM appt_bookings b
+SELECT b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id, b.mail_refused FROM appt_bookings b
 WHERE b.owner_id = $1 AND b.status = 'booked' AND b.ends_at > $2::timestamptz
   AND NOT EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL)
 ORDER BY b.starts_at LIMIT 500
@@ -256,6 +259,7 @@ func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]A
 			&i.ConferenceConnectionID,
 			&i.BigbluebuttonConnectionID,
 			&i.JitsiConnectionID,
+			&i.MailRefused,
 		); err != nil {
 			return nil, err
 		}
@@ -270,7 +274,7 @@ func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]A
 const apptCancelBooking = `-- name: ApptCancelBooking :one
 UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now(),
     pending_calendar_object_id = NULL, pending_calendar_start = NULL, pending_calendar_end = NULL
-WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id
+WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused
 `
 
 func (q *Queries) ApptCancelBooking(ctx context.Context, id int64) (ApptBooking, error) {
@@ -306,6 +310,7 @@ func (q *Queries) ApptCancelBooking(ctx context.Context, id int64) (ApptBooking,
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }
@@ -355,7 +360,7 @@ func (q *Queries) ApptClosePoll(ctx context.Context, arg ApptClosePollParams) (A
 const apptCreateBooking = `-- name: ApptCreateBooking :one
 INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri, meeting, booked_location, booked_link, plugnmeet_connection_id,
     conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused
 `
 
 type ApptCreateBookingParams struct {
@@ -437,6 +442,7 @@ func (q *Queries) ApptCreateBooking(ctx context.Context, arg ApptCreateBookingPa
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }
@@ -626,7 +632,7 @@ DELETE FROM appt_bookings b
 WHERE b.owner_id = $1 AND ($2::bigint = 0 OR b.id = $2::bigint)
   AND (b.status = 'cancelled' OR b.ends_at <= $3::timestamptz
        OR EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL))
-RETURNING b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id
+RETURNING b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id, b.mail_refused
 `
 
 type ApptDeletePastParams struct {
@@ -677,6 +683,7 @@ func (q *Queries) ApptDeletePast(ctx context.Context, arg ApptDeletePastParams) 
 			&i.ConferenceConnectionID,
 			&i.BigbluebuttonConnectionID,
 			&i.JitsiConnectionID,
+			&i.MailRefused,
 		); err != nil {
 			return nil, err
 		}
@@ -849,11 +856,54 @@ func (q *Queries) ApptLockOwner(ctx context.Context, ownerID int64) error {
 	return err
 }
 
+const apptMailRefused = `-- name: ApptMailRefused :one
+UPDATE appt_bookings SET mail_refused = true WHERE id = $1 AND NOT mail_refused RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused
+`
+
+// The booker's address was refused for good; no row when that was known.
+func (q *Queries) ApptMailRefused(ctx context.Context, id int64) (ApptBooking, error) {
+	row := q.db.QueryRow(ctx, apptMailRefused, id)
+	var i ApptBooking
+	err := row.Scan(
+		&i.ID,
+		&i.PageID,
+		&i.OwnerID,
+		&i.Title,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Name,
+		&i.Email,
+		&i.Zone,
+		&i.Answers,
+		&i.Status,
+		&i.TokenHash,
+		&i.EventUid,
+		&i.CalendarID,
+		&i.EventUri,
+		&i.CreatedAt,
+		&i.CancelledAt,
+		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
+		&i.JitsiConnectionID,
+		&i.MailRefused,
+	)
+	return i, err
+}
+
 const apptMoveBooking = `-- name: ApptMoveBooking :one
 UPDATE appt_bookings SET starts_at = $2, ends_at = $3,
     calendar_move_revision = calendar_move_revision + 1,
     pending_calendar_object_id = NULL, pending_calendar_start = NULL, pending_calendar_end = NULL
-WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id
+WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused
 `
 
 type ApptMoveBookingParams struct {
@@ -897,12 +947,13 @@ func (q *Queries) ApptMoveBooking(ctx context.Context, arg ApptMoveBookingParams
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }
 
 const apptOwnBooking = `-- name: ApptOwnBooking :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id FROM appt_bookings WHERE id = $1 AND owner_id = $2
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id, mail_refused FROM appt_bookings WHERE id = $1 AND owner_id = $2
 `
 
 type ApptOwnBookingParams struct {
@@ -943,6 +994,7 @@ func (q *Queries) ApptOwnBooking(ctx context.Context, arg ApptOwnBookingParams) 
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }
@@ -1057,7 +1109,7 @@ func (q *Queries) ApptPages(ctx context.Context, ownerID int64) ([]ApptPage, err
 }
 
 const apptPastBookings = `-- name: ApptPastBookings :many
-SELECT b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id FROM appt_bookings b
+SELECT b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id, b.mail_refused FROM appt_bookings b
 JOIN (
     (SELECT o.id FROM appt_bookings o
      WHERE o.owner_id = $1 AND o.status = 'booked'
@@ -1137,6 +1189,7 @@ func (q *Queries) ApptPastBookings(ctx context.Context, arg ApptPastBookingsPara
 			&i.ConferenceConnectionID,
 			&i.BigbluebuttonConnectionID,
 			&i.JitsiConnectionID,
+			&i.MailRefused,
 		); err != nil {
 			return nil, err
 		}
@@ -1419,7 +1472,7 @@ UPDATE appt_bookings b SET starts_at = $1, ends_at = $2,
         SELECT o.id FROM pim_objects o
         WHERE o.collection_id = b.calendar_id AND o.uri = b.event_uri AND o.uid = b.event_uid
     ) ELSE b.pending_calendar_object_id END
-WHERE b.id = $3 AND b.status = 'booked' RETURNING b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id
+WHERE b.id = $3 AND b.status = 'booked' RETURNING b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id, b.mail_refused
 `
 
 type ApptReserveMoveParams struct {
@@ -1464,6 +1517,7 @@ func (q *Queries) ApptReserveMove(ctx context.Context, arg ApptReserveMoveParams
 		&i.ConferenceConnectionID,
 		&i.BigbluebuttonConnectionID,
 		&i.JitsiConnectionID,
+		&i.MailRefused,
 	)
 	return i, err
 }

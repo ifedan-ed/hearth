@@ -80,7 +80,7 @@ function chunk(base, marker) {
   if (found.length !== 1) throw new Error(`size: expected one ${base} chunk${marker ? ` holding "${marker}"` : ''}, found ${found.join(', ') || 'none'}`)
   const added = [...closure(found)].filter((n) => !firstJs.has(n))
   const styles = files.filter((f) => f.endsWith('.css') && added.some((a) => f.replace(/\.css$/, '') === a.replace(/\.js$/, '')))
-  return { own: gz(found[0]), firstUse: sum(added) + sum(styles) }
+  return { own: gz(found[0]), firstUse: sum(added) + sum(styles), steadyFirstUse: steadySum(added) + sum(styles) }
 }
 const panel = chunk('Panel'), screen = chunk('Copilot')
 // Notes (docs/notes-v2.md B6): the code shared by its registration's
@@ -149,7 +149,9 @@ const figures = {
   copilotPanel: panel.own,
   copilotPanelFirstUse: panel.firstUse,
   copilotScreen: screen.own,
-  copilotScreenFirstUse: screen.firstUse,
+  // With steady names, as the first page: the same code measured 39,488 to
+  // 39,528 bytes from one branch to the next, by its chunks' hashes alone.
+  copilotScreenFirstUse: screen.steadyFirstUse,
   notesShared: notesShared.own,
   notesSharedCss: cssOf('notes'),
   notesScreen: notesScreen.own,

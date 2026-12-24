@@ -61,6 +61,7 @@ func (s *Service) Register() {
 	s.Jobs.Register(jobs.Kind{Name: kindReconcile, Every: reconcileEvery, Timeout: time.Hour, Handler: s.runReconcile})
 	s.Jobs.Register(jobs.Kind{Name: kindEmbed, Lane: Lane, Forget: true, Timeout: time.Hour, Handler: s.runEmbed})
 	s.Jobs.Register(jobs.Kind{Name: kindEmbedTick, Every: embedTick, Handler: s.embedDue})
+	s.Jobs.Register(jobs.Kind{Name: kindTidy, Every: tidyEvery, Timeout: time.Hour, Handler: s.runTidy})
 	s.registerOCR()
 	for _, src := range s.sources {
 		src.Register(s)

@@ -506,6 +506,14 @@ test('PDF, signing and the reader', async ({ page, baseURL }) => {
     await page.goto(`/pdf/${s.ids.plan}`)
     await expect(page.locator('.pdf-pageno')).toBeVisible({ timeout: 30_000 })
   })
+  await shot(page, 'pdf-print', async () => {
+    await page.goto(`/pdf/${s.ids.plan}`)
+    await expect(page.locator('.pdf-pageno')).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Print', exact: true }).click()
+    const d = page.getByRole('dialog', { name: 'Print', exact: true })
+    await d.getByRole('radio', { name: 'Pages', exact: true }).check()
+    await d.getByLabel('Page numbers').fill('1')
+  })
   await shot(page, 'pdf-prepare-form', async () => {
     await page.goto(`/pdf/${s.ids.lease}`)
     await expect(page.locator('.pdf-pageno')).toBeVisible({ timeout: 30_000 })

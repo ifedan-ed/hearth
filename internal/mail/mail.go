@@ -356,7 +356,13 @@ func (m *Mailer) deliver(ctx context.Context, rcpt string, body []byte) (reply s
 		return "", fmt.Errorf("mail: from: %w", err)
 	}
 	if err := c.Rcpt(rcpt); err != nil {
-		return "", fmt.Errorf("mail: rcpt: %w", err)
+		var te *textproto.Error
+		lasts := errors.As(err, &te) && lasting(te.Code)
+		err = fmt.Errorf("mail: rcpt: %w", err)
+		if lasts {
+			err = Refused{err}
+		}
+		return "", err
 	}
 	// DATA through the connection's own text protocol rather than
 	// c.Data, whose writer drops the server's last answer: that answer

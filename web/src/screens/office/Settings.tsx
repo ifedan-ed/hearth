@@ -91,6 +91,9 @@ export function Admin() {
   const st = view.data.status
   const set = (patch: Partial<Settings>) => setDraft({ ...draft, ...patch })
   const wm = draft.watermark
+  // One's own tags, and those the watermark is set for, whoever's they are.
+  const own = tags.data?.tags ?? []
+  const wmTags = [...own, ...view.data.tags.filter((t) => !own.some((x) => x.id === t.id))]
   const setWm = (patch: Partial<Settings['watermark']>) => set({ watermark: { ...wm, ...patch } })
   const ho = draft.hearthOffice
   const pick = (ids: number[], id: number, on: boolean) => (on ? [...ids, id] : ids.filter((x) => x !== id))
@@ -146,8 +149,8 @@ export function Admin() {
                 <label key={g.id}><input type="checkbox" checked={(wm.groupIds ?? []).includes(g.id)} onChange={(e) => setWm({ groupIds: pick(wm.groupIds ?? [], g.id, e.target.checked) })} /> Group {g.name}</label>
               ))}
             </div>}
-            {(tags.data?.tags.length ?? 0) > 0 && <div className="office-checks">
-              {tags.data!.tags.map((t) => (
+            {wmTags.length > 0 && <div className="office-checks">
+              {wmTags.map((t) => (
                 <label key={t.id}><input type="checkbox" checked={(wm.tagIds ?? []).includes(t.id)} onChange={(e) => setWm({ tagIds: pick(wm.tagIds ?? [], t.id, e.target.checked) })} /> Tag {t.name}</label>
               ))}
             </div>}

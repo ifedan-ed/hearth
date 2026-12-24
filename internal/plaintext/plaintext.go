@@ -1,4 +1,5 @@
-// Package plaintext takes Markdown's marks from a text, for the places
+// Package plaintext is text as people type it: made fit to keep (Typed),
+// and without Markdown's marks. It takes Markdown's marks from a text, for the places
 // that show or search it as plain words: Talk's search index, and the
 // histories that quote a comment (Files' activity, a card's activity).
 package plaintext
@@ -9,6 +10,20 @@ import (
 	"unicode"
 	"unicode/utf8"
 )
+
+// Typed is text from a form as the database and a calendar can hold it:
+// lines end in LF alone (browsers send CR LF), no other control characters,
+// and nothing that is not UTF-8. Whatever a stranger can send goes through
+// it before it is kept; without it one such byte is a database error.
+func Typed(s string) string {
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.ToValidUTF8(s, ""))
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
+}
 
 // Of is a message or a comment without Markdown's marks, on one line
 // (docs/talk-markdown.md, "The plain version"), so that a word is found

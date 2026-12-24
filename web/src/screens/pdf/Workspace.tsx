@@ -47,6 +47,7 @@ const ToolsPanel = lazy(() => import('./ToolsPanel'))
 const DocumentPanel = lazy(() => import('./DocumentPanel'))
 const ContentsPanel = lazy(() => import('./ContentsPanel'))
 const Locked = lazy(() => import('./Locked'))
+const Print = lazy(() => import('./print/Print').then((m) => ({ default: m.Print })))
 // Fill & Sign: loaded only when the PDF asks for something.
 const FillSign = lazy(() => import('./FillSign'))
 // The in-place text editor and its engine load when text editing starts.
@@ -1066,6 +1067,36 @@ export default function Workspace({ path }: ScreenProps) {
     }
     setContinuing(false)
   }
+  // Print opens the dialog (print/Print.tsx). What pdf.js holds and is not
+  // saved (a highlight, a typed value) is printed as it is on screen,
+  // unsaved, so a form one can only read is filled in and printed. What
+  // only the server can put into the file is saved first, on a yes.
+  const [printing, setPrinting] = useState(false)
+  const noPrint = reasonFor(info?.restricted, 'print')
+  const print = async () => {
+    if (noPrint) { toast(noPrint); return }
+    if (!doc || working || printing) return
+    if (staged || textChanged || addedText) {
+      if (!(await ask('Save your changes to this PDF before printing?', 'Save and print', false)) || !(await saveAll())) return
+    }
+    if (editorOf[modeNow.current] !== undefined) {
+      // A drawing under way is finished first.
+      await leaveEditing()
+      await setMode('select')
+    }
+    setPrinting(true)
+  }
+  const printBytes = async () => {
+    if (!dirtyNow.current) return doc!.getData()
+    const stored = unsaved.current.stored
+    try {
+      return await doc!.saveDocument()
+    } finally {
+      // pdf.js counts what it wrote as saved; it is not.
+      unsaved.current.stored = stored
+      recount()
+    }
+  }
   // Preserve the usual browser action for opening a link in another tab.
   const follow = (e: ReactMouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
@@ -1185,6 +1216,7 @@ export default function Workspace({ path }: ScreenProps) {
     ...(info?.canShare ? [{ label: 'Request signatures', icon: 'send' as IconName, run: () => void openNext(requesting) }] : []),
     ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
     ...(offered('reader') ? [{ label: 'Read', icon: 'read' as IconName, run: () => void openNext(`/reader/${id}`) }] : []),
+    ...(info && !inApp ? [{ label: 'Print', icon: 'print' as IconName, off: off(noPrint), run: () => void print() }] : []),
     ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
     ...(info && (info.signed ?? 0) > 0 ? [{ label: 'Verify signatures', icon: 'certificate' as IconName, run: () => void openNext(`/pdf/signing/verify?file=${id}`) }] : []),
   ]
@@ -1226,6 +1258,7 @@ export default function Workspace({ path }: ScreenProps) {
             {!narrow && info && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`}><Icon name="signature" size={20} /><span>Sign</span></Link>}
             {!narrow && info?.canShare && <Link onClick={follow} className="btn btn-ghost pdf-link pdf-request" aria-label="Request signatures" title="Request signatures" href={requesting}><Icon name="send" size={20} /><span>Request signatures</span></Link>}
             {!narrow && saveButton}
+            {!narrow && info && !inApp && <IconButton icon="print" label="Print" disabled={!doc} onClick={() => void print()} {...off(noPrint)} />}
             {!narrow && info && <IconButton icon="download" label="Download" onClick={() => download(urls.content(info.path, true))} />}
           </div>
         )}
@@ -1330,6 +1363,13 @@ export default function Workspace({ path }: ScreenProps) {
         onClose={() => setComment(null)} onDone={async (text) => {
           if (await edit([{ op: 'note', page: comment.page, point: comment.point, text }])) setComment(null)
         }} />}
+      {/* (Only over the version on screen: a save made first draws a new one.) */}
+      {doc && !inApp && (
+        <Suspense fallback={null}>
+          <Print doc={doc} page={() => surface?.viewer.currentPageNumber ?? 1} bytes={printBytes}
+            open={printing && docETag.current === info?.etag} onAsk={() => void print()} onClose={() => setPrinting(false)} />
+        </Suspense>
+      )}
       {question && (
         <Dialog open title={question.title} onClose={() => question.answer(false)}>
           <p>{question.message}</p>

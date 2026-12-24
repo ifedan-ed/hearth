@@ -1117,16 +1117,16 @@ func (s *Server) registerFiles() {
 			u := fuser(principal(ctx))
 			return s.itemsOut(ctx, u)(s.files.Favourites(ctx, u))
 		})
-	register(s, reg(huma.Operation{OperationID: "tags", Method: http.MethodGet, Path: "/tags", Summary: "Every tag"}), Device,
+	register(s, reg(huma.Operation{OperationID: "tags", Method: http.MethodGet, Path: "/tags", Summary: "The tags you made and those on files you can open"}), Device,
 		func(ctx context.Context, _ *empty) (*tagsOutput, error) {
-			list, err := s.files.Tags(ctx)
+			list, err := s.files.Tags(ctx, fuser(principal(ctx)))
 			out := &tagsOutput{}
 			out.Body.Tags = list
 			return out, err
 		})
 	register(s, reg(huma.Operation{OperationID: "tag-create", Method: http.MethodPost, Path: "/tags", Summary: "Make a tag", DefaultStatus: 201}), Member,
 		func(ctx context.Context, in *tagCreate) (*tagOutput, error) {
-			t, err := s.files.TagByName(ctx, in.Body.Name, true)
+			t, err := s.files.MakeTag(ctx, fuser(principal(ctx)), in.Body.Name)
 			return &tagOutput{Body: t}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "file-tag", Method: http.MethodPut, Path: "/files/tags", Summary: "Put a tag on a file or take it off"}), Device,

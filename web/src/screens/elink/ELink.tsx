@@ -151,14 +151,16 @@ function DownloadButton({ token, path, entry, primary }: { token: string; path: 
 }
 
 function File({ token, info, manifest }: { token: string; info: Info; manifest: Manifest }) {
+  const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
   const [name, entry] = Object.entries(manifest.entries)[0] ?? []
   if (!entry) return <p className="muted pub-empty">Empty</p>
   return (
     <section className="pub-file">
       <h1 className="pub-title">{entry.name}</h1>
       <p className="muted">{size(entry.size)}</p>
-      <div className="pub-stage"><Show token={token} path={pathOf(manifest.entries, name, false)} entry={entry} /></div>
+      <div className="pub-stage"><Show token={token} path={pathOf(manifest.entries, name, false)} entry={entry} printAt={printAt} /></div>
       {info.download && <DownloadButton token={token} path="" entry={entry} primary />}
+      {info.download && <span ref={setPrintAt} />}
     </section>
   )
 }
@@ -166,6 +168,7 @@ function File({ token, info, manifest }: { token: string; info: Info; manifest: 
 function Folder({ token, info, manifest }: { token: string; info: Info; manifest: Manifest }) {
   const [parent, setParent] = useState('')
   const [open, setOpen] = useState<string | null>(null)
+  const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
   const e = manifest.entries
   const rows = Object.entries(e).filter(([, x]) => (x.parent || '') === parent)
     .sort(([, a], [, b]) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1))
@@ -206,10 +209,11 @@ function Folder({ token, info, manifest }: { token: string; info: Info; manifest
         <div className="pub-viewer" role="dialog" aria-label={shown.name}>
           <div className="pub-viewer-bar">
             <span className="pub-viewer-name">{shown.name}</span>
+            {info.download && <span ref={setPrintAt} />}
             {info.download && <DownloadButton token={token} path={pathOf(e, open, true)} entry={shown} />}
             <button className="icon-btn" aria-label="Close" onClick={() => setOpen(null)}><Icon name="x" /></button>
           </div>
-          <div className="pub-viewer-body"><Show token={token} path={pathOf(e, open, true)} entry={shown} /></div>
+          <div className="pub-viewer-body"><Show token={token} path={pathOf(e, open, true)} entry={shown} printAt={printAt} /></div>
         </div>
       )}
     </section>
@@ -218,8 +222,10 @@ function Folder({ token, info, manifest }: { token: string; info: Info; manifest
 
 type Shown = { kind: 'image' | 'video' | 'audio'; url: string; blob: boolean } | { kind: 'pdf'; data: Uint8Array } | { kind: 'text'; text: string } | { kind: 'none' }
 
-// Show opens a file in the browser and draws it when it can.
-function Show({ token, path, entry }: { token: string; path: string; entry: Entry }) {
+// Show opens a file in the browser and draws it when it can. printAt:
+// where a PDF's Print button goes (null: the link allows no downloads);
+// this page's policy allows no frame to print from.
+function Show({ token, path, entry, printAt }: { token: string; path: string; entry: Entry; printAt: HTMLElement | null }) {
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState<unknown>(null)
   useEffect(() => {
@@ -270,7 +276,7 @@ function Show({ token, path, entry }: { token: string; path: string; entry: Entr
     case 'image': return <img className="pub-media" src={shown.url} alt={entry.name} />
     case 'video': return <video className="pub-media" src={shown.url} controls playsInline preload="metadata" aria-label={entry.name} />
     case 'audio': return <audio src={shown.url} controls preload="metadata" aria-label={entry.name} />
-    case 'pdf': return <Suspense fallback={<Loading />}><div className="elink-pdf"><PdfView data={shown.data} /></div></Suspense>
+    case 'pdf': return <Suspense fallback={<Loading />}><div className="elink-pdf"><PdfView data={shown.data} print={{ into: printAt, frames: false }} /></div></Suspense>
     case 'text': return <pre className="pub-text">{shown.text}</pre>
     default: return <div className="pub-icon"><Icon name="file" size={48} /></div>
   }

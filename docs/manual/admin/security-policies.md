@@ -160,7 +160,9 @@ mail](mailboxes.md).
 - Public links: turn off to stop public links altogether.
 - Publish to the web: turn off to stop people publishing spaces, wikis
   and pages to the web, while file links still work.
-- Links need a password: every new or changed link must have one.
+- Links need a password: every new or changed link must have one. Links
+  sent for signing do not ask for a password: they go to one person, who
+  confirms who they are the way the sender chose.
 - Links end within (days): every link ends at most this many days after
   it was made. A link without an end gets this one.
 - Guests: turn off to stop sharing with outside addresses and guests.

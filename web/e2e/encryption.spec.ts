@@ -4,7 +4,7 @@
 // any Content Security Policy or Trusted Types violation (the encryption
 // worker and its WebAssembly must load under the page's policy).
 import { expect, request, test, type Page } from '@playwright/test'
-import { makeUser, password, shot, section, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { expectInside, makeUser, password, shot, section, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 const passphrase = 'correct horse battery staple'
 
@@ -162,19 +162,46 @@ test('an end-to-end folder shared between two people', async ({ page, browser, b
 })
 
 // The admin's overview says plainly that nothing has been reviewed, and
-// measures end-to-end encryption on this machine (docs/performance.md).
-test('the admin overview and the speed on this machine', async ({ page }, info) => {
-  test.setTimeout(180_000)
+// measures end-to-end encryption on this machine (docs/performance.md): the
+// run goes on while one is elsewhere in Hearth or in another browser tab,
+// and its result is still there on return.
+test('the admin overview and the speed on this machine', async ({ page, browserName }, info) => {
+  test.setTimeout(240_000)
   const bad = watch(page)
   await signIn(page, 'admin', process.env.E2E_ADMIN_PASSWORD!)
   await signedIn(page)
   await page.goto('/admin/encryption')
   await expect(page.getByTestId('not-reviewed')).toContainText('Not independently reviewed yet')
-  await page.getByRole('button', { name: 'Measure end-to-end speed on this device' }).click()
-  const speed = page.getByTestId('crypt-speed')
-  await expect(speed).toBeVisible({ timeout: 120_000 })
+  const speed = page.getByRole('region', { name: 'Speed on this device' })
+  const state = speed.getByRole('status')
+  await expect(state).toHaveText('Not measured')
+  await speed.getByRole('button', { name: 'Measure' }).click()
+  await expect(state).toHaveText('Measuring…')
+  await go(page, '/admin/jobs')
+  await expect(speed).toHaveCount(0)
+  await go(page, '/admin/encryption')
+  await expect(state).toHaveText(/Measuring…|Measured/)
+  await expect(state).toHaveText('Measured', { timeout: 120_000 })
   await expect(speed.getByText('Yes', { exact: true })).toBeVisible()
-  console.log(`crypt speed [${info.project.name}]: ${(await speed.innerText()).replace(/\n/g, ' ')}`)
+  const figures = await speed.innerText()
+  console.log(`crypt speed [${info.project.name}]: ${figures.replace(/\n/g, ' ')}`)
+  await go(page, '/admin/jobs')
+  await expect(speed).toHaveCount(0)
+  await go(page, '/admin/encryption')
+  await expect.poll(() => speed.innerText()).toBe(figures)
+  for (const card of await page.locator('.settings-card').all()) await expectInside(card)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   await shot(page, info, '96-encryption-admin')
+  if (browserName === 'chromium') {
+    // A tab left in the background is stopped by the browser after a while
+    // and goes on when it is shown again.
+    const cdp = await page.context().newCDPSession(page)
+    await speed.getByRole('button', { name: 'Measure' }).click()
+    await expect(state).toHaveText('Measuring…')
+    await cdp.send('Page.setWebLifecycleState', { state: 'frozen' })
+    await new Promise((r) => setTimeout(r, 2000))
+    await cdp.send('Page.setWebLifecycleState', { state: 'active' })
+    await expect(state).toHaveText('Measured', { timeout: 120_000 })
+  }
   expect(bad).toEqual([])
 })

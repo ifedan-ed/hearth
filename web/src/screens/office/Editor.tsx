@@ -27,8 +27,19 @@ import './office.css'
 
 const RepairDialog = lazy(() => import('./Repair').then((m) => ({ default: m.RepairDialog })))
 
+const LinkedFile = lazy(() => import('../files/LinkedFile'))
+
 export default function Editor({ path }: ScreenProps) {
   const id = Number(path.split('/')[2])
+  // No Office for this person (an old link, or it was switched off): Files'
+  // viewer shows what it can of the document, and closes into its folder.
+  if (currentBoot()?.office?.enabled === false) {
+    return <Suspense fallback={null}><LinkedFile key={id} target={id} close={() => navigate(`/files/id/${id}`, true)} /></Suspense>
+  }
+  return <Document id={id} />
+}
+
+function Document({ id }: { id: number }) {
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view') === '1')
   // Read once: Edit (editNow) takes the query off the address.
   const [from] = useState(() => fromOf(location.search))

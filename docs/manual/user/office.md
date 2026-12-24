@@ -11,7 +11,7 @@ Hearth Office reads and writes:
 - the OpenDocument formats: .odt, .ods and .odp.
 
 > Note: Office is set up by your administrator. If documents open only as
-> a preview, or New document is missing from Files, Office is not on for
+> their words, or New document is missing from Files, Office is not on for
 > you.
 
 ## Opening a document

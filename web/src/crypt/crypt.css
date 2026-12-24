@@ -3,6 +3,7 @@
 .crypt-note { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: var(--radius-sm); margin: 0; }
 .crypt-state { font-weight: 500; margin: 0; }
 .crypt-tab p, .crypt-settings p { margin: 0; }
+.crypt-figure { font-variant-numeric: tabular-nums; }
 .crypt-e2ee { border-top: 1px solid var(--border); padding-top: 16px; }
 .crypt-gate { max-width: 420px; }
 .crypt-gate p { margin: 0; }

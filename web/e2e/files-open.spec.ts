@@ -67,7 +67,8 @@ test('files open as what they are, and Back closes them first', async ({ page, b
 
   await row('old.zip').click()
   const arc = page.getByRole('dialog', { name: 'old.zip' })
-  await expect(arc.getByRole('listbox', { name: 'Contents' }).getByRole('option')).toHaveText([/one\.txt/, /readme\.txt/])
+  // The folder is shown though the archive has no entry for it.
+  await expect(arc.getByRole('listbox', { name: 'Contents' }).getByRole('option')).toHaveText([/^photos/, /one\.txt/, /readme\.txt/])
   await expect(arc.getByRole('button', { name: 'Extract all' })).toBeVisible()
   await shotThemes(page, info, 'files-open-2-zip')
   // Closed by its button, Back is the folder's own again.

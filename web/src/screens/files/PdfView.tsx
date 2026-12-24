@@ -4,11 +4,16 @@
 // and let go again when they are far away, so a long PDF scrolled through
 // to the end holds a few pages' pixels, not every page's. A page that
 // leaves before it is drawn is called off.
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { drawScale } from '../../lib/pdfpixels'
 import { dataOptions, keptWorker, pdfjs } from '../../lib/pdfjs'
+import { inApp } from '../../lib/inApp'
 import { IconButton, Loading } from '../../ui/ui'
 import './document.css'
+
+// Print (its button, its keys and its dialog) comes once the PDF is on
+// screen, off the way to the first page.
+const PrintHere = lazy(() => import('../pdf/print/Print').then((m) => ({ default: m.PrintHere })))
 
 // NEAR is how far beyond the screen a page is drawn; FAR how far away a
 // drawn page is let go (the band between keeps a page that just left from
@@ -21,7 +26,10 @@ type Drawing = { done: boolean; cancel: () => void }
 // url: a PDF this origin serves; data: one already in memory (an
 // end-to-end file opened on the device, screens/elink), given to pdf.js
 // as a copy, since its worker takes the bytes it is handed.
-export default function PdfView({ url, data, failure, zoom }: { url?: string; data?: Uint8Array; failure?: string; zoom?: number }) {
+// print: where Print's button goes, for a PDF this person may keep (never
+// on a link that hides downloads); icon and frames are PrintHere's.
+export type PrintSlot = { into: HTMLElement | null; icon?: boolean; frames?: boolean }
+export default function PdfView({ url, data, failure, zoom, print }: { url?: string; data?: Uint8Array; failure?: string; zoom?: number; print?: PrintSlot }) {
   const box = useRef<HTMLDivElement>(null)
   // Each selection owns its load, including its failure and its canvases.
   // Two local attachments can have the same name and number of pages.
@@ -124,9 +132,33 @@ export default function PdfView({ url, data, failure, zoom }: { url?: string; da
       <div ref={box} className="viewer-pdf" role="region" aria-label="PDF" tabIndex={0}>
         {Array.from({ length: doc.numPages }, (_, i) => <canvas key={i} data-page={i + 1} width={612} height={792} aria-label={`Page ${i + 1}`} />)}
       </div>
+      {print?.into && !inApp && (
+        <Suspense fallback={null}>
+          <PrintHere doc={doc} page={() => (box.current ? pageInView(box.current) : 1)} into={print.into} icon={print.icon} frames={print.frames} />
+        </Suspense>
+      )}
       {zoom && doc.numPages > 1 && <PageControls box={box} count={doc.numPages} />}
     </>
   )
+}
+
+// pageInView is the page at the reading line of the scrolling pages root.
+// Page heights can differ. The canvas there is found by its position,
+// without fetching or rendering its peers.
+function pageInView(root: HTMLElement): number {
+  const count = root.children.length
+  // (A canvas is placed from root, or from what root itself is placed in.)
+  const from = (root.children[0] as HTMLElement).offsetParent === root ? 0 : root.offsetTop
+  const line = root.scrollTop + Math.min(96, root.clientHeight / 3) + from
+  let low = 0
+  let high = count
+  while (low + 1 < high) {
+    const mid = Math.floor((low + high) / 2)
+    if ((root.children[mid] as HTMLElement).offsetTop <= line) low = mid
+    else high = mid
+  }
+  const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 1
+  return atEnd ? count : low + 1
 }
 
 // Keep scrolling out of the parent component. A page change should
@@ -140,18 +172,7 @@ function PageControls({ box, count }: { box: RefObject<HTMLDivElement | null>; c
     let frame = 0
     const read = () => {
       frame = 0
-      // Page heights can differ. The canvas at the reading line is
-      // found by its position, without fetching or rendering its peers.
-      const line = root.scrollTop + Math.min(96, root.clientHeight / 3)
-      let low = 0
-      let high = count
-      while (low + 1 < high) {
-        const mid = Math.floor((low + high) / 2)
-        if ((root.children[mid] as HTMLElement).offsetTop <= line) low = mid
-        else high = mid
-      }
-      const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 1
-      setPage(atEnd ? count : low + 1)
+      setPage(pageInView(root))
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(read) }
     root.addEventListener('scroll', schedule, { passive: true })

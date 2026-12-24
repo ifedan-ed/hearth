@@ -2,14 +2,15 @@
 // the step's line. It shows the outline's sections as they arrive, each
 // with its first words once written (and how many tables and figures it
 // has), a progress line, and, once made, Save (into Files: the report is
-// the chat's until then) and Download; after a save, Open in Office.
+// the chat's until then) and Download; after a save, Open in Office
+// (Show in Files on a server without it).
 //
 // It follows the job on the live event stream (copilot_report, the whole
 // view each time); a reload or a second tab reads the view once (GET
 // /copilot/reports/{key}) and carries on with the events. It shares the
 // presentation card's look (presentation.css) and is its own chunk,
 // loaded when a chat first shows a report.
-import { offered } from '../../../lib/boot'
+import { currentBoot } from '../../../lib/boot'
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { on } from '../../../lib/events'
@@ -133,7 +134,7 @@ export default function ReportCard({ step }: StepViewProps) {
       {v.status === 'done' && v.mine && (
         <div className="cp-deck-actions">
           {savedID ? (
-            offered('office') ? <a className="btn btn-primary" href={`/office/${savedID}`}>Open in Office</a> : <a className="btn btn-primary" href={`/files/id/${savedID}`}>Show in Files</a>
+            currentBoot()?.office?.enabled ? <a className="btn btn-primary" href={`/office/${savedID}`}>Open in Office</a> : <a className="btn btn-primary" href={`/files/id/${savedID}`}>Show in Files</a>
           ) : (
             <button type="button" className="btn btn-primary" onClick={save} disabled={saving} aria-busy={saving || undefined}>Save to Files</button>
           )}

@@ -36,3 +36,14 @@ func TestLine(t *testing.T) {
 		}
 	}
 }
+
+// TestTyped: what a form sends, fit to keep.
+func TestTyped(t *testing.T) {
+	for text, want := range map[string]string{
+		"one\r\ntwo\rthree\n": "one\ntwo\nthree\n", "Sa\x00m": "Sam", "Sam\xff": "Sam", "a\tb\x1b": "a\tb", "Zoë Ọlá 山田": "Zoë Ọlá 山田",
+	} {
+		if got := Typed(text); got != want {
+			t.Errorf("Typed(%q) = %q, want %q", text, got, want)
+		}
+	}
+}

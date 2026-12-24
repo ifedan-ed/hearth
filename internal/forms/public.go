@@ -20,6 +20,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/plaintext"
 	"hearth/internal/scratch"
 	"hearth/internal/tables"
 )
@@ -683,6 +684,7 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 			form[name] = val
 			return
 		}
+		val = plaintext.Typed(val)
 		rest, ok := strings.CutPrefix(name, "q.")
 		if !ok {
 			return

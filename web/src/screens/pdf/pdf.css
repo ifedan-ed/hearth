@@ -161,6 +161,12 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-cmp-page { position: relative; }
 .pdf-cmp-page canvas { display: block; max-width: 100%; height: auto; background: var(--paper); box-shadow: var(--shadow-2); }
 /* Wide on a computer; on a phone the sheet's full width (styles.css). */
+/* pdf.js's stylesheet styles .dialog for its own viewer: Hearth's dialogs
+   took its font, padding and dark ground wherever a PDF had been open.
+   (dialog.dialog: over that rule whatever the order, under a phone's
+   page and sheet.) */
+dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--surface-raised); color: var(--text); font: var(--font-size-300)/var(--line-height-300) var(--font); }
+@media (min-width: 721px) { dialog.dialog { border-radius: var(--radius); box-shadow: var(--shadow-64); } }
 @media (min-width: 721px) { .dialog.dialog-full { width: min(1280px, calc(100vw - 24px)); } }
 .pdf-cmp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .pdf-cmp-summary p { margin: 0; }

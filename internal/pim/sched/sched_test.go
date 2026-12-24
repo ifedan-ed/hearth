@@ -75,9 +75,10 @@ func (f *fakeJobs) Enqueue(_ context.Context, kind, key string, payload any, at 
 	return 1, nil
 }
 
-// runMail sends every queued mail through the handler.
-func (f *fakeJobs) run(t *testing.T, kind string) int {
+// take gives the queued jobs of one kind.
+func (f *fakeJobs) take(kind string) []queued {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	var mine, rest []queued
 	for _, q := range f.queue {
 		if q.kind == kind {
@@ -87,7 +88,12 @@ func (f *fakeJobs) run(t *testing.T, kind string) int {
 		}
 	}
 	f.queue = rest
-	f.mu.Unlock()
+	return mine
+}
+
+// run hands every queued job of a kind to its handler.
+func (f *fakeJobs) run(t *testing.T, kind string) int {
+	mine := f.take(kind)
 	for _, q := range mine {
 		if err := f.kinds[kind].Handler(context.Background(), q.payload); err != nil {
 			t.Fatalf("%s: %v", kind, err)
@@ -96,17 +102,36 @@ func (f *fakeJobs) run(t *testing.T, kind string) int {
 	return len(mine)
 }
 
+// fail is run for jobs that must fail for good: OnFail hears of each.
+func (f *fakeJobs) fail(t *testing.T, kind string) int {
+	t.Helper()
+	mine := f.take(kind)
+	for _, q := range mine {
+		err := f.kinds[kind].Handler(context.Background(), q.payload)
+		if !jobs.IsPermanent(err) {
+			t.Fatalf("%s: %v, want a permanent failure", kind, err)
+		}
+		f.kinds[kind].OnFail(context.Background(), q.payload, err)
+	}
+	return len(mine)
+}
+
 // fakeMail keeps what was sent.
 type fakeMail struct {
 	mu   sync.Mutex
 	sent []mail.Message
+	// err is what the mail server says instead of taking a mail.
+	err error
 }
 
 func (m *fakeMail) Enabled() bool { return true }
 func (m *fakeMail) Send(_ context.Context, msg mail.Message) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
 	m.sent = append(m.sent, msg)
-	m.mu.Unlock()
 	return nil
 }
 

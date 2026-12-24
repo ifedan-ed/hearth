@@ -89,6 +89,27 @@ SELECT id, owner_id, file_id, folder, name, message, ordered, status, doc_sha256
        archive, record_sha256, trail_head, archive_due, legal_hold
 FROM sign_requests WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 200;
 
+-- Open requests other people sent for signing on files that are this
+-- person's to look after: in their home, or in a library of a space they
+-- manage.
+-- name: OthersRequestsOnFiles :many
+SELECT r.id, r.name, r.sent_at, r.expires_at, e.name AS file_name,
+       COALESCE(NULLIF(u.display_name, ''), u.username)::text AS sender,
+       (SELECT count(*) FROM sign_signers s WHERE s.request_id = r.id)::bigint AS signers,
+       (SELECT count(*) FROM sign_signers s WHERE s.request_id = r.id AND s.status = 'signed')::bigint AS signed
+FROM sign_requests r JOIN fs_entries e ON e.id = r.file_id JOIN users u ON u.id = r.owner_id
+WHERE r.status = 'active' AND r.owner_id <> sqlc.arg(user_id)::bigint
+  AND (e.storage_key = 'home:' || sqlc.arg(user_id)::bigint::text
+       OR EXISTS (SELECT 1 FROM space_libraries l JOIN spaces sp ON sp.id = l.space_id
+                  JOIN acl_grants g ON g.scope_id = COALESCE(l.scope_id, sp.scope_id) AND g.level = 3
+                  WHERE l.storage_key = e.storage_key AND (
+                      (g.kind = 'user' AND g.principal_id = sqlc.arg(user_id)::bigint)
+                      OR (g.kind = 'group' AND g.principal_id IN (SELECT group_id FROM group_members WHERE user_id = sqlc.arg(user_id)::bigint))
+                      OR (g.kind = 'team' AND g.principal_id IN (SELECT team_id FROM team_members WHERE user_id = sqlc.arg(user_id)::bigint))
+                      OR (g.kind = 'team_admins' AND g.principal_id IN (
+                              SELECT team_id FROM team_members WHERE user_id = sqlc.arg(user_id)::bigint AND role IN ('owner', 'admin'))))))
+ORDER BY r.sent_at DESC;
+
 -- name: ListInboxRequests :many
 SELECT r.id AS request_id, r.name, r.status AS request_status, r.owner_id, r.expires_at, r.sent_at,
        s.id AS signer_id, s.status AS signer_status, s.signed_at

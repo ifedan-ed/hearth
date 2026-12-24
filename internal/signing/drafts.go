@@ -23,9 +23,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
-	"hearth/internal/files"
 	"hearth/internal/fault"
 	"hearth/internal/fieldrules"
+	"hearth/internal/files"
 )
 
 // DraftBody is what a draft keeps: the request screen's state.

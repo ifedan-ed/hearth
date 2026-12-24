@@ -55,6 +55,11 @@ func (c *Client) Healthy() bool { return c.ok.Load() }
 // /collections/<name>). A missing collection or point (404) is not an
 // error: the status says so.
 func (c *Client) Do(ctx context.Context, method, path string, body, out any) (int, error) {
+	return c.call(ctx, method, "/"+c.collection+path, body, out)
+}
+
+// call sends one request (path is after /collections).
+func (c *Client) call(ctx context.Context, method, path string, body, out any) (int, error) {
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -63,7 +68,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) (in
 		}
 		reader = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+"/collections/"+c.collection+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+"/collections"+path, reader)
 	if err != nil {
 		return 0, err
 	}
@@ -265,10 +270,14 @@ func (c *Client) Drop(ctx context.Context) error {
 func (c *Client) Ping(ctx context.Context) error {
 	status, err := c.Do(ctx, http.MethodGet, "", nil, nil)
 	if err == nil && status == http.StatusNotFound {
-		c.ok.Store(false)
-		return fmt.Errorf("%w: collection %q is missing", ErrVectors, c.collection)
+		return c.missing()
 	}
 	return err
+}
+
+func (c *Client) missing() error {
+	c.ok.Store(false)
+	return fmt.Errorf("%w: collection %q is missing", ErrVectors, c.collection)
 }
 
 // Point is one vector and what it is about. ID is a UUID (Qdrant takes
@@ -289,7 +298,11 @@ func (c *Client) Upsert(ctx context.Context, points []Point) error {
 	for i, p := range points {
 		ps[i] = map[string]any{"id": p.ID, "vector": p.Vector, "payload": p.Payload}
 	}
-	_, err := c.Do(ctx, http.MethodPut, "/points?wait=true", map[string]any{"points": ps}, nil)
+	status, err := c.Do(ctx, http.MethodPut, "/points?wait=true", map[string]any{"points": ps}, nil)
+	if err == nil && status == http.StatusNotFound {
+		// Written nowhere: the caller must not mark them as there.
+		return c.missing()
+	}
 	return err
 }
 
@@ -431,6 +444,41 @@ func (c *Client) Scroll(ctx context.Context, f Filter, limit int, withVector boo
 		"filter": f, "limit": limit, "with_payload": true, "with_vector": withVector,
 	}, &out)
 	return out.Result.Points, err
+}
+
+// Page is one step of a walk over every point: up to limit points from
+// the point from on (nil: the first), with these payload fields and no
+// vectors. next is where the following page starts, nil after the last.
+// Points are in the order of their ids, whatever is written or deleted
+// between two pages.
+func (c *Client) Page(ctx context.Context, from *string, limit int, fields []string) (hits []Hit, next *string, err error) {
+	var out struct {
+		Result struct {
+			Points []Hit   `json:"points"`
+			Next   *string `json:"next_page_offset"`
+		} `json:"result"`
+	}
+	_, err = c.Do(ctx, http.MethodPost, "/points/scroll", map[string]any{
+		"offset": from, "limit": limit, "with_payload": fields, "with_vector": false,
+	}, &out)
+	return out.Result.Points, out.Result.Next, err
+}
+
+// Collections are the names of every collection of the Qdrant at baseURL.
+func Collections(ctx context.Context, baseURL, apiKey string) ([]string, error) {
+	var out struct {
+		Result struct {
+			Collections []struct {
+				Name string `json:"name"`
+			} `json:"collections"`
+		} `json:"result"`
+	}
+	_, err := New(baseURL, apiKey, "").call(ctx, http.MethodGet, "", nil, &out)
+	names := make([]string, len(out.Result.Collections))
+	for i, c := range out.Result.Collections {
+		names[i] = c.Name
+	}
+	return names, err
 }
 
 // Count is how many points match f, exactly.

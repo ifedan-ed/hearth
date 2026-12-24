@@ -123,6 +123,15 @@ type OfficeStatus struct {
 type AdminView struct {
 	Settings OfficeSettings `json:"settings"`
 	Status   OfficeStatus   `json:"status"`
+	// Tags names the watermark's tags: an admin may have chosen one that
+	// the admin asking has not made or seen on a file.
+	Tags []WatermarkTag `json:"tags"`
+}
+
+// WatermarkTag is a tag the watermark is set for.
+type WatermarkTag struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 // Admin reads the settings and checks the engine.
@@ -132,6 +141,14 @@ func (s *Service) Admin(ctx context.Context) (AdminView, error) {
 		return AdminView{}, err
 	}
 	set := settingsOf(row)
+	names, err := s.q.TagNames(ctx, row.WatermarkTagIds)
+	if err != nil {
+		return AdminView{}, err
+	}
+	tags := make([]WatermarkTag, len(names))
+	for i, t := range names {
+		tags[i] = WatermarkTag{ID: t.ID, Name: t.Name}
+	}
 	st := OfficeStatus{AssistantPossible: s.llm.url != "", Edit: []string{}, View: []string{}}
 	if st.Assistant, st.AssistantModel, err = s.assistantOn(ctx); err != nil {
 		return AdminView{}, err
@@ -140,16 +157,16 @@ func (s *Service) Admin(ctx context.Context) (AdminView, error) {
 		var f *fault.Error
 		errors.As(err, &f)
 		st.Message = f.Message
-		return AdminView{Settings: set, Status: st}, nil
+		return AdminView{Settings: set, Status: st, Tags: tags}, nil
 	}
 	d, err := s.discovery(ctx, set)
 	if err != nil {
 		st.Message = "The engine's discovery could not be read: " + err.Error()
-		return AdminView{Settings: set, Status: st}, nil
+		return AdminView{Settings: set, Status: st, Tags: tags}, nil
 	}
 	st.Ready, st.Message, st.Signed = true, "Connected", d.proof.current != nil
 	st.Edit, st.View = d.extensions()
-	return AdminView{Settings: set, Status: st}, nil
+	return AdminView{Settings: set, Status: st, Tags: tags}, nil
 }
 
 // cleanURL checks an address an admin typed: empty, or http(s) with a host

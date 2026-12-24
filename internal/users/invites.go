@@ -14,6 +14,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	hmail "hearth/internal/mail"
+	"hearth/internal/plaintext"
 )
 
 // Invitations (docs/plans/organisations.md, O1). An admin, or a group's
@@ -439,7 +440,7 @@ func (s *Service) AcceptInvite(ctx context.Context, a Accept) (User, bool, error
 				inviter = audit.Actor{ID: row.ID, Name: row.Username}
 			}
 		}
-		name := strings.TrimSpace(a.DisplayName)
+		name := strings.TrimSpace(plaintext.Typed(a.DisplayName))
 		if name == "" {
 			name = inv.DisplayName
 		}

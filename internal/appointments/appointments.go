@@ -181,7 +181,7 @@ const (
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
-	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8})
+	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8, OnFail: s.mailFailed})
 	s.jobs.Register(jobs.Kind{Name: kindReminder, Handler: s.remind, Timeout: time.Minute})
 	s.jobs.Register(jobs.Kind{Name: kindRepairMove, Handler: s.repairMove, Timeout: 30 * time.Second, MaxAttempts: 5})
 }
@@ -232,6 +232,9 @@ type queuedMail struct {
 	// Cancellations and jobs already in the queue before this field
 	// was added have no slot to check.
 	Booking *mailSlot `json:"booking,omitempty"`
+	// BookingID is the booking whose booker this mail is for, to tell its
+	// owner when their address is refused (mailFailed); 0 for other mail.
+	BookingID int64 `json:"bookingId,omitempty"`
 }
 
 // mailSlot identifies the reservation the letter describes. A calendar
@@ -299,6 +302,25 @@ func (s *Service) sendQueued(ctx context.Context, payload json.RawMessage) error
 		}
 	}
 	return s.mailer.Send(ctx, q.Message)
+}
+
+// mailFailed tells a booking's owner that the booker's address is refused
+// for good: once a booking, however many mails it gets, and kept with the
+// booking for the owner's list.
+func (s *Service) mailFailed(ctx context.Context, payload json.RawMessage, err error) {
+	var q queuedMail
+	if !mail.IsRefused(err) || json.Unmarshal(payload, &q) != nil || q.BookingID == 0 {
+		return
+	}
+	b, err := s.q.ApptMailRefused(ctx, q.BookingID)
+	if errors.Is(err, errNoRows) {
+		return // told already, or the booking is gone
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "refused booking mail not kept", "booking", q.BookingID, "err", err)
+		return
+	}
+	s.notify(ctx, b.OwnerID, mail.Undelivered(b.Email), linkBooking(b))
 }
 
 // notify tells the owner, in the one notification stream; link opens

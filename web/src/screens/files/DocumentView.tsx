@@ -16,6 +16,7 @@ export function DocumentView({ name, download, onClose, onDetails, ...source }: 
 }) {
   const [local, setLocal] = useState<{ bytes: Uint8Array; url: string }>()
   const [zoom, setZoom] = useState(1)
+  const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
   const data = source.data
   useEffect(() => {
     if (!data) {
@@ -39,13 +40,14 @@ export function DocumentView({ name, download, onClose, onDetails, ...source }: 
           </select>
         )}
         {onDetails && <button className="btn" type="button" onClick={onDetails}>Details</button>}
+        {source.textBytes === undefined && <span ref={setPrintAt} />}
         {href && <a className="btn" href={href} download={name}>Download</a>}
       </div>
       <div className="document-pages">
         <Suspense fallback={<Loading />}>
           {source.textBytes !== undefined
             ? <TextPreview key={`${source.url}:${source.textBytes}`} url={source.url} size={source.textBytes} />
-            : <PdfView key={source.url} {...source} zoom={zoom}
+            : <PdfView key={source.url} {...source} zoom={zoom} print={{ into: printAt }}
               failure={isOffice(name) ? 'Office preview unavailable. You can download the original document.' : undefined} />}
         </Suspense>
       </div>

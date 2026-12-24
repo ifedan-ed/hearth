@@ -127,7 +127,10 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 		camera, screen = "camera=(self)", "display-capture=(self)"
 	}
 	policy := func(engine string) (string, string) {
-		frames, forms, mic := "'self'"+embeds, "'self'", "self"
+		// (blob: is a PDF made in the page, printed from a hidden frame:
+		// web/src/screens/pdf/print/send.ts. Only this origin's own
+		// script can make one, and it keeps this policy.)
+		frames, forms, mic := "'self' blob:"+embeds, "'self'", "self"
 		if engine != "" {
 			frames, forms, mic = frames+" "+engine, "'self' "+engine, `self "`+engine+`"`
 		}

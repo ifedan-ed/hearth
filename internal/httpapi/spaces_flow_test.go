@@ -182,7 +182,7 @@ func TestSpaceEmbedsFollowTheSetting(t *testing.T) {
 	must(t, c.do("POST", b+"/pages", map[string]any{"kind": "page", "title": "Video", "content": blk("https://www.youtube.com/embed/x")}), 201)
 	must(t, c.do("POST", b+"/pages", map[string]any{"kind": "page", "title": "Other", "content": blk("https://evil.example/x")}), 422)
 	r := must(t, c.do("GET", "/api/v1/spaces", nil), 200)
-	if csp := r.header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src 'self' https://youtube.com https://*.youtube.com;") {
+	if csp := r.header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src 'self' blob: https://youtube.com https://*.youtube.com;") {
 		t.Fatalf("CSP: %s", csp)
 	}
 }

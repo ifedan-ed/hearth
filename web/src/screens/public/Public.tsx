@@ -151,7 +151,9 @@ function size(n: number) {
 
 // Show draws a file inline when the browser can: pictures, video, audio,
 // PDF thumbnails, plain text, Markdown formatted (read-only).
-function Show({ token, item, name }: { token: string; item: { path: string; mime: string; preview: boolean; size: number }; name: string }) {
+// printAt: where a PDF's Print button goes (null: none, the link hides
+// downloads).
+function Show({ token, item, name, printAt }: { token: string; item: { path: string; mime: string; preview: boolean; size: number }; name: string; printAt: HTMLElement | null }) {
   const src = contentURL(token, item.path)
   const [text, setText] = useState<string | null>(null)
   const markdown = isMarkdown(name)
@@ -161,7 +163,7 @@ function Show({ token, item, name }: { token: string; item: { path: string; mime
     if (!isText) return
     fetch(src, { credentials: 'same-origin' }).then((r) => r.text()).then(setText).catch(() => setText(''))
   }, [src, isText])
-  if (isPDF(name, item.mime)) return <div className="public-pdf"><Suspense fallback={<Loading />}><PdfView key={src} url={src} /></Suspense></div>
+  if (isPDF(name, item.mime)) return <div className="public-pdf"><Suspense fallback={<Loading />}><PdfView key={src} url={src} print={{ into: printAt }} /></Suspense></div>
   if (item.mime.startsWith('image/') && item.mime !== 'image/heic') return <img className="pub-media" src={src} alt={name} />
   if (item.mime.startsWith('video/')) return <video className="pub-media" src={src} controls preload="metadata" />
   if (item.mime.startsWith('audio/')) return <audio src={src} controls preload="metadata" />
@@ -198,6 +200,7 @@ function PublicMarkdown({ token, path, text }: { token: string; path: string; te
 
 function File({ share }: { share: PublicShare }) {
   const [editing, setEditing] = useState(false)
+  const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
   const office = inOffice(share, share.name)
   return (
     <section className="pub-file">
@@ -205,13 +208,14 @@ function File({ share }: { share: PublicShare }) {
       <h1 className="pub-title">{share.name}</h1>
       <p className="muted">{size(share.size)}</p>
       {share.note && <p className="pub-note">{share.note}</p>}
-      <div className="pub-stage"><Show token={share.token} item={{ path: '/', mime: share.mime, preview: share.preview, size: share.size }} name={share.name} /></div>
+      <div className="pub-stage"><Show token={share.token} item={{ path: '/', mime: share.mime, preview: share.preview, size: share.size }} name={share.name} printAt={printAt} /></div>
       {office && <Button kind="primary" className="pub-download" onClick={() => setEditing(true)}>{share.officeEdit ? 'Open to edit' : 'Open'}</Button>}
       {!share.hideDownload && (
         <a className={`btn ${office ? '' : 'btn-primary '}pub-download`} href={contentURL(share.token, '/', true)} download>
           <Glyph name="download" size={18} /><span>Download</span>
         </a>
       )}
+      {!share.hideDownload && <span ref={setPrintAt} />}
     </section>
   )
 }
@@ -221,6 +225,7 @@ function Folder({ share }: { share: PublicShare }) {
   const [items, setItems] = useState<PublicItem[]>(share.items)
   const [open, setOpen] = useState<PublicItem | null>(null)
   const [editing, setEditing] = useState<PublicItem | null>(null)
+  const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
   const [error, setError] = useState<unknown>(null)
   const load = async (p: string) => {
     try {
@@ -310,10 +315,11 @@ function Folder({ share }: { share: PublicShare }) {
               <button className="icon-btn" aria-label="Previous" disabled={at === 0} onClick={() => setOpen(pictures[at - 1])}><Icon name="chevronLeft" /></button>
               <button className="icon-btn" aria-label="Next" disabled={at === pictures.length - 1} onClick={() => setOpen(pictures[at + 1])}><Icon name="chevron" /></button>
             </>}
+            {!share.hideDownload && <span ref={setPrintAt} />}
             {!share.hideDownload && <a className="btn" href={contentURL(share.token, open.path, true)} download>Download</a>}
             <button className="icon-btn" aria-label="Close" onClick={() => setOpen(null)}><Icon name="x" /></button>
           </div>
-          <div className="pub-viewer-body"><Show token={share.token} item={open} name={open.name} /></div>
+          <div className="pub-viewer-body"><Show token={share.token} item={open} name={open.name} printAt={printAt} /></div>
         </div>
       )}
     </section>

@@ -5,7 +5,8 @@
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { ask, Badge, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import type { Schemas } from '../../api/client'
 import { sapi, statusWords, type Draft, type Request } from './sapi'
 
 const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
@@ -50,15 +51,20 @@ const progress = (r: Request) => {
 export function Sent() {
   const { data: sent, error, reload } = useData(() => Promise.all([sapi.drafts(), sapi.sent()]))
   useUsable(sent !== null || error !== null)
-  const [drafts, data] = sent ?? [null, null]
+  const drafts = sent?.[0], data = sent?.[1].requests, others = sent?.[1].onYourFiles
   const drop = useAction(async (d: Draft) => {
     if (!(await ask(`Delete the draft for ${d.name}?`, 'Delete'))) return
     await sapi.removeDraft(d.id)
     await reload()
   })
+  const stop = useAction(async (r: Schemas['RequestOnFile']) => {
+    if (!(await ask(`Cancel ${r.sender}’s request? Nobody can sign it after this.`, 'Cancel request'))) return
+    await sapi.cancel(r.id)
+    await reload()
+  })
   return (
     <Page title="Sent" action={<Link href="/pdf/signing/new" className="btn btn-primary">Request signatures</Link>}>
-      <ErrorText error={error ?? drop.error} />
+      <ErrorText error={error ?? drop.error ?? stop.error} />
       {!data && !error && <Loading />}
       {!!drafts?.length && (
         <ul className="sign-list" aria-label="Drafts">
@@ -76,7 +82,25 @@ export function Sent() {
           ))}
         </ul>
       )}
-      {data?.length === 0 && !drafts?.length && (
+      {!!others?.length && (
+        <section aria-label="Sent by others for your files">
+          <h2>Sent by others for your files</h2>
+          <ul className="sign-list">
+            {others.map((r) => (
+              <li key={r.id} className="sign-draft">
+                <span className="sign-row">
+                  <span className="sign-row-main">
+                    <strong>{r.file}</strong>
+                    <span className="muted">{r.sender} · {when(r.sentAt)} · {r.signed} of {r.signers} signed</span>
+                  </span>
+                </span>
+                <Button busy={stop.busy} aria-label={`Cancel ${r.sender}’s request for ${r.file}`} onClick={() => void stop.run(r)}>Cancel</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {data?.length === 0 && !drafts?.length && !others?.length && (
         <Empty icon="send" text="You have not sent anything for signing yet.">
           <Link href="/pdf/signing/new" className="btn btn-primary">Request signatures</Link>
         </Empty>

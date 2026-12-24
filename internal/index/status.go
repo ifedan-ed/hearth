@@ -44,6 +44,10 @@ type Status struct {
 	WithVectors  int64     `json:"withVectors"`
 	PartsToEmbed int64     `json:"partsToEmbed"`
 	Problems     []Problem `json:"problems"`
+	// TidiedAt is when the vectors of documents that are gone were last
+	// cleared away (tidy.go), Tidied of how many documents.
+	TidiedAt *time.Time `json:"tidiedAt,omitempty"`
+	Tidied   int64      `json:"tidied"`
 	// OCRPossible: the server can recognise text (the recognition
 	// helper and its models).
 	OCRPossible bool `json:"ocrPossible"`
@@ -117,6 +121,11 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	st.Parts, st.Texts, st.Chars, st.WithVectors = sizes.Parts, sizes.Texts, sizes.Chars, sizes.WithVectors
 	if set.EmbedModel != "" {
 		st.PartsToEmbed = sizes.PartsToEmbed
+		tidy, err := s.q.IndexTidyState(ctx)
+		if err != nil {
+			return st, err
+		}
+		st.TidiedAt, st.Tidied = tidy.FinishedAt, tidy.Removed
 	}
 	if st.Backfilling, err = s.q.IndexFeedsBehind(ctx); err != nil {
 		return st, err

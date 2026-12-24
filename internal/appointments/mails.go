@@ -296,7 +296,7 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 		s.log.WarnContext(ctx, "booking mail not written", "err", err)
 		return
 	}
-	q := queuedMail{Message: msg}
+	q := queuedMail{Message: msg, BookingID: b.ID}
 	if !m.Cancelled {
 		q.Booking = &mailSlot{ID: b.ID, Start: b.StartsAt, End: b.EndsAt, Reminder: kind == mailReminder, Revision: &b.CalendarMoveRevision}
 	}

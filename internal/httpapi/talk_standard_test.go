@@ -223,7 +223,7 @@ func TestTalkStandardGuests(t *testing.T) {
 		t.Fatalf("peek: %v", v)
 	}
 	must(t, anon.do("POST", "/api/v1/talk/guest/"+token, map[string]any{"name": "   "}), 422)
-	j := must(t, anon.do("POST", "/api/v1/talk/guest/"+token, map[string]any{"name": " Ada  Lovelace "}), 200).body
+	j := must(t, anon.do("POST", "/api/v1/talk/guest/"+token, map[string]any{"name": " Ada\x00  Love\x00lace "}), 200).body
 	gt := j["token"].(string)
 	gid := int64(j["guest"].(map[string]any)["id"].(float64))
 	hdr := map[string]string{"X-Talk-Guest": gt}

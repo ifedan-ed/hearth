@@ -23,6 +23,9 @@ const primer = () => import('../screens/office/prime')
 // (odt, ott, ods, ots, odp, otp). Written short: it is on the first page.
 const repairable = /\.((doc|dot|xls|xlt|ppt|pot|pps)[xm]|o[dt][tsp])$/i
 
+// isOfficeFile: a document Office is for, whatever this server has.
+export const isOfficeFile = (name: string) => /\.(doc|dot|xls|xlt|ppt|pot|pps)[xm]?$|\.(o[dt][tsp]|rtf)$/i.test(name)
+
 // on: Office is available to the person.
 const on = (b: Boot) => !!b.office?.enabled
 
@@ -38,7 +41,7 @@ export const office: HearthModule = {
   id: 'office', name: 'Office', icon: 'doc', order: 96, kind: 'part', route: '/office',
   screen: lazyScreen(() => import('../screens/office/Editor')),
   settings: [
-    { id: 'office', title: 'Office', icon: 'doc', order: 28, component: lazyNamed(sections, 'Personal') },
+    { id: 'office', title: 'Office', icon: 'doc', order: 28, component: lazyNamed(sections, 'Personal'), visible: () => !!currentBoot()?.office?.enabled },
   ],
   admin: [
     { id: 'office', title: 'Office', icon: 'doc', order: 18, component: lazyNamed(sections, 'Admin') },

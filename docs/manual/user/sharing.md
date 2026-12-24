@@ -106,7 +106,8 @@ Each link has its own settings:
 - Password: click Add, type the password and click Set. Change replaces
   it and Remove takes it off.
 - More options for the link (the button beside Delete link):
-  - Hide download: visitors can view but not download.
+  - Hide download: visitors can view but not download, and a PDF has no
+    Print button.
   - Download limit: how many full downloads are allowed (viewing in the
     page does not count).
   - Label: a name for the link, so you can tell several apart.

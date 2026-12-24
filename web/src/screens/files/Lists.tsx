@@ -7,6 +7,7 @@ import { arraySource, NameLink, SelectBox, SelectionBar, useBarAtFoot, useSelect
 import { useData } from '../../lib/data'
 import { on } from '../../lib/events'
 import { ago, when } from '../../lib/format'
+import { useRetryOnline } from '../../lib/online'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
@@ -100,7 +101,9 @@ export function FlatRows({ title, items, empty, reload, head }: {
 
 // FlatList is a whole view of such items: its top row with Select, what
 // stands above (Tags' chips), the rows.
-function FlatList({ title, items, empty, reload, above }: { title: string; items: Item[] | null; empty: string; reload?: () => void; above?: React.ReactNode }) {
+// error is why items never came: said in their place.
+function FlatList({ title, items, empty, reload, above, error }: { title: string; items: Item[] | null; empty: string; reload?: () => void; above?: React.ReactNode; error?: unknown }) {
+  if (error && !items) return <div className="files-main"><Head title={title} />{above}<ErrorText error={error} /></div>
   return (
     <div className="files-main">
       <FlatRows title={title} items={items} empty={empty} reload={reload} head={(enter) => <><Head title={title} onSelect={enter} />{above}</>} />
@@ -109,23 +112,27 @@ function FlatList({ title, items, empty, reload, above }: { title: string; items
 }
 
 export function Recent() {
-  const { data } = useData(() => filesApi.recent())
-  return <FlatList title="Recent" items={data?.items ?? null} empty="No recent files" />
+  const { data, error, reload } = useData(() => filesApi.recent())
+  useRetryOnline(error, reload)
+  return <FlatList title="Recent" error={error} items={data?.items ?? null} empty="No recent files" />
 }
 
 export function Favourites() {
-  const { data, reload } = useData(() => filesApi.favourites())
-  return <FlatList title="Favourites" items={data?.items ?? null} empty="No favourites" reload={() => void reload()} />
+  const { data, error, reload } = useData(() => filesApi.favourites())
+  useRetryOnline(error, reload)
+  return <FlatList title="Favourites" error={error} items={data?.items ?? null} empty="No favourites" reload={() => void reload()} />
 }
 
 export function Tags({ id }: { id?: number }) {
   const tags = useData(() => filesApi.tags())
   const files = useData(async () => (id ? filesApi.tagged(id) : null), [id])
+  useRetryOnline(tags.error, tags.reload)
+  useRetryOnline(files.error, files.reload)
   useUsable(tags.data !== null)
   const tag = tags.data?.tags.find((t) => t.id === id)
   const chips = (
     <>
-      {!tags.data ? <Loading /> : tags.data.tags.length === 0 ? <Empty icon="tag" text="No tags" /> : (
+      {!tags.data ? tags.error ? <ErrorText error={tags.error} /> : <Loading /> : tags.data.tags.length === 0 ? <Empty icon="tag" text="No tags" /> : (
         <div className="chips">
           {tags.data.tags.map((t) => (
             <Link key={t.id} href={`/files/tags/${t.id}`} className="chip" style={{ padding: '4px 12px', background: t.id === id ? 'var(--accent-soft)' : undefined }}>
@@ -136,12 +143,13 @@ export function Tags({ id }: { id?: number }) {
       )}
     </>
   )
-  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} items={files.data?.items ?? null} empty="No files with this tag" />
+  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.items ?? null} empty="No files with this tag" />
   return <div className="files-main"><Head title="Tags" />{chips}</div>
 }
 
 export function Trash() {
-  const { data, reload } = useData(() => filesApi.trash())
+  const { data, error, reload } = useData(() => filesApi.trash())
+  useRetryOnline(error, reload)
   // Live, as a folder is: what is deleted while the trash is open (in
   // another tab, or a delete still finishing when it was opened) comes in
   // (a burst of changes, one reload).
@@ -185,8 +193,8 @@ export function Trash() {
           if (await ask('Delete everything in the trash for good?', 'Empty trash')) await act.run(() => filesApi.emptyTrash(), 'Trash emptied')
         }}>Empty trash</Button>}
       </Head>
-      <ErrorText error={act.error} />
-      {items === null ? <Loading /> : items.length === 0 ? <Empty icon="trash" text="The trash is empty" /> : (
+      <ErrorText error={act.error ?? error} />
+      {items === null ? !error && <Loading /> : items.length === 0 ? <Empty icon="trash" text="The trash is empty" /> : (
         <>
           <SelectionBar sel={sel} actions={actions} label="Selection" />
           <div className="flist" role="grid" aria-label="Trash" {...sel.listProps} onKeyDown={undefined}>

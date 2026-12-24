@@ -83,14 +83,14 @@ test('copilot: a presentation made slide by slide, viewed and saved', async ({ p
   if (before.some((f) => f.path === '/Copilot')) before.push(...await files('/Copilot'))
   expect(before.filter((f) => /\.pptx$/i.test(f.path))).toHaveLength(0)
   await card.getByRole('button', { name: 'Save to Files' }).click()
-  const office = card.getByRole('link', { name: 'Open in Office' })
+  const office = card.getByRole('link', { name: /^(Open in Office|Show in Files)$/ })
   await expect(office).toBeVisible()
   const path = '/Copilot/Stand-in- slowly photosynthesis.pptx'
   await expect(card.getByText(path, { exact: true })).toBeVisible()
   const saved = (await files('/Copilot')).filter((f) => f.path === path && !f.isDir)
   expect(saved).toHaveLength(1)
   expect(saved[0].size).toBeGreaterThan(0)
-  await expect(office).toHaveAttribute('href', `/office/${saved[0].id}`)
+  await expect(office).toHaveAttribute('href', new RegExp(`^/(office|files/id)/${saved[0].id}$`))
   await me.dispose()
   await shot(page, info, 'dk3-saved')
   expect(policy, "no policy violations").toEqual([])
@@ -171,7 +171,7 @@ test('copilot: a presentation with the person\'s picture, a made picture and a f
     // Saved, it opens in Hearth Office with its pictures (when the
     // office engines run): each slide shot for a person to look at.
     await again.getByRole('button', { name: 'Save to Files' }).click()
-    const office = again.getByRole('link', { name: 'Open in Office' })
+    const office = again.getByRole('link', { name: /^(Open in Office|Show in Files)$/ })
     await expect(office).toBeVisible()
     if (process.env.E2E_OFFICE_URL && info.project.name === 'desktop') {
       await office.click()
@@ -222,7 +222,7 @@ test("copilot: the organisation's logo on the title slide, light and dark, in He
     await expect(card.getByRole('status')).toHaveText('6 slides', { timeout: 60_000 })
     const inOffice = async (file: string) => {
       await card.getByRole('button', { name: 'Save to Files' }).click()
-      await card.getByRole('link', { name: 'Open in Office' }).click()
+      await card.getByRole('link', { name: /^(Open in Office|Show in Files)$/ }).click()
       await loaded(page)
       await editor(page)
       await dismiss(page)

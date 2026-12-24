@@ -434,6 +434,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerJobs()
 	s.registerShell()
 	s.registerFiles()
+	s.registerFileText()
 	s.registerShares()
 	s.registerPublic()
 	s.registerPIM()

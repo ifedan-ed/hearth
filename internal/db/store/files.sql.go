@@ -412,17 +412,6 @@ func (q *Queries) CreateShareRow(ctx context.Context, arg CreateShareRowParams) 
 	return i, err
 }
 
-const createTag = `-- name: CreateTag :one
-INSERT INTO tags (name) VALUES ($1) RETURNING id, name
-`
-
-func (q *Queries) CreateTag(ctx context.Context, name string) (Tag, error) {
-	row := q.db.QueryRow(ctx, createTag, name)
-	var i Tag
-	err := row.Scan(&i.ID, &i.Name)
-	return i, err
-}
-
 const deleteComment = `-- name: DeleteComment :exec
 DELETE FROM file_comments WHERE id = $1
 `
@@ -497,15 +486,6 @@ DELETE FROM fs_entries WHERE fs_entries.storage_key = $1
 // feed head row stays (fs_feed_heads says why).
 func (q *Queries) DeleteStorageEntries(ctx context.Context, storageKey string) error {
 	_, err := q.db.Exec(ctx, deleteStorageEntries, storageKey)
-	return err
-}
-
-const deleteTag = `-- name: DeleteTag :exec
-DELETE FROM tags WHERE id = $1
-`
-
-func (q *Queries) DeleteTag(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteTag, id)
 	return err
 }
 
@@ -790,17 +770,6 @@ func (q *Queries) FilesWithTag(ctx context.Context, tagID int64) ([]int64, error
 		return nil, err
 	}
 	return items, nil
-}
-
-const findTag = `-- name: FindTag :one
-SELECT id, name FROM tags WHERE lower(name) = lower($1)
-`
-
-func (q *Queries) FindTag(ctx context.Context, lower string) (Tag, error) {
-	row := q.db.QueryRow(ctx, findTag, lower)
-	var i Tag
-	err := row.Scan(&i.ID, &i.Name)
-	return i, err
 }
 
 const getComment = `-- name: GetComment :one
@@ -1250,36 +1219,6 @@ func (q *Queries) ListExternalMounts(ctx context.Context, ownerID *int64) ([]Ext
 	return items, nil
 }
 
-const listTags = `-- name: ListTags :many
-SELECT t.id, t.name, (SELECT count(*) FROM file_tags f WHERE f.tag_id = t.id)::bigint AS files FROM tags t ORDER BY lower(t.name)
-`
-
-type ListTagsRow struct {
-	ID    int64
-	Name  string
-	Files int64
-}
-
-func (q *Queries) ListTags(ctx context.Context) ([]ListTagsRow, error) {
-	rows, err := q.db.Query(ctx, listTags)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTagsRow{}
-	for rows.Next() {
-		var i ListTagsRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Files); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTrash = `-- name: ListTrash :many
 SELECT id, owner_key, original_path, name, is_dir, size, deleted_at, deleted_by FROM trash_items WHERE owner_key = ANY($1::text[]) ORDER BY deleted_at DESC
 `
@@ -1598,6 +1537,56 @@ func (q *Queries) OwnFilesUnder(ctx context.Context, arg OwnFilesUnderParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const ownTag = `-- name: OwnTag :one
+WITH made AS (
+    INSERT INTO tags (name) VALUES ($2::text)
+    ON CONFLICT (lower(name)) DO UPDATE SET name = tags.name RETURNING tags.id AS tag_id
+)
+INSERT INTO tag_people (user_id, tag_id, name) SELECT $1::bigint, made.tag_id, $2::text FROM made
+ON CONFLICT (user_id, tag_id) DO UPDATE SET name = tag_people.name
+RETURNING tag_people.tag_id, tag_people.name
+`
+
+type OwnTagParams struct {
+	UserID int64
+	Name   string
+}
+
+type OwnTagRow struct {
+	TagID int64
+	Name  string
+}
+
+// A tag for someone, by its name: theirs from now on, made if it is not
+// there. The answer is the same either way.
+func (q *Queries) OwnTag(ctx context.Context, arg OwnTagParams) (OwnTagRow, error) {
+	row := q.db.QueryRow(ctx, ownTag, arg.UserID, arg.Name)
+	var i OwnTagRow
+	err := row.Scan(&i.TagID, &i.Name)
+	return i, err
+}
+
+const ownTagNamed = `-- name: OwnTagNamed :one
+SELECT tag_id, name FROM tag_people WHERE user_id = $1 AND lower(name) = lower($2::text)
+`
+
+type OwnTagNamedParams struct {
+	UserID int64
+	Name   string
+}
+
+type OwnTagNamedRow struct {
+	TagID int64
+	Name  string
+}
+
+func (q *Queries) OwnTagNamed(ctx context.Context, arg OwnTagNamedParams) (OwnTagNamedRow, error) {
+	row := q.db.QueryRow(ctx, ownTagNamed, arg.UserID, arg.Name)
+	var i OwnTagNamedRow
+	err := row.Scan(&i.TagID, &i.Name)
+	return i, err
 }
 
 const pathsWithEntries = `-- name: PathsWithEntries :many
@@ -2581,10 +2570,68 @@ func (q *Queries) TagFile(ctx context.Context, arg TagFileParams) error {
 	return err
 }
 
-const tagsOfFiles = `-- name: TagsOfFiles :many
-SELECT f.file_id, t.id, t.name FROM file_tags f JOIN tags t ON t.id = f.tag_id
-WHERE f.file_id = ANY($1::bigint[]) ORDER BY lower(t.name)
+const tagNames = `-- name: TagNames :many
+SELECT id, name FROM tags WHERE id = ANY($1::bigint[]) ORDER BY lower(name)
 `
+
+func (q *Queries) TagNames(ctx context.Context, ids []int64) ([]Tag, error) {
+	rows, err := q.db.Query(ctx, tagNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Tag{}
+	for rows.Next() {
+		var i Tag
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const taggedLibraries = `-- name: TaggedLibraries :many
+SELECT l.storage_key FROM space_libraries l
+WHERE l.storage_key <> ALL($1::text[])
+  AND EXISTS (SELECT 1 FROM fs_entries e JOIN file_tags f ON f.file_id = e.id WHERE e.storage_key = l.storage_key)
+`
+
+// Libraries outside these storages that hold a tagged file (those not
+// shown in Files are opened from their space).
+func (q *Queries) TaggedLibraries(ctx context.Context, keys []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, taggedLibraries, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tagsOfFiles = `-- name: TagsOfFiles :many
+SELECT f.file_id, t.id, COALESCE(o.name, t.name)::text AS name FROM file_tags f JOIN tags t ON t.id = f.tag_id
+LEFT JOIN tag_people o ON o.user_id = $1::bigint AND o.tag_id = t.id
+WHERE f.file_id = ANY($2::bigint[]) ORDER BY lower(t.name)
+`
+
+type TagsOfFilesParams struct {
+	UserID int64
+	Ids    []int64
+}
 
 type TagsOfFilesRow struct {
 	FileID int64
@@ -2592,8 +2639,9 @@ type TagsOfFilesRow struct {
 	Name   string
 }
 
-func (q *Queries) TagsOfFiles(ctx context.Context, ids []int64) ([]TagsOfFilesRow, error) {
-	rows, err := q.db.Query(ctx, tagsOfFiles, ids)
+// Tags as the person wrote them, where they made them too.
+func (q *Queries) TagsOfFiles(ctx context.Context, arg TagsOfFilesParams) ([]TagsOfFilesRow, error) {
+	rows, err := q.db.Query(ctx, tagsOfFiles, arg.UserID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -2612,18 +2660,22 @@ func (q *Queries) TagsOfFiles(ctx context.Context, ids []int64) ([]TagsOfFilesRo
 	return items, nil
 }
 
-const untagFile = `-- name: UntagFile :exec
-DELETE FROM file_tags WHERE file_id = $1 AND tag_id = $2
+const untagFile = `-- name: UntagFile :one
+DELETE FROM file_tags f USING tags t
+WHERE f.file_id = $1::bigint AND t.id = f.tag_id AND lower(t.name) = lower($2::text)
+RETURNING f.tag_id
 `
 
 type UntagFileParams struct {
 	FileID int64
-	TagID  int64
+	Name   string
 }
 
-func (q *Queries) UntagFile(ctx context.Context, arg UntagFileParams) error {
-	_, err := q.db.Exec(ctx, untagFile, arg.FileID, arg.TagID)
-	return err
+func (q *Queries) UntagFile(ctx context.Context, arg UntagFileParams) (int64, error) {
+	row := q.db.QueryRow(ctx, untagFile, arg.FileID, arg.Name)
+	var tag_id int64
+	err := row.Scan(&tag_id)
+	return tag_id, err
 }
 
 const updateExternalMount = `-- name: UpdateExternalMount :exec
@@ -2803,6 +2855,65 @@ func (q *Queries) VanishEntries(ctx context.Context, arg VanishEntriesParams) ([
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const visibleTags = `-- name: VisibleTags :many
+WITH own AS (
+    SELECT tag_id, name FROM tag_people WHERE user_id = $1::bigint
+), m AS (
+    SELECT unnest($2::text[]) AS k, unnest($3::text[]) AS r
+), seen AS (
+    SELECT v.tag_id, count(*) AS files FROM (
+        SELECT f.tag_id, f.file_id FROM m JOIN fs_entries e ON e.storage_key = m.k JOIN file_tags f ON f.file_id = e.id WHERE m.r = ''
+        UNION
+        SELECT f.tag_id, f.file_id FROM m JOIN fs_entries e ON e.storage_key = m.k AND e.path = m.r JOIN file_tags f ON f.file_id = e.id WHERE m.r <> ''
+        UNION
+        SELECT f.tag_id, f.file_id FROM m JOIN fs_entries e ON e.storage_key = m.k AND e.path > m.r || '/' AND e.path < m.r || '0'
+        JOIN file_tags f ON f.file_id = e.id WHERE m.r <> ''
+    ) v GROUP BY v.tag_id
+)
+SELECT t.id, COALESCE(o.name, t.name)::text AS name, COALESCE(s.files, 0)::bigint AS files
+FROM own o FULL JOIN seen s ON s.tag_id = o.tag_id JOIN tags t ON t.id = COALESCE(o.tag_id, s.tag_id)
+ORDER BY lower(t.name)
+`
+
+type VisibleTagsParams struct {
+	UserID int64
+	Keys   []string
+	Roots  []string
+}
+
+type VisibleTagsRow struct {
+	ID    int64
+	Name  string
+	Files int64
+}
+
+// The tags a person sees: those they made, and those on files in the
+// storages given, each inside the roots they see it at, with how many of
+// those files carry each. Named as they wrote it, else as it is. A whole
+// storage, a root itself and what is under a root are looked up apart, each
+// through its index: as one condition, a share from each of 199 accounts
+// read all of fs_entries. ('0' is the character after '/'; the path's
+// collation is C.) UNION counts a file seen by two ways once.
+func (q *Queries) VisibleTags(ctx context.Context, arg VisibleTagsParams) ([]VisibleTagsRow, error) {
+	rows, err := q.db.Query(ctx, visibleTags, arg.UserID, arg.Keys, arg.Roots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VisibleTagsRow{}
+	for rows.Next() {
+		var i VisibleTagsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Files); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

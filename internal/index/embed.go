@@ -65,7 +65,16 @@ func (s *Service) embedDue(ctx context.Context, _ json.RawMessage) error {
 }
 
 // runEmbed embeds the waiting documents, page by page, until none wait.
-func (s *Service) runEmbed(ctx context.Context, _ json.RawMessage) error {
+func (s *Service) runEmbed(ctx context.Context, _ json.RawMessage) (err error) {
+	defer func() {
+		if err != nil {
+			// The collection may be gone (dropped by another process, or
+			// Qdrant lost its data): the next try looks, and makes it.
+			s.vecMu.Lock()
+			s.vecDims = 0
+			s.vecMu.Unlock()
+		}
+	}()
 	for {
 		emb, vec, err := s.meaning(ctx)
 		if err != nil || vec == nil {

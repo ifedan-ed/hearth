@@ -188,7 +188,6 @@ func (s *Server) appsOf(ctx context.Context, u *users.User) []App {
 	}
 	out = append(out,
 		App{ID: "calendar", Name: "Calendar", Path: "/calendar"},
-		App{ID: "meetings", Name: "Meetings", Path: "/meetings"},
 		App{ID: "contacts", Name: "Contacts", Path: "/contacts"},
 		App{ID: "tasks", Name: "Tasks", Path: "/tasks"},
 		App{ID: "files", Name: "Files", Path: "/files"},
@@ -208,6 +207,9 @@ func (s *Server) appsOf(ctx context.Context, u *users.User) []App {
 	if s.appts != nil && u.Kind != users.KindGuest {
 		out = append(out, App{ID: "appointments", Name: "Appointments", Path: "/appointments"})
 	}
+	// Meetings where the web's registrations place it: earlier, it pushed
+	// the Copilot out of the launcher's first eight.
+	out = append(out, App{ID: "meetings", Name: "Meetings", Path: "/meetings"})
 	if s.spaces != nil {
 		has, err := s.spaces.HasApp(ctx, u.ID)
 		if err != nil {

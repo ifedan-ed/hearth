@@ -1272,6 +1272,68 @@ func (q *Queries) OpenSignRequests(ctx context.Context) ([]OpenSignRequestsRow, 
 	return items, nil
 }
 
+const othersRequestsOnFiles = `-- name: OthersRequestsOnFiles :many
+SELECT r.id, r.name, r.sent_at, r.expires_at, e.name AS file_name,
+       COALESCE(NULLIF(u.display_name, ''), u.username)::text AS sender,
+       (SELECT count(*) FROM sign_signers s WHERE s.request_id = r.id)::bigint AS signers,
+       (SELECT count(*) FROM sign_signers s WHERE s.request_id = r.id AND s.status = 'signed')::bigint AS signed
+FROM sign_requests r JOIN fs_entries e ON e.id = r.file_id JOIN users u ON u.id = r.owner_id
+WHERE r.status = 'active' AND r.owner_id <> $1::bigint
+  AND (e.storage_key = 'home:' || $1::bigint::text
+       OR EXISTS (SELECT 1 FROM space_libraries l JOIN spaces sp ON sp.id = l.space_id
+                  JOIN acl_grants g ON g.scope_id = COALESCE(l.scope_id, sp.scope_id) AND g.level = 3
+                  WHERE l.storage_key = e.storage_key AND (
+                      (g.kind = 'user' AND g.principal_id = $1::bigint)
+                      OR (g.kind = 'group' AND g.principal_id IN (SELECT group_id FROM group_members WHERE user_id = $1::bigint))
+                      OR (g.kind = 'team' AND g.principal_id IN (SELECT team_id FROM team_members WHERE user_id = $1::bigint))
+                      OR (g.kind = 'team_admins' AND g.principal_id IN (
+                              SELECT team_id FROM team_members WHERE user_id = $1::bigint AND role IN ('owner', 'admin'))))))
+ORDER BY r.sent_at DESC
+`
+
+type OthersRequestsOnFilesRow struct {
+	ID        int64
+	Name      string
+	SentAt    *time.Time
+	ExpiresAt *time.Time
+	FileName  string
+	Sender    string
+	Signers   int64
+	Signed    int64
+}
+
+// Open requests other people sent for signing on files that are this
+// person's to look after: in their home, or in a library of a space they
+// manage.
+func (q *Queries) OthersRequestsOnFiles(ctx context.Context, userID int64) ([]OthersRequestsOnFilesRow, error) {
+	rows, err := q.db.Query(ctx, othersRequestsOnFiles, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OthersRequestsOnFilesRow{}
+	for rows.Next() {
+		var i OthersRequestsOnFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SentAt,
+			&i.ExpiresAt,
+			&i.FileName,
+			&i.Sender,
+			&i.Signers,
+			&i.Signed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pastRetention = `-- name: PastRetention :many
 SELECT id, owner_id, name, status FROM sign_requests
 WHERE NOT legal_hold AND finished_at IS NOT NULL AND (

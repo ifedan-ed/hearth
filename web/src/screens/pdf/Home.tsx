@@ -3,6 +3,7 @@
 // other modules add: Signing), around the recent PDFs or a guest's view.
 // ?tool=merge, convert or new opens that tool's dialog.
 import { useEffect, useState } from 'react'
+import { currentBoot } from '../../lib/boot'
 import { Link, navigate, useSearch } from '../../lib/router'
 import { HostedNav } from '../../shell/HostedNav'
 import type { ScreenProps } from '../../shell/modules'
@@ -69,7 +70,7 @@ function Recent({ tool }: { tool: Tool }) {
       {tool === 'new' && !folder && <PickFolder title="New PDF in" action="Here" onClose={close} onPick={setFolder} />}
       {tool === 'new' && folder && <NewPdf folder={folder} onClose={close} onDone={(it) => open(it.id)} />}
       {tool === 'merge' && <MergeDialog onClose={close} onDone={open} />}
-      {tool === 'convert' && <ConvertDialog onClose={close} onDone={open} />}
+      {tool === 'convert' && currentBoot()?.pdf?.convert && <ConvertDialog onClose={close} onDone={open} />}
     </Page>
   )
 }

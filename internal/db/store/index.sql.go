@@ -173,6 +173,17 @@ func (q *Queries) FinishIndexOCR(ctx context.Context, arg FinishIndexOCRParams) 
 	return result.RowsAffected(), nil
 }
 
+const finishIndexTidy = `-- name: FinishIndexTidy :one
+UPDATE index_tidy SET collection = '', next_point = NULL, removing = 0, finished_at = now(), removed = removing + $1::bigint
+RETURNING index_tidy.removed
+`
+
+func (q *Queries) FinishIndexTidy(ctx context.Context, removed int64) (int64, error) {
+	row := q.db.QueryRow(ctx, finishIndexTidy, removed)
+	err := row.Scan(&removed)
+	return removed, err
+}
+
 const forgetIndexDocs = `-- name: ForgetIndexDocs :many
 DELETE FROM index_docs WHERE kind = ANY($1::text[]) AND ref = ANY($2::text[]) RETURNING id
 `
@@ -415,6 +426,32 @@ func (q *Queries) IndexDocFacts(ctx context.Context, ids []int64) ([]IndexDocFac
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const indexDocsGone = `-- name: IndexDocsGone :many
+SELECT x.id::bigint FROM unnest($1::bigint[]) AS x(id)
+WHERE NOT EXISTS (SELECT 1 FROM index_docs d WHERE d.id = x.id)
+`
+
+// Which of these ids no document has.
+func (q *Queries) IndexDocsGone(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, indexDocsGone, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var x_id int64
+		if err := rows.Scan(&x_id); err != nil {
+			return nil, err
+		}
+		items = append(items, x_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1456,6 +1493,29 @@ func (q *Queries) IndexText(ctx context.Context, hash []byte) (IndexText, error)
 	return i, err
 }
 
+const indexTidyState = `-- name: IndexTidyState :one
+
+INSERT INTO index_tidy DEFAULT VALUES ON CONFLICT (id) DO UPDATE SET id = true RETURNING id, collection, next_point, removing, started_at, wanted_at, finished_at, removed
+`
+
+// Tidying search by meaning (internal/index tidy.go).
+// The one row, made on first use.
+func (q *Queries) IndexTidyState(ctx context.Context) (IndexTidy, error) {
+	row := q.db.QueryRow(ctx, indexTidyState)
+	var i IndexTidy
+	err := row.Scan(
+		&i.ID,
+		&i.Collection,
+		&i.NextPoint,
+		&i.Removing,
+		&i.StartedAt,
+		&i.WantedAt,
+		&i.FinishedAt,
+		&i.Removed,
+	)
+	return i, err
+}
+
 const indexTwin = `-- name: IndexTwin :one
 SELECT id FROM index_docs WHERE hash = $1 AND vec_model = $2 AND id <> $3 LIMIT 1
 `
@@ -1473,6 +1533,18 @@ func (q *Queries) IndexTwin(ctx context.Context, arg IndexTwinParams) (int64, er
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lastIndexDocID = `-- name: LastIndexDocID :one
+SELECT coalesce(pg_sequence_last_value(pg_get_serial_sequence('index_docs', 'id')::regclass), 0)::bigint
+`
+
+// The highest document id given out so far; ids are never given twice.
+func (q *Queries) LastIndexDocID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, lastIndexDocID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const markIndexOCRAgain = `-- name: MarkIndexOCRAgain :execrows
@@ -1807,5 +1879,37 @@ INSERT INTO index_feeds (storage_key) VALUES ($1) ON CONFLICT (storage_key) DO N
 
 func (q *Queries) StartIndexFeed(ctx context.Context, storageKey string) error {
 	_, err := q.db.Exec(ctx, startIndexFeed, storageKey)
+	return err
+}
+
+const startIndexTidy = `-- name: StartIndexTidy :exec
+UPDATE index_tidy SET collection = $1, next_point = NULL, removing = 0, started_at = now()
+`
+
+func (q *Queries) StartIndexTidy(ctx context.Context, collection string) error {
+	_, err := q.db.Exec(ctx, startIndexTidy, collection)
+	return err
+}
+
+const stepIndexTidy = `-- name: StepIndexTidy :exec
+UPDATE index_tidy SET next_point = $1::text, removing = removing + $2::bigint
+`
+
+type StepIndexTidyParams struct {
+	NextPoint string
+	Removed   int64
+}
+
+func (q *Queries) StepIndexTidy(ctx context.Context, arg StepIndexTidyParams) error {
+	_, err := q.db.Exec(ctx, stepIndexTidy, arg.NextPoint, arg.Removed)
+	return err
+}
+
+const wantIndexTidy = `-- name: WantIndexTidy :exec
+INSERT INTO index_tidy (wanted_at) VALUES (now()) ON CONFLICT (id) DO UPDATE SET wanted_at = now()
+`
+
+func (q *Queries) WantIndexTidy(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, wantIndexTidy)
 	return err
 }

@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -24,7 +25,8 @@ type Extras struct {
 	ShareTypes map[int64][]string
 }
 
-// Tag is a collaborative tag.
+// Tag is a tag: one for the server, seen by who made it and on the files
+// that carry it.
 type Tag struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
@@ -51,7 +53,7 @@ func (s *Service) ExtrasOf(ctx context.Context, u User, ids []int64) (Extras, er
 			x.ShareTypes[m.FileID] = append(x.ShareTypes[m.FileID], m.Mark)
 		}
 	}
-	tags, err := q.TagsOfFiles(ctx, ids)
+	tags, err := q.TagsOfFiles(ctx, store.TagsOfFilesParams{UserID: u.ID, Ids: ids})
 	if err != nil {
 		return x, err
 	}
@@ -360,9 +362,35 @@ func (s *Service) RecentOf(ctx context.Context, u User, kind string, used []Used
 
 // ----------------------------------------------------------------- tags --
 
-// Tags lists every tag with how many files carry it.
-func (s *Service) Tags(ctx context.Context) ([]Tag, error) {
-	rows, err := store.New(s.pool).ListTags(ctx)
+// Tags lists the tags u sees, those they made and those on files they can
+// open, with how many of those files carry each. Everyone else's are not
+// told of, by name or by number.
+func (s *Service) Tags(ctx context.Context, u User) ([]Tag, error) {
+	ms, err := s.mountsOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	keys, roots := make([]string, len(ms)), make([]string, len(ms))
+	for i, m := range ms {
+		keys[i], roots[i] = m.key, m.root
+	}
+	q := store.New(s.pool)
+	// Libraries opened from their space alone (reach.go).
+	if s.reach != nil && u.scope == nil {
+		libs, err := q.TaggedLibraries(ctx, keys)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range libs {
+			switch _, err := s.reached(ctx, u, key); {
+			case err == nil:
+				keys, roots = append(keys, key), append(roots, "")
+			case !errors.Is(err, ErrNotFound):
+				return nil, err
+			}
+		}
+	}
+	rows, err := q.VisibleTags(ctx, store.VisibleTagsParams{UserID: u.ID, Keys: keys, Roots: roots})
 	if err != nil {
 		return nil, err
 	}
@@ -373,46 +401,57 @@ func (s *Service) Tags(ctx context.Context) ([]Tag, error) {
 	return out, nil
 }
 
-// TagByName finds a tag, making it when create is set.
-func (s *Service) TagByName(ctx context.Context, name string, create bool) (Tag, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len([]rune(name)) > 64 {
-		return Tag{}, fault.Invalid("tag_name", "Use 1 to 64 characters")
-	}
-	q := store.New(s.pool)
-	t, err := q.FindTag(ctx, name)
-	if db.NotFound(err) && create {
-		t, err = q.CreateTag(ctx, name)
-		if db.IsUniqueViolation(err) {
-			t, err = q.FindTag(ctx, name)
-		}
-	}
-	if db.NotFound(err) {
-		return Tag{}, ErrNotFound
-	}
-	return Tag{ID: t.ID, Name: t.Name}, err
-}
-
-// SetTag puts a tag on a file or takes it off.
-func (s *Service) SetTag(ctx context.Context, u User, p string, tagName string, on bool) (Tag, error) {
-	n, err := s.Stat(ctx, u, p)
+// MakeTag makes a tag u's own. One of that name that is there already,
+// whoever's it is, becomes theirs too, and nothing says that it was.
+func (s *Service) MakeTag(ctx context.Context, u User, name string) (Tag, error) {
+	name, err := tagName(name)
 	if err != nil {
 		return Tag{}, err
 	}
-	t, err := s.TagByName(ctx, tagName, on)
+	t, err := store.New(s.pool).OwnTag(ctx, store.OwnTagParams{UserID: u.ID, Name: name})
+	return Tag{ID: t.TagID, Name: t.Name}, err
+}
+
+func tagName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 64 {
+		return "", fault.Invalid("tag_name", "Use 1 to 64 characters")
+	}
+	return name, nil
+}
+
+// SetTag puts a tag on a file or takes it off. Taking off one that is not
+// on it answers ErrNotFound, unless it is u's own.
+func (s *Service) SetTag(ctx context.Context, u User, p string, name string, on bool) (Tag, error) {
+	n, err := s.Stat(ctx, u, p)
 	if err != nil {
 		return Tag{}, err
 	}
 	q := store.New(s.pool)
 	if on {
-		err = q.TagFile(ctx, store.TagFileParams{FileID: n.ID, TagID: t.ID})
-	} else {
-		err = q.UntagFile(ctx, store.UntagFileParams{FileID: n.ID, TagID: t.ID})
+		t, err := s.MakeTag(ctx, u, name)
+		if err != nil {
+			return Tag{}, err
+		}
+		return t, q.TagFile(ctx, store.TagFileParams{FileID: n.ID, TagID: t.ID})
 	}
-	return t, err
+	if name, err = tagName(name); err != nil {
+		return Tag{}, err
+	}
+	id, err := q.UntagFile(ctx, store.UntagFileParams{FileID: n.ID, Name: name})
+	if db.NotFound(err) {
+		var own store.OwnTagNamedRow
+		own, err = q.OwnTagNamed(ctx, store.OwnTagNamedParams{UserID: u.ID, Name: name})
+		id = own.TagID
+	}
+	if db.NotFound(err) {
+		return Tag{}, ErrNotFound
+	}
+	return Tag{ID: id, Name: name}, err
 }
 
-// Tagged lists the files one can see that carry a tag.
+// Tagged lists the files one can see that carry a tag; none for a tag that
+// is not there or that one may not know of, alike.
 func (s *Service) Tagged(ctx context.Context, u User, tagID int64) ([]Node, error) {
 	ids, err := store.New(s.pool).FilesWithTag(ctx, tagID)
 	if err != nil {

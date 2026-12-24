@@ -46,7 +46,9 @@ var (
 // mailed their link when it is their turn (at once when everyone signs at
 // once), and the trail records who added them and when.
 func (s *Service) AddSigner(ctx context.Context, u User, id int64, in LateSigner, c Client) (SignRequest, error) {
-	if _, err := s.owned(ctx, u, id); err != nil {
+	if r, err := s.owned(ctx, u, id); err != nil {
+		return SignRequest{}, err
+	} else if err := s.maySend(ctx, u, r.FileID); err != nil {
 		return SignRequest{}, err
 	}
 	if in.Signer.Placeholder {

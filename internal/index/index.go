@@ -256,7 +256,12 @@ func (s *Service) SetSettings(ctx context.Context, in Settings) (Settings, error
 	s.setMu.Unlock()
 	if old.EmbedModel != row.EmbedModel {
 		if old.EmbedModel != "" && s.meaningPossible() {
-			// The old model's vectors are no use to the new one.
+			// The old model's vectors are no use to the new one. What is
+			// known of its collection goes too: chosen again later, the
+			// model starts with a new one.
+			s.vecMu.Lock()
+			s.vecFor = ""
+			s.vecMu.Unlock()
 			if err := vectors.New(s.QdrantURL, s.QdrantKey, s.collectionFor(old.Space, old.EmbedModel)).Drop(ctx); err != nil {
 				s.Log.WarnContext(ctx, "index: old model's collection not dropped", "model", old.EmbedModel, "err", err)
 			}
@@ -370,6 +375,11 @@ func (s *Service) ensureCollection(ctx context.Context, emb *embed.Client, vec *
 		if err := vec.Drop(ctx); err != nil {
 			return err
 		}
+	}
+	if !same {
+		// Nothing is in it yet, whatever the rows say: the model was
+		// chosen before and left (its collection was dropped then), or
+		// Qdrant lost its data.
 		if err := s.q.ForgetIndexVectors(ctx, emb.Model()); err != nil {
 			return err
 		}

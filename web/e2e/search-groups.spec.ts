@@ -35,7 +35,8 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   await expect(box.getByRole('option', { name: /peony bed/ })).toHaveCount(6)
   await expect(box.getByRole('option', { name: 'All results' })).toBeVisible()
   await picture(page, info.project.name, '1-header')
-  await box.getByRole('option', { name: /^Files 8\+, show all$/ }).click()
+  // 8 by name, more once the index has read some of them.
+  await box.getByRole('option', { name: /^Files \d+\+, show all$/ }).click()
 
   // The group's page: Files chosen, the first 20, then Load more.
   await expect(page).toHaveURL(/\/search\?q=peony&group=files$/)

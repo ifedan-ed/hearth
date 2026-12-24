@@ -16,6 +16,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/jobs"
 	"hearth/internal/pim"
+	"hearth/internal/plaintext"
 	"hearth/internal/plugnmeet"
 )
 
@@ -566,7 +567,7 @@ type MeetingGuestSession struct {
 // MeetingGuestJoin lets a visitor with the link in under the name they
 // typed. The same one control as a chat's link (guestAllow).
 func (s *Service) MeetingGuestJoin(ctx context.Context, token, name string) (MeetingGuestSession, error) {
-	name = strings.Join(strings.Fields(name), " ")
+	name = strings.Join(strings.Fields(plaintext.Typed(name)), " ")
 	if name == "" || utf8.RuneCountInString(name) > MaxGuestName {
 		return MeetingGuestSession{}, ErrBadGuestName
 	}

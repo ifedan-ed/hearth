@@ -315,26 +315,68 @@ WHERE s.file_id = ANY(sqlc.arg(ids)::bigint[]) AND (s.expires_at IS NULL OR s.ex
 -- name: AllFavourites :many
 SELECT file_id FROM favourites WHERE user_id = $1;
 
--- name: ListTags :many
-SELECT t.*, (SELECT count(*) FROM file_tags f WHERE f.tag_id = t.id)::bigint AS files FROM tags t ORDER BY lower(t.name);
+-- The tags a person sees: those they made, and those on files in the
+-- storages given, each inside the roots they see it at, with how many of
+-- those files carry each. Named as they wrote it, else as it is. A whole
+-- storage, a root itself and what is under a root are looked up apart, each
+-- through its index: as one condition, a share from each of 199 accounts
+-- read all of fs_entries. ('0' is the character after '/'; the path's
+-- collation is C.) UNION counts a file seen by two ways once.
+-- name: VisibleTags :many
+WITH own AS (
+    SELECT tag_id, name FROM tag_people WHERE user_id = sqlc.arg(user_id)::bigint
+), m AS (
+    SELECT unnest(sqlc.arg(keys)::text[]) AS k, unnest(sqlc.arg(roots)::text[]) AS r
+), seen AS (
+    SELECT v.tag_id, count(*) AS files FROM (
+        SELECT f.tag_id, f.file_id FROM m JOIN fs_entries e ON e.storage_key = m.k JOIN file_tags f ON f.file_id = e.id WHERE m.r = ''
+        UNION
+        SELECT f.tag_id, f.file_id FROM m JOIN fs_entries e ON e.storage_key = m.k AND e.path = m.r JOIN file_tags f ON f.file_id = e.id WHERE m.r <> ''
+        UNION
+        SELECT f.tag_id, f.file_id FROM m JOIN fs_entries e ON e.storage_key = m.k AND e.path > m.r || '/' AND e.path < m.r || '0'
+        JOIN file_tags f ON f.file_id = e.id WHERE m.r <> ''
+    ) v GROUP BY v.tag_id
+)
+SELECT t.id, COALESCE(o.name, t.name)::text AS name, COALESCE(s.files, 0)::bigint AS files
+FROM own o FULL JOIN seen s ON s.tag_id = o.tag_id JOIN tags t ON t.id = COALESCE(o.tag_id, s.tag_id)
+ORDER BY lower(t.name);
 
--- name: CreateTag :one
-INSERT INTO tags (name) VALUES ($1) RETURNING *;
+-- Libraries outside these storages that hold a tagged file (those not
+-- shown in Files are opened from their space).
+-- name: TaggedLibraries :many
+SELECT l.storage_key FROM space_libraries l
+WHERE l.storage_key <> ALL(sqlc.arg(keys)::text[])
+  AND EXISTS (SELECT 1 FROM fs_entries e JOIN file_tags f ON f.file_id = e.id WHERE e.storage_key = l.storage_key);
 
--- name: FindTag :one
-SELECT * FROM tags WHERE lower(name) = lower($1);
+-- A tag for someone, by its name: theirs from now on, made if it is not
+-- there. The answer is the same either way.
+-- name: OwnTag :one
+WITH made AS (
+    INSERT INTO tags (name) VALUES (sqlc.arg(name)::text)
+    ON CONFLICT (lower(name)) DO UPDATE SET name = tags.name RETURNING tags.id AS tag_id
+)
+INSERT INTO tag_people (user_id, tag_id, name) SELECT sqlc.arg(user_id)::bigint, made.tag_id, sqlc.arg(name)::text FROM made
+ON CONFLICT (user_id, tag_id) DO UPDATE SET name = tag_people.name
+RETURNING tag_people.tag_id, tag_people.name;
 
--- name: DeleteTag :exec
-DELETE FROM tags WHERE id = $1;
+-- name: OwnTagNamed :one
+SELECT tag_id, name FROM tag_people WHERE user_id = $1 AND lower(name) = lower(sqlc.arg(name)::text);
+
+-- name: TagNames :many
+SELECT id, name FROM tags WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY lower(name);
 
 -- name: TagFile :exec
 INSERT INTO file_tags (file_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING;
 
--- name: UntagFile :exec
-DELETE FROM file_tags WHERE file_id = $1 AND tag_id = $2;
+-- name: UntagFile :one
+DELETE FROM file_tags f USING tags t
+WHERE f.file_id = sqlc.arg(file_id)::bigint AND t.id = f.tag_id AND lower(t.name) = lower(sqlc.arg(name)::text)
+RETURNING f.tag_id;
 
+-- Tags as the person wrote them, where they made them too.
 -- name: TagsOfFiles :many
-SELECT f.file_id, t.id, t.name FROM file_tags f JOIN tags t ON t.id = f.tag_id
+SELECT f.file_id, t.id, COALESCE(o.name, t.name)::text AS name FROM file_tags f JOIN tags t ON t.id = f.tag_id
+LEFT JOIN tag_people o ON o.user_id = sqlc.arg(user_id)::bigint AND o.tag_id = t.id
 WHERE f.file_id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY lower(t.name);
 
 -- name: FilesWithTag :many

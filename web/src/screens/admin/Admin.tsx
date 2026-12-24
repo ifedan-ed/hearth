@@ -1107,6 +1107,7 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
               <span className="setting-label">Links need a password</span>
               <Switch label="Links need a password" checked={f.linkPassword} onChange={(linkPassword) => setF({ ...f, linkPassword })} />
             </div>
+            <span className="muted">Links sent for signing do not ask for a password.</span>
             <Field label="Links end within (days)" type="number" inputMode="numeric" min={1} max={365} placeholder="No limit"
               value={f.linkDays || ''} onChange={(e) => setF({ ...f, linkDays: num(e.target.value, 365) })} />
           </>

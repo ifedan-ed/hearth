@@ -919,6 +919,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       const p = where()
       return { position: p, percent: pdfPercent(pages, p), label: `Page ${p.page}` }
     },
+    pdf: () => doc,
     goToPlace: (p) => {
       if ('page' in p) goTo(p.page, p.at)
     },

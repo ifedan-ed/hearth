@@ -420,3 +420,31 @@ WHERE d.kind = 'row' AND NOT EXISTS (SELECT 1 FROM tbl_rows r WHERE r.id = d.ref
 SELECT id FROM fs_entries
 WHERE NOT is_dir AND mime = sqlc.arg(mime) AND id > sqlc.arg(after)
 ORDER BY id LIMIT sqlc.arg(lim);
+
+-- Tidying search by meaning (internal/index tidy.go).
+
+-- name: IndexTidyState :one
+-- The one row, made on first use.
+INSERT INTO index_tidy DEFAULT VALUES ON CONFLICT (id) DO UPDATE SET id = true RETURNING *;
+
+-- name: WantIndexTidy :exec
+INSERT INTO index_tidy (wanted_at) VALUES (now()) ON CONFLICT (id) DO UPDATE SET wanted_at = now();
+
+-- name: StartIndexTidy :exec
+UPDATE index_tidy SET collection = sqlc.arg(collection), next_point = NULL, removing = 0, started_at = now();
+
+-- name: StepIndexTidy :exec
+UPDATE index_tidy SET next_point = sqlc.arg(next_point)::text, removing = removing + sqlc.arg(removed)::bigint;
+
+-- name: FinishIndexTidy :one
+UPDATE index_tidy SET collection = '', next_point = NULL, removing = 0, finished_at = now(), removed = removing + sqlc.arg(removed)::bigint
+RETURNING index_tidy.removed;
+
+-- name: LastIndexDocID :one
+-- The highest document id given out so far; ids are never given twice.
+SELECT coalesce(pg_sequence_last_value(pg_get_serial_sequence('index_docs', 'id')::regclass), 0)::bigint;
+
+-- name: IndexDocsGone :many
+-- Which of these ids no document has.
+SELECT x.id::bigint FROM unnest(sqlc.arg(ids)::bigint[]) AS x(id)
+WHERE NOT EXISTS (SELECT 1 FROM index_docs d WHERE d.id = x.id);

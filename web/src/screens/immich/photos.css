@@ -1,7 +1,8 @@
 /* The Immich side of Photos (ImmichPhotos.tsx): what Hearth's own side
    (screens/photos/photos.css) has no part for: the bar's title and search,
    and the lists of albums and people. */
-.ip-page .ft-mode { min-width: 0; }
+/* It gives way to a long name, but never under a finger's 44 px. */
+.ip-page .ft-mode { min-width: 44px; }
 .ip-view { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ip-title { margin: 0; min-width: 0; font-size: var(--font-size-400); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ip-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; flex: none; }

@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { navigate } from '../../lib/router'
+import { isOfficeFile } from '../../modules/office'
 import type { OpenWith, Registry } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { Loading, toast } from '../../ui/ui'
@@ -27,7 +28,7 @@ export function openerFor(registry: Registry, it: Item): OpenWith | undefined {
   const opener = it.approved
     ? registry.modules.flatMap((m) => m.fileActions?.openWith ?? []).filter((o) => readers.includes(o.id) && o.accepts(it)).sort((a, b) => a.order - b.order)[0]
     : registry.openWith(it)
-  return opener?.id === 'viewer' && !viewable(it) ? undefined : opener
+  return opener?.id === 'viewer' && !viewable(it) && !isOfficeFile(it.name) ? undefined : opener
 }
 
 export default function LinkedFile({ target, close }: { target: number | string; close: () => void }) {

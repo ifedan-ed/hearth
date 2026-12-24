@@ -1,11 +1,9 @@
 // A folder's encryption on screen: the Encryption section of its details (off,
-// encrypted at rest, end to end; what each means and what stops working),
-// and the admin's overview.
+// encrypted at rest, end to end; what each means and what stops working).
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { useData } from '../lib/data'
 import { ask, Button, ErrorText, Loading } from '../ui/ui'
-import { call } from './client'
 import { createFolder } from './e2ee'
 import { KeysGate, NotReviewed } from './Keys'
 import './crypt.css'
@@ -120,26 +118,6 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
   )
 }
 
-// AdminEncryption is the admin's overview.
-export function AdminEncryption() {
-  const d = useData(() => api<{ rest: number; e2ee: number; converting: number; reviewed: boolean }>('GET', '/admin/crypt'))
-  if (d.error) return <ErrorText error={d.error} />
-  if (!d.data) return <Loading />
-  return (
-    <div className="stack crypt-settings">
-      <h3>Encryption</h3>
-      <dl className="kv">
-        <dt>Encrypted at rest</dt><dd>{d.data.rest} folders or accounts</dd>
-        <dt>End to end</dt><dd>{d.data.e2ee} folders</dd>
-        <dt>Converting now</dt><dd>{d.data.converting}</dd>
-      </dl>
-      <p className="muted">People turn encryption on for their own folders, their whole account or (team admins) team folders, in a folder's details. Encryption at rest uses keys protected by this server's master key (MASTER_KEY_FILE): keep a copy of that file with the backups, or encrypted files cannot be restored.</p>
-      <Speed />
-      {!d.data.reviewed && <p className="crypt-note" data-testid="not-reviewed">Not independently reviewed yet: the design and the code of Hearth's encryption have had no outside review. Treat end-to-end encryption as a preview until they have.</p>}
-    </div>
-  )
-}
-
 // AccountAtRest is the whole-account switch in Settings: the root of
 // one's files encrypted at rest.
 export function AccountAtRest() {
@@ -147,38 +125,4 @@ export function AccountAtRest() {
   if (root.error) return <ErrorText error={root.error} />
   if (!root.data) return <Loading />
   return <EncryptionSection item={root.data} onChanged={() => {}} />
-}
-
-// Speed measures end-to-end encryption on this device: WebCrypto (what
-// Hearth uses) and the core's WebAssembly AES, on 256 MiB in memory.
-function Speed() {
-  const [r, setR] = useState<null | { webEnc: number; webDec: number; wasmEnc: number; wasmDec: number; same: boolean }>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<unknown>(null)
-  return (
-    <div className="stack">
-      <div className="actions" style={{ justifyContent: 'flex-start' }}>
-        <Button busy={busy} onClick={async () => {
-          setBusy(true)
-          setError(null)
-          try {
-            setR(await call('bench', { mib: 256 }))
-          } catch (e) {
-            setError(e)
-          } finally {
-            setBusy(false)
-          }
-        }}>Measure end-to-end speed on this device</Button>
-      </div>
-      {r && (
-        <dl className="kv" data-testid="crypt-speed">
-          <dt>Encrypt</dt><dd>{r.webEnc} MB/s</dd>
-          <dt>Decrypt</dt><dd>{r.webDec} MB/s</dd>
-          <dt>Without hardware AES</dt><dd>{r.wasmEnc} / {r.wasmDec} MB/s</dd>
-          <dt>Same bytes as the core</dt><dd>{r.same ? 'Yes' : 'No'}</dd>
-        </dl>
-      )}
-      <ErrorText error={error} />
-    </div>
-  )
 }

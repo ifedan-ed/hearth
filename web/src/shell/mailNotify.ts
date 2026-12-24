@@ -55,7 +55,7 @@ const live = () => supported && enabled() && Notification.permission === 'grante
 
 /** A bell change made elsewhere: what it read or removed leaves the system's notification centre. */
 export function closeNotifications(c: BellChange) {
-  if (live()) void import('./webPush').then((m) => m.closeFor(c)).catch(() => {})
+  if (live()) void import('./menus').then((m) => m.closeFor(c)).catch(() => {})
 }
 
 export type InView = { account: string, mailbox: string } | null

@@ -14,6 +14,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/plaintext"
 	"hearth/internal/publink"
 )
 
@@ -126,7 +127,7 @@ func (s *Service) LinkRoom(ctx context.Context, link string) (OpenRoom, error) {
 // GuestJoin lets a visitor with a Standard group's link in under the
 // name they typed, and gives them their token.
 func (s *Service) GuestJoin(ctx context.Context, link, name string) (GuestSession, error) {
-	name = strings.Join(strings.Fields(name), " ")
+	name = strings.Join(strings.Fields(plaintext.Typed(name)), " ")
 	if name == "" || utf8.RuneCountInString(name) > MaxGuestName {
 		return GuestSession{}, ErrBadGuestName
 	}
@@ -243,7 +244,7 @@ func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after in
 // quote, under the guest's name. client is the 16 bytes their page made,
 // so a resend lands once.
 func (s *Service) GuestSend(ctx context.Context, g GuestOf, text string, reply *Quote, client []byte) (Sent, error) {
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(plaintext.Typed(text))
 	if text == "" || len(client) != 16 {
 		return Sent{}, ErrBadMessage
 	}

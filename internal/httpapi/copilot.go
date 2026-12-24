@@ -536,6 +536,9 @@ func (s *Server) registerCopilot() {
 	register(s, op("admin-copilot-set", http.MethodPut, "/admin/copilot", "Change the Copilot's and the Office assistant's settings"), AdminFresh,
 		func(ctx context.Context, in *copilotAdminInput) (*copilotAdminOutput, error) {
 			out, err := s.copilot.SetAdmin(ctx, in.Body)
+			if err == nil {
+				s.switches.Changed(ctx)
+			}
 			return &copilotAdminOutput{Body: out}, err
 		})
 	register(s, op("admin-copilot-limits", http.MethodPut, "/admin/copilot/limits", "Set this server's limits on the Copilot's tools (none by default)"), AdminFresh,

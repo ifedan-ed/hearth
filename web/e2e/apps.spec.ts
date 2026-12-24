@@ -110,7 +110,7 @@ test('the launcher lists every app once in the one order, with its groups and no
   expect(Object.values(m.groups).flat().sort()).toEqual(every)
   const groups: Record<string, string[]> = {
     Communicate: ['Dashboard', 'Mail', ...talk],
-    Organise: ['Calendar', 'Contacts', 'Tasks', 'Teams'],
+    Organise: ['Calendar', 'Contacts', 'Tasks', 'Meetings', 'Teams'],
     // The Copilot is an app of its own where it is set up and on
     // (Maintainer, 2026-11-26), as well as the header's panel.
     Work: ['Files', ...(has.includes('copilot') ? ['Copilot'] : []), 'Notes', 'Spaces'],

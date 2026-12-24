@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	netmail "net/mail"
+	"net/url"
 	"strings"
 	"time"
 
@@ -178,8 +179,9 @@ func (s *Service) UseOwnMail(o OwnMail) { s.own = o }
 type queuedMail struct {
 	Message mail.Message `json:"message"`
 	Booking *bookingRef  `json:"booking,omitempty"`
-	// UserID, From and FromName: the person whose mailbox sends it, its
-	// address and their name (From only when it is theirs to send).
+	// UserID is the person whose mail it is (0 for a reminder). From and
+	// FromName, set when it goes from their own mailbox, are its address
+	// and their name.
 	UserID   int64  `json:"userId,omitempty"`
 	From     string `json:"from,omitempty"`
 	FromName string `json:"fromName,omitempty"`
@@ -231,14 +233,71 @@ func (s *Service) sendQueued(ctx context.Context, payload json.RawMessage) error
 // mailFailed tells the person whose own mailbox could not send a
 // calendar mail, after the last try: a guest who was never invited must
 // not go unnoticed. (Hearth's mailer failing is the administrator's,
-// and logged by the scheduler as before.)
+// and logged by the scheduler as before.) A guest's address refused for
+// good is told to the organiser whichever way the mail went.
 func (s *Service) mailFailed(ctx context.Context, payload json.RawMessage, err error) {
 	var q queuedMail
-	if json.Unmarshal(payload, &q) != nil || q.From == "" || q.UserID == 0 {
+	if json.Unmarshal(payload, &q) != nil || q.UserID == 0 {
+		return
+	}
+	if mail.IsRefused(err) && (q.Message.Method == MethodRequest || q.Message.Method == MethodCancel) {
+		s.guestRefused(ctx, q)
+		return
+	}
+	if q.From == "" {
 		return
 	}
 	s.log.WarnContext(ctx, "calendar mail not sent from the person's mailbox", "user", q.UserID, "err", err)
 	s.notify(ctx, q.UserID, fmt.Sprintf("Not sent from %s: \"%s\" to %s", q.From, q.Title, q.Message.To))
+}
+
+// guestRefused tells an organiser that a guest's address does not take
+// mail, with a link to the event: once per event and address, not again
+// for each change to the event.
+func (s *Service) guestRefused(ctx context.Context, q queuedMail) {
+	link, end := s.eventLink(ctx, q)
+	subject := mail.Undelivered(q.Message.To)
+	told, err := s.q.NotificationGiven(ctx, store.NotificationGivenParams{UserID: q.UserID, Subject: subject, LinkEnd: end})
+	if err != nil {
+		s.log.WarnContext(ctx, "calendar notification not looked up", "err", err)
+	}
+	if !told {
+		s.notifyAs(ctx, q.UserID, notifications.KindCalendar, subject, link)
+	}
+}
+
+// eventLink opens the organiser's event an invitation is for, on its day
+// (Calendar.tsx reads ?event=<calendar>/<uri>/); end is the part that
+// stays when the event moves. Calendar itself when the event is gone.
+func (s *Service) eventLink(ctx context.Context, q queuedMail) (link, end string) {
+	const calendar = "/calendar"
+	msg, err := pim.ParseICS(q.Message.Calendar)
+	if err != nil {
+		return calendar, calendar
+	}
+	u, err := s.pim.UserByID(ctx, q.UserID)
+	if err != nil {
+		return calendar, calendar
+	}
+	copies, _ := s.pim.CopiesOf(ctx, q.UserID, uidOf(msg))
+	for _, cp := range copies {
+		cal, err := pim.ParseICS([]byte(cp.Data))
+		if err != nil {
+			continue
+		}
+		if r, _ := roleOf(u, cal); r != roleOrganizer {
+			continue
+		}
+		zone := u.Zone
+		if zone == nil {
+			zone = time.UTC
+		}
+		if occ, ok := pim.FirstOccurrence([]byte(cp.Data), zone); ok {
+			end = "?event=" + url.QueryEscape(fmt.Sprintf("%d/%s/", cp.CollectionID, cp.URI))
+			return "/calendar/day/" + occ.Start.In(zone).Format(time.DateOnly) + end, end
+		}
+	}
+	return calendar, calendar
 }
 
 // mailOn says whether Hearth's own mailer can send (a nil interface or a

@@ -19,6 +19,7 @@ import (
 	"hearth/internal/fault"
 	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
+	"hearth/internal/plaintext"
 	"hearth/internal/signinways"
 	"hearth/internal/signup"
 )
@@ -179,7 +180,7 @@ func (s *Service) StartSignup(ctx context.Context, n NewSignup, allow func(ctx c
 	if !usernameRule.MatchString(username) {
 		return "", errUsername
 	}
-	name := strings.TrimSpace(n.DisplayName)
+	name := strings.TrimSpace(plaintext.Typed(n.DisplayName))
 	if len([]rune(name)) > 128 {
 		return "", fault.Invalid("display_name", "Use at most 128 characters")
 	}

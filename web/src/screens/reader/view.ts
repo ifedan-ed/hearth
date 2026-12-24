@@ -1,5 +1,6 @@
 // What the reader screen and its two views (Epub.tsx, Pdf.tsx) say to
 // each other.
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { EpubAnchor, EpubPosition, Mark, PdfAnchor, PdfPosition, TOCEntry } from './api'
 
 // PdfEntry is an entry of a PDF's outline (its bookmarks): where it goes
@@ -52,6 +53,8 @@ export type ViewHandle = {
   // place is where one is now, to keep as a bookmark: the position, how
   // far through and a name for it ("Page 12", the chapter's title).
   place: () => { position: EpubPosition | PdfPosition; percent: number; label: string } | null
+  // pdf is the PDF on screen, for Print (none for a book).
+  pdf?: () => PDFDocumentProxy | null
   // goToPlace goes to a kept place.
   goToPlace: (p: EpubPosition | PdfPosition) => void
   // findLocal searches the file in the browser, telling each batch of

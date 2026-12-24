@@ -18,6 +18,15 @@ if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && -s /etc/apt/sources.list.d/ubu
   printf '%s\n' 'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
     'Dir::Etc::sourceparts "-";' | sudo tee /etc/apt/apt.conf.d/99-hearth-ubuntu >/dev/null
 fi
+# The test services' images come through Google's mirror of Docker Hub,
+# which Docker falls back from by itself: Hub turns away runners' shared
+# addresses now and then ("unauthorized", a bot check; two shards on
+# 2026-12-24 ended before their first test).
+if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+  conf=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+  jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' <<<"$conf" | sudo tee /etc/docker/daemon.json >/dev/null
+  sudo systemctl restart docker
+fi
 # pdftotext, pdffonts and pdfinfo (PDF tests), ffmpeg (video poster
 # frames), age (the backup tests' keys).
 sudo apt-get update -qq

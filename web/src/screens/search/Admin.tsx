@@ -164,6 +164,7 @@ function Counts({ data }: { data: Status }) {
       <dl className="ix-counts" aria-label="Counts">
         {countRows(data).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{nf.format(v)}</dd></div>)}
       </dl>
+      {data.tidiedAt && <p className="muted small">Leftovers cleared <time dateTime={data.tidiedAt} title={when(data.tidiedAt)}>{ago(data.tidiedAt)}</time>: {nf.format(data.tidied)} removed</p>}
       {data.settings.ocr && data.ocrHeld && <p className="muted small" role="status">Text recognition paused: {data.ocrHeld}</p>}
     </>
   )

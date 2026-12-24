@@ -2,7 +2,7 @@
 
 PDFs open in the PDF workspace. You can:
 
-- read and search them, and comment on them;
+- read, search and print them, and comment on them;
 - fill in forms, and make new ones;
 - edit their text and pictures, and rearrange their pages;
 - sign them, and request signatures from others;
@@ -28,7 +28,8 @@ Across the top of the workspace are:
 
 - Back to files (Back when you opened the PDF from the PDF app, which it
   returns to), the file's name, and on the right Read (opens the PDF in
-  the [Reader](reader.md)), Sign, Save and Download.
+  the [Reader](reader.md)), Sign, Save, Print and
+  Download.
 - The toolbar. Its first group sets what a click on a page does: Select
   and fill in, Highlight, Draw, Text box, Stamp, Comment and Tick or cross.
   The second group opens a panel on the right with Pages, Search, Edit text and
@@ -39,7 +40,7 @@ Across the top of the workspace are:
 On a phone the tools fit in one row: Select and fill in, Edit text and
 pictures, Annotate (Highlight, Draw, Text box, Stamp, Comment and Tick or cross), Sign,
 Pages, More and Save. More holds the other panels, Undo and Redo, the
-page number and zoom, Read and Download. The page you are on and the
+page number and zoom, Read, Print and Download. The page you are on and the
 page count show in the corner of the pages. Panels open as sheets from
 the bottom of the screen. In the Hearth app, the app's own bar shows the
 file's name.
@@ -72,6 +73,46 @@ in a new tab.
 
 Open Search, type a word and click Find. Every match is marked; Previous
 and Next move between them.
+
+## Printing a PDF
+
+1. Click Print, or press Ctrl+P (Cmd+P on a Mac). On a phone, Print is
+   under More.
+2. Choose All pages, Current page, or Pages. For Pages, type the page
+   numbers, such as 1-3, 5, 8-10. They print in the document's order,
+   each once.
+3. To print one side of the sheets at a time, choose Odd pages only or
+   Even pages only.
+4. Clear Comments and marks to leave out comments, highlights, drawings,
+   text boxes and stamps. Form fields and signatures are always printed.
+5. Click Print. Your browser's own print window opens with those pages.
+
+![The Print dialog with some pages chosen.](../images/pdf-print.png)
+
+Hearth decides which pages are printed and whether comments and marks are
+on them. The browser's print window decides the rest: the printer, the
+number of copies, colour, two-sided printing, the paper, and several
+pages to a sheet where the browser offers it. For a booklet, or pages to
+a sheet that look the same everywhere, use Print layout under More tools,
+then print the PDF it makes.
+
+Highlights, drawings and form answers you have not saved yet are printed
+too, and stay unsaved. For marks placed with Fill & Sign and text you are
+editing, Hearth asks to save them first.
+
+Chrome and Edge on a computer print the PDF itself. Other browsers and
+phones print each page as a picture. A long document then takes longer to
+prepare: the dialog counts the pages, and Cancel stops it.
+
+> Note: If the PDF's own security settings do not allow printing, Print is
+> dimmed and says so. To lift the restriction, see
+> [Opening a PDF with a password](#opening-a-pdf-with-a-password).
+
+> Note: The Hearth app has no Print yet. Open the PDF in your phone's
+> browser to print it.
+
+Print is also in Files' viewer, in [Read](reader.md) under More, and
+where Hearth opens a PDF from a message, a card or a public link.
 
 ## Adding comments and markup
 
@@ -619,6 +660,10 @@ organisation sets and choose Agree, Decline, or Ask for paper instead.
 They sign by drawing, typing or uploading a signature, see it in place,
 and click Sign. Signing works on a phone too.
 
+You need the right to share a PDF to send it for signing. If you lose
+that right later, you cannot add or name signers, and Hearth sends no
+more invitations or reminders for the request.
+
 ### Following a request
 
 Signing > Sent lists your requests. Open one to see each signer's state
@@ -628,6 +673,10 @@ sends a reminder now and Cancel request ends it. Legal hold keeps the request an
 organisation's keeping periods say, until Release hold. A finished
 request also has Signing certificate, How it was produced (a statement
 of how the signed file was made) and Delete.
+
+If other people sent one of your files for signing, or a file in a space
+you manage, Sent lists it under Sent by others for your files while it is
+open. Click Cancel to end it.
 
 When everyone has signed, Hearth saves the signed PDF and a signing
 certificate next to the original, as "name (signed).pdf" and "name

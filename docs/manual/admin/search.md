@@ -73,6 +73,10 @@ Go to Administration > Search index.
   as Waiting: nothing reads them until recognition is turned on.
 - Not indexed: the documents that could not be read, with the reason,
   and Read again for one.
+- Leftovers cleared: when the vectors of documents that are gone were
+  last removed, and of how many documents. Hearth does this by itself
+  once a night, and within the hour when Qdrant was down as a document
+  was deleted; the vectors of models no longer used go with them.
 - Read every file again: reads every file again. Unchanged files keep
   their text, so it is cheap where little changed.
 

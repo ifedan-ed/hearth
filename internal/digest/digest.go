@@ -339,7 +339,12 @@ func (s *Service) send(ctx context.Context, rep *Report, to []string) error {
 		m := msg
 		m.To = addr
 		if err := s.d.Mailer.Send(ctx, m); err != nil {
-			failed, last = append(failed, addr), err
+			failed = append(failed, addr)
+			// An address refused for good ends the job only when no
+			// other could still get it.
+			if last == nil || hmail.IsRefused(last) {
+				last = err
+			}
 		}
 	}
 	switch {

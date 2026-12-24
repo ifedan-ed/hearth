@@ -35,7 +35,8 @@ you are as a percentage, then Contents, Find, Highlights, Text and
 display, Read aloud and More.
 
 More has Bookmark (a place to come back to), All highlights and Show in
-Files. On a narrow phone, Find and Read aloud move into More too.
+Files, and for a PDF Print (see [Printing a PDF](pdf.md#printing-a-pdf)).
+Highlights made in Read are not printed. On a narrow phone, Find and Read aloud move into More too.
 
 ## Turning pages
 

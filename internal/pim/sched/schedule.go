@@ -878,9 +878,9 @@ func (s *Service) queueEventMail(ctx context.Context, from pim.User, to string, 
 		s.log.WarnContext(ctx, "calendar mail not written", "err", err)
 		return
 	}
-	q := queuedMail{Message: m, Booking: booking}
+	q := queuedMail{Message: m, Booking: booking, UserID: from.ID}
 	if own {
-		q.UserID, q.From, q.FromName, q.Title = from.ID, from.Mailbox, nameOf(from), e.Title
+		q.From, q.FromName, q.Title = from.Mailbox, nameOf(from), e.Title
 	}
 	s.queueMail(ctx, q)
 }

@@ -9,7 +9,7 @@
 // their apps' own search (the registry's providers). Its own chunk.
 import { lazy, Suspense, useEffect, useMemo, useState, type RefObject } from 'react'
 import { api, csrfToken, type Schemas } from '../../api/client'
-import { currentBoot, offered } from '../../lib/boot'
+import { currentBoot } from '../../lib/boot'
 import type { SearchProvider, SearchResult } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { Icon, type IconName } from '../../ui/icons'
@@ -238,7 +238,7 @@ function SectionPicker({ room, onClose, onPick }: { room: Room; onClose: () => v
       </Suspense>
     )
   }
-  const url = offered('office') && /\.(docx?|odt|xlsx?|ods|pptx?|odp)$/i.test(doc.name) ? `/office/${doc.id}` : `/files/id/${doc.id}`
+  const url = currentBoot()?.office?.enabled && /\.(docx?|odt|xlsx?|ods|pptx?|odp)$/i.test(doc.name) ? `/office/${doc.id}` : `/files/id/${doc.id}`
   return (
     <Dialog open title={doc.name} onClose={onClose}>
       {secs === null ? <Loading /> : secs.length === 0 ? <Empty icon="doc" text={state === 'waiting' ? 'Not read yet' : 'No sections'} /> : (

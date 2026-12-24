@@ -55,8 +55,8 @@ name, size or date.
 
 Click a file to open it. Pictures, video, audio, text and PDFs open in
 Hearth's viewer, Markdown files open formatted, and Word, Excel and
-PowerPoint files open in Office when your organisation has it. A file
-Hearth cannot show is offered as a download.
+PowerPoint files open in Office when your organisation has it, and as
+their words only when it does not. A file Hearth cannot show is offered as a download.
 
 In Shared, select the file name under With you, By you or Links.
 If there is no viewer for that file, its details open instead. You
@@ -79,7 +79,9 @@ device. Page zoom enlarges the page to 125%, 150%, 200% or 300%.
 Choose Fit width to see the whole width again. For a document with
 more than one page, use Previous page or Next page. To go to a page
 directly, type its number in Page number and press Enter. Download saves a
-decrypted copy to your device.
+decrypted copy to your device. Print prints from the copy opened on this
+device; nothing is sent to the server (see
+[Printing a PDF](pdf.md#printing-a-pdf)).
 
 ## Opening a file from another app
 
@@ -439,6 +441,9 @@ delete your own comments. Everyone who can see the file sees its comments.
 
 Type a tag in Add a tag and click Add tag. Click Tags in the navigation
 to see every file with a tag.
+
+You see the tags you made and the tags on files you can open. Everyone who
+can open a file sees its tags.
 
 ## Deleting files
 

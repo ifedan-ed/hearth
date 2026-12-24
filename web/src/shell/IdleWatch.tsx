@@ -60,6 +60,9 @@ export default function IdleWatch({ minutes, signOut }: { minutes: number; signO
   }, [limit])
 
   const stay = () => {
+    // The dialog's own close event comes a moment after the answer: with no
+    // warning up it is not a use, and must not start the time again.
+    if (left === null) return
     last.current = Date.now()
     store(last.current)
     setLeft(null)

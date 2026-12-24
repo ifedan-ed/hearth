@@ -117,6 +117,11 @@ func (s *Service) Assign(ctx context.Context, u User, id, signer int64, in NewRe
 	if in.Placeholder {
 		return SignRequest{}, fault.Invalid("bad_signer", "Name the person")
 	}
+	if r, err := s.owned(ctx, u, id); err != nil {
+		return SignRequest{}, err
+	} else if err := s.maySend(ctx, u, r.FileID); err != nil {
+		return SignRequest{}, err
+	}
 	list, err := s.checkSigners(ctx, []NewRequestSigner{in})
 	if err != nil {
 		return SignRequest{}, err

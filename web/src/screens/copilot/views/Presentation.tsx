@@ -3,6 +3,7 @@
 // arrive, each slide's picture in its place as the slide is written, a
 // progress line, and, once made, Save (into Files: the presentation is the
 // chat's until then), Download and the theme; after a save, Open in Office
+// (Show in Files on a server without it)
 // (a change after it, in the chat or another theme, offers Save again).
 //
 // The card follows the job on the live event stream (copilot_presentation,
@@ -14,7 +15,7 @@
 //
 // Its own chunk with the viewer (PresentationViewer.tsx), loaded when a
 // chat first shows a presentation.
-import { offered } from '../../../lib/boot'
+import { currentBoot } from '../../../lib/boot'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { on } from '../../../lib/events'
@@ -167,7 +168,7 @@ export default function PresentationCard({ step }: StepViewProps) {
       {v.status === 'done' && v.mine && (
         <div className="cp-deck-actions">
           {savedID ? (
-            offered('office') ? <a className="btn btn-primary" href={`/office/${savedID}`}>Open in Office</a> : <a className="btn btn-primary" href={`/files/id/${savedID}`}>Show in Files</a>
+            currentBoot()?.office?.enabled ? <a className="btn btn-primary" href={`/office/${savedID}`}>Open in Office</a> : <a className="btn btn-primary" href={`/files/id/${savedID}`}>Show in Files</a>
           ) : (
             <button type="button" className="btn btn-primary" onClick={save} disabled={saving} aria-busy={saving || undefined}>Save to Files</button>
           )}

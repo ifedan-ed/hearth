@@ -48,6 +48,12 @@ func (s *Service) tellSigner(ctx context.Context, requestID int64, sg store.Sign
 	if err != nil {
 		return
 	}
+	if what == "invite" || what == "reminder" {
+		if stop, err := s.stopped(ctx, r.OwnerID, r.FileID); err != nil || stop {
+			s.d.Log.WarnContext(ctx, "signing: signer not asked, the sender may no longer share the file", "request", requestID, "err", err)
+			return
+		}
+	}
 	if sg.UserID != nil {
 		subject := map[string]string{
 			"invite": "Please sign: " + r.Name, "reminder": "Reminder, please sign: " + r.Name,
@@ -268,7 +274,13 @@ func (s *Service) JobKinds() []JobKind {
 			if err != nil || r.Status != "active" || r.RemindDays == 0 {
 				return nil
 			}
-			if err := s.remindPending(ctx, r.ID, "Hearth", Client{}); err != nil {
+			// Not while the sender may not share the file; they may again
+			// by the next.
+			stop, err := s.stopped(ctx, r.OwnerID, r.FileID)
+			if err == nil && !stop {
+				err = s.remindPending(ctx, r.ID, "Hearth", Client{})
+			}
+			if err != nil {
 				return err
 			}
 			s.schedule(ctx, r.ID, int(r.RemindDays), nil)

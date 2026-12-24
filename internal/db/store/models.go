@@ -115,6 +115,7 @@ type ApptBooking struct {
 	ConferenceConnectionID    *string
 	BigbluebuttonConnectionID *string
 	JitsiConnectionID         *string
+	MailRefused               bool
 }
 
 type ApptPage struct {
@@ -1056,6 +1057,17 @@ type IndexText struct {
 	OcrAgain    bool
 	OcrRereadAt *time.Time
 	Reader      int32
+}
+
+type IndexTidy struct {
+	ID         bool
+	Collection string
+	NextPoint  *string
+	Removing   int64
+	StartedAt  *time.Time
+	WantedAt   *time.Time
+	FinishedAt *time.Time
+	Removed    int64
 }
 
 type Invite struct {
@@ -2737,6 +2749,12 @@ type SyncUploadPlan struct {
 type Tag struct {
 	ID   int64
 	Name string
+}
+
+type TagPerson struct {
+	UserID int64
+	TagID  int64
+	Name   string
 }
 
 type TalkAccount struct {

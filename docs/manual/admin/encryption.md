@@ -43,8 +43,10 @@ encrypted at rest, how many folders are end to end, and how many are
 being converted now. Turning encryption at rest on or off for a folder
 converts the files already there in the background.
 
-Measure end-to-end speed on this device times encryption in your
-browser, which tells you whether people's computers will notice it.
+Under Speed on this device, select Measure to time end-to-end encryption
+in your browser, which tells you whether people's computers will notice
+it. You can open other pages of Hearth meanwhile: the result is there
+when you come back, until you reload Hearth.
 
 ![Administration, Encryption.](../images/admin-encryption.png)
 

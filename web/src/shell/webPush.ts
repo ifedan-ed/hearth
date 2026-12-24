@@ -7,7 +7,6 @@
 // when the person turns them on: never with the first page.
 import { api } from '../api/client'
 import { navigate } from '../lib/router'
-import { concerns, type BellChange } from './bellChange'
 
 const SW = '/sw.js'
 
@@ -77,19 +76,6 @@ export async function unsubscribe(): Promise<void> {
   if (!sub) return
   await api('DELETE', '/push/web', { endpoint: sub.endpoint }).catch(() => {})
   await sub.unsubscribe()
-}
-
-/**
- * The bell's notifications read or removed somewhere (the event stream's
- * "notifications") leave the system's notification centre too. Those not
- * shown here are simply not found.
- */
-export async function closeFor(c: BellChange): Promise<void> {
-  const reg = await registration()
-  for (const n of await reg.getNotifications()) {
-    const m = /^hearth-n:(\d+)$/.exec(n.tag)
-    if (m && concerns(c, Number(m[1]))) n.close()
-  }
 }
 
 // followPress is the tab's side of a press on a notification: the worker

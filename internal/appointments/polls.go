@@ -19,6 +19,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/mail"
 	"hearth/internal/pim"
+	"hearth/internal/plaintext"
 )
 
 // Poll is a date poll as its owner sees it.
@@ -380,8 +381,8 @@ func (s *Service) Vote(ctx context.Context, pollToken, voteToken string, in Vote
 	if r.ClosedAt != nil {
 		return "", ErrClosed
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	in.Email = strings.TrimSpace(in.Email)
+	in.Name = strings.Join(strings.Fields(plaintext.Typed(in.Name)), " ")
+	in.Email = strings.TrimSpace(plaintext.Typed(in.Email))
 	if in.Name == "" || len(in.Name) > 200 {
 		return "", fault.Invalid("name", "Give your name")
 	}

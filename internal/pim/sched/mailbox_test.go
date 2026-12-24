@@ -25,6 +25,8 @@ import (
 type fakeOwn struct {
 	mu   sync.Mutex
 	sent []ownSent
+	// err is what the mail server says instead of taking a mail.
+	err error
 }
 
 type ownSent struct {
@@ -35,8 +37,11 @@ type ownSent struct {
 
 func (f *fakeOwn) SendOwn(_ context.Context, userID int64, from string, raw []byte) error {
 	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
 	f.sent = append(f.sent, ownSent{userID, from, raw})
-	f.mu.Unlock()
 	return nil
 }
 

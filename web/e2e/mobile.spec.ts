@@ -659,6 +659,18 @@ test('PDF workspace, the reader, Office', async ({ page, baseURL }, info) => {
     await fits(w, 'pdf-workspace', page.locator('.pdf-scroll canvas, .pdf-page').first())
     await w.step('pdf-workspace')
   })
+  await w.part('pdf print', async () => {
+    const bar = page.getByRole('toolbar', { name: 'PDF tools' })
+    const more = bar.getByRole('button', { name: 'More', exact: true })
+    if (await more.isVisible()) {
+      await more.click()
+      await bar.getByRole('button', { name: 'Print', exact: true }).click()
+    } else await page.getByRole('button', { name: 'Print', exact: true }).click()
+    const d = page.getByRole('dialog', { name: 'Print', exact: true })
+    await d.getByRole('radio', { name: 'Pages', exact: true }).check()
+    await w.step('pdf-print')
+    await d.getByRole('button', { name: 'Cancel' }).click()
+  })
   await w.part('pdf form', async () => {
     await page.goto(`/pdf/${s.ids.form}`)
     await expect(page.locator('.annotationLayer input').first()).toBeAttached({ timeout: 30_000 })

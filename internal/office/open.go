@@ -94,6 +94,8 @@ type OfficeSession struct {
 // extensions open, whether the person may use it, the new-file format.
 type Capabilities struct {
 	Enabled bool `json:"enabled"`
+	// SetUp: the server has Office, whether or not this person may use it.
+	SetUp bool `json:"setUp"`
 	// Extensions that open in Office for this person (lower case).
 	Extensions []string `json:"extensions"`
 	// Edit are those the engine edits (the rest open read only).
@@ -122,6 +124,7 @@ func (s *Service) Capabilities(ctx context.Context, userID int64) Capabilities {
 	if set.ready() != nil {
 		return out
 	}
+	out.SetUp = true
 	if ok, err := s.mayUse(ctx, set, userID); err != nil || !ok {
 		return out
 	}

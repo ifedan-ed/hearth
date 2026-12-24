@@ -70,7 +70,7 @@ test('copilot: a report made section by section, saved and opened in Office', as
 
   // Nothing in Files until Save; then Open in Office.
   await again.getByRole('button', { name: 'Save to Files' }).click()
-  const office = again.getByRole('link', { name: 'Open in Office' })
+  const office = again.getByRole('link', { name: /^(Open in Office|Show in Files)$/ })
   await expect(office).toBeVisible()
   await expect(again.getByText(/\.docx$/)).toBeVisible()
   await shot(page, info, 'rp2-saved')

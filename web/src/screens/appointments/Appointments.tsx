@@ -194,6 +194,7 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
                 </div>
                 {target === b.id && <ErrorText error={cancel.error} />}
                 <p><b>{b.name}</b> · <a href={`mailto:${b.email}`}>{b.email}</a></p>
+                {b.mailRefused && <p className="appt-refused"><Icon name="alert" size={16} /><span>{`The email to ${b.email} could not be delivered`}</span></p>}
                 <p className="muted">{b.title}</p>
                 {b.location && <p className="appt-where"><Icon name="place" size={16} /><span>{b.location}</span></p>}
                 {b.joinUrl && <MeetingLink url={b.joinUrl} state={b.joinState} provider={b.provider} token={b.meeting} start={b.start} cancelled={b.status === 'cancelled'} />}

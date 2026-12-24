@@ -32,6 +32,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/plaintext"
 )
 
 // LinkSigner is who a link names, resolved, and who opened it (the access
@@ -334,7 +335,7 @@ func (s *Service) PaperCopy(ctx context.Context, ls *LinkSigner, note string, c 
 	if err := s.noteVerified(ctx, ls, c); err != nil {
 		return SignerView{}, err
 	}
-	note = truncate(strings.TrimSpace(note), 1000)
+	note = truncate(strings.TrimSpace(plaintext.Typed(note)), 1000)
 	tx, err := s.d.Pool.Begin(ctx)
 	if err != nil {
 		return SignerView{}, err
@@ -428,7 +429,7 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 	fill := map[string]any{}
 	var sigs []signature
 	reason := "Signed by " + who(me) + " through Hearth"
-	initials := strings.TrimSpace(in.Initials)
+	initials := strings.TrimSpace(plaintext.Typed(in.Initials))
 	if initials == "" {
 		initials = initialsOf(me.Name)
 	}
@@ -450,7 +451,7 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 		case "date":
 			v = s.now().UTC().Format("2006-01-02")
 		case "text":
-			v = strings.TrimSpace(in.Values[strconv.FormatInt(f.ID, 10)])
+			v = strings.TrimSpace(plaintext.Typed(in.Values[strconv.FormatInt(f.ID, 10)]))
 			if v == "" {
 				return SignerView{}, ErrMissingValue
 			}
@@ -537,7 +538,7 @@ func (s *Service) DeclineAsSigner(ctx context.Context, ls *LinkSigner, reason st
 	if err := s.noteVerified(ctx, ls, c); err != nil {
 		return SignerView{}, err
 	}
-	reason = truncate(strings.TrimSpace(reason), 1000)
+	reason = truncate(strings.TrimSpace(plaintext.Typed(reason)), 1000)
 	tx, err := s.d.Pool.Begin(ctx)
 	if err != nil {
 		return SignerView{}, err

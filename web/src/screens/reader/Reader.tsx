@@ -24,7 +24,7 @@ import { urls } from '../files/fapi'
 import { fromOf } from '../../lib/from'
 import { parent, routeOf } from '../files/paths'
 import { useAloud } from './aloud'
-import { COLORS, langOf, readerApi, STYLES, type Bookmark, type Color, type EpubAnchor, type EpubPosition, type Mark, type Opened, type PdfAnchor, type ReaderSettings, type Style } from './api'
+import { COLORS, langOf, readerApi, STYLES, type Bookmark, type Color, type EpubAnchor, type EpubPosition, type Mark, type Opened, type PdfAnchor, type PdfPosition, type ReaderSettings, type Style } from './api'
 import { Display } from './Display'
 import { Export } from './Export'
 import { asZoom, clampZoom, stepZoom, type Zoom } from './layout'
@@ -43,6 +43,7 @@ const Epub = lazy(() => import('./Epub'))
 const Audiobook = lazy(() => import('./audio/Audiobook'))
 const Pdf = lazy(() => import('./Pdf'))
 const Find = lazy(() => import('./Find'))
+const Print = lazy(() => import('../pdf/print/Print').then((m) => ({ default: m.Print })))
 // The contents as a tree one can fold and filter (ui/outline), fetched
 // when Contents first opens.
 // (Typed as the module's own component: lazy() drops its type parameter.)
@@ -100,6 +101,7 @@ function Reading({ id }: { id: number }) {
   // The style new highlights take: the last one chosen, on this device.
   const [style, setStyle] = useState<Style>(() => lastStyle())
   const view = useRef<ViewHandle>(null)
+  const [printing, setPrinting] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -258,12 +260,16 @@ function Reading({ id }: { id: number }) {
     getSelection()?.removeAllRanges()
     setSelected(null)
   }
+  // A PDF on screen can be printed (the app's web view prints nothing).
+  // The position is told once it is there.
+  const printable = pdf && !inApp && where.label !== '' ? view.current?.pdf?.() : null
   // More: the place's bookmark, what a narrow phone keeps out of the bar,
   // and the ways out to all highlights and the file's folder.
   const moreActions: MenuAction[] = [
     { label: 'Bookmark', icon: 'flag', checked: !!here, run: () => void bookmark.run() },
     { label: 'Find', icon: 'search', hidden: !narrow, run: () => setPanel('find') },
     { label: reading ? 'Stop reading' : 'Read aloud', icon: 'speak', hidden: !narrow || !settings.speech, run: toggleAloud },
+    { label: 'Print', icon: 'print', hidden: !printable, run: () => setPrinting(true) },
     'sep',
     { label: 'All highlights', icon: 'highlighter', run: () => navigate('/files/library/highlights') },
     { label: 'Show in Files', icon: 'folder', run: () => navigate(routeOf(parent(opened.file.path))) },
@@ -314,6 +320,12 @@ function Reading({ id }: { id: number }) {
         <div className="reader-progress" role="progressbar" aria-label="Read" aria-valuenow={Math.round(where.percent)} aria-valuemin={0} aria-valuemax={100}>
           <span style={{ width: `${where.percent}%` }} />
         </div>
+        {printable && (
+          <Suspense fallback={null}>
+            <Print doc={printable} page={() => (view.current?.place()?.position as PdfPosition | undefined)?.page ?? 1}
+              open={printing} onAsk={() => setPrinting(true)} onClose={() => setPrinting(false)} />
+          </Suspense>
+        )}
         {more && <RowMenu at={more} close={() => setMore(null)} actions={moreActions} />}
         {jumps.length > 0 && (
           <button type="button" className="reader-back" aria-label={`Back to ${jumps[jumps.length - 1].label}`} onClick={() => {

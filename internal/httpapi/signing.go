@@ -104,6 +104,8 @@ type requestOutput struct{ Body signing.SignRequest }
 type requestsOutput struct {
 	Body struct {
 		Requests []signing.SignRequest `json:"requests"`
+		// OnYourFiles are open requests other people sent.
+		OnYourFiles []signing.RequestOnFile `json:"onYourFiles"`
 	}
 }
 
@@ -293,11 +295,15 @@ func (s *Server) registerSigning() {
 
 	// Requests.
 	register(s, huma.Operation{OperationID: "signing-requests", Method: http.MethodGet, Path: "/signing/requests", Tags: tags,
-		Summary: "Your signing requests"}, Member,
+		Summary: "Your signing requests, and open ones other people sent for your files"}, Member,
 		func(ctx context.Context, _ *struct{}) (*requestsOutput, error) {
 			r, err := s.signing.Sent(ctx, suser(principal(ctx)))
 			out := &requestsOutput{}
+			if err != nil {
+				return nil, err
+			}
 			out.Body.Requests = r
+			out.Body.OnYourFiles, err = s.signing.OnFilesOf(ctx, suser(principal(ctx)))
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "signing-request-create", Method: http.MethodPost, Path: "/signing/requests", Tags: tags,
@@ -328,7 +334,7 @@ func (s *Server) registerSigning() {
 			return &requestOutput{Body: r}, err
 		})
 	register(s, huma.Operation{OperationID: "signing-request-cancel", Method: http.MethodPost, Path: "/signing/requests/{id}/cancel", Tags: tags,
-		Summary: "Cancel a request"}, Member,
+		Summary: "Cancel a request you sent, or one on your file"}, Member,
 		func(ctx context.Context, in *idParam) (*requestOutput, error) {
 			r, err := s.signing.Cancel(ctx, suser(principal(ctx)), in.ID, sclient(ctx))
 			return &requestOutput{Body: r}, err

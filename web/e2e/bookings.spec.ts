@@ -251,7 +251,7 @@ test('Bookings follows a meeting being prepared, refused or over, and never offe
     if (!u.pathname.endsWith('/past')) return route.fulfill({ json: { bookings: [
       booking(1, 'Now On', now - hour / 2, ended ? 'ended' : 'open'),
       booking(2, 'Coming Zoom', now + 24 * hour, made ? 'open' : 'preparing', { provider: 'zoom' }),
-      booking(7, 'Refused Meet', now + 25 * hour, 'failed', { provider: 'google_meet' }),
+      booking(7, 'Refused Meet', now + 25 * hour, 'failed', { provider: 'google_meet', mailRefused: true }),
       booking(8, 'Unsure Teams', now + 26 * hour, 'uncertain', { provider: 'teams' }),
       booking(9, 'Switched Off', now + 27 * hour, 'unavailable', { provider: 'plugnmeet' }),
     ] } })
@@ -271,6 +271,8 @@ test('Bookings follows a meeting being prepared, refused or over, and never offe
   await expect(joins(zoom)).toHaveCount(0)
   await expect(refused.getByText('Google Meet could not set up this meeting. Check the account, then change the booking’s time to try again.')).toBeVisible()
   await expect(refused.getByRole('link', { name: 'Meeting accounts' })).toHaveAttribute('href', '/settings/meetings')
+  await expect(refused.getByText('The email to guest7@hearth.test could not be delivered')).toBeVisible()
+  await expect(page.getByText('could not be delivered')).toHaveCount(1)
   await expect(row(page, 'Unsure Teams').getByText('may not have set up this meeting')).toBeVisible()
   await expect(row(page, 'Switched Off').getByText('plugNmeet is not connected')).toBeVisible()
   for (const name of ['Refused Meet', 'Unsure Teams', 'Switched Off']) await expect(joins(row(page, name))).toHaveCount(0)

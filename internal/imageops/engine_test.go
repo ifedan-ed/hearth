@@ -562,9 +562,20 @@ func TestResizeModes(t *testing.T) {
 func TestShrinkOnLoadMatchesFullDecode(t *testing.T) {
 	e := engine(t, nil)
 	src := bigJPEG(t, 3200, 2400)
-	fast, fres := render(t, e, src, Recipe{Ops: []Op{{Op: OpResize, LongSide: 400}}, Output: Output{Format: PNG}})
+	small := Recipe{Ops: []Op{{Op: OpResize, LongSide: 400}}, Output: Output{Format: PNG}}
 	// A crop of the whole picture first turns shrinking on load off.
-	full, gres := render(t, e, src, Recipe{Ops: []Op{{Op: OpCrop, X: 0, Y: 0, W: 1, H: 1}, {Op: OpResize, LongSide: 400}}, Output: Output{Format: PNG}})
+	whole := Recipe{Ops: []Op{{Op: OpCrop, X: 0, Y: 0, W: 1, H: 1}, {Op: OpResize, LongSide: 400}}, Output: Output{Format: PNG}}
+	fast, fres := render(t, e, src, small)
+	full, gres := render(t, e, src, whole)
+	// The quickest of five, taken in turn: a decode is some 40 ms, and one
+	// alone measures what else the machine did in them (GitHub, 2026-12-24:
+	// 42 ms against 40).
+	shrunkMS, fullMS := fres.Timing.DecodeMS, gres.Timing.DecodeMS
+	for range 4 {
+		_, f := render(t, e, src, small)
+		_, g := render(t, e, src, whole)
+		shrunkMS, fullMS = min(shrunkMS, f.Timing.DecodeMS), min(fullMS, g.Timing.DecodeMS)
+	}
 	a, b := decodePNG(t, fast), decodePNG(t, full)
 	if a.Bounds() != b.Bounds() || a.Bounds().Dx() != 400 {
 		t.Fatalf("sizes %v and %v", a.Bounds(), b.Bounds())
@@ -583,9 +594,9 @@ func TestShrinkOnLoadMatchesFullDecode(t *testing.T) {
 	if m := diff / n; m > 3 {
 		t.Fatalf("mean difference %.2f levels", m)
 	}
-	t.Logf("decode %d ms shrunk on load, %d ms in full", fres.Timing.DecodeMS, gres.Timing.DecodeMS)
-	if fres.Timing.DecodeMS > gres.Timing.DecodeMS {
-		t.Errorf("shrinking on load was slower: %d ms against %d ms", fres.Timing.DecodeMS, gres.Timing.DecodeMS)
+	t.Logf("decode %d ms shrunk on load, %d ms in full", shrunkMS, fullMS)
+	if shrunkMS > fullMS {
+		t.Errorf("shrinking on load was slower: %d ms against %d ms", shrunkMS, fullMS)
 	}
 }
 

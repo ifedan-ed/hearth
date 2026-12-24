@@ -7,6 +7,7 @@
 # instance or a real account.
 #
 #   scripts/signin-collage.sh            make the pictures and the manifest
+#   scripts/gh-test.sh --collage         the same on GitHub's runner
 #
 # Run it when web/src/screens/signin/collage.node.test.ts fails (the
 # app's look changed), look at the result, and commit it with the change.

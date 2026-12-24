@@ -339,8 +339,10 @@ test('the owner sees the page as visitors will before saving it', async ({ page,
     await expect(inside.locator('.facts')).not.toContainText('in person')
     // While someone types, the page shown is never blank and stays where
     // it was scrolled to: the next one takes its place only once drawn.
-    const seen = () => page.locator('iframe[title="Preview of the booking page"]').evaluateAll((all) => all.map((f) => {
-      const w = (f as HTMLIFrameElement).contentWindow!
+    // Found and read in one step: a locator finds the frames first and
+    // reads them a moment later, when one may have been replaced.
+    const seen = () => page.evaluate(() => [...document.querySelectorAll<HTMLIFrameElement>('iframe[title="Preview of the booking page"]')].map((f) => {
+      const w = f.contentWindow!
       return { drawn: !!w.document.querySelector('h1'), y: Math.round(w.scrollY), visible: getComputedStyle(f).visibility }
     }))
     await page.locator('iframe[title="Preview of the booking page"]').evaluate((f) => (f as HTMLIFrameElement).contentWindow!.scrollTo(0, 150))

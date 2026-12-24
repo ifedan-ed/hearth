@@ -366,8 +366,8 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 		case "is-encrypted":
 			return put("0")
 		case "system-tags":
-			// Hearth's tags are shared by everyone, as Nextcloud's
-			// collaborative ("system") tags are, so the same list is served
+			// A tag is one for the whole server, as Nextcloud's
+			// collaborative ("system") tags are, so a file's are served
 			// here with the tag ids clients pass back to systemtag filters.
 			// An untagged item answers an empty list, never a 404, so a
 			// client can tell "no tags" from "property not supported".

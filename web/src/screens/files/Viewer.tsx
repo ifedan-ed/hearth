@@ -5,7 +5,8 @@
 // page working in a sandboxed frame (PageFrame, below; its own origin, no
 // network), with its source a press away and a file encrypted end to end
 // as its text only; an archive's contents (archives/Contents.tsx), with
-// Extract; anything else is offered as a download.
+// Extract; an office document where Office does not open it, as its words
+// (OfficeText.tsx); anything else is offered as a download.
 import { focusViewerClose } from './viewerFocus'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
@@ -14,11 +15,13 @@ import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
 import { ItemAction } from './ItemAction'
 import { iconOf, isArchive, kindOf, size, TEXT_MAX } from './paths'
+import { isOfficeFile } from '../../modules/office'
 import { isPDF } from '../../modules/pdf'
 import { isPage, isPlainText, PLAIN_TEXT_MAX, viewable } from './viewerKinds'
 import './textEditor.css'
 
 const Contents = lazy(() => import('./archives/Contents').then((m) => ({ default: m.ContentsSection })))
+const OfficeText = lazy(() => import('./OfficeText').then((m) => ({ default: m.OfficeText })))
 const PdfView = lazy(() => import('./PdfView'))
 const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
 
@@ -39,6 +42,8 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   const prev = at > 0 ? ring[at - 1] : null
   const next = at >= 0 && at < ring.length - 1 ? ring[at + 1] : null
   const [zoom, setZoom] = useState(false)
+  // Where the PDF's Print button goes, in the bar.
+  const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
   // An HTML page opens working; Source shows its text. A file encrypted
   // end to end is only its text (the server cannot serve it as a page).
   const page = isPage(item)
@@ -52,7 +57,7 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   useBackCloses(true, onClose, true)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      // A dialog over the viewer (Send to a chat) keeps its keys.
+      // A dialog over the viewer (Send to a chat, Print) keeps its keys.
       if (document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && prev && moves) onOpen(prev)
@@ -66,6 +71,15 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
     return () => { document.body.style.overflow = '' }
   }, [])
 
+  // Nothing to show: what it is, and Download.
+  const none = (
+    <div className="viewer-none">
+      <Icon name={iconOf(item.mime)} size={48} />
+      <span>{size(item.size)}</span>
+      <Button kind="primary" icon="download" onClick={() => download(urls.content(item.path, true))}>Download</Button>
+    </div>
+  )
+
   return (
     // Pictures and films stand on black; a file with nothing to show, or a
     // list, on the app's own ground.
@@ -77,6 +91,7 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
         {page && <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Page' : 'Source'} onClick={() => setSource(!source)} />}
         <ItemAction id="talk-send" item={item} />
         <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
+        {kind === 'pdf' && <span ref={setPrintAt} />}
         <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
       </div>
       <div className="viewer-stage">
@@ -87,16 +102,12 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
         {kind === 'audio' && <audio key={item.id} src={urls.content(item.path)} controls autoPlay />}
         {page && !source && <PageFrame key={item.id} src={urls.content(item.path) + '&page=true&v=' + encodeURIComponent(item.etag)} title={item.name} className="viewer-page" />}
         {(!page || source) && (kind === 'text' || kind === 'code' || item.mime === 'text/csv') && item.size <= TEXT_MAX && <TextView item={item} />}
-        {kind === 'pdf' && <Suspense fallback={<Loading />}><PdfView key={item.id} url={urls.content(item.path)} /></Suspense>}
+        {kind === 'pdf' && <Suspense fallback={<Loading />}><PdfView key={item.id} url={urls.content(item.path)} print={{ into: printAt, icon: true }} /></Suspense>}
         {!viewable(item) && (isArchive(item.name) && !item.crypt ? (
           <div className="viewer-sheet"><Suspense fallback={<Loading />}><Contents key={item.id} item={item} onChanged={() => {}} /></Suspense></div>
-        ) : (
-          <div className="viewer-none">
-            <Icon name={iconOf(item.mime)} size={48} />
-            <span>{size(item.size)}</span>
-            <Button kind="primary" icon="download" onClick={() => download(urls.content(item.path, true))}>Download</Button>
-          </div>
-        ))}
+        ) : isOfficeFile(item.name) && !item.crypt ? (
+          <Suspense fallback={<Loading />}><OfficeText key={item.id} item={item} none={none} /></Suspense>
+        ) : none)}
         {prev && moves && <button className="viewer-nav prev" aria-label="Previous" onClick={() => onOpen(prev)}><Icon name="chevron" /></button>}
         {next && moves && <button className="viewer-nav next" aria-label="Next" onClick={() => onOpen(next)}><Icon name="chevron" /></button>}
       </div>

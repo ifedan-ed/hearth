@@ -139,6 +139,22 @@ func (s *Service) now(ctx context.Context) *state {
 	return next
 }
 
+// Changed reads the state anew after a switch was made in this process, so
+// it is followed here at once: Set's, and the ones made on an app's own
+// page (Office's, the Copilot's). A read that fails is logged and the copy
+// is read again within keep, as everywhere else.
+func (s *Service) Changed(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	st, err := s.read(context.WithoutCancel(ctx))
+	if err != nil {
+		s.d.Log.ErrorContext(ctx, "apps: which are off could not be read", "err", err)
+		return
+	}
+	s.cur.Store(st)
+}
+
 func (s *Service) read(ctx context.Context) (*state, error) {
 	rows, err := store.New(s.d.Pool).AppsOff(ctx)
 	if err != nil {
@@ -442,12 +458,7 @@ func (s *Service) Set(ctx context.Context, actor audit.Actor, id string, on bool
 	if err != nil {
 		return err
 	}
-	// This process follows its own change at once.
-	st, err := s.read(ctx)
-	if err != nil {
-		return err
-	}
-	s.cur.Store(st)
+	s.Changed(ctx)
 	if w := s.d.Open[id]; w != nil && !on && v.On {
 		// The switch is made: a message that fails takes nothing back.
 		if err := w.TellOff(ctx); err != nil {

@@ -258,7 +258,9 @@ func (s *Service) RespondInvitation(ctx context.Context, u User, account int64, 
 	if err != nil {
 		return Answered{}, err
 	}
-	if err := s.sendRaw(ctx, a, raw, as); err != nil {
+	// The answer is in the calendar and in Sent; an organizer's address
+	// that takes no mail does not undo it.
+	if err := s.sendRaw(ctx, a, raw, as); err != nil && !hmail.IsRefused(err) {
 		return Answered{}, err
 	}
 	return Answered{To: sum.Organizer.Email, CalendarID: coll.ID}, nil
@@ -440,6 +442,37 @@ func (s *Service) sendRaw(ctx context.Context, a MailAccount, raw []byte, from s
 		if err := r.Get("s", &sub); err != nil {
 			return err
 		}
-		return sub.Err()
+		if err := sub.Err(); err != nil {
+			return err
+		}
+		return refusedRecipient(ctx, c, acct, sub.CreatedID("sub"))
 	})
+}
+
+// refusedRecipient looks for a recipient the mail server refused for good
+// (hmail.Refused): Hearth Mail takes such a submission and says so only in
+// its delivery status. A status that cannot be read is no refusal: the
+// message is the server's by now, and trying again would send it twice.
+func refusedRecipient(ctx context.Context, c jmap.Conn, acct, submission string) error {
+	r, err := jmap.Run(ctx, c, jmap.Using, jmap.Call("EmailSubmission/get", map[string]any{
+		"accountId": acct, "ids": []string{submission}, "properties": []string{"deliveryStatus"}}, "d"))
+	if err != nil {
+		return nil
+	}
+	var got struct {
+		List []struct {
+			DeliveryStatus map[string]struct{ Delivered, SMTPReply string }
+		}
+	}
+	if err := r.Get("d", &got); err != nil {
+		return nil
+	}
+	for _, sub := range got.List {
+		for to, d := range sub.DeliveryStatus {
+			if d.Delivered == "no" && hmail.LastingReply(d.SMTPReply) {
+				return hmail.Refused{Err: fmt.Errorf("mail: %s: %s", to, strings.TrimSpace(d.SMTPReply))}
+			}
+		}
+	}
+	return nil
 }

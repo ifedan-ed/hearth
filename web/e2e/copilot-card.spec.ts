@@ -96,11 +96,16 @@ test('copilot: a document card shows its text formatted; Open from the panel sho
   if (covering) {
     // The panel steps aside: the file is what is seen.
     await expect(panel).toBeHidden()
-    await expect(page.getByRole('button', { name: 'Copilot', exact: true })).toHaveAttribute('aria-expanded', 'false')
+    // Hearth Office has the phone's whole screen, the header with the
+    // Copilot's button gone; the viewer leaves the header there.
+    const button = page.getByRole('button', { name: 'Copilot', exact: true })
+    if (office) await expect(button).toHaveCount(0)
+    else await expect(button).toHaveAttribute('aria-expanded', 'false')
     await shot(page, info, 'c3-open-from-panel')
     // Done with the file, the header's button brings the chat back as it
     // was (an answer still being written would have gone on).
-    if (!office) await page.getByRole('dialog', { name: 'Optimism.pptx' }).getByRole('button', { name: 'Close' }).click()
+    if (office) await page.goBack()
+    else await page.getByRole('dialog', { name: 'Optimism.pptx' }).getByRole('button', { name: 'Close' }).click()
     await page.getByRole('button', { name: 'Copilot', exact: true }).click()
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('group', { name: 'Save Optimism.pptx (PowerPoint presentation)' }).getByText('Done', { exact: true })).toBeVisible()
@@ -180,7 +185,7 @@ test('copilot: the deck it writes opens in Hearth Office with every slide', asyn
   await dismiss(page)
   // The deck's own slide count, from the file Hearth wrote.
   const a = await session(baseURL!, name)
-  const total = slideCount(await a.bytes('/Optimism at work.pptx'))
+  const total = slideCount(await a.bytes('/Copilot/Optimism at work.pptx'))
   await a.ctx.dispose()
   expect(total).toBeGreaterThanOrEqual(5)
   if (!isPhone(info)) {

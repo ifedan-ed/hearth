@@ -328,6 +328,11 @@ func TestSigningRequestTwoSigners(t *testing.T) {
 	for _, ev := range full.body["events"].([]any) {
 		m := ev.(map[string]any)
 		kinds = append(kinds, m["kind"].(string))
+		// Every signer gets this trail with the record: the file's name,
+		// never the sender's folders.
+		if d, _ := m["detail"].(string); m["kind"] == "created" && (strings.Contains(d, "Deals") || !strings.HasSuffix(d, "from Lease.pdf")) {
+			t.Errorf("created event: %s", d)
+		}
 		if m["kind"] == "signed" && (m["sha256Before"] == "" || m["sha256After"] == "" || m["ip"] == "") {
 			t.Errorf("signed event without hashes or address: %v", m)
 		}

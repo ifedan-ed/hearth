@@ -8,6 +8,7 @@
 // without a stylesheet request of their own.
 import './menus.css'
 
+export { closeFor } from './bellChange'
 export { AccountCard } from './AccountCard'
 export { Launcher } from './Launcher'
 export { default as Notifications } from './Notifications'

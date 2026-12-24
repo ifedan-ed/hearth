@@ -38,9 +38,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
-	"hearth/internal/files"
 	"hearth/internal/fault"
 	"hearth/internal/fieldrules"
+	"hearth/internal/files"
 	"hearth/internal/pdfengine"
 )
 
@@ -325,7 +325,9 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 		}
 	}
 	if err := s.appendEvent(ctx, q, id, entry{kind: evCreated, actor: u.name(), client: c, before: sum, after: sha256Hex(prepared),
-		detail: fmt.Sprintf("%d signers (%s), %d fields, from %s", len(rows), strings.Join(methods, "; "), len(in.Fields), node.Path)}); err != nil {
+		// The file's name only: every signer gets this trail with the
+		// record, and the folders above it are the sender's.
+		detail: fmt.Sprintf("%d signers (%s), %d fields, from %s", len(rows), strings.Join(methods, "; "), len(in.Fields), node.Name)}); err != nil {
 		return SignRequest{}, err
 	}
 	if err := q.SetSignRequestStatus(ctx, store.SetSignRequestStatusParams{ID: id, Status: "active"}); err != nil {
@@ -695,9 +697,12 @@ func (s *Service) Inbox(ctx context.Context, u User) ([]SigningInboxItem, error)
 	return out, nil
 }
 
-// Cancel closes an open request.
+// Cancel closes an open request: its sender's, or one on a file of u's
+// (standing.go).
 func (s *Service) Cancel(ctx context.Context, u User, id int64, c Client) (SignRequest, error) {
-	if _, err := s.owned(ctx, u, id); err != nil {
+	if _, err := s.owned(ctx, u, id); errors.Is(err, ErrNotFound) {
+		return s.cancelOnFile(ctx, u, id, c)
+	} else if err != nil {
 		return SignRequest{}, err
 	}
 	if err := s.close(ctx, id, "cancelled", u.name(), c, ""); err != nil {
@@ -765,6 +770,11 @@ func (s *Service) Remind(ctx context.Context, u User, id int64, c Client) (SignR
 	}
 	if r.Status != "active" {
 		return SignRequest{}, ErrClosed
+	}
+	if stop, err := s.stopped(ctx, u.ID, r.FileID); err != nil {
+		return SignRequest{}, err
+	} else if stop {
+		return SignRequest{}, ErrNoShare
 	}
 	if err := s.remindPending(ctx, id, u.name(), c); err != nil {
 		return SignRequest{}, err

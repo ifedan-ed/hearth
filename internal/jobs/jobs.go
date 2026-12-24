@@ -83,13 +83,19 @@ type permanent struct{ err error }
 
 func (p permanent) Error() string { return p.err.Error() }
 func (p permanent) Unwrap() error { return p.err }
+func (permanent) Permanent() bool { return true }
 
 // Permanent marks an error that retrying cannot fix.
 func Permanent(err error) error { return permanent{err} }
 
-// IsPermanent says whether err is one Permanent marked: the runner fails
-// such a job at once, whatever attempts it has left.
-func IsPermanent(err error) bool { return errors.As(err, new(permanent)) }
+// IsPermanent says whether err is one Permanent marked, or one that says
+// so itself (Permanent() bool: a recipient the mail server refuses for
+// good, mail.Refused): the runner fails such a job at once, whatever
+// attempts it has left.
+func IsPermanent(err error) bool {
+	var p interface{ Permanent() bool }
+	return errors.As(err, &p) && p.Permanent()
+}
 
 // yield is a laned job giving its place back (Yield).
 type yield struct{ priority int }
@@ -583,7 +589,7 @@ func (r *Runner) runOne(j store.Job) {
 		// a job worked on is in its payload, never in the line.
 		r.log.LogAttrs(ctx, slog.LevelInfo, "job done", slog.String("kind", j.Kind), slog.String("lane", j.Lane),
 			slog.Int64("job", j.ID), slog.Int64("ms", ms), slog.String("result", "done"))
-	case errors.As(err, new(permanent)) || j.Attempts >= j.MaxAttempts:
+	case IsPermanent(err) || j.Attempts >= j.MaxAttempts:
 		jobSeconds.WithLabelValues(j.Kind, "failed").Observe(took.Seconds())
 		r.log.ErrorContext(ctx, "job failed", "kind", j.Kind, "lane", j.Lane, "job", j.ID, "attempts", j.Attempts, "ms", ms, "result", "failed", "err", err)
 		_ = q.FailJob(ctx, store.FailJobParams{ID: j.ID, LockedBy: r.worker, LastError: truncate(err.Error())})

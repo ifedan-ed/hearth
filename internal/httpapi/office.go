@@ -316,6 +316,9 @@ func (s *Server) registerOffice() {
 		Summary: "Change the Office settings"}, AdminFresh,
 		func(ctx context.Context, in *officeAdminInput) (*officeAdminOutput, error) {
 			out, err := s.office.SetAdmin(ctx, in.Body)
+			if err == nil {
+				s.switches.Changed(ctx)
+			}
 			return &officeAdminOutput{Body: out}, err
 		})
 

@@ -211,7 +211,11 @@ name, and a copy is in your Sent folder. Answers come back to that
 mailbox, and Hearth puts them on the event at once, whether or not you
 open the mail. Colleagues with a Hearth account get the email too.
 If your mailbox cannot send an invitation, you get a notification
-saying who did not get it.
+saying who did not get it. When the mail server refuses a guest's
+address (it does not exist, for example), the notification reads "The
+email to ... could not be delivered" and opens the event, with or
+without a mailbox of your own. You get it once for that address. Correct
+the address on the event and save it to invite them again.
 
 Rooms and other resources set up in your organisation answer by
 themselves: they accept when they are free and decline a clash.
@@ -479,6 +483,15 @@ Upcoming, under Bookings, lists what is booked from now on. Select Cancel
 to cancel a booking. Past lists bookings that are over and cancelled
 ones, newest first. Both show who booked, the time, the answers, the
 place and the meeting link, also after you delete the booking page.
+
+If the mail server refuses the visitor's address, you get a notification,
+"The email to ... could not be delivered", and Bookings says the same on
+that booking. The visitor then has no confirmation and gets no reminder:
+reach them another way if you can, or cancel the booking.
+
+> Note: Most addresses that do not exist are refused only later, by the
+> other side, after the mail was taken. Hearth does not learn of that yet,
+> so a booking without this line can still have a wrong address.
 
 A booking moves to Past when its time is over, and also when you end its
 meeting before that. A meeting you ended cannot be started again.

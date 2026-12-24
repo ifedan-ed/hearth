@@ -243,11 +243,11 @@ func TestWatermarkPolicy(t *testing.T) {
 		t.Fatal("a link of someone outside the group was marked")
 	}
 
-	// End to end: sealed bytes (under the random names end-to-end files
-	// have) are handed out as they are, never refused.
+	// End to end: sealed bytes (their header, under the random names
+	// end-to-end files have) are handed out as they are, never refused.
 	setPolicy(t, admin, ward, map[string]any{"twoFactor": false, "graceSignins": 0, "graceDays": 0, "watermarkViews": true, "watermarkLinks": true})
 	must(t, o.do("POST", "/api/v1/files/folder", map[string]any{"path": "/Sealed", "e2ee": true}), 201)
-	sealed := []byte("%PDF-1.7 sealed bytes the server cannot read")
+	sealed := []byte(sealedHead + "%PDF-1.7 sealed bytes the server cannot read")
 	must(t, o.putBytes("/Sealed/0123456789abcdef0123456789abcdef", sealed), 200)
 	ssid := int64(must(t, o.do("POST", "/api/v1/shares", map[string]any{"path": "/Sealed", "type": "user", "withId": nurse.ID, "permissions": 1}), 201).body["id"].(float64))
 	sp := must(t, n.do("POST", "/api/v1/shares/"+itoa(ssid)+"/place", nil), 200).body["path"].(string)

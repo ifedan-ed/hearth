@@ -85,8 +85,8 @@ export function Conversation({ store, page, empty, autoFocus, field, children }:
   }), [store, index, page, text])
 
   const send = async (q: Question) => {
-    const after = branching === null ? undefined : index(branching)
-    const why = await store.send({ ...q, after: after !== undefined && after >= 0 ? after : undefined, ...page() })
+    const after = branching === null ? -1 : index(branching)
+    const why = await store.send({ ...q, after: after < 0 ? undefined : after, ...page() })
     if (!why) setBranching(null)
     return why
   }

@@ -6136,6 +6136,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The text of an office document (Word, Excel, PowerPoint, OpenDocument), without its layout */
+        get: operations["files-text"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/uploads": {
         parameters: {
             query?: never;
@@ -13106,7 +13123,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Your signing requests */
+        /** Your signing requests, and open ones other people sent for your files */
         get: operations["signing-requests"];
         put?: never;
         /** Send a PDF for signing */
@@ -13144,7 +13161,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel a request */
+        /** Cancel a request you sent, or one on your file */
         post: operations["signing-request-cancel"];
         delete?: never;
         options?: never;
@@ -15390,7 +15407,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every tag */
+        /** The tags you made and those on files you can open */
         get: operations["tags"];
         put?: never;
         /** Make a tag */
@@ -17846,6 +17863,8 @@ export interface components {
         AdminView: {
             settings: components["schemas"]["OfficeSettings"];
             status: components["schemas"]["OfficeStatus"];
+            /** @description Tags names the watermark's tags */
+            tags: components["schemas"]["WatermarkTag"][];
         };
         Alarm: {
             /** @enum {string} */
@@ -18085,6 +18104,7 @@ export interface components {
             joinState?: "open" | "preparing" | "failed" | "uncertain" | "unavailable" | "ended";
             joinUrl?: string;
             location?: string;
+            mailRefused?: boolean;
             meeting?: string;
             name: string;
             /** Format: int64 */
@@ -18762,6 +18782,7 @@ export interface components {
             format: "ooxml" | "odf";
             origin?: string;
             prime: boolean;
+            setUp: boolean;
         };
         CellChange: {
             after?: string;
@@ -20559,6 +20580,9 @@ export interface components {
             name: string;
             path: string;
         };
+        FileTextOutputBody: {
+            text: string;
+        };
         FileVersions: {
             versions: components["schemas"]["Version"][];
         };
@@ -21642,6 +21666,10 @@ export interface components {
             skipped: number;
             /** Format: int64 */
             texts: number;
+            /** Format: int64 */
+            tidied: number;
+            /** Format: date-time */
+            tidiedAt?: string;
             /** Format: int64 */
             toRecognise: number;
             /** Format: int64 */
@@ -25815,7 +25843,24 @@ export interface components {
             /** @enum {string} */
             verify: "link" | "email_code" | "account";
         };
+        RequestOnFile: {
+            /** Format: date-time */
+            expiresAt?: string;
+            file: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            sender: string;
+            /** Format: date-time */
+            sentAt?: string;
+            /** Format: int64 */
+            signed: number;
+            /** Format: int64 */
+            signers: number;
+        };
         RequestsOutputBody: {
+            /** @description OnYourFiles are open requests other people sent. */
+            onYourFiles: components["schemas"]["RequestOnFile"][];
             requests: components["schemas"]["SignRequest"][];
         };
         ResetFinishInputBody: {
@@ -43324,6 +43369,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "files-text": {
+        parameters: {
+            query?: {
+                /** @description Path in one's tree, e.g. /Docs/a.pdf */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileTextOutputBody"];
                 };
             };
             /** @description Error */
