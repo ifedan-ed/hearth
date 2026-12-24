@@ -49,15 +49,17 @@
 # 127.0.0.1) becomes its HEARTH_MAIL_HEARTH_URL and the key file (a path here)
 # its HEARTH_MAIL_HEARTH_KEY_FILE. A test then serves Hearth's channel there
 # with the same key (scripts/test.sh picks both; TestMailChannelEndToEnd).
-# A server built before the channel ignores the two settings.
+# Between the two stands scripts/mailtest/channel.py: Hearth Mail holds
+# no password of its own, so it is what says yes to the three test
+# mailboxes' passwords; everything else it hands to the test's Hearth,
+# over Unix sockets, so a host firewall on the Docker bridge is not in
+# the way.
 #
 # With MAIL_TEST_HEARTH_DAV_URL as well (only with the channel) the
 # server's ActiveSync bridge is on and points there, as a live Hearth
 # Mail's points at Hearth (docs/mail-integration.md, section 7.5): the
 # URL (http://<bridge address>:<port>/remote.php/dav) becomes its
-# HEARTH_MAIL_DAV_URL with HEARTH_MAIL_DAV_AUTH=passthrough,
-# HEARTH_MAIL_DAV_SCHEDULING=server, HEARTH_MAIL_DAV_MISSING_FOLDERS=leave and
-# HEARTH_MAIL_DAV_PRIVATE_NETWORK=true. A phone's Exchange account then
+# HEARTH_MAIL_DAV_URL, with HEARTH_MAIL_DAV_PRIVATE_NETWORK=true. A phone's Exchange account then
 # carries calendars and contacts from the Hearth a test serves there
 # (TestPhoneExchangeAccountEndToEnd).
 #
@@ -142,7 +144,7 @@ dir=$(mktemp -d "$root/server.XXXXXX")
 mkdir -p "$dir/etc" "$dir/data" && chmod 777 "$dir/etc" "$dir/data"
 boot=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 nsname=
-fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-pg" "$name-dns" "$name-dc" "$name-qd" ${nsname:+"$nsname"} >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
+fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-pg" "$name-dns" "$name-front" "$name-host" "$name-dc" "$name-qd" ${nsname:+"$nsname"} >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
 
 # The store, started first so its first-start setup (initdb) runs while
 # the mail server boots; waited for just before the bootstrap names it.
@@ -179,20 +181,30 @@ print(*[x.getsockname()[1] for x in s])')
 # file mounted read-only where the server is told to read it.
 channel=()
 if [ -n "${MAIL_TEST_HEARTH_URL:-}" ] || [ -n "${MAIL_TEST_HEARTH_KEY:-}" ]; then
-  [ -n "${MAIL_TEST_HEARTH_URL:-}" ] && [ -n "${MAIL_TEST_HEARTH_KEY:-}" ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY go together" >&2; exit 1; }
-  [ -r "$MAIL_TEST_HEARTH_KEY" ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_KEY: cannot read $MAIL_TEST_HEARTH_KEY" >&2; exit 1; }
-  channel=(-e HEARTH_MAIL_HEARTH_URL="$MAIL_TEST_HEARTH_URL" -e HEARTH_MAIL_HEARTH_KEY_FILE=/run/hearth-channel-key
+  [ -n "${MAIL_TEST_HEARTH_URL:-}" ] && [ -n "${MAIL_TEST_HEARTH_KEY:-}" ] || fail "MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY go together"
+  [ -r "$MAIL_TEST_HEARTH_KEY" ] || fail "MAIL_TEST_HEARTH_KEY: cannot read $MAIL_TEST_HEARTH_KEY"
+  # host:port of the test's channel and of its DAV (without one, port 1,
+  # where nothing listens).
+  hearthat=${MAIL_TEST_HEARTH_URL#http://} hearthdav=${MAIL_TEST_HEARTH_DAV_URL:-http://x:1/}
+  hearthdav=${hearthdav#http://} hearthdav=${hearthdav%%/*}
+  mkdir -p "$dir/channel/users" && chmod 777 "$dir/channel" "$dir/channel/users"
+  cp "$MAIL_TEST_HEARTH_KEY" "$dir/channel/key" && cp "$here/mailtest/channel.py" "$dir/channel/channel.py"
+  pyimage=python:3.13-slim
+  docker run -d --name "$name-host" --network host --memory 128m -v "$dir/channel:/s" "$pyimage" \
+    python3 -u /s/channel.py host /s "${hearthat%:*}" "${hearthat##*:}" "${hearthdav##*:}" >/dev/null || fail "the channel's host half did not start"
+  docker run -d --name "$name-front" --memory 128m -v "$dir/channel:/s" "$pyimage" python3 -u /s/channel.py front /s >/dev/null || fail "the channel's front did not start"
+  front=$(docker inspect -f '{{(index .NetworkSettings.Networks "bridge").IPAddress}}' "$name-front" || true)
+  [ -n "$front" ] || fail "the channel's front has no address"
+  channel=(-e HEARTH_MAIL_HEARTH_URL="http://$front:8081" -e HEARTH_MAIL_HEARTH_KEY_FILE=/run/hearth-channel-key
     -v "$(realpath "$MAIL_TEST_HEARTH_KEY"):/run/hearth-channel-key:ro")
 fi
 
 # The bridge to Hearth's DAV (see the top): only beside the channel, as
-# its passthrough sign-in is Hearth's app passwords, which only the
-# channel checks.
+# it signs in with Hearth's app passwords, which only the channel checks.
 dav=()
 if [ -n "${MAIL_TEST_HEARTH_DAV_URL:-}" ]; then
-  [ ${#channel[@]} -gt 0 ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_DAV_URL needs MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY" >&2; exit 1; }
-  dav=(-e HEARTH_MAIL_DAV_URL="$MAIL_TEST_HEARTH_DAV_URL" -e HEARTH_MAIL_DAV_AUTH=passthrough -e HEARTH_MAIL_DAV_SCHEDULING=server
-    -e HEARTH_MAIL_DAV_MISSING_FOLDERS=leave -e HEARTH_MAIL_DAV_PRIVATE_NETWORK=true)
+  [ ${#channel[@]} -gt 0 ] || fail "MAIL_TEST_HEARTH_DAV_URL needs MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY"
+  dav=(-e HEARTH_MAIL_DAV_URL="http://$front:8082/${MAIL_TEST_HEARTH_DAV_URL#http://*/}" -e HEARTH_MAIL_DAV_PRIVATE_NETWORK=true)
 fi
 
 # Hearth's address as the server sees it: the bridge's gateway, where
@@ -240,13 +252,19 @@ fi
 # Each server reads its own names: Hearth Mail HEARTH_MAIL_* and
 # /etc/hearth-mail; the other servers this script can be pointed at on
 # purpose (MAIL_TEST_IMAGE), upstream Inbuxa INBUXA_* and Stalwart
-# STALWART_*. A server ignores the names that are not its own.
+# STALWART_*. Upstream servers ignore names that are not theirs; Hearth
+# Mail stops at the ones it had before, so it is given only its own.
+if [ "$(title "$image")" = "Hearth Mail" ]; then
+  named() { printf -- '-e\nHEARTH_MAIL_%s\n' "$1"; }
+else
+  named() { printf -- '-e\nINBUXA_%s\n-e\nSTALWART_%s\n' "$1" "$1"; }
+fi
 run() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --dns "$resolver" --add-host github.com:127.0.0.1 \
     --add-host objects.githubusercontent.com:127.0.0.1 \
     -p $bind:$port:8080 -p $bind:$smtp:587 -p $bind:$imap:143 -p $bind:$mx:25 \
-    -e HEARTH_MAIL_PUBLIC_URL="http://$bind:$port" -e INBUXA_PUBLIC_URL="http://$bind:$port" -e STALWART_PUBLIC_URL="http://$bind:$port" \
+    "${public[@]}" \
     -v "$dir/etc:/etc/hearth-mail" -v "$dir/etc:/etc/inbuxa" -v "$dir/etc:/etc/stalwart" \
     -v "$dir/data:/var/lib/hearth-mail" -v "$dir/data:/var/lib/inbuxa" -v "$dir/data:/var/lib/stalwart" \
     "${channel[@]}" "${dav[@]}" "${internet[@]}" "$@" "$image" >/dev/null
@@ -254,12 +272,15 @@ run() {
   fail "the server never came up"
 }
 
-basic=(-e HEARTH_MAIL_HTTP_BASIC_AUTH=all -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all)
-run -e HEARTH_MAIL_RECOVERY_ADMIN="admin:$boot" -e INBUXA_RECOVERY_ADMIN="admin:$boot" -e STALWART_RECOVERY_ADMIN="admin:$boot"
+mapfile -t public < <(named "PUBLIC_URL=http://$bind:$port")
+mapfile -t recovery < <(named "RECOVERY_ADMIN=admin:$boot")
+# The other servers take passwords on JMAP only with this switch; Hearth
+# Mail always takes Hearth's.
+basic=()
+[ "$(title "$image")" = "Hearth Mail" ] || mapfile -t basic < <(named HTTP_BASIC_AUTH=all)
+run "${recovery[@]}"
 pgready
 admin=$(python3 -I "$(dirname "$0")/mailtest/setup.py" bootstrap "http://$bind:$port" "$boot" "$pghost" "$pgpass") || fail "bootstrap failed"
-# JMAP takes passwords as well as tokens only with this switch (the live
-# server has it too: HEARTH_MAIL_HTTP_BASIC_AUTH=all).
 run "${basic[@]}"
 out=$(python3 -I "$(dirname "$0")/mailtest/setup.py" populate "http://$bind:$port" "$admin" "$gateway") || fail "setup failed"
 # A Hearth Mail build (its image's title; ci/image.Dockerfile there) has
@@ -269,12 +290,15 @@ if [ "$(title "$image")" = "Hearth Mail" ]; then
   hearthmail=$image
   case "$out" in *"MAIL_TEST_ADMIN_TOKEN=''"*) fail "Hearth Mail gave no API key" ;; esac
   case "$out" in *plain-listeners*) ;; *) fail "Hearth Mail made no plain IMAP and submission listeners" ;; esac
+  [ ${#channel[@]} -gt 0 ] || fail "Hearth Mail signs mailboxes in only through a Hearth: give MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY (scripts/test.sh does)"
+  # The test mailboxes' passwords, for the channel's front.
+  (eval "$out"; for u in $MAIL_TEST_USERS; do printf %s "${u#*:}" > "$dir/channel/users/${u%%:*}"; done) || fail "the test mailboxes' passwords were not written"
   case "$out" in *allowed-hearth*) ;; *) fail "Hearth Mail did not take Hearth's address ($gateway) as allowed" ;; esac
 fi
 # The new listeners open on a restart.
 run "${basic[@]}"
 containers="$name $name-pg"
-[ ${#channel[@]} -gt 0 ] && containers="$containers $name-dns"
+[ ${#channel[@]} -gt 0 ] && containers="$containers $name-dns $name-front $name-host"
 if [ -n "${MAIL_TEST_DOVECOT:-}" ]; then
   dc=$("$(dirname "$0")/mailtest/dovecot.sh" "$name-dc" "$bind") || fail "Dovecot did not start"
   eval "$dc"

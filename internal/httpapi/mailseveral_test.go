@@ -109,6 +109,7 @@ func (s *several) importNow(t *testing.T) {
 // mailbox only that one; a move to another person takes all of it along
 // and away from her; an unassigned mailbox is nobody's.
 func TestSeveralMailboxes(t *testing.T) {
+	ownPasswords(t)
 	s := newSeveral(t)
 	ctx := context.Background()
 	nora := mustUser(t, s.e, "nora")
@@ -342,6 +343,7 @@ func TestSeveralMailboxes(t *testing.T) {
 // person is. And a mailbox whose account holds the mail server's
 // administrators' role is assigned like any other.
 func TestMailboxMovedAwaySurvivesItsPerson(t *testing.T) {
+	ownPasswords(t)
 	s := newSeveral(t)
 	ctx := context.Background()
 	nora := mustUser(t, s.e, "nora")

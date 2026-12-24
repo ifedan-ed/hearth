@@ -601,3 +601,20 @@ func TestPost(t *testing.T) {
 		t.Fatalf("slow: %v", err)
 	}
 }
+
+// A site that takes the connection and never says a word is named as the
+// reason, not taken for this server's own fault and tried again.
+func TestSiteThatNeverAnswers(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	f := NewWith(func(netip.Addr) bool { return true }, func(context.Context, string) ([]netip.Addr, error) {
+		return addrs("127.0.0.1"), nil
+	}, IdleTimeout)
+	if _, err := open(f, "https://quiet.test:"+port+"/book.pdf", 1<<20); !errors.Is(err, ErrNoAnswer) {
+		t.Fatalf("%v, want %v", err, ErrNoAnswer)
+	}
+}

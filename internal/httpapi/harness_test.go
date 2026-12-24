@@ -71,6 +71,7 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 	for _, f := range tweak {
 		f(cfg)
 	}
+	channel := withMailChannel(t, cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	a, err := app.Open(ctx, cfg)
 	if err != nil {
@@ -79,6 +80,9 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 	h, err := a.Handler(page)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if channel {
+		answerChannel(t, a.MailChannelHandler())
 	}
 	go a.Hub.Run(ctx)
 	// As serve: the accounts kept in memory, every test with it on.

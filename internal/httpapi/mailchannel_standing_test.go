@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"hearth/internal/config"
 )
 
 // The throwaway mail server is pointed at Hearth's channel for the whole
@@ -104,6 +106,43 @@ func lendChannel(t *testing.T, h http.Handler) {
 		t.Fatal("lendChannel: another test holds the channel")
 	}
 	t.Cleanup(func() { standingChannel.Store(nil) })
+}
+
+// withMailChannel gives a Hearth that provisions on the throwaway Hearth
+// Mail (here, or through a proxy on this machine) its channel too, as every live one has: that server signs no
+// mailbox in otherwise. A test that sets up a channel itself keeps its
+// own. Says whether it did; answerChannel then serves it.
+func withMailChannel(t *testing.T, c *config.Config) bool {
+	t.Helper()
+	keyFile := os.Getenv("MAIL_TEST_HEARTH_KEY")
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" || keyFile == "" || !strings.HasPrefix(c.Mailboxes.ProvisionURL, "http://127.0.0.1:") || c.MailChannel.Listen != "" {
+		return false
+	}
+	raw, err := os.ReadFile(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.MailChannel = config.MailChannel{Listen: strings.TrimPrefix(os.Getenv("MAIL_TEST_HEARTH_URL"), "http://"), Key: strings.TrimSpace(string(raw))}
+	return true
+}
+
+// answerChannel answers the mail server with h until the test ends,
+// unless another Hearth of the test does already.
+func answerChannel(t *testing.T, h http.Handler) {
+	if standingChannel.CompareAndSwap(nil, &h) {
+		t.Cleanup(func() { standingChannel.CompareAndSwap(&h, nil) })
+	}
+}
+
+// ownPasswords skips a test about mailboxes that sign in with a password
+// the mail server holds. Hearth Mail has none since 2026-12-10: there the
+// same ground is web/e2e/mail-several.spec.ts and
+// TestPhoneExchangeAccountEndToEnd.
+func ownPasswords(t *testing.T) {
+	t.Helper()
+	if image := os.Getenv("MAIL_TEST_HEARTH_MAIL"); image != "" {
+		t.Skipf("%s holds no mailbox passwords of its own", image)
+	}
 }
 
 // The mail server's ActiveSync bridge is pointed at Hearth's CalDAV and

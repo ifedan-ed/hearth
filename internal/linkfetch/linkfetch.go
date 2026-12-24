@@ -98,8 +98,11 @@ var (
 	ErrPrivate     = fault.Invalid("link_private", "That address is not on the open internet")
 	ErrRedirects   = fault.Invalid("link_redirects", fmt.Sprintf("The link redirected more than %d times", MaxRedirects))
 	ErrUnreachable = fault.Invalid("link_unreachable", "The link could not be reached")
-	ErrSlow        = fault.Invalid("link_slow", "The link stopped answering")
-	ErrBroken      = fault.Invalid("link_broken", "The download broke off")
+	// ErrNoAnswer: nothing answered at the address. Some sites take no
+	// calls from servers, only from people's own networks.
+	ErrNoAnswer = fault.Invalid("link_no_answer", "The site does not answer this server. Download the file in your browser, then upload it")
+	ErrSlow     = fault.Invalid("link_slow", "The link stopped answering")
+	ErrBroken   = fault.Invalid("link_broken", "The download broke off")
 	// ErrWebPage: the address answered with a web page (an article's
 	// page, a sign-in or a bot check) where a file was asked for, and
 	// the page names no file to follow.
@@ -463,6 +466,12 @@ func (s *session) do(ctx context.Context, u string, header http.Header) (*http.R
 	req.Header.Set("Accept", "*/*")
 	res, err := s.client.Do(req)
 	if err != nil {
+		// The connection's own time limit says "deadline exceeded" as the
+		// caller's does: it is the site's silence while the caller waits on.
+		var ne net.Error
+		if ctx.Err() == nil && errors.As(err, &ne) && ne.Timeout() {
+			return nil, ErrNoAnswer
+		}
 		return nil, refusal(err)
 	}
 	return res, nil

@@ -9,7 +9,7 @@
 // the figures it is compared with. Desktop only.
 import { expect, test, type Browser } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, password, signIn, signedIn, unique } from './helpers'
-import { deliver, jmapBase, message, openMail, row, type Box } from './mail'
+import { deliver, jmapBase, message, openMail, row, signInAs, type Box } from './mail'
 
 const SECRET = 'a-long-password-4'
 const MESSAGES = 30
@@ -69,6 +69,7 @@ test('opening Mail without and with a group mailbox', async ({ browser, baseURL 
     const people: { who: string, box: Box, label: string }[] = []
     for (const [name, label] of [['cy', 'in no group'], ['ann', 'member of a group mailbox']]) {
       const box: Box = { login: `${name}@${dom}`, password: SECRET }
+      signInAs(box)
       const who = unique(info, 'gs').toLowerCase()
       await makeUser(baseURL!, who)
       const person = await api(baseURL!, who, password)

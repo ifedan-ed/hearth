@@ -3,6 +3,7 @@
 
   setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]
                                                   prints "user:secret" of the admin
+                                                  (":key" on Hearth Mail, an API key)
   setup.py populate  <url> <user:secret> [<Hearth's address>]
                                                   prints export lines; the address
                                                   becomes an allowed one (x:AllowedIp)
@@ -24,7 +25,8 @@ import urllib.request
 class Jmap:
     def __init__(self, base, user, password):
         self.base = base.rstrip("/")
-        self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+        # No user: an API key, Hearth Mail's only way in for an administrator.
+        self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode() if user else "Bearer " + password
         session = self.get("/jmap/session")
         # The admin API's capability is the server's own name: Hearth
         # Mail's, or another server's this script is pointed at on purpose
@@ -75,7 +77,7 @@ def bootstrap(url, password, pg_host=None, pg_password=None):
         setup["tracer"] = {"@type": "Stdout", "level": "info", "ansi": False}
     r = j.call("x:Bootstrap/set", {"update": {"singleton": setup}})
     a = r["updated"]["singleton"]
-    print(f"{a['username']}:{a['secret']}")
+    print(f"{'' if j.admin_cap == 'urn:hearth-mail:jmap' else a['username']}:{a['secret']}")
 
 
 def populate(url, admin, hearth_address=None):
@@ -120,10 +122,12 @@ def populate(url, admin, hearth_address=None):
         plain = False
     # An API key of the admin, for Hearth's mailbox provisioning
     # (internal/mailprov: the management API with a Bearer key).
-    token = ""
+    # Hearth Mail's bootstrap gave one already.
+    token = "" if user else secret
     try:
-        r = j.call("x:ApiKey/set", {"create": {"k": {"description": "Hearth tests", "permissions": {"@type": "Inherit"}}}})
-        token = r["created"]["k"].get("secret", "")
+        if not token:
+            r = j.call("x:ApiKey/set", {"create": {"k": {"description": "Hearth tests", "permissions": {"@type": "Inherit"}}}})
+            token = r["created"]["k"].get("secret", "")
     except SystemExit as e:
         print(f"# no API key: {e}", file=sys.stderr)
     # Hearth's address, allowed (x:AllowedIp) as on a live Hearth Mail:

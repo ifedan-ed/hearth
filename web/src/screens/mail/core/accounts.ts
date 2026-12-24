@@ -239,7 +239,10 @@ export async function reloadAccounts() {
     }
     return [a]
   }))
-  state.accounts = chunks.flat()
+  // A group mailbox that went while this was being read stays gone, or it
+  // would leave, and say so, a second time.
+  const now = new Set(state.accounts.map((a) => a.id))
+  state.accounts = chunks.flat().filter((a) => !a.group || now.has(a.id))
   // With the list in place, each session read brings its mailbox's group
   // mailboxes in line: new ones join after it, those that went leave.
   const gone: string[] = []

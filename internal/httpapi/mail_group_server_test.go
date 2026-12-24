@@ -23,6 +23,7 @@ import (
 
 	"hearth/internal/config"
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 )
 
 // What Hearth Mail does with a group mailbox, proven on the throwaway
@@ -435,6 +436,7 @@ func newGroupBed(t *testing.T, tweak ...func(*config.Config)) *groupBed {
 	for _, n := range []string{"ann", "ben", "cy"} {
 		r := must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": n, "fullName": strings.ToUpper(n[:1]) + n[1:] + " Example", "password": b.pw, "quotaMb": 0}), 201)
 		b.ids[n], _ = r.body["id"].(string)
+		testenv.MailLogin(t, n+"@"+b.dom, b.pw)
 	}
 	b.ann, b.ben, b.cy, b.desk = "ann@"+b.dom, "ben@"+b.dom, "cy@"+b.dom, "desk@"+b.dom
 	g := must(t, admin.do("POST", base+"/groups", map[string]any{"name": "desk", "fullName": "Front desk", "quotaMb": 0}), 201)

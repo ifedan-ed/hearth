@@ -7,7 +7,7 @@
 // removed at the end, also when a step fails. Screenshots mailadm-*.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
-import { needMail } from './mail'
+import { needMail, signInAs } from './mail'
 const jmap = process.env.MAIL_TEST_JMAP_URL ?? ''
 const needs = () => needMail(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
 
@@ -165,6 +165,7 @@ test('an alias is a From address in Mail, and mail goes out from it', async ({ p
     const who = unique(info, 'ma').toLowerCase()
     await makeUser(baseURL!, who)
     const person = await api(baseURL!, who, password)
+    signInAs({ login: box.address, password: 'a-long-password-2' })
     await person.call('POST', '/mail/accounts', { address: jmap, username: box.address, secret: 'a-long-password-2', auth: 'password' })
     await person.dispose()
 

@@ -108,6 +108,7 @@ func TestMailAdmin(t *testing.T) {
 	if mb.body["address"] != ann {
 		t.Fatal(mb.raw)
 	}
+	testenv.MailLogin(t, ann, "a-long-password-1")
 	must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": "ann", "fullName": "", "password": "a-long-password-1", "quotaMb": 0}), 409)
 	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID, map[string]any{"fullName": "Ann E", "quotaMb": 200, "aliases": []string{"info@elsewhere.example"}}), 422)
 	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID, map[string]any{"fullName": "Ann E", "quotaMb": 200, "aliases": []string{"Info@" + dom, "help@" + dom}}), 204)
@@ -123,9 +124,11 @@ func TestMailAdmin(t *testing.T) {
 	// A new password: the old one stops, the new one works.
 	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID+"/password", map[string]string{"password": "short"}), 422)
 	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID+"/password", map[string]string{"password": "a-new-password-22"}), 204)
-	if jmapStatus(url, ann, "a-new-password-22") != 200 || jmapStatus(url, ann, "a-long-password-1") == 200 {
+	// (Hearth Mail takes it and signs nobody in with it: only Hearth's do.)
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" && (jmapStatus(url, ann, "a-new-password-22") != 200 || jmapStatus(url, ann, "a-long-password-1") == 200) {
 		t.Fatal("the new password is not the one that works")
 	}
+	testenv.MailLogin(t, ann, "a-new-password-22")
 	// Removing an alias keeps the other.
 	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID, map[string]any{"fullName": "Ann E", "quotaMb": 0, "aliases": []string{"help@" + dom}}), 204)
 	box = findBy(must(t, admin.do("GET", base+"/contents", nil), 200).body["mailboxes"], "address", ann)
@@ -576,6 +579,7 @@ func TestMailAdminRemovedMailboxSignsOut(t *testing.T) {
 	domID := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": dom}), 201).body["id"].(string)
 	t.Cleanup(func() { wipeDomain(t, remote, domID) })
 	box := must(t, admin.do("POST", "/api/v1/admin/mail/domains/"+domID+"/mailboxes", map[string]any{"name": "sam", "fullName": "Sam", "password": "a-long-password-2", "quotaMb": 0}), 201)
+	testenv.MailLogin(t, "sam@"+dom, "a-long-password-2")
 	must(t, pat.do("POST", "/api/v1/mail/accounts", map[string]string{"address": url, "username": "sam@" + dom, "secret": "a-long-password-2", "auth": "password"}), 201)
 
 	must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+box.body["id"].(string), nil), 204)

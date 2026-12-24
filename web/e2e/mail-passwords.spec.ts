@@ -45,7 +45,9 @@ test("a linked mailbox's own password is kept as its person's Mail app password"
     // waiting by a server without the export).
     await expect.poll(async () => {
       const p = (await admin.call('GET', '/admin/mail/provisioning')) as Prov
-      return (p.passwords?.imported ?? 0) + (p.passwords?.waiting ?? 0)
+      // Hearth Mail has the export, so the import ends; while it still
+      // waits, the page read next may already say otherwise.
+      return (p.passwords?.imported ?? 0) + (process.env.MAIL_TEST_HEARTH_MAIL ? 0 : p.passwords?.waiting ?? 0)
     }, { timeout: 60_000 }).toBe(1)
     const state = ((await admin.call('GET', '/admin/mail/provisioning')) as Prov).passwords!
 

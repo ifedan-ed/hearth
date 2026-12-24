@@ -3,6 +3,7 @@
 // them directly over JMAP, and a Hearth person with mailboxes connected.
 // Only the three test mailboxes are ever written to.
 import { expect, request, test, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
 import { adminPassword, api, password } from './helpers'
 
 type Api = Awaited<ReturnType<typeof api>>
@@ -75,6 +76,17 @@ export async function jmap(b: Box, calls: unknown[][]): Promise<Record<string, a
     out[id] ??= args
   }
   return out
+}
+
+/**
+ * Lets a mailbox the test made on the server sign in there with this
+ * password, as the three test mailboxes do: Hearth Mail keeps none, the
+ * channel's front answers for it (scripts/mailtest/channel.py). Another
+ * JMAP server checks the password it was given.
+ */
+export function signInAs(b: Box) {
+  const dir = process.env.MAIL_TEST_DIR
+  if (process.env.MAIL_TEST_HEARTH_MAIL && dir) writeFileSync(`${dir}/channel/users/${b.login.toLowerCase()}`, b.password)
 }
 
 /** A mailbox's JMAP account id. */

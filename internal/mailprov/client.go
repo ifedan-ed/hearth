@@ -95,6 +95,9 @@ func (c *Client) capability(ctx context.Context) (string, error) {
 	var s struct {
 		Capabilities    map[string]json.RawMessage `json:"capabilities"`
 		PrimaryAccounts map[string]string          `json:"primaryAccounts"`
+		Accounts        map[string]struct {
+			IsPersonal bool `json:"isPersonal"`
+		} `json:"accounts"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&s); err != nil {
 		return "", err
@@ -116,6 +119,13 @@ func (c *Client) capability(ctx context.Context) (string, error) {
 			for _, k := range []string{"urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"} {
 				if c.acct == "" {
 					c.acct = s.PrimaryAccounts[k]
+				}
+			}
+			// A Hearth Mail API key opens no mail, so its session names no
+			// primary account, only the account the key is of.
+			for id, a := range s.Accounts {
+				if c.acct == "" && a.IsPersonal {
+					c.acct = id
 				}
 			}
 			c.mu.Unlock()

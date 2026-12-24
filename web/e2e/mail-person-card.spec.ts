@@ -60,10 +60,11 @@ test('person card: every header, copy, add to contacts, search, new message; a p
   const [fay, otto, cy, rita, tess, bea] = [person('Fay First'), person('Otto Other'), person('Cy Copied'), person('Rita Reply'), person('Tess Told', 'example.net'), person('Bea Blind', 'example.net')]
   const now = Date.now()
   const first = `${mark}.1@example.org`
-  // A conversation of two in the Inbox, and a message sent on 29 October,
+  // A conversation of two in the Inbox (new: a phone shows few rows of a
+  // mailbox other tests filled), and a message sent on 29 October,
   // all there before the mailbox is connected to Hearth.
-  await put(box, 'inbox', { from: fay, to: [me], subject: `Plans ${mark}`, at: new Date(now - 7_200_000).toISOString(), id: first })
-  await put(box, 'inbox', { from: otto, to: [me], cc: [cy], replyTo: [rita], subject: `Re: Plans ${mark}`, at: new Date(now - 3_600_000).toISOString(), id: `${mark}.2@example.org`, answers: first })
+  await put(box, 'inbox', { from: fay, to: [me], subject: `Plans ${mark}`, at: new Date(now - 20_000).toISOString(), id: first })
+  await put(box, 'inbox', { from: otto, to: [me], cc: [cy], replyTo: [rita], subject: `Re: Plans ${mark}`, at: new Date(now - 10_000).toISOString(), id: `${mark}.2@example.org`, answers: first })
   await put(box, 'sent', { from: me, to: [tess], bcc: [bea], subject: `Thesis ${mark}`, at: '2026-10-29T10:00:00Z', id: `${mark}.3@example.org` })
 
   await makeUser(baseURL!, who, { displayName: 'Paula Person' })

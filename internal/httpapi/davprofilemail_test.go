@@ -451,6 +451,7 @@ func (p *profileMail) revoke(t *testing.T, apID int64) {
 // Hearth, and it fails there ("JMAP session answered HTTP 503"): the
 // firewall's, not the code's.
 func TestDavProfileMail(t *testing.T) {
+	ownPasswords(t)
 	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
 		t.Skip("MAIL_TEST_HEARTH_MAIL not set: with the channel configured the new mailbox is connected with a Hearth app password the mail server checks over the channel, which needs a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
 	}
@@ -539,6 +540,7 @@ func TestDavProfileMail(t *testing.T) {
 // Needs a Hearth Mail build (MAIL_TEST_HEARTH_MAIL, set by scripts/test.sh
 // for the default image), as TestMailAppPasswordEndToEnd does.
 func TestDavProfileMailHearthChecked(t *testing.T) {
+	ownPasswords(t)
 	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
 		t.Skip("MAIL_TEST_HEARTH_MAIL not set: the hearthAuthOnly switch and sign-in with Hearth app passwords need a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
 	}
@@ -641,6 +643,7 @@ func TestDavProfileMailHearthChecked(t *testing.T) {
 // account that cannot sign in, and nothing is left on the mail server.
 // Needs a Hearth Mail build (MAIL_TEST_HEARTH_MAIL).
 func TestDavProfileMailNoChannel(t *testing.T) {
+	ownPasswords(t)
 	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
 		t.Skip("MAIL_TEST_HEARTH_MAIL not set: the hearthAuthOnly switch and sign-in with Hearth app passwords need a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
 	}

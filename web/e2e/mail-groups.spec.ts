@@ -11,7 +11,7 @@
 // the member's next press. Desktop and phone. Screenshots mailgroup-*.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique } from './helpers'
-import { jmap, jmapBase, needHearthMail, openMail, row, type Box } from './mail'
+import { jmap, jmapBase, needHearthMail, openMail, row, signInAs, type Box } from './mail'
 
 const needs = () => test.skip(!jmapBase() || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
 const SECRET = 'a-long-password-3'
@@ -45,6 +45,7 @@ async function bed(baseURL: string, info: TestInfo) {
   const group = await admin.call('POST', `/admin/mail/domains/${domain.id}/groups`, { name: 'desk', fullName: 'Front desk', quotaMb: 0 }) as { id: string }
   const ann: Box = { login: `ann@${dom}`, password: SECRET }
   const cy: Box = { login: `cy@${dom}`, password: SECRET }
+  for (const b of [ann, cy]) signInAs(b)
   const desk = `desk@${dom}`
   const members = (...addresses: string[]) => admin.call('PUT', `/admin/mail/groups/${group.id}/members`, { members: addresses })
   await members(ann.login)

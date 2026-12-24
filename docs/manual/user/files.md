@@ -239,6 +239,10 @@ that asks you to sign in, or runs a check that you are a person, is
 refused with "This link opens a web page, not a file": download the
 file in your browser and upload it instead.
 
+Some sites answer people's own networks and no servers. Hearth then says
+"The site does not answer this server": download the file in your browser
+and upload it.
+
 The file's name comes from the other server, or else from the link. If
 the file's contents show another kind than its name says, such as a
 picture named .jpg that is a PNG, the extension is corrected.

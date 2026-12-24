@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,12 @@ func TestClient(t *testing.T) {
 // TestAppPasswords: a device's own password on an account, made by the
 // management key, signs in to IMAP while the account's password stays;
 // revoked, it no longer does, and revoking it again is fine.
+// Hearth Mail makes none any more: Hearth's own are its mailboxes' only
+// passwords (the channel), so this is for the other JMAP servers.
 func TestAppPasswords(t *testing.T) {
+	if image := os.Getenv("MAIL_TEST_HEARTH_MAIL"); image != "" {
+		t.Skipf("%s makes no app passwords of its own", image)
+	}
 	c := testClient(t)
 	ctx := context.Background()
 	dom, err := c.DomainID(ctx, "example.org")
@@ -140,6 +146,9 @@ func TestHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Destroy(context.Background(), id) })
+	if key, err := c.KeyAccount(ctx); err != nil || key == "" {
+		t.Fatalf("the key's own account: %q %v", key, err)
+	}
 	ref := "hearth:hold:999101"
 	h, err := c.Hold(ctx, id, "Hearth legal hold", ref, "Case 1")
 	if err != nil {

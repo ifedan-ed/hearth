@@ -15,6 +15,7 @@ import (
 	"hearth/internal/jobs"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
 
@@ -140,6 +141,7 @@ func TestMailReconcileNativeFirst(t *testing.T) {
 	base := "/api/v1/admin/mail/domains/" + domID
 	const deskPw = "desk-own-password-1"
 	must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": "desk", "fullName": "Desk", "password": deskPw, "quotaMb": 0}), 201)
+	testenv.MailLogin(t, "desk@"+dom, deskPw)
 	// Bea first, so that the first match by id order would be hers.
 	bea := newPerson(e, "bea", "Bea Lund", "desk@"+dom)
 	abe := newPerson(e, "abe", "Abe Ross", "")
@@ -206,6 +208,7 @@ func TestMailReconcileMarks(t *testing.T) {
 			t.Fatal(err)
 		}
 		made[name] = id
+		testenv.MailLogin(t, name+"@"+dom, "Aa1!"+name+"-long-password")
 	}
 	create("x1", oldMark(gil.ID))       // a deleted person's id here, no record: another Hearth's, perhaps
 	create("x2", oldMark(hal.ID))       // an existing person's id, no record

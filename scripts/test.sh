@@ -216,33 +216,15 @@ if [ -z "${NO_MAIL_SERVER:-}" ]; then
   # public listener, never the channel's): internal/httpapi answers 401
   # there for its whole run and TestPhoneExchangeAccountEndToEnd lends it
   # a real Hearth.
-  # Hold the three sockets together so their numbers are distinct. A
-  # connection to the reachability probe can keep its port busy after
-  # the probe exits. Neither Hearth listener should have to reuse it.
-  read -r chport davport probeport < <(python3 -I - "$bridge" <<'PY'
+  # Held together so their numbers are distinct.
+  read -r chport davport < <(python3 -I - "$bridge" <<'PY'
 import socket, sys
-ports = [socket.socket() for _ in range(3)]
+ports = [socket.socket() for _ in range(2)]
 for sock in ports:
     sock.bind((sys.argv[1], 0))
 print(*(sock.getsockname()[1] for sock in ports))
 PY
   )
-  # Can a container reach this machine at the bridge's address at all? A
-  # host firewall that drops what comes in from docker0 (ufw with INPUT
-  # DROP, on the test machine 2026-12-07) leaves the mail server unable to reach
-  # the channel and DAV ports above: every channel proof and every app
-  # password sign-in then fails with 503 or "sign-in temporarily
-  # unavailable", which says nothing of the cause. It is said here, once.
-  python3 -I -c 'import socket,sys,time; s=socket.socket(); s.bind((sys.argv[1], int(sys.argv[2]))); s.listen(1); s.settimeout(8)
-try: s.accept()
-except OSError: pass' "$bridge" "$probeport" &
-  probe=$!
-  if ! docker run --rm postgres:18.6-alpine sh -c "nc -z -w 4 $bridge $probeport" >/dev/null 2>&1; then
-    echo "test.sh: containers cannot reach this machine at $bridge (a host firewall drops what comes in from the Docker bridge):" >&2
-    echo "  Hearth Mail cannot reach Hearth's channel or DAV here, so the channel proofs and Hearth app-password sign-ins fail." >&2
-    echo "  Allow it on this machine, for example: ufw allow in on docker0 from 172.17.0.0/16 to $bridge" >&2
-  fi
-  wait "$probe" 2>/dev/null || true
   mkdir -p .work/mail
   chkey=$(mktemp "$PWD/.work/mail/channel-key.XXXXXX")
   head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$chkey" && chmod 644 "$chkey"

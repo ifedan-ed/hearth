@@ -24,6 +24,7 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
 
@@ -294,6 +295,7 @@ func TestMailReconcile(t *testing.T) {
 	// Timer's name would give old.timer, which is somebody else's.
 	const gracePw = "grace-own-password-1"
 	must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": "grace", "fullName": "G. Hopper", "password": gracePw, "quotaMb": 0}), 201)
+	testenv.MailLogin(t, "grace@"+dom, gracePw)
 	must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": "old.timer", "fullName": "Somebody Else", "password": "another-password-1", "quotaMb": 0}), 201)
 	ada := person("ada", "Ada Lovelace", "")
 	bob := person("bob", "Bob Stone", "bob@elsewhere.example")
@@ -634,6 +636,7 @@ func TestMailReconcile(t *testing.T) {
 // does not stop the run, so everyone else's mailbox is still made, and
 // the next run that can connect it does.
 func TestMailReconcileUnconnected(t *testing.T) {
+	ownPasswords(t)
 	e, admin, remote, proxy, dom, domID := reconcileEnv(t)
 	ctx := context.Background()
 	base := "/api/v1/admin/mail/domains/" + domID

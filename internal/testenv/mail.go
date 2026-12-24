@@ -2,6 +2,7 @@ package testenv
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -33,4 +34,22 @@ func Mail(t testing.TB, keys ...string) []string {
 	}
 	t.Skipf("%s not set; run scripts/test.sh (it starts scripts/mail-server.sh)", strings.Join(missing, ", "))
 	return nil
+}
+
+// MailLogin lets a mailbox a test made on the throwaway mail server sign
+// in there with this password, as MAIL_TEST_USERS' do, until the test
+// ends. Hearth Mail keeps no password: the channel's front answers for it
+// (scripts/mailtest/channel.py). Another JMAP server checks the password
+// it was given, and this does nothing.
+func MailLogin(t testing.TB, login, secret string) {
+	t.Helper()
+	dir := os.Getenv("MAIL_TEST_DIR")
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" || dir == "" {
+		return
+	}
+	file := filepath.Join(dir, "channel", "users", strings.ToLower(login))
+	if err := os.WriteFile(file, []byte(secret), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(file) })
 }

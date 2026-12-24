@@ -94,7 +94,7 @@ func passing(err error) bool {
 	if errors.As(err, &se) {
 		return se.passing()
 	}
-	return errors.Is(err, ErrBroken) || errors.Is(err, ErrSlow) || errors.Is(err, ErrUnreachable)
+	return errors.Is(err, ErrBroken) || errors.Is(err, ErrSlow) || errors.Is(err, ErrUnreachable) || errors.Is(err, ErrNoAnswer)
 }
 
 // Options are one Save's limits; zero values take the defaults above.
