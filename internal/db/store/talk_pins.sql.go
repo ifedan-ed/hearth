@@ -42,6 +42,7 @@ FROM talk_pins p JOIN talk_messages m ON m.room_id = p.room_id AND m.seq = p.seq
 WHERE p.room_id = $1 AND p.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $2), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $2), 0))
   AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = p.room_id AND d.kind = 3 AND d.ref = p.seq)
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $2 AND g.room_id = $1 AND g.seq IN (m.seq, m.ref))
 ORDER BY p.pinned_at DESC, p.seq DESC
 `
 

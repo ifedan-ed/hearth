@@ -17,4 +17,4 @@ https://hearth.example.org/sign/abc
 
 -- 
 Sent for Ada Obi. This link is yours alone: please do not forward this mail.
-Hearth, hearth.example.org
+Hearth Suite, hearth.example.org

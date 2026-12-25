@@ -123,7 +123,7 @@ func TestMailAllOrNothing(t *testing.T) {
 	m["MAIL_SMTP_USERNAME"], m["MAIL_SMTP_PASSWORD_FILE"] = "api_token", "/tok"
 	f := files(map[string]string{"/k": key["/k"], "/tok": "secret-token\n"})
 	c, err := load(env(m), f)
-	if err != nil || !c.Mail.Enabled() || c.Mail.Password != "secret-token" || c.Mail.FromName != "Hearth" {
+	if err != nil || !c.Mail.Enabled() || c.Mail.Password != "secret-token" || c.Mail.FromName != "Hearth Suite" {
 		t.Fatalf("%+v %v", c.Mail, err)
 	}
 	m["MAIL_SMTP_TLS"] = "none"

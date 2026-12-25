@@ -248,6 +248,11 @@ type event struct {
 	// Root: a thread's root (t "thread_read": the person read it; or a
 	// deleted reply's, above).
 	Root int64 `json:"root,omitempty"`
+	// Seqs: messages the person removed for themselves (t "removed",
+	// remove.go; to their own devices alone). N is then how many of the
+	// room they have removed in all; for replies, Root names the thread
+	// and Replies is the count left to them (absent: none).
+	Seqs []int64 `json:"seqs,omitempty"`
 	// Bot: with "typing", the one writing is the server's ("copilot")
 	// rather than a person (standard.go).
 	Bot string `json:"bot,omitempty"`

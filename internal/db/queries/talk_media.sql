@@ -73,4 +73,5 @@ JOIN talk_messages m ON m.room_id = d.room_id AND m.seq = d.seq
 WHERE d.room_id = @room_id AND d.kind = @kind AND d.seq < @before
   AND d.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0))
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id AND g.seq IN (m.seq, m.ref))
 ORDER BY d.seq DESC LIMIT @lim;

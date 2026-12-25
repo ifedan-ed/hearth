@@ -3067,6 +3067,12 @@ type TalkPin struct {
 	PinnedAt time.Time
 }
 
+type TalkRemoved struct {
+	UserID int64
+	RoomID int64
+	Seq    int64
+}
+
 type TalkRoom struct {
 	ID          int64
 	Kind        string

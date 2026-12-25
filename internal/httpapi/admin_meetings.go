@@ -287,9 +287,9 @@ func (s *Server) meetingServices(ctx context.Context) (*meetingServicesOutput, e
 	}
 	list := []meetingService{
 		server("talk", s.meetingPing("talk") != nil, s.cfg.Talk.Calls.URL),
-		server("plugnmeet", s.plugnmeet != nil, pnm),
 		server("bigbluebutton", s.bigbluebutton != nil, bbb),
 		jitsiMeet,
+		server("plugnmeet", s.plugnmeet != nil, pnm),
 	}
 
 	var people map[conferenceapi.Provider]int64

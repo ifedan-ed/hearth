@@ -90,7 +90,7 @@ type bookerMail struct {
 // cancel (or, once cancelled, a link to book another time).
 func (m bookerMail) letter(site string) mail.Letter {
 	l := mail.Letter{Facts: []mail.Fact{{Label: "When", Value: m.When}}, Site: site,
-		Why: "You booked this time with " + m.Owner + " on Hearth."}
+		Why: "You booked this time with " + m.Owner + " on Hearth Suite."}
 	if m.Location != "" {
 		l.Facts = append(l.Facts, mail.Fact{Label: "Where", Value: m.Location})
 	}

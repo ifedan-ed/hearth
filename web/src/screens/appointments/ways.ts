@@ -14,7 +14,8 @@ export type Way = Schemas['ApptWay']
 // place (pages from before could); the field stays there to be emptied.
 export type Row = { way: Way; on: boolean; wide?: boolean }
 
-// The usual order; connected services come before the owner's own link.
+// The usual order; connected services come before plugNmeet
+// and the owner's own link (withServices).
 const kinds: Way['kind'][] = ['place', 'call', 'callMe', 'talk', 'plugnmeet', 'link']
 
 export const rowKey = (w: Way) => (w.kind === 'conference' ? w.provider ?? '' : w.kind)
@@ -53,12 +54,12 @@ export function rowsOf(r: Rules): Row[] {
   return [...on, ...kinds.filter((k) => !has.has(k)).map((kind) => ({ way: { kind }, on: false }))]
 }
 
-// withServices adds the services that can be chosen now, before the
-// owner's own link, keeping the order made so far.
+// withServices adds the services that can be chosen now, before plugNmeet
+// and the owner's own link, keeping the order made so far.
 export function withServices(rows: Row[], options: ConferenceChoice[]): Row[] {
   const has = new Set(rows.map((x) => rowKey(x.way)))
   const more: Row[] = options.filter((o) => !has.has(o.provider)).map((o) => ({ way: { kind: 'conference', provider: o.provider }, on: false }))
-  const at = rows.findIndex((x) => x.way.kind === 'link' && !x.on)
+  const at = rows.findIndex((x) => (x.way.kind === 'plugnmeet' || x.way.kind === 'link') && !x.on)
   return at < 0 ? [...rows, ...more] : [...rows.slice(0, at), ...more, ...rows.slice(at)]
 }
 

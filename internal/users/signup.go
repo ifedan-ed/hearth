@@ -477,7 +477,7 @@ func (s *Service) holdSignup(ctx context.Context, token string, passkey []byte) 
 		a()
 	}
 	for _, id := range admins {
-		s.notes.MailTo(ctx, id, subject, "/admin/users", "You got this as an admin of Hearth while new accounts need approval.")
+		s.notes.MailTo(ctx, id, subject, "/admin/users", "You got this as an admin of Hearth Suite while new accounts need approval.")
 	}
 	return User{}, true, SignupDone, nil
 }

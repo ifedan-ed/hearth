@@ -2,7 +2,7 @@
 // and their reactions, then marking it read. Apart from store.ts so that
 // it loads with the panel's lazy chunk rather than with Talk's first
 // screen; the state it fills is store.ts's.
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { applyDeletes, fold, mergeThread, openPage, readThread, ready, roomState, setRoom, setThread, viewThread } from './store'
 
 // openThread loads a thread (its root, replies and their reactions) and
@@ -29,6 +29,6 @@ export async function openThread(id: number, root: number) {
     }
     setThread(id, root, { loading: false, error: undefined })
   } catch (e) {
-    setThread(id, root, { loading: false, error: e instanceof Error ? e.message : String(e) })
+    setThread(id, root, { loading: false, error: e instanceof ApiError ? e.message : 'Something went wrong' })
   }
 }

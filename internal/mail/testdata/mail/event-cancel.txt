@@ -9,4 +9,4 @@ Where: Room 4
 
 -- 
 You got this as a guest of the event.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

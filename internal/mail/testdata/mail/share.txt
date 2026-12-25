@@ -15,4 +15,4 @@ It needs a password, which Ada Obi will give you. The link works until 17 Decemb
 
 -- 
 You got this because Ada Obi shared it with this address.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

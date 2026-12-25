@@ -28,7 +28,7 @@ these settings, or none:
 | `MAIL_SMTP_USERNAME` | `noreply@example.org` | leave empty for a relay without login |
 | `MAIL_SMTP_PASSWORD_FILE` | `/run/hearth/smtp-password` | a file holding the password; needs the username |
 | `MAIL_FROM` | `noreply@example.org` | a plain address |
-| `MAIL_FROM_NAME` | `Hearth` | the sender's name (default `Hearth`) |
+| `MAIL_FROM_NAME` | `Hearth Suite` | the sender's name (default `Hearth Suite`) |
 
 Restart Hearth after changing them.
 
@@ -403,10 +403,10 @@ Only an admin can remove it.
 ## Running Hearth Mail from Hearth
 
 With Hearth Mail connected, Administration > Mailboxes has the tabs
-Domains, Mailboxes, Groups and Lists beside Members. Everything there
-is read from and written to the mail server as you work: Hearth keeps no
-copy of it. The mail server's other settings (spam filtering, TLS, the
-queue, relays) are not in Hearth; see [The mail server's other
+Domains, Mailboxes, Groups, Lists, Limits and Outgoing mail beside
+Members. Everything there is read from and written to the mail server as
+you work: Hearth keeps no copy of it. The mail server's other settings
+(spam filtering, TLS, the queue) are not in Hearth; see [The mail server's other
 settings](#the-mail-servers-other-settings).
 
 > Note: Hearth looks after the mailboxes it relies on. A member's
@@ -554,10 +554,88 @@ people send:
 
 The new limits apply at once. A field left Unavailable is not changed.
 
+### Sending people's mail through a relay
+
+Hearth Mail delivers people's mail straight to each recipient's mail
+server. It can hand it to an SMTP relay instead: Amazon SES, Mailgun,
+Brevo, or a server of your hosting provider. Use one when outbound port
+25 is closed at your host, or when your server's address has no
+reputation of its own yet. Mail between mailboxes on your own server
+never goes through the relay.
+
+Hearth's own mail (invitations, codes) has its own settings: see
+[Configuring outgoing mail](#configuring-outgoing-mail).
+
+1. At the relay's provider, get the SMTP details: the server's name, the
+   port, and a user name and password made for SMTP.
+2. At the provider, add your mail domain and verify it. The provider names
+   the DNS records to add for that; add them at your DNS provider.
+3. Allow the relay in your domain's SPF record: add the provider's
+   include to the one you have. For example,
+   `v=spf1 mx -all` becomes `v=spf1 mx include:amazonses.com -all` for
+   Amazon SES. A domain has one SPF record; never add a second.
+4. In Administration > Mailboxes, open the Outgoing mail tab.
+5. Under People's mail goes, choose Through a relay.
+6. If the mail server hosts several domains, choose under For whose mail
+   the relay takes: All domains, or Chosen domains, then tick them. The
+   others' mail goes directly.
+7. Type the Server, choose the Security and check the Port: 587 for
+   STARTTLS, 465 for TLS. Type the User name and Password, or leave both
+   empty for a relay without a login.
+8. Select Test connection. Hearth connects from its own server, checks
+   the relay's certificate and signs in, and sends nothing. It says
+   Connected and signed in, or what went wrong.
+9. Select Save. It applies at once. If you last confirmed your password a
+   while ago, Hearth asks for it first.
+10. In Mail, send a message to an address outside your server, for
+    example a Gmail account. In Gmail, open Show original: SPF, DKIM and
+    DMARC should each read PASS.
+
+Verify every domain whose mail goes through the relay at the provider,
+and add the include to each one's SPF record.
+
+DMARC passes because Hearth Mail signs each message with your domain's
+DKIM key before it goes to the relay, and the relay passes the
+signature on. Keep your domain's DKIM record published (see [Adding a
+domain](#adding-a-domain)). If the provider rewrites the sender's return
+address to its own, SPF passes for the provider's domain and DKIM is
+what DMARC counts; most providers can use a return address on your
+domain, which they call a custom MAIL FROM or bounce domain.
+
+> Note: On a domain whose DNS records the mail server publishes itself,
+> it writes its own SPF record again whenever it publishes. Set DNS
+> publishing to Manual for the domain before you add the include (see
+> [Publishing DNS records
+> automatically](#publishing-dns-records-automatically)).
+
+The password is kept on the mail server and never shown again. Leave
+Password empty to keep the saved one; if you change the Server, type it
+again. Test connection without a password typed checks the connection
+only.
+
+The relay must offer TLS with a valid certificate: mail and password are
+never sent to it unencrypted. A message the relay refuses comes back to
+its sender with the relay's reason.
+
+To use different relays for different domains, select Add relay and
+choose each one's domains. A domain goes through one relay; one relay can
+take All other domains. The domain that counts is the sender's: a message
+from `sales@shop.example.org` goes the way of `shop.example.org`. Remove
+takes a relay out; its domains then go through the relay for all other
+domains, or directly.
+
+To deliver directly again, choose Directly and select Save. The mail
+server's routing is then its default, and the relays and their passwords
+are removed from it.
+
+If someone changed the mail server's routing through its management API,
+the tab reads Set by hand on the mail server and lists the rules. They
+stay as they are unless you select Replace and save.
+
 ### The mail server's other settings
 
 Hearth Mail has no admin console. Its other settings (spam filtering,
-TLS, the queue, relays) are changed through its management API with the
+TLS, the queue) are changed through its management API with the
 administrator API key, as Hearth Mail's own documentation describes.
 
 ## Limiting the mailboxes people add

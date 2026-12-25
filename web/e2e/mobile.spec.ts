@@ -1359,6 +1359,12 @@ test('settings and administration: every section', async ({ page, baseURL }, inf
       await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Mailboxes' }).click()
       await page.getByRole('button', { name: 'New mailbox' }).click()
     })
+    await w.part('admin mail outgoing', async () => {
+      await page.goto('/admin/mailboxes')
+      await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Outgoing mail' }).click()
+      await page.getByLabel('People\'s mail goes').selectOption('Through a relay')
+      await w.step('admin-mail-outgoing')
+    })
   }
   w.done()
 })

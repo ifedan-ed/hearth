@@ -298,7 +298,7 @@ func (s *Service) look(ctx context.Context) mailView {
 	if s.d.Instance != nil {
 		name = s.d.Instance(ctx)
 	}
-	return mailView{Instance: name, Site: s.d.Origin}
+	return mailView{Instance: hmail.Suite(name), Site: s.d.Origin}
 }
 
 // plural is n with its noun, "1 day" or "3 days".

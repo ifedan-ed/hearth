@@ -506,16 +506,14 @@ function Meeting({ f, set, saved, series, owned, services }: {
   const boot = currentBoot()
   const talk = boot?.talkMeetings === true
   const plug = boot?.plugNmeet === true
-  if (services.options.length || services.provider) return (
+  const choices = <><ConferenceOptions services={services} />{plug && <option value={newPlugNmeet}>plugNmeet</option>}</>
+  if (plug || services.options.length || services.provider) return (
     <div className="field">
       <label htmlFor="ed-provider">Video meeting</label>
       <select id="ed-provider" value={f.meeting} onChange={(e) => set('meeting', e.target.value)}>
         <option value="">None</option>
         {talk && <option value="new">Hearth Talk</option>}
-        {plug && <option value={newPlugNmeet} disabled={!!restriction}>plugNmeet</option>}
-        {restriction
-          ? <optgroup label={restriction} disabled><ConferenceOptions services={services} /></optgroup>
-          : <ConferenceOptions services={services} />}
+        {restriction ? <optgroup label={restriction} disabled>{choices}</optgroup> : choices}
       </select>
       {services.unavailable && !services.loading && !services.replacement && <span className="muted" role="status">Choose another meeting service or None.</span>}
       <ConferenceStatus services={services} />
@@ -524,7 +522,6 @@ function Meeting({ f, set, saved, series, owned, services }: {
   return (
     <>
       {talk && row('Add Talk meeting', 'new')}
-      {plug && row('Add plugNmeet meeting', newPlugNmeet, !!restriction && f.meeting !== newPlugNmeet)}
       <ConferenceStatus services={services} />
     </>
   )

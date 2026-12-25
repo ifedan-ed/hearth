@@ -47,7 +47,7 @@ func (s *Service) tellOwner(ctx context.Context, o offer, b store.ApptBooking, k
 func (s *Service) ownerLetter(o offer, b store.ApptBooking, kind mailKind, when string) mail.Letter {
 	l := mail.Letter{Facts: []mail.Fact{{Label: "When", Value: when}, {Label: "Who", Value: b.Name + ", " + b.Email}}, Site: s.origin,
 		Button: "Open booking", URL: s.origin + linkBooking(b),
-		Why: "Someone used your booking page on Hearth. You can turn these mails off on the booking page, under Email me about bookings."}
+		Why: "Someone used your booking page on Hearth Suite. You can turn these mails off on the booking page, under Email me about bookings."}
 	what := b.Title + ", " + b.Name
 	switch kind {
 	case mailMoved:

@@ -13,5 +13,5 @@ Open in Calendar:
 https://cloud.example.org/calendar/e/1
 
 -- 
-You set this reminder in Hearth.
-Hearth, cloud.example.org
+You set this reminder in Hearth Suite.
+Hearth Suite, cloud.example.org

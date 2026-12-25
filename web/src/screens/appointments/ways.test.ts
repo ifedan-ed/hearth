@@ -20,7 +20,7 @@ describe('ways to meet', () => {
 
   it('writes several ways in the order they stand in', () => {
     let rows = withServices(rowsOf(base), [{ provider: 'zoom', value: 'new:zoom:' + id, label: 'Zoom', disabled: false }])
-    expect(rows.map((x) => rowKey(x.way))).toEqual(['place', 'call', 'callMe', 'talk', 'plugnmeet', 'zoom', 'link'])
+    expect(rows.map((x) => rowKey(x.way))).toEqual(['place', 'call', 'callMe', 'talk', 'zoom', 'plugnmeet', 'link'])
     rows = rows.map((x) => ({ ...x, on: ['place', 'call', 'zoom'].includes(rowKey(x.way)) }))
     // Past the ways not offered, to the one before it that is.
     rows = move(rows, 'zoom', -1)

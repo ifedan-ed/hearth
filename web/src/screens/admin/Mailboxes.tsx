@@ -11,6 +11,7 @@
 // Groups and Lists: the day-to-day administration of the mail server
 // itself (internal/mailadmin), read and written live through its
 // management API; Limits: the one place its sending limits are changed;
+// Outgoing mail: straight to each recipient's server or through a relay;
 // its deep settings stay in its own console, linked from Domains. Without Hearth Mail connected only Members is shown.
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
@@ -23,6 +24,7 @@ import { GroupList } from './mail/GroupList'
 import { Limits } from './mail/Limits'
 import { ListList } from './mail/ListList'
 import { MailboxList } from './mail/MailboxList'
+import { Outgoing } from './mail/Outgoing'
 import { unownedSentence, type Contents, type Overview } from './mail/parts'
 import '../settings/settings.css'
 import '../../ui/shared.css'
@@ -33,11 +35,12 @@ import './mail/mailadmin.css'
 type Settings = Schemas['ProvisioningSettings']
 type Report = Schemas['ReconcileReport']
 
-type Tab = 'members' | 'domains' | 'mailboxes' | 'groups' | 'lists' | 'limits'
+type Tab = 'members' | 'domains' | 'mailboxes' | 'groups' | 'lists' | 'limits' | 'outgoing'
 
 const TABS: { id: Tab; title: string }[] = [
   { id: 'members', title: 'Members' }, { id: 'domains', title: 'Domains' }, { id: 'mailboxes', title: 'Mailboxes' },
   { id: 'groups', title: 'Groups' }, { id: 'lists', title: 'Lists' }, { id: 'limits', title: 'Limits' },
+  { id: 'outgoing', title: 'Outgoing mail' },
 ]
 
 export function Mailboxes() {
@@ -54,6 +57,7 @@ export function Mailboxes() {
       {tab === 'members' && <Members />}
       {tab === 'domains' && <Domains overview={overview.data} reload={overview.reload} />}
       {tab === 'limits' && <Limits />}
+      {tab === 'outgoing' && <Outgoing />}
       {(tab === 'mailboxes' || tab === 'groups' || tab === 'lists') && <OnDomain tab={tab} overview={overview.data} />}
     </div>
   )

@@ -14,4 +14,4 @@ Decline: https://cloud.example.org/p/answer/x?answer=decline
 
 -- 
 You got this because Ada Obi invited this address.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

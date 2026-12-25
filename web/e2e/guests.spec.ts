@@ -45,8 +45,8 @@ test('a guest invited by address signs in with a mailed code', async ({ page, br
   await shot(g, info, 'guest-code-address')
   await g.getByRole('button', { name: 'Send code' }).click()
   let codeMail = ''
-  await expect.poll(() => (codeMail = newest(guest, /^Your Hearth code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
-  const code = codeMail.match(/^Subject: Your Hearth code: (\d{6})/m)![1]
+  await expect.poll(() => (codeMail = newest(guest, /^Your Hearth Suite code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
+  const code = codeMail.match(/^Subject: Your Hearth Suite code: (\d{6})/m)![1]
   await expect(g.getByRole('button', { name: /Send again/ })).toBeDisabled()
   // A wrong code first.
   await g.getByLabel('Code').fill(code === '000000' ? '111111' : '000000')
@@ -95,7 +95,7 @@ test('a sign-in link comes back where the sign-in began', async ({ page, browser
   // Another browser: told where to continue, then signs in here.
   await ask(page)
   let mail = ''
-  await expect.poll(() => (mail = newest(guest, /^Your Hearth code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
+  await expect.poll(() => (mail = newest(guest, /^Your Hearth Suite code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
   const first = linkOf(mail)
   expect(first.startsWith('/signin/code#')).toBe(true)
   const ctx = await browser.newContext({ ...info.project.use, baseURL })
@@ -118,9 +118,9 @@ test('a sign-in link comes back where the sign-in began', async ({ page, browser
   // The browser that asked: the link signs in by itself.
   await expect.poll(async () => {
     await ask(page)
-    return newest(guest, /^Your Hearth code: \d{6}/) !== mail
+    return newest(guest, /^Your Hearth Suite code: \d{6}/) !== mail
   }, { timeout: 60_000, intervals: [31_000] }).toBe(true)
-  const own = linkOf(newest(guest, /^Your Hearth code: \d{6}/))
+  const own = linkOf(newest(guest, /^Your Hearth Suite code: \d{6}/))
   const tab = await page.context().newPage()
   await tab.goto(own)
   await signedIn(tab)

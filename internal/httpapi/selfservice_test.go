@@ -94,7 +94,7 @@ func TestForgotPassword(t *testing.T) {
 
 	// By username: mailed to the account's address.
 	askReset(t, e, c, "Ada")
-	if n := mail.count(); n != 1 || mail.sent[0].To != "ada@hospital.org" || mail.sent[0].Subject != "Reset your Hearth password" ||
+	if n := mail.count(); n != 1 || mail.sent[0].To != "ada@hospital.org" || mail.sent[0].Subject != "Reset your Hearth Suite password" ||
 		!strings.Contains(mail.sent[0].Text, "for 30 minutes") {
 		t.Fatalf("mail: %+v", mail.sent)
 	}
@@ -437,7 +437,7 @@ func TestSignup(t *testing.T) {
 	// Asked for: no account yet, a link in the mail.
 	r := signup(t, e, c, "ada", "Ada@Hospital.org", 200)
 	browser, _ := r.body["browser"].(string)
-	if len(browser) != 43 || mail.count() != 1 || mail.sent[0].To != "ada@hospital.org" || mail.sent[0].Subject != "Confirm your Hearth account" {
+	if len(browser) != 43 || mail.count() != 1 || mail.sent[0].To != "ada@hospital.org" || mail.sent[0].Subject != "Confirm your Hearth Suite account" {
 		t.Fatalf("sign-up: %s, mail %+v", r.raw, mail.sent)
 	}
 	if _, err := e.app.Users.ByUsername(ctx, "ada"); err == nil {
@@ -489,7 +489,7 @@ func TestSignup(t *testing.T) {
 	// and its owner told.
 	before := mail.count()
 	r = signup(t, e, c, "tess", "taken@hospital.org", 200)
-	if len(r.body["browser"].(string)) != 43 || mail.count() != before+1 || mail.sent[before].Subject != "You already have a Hearth account" ||
+	if len(r.body["browser"].(string)) != 43 || mail.count() != before+1 || mail.sent[before].Subject != "You already have a Hearth Suite account" ||
 		strings.Contains(mail.sent[before].Text, "/invite/confirm#") {
 		t.Fatalf("an address with an account: %s, mail %+v", r.raw, mail.sent[before:])
 	}
@@ -557,7 +557,7 @@ func TestSignupNeedsApproval(t *testing.T) {
 	if ok.body["username"] != "ada" || ok.body["isAdmin"] != false {
 		t.Fatal(ok.raw)
 	}
-	if mail.count() != before+1 || mail.sent[before].To != "ada@hospital.org" || mail.sent[before].Subject != "Your Hearth account is ready" {
+	if mail.count() != before+1 || mail.sent[before].To != "ada@hospital.org" || mail.sent[before].Subject != "Your Hearth Suite account is ready" {
 		t.Fatalf("approval mail: %+v", mail.sent[before:])
 	}
 	must(t, e.client().signin("ada", pw), 200)
@@ -630,7 +630,7 @@ func TestAddByEmail(t *testing.T) {
 	if row, err := e.app.Users.Row(ctx, ada.ID); err != nil || row.PasswordHash != password.None {
 		t.Fatalf("a password was set: %v", err)
 	}
-	if mail.count() != 2 || mail.sent[0].To != "ada.lovelace@hospital.org" || mail.sent[0].Subject != "The Boss added you to Hearth" || !strings.Contains(mail.sent[0].Text, "for 7 days") {
+	if mail.count() != 2 || mail.sent[0].To != "ada.lovelace@hospital.org" || mail.sent[0].Subject != "The Boss added you to Hearth Suite" || !strings.Contains(mail.sent[0].Text, "for 7 days") {
 		t.Fatalf("mails: %+v", mail.sent)
 	}
 	token := regexp.MustCompile(`/invite/reset#([A-Za-z0-9_-]{43})`).FindStringSubmatch(mail.sent[0].Text)[1]
@@ -650,11 +650,11 @@ func TestAddByEmail(t *testing.T) {
 	// The other one never opened the mail: Forgot password mails a link
 	// to set the first password; an admin can mail one again too.
 	askReset(t, e, e.client(), "taken@uni.example.ac.uk")
-	if last := mail.sent[mail.count()-1]; last.Subject != "Set your Hearth password" || last.To != "taken@uni.example.ac.uk" {
+	if last := mail.sent[mail.count()-1]; last.Subject != "Set your Hearth Suite password" || last.To != "taken@uni.example.ac.uk" {
 		t.Fatalf("mail: %+v", last)
 	}
 	must(t, admin.do("POST", "/api/v1/admin/users/"+itoa(mustUser(t, e, "taken2").ID)+"/password-link", nil), 204)
-	if last := mail.sent[mail.count()-1]; last.Subject != "The Boss added you to Hearth" {
+	if last := mail.sent[mail.count()-1]; last.Subject != "The Boss added you to Hearth Suite" {
 		t.Fatalf("mail: %+v", last)
 	}
 	// An account without an address has no link to mail.

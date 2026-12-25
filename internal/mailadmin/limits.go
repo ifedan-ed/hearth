@@ -272,22 +272,29 @@ func (s *Service) SetLimits(ctx context.Context, actor audit.Actor, in MailLimit
 	if err != nil {
 		return s.refusal(ctx, err)
 	}
-	// Saved, but not running: the server says why (one node away, a
-	// value it could not build). The admin sees its sentence.
-	for _, x := range calls {
+	if why := notApplied(r); why != "" {
+		_ = s.record(ctx, actor, "limits.set", "limits", details)
+		return fault.New(502, "mail_not_applied", why)
+	}
+	return s.record(ctx, actor, "limits.set", "limits", details)
+}
+
+// notApplied is why settings the server saved are not running, "" when
+// they are: the server says it with each write (one node away, a value it
+// could not build), and the admin sees its sentence.
+func notApplied(answers map[string]json.RawMessage) string {
+	for _, raw := range answers {
 		var a struct {
 			Reload *struct {
 				Applied     bool   `json:"applied"`
 				Description string `json:"description"`
 			} `json:"x:settingsReload"`
 		}
-		_ = json.Unmarshal(r[x.ID], &a)
-		if a.Reload != nil && !a.Reload.Applied {
-			_ = s.record(ctx, actor, "limits.set", "limits", details)
-			return fault.New(502, "mail_not_applied", a.Reload.Description)
+		if json.Unmarshal(raw, &a) == nil && a.Reload != nil && !a.Reload.Applied {
+			return a.Reload.Description
 		}
 	}
-	return s.record(ctx, actor, "limits.set", "limits", details)
+	return ""
 }
 
 var errNoDaily = fault.Conflict("mail_no_daily_limit", "This Hearth Mail has no daily sending limit")

@@ -298,18 +298,11 @@ async function calendarInvitation(page: Page, run: Run, phone: boolean) {
   await page.goto('/calendar/' + (phone ? 'day/' : 'week/') + run.day)
   await page.getByRole('button', { name: new RegExp('^' + run.title + ',') }).click()
   const editor = page.getByRole('dialog', { name: 'Edit event' })
-  const toggle = editor.getByRole('switch', { name: 'Add plugNmeet meeting' })
   const choice = editor.getByLabel('Video meeting', { exact: true })
-  // Connected providers replace the switch with a shared selector.
-  await expect(toggle.or(choice)).toBeVisible()
+  await expect(choice).toBeVisible()
   await expect(editor.getByText('Checking meeting services…')).toBeHidden()
-  if (await choice.isVisible()) {
-    await choice.selectOption('new-plugnmeet')
-    expect(await choice.inputValue() === 'new-plugnmeet').toBe(true)
-  } else {
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  }
+  await choice.selectOption('new-plugnmeet')
+  expect(await choice.inputValue() === 'new-plugnmeet').toBe(true)
   await editor.getByRole('button', { name: 'Save', exact: true }).first().click()
   await expect(editor).toBeHidden()
   const ev = await run.owner.call('GET', run.eventPath)

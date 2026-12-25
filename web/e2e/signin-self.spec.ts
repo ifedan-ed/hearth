@@ -82,7 +82,7 @@ test('Get a code: a member signs in with a mailed code, the name carried over', 
   await expect(page.getByLabel('Code')).toBeFocused()
   await sound(page, isPhone(info))
   await shot(page, info, 'self-04-code')
-  const code = (await mailed(addr, /^Your Hearth code: \d{6}/)).match(/^Subject: Your Hearth code: (\d{6})/m)![1]
+  const code = (await mailed(addr, /^Your Hearth Suite code: \d{6}/)).match(/^Subject: Your Hearth Suite code: (\d{6})/m)![1]
   // The way back is the password's page, with the name still there.
   await page.getByRole('button', { name: `${name}, change` }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Enter password' })).toBeVisible()
@@ -113,7 +113,7 @@ test('Guest sign in: its own page, and a member\'s address there is no dead end'
   await page.getByRole('button', { name: 'Send code' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Enter the code' })).toBeVisible()
   await shot(page, info, 'self-06-guest-code')
-  const code = (await mailed(addr, /^Your Hearth code: \d{6}/)).match(/^Subject: Your Hearth code: (\d{6})/m)![1]
+  const code = (await mailed(addr, /^Your Hearth Suite code: \d{6}/)).match(/^Subject: Your Hearth Suite code: (\d{6})/m)![1]
   await page.getByLabel('Code').fill(code)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await signedIn(page)
@@ -136,7 +136,7 @@ test('Forgot password: a mailed link sets a new password, once', async ({ page, 
   await page.getByRole('button', { name: 'Send link' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
   await shot(page, info, 'self-08-forgot-sent')
-  const link = linkIn(await mailed(addr, /Reset your Hearth password/), '/invite/reset')
+  const link = linkIn(await mailed(addr, /Reset your Hearth Suite password/), '/invite/reset')
   expect(link).toMatch(/^\/invite\/reset#[\w-]{43}$/)
 
   // The link's page, in a browser of its own.
@@ -194,7 +194,7 @@ test('Create account: off until the admins allow it; the mailed link makes the a
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
   await shot(page, info, 'self-12-create-sent')
-  const link = linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm')
+  const link = linkIn(await mailed(addr, /Confirm your Hearth Suite account/), '/invite/confirm')
   expect(link).toMatch(/^\/invite\/confirm#[\w-]{43}$/)
 
   // Another browser: the password chosen is asked, and a wrong one refused.
@@ -229,7 +229,7 @@ test('Create account, needs approval: the account waits for an admin', async ({ 
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
   await shot(page, info, 'self-13c-approval-sent')
-  await page.goto(linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm'))
+  await page.goto(linkIn(await mailed(addr, /Confirm your Hearth Suite account/), '/invite/confirm'))
   await expect(page.getByRole('heading', { level: 1, name: 'Waiting for approval' })).toBeVisible()
   await shot(page, info, 'self-14-waiting')
   // Not an account yet: the right password is told it waits, a wrong one
@@ -258,7 +258,7 @@ test('Create account, needs approval: the account waits for an admin', async ({ 
   await ctx.close()
 
   // Told by mail, and in with the password chosen.
-  await mailed(addr, /Your Hearth account is ready/)
+  await mailed(addr, /Your Hearth Suite account is ready/)
   await signIn(page, name, password)
   await signedIn(page)
 })
@@ -284,7 +284,7 @@ test('an admin adds people by email; each sets a password from the mailed link',
   await expect(page.getByRole('button', { name: new RegExp(one.split('@')[0]) })).toBeVisible()
 
   // The first person follows the link and sets a password.
-  const link = linkIn(await mailed(one, /added you to Hearth/), '/invite/reset')
+  const link = linkIn(await mailed(one, /added you to Hearth Suite/), '/invite/reset')
   const ctx = await browser.newContext({ ...info.project.use, baseURL })
   const p = await ctx.newPage()
   await p.goto(link)
@@ -304,7 +304,7 @@ test('an admin adds people by email; each sets a password from the mailed link',
   await q.getByRole('button', { name: 'Next', exact: true }).click()
   await q.getByRole('button', { name: 'Forgot password' }).click()
   await q.getByRole('button', { name: 'Send link' }).click()
-  await q.goto(linkIn(await mailed(two, /Set your Hearth password/), '/invite/reset'))
+  await q.goto(linkIn(await mailed(two, /Set your Hearth Suite password/), '/invite/reset'))
   await q.getByLabel('Password', { exact: true }).fill(password)
   await q.getByRole('button', { name: 'Save' }).click()
   await signedIn(q)
@@ -362,7 +362,7 @@ test('Create account with a passkey: made at the mailed link, then the passkey s
   await shot(page, info, 'self-11b-create-passkey')
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
-  const link = linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm')
+  const link = linkIn(await mailed(addr, /Confirm your Hearth Suite account/), '/invite/confirm')
 
   // Opened in another browser (the mail app's): the passkey is made there.
   const ctx = await browser.newContext({ ...info.project.use, baseURL })
@@ -415,7 +415,7 @@ test('Forgot password: the same answer for no account; the reset signs other bro
   await page.getByRole('button', { name: 'Forgot password' }).click()
   await page.getByRole('button', { name: 'Send link' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
-  await page.goto(linkIn(await mailed(addr, /Reset your Hearth password/), '/invite/reset'))
+  await page.goto(linkIn(await mailed(addr, /Reset your Hearth Suite password/), '/invite/reset'))
   await page.getByLabel('Password', { exact: true }).fill('another new password')
   await page.getByRole('button', { name: 'Save' }).click()
   await signedIn(page)
@@ -459,7 +459,7 @@ test('Create account, needs approval: Decline removes the request and mails noth
   await page.getByLabel('Email').fill(addr)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
-  await page.goto(linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm'))
+  await page.goto(linkIn(await mailed(addr, /Confirm your Hearth Suite account/), '/invite/confirm'))
   await expect(page.getByRole('heading', { level: 1, name: 'Waiting for approval' })).toBeVisible()
 
   const ctx = await browser.newContext({ ...info.project.use, baseURL })

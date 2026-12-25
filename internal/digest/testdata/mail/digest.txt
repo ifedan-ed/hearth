@@ -60,4 +60,4 @@ Open in Administration: https://hearth.example.org/admin/jobs
 
 -- 
 Sent every week to the admins of Home <Cloud>.
-Hearth, hearth.example.org
+Hearth Suite, hearth.example.org

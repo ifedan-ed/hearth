@@ -891,7 +891,7 @@ type Mail struct {
 	// (only for a relay on localhost).
 	TLS string
 	// MAIL_FROM: the sender address; MAIL_FROM_NAME: its name (default
-	// "Hearth").
+	// "Hearth Suite").
 	From     string
 	FromName string
 }
@@ -1243,7 +1243,7 @@ func (r *reader) mail() Mail {
 		Username: r.str("MAIL_SMTP_USERNAME", ""),
 		TLS:      r.oneOf("MAIL_SMTP_TLS", "", "tls", "starttls", "none"),
 		From:     r.required("MAIL_FROM"),
-		FromName: r.str("MAIL_FROM_NAME", "Hearth"),
+		FromName: r.str("MAIL_FROM_NAME", "Hearth Suite"),
 	}
 	if m.Port == 0 {
 		r.fail("MAIL_SMTP_PORT must be set (465 for tls, 587 for starttls, as the provider says)")

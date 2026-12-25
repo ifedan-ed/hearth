@@ -1,4 +1,4 @@
-Subject: Confirm your Hearth account
+Subject: Confirm your Hearth Suite account
 
 Confirm your address
 
@@ -8,5 +8,5 @@ Confirm and create:
 https://cloud.example.org/signup#t
 
 -- 
-Someone asked for a Hearth account with this address. If it was not you, ignore this mail: no account is made.
-Hearth, cloud.example.org
+Someone asked for a Hearth Suite account with this address. If it was not you, ignore this mail: no account is made.
+Hearth Suite, cloud.example.org

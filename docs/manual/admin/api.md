@@ -546,6 +546,33 @@ answers 403 `legal_hold`.
 has `unreadMark` and an `unread` of at least 1, until it is read
 (`PUT .../read`, also with the last number read before) or written in.
 
+## Deleting messages for oneself
+
+`POST /api/v1/talk/rooms/{room}/removed` with `{"seqs": [41, 42]}` removes
+messages of a chat for the caller, on all their devices. They can be
+anyone's, up to 500 in one call. The other members keep them. A number
+removed before, or of a message that is gone, is passed over, so the call
+is safe to repeat. The answer, `{"removed": 7}`, is how many of the chat's
+messages the caller has removed in all.
+
+From then on no answer gives the caller these messages, or the edits of
+and reactions to them: the chat, its threads, the list's last message, its
+unread count, pins, media and search. A thread goes with its first message.
+
+A client that keeps messages follows in two ways:
+
+- The event `talk` with `"t": "removed"` has the `room`, the `seqs` just
+  removed and `n`, how many are removed in all. For replies in a thread,
+  `root` is its first message and `replies` the number of replies left
+  (absent: none).
+- The room in `GET /api/v1/talk/rooms` has `removed`, the same number
+  (absent: none). When it differs from the number the client holds,
+  `GET /api/v1/talk/rooms/{room}/removed` gives all of them:
+  `{"seqs": [12, 41, 42]}`.
+
+To delete one's own message for everyone, a client sends a message that
+says so, sealed as any other.
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:

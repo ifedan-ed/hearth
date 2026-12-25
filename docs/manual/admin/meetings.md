@@ -1,8 +1,10 @@
-# Setting up meeting accounts
+# Setting up meeting services
 
 Members can connect their own Google Meet, Zoom, Microsoft Teams or
 Webex account in [Settings > Meetings](../user/settings.md#meetings).
-You choose which services to offer. All four are off by default.
+For a meeting server of your own, connect [BigBlueButton](#configuring-bigbluebutton),
+[Jitsi Meet](#configuring-jitsi-meet) or [plugNmeet](#configuring-plugnmeet).
+You choose which services to offer. All seven are off by default.
 Check that your installed release includes the service you want.
 
 For scheduling, [turn on Talk](calls.md) for the invitation page and
@@ -16,12 +18,12 @@ or a [booking page](../user/calendar.md#creating-a-booking-page).
 Each booking gets its own Hearth invitation. A page keeps the selected
 member account or [BigBlueButton](#configuring-bigbluebutton) server
 until the owner chooses another one. A page set to
-[plugNmeet](configuration.md#optional-plugnmeet-connection) uses the
+[plugNmeet](#configuring-plugnmeet) uses the
 installation’s current server for each new booking. Existing bookings
 keep their original connection. Changing the server can prevent people
 from joining or moving those bookings. Finish them first.
 With a recorder on that server, a page can also allow recording; see
-[Recording plugNmeet meetings](calls.md#recording-plugnmeet-meetings).
+[Recording plugNmeet meetings](#recording-plugnmeet-meetings).
 
 If the original meeting account or server is unavailable, Calendar and
 CalDAV reject a new time for that booking. Turning off Talk can also
@@ -116,13 +118,13 @@ host controls.
 ## Administration, Meetings
 
 Administration > Meetings lists every meeting service: Hearth Talk's
-calls, plugNmeet, BigBlueButton, Jitsi Meet, Zoom, Google Meet,
+calls, BigBlueButton, Jitsi Meet, plugNmeet, Zoom, Google Meet,
 Microsoft Teams and Webex. Each card says On or Not set up, and where
 its settings come from: Server settings (the environment and secret files below) or
 Administration.
 
-- For a server Hearth calls itself (Talk's LiveKit, plugNmeet,
-  BigBlueButton, Jitsi Meet), the card shows the server's address and
+- For a server Hearth calls itself (Talk's LiveKit,
+  BigBlueButton, Jitsi Meet, plugNmeet), the card shows the server's address and
   a Test connection button. The test makes one signed, read-only
   request (for Jitsi Meet, which has no API to sign for, it loads the
   server's front page) and reports OK with the time it took, or what went wrong: no
@@ -433,3 +435,199 @@ loads its front page once and reports only whether it answered.
 Changing `JITSI_URL` or `JITSI_APP_ID` makes earlier meetings and
 booking pages unavailable, as with a BigBlueButton origin change.
 Rotating only the secret keeps them.
+
+## Configuring plugNmeet
+
+You can offer plugNmeet for individual calendar events and bookings.
+Check that your installed release includes the plugNmeet connection.
+[Turn on Talk](calls.md#turning-talk-on) first. Talk calls and meetings keep
+their own media service. People joining a plugNmeet room use the
+meeting server's web client. They share their display names and media
+with that server.
+
+### Preparing the plugNmeet server
+
+1. Install the [plugNmeet server and web client](https://www.plugnmeet.org/docs/installation)
+   or use an existing installation. Give the web client and its API a
+   dedicated HTTPS origin, such as `https://meet.example.org`. Use a
+   different hostname from Hearth.
+2. Check the [media and TURN ports](https://www.plugnmeet.org/docs/firewall)
+   from outside your network. Both IPv4 and IPv6 records, if present,
+   must point at a working listener. The meeting browser needs secure
+   connections to the media and messaging services too.
+3. Read the API key and secret from the meeting server's client settings.
+   Use the plugNmeet values. The LiveKit key and secret belong to the
+   media server only. Keep the two plugNmeet values in separate files
+   on the Hearth server.
+4. Under `client.webhook_conf` on the meeting server, turn on signed
+   notifications and set the URL for your Hearth installation. Keep
+   per-meeting callbacks off. Restart the provider after changing its
+   configuration.
+
+For a Hearth server at `https://hearth.example.org`, the provider's
+settings include the following entries.
+
+```yaml
+client:
+  webhook_conf:
+    enable: true
+    url: https://hearth.example.org/api/v1/meetings/plugnmeet/hook
+    enable_for_per_meeting: false
+analytics_settings:
+  enabled: false
+```
+
+Check that the sender verifies the destination's certificate and
+hostname. If it does not, send notifications through a local proxy
+that verifies both and forwards only the
+[signed callback](api.md#plugnmeet-notifications) to Hearth. Keep
+tokens, meeting links and request bodies out of access and error logs
+on both servers. Follow the [proxy examples](install.md#keeping-sign-in-addresses-private)
+for your installation.
+
+### plugNmeet with Docker Compose
+
+In your Compose folder, put the key in `secrets/plugnmeet-api-key`
+and the secret in `secrets/plugnmeet-api-secret`. The secret must be
+at least 32 bytes. Each file contains just its value. Make them
+readable only by the container user.
+
+```sh
+sudo chown 65532:65532 secrets/plugnmeet-api-key secrets/plugnmeet-api-secret
+sudo chmod 400 secrets/plugnmeet-api-key secrets/plugnmeet-api-secret
+```
+
+Add the three settings below to `x-hearth-environment` in the
+[quick start](quick-start.md#writing-the-compose-file) or to
+`services.hearth.environment` in the
+[longer example](install.md#writing-the-compose-file). Keep the
+other settings, including the two [Talk settings](calls.md#turning-talk-on).
+
+```yaml
+PLUGNMEET_URL: https://meet.example.org
+PLUGNMEET_API_KEY_FILE: /run/hearth/plugnmeet-api-key
+PLUGNMEET_API_SECRET_FILE: /run/hearth/plugnmeet-api-secret
+```
+
+Append these two mounts to `services.hearth.volumes`. If you run
+background jobs separately, give the jobs container the same settings
+and mounts.
+
+```yaml
+- type: bind
+  source: ./secrets/plugnmeet-api-key
+  target: /run/hearth/plugnmeet-api-key
+  read_only: true
+  bind:
+    create_host_path: false
+- type: bind
+  source: ./secrets/plugnmeet-api-secret
+  target: /run/hearth/plugnmeet-api-secret
+  read_only: true
+  bind:
+    create_host_path: false
+```
+
+For a private certificate authority, add another read-only mount for
+the PEM bundle. Set [PLUGNMEET_CA_FILE](configuration.md#plugnmeet_ca_file)
+to the mounted path inside the container.
+
+Check the configuration without printing the values and apply it.
+
+```sh
+docker compose config --quiet
+docker compose up -d
+```
+
+If you replace a file on a running installation without changing
+the Compose settings, run
+`docker compose up -d --no-deps --force-recreate hearth`.
+Include `hearth-jobs` in that command if it runs separately.
+
+### plugNmeet on Kubernetes
+
+Create a Secret called `hearth-meetings` in the Hearth namespace
+with the two keys shown below. Add these entries to your existing
+[chart values](install.md#installing-on-kubernetes) for all roles.
+Leave off `roles` so web, jobs and the migration Job see the files.
+Apply the updated values and wait for the web and jobs pods to be ready.
+
+```yaml
+config:
+  PLUGNMEET_URL: https://meet.example.org
+secrets:
+  files:
+    PLUGNMEET_API_KEY_FILE: {secret: hearth-meetings, key: plugnmeet-api-key}
+    PLUGNMEET_API_SECRET_FILE: {secret: hearth-meetings, key: plugnmeet-api-secret}
+```
+
+With a private certificate authority, also mount the CA certificates
+and set [PLUGNMEET_CA_FILE](configuration.md#plugnmeet_ca_file).
+Browsers need to trust the meeting server too.
+After replacing the contents of a Secret, restart both Deployments.
+
+### Checking a plugNmeet meeting
+
+1. In Calendar, create an event that does not repeat. Choose
+   plugNmeet under Video meeting and save.
+2. Open the saved event and select Join. Keep the Hearth page open.
+   The meeting opens in a new tab after you select Join there.
+3. Open the Hearth invitation in a private browser window. Enter a
+   name and join. With the lobby on, select Let in on the organiser's
+   Hearth page.
+4. Check sound and video both ways. Test once from another network.
+5. On the Hearth page, select End meeting and confirm. Check that the
+   invitation no longer admits anyone.
+6. In Appointments, create a booking page and select plugNmeet under
+   How to meet. Make a test booking, change its time, then cancel
+   it. Check the event and the invitation after each change.
+
+Share the Hearth invitation. A private address in the meeting tab
+expires and can give another person your place in the meeting.
+If the new tab is blocked, allow pop-ups for Hearth and select Join
+again. If the meeting service is unavailable, check the URL, certificate,
+credentials and both services' logs before retrying.
+
+### Recording plugNmeet meetings
+
+Recording is off unless you turn it on. It needs plugNmeet's recorder
+beside the meeting server, which joins a room as a hidden browser and
+writes an MP4 there:
+
+1. Install [plugnmeet-recorder](https://www.plugnmeet.org/docs/installation/recorder)
+   with the same API key, secret and NATS settings as the server, and
+   the server's `recording_files` folder as its storage. Give it its own
+   shared memory (about 1 GB). Each recording running uses 1 to 2 CPU
+   cores while it records and converts; set its `max_limit` to what the
+   host can spare (one on a 4-core host).
+2. Send the server's webhook to Hearth (above). Hearth reads
+   `recording_proceeded` to learn a recording is ready, and also asks
+   the server every minute for recordings it may have missed.
+3. Set [PLUGNMEET_RECORDING](configuration.md#plugnmeet_recording) to
+   `true` and restart Hearth.
+
+Organisers then see Allow recording on a plugNmeet meeting's page and in
+a booking type. Off by default; turning it on moves the meeting to a
+new room that allows recording. A moderator starts the recording in
+the meeting. Within a few minutes of its end, Hearth's jobs download it
+with a short-lived download token, save it to the organiser's Files
+under Recordings (it counts against their quota; files over 8 GB are
+refused; a full quota is said at the first try), notify them, list it
+on the meeting and the event, and delete it on the meeting server. A
+download that fails is retried with a growing wait for about half a
+day, then the organiser is told and the file is left for the server's
+own clean-up. Keep one: for example a `tmpfiles.d` rule that removes
+recordings older than seven days. The two servers' clocks may differ by
+up to 30 seconds; beyond that Hearth refuses the server's notifications.
+Use Valkey 9 or Redis 7.4 or later for the meeting server's cache: with
+an older one, polls with a time limit fail.
+
+To check the recorder without people, start a disposable room, have a
+headless browser join it as moderator, start and stop a recording, and
+confirm the file appears, downloads and deletes through the API.
+
+Finish or cancel outstanding meetings before removing the connection
+or changing the API key or host. The server keeps the original
+connection with each meeting. Removing the
+[connection settings](configuration.md#optional-plugnmeet-connection)
+turns off new plugNmeet meetings.

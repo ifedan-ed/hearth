@@ -315,9 +315,10 @@ func (r Repo) Snapshots(ctx context.Context, tags ...string) ([]Snapshot, error)
 	return list, nil
 }
 
-// Dump writes one file of a snapshot (a stream part) to w.
+// Dump writes one file of a snapshot (a stream part) to w. Quiet: waiting
+// for another run's lock, restic would say so on stdout, inside the file.
 func (r Repo) Dump(ctx context.Context, snapshot, file string, w io.Writer) error {
-	return r.Run(ctx, r.args("dump", snapshot, file), nil, w)
+	return r.Run(ctx, r.args("dump", "--quiet", snapshot, file), nil, w)
 }
 
 // Restore puts a snapshot's files under target, only those under the

@@ -136,6 +136,14 @@ type mailLimitsOutput struct{ Body mailadmin.MailLimits }
 // the field in plain words.
 type mailLimitsInput struct{ Body mailadmin.MailLimitsChange }
 
+type mailOutgoingOutput struct{ Body mailadmin.MailOutgoing }
+
+type mailOutgoingInput struct{ Body mailadmin.MailOutgoingChange }
+
+type mailRelayTestInput struct{ Body mailadmin.MailRelayServer }
+
+type mailRelayTestOutput struct{ Body mailadmin.MailRelayTest }
+
 type mailListChangeInput struct {
 	ID   string `path:"id" maxLength:"64"`
 	Body mailadmin.HostedListChange
@@ -297,5 +305,21 @@ func (s *Server) registerMailAdmin() {
 	register(s, op("admin-mail-limits-set", http.MethodPut, "/admin/mail/limits", "Change Hearth Mail's sending limits"), AdminFresh,
 		func(ctx context.Context, in *mailLimitsInput) (*empty, error) {
 			return &empty{}, m.SetLimits(ctx, actor(principal(ctx)), in.Body)
+		})
+
+	// Outgoing mail: straight to each recipient's server, or through a relay.
+	register(s, op("admin-mail-outgoing", http.MethodGet, "/admin/mail/outgoing", "How people's mail leaves Hearth Mail"), Admin,
+		func(ctx context.Context, _ *empty) (*mailOutgoingOutput, error) {
+			o, err := m.Outgoing(ctx)
+			return &mailOutgoingOutput{Body: o}, err
+		})
+	register(s, op("admin-mail-outgoing-set", http.MethodPut, "/admin/mail/outgoing", "Send people's mail directly or through a relay"), AdminFresh,
+		func(ctx context.Context, in *mailOutgoingInput) (*empty, error) {
+			return &empty{}, m.SetOutgoing(ctx, actor(principal(ctx)), in.Body)
+		})
+	register(s, op("admin-mail-outgoing-test", http.MethodPost, "/admin/mail/outgoing/test", "Connect and sign in to a relay, sending nothing"), AdminFresh,
+		func(ctx context.Context, in *mailRelayTestInput) (*mailRelayTestOutput, error) {
+			r, err := m.TestOutgoing(ctx, in.Body)
+			return &mailRelayTestOutput{Body: r}, err
 		})
 }

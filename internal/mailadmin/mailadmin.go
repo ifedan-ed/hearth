@@ -7,8 +7,9 @@
 // Everything is read and written live through the mail server's
 // management API (mailprov.Client, the JMAP registry objects x:Domain,
 // x:Account, x:MailingList, x:DkimSignature, x:Task): nothing of the
-// server is copied into Hearth's database. Deep server settings (spam,
-// TLS, the queue, relays) stay in the mail server's own console, which
+// server is copied into Hearth's database. Its sending limits and how
+// people's mail goes out, directly or through a relay, are here too
+// (limits.go, outgoing.go). Deep server settings (spam, TLS, the queue) stay in the mail server's own console, which
 // the page opens with the admin's Hearth sign-in (internal/mailconsole).
 //
 // Hearth's own use of the server is guarded here, never left to the

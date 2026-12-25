@@ -79,7 +79,7 @@ func (s *Server) registerSystem() {
 			if inst, err := s.theming.Instance(ctx); err == nil && inst.Name != "" {
 				name = inst.Name
 			}
-			a, err := s.mailer.Test(ctx, in.Body.To, name)
+			a, err := s.mailer.Test(ctx, in.Body.To, mail.Suite(name))
 			if errors.Is(err, mail.ErrOff) {
 				return nil, errMailOff
 			}

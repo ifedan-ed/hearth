@@ -172,6 +172,69 @@ func TestImplicitTLS(t *testing.T) {
 	}
 }
 
+// TestSignIn: Test connection's login, sending nothing: PLAIN, LOGIN where
+// that is all there is, a refusal with the server's words, and a server
+// without a login.
+func TestSignIn(t *testing.T) {
+	for _, c := range []struct{ offers, answer, want, saw string }{
+		{"AUTH PLAIN LOGIN", "235 ok", "", "AUTH PLAIN AHUAcA=="},
+		{"AUTH LOGIN", "235 ok", "", "AUTH LOGIN|dQ==|cA=="},
+		{"AUTH PLAIN", "535 5.7.8 no", "535", "AUTH PLAIN"},
+		{"SIZE 10", "235 ok", ErrNoLogin.Error(), ""},
+	} {
+		cert, pool := selfSigned(t)
+		ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		saw := make(chan string, 1)
+		go func() {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			var log []string
+			defer func() { saw <- strings.Join(log, "|") }()
+			r := bufio.NewReader(conn)
+			fmt.Fprint(conn, "220 fake\r\n")
+			for {
+				line, err := r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				line = strings.TrimSpace(line)
+				switch {
+				case strings.HasPrefix(line, "EHLO"):
+					fmt.Fprintf(conn, "250-fake\r\n250 %s\r\n", c.offers)
+					continue
+				case line == "QUIT":
+					fmt.Fprint(conn, "221 bye\r\n")
+					return
+				case line == "AUTH LOGIN":
+					fmt.Fprint(conn, "334 VXNlcm5hbWU6\r\n")
+				case line == "dQ==":
+					fmt.Fprint(conn, "334 UGFzc3dvcmQ6\r\n")
+				default:
+					fmt.Fprint(conn, c.answer+"\r\n")
+				}
+				log = append(log, line)
+			}
+		}()
+		_, p, _ := net.SplitHostPort(ln.Addr().String())
+		port, _ := strconv.Atoi(p)
+		m := New(Config{Host: "127.0.0.1", Port: port, TLS: TLSImplicit, Username: "u", Password: "p", tlsConfig: &tls.Config{RootCAs: pool, ServerName: "localhost"}})
+		err = m.SignIn(context.Background())
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.offers, err)
+		}
+		if got := <-saw; !strings.HasPrefix(got, c.saw) || strings.Contains(got, "MAIL") {
+			t.Errorf("%s: the server saw %q", c.offers, got)
+		}
+	}
+}
+
 // fakeSMTP answers one session just enough for net/smtp, and reports the
 // whole conversation.
 func fakeSMTP(ln net.Listener, got chan<- string) {

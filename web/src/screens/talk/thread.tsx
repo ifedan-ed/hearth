@@ -88,7 +88,7 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
     <AppSidebar label="Thread" title={title} subtitle={roomName(room)} onClose={onClose}>
       <div className="talk-thread">
         <div ref={box} className="talk-thread-scroll" role="log" aria-label="Thread">
-          {t.error ? <ErrorText error={new Error(t.error)} /> : !t.root ? <Loading /> : (
+          {t.error ? <div className="error-text" role="alert">{t.error}</div> : !t.root ? <Loading /> : (
             <>
               <MessageRow m={t.root} mine={t.root.sender === me} first day={null} name={nameOf(t.root)}
                 reacts={reacts.get(t.root.seq)} me={me} room={room.id} active={active === t.root.seq} setActive={setActive} onMore={onMore} />
@@ -103,8 +103,8 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
             </>
           )}
         </div>
-        <Composer room={room} field={field} thread={root} copilot={copilot} onEmoji={(anchor) => setPicking({ anchor })}
-          onLater={(anchor, text) => setLater({ anchor, text })} />
+        {!t.error && <Composer room={room} field={field} thread={root} copilot={copilot} onEmoji={(anchor) => setPicking({ anchor })}
+          onLater={(anchor, text) => setLater({ anchor, text })} />}
       </div>
       {picking && (
         <Suspense fallback={null}>

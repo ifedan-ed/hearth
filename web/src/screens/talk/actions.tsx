@@ -30,23 +30,25 @@ export default function Actions({ m, me, room, pinned, setActive, onMore, onQuot
   m: Msg; me: number; room: number; pinned?: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   onQuote?: () => void; onThread?: (root: number) => void; onDraft?: (seq: number) => void
 }) {
-  const human = m.bot !== 'copilot'
+  // One that did not open can only be deleted.
+  const human = m.ok && m.bot !== 'copilot'
   const done = () => setActive(0)
   return (
     <span className="talk-msg-actions" role="toolbar" aria-label="Message actions">
-      <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)}
-        onClick={(e) => (done(), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />
+      {m.ok && <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)}
+        onClick={(e) => (done(), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />}
       {onQuote && human && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn" onClick={() => (done(), onQuote())} />}
       {onThread && human && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
         onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => (done(), onThread(m.seq))} />}
       {onDraft && m.ok && m.text && human && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn" onClick={() => (done(), onDraft(m.seq))} />}
       {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (done(), void copyText(m.text))} />}
-      {pinned !== undefined && m.seq > 0 && m.kind === 1 && <IconButton icon={pinned ? 'unpin' : 'pinned'} label={pinned ? 'Unpin' : 'Pin'} className="icon-btn talk-react-btn"
+      {pinned !== undefined && m.ok && m.seq > 0 && m.kind === 1 && <IconButton icon={pinned ? 'unpin' : 'pinned'} label={pinned ? 'Unpin' : 'Pin'} className="icon-btn talk-react-btn"
         onClick={() => (done(), void import('./pins').then((p) => p.setPin(room, m.seq, !pinned)))} />}
       {/* One's own message, the Copilot's answer one's device sent included. */}
       {human && <IconButton icon="forward" label="Forward" className="icon-btn talk-react-btn"
         onClick={() => (done(), void import('./forward').then((f) => (f.forwardable(m) ? f.openForward(m, room, m.sender === me) : toast('This message cannot be forwarded'))))} />}
-      {m.sender === me && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={() => (done(), void import('./deleting').then((d) => d.deleteMessage(room, m)))} />}
+      {/* Pressed by a finger, the row goes; from the keyboard the focus comes back to it. */}
+      {m.seq > 0 && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={(e) => (done(), e.detail && e.currentTarget.blur(), void import('./deleting').then((d) => d.askDelete(room, m)))} />}
     </span>
   )
 }

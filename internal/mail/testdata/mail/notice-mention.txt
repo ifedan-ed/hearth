@@ -7,4 +7,4 @@ https://cloud.example.org/files/f/12
 
 -- 
 You can stop these mails in Settings, Profile.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

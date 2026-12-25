@@ -88,7 +88,8 @@ export async function tap(page: Page, el: Locator) {
 }
 
 export async function hold(page: Page, el: Locator) {
-  await el.scrollIntoViewIfNeeded()
+  // A message just sent is drawn anew when the server numbers it.
+  await expect(async () => el.scrollIntoViewIfNeeded({ timeout: 2_000 })).toPass()
   const b = (await el.boundingBox())!
   const x = b.x + Math.min(b.width / 2, 120), y = b.y + b.height / 2
   if (chromium(page)) {

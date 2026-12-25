@@ -716,7 +716,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   pinned?: boolean
 }) {
   const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  const canReact = !!m.seq && !m.pending && m.ok
+  const canReact = !!m.seq && !m.pending
   // The React button is drawn only for the message under the mouse or in
   // focus (or tapped on a touch screen), not for every message: a page of
   // fifty draws fifty fewer buttons. The message itself takes the focus,
@@ -727,7 +727,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   const card = m.rich?.preview
   const media = m.rich && <RichSlot room={room} rich={m.rich} />
   const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : m.botName || name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
-  const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
+  const swipe = useSwipeReply(canReact && m.ok && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
   // byServer: written by the server in a Standard room (the Copilot, a
   // bot, a command's output; sender 0), named by the message itself.
   const byServer = m.sender === 0 && !!m.bot

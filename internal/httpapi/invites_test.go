@@ -67,7 +67,7 @@ func TestInvites(t *testing.T) {
 		t.Fatal(r.raw)
 	}
 	id := int64(r.body["id"].(float64))
-	if mail.sent[0].To != "ada@hospital.org" || mail.sent[0].Subject != "boss invited you to Hearth" {
+	if mail.sent[0].To != "ada@hospital.org" || mail.sent[0].Subject != "boss invited you to Hearth Suite" {
 		t.Fatalf("mail: %+v", mail.sent[0])
 	}
 	first := inviteLink(t, mail)

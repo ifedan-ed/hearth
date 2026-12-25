@@ -948,6 +948,7 @@ SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
            SELECT count(*) FROM talk_messages y WHERE y.room_id = m.room_id AND y.ref = m.seq AND y.ref > 0 AND y.kind = 1
              AND NOT EXISTS (SELECT 1 FROM talk_messages d
                              WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id)
+             AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $1 AND g.room_id = y.room_id AND g.seq = y.seq)
        ) END)::bigint AS replies, t.last_at AS thread_at,
        coalesce(t.replies - tm.read_replies, 0)::bigint AS thread_unread
 FROM talk_messages m
@@ -956,6 +957,7 @@ LEFT JOIN talk_thread_members tm ON tm.room_id = t.room_id AND tm.root_seq = t.r
 WHERE m.room_id = $2 AND m.seq > $3
   AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0))
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $1 AND g.room_id = $2 AND g.seq IN (m.seq, m.ref))
   AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT $4
 `
 
@@ -1023,6 +1025,7 @@ SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
            SELECT count(*) FROM talk_messages y WHERE y.room_id = m.room_id AND y.ref = m.seq AND y.ref > 0 AND y.kind = 1
              AND NOT EXISTS (SELECT 1 FROM talk_messages d
                              WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id)
+             AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $1 AND g.room_id = y.room_id AND g.seq = y.seq)
        ) END)::bigint AS replies, t.last_at AS thread_at,
        coalesce(t.replies - tm.read_replies, 0)::bigint AS thread_unread
 FROM talk_messages m
@@ -1031,6 +1034,7 @@ LEFT JOIN talk_thread_members tm ON tm.room_id = t.room_id AND tm.root_seq = t.r
 WHERE m.room_id = $2 AND m.seq < $3
   AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0))
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $1 AND g.room_id = $2 AND g.seq IN (m.seq, m.ref))
   AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT $4
 `
 
@@ -1064,6 +1068,7 @@ type TalkMessagesBeforeRow struct {
 // talk_messages_ref only for a root that has a thread. What the person
 // deleted with the chat (cleared_seq) is not theirs any more, and nor is
 // what refers to it since: an edit carries the message's words again.
+// The same goes for messages they removed one by one (talk_removed).
 func (q *Queries) TalkMessagesBefore(ctx context.Context, arg TalkMessagesBeforeParams) ([]TalkMessagesBeforeRow, error) {
 	rows, err := q.db.Query(ctx, talkMessagesBefore,
 		arg.UserID,
@@ -1734,12 +1739,17 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
         WHERE tw.user_id = m.user_id AND tw.room_id = r.id)::bigint AS thread_unread,
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id)::bigint AS scheduled,
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale,
-       EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id AND tp.seq > m.cleared_seq)::boolean AS pinned
+       EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id AND tp.seq > m.cleared_seq
+           AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq = tp.seq))::boolean AS pinned,
+       (SELECT count(*) FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id)::bigint AS removed,
+       (SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
+        WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs)::bigint AS removed_unread
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
     WHERE x.room_id = r.id AND x.kind = 1 AND x.ref = 0 AND x.seq > m.cleared_seq
       AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = r.id AND d.ref = x.seq AND d.kind = 3)
+      AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq = x.seq)
     ORDER BY x.seq DESC LIMIT 1
 ) lm ON true
 LEFT JOIN LATERAL (
@@ -1787,6 +1797,8 @@ type TalkRoomListRow struct {
 	Scheduled       int64
 	ScheduledStale  int64
 	Pinned          bool
+	Removed         int64
+	RemovedUnread   int64
 }
 
 // The person's rooms, most recent first, each with its last message (a
@@ -1842,6 +1854,8 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.Scheduled,
 			&i.ScheduledStale,
 			&i.Pinned,
+			&i.Removed,
+			&i.RemovedUnread,
 		); err != nil {
 			return nil, err
 		}
@@ -1910,6 +1924,7 @@ WITH r AS (
 ), tw AS (
     INSERT INTO talk_thread_members AS w (room_id, root_seq, user_id, read_replies, notified_replies)
     SELECT $4, $2::bigint, $3, th.replies, th.replies FROM th
+    WHERE NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $3 AND g.room_id = $4 AND g.seq = $2::bigint)
     ON CONFLICT (room_id, root_seq, user_id) DO UPDATE SET read_replies = EXCLUDED.read_replies, notified_replies = EXCLUDED.notified_replies
 ), ta AS (
     INSERT INTO talk_thread_members (room_id, root_seq, user_id)
@@ -1918,6 +1933,8 @@ WITH r AS (
       AND EXISTS (SELECT 1 FROM users u WHERE u.id = rt.sender_id)
       -- Not into a thread of a chat they deleted since (cleared_seq).
       AND NOT EXISTS (SELECT 1 FROM talk_members cm WHERE cm.room_id = $4 AND cm.user_id = rt.sender_id AND cm.cleared_seq >= rt.seq)
+      -- Nor into one whose first message they removed.
+      AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = rt.sender_id AND g.room_id = $4 AND g.seq = rt.seq)
     ON CONFLICT DO NOTHING
 )
 SELECT ins.seq, ins.created_at, ins.num, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
@@ -1931,7 +1948,9 @@ SELECT ins.seq, ins.created_at, ins.num, m.members, m.notified, r.kind AS room_k
            UNION SELECT rt.sender_id FROM talk_messages rt WHERE rt.room_id = $4 AND rt.seq = $2::bigint AND EXISTS (SELECT 1 FROM th)
        ) f) AS following
 FROM ins, r, LATERAL (
-    SELECT array_agg(tm.user_id) FILTER (WHERE $2::bigint = 0 OR tm.cleared_seq < $2::bigint)::bigint[] AS members,
+    SELECT array_agg(tm.user_id) FILTER (WHERE $2::bigint = 0 OR (tm.cleared_seq < $2::bigint
+               -- Who removed the message it is about hears nothing of it.
+               AND NOT tm.user_id = ANY(ARRAY(SELECT g.user_id FROM talk_removed g WHERE g.room_id = $4 AND g.seq = $2::bigint))))::bigint[] AS members,
            array_agg(tm.user_id) FILTER (WHERE tm.user_id <> $3 AND NOT tm.muted)::bigint[] AS notified
     FROM talk_members tm WHERE tm.room_id = $4) m
 `
@@ -2243,7 +2262,10 @@ func (q *Queries) TalkUnhideAll(ctx context.Context, roomID int64) error {
 }
 
 const talkUnreadTotal = `-- name: TalkUnreadTotal :one
-SELECT coalesce(sum(greatest(r.msgs - m.read_msgs, m.unread_mark::int, 0)), 0)::bigint
+SELECT coalesce(sum(greatest(r.msgs - m.read_msgs
+    - (SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
+       WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs),
+    m.unread_mark::int, 0)), 0)::bigint
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 WHERE m.user_id = $1 AND NOT m.muted AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
 `

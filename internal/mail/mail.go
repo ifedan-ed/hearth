@@ -25,6 +25,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,13 @@ const (
 
 // ErrOff means mail is not configured.
 var ErrOff = errors.New("mail: not configured")
+
+// ErrNoStartTLS and ErrNoLogin: the server lacks what the settings ask of
+// it.
+var (
+	ErrNoStartTLS = errors.New("mail: the server does not offer STARTTLS")
+	ErrNoLogin    = errors.New("mail: the server offers no login with a password")
+)
 
 // Config is where and as whom mail goes out.
 type Config struct {
@@ -327,7 +335,7 @@ func (m *Mailer) dial(ctx context.Context) (*smtp.Client, error) {
 	if m.cfg.TLS == TLSStartTLS {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			c.Close()
-			return nil, errors.New("mail: the server does not offer STARTTLS")
+			return nil, ErrNoStartTLS
 		}
 		if err := c.StartTLS(tlsConf); err != nil {
 			c.Close()
@@ -335,6 +343,54 @@ func (m *Mailer) dial(ctx context.Context) (*smtp.Client, error) {
 		}
 	}
 	return c, nil
+}
+
+// signIn logs in on an open connection when the settings name a user:
+// PLAIN, or LOGIN on a server that offers only that (Microsoft 365).
+// Either is refused over an unencrypted link except to localhost, which
+// is the right rule.
+func (m *Mailer) signIn(c *smtp.Client) error {
+	if m.cfg.Username == "" {
+		return nil
+	}
+	_, offered := c.Extension("AUTH")
+	ways := strings.Fields(strings.ToUpper(offered))
+	auth := smtp.PlainAuth("", m.cfg.Username, m.cfg.Password, m.cfg.Host)
+	switch {
+	case slices.Contains(ways, "PLAIN"):
+	case slices.Contains(ways, "LOGIN"):
+		auth = loginAuth{auth, m.cfg.Username, m.cfg.Password}
+	default:
+		return ErrNoLogin
+	}
+	if err := c.Auth(auth); err != nil {
+		return fmt.Errorf("mail: auth: %w", err)
+	}
+	return nil
+}
+
+// loginAuth is the LOGIN mechanism, which net/smtp lacks: the server asks
+// for the user name, then the password. PLAIN's own Start keeps its rule
+// about unencrypted links.
+type loginAuth struct {
+	smtp.Auth
+	user, password string
+}
+
+func (a loginAuth) Start(s *smtp.ServerInfo) (string, []byte, error) {
+	_, _, err := a.Auth.Start(s)
+	return "LOGIN", nil, err
+}
+
+func (a loginAuth) Next(ask []byte, more bool) ([]byte, error) {
+	switch {
+	case !more:
+		return nil, nil
+	case strings.HasPrefix(strings.ToLower(string(ask)), "user"):
+		return []byte(a.user), nil
+	default:
+		return []byte(a.password), nil
+	}
 }
 
 // deliver opens the connection in the configured TLS mode and hands the
@@ -347,12 +403,8 @@ func (m *Mailer) deliver(ctx context.Context, rcpt string, body []byte) (reply s
 		return "", err
 	}
 	defer c.Close()
-	if m.cfg.Username != "" {
-		// net/smtp refuses PLAIN over an unencrypted link except to
-		// localhost, which is the right rule.
-		if err := c.Auth(smtp.PlainAuth("", m.cfg.Username, m.cfg.Password, m.cfg.Host)); err != nil {
-			return "", fmt.Errorf("mail: auth: %w", err)
-		}
+	if err := m.signIn(c); err != nil {
+		return "", err
 	}
 	if err := c.Mail(m.cfg.From); err != nil {
 		return "", fmt.Errorf("mail: from: %w", err)

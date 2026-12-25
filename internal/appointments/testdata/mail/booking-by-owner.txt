@@ -9,5 +9,5 @@ Book another time:
 https://cloud.example.org/p/book/ada
 
 -- 
-You booked this time with Ada Obi on Hearth.
-Hearth, cloud.example.org
+You booked this time with Ada Obi on Hearth Suite.
+Hearth Suite, cloud.example.org

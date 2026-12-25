@@ -94,7 +94,7 @@ func TestSendToDovecot(t *testing.T) {
 		t.Fatal(err)
 	}
 	subject, _ := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject"))
-	if subject != "Preview: Hearth weekly summary: 2 things need your attention" {
+	if subject != "Preview: Hearth Suite weekly summary: 2 things need your attention" {
 		t.Fatalf("subject %q", subject)
 	}
 	if !strings.Contains(m.Header.Get("From"), "noreply@hearth.test") || m.Header.Get("Auto-Submitted") != "auto-generated" {

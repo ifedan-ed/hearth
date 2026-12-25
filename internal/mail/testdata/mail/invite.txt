@@ -1,6 +1,6 @@
-Subject: Ada Obi invited you to Hearth
+Subject: Ada Obi invited you to Hearth Suite
 
-Ada Obi invited you to Hearth
+Ada Obi invited you to Hearth Suite
 
 Create your account to join. The link works once, until 17 December 2026, 09:30 UTC.
 
@@ -9,4 +9,4 @@ https://cloud.example.org/invite#t
 
 -- 
 You got this because Ada Obi invited this address. If you did not expect it, ignore this mail.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

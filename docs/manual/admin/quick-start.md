@@ -155,10 +155,9 @@ migrates a database back down: to go back, set the previous release in
 - [Turn on Talk](calls.md#turning-talk-on) and choose the default for
   sealed key copies. The `calls` profile adds LiveKit and the `dialin`
   profile adds phone access to Talk meetings.
-- [Connecting plugNmeet](calls.md#connecting-a-plugnmeet-server) for
-  calendar events and appointments.
-- [Setting up meeting accounts](meetings.md) for Google Meet, Zoom,
-  Microsoft Teams, Webex, BigBlueButton and Jitsi Meet.
+- [Setting up meeting services](meetings.md) for calendar events and
+  appointments: Google Meet, Zoom, Microsoft Teams, Webex, BigBlueButton,
+  Jitsi Meet and plugNmeet.
 - [Mailboxes and mail](mailboxes.md): Hearth Mail or any IMAP and JMAP
   server.
 - Browser notifications: the three `PUSH_WEB_VAPID_*` settings

@@ -477,8 +477,12 @@ type RoomView struct {
 	// Cleared: the person deleted the chat up to this message, and it came
 	// back: a device drops what it still holds up to it. UnreadMark: they
 	// marked it unread; Unread is then at least 1.
-	Cleared        int64 `json:"cleared,omitempty"`
-	UnreadMark     bool  `json:"unreadMark,omitempty"`
+	Cleared    int64 `json:"cleared,omitempty"`
+	UnreadMark bool  `json:"unreadMark,omitempty"`
+	// Removed: how many of the room's messages the person removed for
+	// themselves (remove.go); a device that knows of another number takes
+	// the set again.
+	Removed        int64 `json:"removed,omitempty"`
 	PeerRead       int64 `json:"peerRead,omitempty"`
 	ThreadUnread   int64 `json:"threadUnread"`
 	Scheduled      int64 `json:"scheduled"`
@@ -545,10 +549,10 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 	var peers []int64
 	for i, r := range rows {
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
-			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
+			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs-r.RemovedUnread), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
 			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned}
-		v.Cleared, v.UnreadMark = r.ClearedSeq, r.UnreadMark
+		v.Cleared, v.UnreadMark, v.Removed = r.ClearedSeq, r.UnreadMark, r.Removed
 		if r.UnreadMark {
 			v.Unread = max(1, v.Unread)
 		}

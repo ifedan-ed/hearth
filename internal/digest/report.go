@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"hearth/internal/mail"
 )
 
 // Report is one summary, ready to render: the attention items, then the
@@ -52,7 +54,7 @@ func (s *Service) Build(ctx context.Context, since, until time.Time, loc *time.L
 	if s.d.Instance != nil {
 		name = s.d.Instance(ctx)
 	}
-	return &Report{Instance: name, Origin: strings.TrimRight(s.d.Origin, "/"), Since: since, Until: until, Zone: loc,
+	return &Report{Instance: mail.Suite(name), Origin: strings.TrimRight(s.d.Origin, "/"), Since: since, Until: until, Zone: loc,
 		Preview: preview, Attention: items, Sections: sections(f, notes, until), Figures: f}, nil
 }
 

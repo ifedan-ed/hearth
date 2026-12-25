@@ -1450,6 +1450,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/outgoing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How people's mail leaves Hearth Mail */
+        get: operations["admin-mail-outgoing"];
+        /** Send people's mail directly or through a relay */
+        put: operations["admin-mail-outgoing-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/outgoing/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect and sign in to a relay, sending nothing */
+        post: operations["admin-mail-outgoing-test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/password-import": {
         parameters: {
             query?: never;
@@ -17277,6 +17312,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/removed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sequence numbers of the chat's messages the person removed for themselves, for a device catching up */
+        get: operations["talk-removed-messages"];
+        put?: never;
+        /** Remove messages of the chat, anyone's, for the person alone, on all their devices */
+        post: operations["talk-remove-messages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/scheduled": {
         parameters: {
             query?: never;
@@ -23425,6 +23478,15 @@ export interface components {
             contacts: components["schemas"]["OtherContact"][];
             enabled: boolean;
         };
+        MailOutgoing: {
+            domains: string[];
+            relays: components["schemas"]["MailRelay"][];
+            rules?: string[];
+        };
+        MailOutgoingChange: {
+            relays: components["schemas"]["MailRelayInput"][];
+            replace?: boolean;
+        };
         MailOwnerInputBody: {
             /** Format: int64 */
             userId: number;
@@ -23465,6 +23527,44 @@ export interface components {
             reconcile?: components["schemas"]["ReconcileReport"];
             settings: components["schemas"]["ProvisioningSettings"];
             status: components["schemas"]["ProvisioningStatus"];
+        };
+        MailRelay: {
+            allDomains: boolean;
+            domains: string[];
+            hasPassword: boolean;
+            name: string;
+            /** Format: int64 */
+            port: number;
+            /** @enum {string} */
+            security: "starttls" | "tls";
+            server: string;
+            username: string;
+        };
+        MailRelayInput: {
+            allDomains: boolean;
+            domains?: string[];
+            name?: string;
+            password?: string;
+            /** Format: int64 */
+            port: number;
+            /** @enum {string} */
+            security: "starttls" | "tls";
+            server: string;
+            username?: string;
+        };
+        MailRelayServer: {
+            password?: string;
+            /** Format: int64 */
+            port: number;
+            /** @enum {string} */
+            security: "starttls" | "tls";
+            server: string;
+            username?: string;
+        };
+        MailRelayTest: {
+            connected: boolean;
+            error?: string;
+            signedIn: boolean;
         };
         MailRemindInputBody: {
             /** Format: date-time */
@@ -29333,6 +29433,20 @@ export interface components {
             /** Format: int64 */
             seq: number;
         };
+        TalkRemoveInputBody: {
+            /** @description The messages' sequence numbers; one removed before, or that there is no more, is passed over */
+            seqs: number[];
+        };
+        TalkRemoveOutputBody: {
+            /**
+             * Format: int64
+             * @description How many of the chat's messages the person has removed in all
+             */
+            removed: number;
+        };
+        TalkRemovedOutputBody: {
+            seqs: number[];
+        };
         TalkRoomKey: {
             commitment: string;
             /** Format: int64 */
@@ -29379,6 +29493,8 @@ export interface components {
             pinned?: boolean;
             /** Format: int64 */
             readSeq: number;
+            /** Format: int64 */
+            removed?: number;
             role: string;
             rotate: boolean;
             /** Format: int64 */
@@ -33617,6 +33733,99 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-outgoing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailOutgoing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-outgoing-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailOutgoingChange"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-outgoing-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailRelayServer"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailRelayTest"];
+                };
             };
             /** @description Error */
             default: {
@@ -70456,6 +70665,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkReadOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-removed-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkRemovedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-remove-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkRemoveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkRemoveOutputBody"];
                 };
             };
             /** @description Error */

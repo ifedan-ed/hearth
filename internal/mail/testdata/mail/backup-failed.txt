@@ -1,4 +1,4 @@
-Subject: Hearth backup failed
+Subject: Hearth Suite backup failed
 
 A backup failed
 
@@ -8,5 +8,5 @@ Open Backups:
 https://cloud.example.org/admin/backups
 
 -- 
-You got this as an admin of Hearth.
-Hearth, cloud.example.org
+You got this as an admin of Hearth Suite.
+Hearth Suite, cloud.example.org

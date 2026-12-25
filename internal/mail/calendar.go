@@ -61,7 +61,7 @@ func EventMessage(to string, e Event) (Message, error) {
 	if l.Why == "" {
 		switch e.Kind {
 		case "reminder":
-			l.Why = "You set this reminder in Hearth."
+			l.Why = "You set this reminder in Hearth Suite."
 		case "reply":
 			l.Why = "You got this as the organizer."
 		default:

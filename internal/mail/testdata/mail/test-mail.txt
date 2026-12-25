@@ -1,9 +1,9 @@
-Subject: Test mail from Hearth
+Subject: Test mail from Hearth Suite
 
 Mail works
 
 This test went through smtp.example.org, port 465, as noreply@example.org.
 
 -- 
-Sent from Administration, Mail server on Hearth.
-Hearth
+Sent from Administration, Mail server on Hearth Suite.
+Hearth Suite

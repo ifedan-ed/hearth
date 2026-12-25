@@ -6,6 +6,9 @@
 .app-sidebar-body:has(> .talk-thread) { padding: 0; min-height: 0; overflow: hidden; }
 .talk-thread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 12px; background: var(--talk-wall); display: flex; flex-direction: column; overscroll-behavior: contain; }
 .talk-thread-scroll .talk-bubble { max-width: 92%; }
+/* Nothing stands above the first message: its actions open below it,
+   not under the panel's bar. */
+.talk-thread-scroll > .talk-msg:first-child .talk-msg-actions { top: calc(100% - 4px); bottom: auto; }
 .talk-thread-count { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; font-size: var(--font-size-200); color: var(--muted); }
 .talk-thread-count::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .talk-thread .talk-composer { padding-bottom: calc(10px + var(--safe-bottom)); }

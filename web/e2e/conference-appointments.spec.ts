@@ -212,7 +212,7 @@ test('booking editor keeps the focused control and the account clear of Save', a
   }
   const first = form.getByRole('group', { name: 'Page', exact: true })
   await tabInto(first.locator('textarea, button:enabled:visible').last(), way(page, 'In person'))
-  await tabInto(way(page, 'plugNmeet'), zoom)
+  await tabInto(way(page, 'Hearth Talk'), zoom)
   await form.getByText(services.connections[0].email!, { exact: true }).scrollIntoViewIfNeeded()
   await tabInto(ways.locator('a, button:enabled').last(), form.getByLabel('Bookings go to'))
   await tabInto(form.getByRole('group', { name: 'Busy from' }).getByRole('checkbox').last(), form.getByLabel('Time zone'))

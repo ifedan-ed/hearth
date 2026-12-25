@@ -59,7 +59,7 @@ config:
   MAIL_SMTP_TLS: starttls
   MAIL_SMTP_USERNAME: noreply@example.com
   MAIL_FROM: noreply@example.com
-  MAIL_FROM_NAME: Hearth
+  MAIL_FROM_NAME: Hearth Suite
   # People's mailboxes on Hearth Mail (JMAP over https, IMAP 993), and new
   # members' mailboxes through its management API.
   MAIL_LINK_THRESHOLD_MB: "10"

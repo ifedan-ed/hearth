@@ -13,7 +13,7 @@ var sample = about{Document: "Lease <b>2027</b>", Sender: "Ada Obi", SenderEmail
 	Result: "/Signing/Lease (signed).pdf", Certificate: "/Signing/Lease (signing certificate).pdf"}
 
 func look() mailView {
-	return mailView{Instance: "Hearth", Site: "https://hearth.example.org"}
+	return mailView{Instance: "Hearth Suite", Site: "https://hearth.example.org"}
 }
 
 // TestMailsRender: every signing mail matches its golden parts and keeps
@@ -86,7 +86,7 @@ func TestMailWording(t *testing.T) {
 	if msg.Subject != "Signature needed: Lease <b>2027</b> (12 December 2026)" {
 		t.Errorf("subject %q", msg.Subject)
 	}
-	if !strings.Contains(msg.HTML, "Ada Obi at Hearth needs you, Sam Okafor") {
+	if !strings.Contains(msg.HTML, "Ada Obi at Hearth Suite needs you, Sam Okafor") {
 		t.Error("heading not used")
 	}
 	// Markup in the wording is text too.

@@ -64,7 +64,7 @@ test('an admin invites by address and the person makes their own account', async
   await shot(page, info, 'org-invites')
 
   let mail = ''
-  await expect.poll(() => (mail = newest(addr, /invited you to Hearth/)), { timeout: 20_000 }).not.toBe('')
+  await expect.poll(() => (mail = newest(addr, /invited you to Hearth Suite/)), { timeout: 20_000 }).not.toBe('')
   const link = inviteLink(mail)
 
   // The person, in a browser of their own.

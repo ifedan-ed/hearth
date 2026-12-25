@@ -290,6 +290,23 @@ itself with the next message written in it or a call in it. To open it
 sooner, start a New chat with the same person and the chat's Kind, or
 choose Note to self in New.
 
+## Deleting a message
+
+1. Point at the message, or press and hold it on a phone.
+2. Select Delete.
+3. Choose who it goes for:
+   - Delete for me takes it off all your devices. It works on anyone's
+     message. The others keep it and are not told.
+   - Delete for everyone takes it out of the chat for all its members. It
+     is offered on your own messages only.
+
+A message you delete for yourself also leaves the chat's line in the
+list, its pinned messages, its media and files, and your searches. If it
+began a thread, the thread goes with it, and new replies in it do not
+reach you.
+
+> Note: A deleted message cannot be brought back.
+
 ## Deleting a chat
 
 1. Open the chat's menu in the list, or its Chat details.

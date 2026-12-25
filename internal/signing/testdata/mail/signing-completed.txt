@@ -12,4 +12,4 @@ The signed document and its signing certificate are attached.
 
 -- 
 Sent for Ada Obi.
-Hearth, hearth.example.org
+Hearth Suite, hearth.example.org

@@ -249,7 +249,7 @@ test("a guest's mailed link comes back to the page it was asked for on", async (
   await page.getByLabel('Email').fill(guest)
   await page.getByRole('button', { name: 'Send code' }).click()
   let mail = ''
-  await expect.poll(() => (mail = newest(guest, /^Your Hearth code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
+  await expect.poll(() => (mail = newest(guest, /^Your Hearth Suite code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
   const tab = await page.context().newPage()
   await tab.goto(linkIn(mail, '/signin/code'))
   await expect(tab).toHaveURL(/\/deck\/shared$/)
@@ -447,7 +447,7 @@ test.describe('back at the link', () => {
     await page.getByRole('button', { name: 'Forgot password' }).click()
     await page.getByRole('button', { name: 'Send link' }).click()
     let mail = ''
-    await expect.poll(() => (mail = linkIn(newest(`${who}@hearth.test`, /Reset your Hearth password/), '/invite/reset')), { timeout: 20_000 }).not.toBe('')
+    await expect.poll(() => (mail = linkIn(newest(`${who}@hearth.test`, /Reset your Hearth Suite password/), '/invite/reset')), { timeout: 20_000 }).not.toBe('')
     await page.goto(mail)
     await page.getByLabel('Password', { exact: true }).fill('another long test password')
     await page.getByRole('button', { name: 'Save' }).click()

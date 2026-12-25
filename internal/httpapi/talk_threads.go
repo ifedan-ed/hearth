@@ -112,6 +112,25 @@ type talkDeleteInput struct {
 	For  string `query:"for" required:"true" enum:"me,everyone" doc:"me: gone from the person's own list and devices, kept for the others; everyone: the group goes, with all it holds"`
 }
 
+type talkRemoveInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		Seqs []int64 `json:"seqs" minItems:"1" maxItems:"500" doc:"The messages' sequence numbers; one removed before, or that there is no more, is passed over"`
+	}
+}
+
+type talkRemoveOutput struct {
+	Body struct {
+		Removed int64 `json:"removed" doc:"How many of the chat's messages the person has removed in all"`
+	}
+}
+
+type talkRemovedOutput struct {
+	Body struct {
+		Seqs []int64 `json:"seqs"`
+	}
+}
+
 func (s *Server) registerTalkThreads(need func() error) {
 	tags := []string{"Talk"}
 
@@ -160,6 +179,24 @@ func (s *Server) registerTalkThreads(need func() error) {
 				return nil, s.talk.DeleteRoom(ctx, talkRole(ctx), in.Room)
 			}
 			return nil, s.talk.ClearRoom(ctx, talkPerson(principal(ctx)), in.Room)
+		})
+
+	// Delete for me (internal/talk remove.go).
+	register(s, huma.Operation{OperationID: "talk-remove-messages", Method: http.MethodPost, Path: "/talk/rooms/{room}/removed", Tags: tags,
+		Summary: "Remove messages of the chat, anyone's, for the person alone, on all their devices"}, TalkRoom,
+		func(ctx context.Context, in *talkRemoveInput) (*talkRemoveOutput, error) {
+			out := &talkRemoveOutput{}
+			var err error
+			out.Body.Removed, err = s.talk.Remove(ctx, talkPerson(principal(ctx)), in.Room, in.Body.Seqs)
+			return out, err
+		})
+	register(s, huma.Operation{OperationID: "talk-removed-messages", Method: http.MethodGet, Path: "/talk/rooms/{room}/removed", Tags: tags,
+		Summary: "The sequence numbers of the chat's messages the person removed for themselves, for a device catching up"}, TalkRoom,
+		func(ctx context.Context, in *talkRoomPath) (*talkRemovedOutput, error) {
+			out := &talkRemovedOutput{}
+			var err error
+			out.Body.Seqs, err = s.talk.Removed(ctx, principal(ctx).User.ID, in.Room)
+			return out, err
 		})
 
 	register(s, huma.Operation{OperationID: "talk-favourite", Method: http.MethodPut, Path: "/talk/rooms/{room}/favourite", Tags: tags,

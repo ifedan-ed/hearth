@@ -1,4 +1,4 @@
-Subject: Your Hearth code: 086268
+Subject: Your Hearth Suite code: 086268
 
 Confirm your address
 
@@ -8,4 +8,4 @@ Enter this code to use this address for sam. It works once, for 10 minutes.
 
 -- 
 If you did not ask for it, ignore this mail: the address is not used without the code.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

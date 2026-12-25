@@ -43,7 +43,8 @@ const talkMyThreads = `-- name: TalkMyThreads :many
 SELECT t.room_id, t.root_seq, t.replies, t.last_at, tm.read_replies, rt.sender_id, rt.gen, rt.body, rt.created_at,
        (SELECT count(*) FROM talk_messages y WHERE y.room_id = t.room_id AND y.ref = t.root_seq AND y.ref > 0 AND y.kind = 1
           AND NOT EXISTS (SELECT 1 FROM talk_messages d
-                          WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id))::bigint AS shown
+                          WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id)
+          AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = tm.user_id AND g.room_id = y.room_id AND g.seq = y.seq))::bigint AS shown
 FROM talk_thread_members tm
 JOIN talk_members rm ON rm.room_id = tm.room_id AND rm.user_id = tm.user_id
 JOIN talk_threads t ON t.room_id = tm.room_id AND t.root_seq = tm.root_seq AND t.root_seq > rm.cleared_seq
@@ -393,7 +394,8 @@ const talkThreadMessages = `-- name: TalkThreadMessages :many
 
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_messages m
 WHERE m.room_id = $1 AND m.seq > $2::bigint
-  AND $3::bigint > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $4), 0) AND (
+  AND $3::bigint > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $4), 0)
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $4 AND g.room_id = $1 AND g.seq IN ($3::bigint, m.seq, m.ref)) AND (
     m.seq = $3::bigint
     OR (m.kind IN (1, 4) AND m.ref = $3::bigint)
     OR (m.kind IN (3, 4) AND m.ref > 0 AND m.ref IN (
@@ -425,7 +427,7 @@ type TalkThreadMessagesRow struct {
 // deletions of its replies (so a reply deleted stays gone), oldest first,
 // after a sequence number (paging forward): index ranges of the
 // primary key and of talk_messages_ref. None when the person deleted the
-// chat with the root in it.
+// chat with the root in it, or removed the root.
 func (q *Queries) TalkThreadMessages(ctx context.Context, arg TalkThreadMessagesParams) ([]TalkThreadMessagesRow, error) {
 	rows, err := q.db.Query(ctx, talkThreadMessages,
 		arg.RoomID,

@@ -35,7 +35,7 @@ func plural(n int, noun string) string {
 }
 
 // codeSubject is the subject of a mail whose point is a code.
-func codeSubject(code string) string { return "Your Hearth code: " + code }
+func codeSubject(code string) string { return "Your Hearth Suite code: " + code }
 
 // SignInCode is a code to sign in with by mail (guests, and anyone who
 // asked for one), with the link that does the same where the sign-in
@@ -44,7 +44,7 @@ func SignInCode(to, code, link string, life time.Duration, site string) Message 
 	return Letter{Subject: codeSubject(code), Preheader: "Your sign-in code is " + code,
 		Heading: "Your sign-in code", Lead: "Enter it where you asked for it. It works once, for " + Lifetime(life) + ".",
 		Code: code, Links: []Link{{Text: "Or sign in with this link", URL: link}},
-		Why: "Someone asked to sign in to Hearth with this address. If it was not you, ignore this mail.", Site: site}.MustMessage(to)
+		Why: "Someone asked to sign in to Hearth Suite with this address. If it was not you, ignore this mail.", Site: site}.MustMessage(to)
 }
 
 // SecondStepCode is the mailed second step after a password.
@@ -87,23 +87,23 @@ func Password(to string, p PasswordMail, site string) Message {
 	works := "The link works once, for " + Lifetime(p.Life) + "."
 	switch {
 	case p.By != "":
-		return Letter{Subject: p.By + " added you to Hearth", Heading: "Welcome to Hearth",
+		return Letter{Subject: p.By + " added you to Hearth Suite", Heading: "Welcome to Hearth Suite",
 			Lead:   p.By + " made you an account: " + p.Username + ". Set your password to start.",
 			Button: "Set your password", URL: p.Link, Note: works + " After that, choose Forgot password when you sign in.",
-			Why: "You got this because " + p.By + " added you to Hearth.", Site: site}.MustMessage(to)
+			Why: "You got this because " + p.By + " added you to Hearth Suite.", Site: site}.MustMessage(to)
 	case p.First:
-		return Letter{Subject: "Set your Hearth password", Heading: "Set your password",
+		return Letter{Subject: "Set your Hearth Suite password", Heading: "Set your password",
 			Lead: "For the account " + p.Username + ". " + works, Button: "Set your password", URL: p.Link,
 			Why: "Someone asked to set this account's password. If it was not you, ignore this mail.", Site: site}.MustMessage(to)
 	}
-	return Letter{Subject: "Reset your Hearth password", Heading: "Reset your password",
+	return Letter{Subject: "Reset your Hearth Suite password", Heading: "Reset your password",
 		Lead: "For the account " + p.Username + ". " + works, Button: "Choose a new password", URL: p.Link,
 		Why: "Someone asked to reset this account's password. If it was not you, ignore this mail: your password stays as it is.", Site: site}.MustMessage(to)
 }
 
 // Invite is an invitation to make an account.
 func Invite(to, inviter, link string, until time.Time, site string) Message {
-	return Letter{Subject: inviter + " invited you to Hearth", Heading: inviter + " invited you to Hearth",
+	return Letter{Subject: inviter + " invited you to Hearth Suite", Heading: inviter + " invited you to Hearth Suite",
 		Lead:   "Create your account to join. The link works once, until " + until.UTC().Format("2 January 2006, 15:04") + " UTC.",
 		Button: "Create your account", URL: link,
 		Why: "You got this because " + inviter + " invited this address. If you did not expect it, ignore this mail.", Site: site}.MustMessage(to)
@@ -112,10 +112,10 @@ func Invite(to, inviter, link string, until time.Time, site string) Message {
 // SignupConfirm confirms the address of an account asked for on the
 // sign-in page.
 func SignupConfirm(to, username, link string, life time.Duration, site string) Message {
-	return Letter{Subject: "Confirm your Hearth account", Heading: "Confirm your address",
+	return Letter{Subject: "Confirm your Hearth Suite account", Heading: "Confirm your address",
 		Lead:   "To create the account " + username + ". The link works once, for " + Lifetime(life) + ".",
 		Button: "Confirm and create", URL: link,
-		Why: "Someone asked for a Hearth account with this address. If it was not you, ignore this mail: no account is made.", Site: site}.MustMessage(to)
+		Why: "Someone asked for a Hearth Suite account with this address. If it was not you, ignore this mail: no account is made.", Site: site}.MustMessage(to)
 }
 
 // SignupExists answers a sign-up for an address that has an account.
@@ -125,23 +125,23 @@ func SignupExists(to string, guest bool, site string) Message {
 	if guest {
 		lead = "Sign in with it: type this address and choose Email me a code."
 	}
-	return Letter{Subject: "You already have a Hearth account", Heading: "You already have an account",
+	return Letter{Subject: "You already have a Hearth Suite account", Heading: "You already have an account",
 		Lead: lead, Button: "Sign in", URL: site,
 		Why: "Someone asked to create an account with this address. If it was not you, ignore this mail.", Site: site}.MustMessage(to)
 }
 
 // SignupApproved tells a person an admin approved their account.
 func SignupApproved(to, username, site string) Message {
-	return Letter{Subject: "Your Hearth account is ready", Heading: "Your account is ready",
+	return Letter{Subject: "Your Hearth Suite account is ready", Heading: "Your account is ready",
 		Lead: "An admin approved " + username + ". Sign in with the password you chose.", Button: "Sign in", URL: site,
-		Why: "You asked for a Hearth account with this address.", Site: site}.MustMessage(to)
+		Why: "You asked for a Hearth Suite account with this address.", Site: site}.MustMessage(to)
 }
 
 // AddressChanged tells the old address that the account moved away
 // from it. masked is the new address as the screens show it.
 func AddressChanged(to, username, masked, site string) Message {
-	return Letter{Subject: "Your Hearth address was changed", Heading: "Your address was changed",
-		Lead:   "The account " + username + " now uses " + masked + ". Mail from Hearth no longer comes here.",
+	return Letter{Subject: "Your Hearth Suite address was changed", Heading: "Your address was changed",
+		Lead:   "The account " + username + " now uses " + masked + ". Mail from Hearth Suite no longer comes here.",
 		Button: "Check your security", URL: site + "/settings/security",
 		Why: "If you did not change it, sign in, change your password and set your address again, or ask your admin.", Site: site}.MustMessage(to)
 }
@@ -155,8 +155,8 @@ func Notice(to, subject, link, stop, site string) Message {
 // BackupFailed tells an admin a backup failed: what failed, and the
 // backups page.
 func BackupFailed(to, text, site string) Message {
-	return Letter{Subject: "Hearth backup failed", Heading: "A backup failed", Lead: text,
-		Button: "Open Backups", URL: site + "/admin/backups", Why: "You got this as an admin of Hearth.", Site: site}.MustMessage(to)
+	return Letter{Subject: "Hearth Suite backup failed", Heading: "A backup failed", Lead: text,
+		Button: "Open Backups", URL: site + "/admin/backups", Why: "You got this as an admin of Hearth Suite.", Site: site}.MustMessage(to)
 }
 
 // TestMail is Administration, Mail server's test: through which server,

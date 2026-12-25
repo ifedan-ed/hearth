@@ -61,7 +61,7 @@ export function services(options: ConferenceChoice[]): Service[] {
   const boot = currentBoot()
   return [
     ...(boot?.talkMeetings ? [{ value: 'talk', label: 'Hearth Talk' }] : []),
-    ...(boot?.plugNmeet ? [{ value: 'plugnmeet', label: 'plugNmeet' }] : []),
     ...options.filter((o) => !o.disabled).map(({ value, label }) => ({ value, label })),
+    ...(boot?.plugNmeet ? [{ value: 'plugnmeet', label: 'plugNmeet' }] : []),
   ]
 }

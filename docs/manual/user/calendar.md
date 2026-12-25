@@ -226,12 +226,11 @@ You can give an event its own video meeting. The event editor shows
 the services available to you.
 
 1. In the event editor, choose a service under Video meeting. If you see
-   Add Talk meeting or Add plugNmeet meeting instead, turn on the one
-   you want.
+   Add Talk meeting instead, turn it on.
 2. For Google Meet, Zoom, Microsoft Teams or Webex, check the account shown
    below the service. To connect an account, open Meeting accounts.
-   When you return to your event, select Refresh services. BigBlueButton
-   and Jitsi Meet use your organisation's server.
+   When you return to your event, select Refresh services. BigBlueButton,
+   Jitsi Meet and plugNmeet use your organisation's server.
 3. For any service except Hearth Talk, set Repeat to Does not repeat.
    Choose a calendar you own and an end time after the start for
    these external services. Zoom and Webex require a future start and
@@ -346,12 +345,12 @@ which visitors see them.
   Bookings to call them.
 - Phone, they call me: give Your number with its country code. Visitors
   see it after they book.
-- Hearth Talk, plugNmeet, Google Meet, Zoom, Microsoft Teams, Webex,
-  BigBlueButton or Jitsi Meet, if available: each booking gets a meeting
+- Hearth Talk, Google Meet, Zoom, Microsoft Teams, Webex,
+  BigBlueButton, Jitsi Meet or plugNmeet, if available: each booking gets a meeting
   of its own.
 - Own video link: paste an existing invitation.
 
-With plugNmeet or BigBlueButton, turn on Allow recording if the meetings
+With BigBlueButton or plugNmeet, turn on Allow recording if the meetings
 may be recorded.
 Visitors read that before they book and on the confirmation. It is
 offered only when the server can record.

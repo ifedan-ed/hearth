@@ -12,7 +12,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { adminPassword, makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
-const SERVICES = ['Hearth Talk', 'plugNmeet', 'BigBlueButton', 'Jitsi Meet', 'Zoom', 'Google Meet', 'Microsoft Teams', 'Webex']
+const SERVICES = ['Hearth Talk', 'BigBlueButton', 'Jitsi Meet', 'plugNmeet', 'Zoom', 'Google Meet', 'Microsoft Teams', 'Webex']
 
 // testConnection presses Test connection and waits for its answer. The
 // server spaces one service's tests by a few seconds and the projects run
@@ -160,10 +160,10 @@ function services(origin: string, on: boolean) {
     ({ source: 'saved', saved: { values, secrets, updatedAt: '2026-12-22T09:00:00Z' } })
   return [
     server('talk', 'wss://calls.example.org', { source: 'env' }),
-    server('plugnmeet', 'https://meet.example.org', { source: 'env' }),
     server('bigbluebutton', 'https://class.example.org',
       saved({ BIGBLUEBUTTON_URL: 'https://class.example.org' }, ['BIGBLUEBUTTON_SECRET_FILE'])),
     server('jitsi', 'https://meet.jit.si', { public: true, restart: true, ...saved({ JITSI_URL: 'https://meet.jit.si' }, []) }),
+    server('plugnmeet', 'https://meet.example.org', { source: 'env' }),
     account('zoom', 3, saved({ CONFERENCE_ZOOM_CLIENT_ID: 'Zk3x9-sample' }, ['CONFERENCE_ZOOM_CLIENT_SECRET_FILE'])),
     account('google_meet', 1, { source: 'env' }),
     account('teams', 0, { restart: true, ...saved({ CONFERENCE_MICROSOFT_CLIENT_ID: '11111111-2222-3333-4444-555555555555' }, ['CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE']) }),

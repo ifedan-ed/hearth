@@ -52,8 +52,8 @@ test('a new address is confirmed with the code mailed to it', async ({ page, bas
   const a = await api(baseURL!, name, password)
   expect((await a.call('GET', '/auth/me')).user.email).toBe('')
   let mail = ''
-  await expect.poll(() => (mail = newest(addr, /^Your Hearth code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
-  const code = mail.match(/^Subject: Your Hearth code: (\d{6})/m)?.[1] ?? ''
+  await expect.poll(() => (mail = newest(addr, /^Your Hearth Suite code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
+  const code = mail.match(/^Subject: Your Hearth Suite code: (\d{6})/m)?.[1] ?? ''
   expect(code).not.toBe('')
   await codeField.fill(code)
   await page.getByRole('button', { name: 'Confirm' }).click()

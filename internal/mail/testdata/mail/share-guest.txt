@@ -11,4 +11,4 @@ You sign in with a code sent to this address; no password is needed.
 
 -- 
 You got this because Ada Obi shared it with this address.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

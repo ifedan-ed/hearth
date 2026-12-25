@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"hearth/internal/backup/restic"
 	"hearth/internal/backup/restserver"
@@ -121,5 +123,49 @@ func TestThroughTheBridge(t *testing.T) {
 	}
 	if got, _ := r.Snapshots(ctx); len(got) != 1 {
 		t.Fatalf("after forget: %d snapshots", len(got))
+	}
+}
+
+// TestReadsWaitingForALock: what is read while another run holds the
+// repository is the data alone. restic says that it waits, and a dump
+// carried the sentence ahead of the file: a restore beside a backup's
+// clean-up called the backup damaged (2026-12-25).
+func TestReadsWaitingForALock(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	r := restic.Repo{Bin: bin(t), URL: filepath.Join(dir, "repo"), Password: "p", Cache: filepath.Join(dir, "cache")}
+	if err := r.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Backup(ctx, []string{"hearth"}, "/data", strings.NewReader("the data"), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// check locks the repository for itself alone; stopped, it keeps it. It
+	// is quick, so it may be gone before it is stopped: then once more.
+	waited := false
+	for try := 0; try < 20 && !waited; try++ {
+		hold := exec.Command(r.Bin, "check")
+		hold.Env = append(os.Environ(), "RESTIC_REPOSITORY="+r.URL, "RESTIC_PASSWORD=p", "RESTIC_CACHE_DIR="+filepath.Join(dir, "other"))
+		if err := hold.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+			// A lock still being written has -tmp- in its name.
+			if locks, _ := os.ReadDir(filepath.Join(r.URL, "locks")); len(locks) > 0 && !strings.Contains(locks[0].Name(), "-tmp-") {
+				break
+			}
+		}
+		_ = hold.Process.Signal(syscall.SIGSTOP)
+		time.AfterFunc(3*time.Second, func() { _ = hold.Process.Signal(syscall.SIGCONT) })
+		start := time.Now()
+		var out bytes.Buffer
+		if err := r.Dump(ctx, "latest", "/data", &out); err != nil || out.String() != "the data" {
+			t.Fatalf("dump: %q, %v", out.String(), err)
+		}
+		waited = time.Since(start) > 2*time.Second
+		_ = hold.Wait()
+	}
+	if !waited {
+		t.Fatal("no dump waited: nothing was tried")
 	}
 }

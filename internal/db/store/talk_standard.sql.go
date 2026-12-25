@@ -345,6 +345,7 @@ SELECT x.seq, x.sender_id, x.kind, x.ref, x.body, x.created_at FROM talk_message
 WHERE x.room_id = $1 AND x.kind IN (1, 2, 3) AND x.seq <= $2
   AND x.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $3), 0)
   AND (x.ref = 0 OR x.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $3), 0))
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $3 AND g.room_id = $1 AND g.seq IN (x.seq, x.ref))
 ORDER BY x.seq DESC LIMIT $4
 `
 
@@ -366,7 +367,7 @@ type TalkRecentPlainRow struct {
 
 // The recent written messages of a Standard room, newest first, for the
 // Copilot: the chat (ref 0) and threads alike, edits as themselves; what
-// the person asking deleted with the chat is left out.
+// the person asking deleted with the chat, or removed, is left out.
 func (q *Queries) TalkRecentPlain(ctx context.Context, arg TalkRecentPlainParams) ([]TalkRecentPlainRow, error) {
 	rows, err := q.db.Query(ctx, talkRecentPlain,
 		arg.RoomID,
@@ -430,6 +431,10 @@ JOIN talk_rooms r ON r.id = m.room_id AND r.standard
 JOIN talk_messages x ON x.room_id = m.room_id
 WHERE m.user_id = $1 AND x.words IS NOT NULL
   AND x.seq > m.cleared_seq AND (x.ref = 0 OR x.ref > m.cleared_seq)
+  -- Nor what they removed, what refers to it, or an edit of a reply in a
+  -- thread they removed.
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = x.room_id AND g.seq IN (x.seq, x.ref,
+      (SELECT y.ref FROM talk_messages y WHERE x.kind = 2 AND y.room_id = x.room_id AND y.seq = x.ref)))
   AND to_tsvector('simple', x.words) @@ to_tsquery('simple', $2::text)
   AND ($3::bigint = 0 OR x.room_id = $3::bigint)
 ORDER BY x.created_at DESC, x.room_id, x.seq DESC

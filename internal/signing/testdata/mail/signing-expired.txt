@@ -9,4 +9,4 @@ From: Ada Obi (ada@example.org)
 
 -- 
 Sent for Ada Obi.
-Hearth, hearth.example.org
+Hearth Suite, hearth.example.org

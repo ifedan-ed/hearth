@@ -318,8 +318,14 @@ export function fold(id: number, reactions: Batch['reactions'], into: Map<number
 
 // removed: each room's deletions known, by the message named, to the
 // person who deleted it (only a message of theirs is taken away; the
-// server refuses any other, and the device checks it again here).
+// server refuses any other, and the device checks it again here), or
+// ANYONE for one the person removed for themselves (./removing).
+export const ANYONE = Infinity
 export const removed = new Map<number, Map<number, number>>()
+const isGone = (r: Map<number, number> | undefined, m: Msg) => {
+  const by = m.seq && r?.get(m.seq)
+  return by === ANYONE || by === m.sender
+}
 
 // hooks.edited gives messages their writers' edits (kind 2: the apps'
 // Edit). Set by ./edits, which is loaded with the first edit read: edits
@@ -337,7 +343,7 @@ export const hooks: {
 // when the room has neither).
 function kept(id: number, msgs: Msg[]): Msg[] {
   const r = removed.get(id)
-  const out = r?.size ? msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender) : msgs
+  const out = r?.size ? msgs.filter((m) => !isGone(r, m)) : msgs
   return hooks.edited ? hooks.edited(id, out) : out
 }
 
@@ -366,7 +372,7 @@ export function rekeep(id: number, r = removed.get(id)) {
     const ms = kept(id, t.messages)
     if (ms !== t.messages) setThread(id, root, { messages: ms })
     // The thread's own message deleted: the open panel says so.
-    if (t.root && r?.get(t.root.seq) === t.root.sender) setThread(id, root, { root: undefined, error: 'This message was deleted' })
+    if (t.root && isGone(r, t.root)) setThread(id, root, { root: undefined, error: 'This message was deleted' })
   }
 }
 
@@ -554,6 +560,9 @@ async function take(list: List) {
   setState({ rooms, calls: list.calls })
   // A chat the person deleted, back with a new message.
   if (rooms.some((r) => r.cleared)) void import('./cleared').then((m) => m.drop(rooms), () => {})
+  // Messages the person removed for themselves while this tab missed it.
+  const behind = rooms.filter((r) => roomStates.has(r.id) && r.removed !== prev.get(r.id)?.removed)
+  if (behind.length) void import('./removing').then((m) => m.catchUp(behind)).catch(() => {})
   staleCalls(rooms)
   void answerRequests(list.requests)
   // Messages to send later whose room's keys moved on: this device seals
@@ -743,7 +752,7 @@ export async function readThread(id: number, root: number) {
 
 // setThreadInfo changes a loaded root's thread line, in the chat and the
 // thread panel.
-function setThreadInfo(id: number, root: number, f: (t: Thread) => Thread) {
+export function setThreadInfo(id: number, root: number, f: (t: Thread) => Thread) {
   const rs = roomStates.get(id)
   if (rs?.messages.some((m) => m.seq === root)) {
     setRoom(id, { messages: rs.messages.map((m) => (m.seq === root ? { ...m, thread: f(m.thread ?? { replies: 0, lastAt: m.at, unread: 0 }) } : m)) })
@@ -1015,7 +1024,8 @@ export type TalkEvent = {
   call?: Call; ring?: boolean; rekey?: boolean; declined?: number
   // A reply's thread: its replies now and who is in it; a thread read;
   // a reply deleted: its root and the replies left.
-  replies?: number; following?: number[]; root?: number
+  // removed for the person alone: the messages (n: how many in all).
+  replies?: number; following?: number[]; root?: number; seqs?: number[]
   // bot: with typing, the server's Copilot writes (Standard rooms).
   bot?: string
 }
@@ -1158,6 +1168,9 @@ export function wire() {
       case 'thread_read':
         setThreadInfo(ev.room, ev.root!, (t) => ({ ...t, unread: 0 }))
         void refresh()
+        break
+      case 'removed':
+        void import('./removing').then((m) => m.onRemoved(ev))
         break
       default:
         void refresh()

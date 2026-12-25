@@ -63,3 +63,9 @@
 
 /* The sentence above the mailboxes that have no Hearth account. */
 .mailadm-unowned { margin: 0; color: var(--muted); }
+
+/* Outgoing mail: several relays, a line between them; what the test found
+   beside its button. */
+.mailadm-relay + .mailadm-relay { border-top: 1px solid var(--border); padding-top: 16px; }
+.mailadm-relay .choice label { min-width: 0; overflow-wrap: anywhere; }
+.mailadm-test { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

@@ -8,4 +8,4 @@ Enter it to open the document. It works for 10 minutes.
 
 -- 
 You opened a link to sign this document. If it was not you, ignore this mail.
-Hearth, cloud.example.org
+Hearth Suite, cloud.example.org

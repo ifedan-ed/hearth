@@ -56,6 +56,13 @@ export async function setPin(room: number, seq: number, pin: boolean) {
   await loadPins(room).catch(() => {})
 }
 
+// dropPins leaves out pins of messages the person removed for themselves
+// (./removing), as the server's list does.
+export function dropPins(room: number, seqs: number[]) {
+  const list = byRoom.get(room)
+  if (list) set(room, list.filter((p) => !seqs.includes(p.seq)))
+}
+
 // moved: chats whose pins changed while their bar was not shown; the list
 // they were read from may still say they have none.
 const moved = new Set<number>()

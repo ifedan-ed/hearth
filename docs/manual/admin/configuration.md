@@ -463,7 +463,7 @@ The sender address, a plain address such as `noreply@example.org`.
 
 ### MAIL_FROM_NAME
 
-Default: `Hearth`.
+Default: `Hearth Suite`.
 
 The sender's display name.
 
@@ -1185,9 +1185,9 @@ server of your own.
 Each service is off until you supply its own client ID and secret
 file. Set both on every Hearth process. Use an HTTPS `PUBLIC_URL`.
 For permissions, exact callback addresses and examples, see
-[Setting up meeting accounts](meetings.md).
+[Setting up meeting services](meetings.md).
 
-The meeting services below (the accounts, BigBlueButton and plugNmeet)
+The meeting services below (the accounts, BigBlueButton, Jitsi Meet and plugNmeet)
 can instead be entered in
 [Administration > Meetings](meetings.md#setting-up-a-service-on-this-page),
 which stores the secrets encrypted and applies them at the next start.
@@ -1337,8 +1337,8 @@ Refused: give the secret in a file with `JITSI_APP_SECRET_FILE`.
 
 ## Optional plugNmeet connection
 
-See [Connecting a plugNmeet server](calls.md#connecting-a-plugnmeet-server)
-for installation and checks. Leave the settings empty to keep the
+See [Configuring plugNmeet](meetings.md#configuring-plugnmeet) for
+installation and checks. Leave the settings empty to keep the
 connector off. With Talk enabled,
 set the URL and both credential files to offer plugNmeet in Calendar
 and Appointments. Set up the provider's
@@ -1389,7 +1389,7 @@ file. Visitors' browsers also need to trust the meeting server.
 Default: `false`.
 
 Set `true` once the meeting server runs plugNmeet's recorder (see
-[Recording plugNmeet meetings](calls.md#recording-plugnmeet-meetings)).
+[Recording plugNmeet meetings](meetings.md#recording-plugnmeet-meetings)).
 Organisers can then allow recording per meeting and per booking type;
 both stay off until they do. Finished recordings are saved to the
 organiser's Files under Recordings and deleted on the meeting server.

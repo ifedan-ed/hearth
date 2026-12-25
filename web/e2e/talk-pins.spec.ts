@@ -61,7 +61,7 @@ test('talk: a pinned message shows in the chat\'s bar for everyone, live', async
 
   // Deleted for everyone: its pin goes too, and the bar with it.
   await (await actions(ada.page, info, 'Meet at the north gate')).getByRole('button', { name: 'Delete' }).click()
-  await ada.page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()
+  await ada.page.getByRole('dialog', { name: 'Delete message' }).getByRole('button', { name: 'Delete for everyone' }).click()
   await expect(bar(ada.page)).toHaveCount(0)
   await expect(bar(ben.page)).toHaveCount(0)
   await shot(ben.page, info, 'tp4-deleted-unpinned')

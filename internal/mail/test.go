@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/smtp"
 	"net/textproto"
 	"strings"
 	"time"
@@ -82,6 +83,18 @@ func (m *Mailer) Test(ctx context.Context, to, instance string) (Answer, error) 
 // nothing. Administration, System shows it as the mail server's
 // reachability.
 func (m *Mailer) Ping(ctx context.Context) error {
+	return m.try(ctx, func(*smtp.Client) error { return nil })
+}
+
+// SignIn is Ping with the login: it shows that the server takes the user
+// name and password, sending nothing (Administration, Mailboxes, Outgoing
+// mail, Test connection).
+func (m *Mailer) SignIn(ctx context.Context) error {
+	return m.try(ctx, m.signIn)
+}
+
+// try opens the connection, does step on it and says goodbye.
+func (m *Mailer) try(ctx context.Context, step func(*smtp.Client) error) error {
 	if m == nil {
 		return ErrOff
 	}
@@ -92,5 +105,8 @@ func (m *Mailer) Ping(ctx context.Context) error {
 		return err
 	}
 	defer c.Close()
+	if err := step(c); err != nil {
+		return err
+	}
 	return c.Quit()
 }

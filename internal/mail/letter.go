@@ -37,6 +37,15 @@ import (
 //go:embed logo.png
 var logoPNG []byte
 
+// Suite is what mails call the installation: name, the one its admin gave
+// it, or Hearth Suite where nobody did.
+func Suite(name string) string {
+	if name == "" || name == "Hearth" {
+		return "Hearth Suite"
+	}
+	return name
+}
+
 // LogoCID is the Content-ID of the mark inside a letter.
 const LogoCID = "hearth-logo"
 
@@ -212,8 +221,8 @@ var letterText = texttemplate.Must(texttemplate.New("t").Funcs(funcs).Parse(`{{.
 {{end}}
 {{"-- "}}
 {{.Why}}
-{{if .Site}}Hearth, {{.Host}}
-{{else}}Hearth
+{{if .Site}}Hearth Suite, {{.Host}}
+{{else}}Hearth Suite
 {{end}}`))
 
 var letterHTML = htmltemplate.Must(htmltemplate.New("h").Funcs(funcs).Parse(`<!doctype html>
@@ -251,7 +260,7 @@ a { text-decoration: none; }
 <tr><td class="hx-pad" style="padding:0 4px 16px">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td valign="middle" style="padding-right:10px"><img src="{{.Logo}}" width="28" height="28" alt="" style="display:block;width:28px;height:28px;border:0;border-radius:6px"></td>
-<td valign="middle" class="hx-foot" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:28px;color:#242424">Hearth</td>
+<td valign="middle" class="hx-foot" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:28px;color:#242424">Hearth Suite</td>
 </tr></table>
 </td></tr>
 <tr><td>
@@ -289,7 +298,7 @@ a { text-decoration: none; }
 </table>
 </td></tr>
 <tr><td class="hx-pad hx-foot" style="padding:16px 4px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#707070">
-{{.Why}}{{if .Site}}<br>Hearth, {{.Host}}{{end}}
+{{.Why}}{{if .Site}}<br>Hearth Suite, {{.Host}}{{end}}
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->

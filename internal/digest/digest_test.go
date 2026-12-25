@@ -736,7 +736,7 @@ func TestSendIfDue(t *testing.T) {
 	if err := s.Preview(ctx, "ada@example.org"); err != nil {
 		t.Fatal(err)
 	}
-	if last := m.sent[len(m.sent)-1]; last.To != "ada@example.org" || !strings.HasPrefix(last.Subject, "Preview: Hearth weekly summary") {
+	if last := m.sent[len(m.sent)-1]; last.To != "ada@example.org" || !strings.HasPrefix(last.Subject, "Preview: Hearth Suite weekly summary") {
 		t.Fatalf("preview %+v", last)
 	}
 }

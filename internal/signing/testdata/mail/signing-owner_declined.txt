@@ -13,4 +13,4 @@ https://hearth.example.org/sign/abc
 
 -- 
 Sent for Ada Obi.
-Hearth, hearth.example.org
+Hearth Suite, hearth.example.org

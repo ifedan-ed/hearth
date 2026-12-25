@@ -127,6 +127,7 @@ JOIN talk_messages m ON m.room_id = d.room_id AND m.seq = d.seq
 WHERE d.room_id = $1 AND d.kind = $2 AND d.seq < $3
   AND d.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $4), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $4), 0))
+  AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $4 AND g.room_id = $1 AND g.seq IN (m.seq, m.ref))
 ORDER BY d.seq DESC LIMIT $5
 `
 

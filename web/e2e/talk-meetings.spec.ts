@@ -1,7 +1,7 @@
 // Talk meetings (internal/talk meetings.go; docs/decisions.md, "Talk
 // meetings for events and bookings"), at desktop, phone and iPhone
-// (WebKit) sizes: the organiser turns on "Add Talk meeting" in an event
-// and saves; the event then carries the link and a Join button; the link
+// (WebKit) sizes: the organiser chooses Hearth Talk under Video
+// meeting in an event and saves; the event then carries the link and a Join button; the link
 // opened in a second browser with nobody signed in asks for a name and
 // joins as a guest; the organiser opens it too and joins as themselves.
 // With E2E_CALLS=1 (a real LiveKit, scripts/e2e-server.sh): the guest
@@ -65,14 +65,14 @@ test('Calendar keeps the draft when a meeting needs a different repeat choice', 
   // An individual exception cannot own a room. Keep the request to
   // create one so the organiser can apply it to the whole series.
   await open()
-  const add = editor.getByRole('switch', { name: 'Add Talk meeting' })
-  await add.click()
+  const add = editor.getByLabel('Video meeting', { exact: true })
+  await add.selectOption({ label: 'Hearth Talk' })
   const refused = await save('This event')
   expect(refused.status()).toBe(422)
   expect((await refused.json()).code).toBe('meeting_occurrence')
   await expect(alert).toContainText('All events')
   await expect(alert).toBeInViewport()
-  await expect(add).toHaveAttribute('aria-checked', 'true')
+  await expect(add).toHaveValue('new')
   expect((await owner.call('GET', path)).etag).toBe(original.etag)
   expect((await save('All events')).status()).toBe(200)
   await expect(editor).toBeHidden()
@@ -310,12 +310,12 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
   await page.getByRole('button', { name: new RegExp(`^${title},`) }).click()
   const ed = page.getByRole('dialog', { name: 'Edit event' })
   await expect(ed).toBeVisible()
-  const sw = ed.getByRole('switch', { name: 'Add Talk meeting' })
+  const sw = ed.getByLabel('Video meeting', { exact: true })
   if (!calls) {
     // Talk can be available for chat while calls are off. Editing the
     // event must still work without adding a meeting to the invitation.
     await expect(ed.getByLabel('Title')).toHaveValue(title)
-    await expect(sw).toHaveCount(0)
+    await expect(sw.getByRole('option', { name: 'Hearth Talk' })).toHaveCount(0)
     await expect(ed.getByRole('link', { name: 'Join' })).toHaveCount(0)
     await ed.getByLabel('Location', { exact: true }).fill('Room 4')
     await ed.getByRole('button', { name: 'Save', exact: true }).first().click()
@@ -330,8 +330,8 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     return
   }
   await sw.scrollIntoViewIfNeeded()
-  await sw.click()
-  await expect(sw).toHaveAttribute('aria-checked', 'true')
+  await sw.selectOption({ label: 'Hearth Talk' })
+  await expect(sw).toHaveValue('new')
   await shot(page, info, 'm0-event-meeting-switch')
   await page.getByRole('button', { name: 'Save', exact: true }).first().click()
   await expect(ed).toBeHidden()

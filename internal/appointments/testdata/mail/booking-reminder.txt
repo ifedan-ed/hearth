@@ -12,5 +12,5 @@ Change or cancel:
 https://cloud.example.org/p/booking/tok
 
 -- 
-You booked this time with Ada Obi on Hearth.
-Hearth, cloud.example.org
+You booked this time with Ada Obi on Hearth Suite.
+Hearth Suite, cloud.example.org

@@ -61,6 +61,7 @@ var notSealed = map[string]string{
 	"index_ocr_pages.hash":              isHash,
 	"index_parts.hash":                  isHash,
 	"index_texts.hash":                  isHash,
+	"interview_people.token_hash":       isHash, // an applicant's or interviewer's link, looked up by it
 	"invites.token_hash":                isHash,
 	"mail_blobs.data":                   isContent,
 	"mail_signature_pictures.data":      isContent,
