@@ -41,6 +41,12 @@ jobs:
         run: |
           [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $VERSION"; exit 1; }
           if gh release view "$VERSION" >/dev/null 2>&1; then echo "$VERSION is released already"; exit 1; fi
+      - name: It may publish
+        if: inputs.publish
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:check" "$IMAGE:latest" || {
+            echo "::error::Give this repository the role Write in the package's settings, Manage Actions access"; exit 1; }
       - name: Room for the build
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; df -h /
       - name: Build
@@ -58,7 +64,6 @@ jobs:
       - name: Publish
         if: inputs.publish
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
           docker push "$IMAGE:$VERSION"
           docker push "$IMAGE:latest"
