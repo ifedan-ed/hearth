@@ -86,12 +86,13 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
 
   // From: every identity of every account, grouped when there are several.
   const groups = new Map<string, { label: string, options: { value: string, label: string }[] }>()
-  for (const { acct, identity } of allIdentities()) {
+  const senders = allIdentities()
+  for (const { acct, identity } of senders) {
     const g = groups.get(acct) ?? { label: account(acct)?.username ?? acct, options: [] }
     g.options.push({ value: `${acct}|${identity.id}`, label: identity.name ? `${identity.name} <${identity.email}>` : identity.email })
     groups.set(acct, g)
   }
-  const fromCount = [...groups.values()].reduce((n, g) => n + g.options.length, 0)
+  const fromCount = senders.length
   const fromValue = `${draft.account}|${identityFor(draft.account, draft.identityId)?.id ?? ''}`
   const setFrom = (value: string) => {
     const [acct, identityId] = value.split('|')
@@ -203,18 +204,15 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   // reference; this one closes, the mail beside it stays.
   const popOut = async () => {
     flush()
-    if (isEmpty(draft)) {
-      leave()
-      window.open('/mail/compose?window=1', '_blank', 'popup,width=900,height=800')
-      return
+    let which = ''
+    if (!isEmpty(draft)) {
+      if (!(await persist()) || !draft.savedId || !draft.savedAccount) {
+        showError('The draft could not be saved, so it stays here.')
+        return
+      }
+      which = `&draft=${encodeURIComponent(`${draft.savedAccount}:${draft.savedId}`)}`
     }
-    const kept = await persist()
-    const d = draft
-    if (!kept || !d.savedId || !d.savedAccount) {
-      showError('The draft could not be saved, so it stays here.')
-      return
-    }
-    window.open(`/mail/compose?window=1&draft=${encodeURIComponent(`${d.savedAccount}:${d.savedId}`)}`, '_blank', 'popup,width=900,height=800')
+    window.open(`/mail/compose?window=1${which}`, '_blank', 'popup,width=900,height=800')
     leave()
   }
   const onKey = (e: KeyboardEvent) => {

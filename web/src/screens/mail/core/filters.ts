@@ -6,7 +6,8 @@
  * this module keeps that true whenever either is changed.
  */
 import { client, handleError, isGroup } from './state'
-import { buildScript, emptyFilters, hasOwnFilters, readScript, ruleQuery, SCRIPT_NAME, type Filters, type Rule } from './sieve'
+import { buildScript, emptyFilters, hasOwnFilters, LIST_ID, readScript, ruleMatches, ruleQuery, SCRIPT_NAME, type Filters, type Rule } from './sieve'
+import type { Email } from './types'
 import { ensureRoleMailbox, refreshAccount, roleMailbox, setOrThrow } from './store'
 
 const SIEVE = 'urn:ietf:params:jmap:sieve'
@@ -111,18 +112,41 @@ export async function saveVacation(acct: string, v: Vacation) {
   if (loaded.ours || hasOwnFilters(loaded.filters) || (v.isEnabled && loaded.foreign)) await write(acct, { ...loaded.filters, vacation: v.isEnabled }, loaded)
 }
 
+/**
+ * Move the Inbox's mail from or for a new rule, some hundred messages at a
+ * time until none is left. The mail server's search is wider than a rule
+ * (it finds a word in a sender's name too), so what it finds is moved only
+ * when `is` agrees: mail the rule would not have moved stays.
+ */
+async function moveFound(acct: string, inbox: string, found: Record<string, unknown>, is: (e: Email) => boolean, patch: Record<string, unknown>, more: string[] = []): Promise<number> {
+  const c = client(acct)
+  let moved = 0
+  for (let stay = 0; ;) {
+    const r = await c.request([
+      ['Email/query', { accountId: c.accountId, filter: { operator: 'AND', conditions: [{ inMailbox: inbox }, found] }, sort: [{ property: 'receivedAt', isAscending: false }], position: stay, limit: 250 }, 'q'],
+      ['Email/get', { accountId: c.accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['id', 'from', 'to', 'cc', 'subject', ...more] }, 'g'],
+    ])
+    const list = r.g.args.list as Email[]
+    if (list.length === 0) return moved
+    const ids = list.filter(is).map((e) => e.id)
+    // Those moved leave the search: the next page starts after those that stay.
+    stay += list.length - ids.length
+    if (ids.length) await setOrThrow(acct, { update: Object.fromEntries(ids.map((id) => [id, patch])) })
+    moved += ids.length
+  }
+}
+
 /** Move what is already in the Inbox and matches a new rule. */
 export async function applyToInbox(acct: string, rule: Rule): Promise<number> {
   const inbox = roleMailbox(acct, 'inbox')
   if (!inbox) return 0
-  const c = client(acct)
-  const r = await c.request([['Email/query', { accountId: c.accountId, filter: { operator: 'AND', conditions: [{ inMailbox: inbox.id }, ruleQuery(rule)] }, limit: 500 }, 'q']])
-  const ids = r.q.args.ids as string[]
-  if (ids.length === 0) return 0
-  const patch = { [`mailboxIds/${inbox.id}`]: null, [`mailboxIds/${rule.folderId}`]: true, ...(rule.markRead ? { 'keywords/$seen': true } : {}) }
-  await setOrThrow(acct, { update: Object.fromEntries(ids.map((id) => [id, patch])) })
-  void refreshAccount(acct)
-  return ids.length
+  if (rule.folderId === inbox.id) return 0
+  const moved = await moveFound(acct, inbox.id, ruleQuery(rule), (e) => ruleMatches(rule, e),
+    { [`mailboxIds/${inbox.id}`]: null, [`mailboxIds/${rule.folderId}`]: true, ...(rule.markRead ? { 'keywords/$seen': true } : {}) },
+    // A header of its own makes an IMAP server read the whole message: asked for only by such a rule.
+    rule.field === 'list' ? [LIST_ID] : [])
+  if (moved) void refreshAccount(acct)
+  return moved
 }
 
 /**
@@ -135,11 +159,9 @@ export async function blockSender(acct: string, address: string) {
   try {
     const junk = await ensureRoleMailbox(acct, 'junk', 'Junk')
     const inbox = roleMailbox(acct, 'inbox')
-    const c = client(acct)
-    const r = await c.request([['Email/query', { accountId: c.accountId, filter: { from: email, ...(inbox ? { inMailbox: inbox.id } : {}) }, limit: 500 }, 'q']])
-    const ids = r.q.args.ids as string[]
-    const patch = { ...(inbox ? { [`mailboxIds/${inbox.id}`]: null } : {}), [`mailboxIds/${junk}`]: true }
-    if (ids.length) await setOrThrow(acct, { update: Object.fromEntries(ids.map((id) => [id, patch])) })
+    if (!inbox) return
+    await moveFound(acct, inbox.id, { from: email }, (e) => (e.from ?? []).some((a) => a.email.toLowerCase() === email),
+      { [`mailboxIds/${inbox.id}`]: null, [`mailboxIds/${junk}`]: true })
     void refreshAccount(acct)
   } catch (e) {
     handleError(e, acct)

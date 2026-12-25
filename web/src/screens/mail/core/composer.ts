@@ -13,7 +13,7 @@ import { viewAccount } from './store'
 import * as nc from './api'
 import { cancelScheduled, identityFor, ownAddresses, saveDraft, send, sendLater as scheduleSend, type Answering, type SentInfo } from './outgoing'
 import { whenText } from './when'
-import { escapeHtml, htmlBodyOf, htmlText, looksLikeHtml, prepareText, quoteHtml, toFragment } from './html'
+import { cidName, escapeHtml, htmlBodyOf, htmlText, looksLikeHtml, picturesIn, prepareText, quoteHtml, toFragment } from './html'
 import { parseMailto } from './mailto'
 import { holdPage } from '../../../lib/stale'
 
@@ -128,12 +128,12 @@ export function quoteBodyOf(email: Email, cids: Record<string, string> = {}): st
  * Gmail does). A picture that cannot be fetched is left out.
  */
 async function quotedPictures(email: Email): Promise<ComposeAttachment[]> {
-  const body = `${htmlBodyOf(email)}${partValue(email, email.textBody, 'text/plain')}`
-  const parts = (email.attachments ?? []).filter((p) => p.cid && p.blobId && body.includes(`cid:${p.cid.replace(/^<|>$/g, '')}`))
+  const shown = picturesIn(`${htmlBodyOf(email)}${partValue(email, email.textBody, 'text/plain')}`)
+  const parts = (email.attachments ?? []).filter((p) => p.cid && p.blobId && shown.has(cidName(p.cid)))
   const pictures = await Promise.all(parts.map(async (p, i): Promise<ComposeAttachment | null> => {
     try {
       const src = await client(email.acct).blobObjectUrl(p.blobId!, p.name ?? 'picture', p.type)
-      return { key: `q-${i}`, name: p.name ?? 'picture', type: p.type, size: p.size, blobId: p.blobId!, acct: email.acct, mode: 'attach', state: 'ready', cid: p.cid!.replace(/^<|>$/g, ''), src }
+      return { key: `q-${i}`, name: p.name ?? 'picture', type: p.type, size: p.size, blobId: p.blobId!, acct: email.acct, mode: 'attach', state: 'ready', cid: cidName(p.cid!), src }
     } catch {
       return null
     }

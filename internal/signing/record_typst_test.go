@@ -101,7 +101,7 @@ func TestRecordTypstHostile(t *testing.T) {
 	if !strings.Contains(string(hostile), "/AFRelationship /Data") {
 		t.Error("the trail is not an associated file")
 	}
-	if got := attachedJSON(hostile, trail.Format); string(got) != strings.TrimSpace(string(js)) {
+	if got, _ := attachedJSON(context.Background(), hostile, trail.Format); string(got) != strings.TrimSpace(string(js)) {
 		t.Errorf("the attached trail is not the trail given (%d bytes, want %d)", len(got), len(js))
 	}
 	if text, ok := pdfText(t, hostile); ok {

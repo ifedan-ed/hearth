@@ -5,7 +5,7 @@
 import type { Email, EmailAddress, Identity } from './types'
 import { baseSubject, fileSize, longDate } from './format'
 import { displayName, formatAddress } from './address'
-import { escapeHtml } from './html'
+import { attachedFiles, escapeHtml } from './html'
 import type { MessageKind, Placed } from './signatures'
 
 export interface ComposeAttachment {
@@ -208,10 +208,10 @@ export function replyDraft(kind: ReplyKind, original: Email, quote: string, iden
       `To: ${(original.to ?? []).map(formatAddress).join(', ')}`,
     ]
     draft.html = answerHtml(`<p>${header.map(escapeHtml).join('<br>')}</p>${quote}`, signature)
-    // Only pictures with a Content-ID can travel in the quoted body.
-    // Keep the others as files, just as the reader shows them.
-    draft.attachments = (original.attachments ?? [])
-      .filter((p) => p.blobId && !(p.disposition === 'inline' && p.cid && /^image\//i.test(p.type)))
+    // The pictures the text shows travel in the quoted body; the rest go
+    // as files, just as the reader shows them.
+    draft.attachments = attachedFiles(original)
+      .filter((p) => p.blobId)
       .map((p, i) => ({ key: `fwd-${i}`, name: p.name ?? 'attachment', type: p.type, size: p.size, blobId: p.blobId!, acct: original.acct, mode: 'attach', state: 'ready' }))
   } else {
     draft.subject = `Re: ${subject}`

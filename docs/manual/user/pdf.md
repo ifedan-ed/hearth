@@ -502,7 +502,8 @@ To merge PDFs:
 
 1. Open the PDF app and click Merge.
 2. Add PDFs and put them in order.
-3. Name the new file and click Merge.
+3. Name the new file and click Merge. The PDFs can be 2 GB at most
+   together.
 
 To convert a document, spreadsheet or presentation, select the file in
 Files, open the PDF section of its details, and click Convert to PDF. You
@@ -728,7 +729,9 @@ to fill carry a small mark.
 
 Signing > Verify checks every signature in a PDF: that the file is
 unchanged since signing, who signed with which certificate, when, and
-what changed afterwards. It also checks a signing certificate's trail.
+what changed afterwards. It also checks a signing certificate's trail. A PDF
+with hundreds of thousands of attachments is not searched for a trail:
+Verify says so, and checks its signatures all the same.
 The Signatures section of a PDF's details in Files has the same check.
 
 > Note: How far Hearth's signatures meet legal requirements depends on

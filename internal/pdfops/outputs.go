@@ -329,6 +329,10 @@ func (s *Service) Properties(ctx context.Context, u files.User, id int64) (PDFPr
 	return p, nil
 }
 
+// ErrAttachments refuses to save attachments that unpack to more than the
+// engine writes out in one job (pdf/src/extra.rs, MAX_WRITTEN).
+var ErrAttachments = fault.New(413, "too_large", "These attachments are too large together (2 GB at most). Save them one at a time.")
+
 // SaveAttachments saves the PDF's attachments (the 1-based indexes in
 // which, or all) as files next to it, under their own names made safe.
 func (s *Service) SaveAttachments(ctx context.Context, u files.User, id int64, which []int) (PDFMade, error) {
@@ -359,9 +363,14 @@ func (s *Service) SaveAttachments(ctx context.Context, u files.User, id int64, w
 			File  string `json:"file"`
 			Error string `json:"error"`
 		} `json:"attachments"`
+		TooMuch bool `json:"too_much"`
 	}
 	if err := rep.First(0, &r); err != nil {
 		return PDFMade{}, err
+	}
+	// Said before any is saved, never some of them without a word.
+	if r.TooMuch {
+		return PDFMade{}, ErrAttachments
 	}
 	made := PDFMade{Files: []files.Node{}}
 	for _, at := range r.Attachments {

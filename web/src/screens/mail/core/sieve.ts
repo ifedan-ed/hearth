@@ -13,6 +13,7 @@
  * the user may have a script of their own: while either is in use, this
  * script includes it, so turning on a rule never turns them off.
  */
+import type { Email } from './types'
 
 export type RuleField = 'from' | 'to' | 'subject' | 'list'
 
@@ -106,5 +107,19 @@ export function ruleQuery(r: Pick<Rule, 'field' | 'value'>): Record<string, unkn
     case 'to': return { operator: 'OR', conditions: [{ to: r.value }, { cc: r.value }] }
     case 'subject': return { subject: r.value }
     case 'list': return { header: ['List-Id', r.value] }
+  }
+}
+
+/** The property a message's List-Id header is read by. */
+export const LIST_ID = 'header:List-Id:asText'
+
+/** Whether the script's own test for a rule would match a message ("contains", letter case aside). */
+export function ruleMatches(r: Pick<Rule, 'field' | 'value'>, e: Pick<Email, 'from' | 'to' | 'cc' | 'subject'> & { [LIST_ID]?: string | null }): boolean {
+  const has = (s: string | null | undefined) => !!s && s.toLowerCase().includes(r.value.toLowerCase())
+  switch (r.field) {
+    case 'from': return (e.from ?? []).some((a) => has(a.email))
+    case 'to': return [...(e.to ?? []), ...(e.cc ?? [])].some((a) => has(a.email))
+    case 'subject': return has(e.subject)
+    case 'list': return has(e[LIST_ID])
   }
 }

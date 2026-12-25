@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -32,13 +33,25 @@ const saveWidth = 4
 // invitation card, not a file (the reader leaves it out the same way).
 var calendarType = regexp.MustCompile(`(?i)^text/calendar`)
 
-// savable are a message's attachments as the reader lists them: inline
-// pictures shown in the text and an invitation's unnamed calendar part
-// are not files to save.
+// cidRef finds the pictures a message's HTML shows (cid:<Content-ID>).
+var cidRef = regexp.MustCompile(`(?i)cid:([^\s"'<>)]+)`)
+
+// savable are a message's attachments as the reader lists them (web
+// core/html.ts attachedFiles): pictures shown in the text and an
+// invitation's unnamed calendar part are not files to save. An inline
+// picture no text shows is one, and so is a PDF sent inline (Apple Mail
+// sends both).
 func savable(e jmap.Email) []jmap.BodyPart {
+	shown := map[string]bool{}
+	for _, p := range e.HTMLBody {
+		for _, m := range cidRef.FindAllStringSubmatch(e.BodyValues[p.PartID].Value, -1) {
+			shown[cidName(strings.ReplaceAll(m[1], "&amp;", "&"))] = true
+		}
+	}
 	var out []jmap.BodyPart
 	for _, p := range e.Attachments {
-		if p.BlobID == "" || (p.Disposition == "inline" && p.Cid != "") || (calendarType.MatchString(p.Type) && p.Name == "") {
+		picture := p.Disposition == "inline" && strings.HasPrefix(strings.ToLower(p.Type), "image/") && shown[cidName(p.Cid)]
+		if p.BlobID == "" || picture || (calendarType.MatchString(p.Type) && p.Name == "") {
 			continue
 		}
 		out = append(out, p)
@@ -46,8 +59,19 @@ func savable(e jmap.Email) []jmap.BodyPart {
 	return out
 }
 
+// cidName is a Content-ID, or a cid: address, as the two are compared:
+// without its brackets, percent-encoding undone (RFC 2392).
+func cidName(s string) string {
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">")
+	if d, err := url.PathUnescape(s); err == nil {
+		return d
+	}
+	return s
+}
+
 // attachmentsOf reads one message's sender and attachments; shared names
 // the group mailbox it is in, "" the person's own (groups.go accountIn).
+// Its HTML comes too, to tell the pictures it shows from files (savable).
 func (s *Service) attachmentsOf(ctx context.Context, a MailAccount, shared, emailID string) (jmap.Email, error) {
 	var got struct{ List []jmap.Email }
 	err := s.checked(ctx, a, func(c jmap.Conn) error {
@@ -60,7 +84,7 @@ func (s *Service) attachmentsOf(ctx context.Context, a MailAccount, shared, emai
 			return err
 		}
 		r, err := jmap.Run(ctx, c, jmap.Using, jmap.Call("Email/get", map[string]any{"accountId": acct, "ids": []string{emailID},
-			"properties":     []string{"id", "from", "subject", "attachments"},
+			"properties": []string{"id", "from", "subject", "attachments", "htmlBody", "bodyValues"}, "fetchHTMLBodyValues": true,
 			"bodyProperties": []string{"partId", "blobId", "size", "name", "type", "disposition", "cid"}}, "e"))
 		if err != nil {
 			return err

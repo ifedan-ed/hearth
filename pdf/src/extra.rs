@@ -21,11 +21,17 @@ use crate::sign::inside;
 /// The most attachments one job writes out: each is a file Hearth saves.
 const MAX_ATTACHMENTS: usize = 500;
 
+/// The most bytes one job writes out in all. Each attachment may unpack to
+/// a gigabyte, and hundreds may share one packed stream of a megabyte: a
+/// file made so would fill the server's disk before its time is up.
+const MAX_WRITTEN: usize = 2 << 30;
+
 /// `hearth_attachments {path, password?, out_dir?, which?}`: the
 /// attachments of the PDF at `path` (document-level ones and those of
 /// file attachment comments), each with its name, description and size.
 /// With `out_dir`, each one (or only the 1-based indexes in `which`) is
-/// written there as `<index>.bin`, and its entry names that file.
+/// written there as `<index>.bin`, and its entry names that file; when they
+/// come to more than MAX_WRITTEN, the answer is `too_much` and no list.
 pub fn attachments(root: &Path, a: &Value) -> Result<Value, String> {
     let rel = a["path"].as_str().ok_or("path is required")?;
     let bytes = Arc::new(std::fs::read(inside(root, rel)?).map_err(|e| format!("{rel}: {e}"))?);
@@ -37,6 +43,7 @@ pub fn attachments(root: &Path, a: &Value) -> Result<Value, String> {
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
+    let mut written = 0;
     let mut list = Vec::new();
     for (i, att) in info.attachments.iter().take(MAX_ATTACHMENTS).enumerate() {
         let n = i + 1;
@@ -50,6 +57,10 @@ pub fn attachments(root: &Path, a: &Value) -> Result<Value, String> {
         if let (Some(dir), true) = (&out, which.as_ref().is_none_or(|w| w.contains(&n))) {
             match pdfcraft_render::attachment_data(&bytes, password, att) {
                 Ok(data) => {
+                    written += data.len();
+                    if written > MAX_WRITTEN {
+                        return Ok(json!({ "attachments": [], "too_much": true }));
+                    }
                     let file = format!("{n}.bin");
                     std::fs::write(dir.join(&file), &data).map_err(|e| format!("{file}: {e}"))?;
                     entry["file"] = json!(file);

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { composeHref, followMailtoLinks, openMailto } from '../../lib/mailtoLinks'
 import { Icon } from '../../ui/icons'
 import { composeFromMailto } from './core/composer'
-import { fillFrame, htmlBodyOf, looksLikeHtml, prepareHtml, prepareText, type FrameTheme } from './core/html'
+import { cidName, fillFrame, htmlBodyOf, looksLikeHtml, prepareHtml, prepareText, type FrameTheme } from './core/html'
 import { client } from './core/state'
 import type { Email } from './core/types'
 
@@ -21,7 +21,7 @@ export function useCids(email: Email): Record<string, string> {
     if (parts.length === 0) return
     void Promise.all(parts.map(async (p) => {
       try {
-        return [p.cid!.replace(/^<|>$/g, ''), await client(email.acct).blobObjectUrl(p.blobId!, p.name ?? 'image', p.type)] as const
+        return [cidName(p.cid!), await client(email.acct).blobObjectUrl(p.blobId!, p.name ?? 'image', p.type)] as const
       } catch {
         // A missing inline picture leaves a gap; the rest still shows.
         return null

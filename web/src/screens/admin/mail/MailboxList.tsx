@@ -28,8 +28,15 @@ type Assignment = { address: string; person: string; from?: string; connected: b
 
 /** The people who may own a mailbox: members, not guests, not disabled. */
 function usePeople(): Person[] {
-  const people = useData(() => api<Schemas['UsersListOutputBody']>('GET', '/admin/users?limit=200'))
-  return (people.data?.users ?? []).filter((u) => u.kind === 'user' && !u.disabled)
+  const people = useData(async () => {
+    const all: Schemas['UsersListOutputBody']['users'] = []
+    for (;;) {
+      const page = await api<Schemas['UsersListOutputBody']>('GET', `/admin/users?limit=200&offset=${all?.length ?? 0}`)
+      all?.push(...(page.users ?? []))
+      if (!page.users?.length || (all?.length ?? 0) >= page.total) return all
+    }
+  })
+  return (people.data ?? []).filter((u) => u.kind === 'user' && !u.disabled)
     .map((u) => ({ id: u.id, name: u.displayName ? `${u.displayName} (${u.username})` : u.username }))
 }
 
@@ -115,7 +122,7 @@ function NewMailbox({ domain, people, open, onClose, onMade }: { domain: Domain;
           <Field label="Name" maxLength={128} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} />
           <PasswordField label="Password" required minLength={8} maxLength={256} autoComplete="new-password" value={f.password}
             onChange={(e) => setF({ ...f, password: e.target.value })} />
-          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step={0.5} placeholder="Server's own" value={f.quota}
+          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={f.quota}
             onChange={(e) => setF({ ...f, quota: e.target.value })} />
           <PersonSelect id="mailadm-new-owner" people={people} value={f.owner} onChange={(owner) => setF({ ...f, owner })} />
           <ErrorText error={make.error} />
@@ -191,7 +198,7 @@ function MailboxDialog({ box, people, onClose, onChanged }: { box: Mailbox; peop
         )}
         <form id="mailadm-mailbox" className="stack" onSubmit={save}>
           <Field label="Name" maxLength={128} disabled={member} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} />
-          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step={0.5} placeholder="Server's own" value={f.quota}
+          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={f.quota}
             onChange={(e) => setF({ ...f, quota: e.target.value })} />
           <p className="muted mailadm-use">{`Used ${usage(box.usedBytes, 0)}`}</p>
           <AddressChips label="Aliases" value={f.aliases} placeholder={`name@${domain}`} onChange={(aliases) => setF({ ...f, aliases })} />

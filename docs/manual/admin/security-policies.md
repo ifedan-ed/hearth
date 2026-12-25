@@ -142,12 +142,13 @@ longer sign them in.
 ## Limiting other mailboxes
 
 Other mailboxes limits which mailboxes people may add to Mail beside the
-Hearth Mail mailbox Hearth made for them:
+Hearth Mail mailbox Hearth made for them and the ones an administrator
+assigned to them:
 
 - Any: no limit.
 - Allowed domains only: only addresses on the domains you list under
   Allowed domains (comma-separated).
-- Organisation mail only: none besides their own Hearth Mail mailbox.
+- Organisation mail only: none besides those Hearth Mail mailboxes.
 
 A mailbox the policy does not allow is refused when someone adds it. One
 added before is switched off: it reads "Switched off by your

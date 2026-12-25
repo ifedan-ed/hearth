@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -144,6 +145,22 @@ func TestMailAdmin(t *testing.T) {
 	mem := must(t, admin.do("GET", "/api/v1/admin/mail/groups/"+gid+"/members", nil), 200).body["members"].([]any)
 	if len(mem) != 1 || mem[0].(map[string]any)["address"] != ann {
 		t.Fatalf("members: %v", mem)
+	}
+	// More members than the mail server takes questions at once (16).
+	many, nurses := []string{ann}, []string{}
+	for i := range 20 {
+		name := fmt.Sprintf("nurse%d", i)
+		id := must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": name, "fullName": name, "password": "a-long-password-5", "quotaMb": 0}), 201).body["id"].(string)
+		many, nurses = append(many, name+"@"+dom), append(nurses, id)
+	}
+	for _, want := range [][]string{many, {ann}} {
+		must(t, admin.do("PUT", "/api/v1/admin/mail/groups/"+gid+"/members", map[string]any{"members": want}), 204)
+		if mem := must(t, admin.do("GET", "/api/v1/admin/mail/groups/"+gid+"/members", nil), 200).body["members"].([]any); len(mem) != len(want) {
+			t.Fatalf("%d members, want %d", len(mem), len(want))
+		}
+	}
+	for _, id := range nurses {
+		must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+id, nil), 204)
 	}
 	must(t, admin.do("PUT", "/api/v1/admin/mail/groups/"+gid, map[string]any{"fullName": "Ward 4", "quotaMb": 60, "aliases": []string{"ward4@" + dom}}), 204)
 	if gr := findBy(must(t, admin.do("GET", base+"/contents", nil), 200).body["groups"], "id", gid); gr == nil || gr["name"] != "Ward 4" || gr["quotaMb"] != float64(60) {

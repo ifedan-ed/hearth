@@ -68,9 +68,11 @@ While the hold is on, nothing of the person's is deleted for good:
 - their account cannot be deleted;
 - mail: requests through Hearth that would destroy messages are refused
   for every mailbox they have connected. Moving mail to the trash still
-  works. Their Hearth Mail mailbox made by Hearth also gets a hold on the
-  mail server itself, which then holds it for every mail program; the
-  list says "Mail held" once it is in place;
+  works. Their Hearth Mail mailboxes, the one Hearth made and those
+  assigned to them, also get a hold on the mail server itself, which then
+  holds them for every mail program; the list says "Mail held" once it is
+  in place. A mailbox given to them during the hold joins it within the
+  hour;
 - Talk: their deletions of messages are refused, so every message they
   sent stays.
 

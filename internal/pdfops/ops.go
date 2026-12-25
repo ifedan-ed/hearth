@@ -1391,10 +1391,14 @@ func (s *Service) Merge(ctx context.Context, u files.User, ids []int64, folder, 
 	}
 	defer j.Close()
 	var paths []string
+	var total int64
 	for i, id := range ids {
 		n, err := s.node(ctx, u, id, false)
 		if err != nil {
 			return files.Node{}, err
+		}
+		if total += n.Size; total > maxStaged {
+			return files.Node{}, ErrTooMuch
 		}
 		p := "in" + strconv.Itoa(i) + ".pdf"
 		if err := s.stage(ctx, u, j, n, p); err != nil {
@@ -1407,6 +1411,14 @@ func (s *Service) Merge(ctx context.Context, u files.User, ids []int64, folder, 
 	}
 	return s.writeNew(ctx, u, j, "out.pdf", folder, pdfName(name))
 }
+
+// maxStaged bounds what one job copies into its folder when it takes many
+// files (a merge, a PDF of pictures): each may be MaxInput, and a hundred
+// of those would fill the server's disk for everyone.
+const maxStaged = 2 << 30
+
+// ErrTooMuch refuses such a job.
+var ErrTooMuch = fault.New(413, "too_large", "These files are too large together (2 GB at most)")
 
 // mergeSteps join the staged PDFs paths into out.pdf.
 func mergeSteps(paths []string) []pdfengine.Step {
@@ -1637,7 +1649,15 @@ func (s *Service) Create(ctx context.Context, u files.User, in NewPDF) (files.No
 			return files.Node{}, fault.Invalid("no_images", "Pick the pictures, a page each")
 		}
 		var paths []string
+		var total int64
 		for i, id := range in.Images {
+			n, err := s.node(ctx, u, id, true)
+			if err != nil {
+				return files.Node{}, err
+			}
+			if total += n.Size; total > maxStaged {
+				return files.Node{}, ErrTooMuch
+			}
 			p, err := s.stagePicture(ctx, u, j, id, "img"+strconv.Itoa(i))
 			if err != nil {
 				return files.Node{}, err

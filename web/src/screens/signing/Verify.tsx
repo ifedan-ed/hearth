@@ -72,6 +72,7 @@ export function Signatures({ v }: { v: Verification }) {
           {v.trail.broken && <p className="error-text">{v.trail.broken}</p>}
         </div>
       )}
+      {v.trailUnread && <p className="muted">The audit trail could not be checked: this PDF has too many attachments to look through. The signatures below were checked.</p>}
       <p className="muted">
         {v.signatures.length === 1 ? 'One signature.' : `${v.signatures.length} signatures.`}{' '}
         {v.ltv ? `The file carries its validation data (${v.ltvData.certs} certificates, ${v.ltvData.crls} revocation lists, ${v.ltvData.ocsps} OCSP answers).` : 'The file carries no validation data of its own.'}{' '}

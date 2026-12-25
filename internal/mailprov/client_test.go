@@ -150,17 +150,17 @@ func TestHolds(t *testing.T) {
 		t.Fatalf("the key's own account: %q %v", key, err)
 	}
 	ref := "hearth:hold:999101"
-	h, err := c.Hold(ctx, id, "Hearth legal hold", ref, "Case 1")
+	h, err := c.Hold(ctx, []string{id}, "Hearth legal hold", ref, "Case 1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := c.HoldByReference(ctx, ref); err != nil || got != h {
+	if got, covers, err := c.HoldByReference(ctx, ref); err != nil || got != h || len(covers) != 1 || covers[0] != id {
 		t.Fatalf("by reference: %q %v", got, err)
 	}
 	if err := c.Release(ctx, h, "Released in Hearth"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := c.HoldByReference(ctx, ref); err != nil || got != "" {
+	if got, _, err := c.HoldByReference(ctx, ref); err != nil || got != "" {
 		t.Fatalf("after the release: %q %v", got, err)
 	}
 	if err := c.Destroy(ctx, id); err != nil {

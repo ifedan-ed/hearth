@@ -93,18 +93,21 @@ func (q *Queries) LegalHoldMail(ctx context.Context, userID int64) (string, erro
 }
 
 const legalHoldsForMail = `-- name: LegalHoldsForMail :many
-SELECT h.user_id, h.reason, p.remote_id FROM legal_holds h JOIN mail_provisioned p ON p.user_id = h.user_id
-WHERE h.mail_hold = '' AND ($1::bigint = 0 OR h.user_id = $1::bigint)
+SELECT h.user_id, h.reason, h.mail_hold, array_agg(p.remote_id ORDER BY p.id)::text[] AS remote_ids
+FROM legal_holds h JOIN mail_provisioned p ON p.user_id = h.user_id
+WHERE $1::bigint = 0 OR h.user_id = $1::bigint
+GROUP BY h.user_id
 `
 
 type LegalHoldsForMailRow struct {
-	UserID   int64
-	Reason   string
-	RemoteID string
+	UserID    int64
+	Reason    string
+	MailHold  string
+	RemoteIds []string
 }
 
-// People under a hold whose Hearth Mail mailbox Hearth made and that has
-// no hold there yet (one person, or every one with user_id 0).
+// People under a hold (one, or every one with user_id 0) with all their
+// mailboxes on Hearth Mail and the hold recorded there (empty: none).
 func (q *Queries) LegalHoldsForMail(ctx context.Context, userID int64) ([]LegalHoldsForMailRow, error) {
 	rows, err := q.db.Query(ctx, legalHoldsForMail, userID)
 	if err != nil {
@@ -114,7 +117,12 @@ func (q *Queries) LegalHoldsForMail(ctx context.Context, userID int64) ([]LegalH
 	items := []LegalHoldsForMailRow{}
 	for rows.Next() {
 		var i LegalHoldsForMailRow
-		if err := rows.Scan(&i.UserID, &i.Reason, &i.RemoteID); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Reason,
+			&i.MailHold,
+			&i.RemoteIds,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -288,7 +296,7 @@ func (q *Queries) RetentionOfLibrary(ctx context.Context, storageKey string) (Re
 }
 
 const setLegalHoldMail = `-- name: SetLegalHoldMail :execrows
-UPDATE legal_holds SET mail_hold = $2 WHERE user_id = $1 AND mail_hold = ''
+UPDATE legal_holds SET mail_hold = $2 WHERE user_id = $1
 `
 
 type SetLegalHoldMailParams struct {

@@ -55,15 +55,25 @@ type candidate struct {
 	score float64
 }
 
+// maxPlaces is the most places suggested on one page (a sheet for a
+// whole school to sign has a few hundred).
+const maxPlaces = 1000
+
 // suggest finds the suggestions on one page. fields are the page's form
 // fields (a label beside one names it: nothing is suggested for that
 // label); taken are the boxes of its fields and signature fields, which
 // no place may cover.
 func suggest(p Page, fields []DetectedField, taken []Rect) []DetectedSuggestion {
+	if len(p.Lines) > maxMarks || len(taken) > maxMarks {
+		return nil
+	}
 	lines := mergeLines(p.Lines)
 	var sure, tentative []DetectedSuggestion
 	for i, l := range lines {
-		if l.Rect.H() > maxHeading {
+		if p.stop.now() {
+			return nil
+		}
+		if l.Rect.H() > maxHeading || len(sure)+len(tentative) >= maxPlaces {
 			continue
 		}
 		labs := findLabels(l.Text)
@@ -271,6 +281,9 @@ func bestPlace(p Page, lines []Line, i int, lab label, m span, flat bool, taken 
 	var best candidate
 	found := false
 	for _, c := range cs {
+		if p.stop.now() {
+			return best, false
+		}
 		if p.Width > 0 {
 			// Never past the page's margin.
 			c.box[2] = math.Min(c.box[2], p.Width-18)
@@ -463,22 +476,25 @@ func roleNear(lines []Line, i int, place Rect) string {
 	}
 	var ns []near
 	for j, o := range lines {
-		if j == i || len(strings.Fields(o.Text)) > 6 || len(findLabels(o.Text)) > 0 {
-			continue
-		}
-		r := roleIn(o.Text)
-		if r == "" {
-			continue
-		}
+		// Where the line stands first: reading what it says costs far more.
 		above := place[1] - o.Rect[3]
 		hover := math.Min(o.Rect[2], place[2]) - math.Max(o.Rect[0], place[0])
 		aligned := math.Abs(o.Rect[0]-lines[i].Rect[0]) < 10
 		left := place[0] - o.Rect[2]
+		var d float64
 		switch {
 		case above >= -2 && above <= 90 && (hover > 0 || aligned) && o.Rect[0] < place[2]:
-			ns = append(ns, near{above, r})
+			d = above
 		case left >= 0 && left <= 150 && math.Abs(o.Rect[3]-place[3]) < 20:
-			ns = append(ns, near{left, r})
+			d = left
+		default:
+			continue
+		}
+		if j == i || len(strings.Fields(o.Text)) > 6 || len(findLabels(o.Text)) > 0 {
+			continue
+		}
+		if r := roleIn(o.Text); r != "" {
+			ns = append(ns, near{d, r})
 		}
 	}
 	if len(ns) == 0 {

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"image/png"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -148,7 +149,7 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error)
 		steps = append(steps,
 			step("text_lines", map[string]any{"doc": 1, "page": p}),
 			step("page_images", map[string]any{"doc": 1, "page": p}),
-			pdfengine.Step{Tool: "page_render", Args: map[string]any{"doc": 1, "page": p, "dpi": pdfdetect.RenderDPI}, Out: fmt.Sprintf("p%d.png", p)})
+			pdfengine.Step{Tool: "page_render", Args: map[string]any{"doc": 1, "page": p, "dpi": drawnAt(info.Pages[p-1].Width, info.Pages[p-1].Height)}, Out: fmt.Sprintf("p%d.png", p)})
 	}
 	if rep, err = run(ctx, j, steps...); err != nil {
 		// The engine refuses to read the text of a document whose
@@ -160,7 +161,14 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error)
 		}
 		return pdfdetect.Result{}, err
 	}
+	// The engine's part had its own limit; this one is the server's.
+	start := time.Now()
+	in.Stop = func() bool { return ctx.Err() != nil || time.Since(start) > analysisTime }
 	for k, p := range pages {
+		if in.Stop() {
+			in.Cut = true
+			break
+		}
 		var lines struct {
 			Lines []pdfdetect.Line `json:"lines"`
 		}
@@ -168,9 +176,7 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error)
 			return pdfdetect.Result{}, err
 		}
 		pg := pdfdetect.Page{Number: p, Lines: lines.Lines}
-		if p-1 < len(info.Pages) {
-			pg.Width, pg.Height = info.Pages[p-1].Width, info.Pages[p-1].Height
-		}
+		pg.Width, pg.Height = info.Pages[p-1].Width, info.Pages[p-1].Height
 		scan, err := scanned(rep, 2+3*k, pg.Width, pg.Height)
 		if err != nil {
 			return pdfdetect.Result{}, err
@@ -182,7 +188,7 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error)
 			dark = darkScan
 		}
 		pg.OCR = scan && len(lines.Lines) > 0
-		ink, err := readRules(j, fmt.Sprintf("p%d.png", p), dark, &pg)
+		ink, err := readRules(j, fmt.Sprintf("p%d.png", p), drawnAt(pg.Width, pg.Height), dark, in.Stop, &pg)
 		if err != nil {
 			return pdfdetect.Result{}, err
 		}
@@ -199,7 +205,9 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error)
 		pg.Scan = scan && ink
 		in.Analysed = append(in.Analysed, pg)
 	}
-	return pdfdetect.Analyse(in), nil
+	res := pdfdetect.Analyse(in)
+	// Nobody waits any more: half an analysis is not kept as the whole.
+	return res, ctx.Err()
 }
 
 // scanned says whether page_images' answer (step i) shows a scan: one
@@ -244,9 +252,32 @@ func pagesToRead(n int) []int {
 	return out
 }
 
+// analysisTime is how long the server looks for places to sign or fill in
+// one document, the engine's work not counted: a long contract takes well
+// under a second. Past it the document has its own fields and signatures
+// and what was found until then (pdfdetect Result.Partial); nothing else
+// about the file is affected.
+const analysisTime = 20 * time.Second
+
+// maxDrawn is the most pixels a page is drawn with for its rules: an A1
+// plan at RenderDPI. The pictures of all the pages read are in the
+// server's memory together, so forty wall-sized pages of a crafted file
+// must not come to gigabytes.
+const maxDrawn = 8e6
+
+// drawnAt is the resolution a page of w by h points is drawn at:
+// RenderDPI, or less for a page so large that it would pass maxDrawn.
+func drawnAt(w, h float64) float64 {
+	px := w * h * pdfdetect.RenderDPI * pdfdetect.RenderDPI / (72 * 72)
+	if px <= maxDrawn {
+		return pdfdetect.RenderDPI
+	}
+	return pdfdetect.RenderDPI * math.Sqrt(maxDrawn/px)
+}
+
 // readRules finds the rules and boxes in a page picture the job drew,
 // and says whether the page has any ink at all.
-func readRules(j *pdfengine.Job, name string, dark uint8, pg *pdfdetect.Page) (bool, error) {
+func readRules(j *pdfengine.Job, name string, dpi float64, dark uint8, stop pdfdetect.Stop, pg *pdfdetect.Page) (bool, error) {
 	data, err := j.ReadFile(name)
 	if err != nil {
 		return false, err
@@ -255,7 +286,8 @@ func readRules(j *pdfengine.Job, name string, dark uint8, pg *pdfdetect.Page) (b
 	if err != nil {
 		return false, fmt.Errorf("pdfops: page %d's picture: %w", pg.Number, err)
 	}
-	pg.Picture = pdfdetect.NewPicture(img, pdfdetect.RenderDPI, dark)
+	pg.Picture = pdfdetect.NewPicture(img, dpi, dark)
+	pg.Picture.Stop = stop
 	pg.Shapes = pg.Picture.Shapes()
 	return pg.Picture.Inked(), nil
 }

@@ -12,10 +12,10 @@ type Limits = Schemas['MailLimits']
 type Change = Schemas['MailLimitsChange']
 type Key = keyof Change
 
-const FIELDS: { key: Key; label: string; step: number }[] = [
+const FIELDS: { key: Key; label: string; step: number | 'any' }[] = [
   { key: 'dailyRecipients', label: 'Recipients a day', step: 1 },
   { key: 'recipientsPerMessage', label: 'Recipients per message', step: 1 },
-  { key: 'attachmentMb', label: 'Largest attachment (MB)', step: 0.1 },
+  { key: 'attachmentMb', label: 'Largest attachment (MB)', step: 'any' },
   { key: 'messagesPerConnection', label: 'Messages per SMTP connection', step: 1 },
 ]
 
@@ -43,7 +43,7 @@ export function Limits() {
     <form className="stack mailadm-limits" onSubmit={(e) => void save.run(e)}>
       <div className="field-pair">
         {FIELDS.map(({ key, label, step }) => (
-          <Field key={key} label={label} type="number" inputMode={step < 1 ? 'decimal' : 'numeric'} step={step} min={0}
+          <Field key={key} label={label} type="number" inputMode={step === 'any' ? 'decimal' : 'numeric'} step={step} min={0}
             placeholder={data[key] == null ? 'Unavailable' : undefined} value={f[key]}
             onChange={(e) => setF({ ...f, [key]: e.target.value })} />
         ))}

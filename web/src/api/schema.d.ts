@@ -27669,6 +27669,7 @@ export interface components {
             name: string;
             signatures: components["schemas"]["SignatureReport"][];
             trail?: components["schemas"]["TrailCheck"];
+            trailUnread?: boolean;
             trust: string;
         };
         SignatureVerificationLTVDataStruct: {

@@ -219,7 +219,7 @@ func Compose(from mail.Address, to *mail.Address, msg Message) ([]byte, error) {
 		}
 		h("Reply-To", r.String())
 	}
-	h("Subject", mime.QEncoding.Encode("utf-8", msg.Subject))
+	h("Subject", fold(mime.QEncoding.Encode("utf-8", msg.Subject)))
 	h("Date", time.Now().Format(time.RFC1123Z))
 	h("Message-ID", "<"+hex.EncodeToString(id)+"@"+domain+">")
 	h("MIME-Version", "1.0")
@@ -285,6 +285,29 @@ func Compose(from mail.Address, to *mail.Address, msg Message) ([]byte, error) {
 		fmt.Fprintf(&b, "--%s--\r\n", mixed)
 	}
 	return b.Bytes(), nil
+}
+
+// fold breaks a long header at its spaces into lines of some 76 characters
+// (RFC 5322 2.2.3): a mail server may refuse a line over 998, which an
+// event's title of some hundred letters outside ASCII made once encoded.
+func fold(v string) string {
+	var b strings.Builder
+	line, words := len("Subject: "), strings.Split(v, " ")
+	for i, w := range words {
+		switch {
+		case i == 0:
+		// Never inside a run of spaces: readers drop one at a line's end.
+		case w != "" && words[i-1] != "" && line+1+len(w) > 76:
+			b.WriteString("\r\n ")
+			line = 1
+		default:
+			b.WriteByte(' ')
+			line++
+		}
+		b.WriteString(w)
+		line += len(w)
+	}
+	return b.String()
 }
 
 // writeBase64 writes data base64-encoded in lines of 76 (RFC 2045).

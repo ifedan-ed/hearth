@@ -57,6 +57,28 @@ var ErrIncomplete = errors.New("mailprov: the mail server's listing is incomplet
 // server named at the start and still names at the end. Anything else is
 // ErrIncomplete.
 func (c *Client) Directory(ctx context.Context, domainID string) ([]DirAccount, error) {
+	out, err := c.listing(ctx, map[string]any{"domainId": domainID})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range out {
+		if a.DomainID != domainID {
+			return nil, fmt.Errorf("%w: an account of another domain", ErrIncomplete)
+		}
+	}
+	return out, nil
+}
+
+// GroupMembers is every account that belongs to a group mailbox, read as
+// Directory reads a domain: a group may have more members than the server
+// gives at once.
+func (c *Client) GroupMembers(ctx context.Context, groupID string) ([]DirAccount, error) {
+	return c.listing(ctx, map[string]any{"memberGroupIds": groupID})
+}
+
+// listing is every account a filter finds, in pages, checked as Directory
+// says.
+func (c *Client) listing(ctx context.Context, filter map[string]any) ([]DirAccount, error) {
 	if _, err := c.capability(ctx); err != nil {
 		return nil, err
 	}
@@ -73,7 +95,7 @@ func (c *Client) Directory(ctx context.Context, domainID string) ([]DirAccount, 
 			// the listing is read lands at the end instead of moving
 			// every later page by one (the server's own default order is
 			// newest first).
-			Invocation{Method: "x:Account/query", ID: "q", Args: map[string]any{"filter": map[string]any{"domainId": domainID},
+			Invocation{Method: "x:Account/query", ID: "q", Args: map[string]any{"filter": filter,
 				"sort": []map[string]any{{"property": "id", "isAscending": true}}, "position": pos, "limit": page, "calculateTotal": true}},
 			Invocation{Method: "x:Account/get", ID: "g", Args: map[string]any{
 				"#ids": map[string]any{"resultOf": "q", "name": "x:Account/query", "path": "/ids"}, "properties": dirProps}})
@@ -109,7 +131,7 @@ func (c *Client) Directory(ctx context.Context, domainID string) ([]DirAccount, 
 			listed[id] = true
 		}
 		for _, a := range g.List {
-			if !listed[a.ID] || seen[a.ID] || a.DomainID != domainID {
+			if !listed[a.ID] || seen[a.ID] {
 				return nil, fmt.Errorf("%w: an account that was not asked for at %d of %d", ErrIncomplete, pos, total)
 			}
 			seen[a.ID] = true

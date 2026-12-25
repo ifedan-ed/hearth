@@ -122,6 +122,8 @@ type Page struct {
 	OCR bool
 	// Picture, when given, lets places already written in be left out.
 	Picture *Picture
+	// stop is Input.Stop.
+	stop Stop
 }
 
 // DetectedField is a form field (AcroForm) as the document defines it.
@@ -211,6 +213,11 @@ type Input struct {
 	// Analysed are the pages read for suggestions (all of them, or the
 	// first and last of a long document).
 	Analysed []Page
+	// Stop, when given, ends the search for suggestions early; Cut says it
+	// had ended already while the pages were read. The document's own
+	// fields and signatures are in the Result all the same.
+	Stop Stop
+	Cut  bool
 }
 
 // Result is the analysis of one document.
@@ -222,8 +229,8 @@ type Result struct {
 	Fields      []DetectedField      `json:"fields"`
 	Signatures  []DetectedSignature  `json:"signatures"`
 	Suggestions []DetectedSuggestion `json:"suggestions"`
-	// Partial: a long document whose middle pages were not read for
-	// suggestions (MaxPages).
+	// Partial: not every page was read for suggestions: a long document's
+	// middle ones, or those left when the analysis had had its time.
 	Partial bool `json:"partial,omitempty"`
 	// Recognised lists the scanned pages whose text came from text
 	// recognition (a layer Recognise text laid over them).
@@ -289,7 +296,7 @@ func Analyse(in Input) Result {
 	if res.Signatures == nil {
 		res.Signatures = []DetectedSignature{}
 	}
-	res.Partial = len(in.Analysed) < in.Pages
+	res.Partial = in.Cut || len(in.Analysed) < in.Pages
 	res.Unread = unreadPages(in.Analysed)
 	// Widgets already in the file: a place over one is never suggested
 	// (the field is already there); a label beside one names that field.
@@ -306,7 +313,9 @@ func Analyse(in Input) Result {
 		if p.OCR {
 			res.Recognised = append(res.Recognised, p.Number)
 		}
+		p.stop = in.Stop
 		res.Suggestions = append(res.Suggestions, suggest(p, fields[p.Number], taken[p.Number])...)
+		res.Partial = res.Partial || in.Stop.now()
 	}
 	numberRows(res.Suggestions, res.Signatures)
 	numberBlocks(res.Suggestions)

@@ -56,7 +56,7 @@ function NewGroup({ domain, open, onClose, onMade }: { domain: Domain; open: boo
         <form id="mailadm-new-group" className="stack" onSubmit={(e) => void make.run(e)}>
           <AddressField domain={domain.name} value={f.name} onChange={(name) => setF({ ...f, name })} />
           <Field label="Name" maxLength={128} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} />
-          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step={0.5} placeholder="Server's own" value={f.quota}
+          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={f.quota}
             onChange={(e) => setF({ ...f, quota: e.target.value })} />
           <ErrorText error={make.error} />
           {!phone && <div className="actions"><Button kind="primary" type="submit" busy={make.busy}>Make</Button></div>}
@@ -81,7 +81,9 @@ function GroupDialog({ group, mailboxes, onClose, onChanged }: { group: Group; m
   const save = (e?: FormEvent) => {
     e?.preventDefault()
     void act.run(async () => {
-      await api('PUT', `/admin/mail/groups/${group.id}`, { fullName: f.fullName, quotaMb: mbOf(f.quota), aliases: f.aliases })
+      // As a mailbox's: a quota left alone is sent as it is, not rounded.
+      const quotaMb = f.quota === start.quota ? group.quotaMb : mbOf(f.quota)
+      await api('PUT', `/admin/mail/groups/${group.id}`, { fullName: f.fullName, quotaMb, aliases: f.aliases })
       if (who !== null && !same(who, had)) await api('PUT', `/admin/mail/groups/${group.id}/members`, { members: who })
       await onChanged()
       toast('Saved')
@@ -95,7 +97,7 @@ function GroupDialog({ group, mailboxes, onClose, onChanged }: { group: Group; m
       <div className="stack">
         <form id="mailadm-group" className="stack" onSubmit={save}>
           <Field label="Name" maxLength={128} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} />
-          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step={0.5} placeholder="Server's own" value={f.quota}
+          <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={f.quota}
             onChange={(e) => setF({ ...f, quota: e.target.value })} />
           <AddressChips label="Aliases" value={f.aliases} placeholder={`name@${domain}`} onChange={(aliases) => setF({ ...f, aliases })} />
           {who === null ? (members.error ? <ErrorText error={members.error} /> : <Loading />) : (

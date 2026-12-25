@@ -49,14 +49,16 @@ RETURNING (xmax = 0)::boolean AS made;
 DELETE FROM space_legal_holds WHERE space_id = $1;
 
 -- name: LegalHoldsForMail :many
--- People under a hold whose Hearth Mail mailbox Hearth made and that has
--- no hold there yet (one person, or every one with user_id 0).
-SELECT h.user_id, h.reason, p.remote_id FROM legal_holds h JOIN mail_provisioned p ON p.user_id = h.user_id
-WHERE h.mail_hold = '' AND (sqlc.arg(user_id)::bigint = 0 OR h.user_id = sqlc.arg(user_id)::bigint);
+-- People under a hold (one, or every one with user_id 0) with all their
+-- mailboxes on Hearth Mail and the hold recorded there (empty: none).
+SELECT h.user_id, h.reason, h.mail_hold, array_agg(p.remote_id ORDER BY p.id)::text[] AS remote_ids
+FROM legal_holds h JOIN mail_provisioned p ON p.user_id = h.user_id
+WHERE sqlc.arg(user_id)::bigint = 0 OR h.user_id = sqlc.arg(user_id)::bigint
+GROUP BY h.user_id;
 
 -- name: SetLegalHoldMail :execrows
 -- Records the mail server's hold id while the person's hold is still on.
-UPDATE legal_holds SET mail_hold = $2 WHERE user_id = $1 AND mail_hold = '';
+UPDATE legal_holds SET mail_hold = $2 WHERE user_id = $1;
 
 -- name: LegalHoldMail :one
 SELECT mail_hold FROM legal_holds WHERE user_id = $1;

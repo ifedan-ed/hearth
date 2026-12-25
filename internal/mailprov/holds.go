@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -73,10 +74,12 @@ func (s *Service) HoldChanged(ctx context.Context, c orgpolicy.HoldChange) {
 	}
 }
 
-// PlaceHolds places the mail server's hold for one held person (or every
-// one, userID 0) with a mailbox Hearth made and no hold there yet, and
-// records its id. A hold released while this ran is released there at
-// once.
+// PlaceHolds makes sure that one held person (or every one, userID 0) has
+// a hold on the mail server over every mailbox they own: one hold per
+// person, placed when it is missing and widened when they own more
+// mailboxes than it covers. It is never narrowed: a mailbox moved to
+// someone else meanwhile stays held until the release. A hold released
+// while this ran is released there at once.
 func (s *Service) PlaceHolds(ctx context.Context, userID int64) error {
 	if s.d.Client == nil {
 		return nil
@@ -89,15 +92,19 @@ func (s *Service) PlaceHolds(ctx context.Context, userID int64) error {
 	var firstErr error
 	for _, r := range rows {
 		ref := holdRef(r.UserID)
-		id, err := s.d.Client.HoldByReference(ctx, ref)
-		if err == nil && id == "" {
-			reason := r.Reason
-			if reason == "" {
-				reason = "Legal hold in Hearth"
-			}
-			id, err = s.d.Client.Hold(ctx, r.RemoteID, "Hearth legal hold", ref, reason)
+		reason := r.Reason
+		if reason == "" {
+			reason = "Legal hold in Hearth"
 		}
-		if err == nil {
+		id, covered, err := s.d.Client.HoldByReference(ctx, ref)
+		switch missing := without(r.RemoteIds, covered); {
+		case err != nil:
+		case id == "":
+			id, err = s.d.Client.Hold(ctx, r.RemoteIds, "Hearth legal hold", ref, reason)
+		case len(missing) > 0:
+			err = s.d.Client.WidenHold(ctx, id, append(covered, missing...), reason)
+		}
+		if err == nil && id != r.MailHold {
 			var n int64
 			if n, err = q.SetLegalHoldMail(ctx, store.SetLegalHoldMailParams{UserID: r.UserID, MailHold: id}); err == nil && n == 0 {
 				err = s.ReleaseMailHold(ctx, id) // released in Hearth meanwhile
@@ -108,6 +115,17 @@ func (s *Service) PlaceHolds(ctx context.Context, userID int64) error {
 		}
 	}
 	return firstErr
+}
+
+// without is the entries of list that are not in have.
+func without(list, have []string) []string {
+	var out []string
+	for _, x := range list {
+		if !slices.Contains(have, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // ReleaseMailHold releases a hold on the mail server (the job

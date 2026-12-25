@@ -23,13 +23,30 @@
  * https://github.com/bulwarkmail/webmail).
  */
 import DOMPurify from 'dompurify'
-import type { Email } from './types'
+import type { Email, EmailBodyPart } from './types'
 
 const FORBID_TAGS = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'input',
   'button', 'textarea', 'select', 'option', 'meta', 'link', 'base', 'svg', 'math', 'template', 'noscript']
 
 /** http(s), mail and phone links, cid: and blob: images, and raster data: images only. */
 const ALLOWED_URI = /^(?:(?:https?|mailto|tel|cid|blob):|data:image\/(?:png|jpe?g|gif|webp|bmp|avif)(?=[;,])|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
+
+/**
+ * A Content-ID, or the address of a cid: link, as the two are compared:
+ * without its angle brackets, and with a link's percent-encoding undone
+ * (RFC 2392: "cid:logo%40example" is <logo@example>).
+ */
+export function cidName(s: string): string {
+  const bare = s.trim().replace(/^cid:/i, '').replace(/^<|>$/g, '')
+  try {
+    return decodeURIComponent(bare)
+  } catch {
+    return bare
+  }
+}
+
+/** The names of the pictures some HTML shows by cid:. */
+export const picturesIn = (html: string) => new Set([...html.matchAll(/cid:[^\s"'<>)]+/gi)].map((m) => cidName(m[0].replace(/&amp;/g, '&'))))
 
 export interface PreparedBody {
   /** Sanitised inner HTML for the frame's <body>. */
@@ -104,7 +121,7 @@ export function prepareHtml(raw: string, cids: Record<string, string> = {}, allo
       if (/^\s*data:/i.test(value) && !SAFE_DATA_URI.test(value.trim())) {
         el.removeAttribute(attr)
       } else if (value.toLowerCase().startsWith('cid:')) {
-        const replacement = cids[value.slice(4).replace(/^<|>$/g, '')]
+        const replacement = cids[cidName(value)]
         if (replacement) el.setAttribute(attr, replacement)
         else el.removeAttribute(attr)
       } else if (/^(https?:)?\/\//i.test(value)) {
@@ -280,6 +297,21 @@ export function htmlBodyOf(e: Pick<Email, 'htmlBody' | 'bodyValues'>): string {
   }).join('')
 }
 
+/**
+ * The message's files, as they are listed under it, forwarded and saved:
+ * every attachment but the pictures its HTML shows and an invitation's
+ * unnamed calendar part. An inline picture no text shows (a phone's
+ * photo sent with plain words) is a file: left out, nobody would see that
+ * it came. Hearth's server lists them the same way (internal/mailapp
+ * saveall.go, savable).
+ */
+export function attachedFiles(e: Pick<Email, 'attachments' | 'htmlBody' | 'textBody' | 'bodyValues'>): EmailBodyPart[] {
+  const text = (e.textBody ?? []).map((p) => (p.partId ? e.bodyValues?.[p.partId]?.value ?? '' : '')).join('')
+  const shown = picturesIn(htmlBodyOf(e) || (looksLikeHtml(text) ? text : ''))
+  return (e.attachments ?? []).filter((p) => !(p.disposition === 'inline' && p.cid && /^image\//i.test(p.type) && shown.has(cidName(p.cid)))
+    && !(/^text\/calendar/i.test(p.type) && !p.name))
+}
+
 /** A picture source the quote keeps as it is: web, blob: and raster data: pictures (cid: ones are given theirs). */
 const QUOTED_PICTURE = /^(?:(?:https?:)?\/\/|blob:)/i
 
@@ -309,7 +341,7 @@ export function quoteHtml(raw: string, cids: Record<string, string> = {}): strin
     // An inline picture shows by the blob: address of its part (the
     // answer carries the part again: composer.ts quotedPictures); one
     // without a part is left out.
-    const cid = /^cid:/i.test(src) ? cids[src.slice(4).replace(/^<|>$/g, '')] : undefined
+    const cid = /^cid:/i.test(src) ? cids[cidName(src)] : undefined
     if (cid) img.setAttribute('src', cid)
     else if (src.startsWith('//')) img.setAttribute('src', `https:${src}`)
     else if (!QUOTED_PICTURE.test(src) && !SAFE_DATA_URI.test(src)) img.remove()

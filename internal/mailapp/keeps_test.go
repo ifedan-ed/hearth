@@ -1,8 +1,10 @@
 package mailapp
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"hearth/internal/jmap"
 	"hearth/internal/pim"
@@ -80,5 +82,50 @@ func TestLastingRefusal(t *testing.T) {
 		if got := lastingRefusal(jmap.SetError{Type: typ}); got != want {
 			t.Errorf("%q: %v", typ, got)
 		}
+	}
+}
+
+// TestSavable: what "Save all" and the save rules take is what the reader
+// lists: a picture the text shows is left out; an inline picture nothing
+// shows and an inline PDF, as Apple Mail sends them, are files.
+func TestSavable(t *testing.T) {
+	part := func(name, typ, disposition, cid string) jmap.BodyPart {
+		return jmap.BodyPart{BlobID: "b" + name, Name: name, Type: typ, Disposition: disposition, Cid: cid}
+	}
+	e := jmap.Email{
+		HTMLBody:   []jmap.BodyPart{{PartID: "1", Type: "text/html"}},
+		BodyValues: map[string]jmap.BodyValue{"1": {Value: `<p>Hello<img src="cid:logo%40mail"></p>`}},
+		Attachments: []jmap.BodyPart{part("logo.png", "image/png", "inline", "<logo@mail>"), part("photo.jpg", "image/jpeg", "inline", "photo@mail"),
+			part("invoice.pdf", "application/pdf", "inline", "invoice@mail"), part("notes.txt", "text/plain", "attachment", ""), part("", "text/calendar", "", "")},
+	}
+	var got []string
+	for _, p := range savable(e) {
+		got = append(got, p.Name)
+	}
+	if strings.Join(got, " ") != "photo.jpg invoice.pdf notes.txt" {
+		t.Errorf("saved: %v", got)
+	}
+}
+
+// TestCleanName: a long name is cut between letters, not inside one.
+func TestCleanName(t *testing.T) {
+	for _, name := range []string{strings.Repeat("ж", 150) + ".pdf", "a" + strings.Repeat("報", 90), "bad\xffname.pdf"} {
+		got := cleanName(name)
+		if !utf8.ValidString(got) || len(got) > 200 || (strings.HasSuffix(name, ".pdf") && !strings.HasSuffix(got, ".pdf")) {
+			t.Errorf("%q became %q", name, got)
+		}
+	}
+}
+
+// TestPolicyLeavesOwnMailboxes: "Organisation mail only" is about other
+// mailboxes, not those an admin assigned to the person.
+func TestPolicyLeavesOwnMailboxes(t *testing.T) {
+	s := &Service{policyV: func(context.Context) (int64, error) { return 1, nil }}
+	s.policy.memo = map[int64]policyMemo{7: {pv: 1}} // the policy refuses its address
+	if err := s.policed(context.Background(), MailAccount{ID: 7, Owned: true, Error: policyOff}); err != nil {
+		t.Errorf("an assigned mailbox: %v", err)
+	}
+	if err := s.policed(context.Background(), MailAccount{ID: 7, Error: policyOff}); err != ErrMailPolicy {
+		t.Errorf("another mailbox: %v", err)
 	}
 }

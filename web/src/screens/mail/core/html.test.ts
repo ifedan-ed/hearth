@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collapseQuotes, fillFrame, frameStyle, holdStyles, htmlText, prepareHtml, prepareText, styleText, toFragment } from './html'
+import { attachedFiles, collapseQuotes, fillFrame, frameStyle, holdStyles, htmlText, prepareHtml, prepareText, styleText, toFragment } from './html'
 
 const theme = { text: '#111', muted: '#666', link: '#06c', border: '#ccc', font: 'sans-serif' }
 
@@ -94,5 +94,16 @@ describe('frame', () => {
     expect(p.hasAttribute('style')).toBe(false)
     expect(styleText(p)).toBe('color:#c00')
     expect(div.innerHTML).not.toMatch(/onclick|script/)
+  })
+  it('shows a picture whose address is percent-encoded', () => {
+    expect(prepareHtml('<img src="cid:logo%40mail">', { 'logo@mail': 'blob:x' }).html).toContain('src="blob:x"')
+  })
+  it('lists as files what the text does not show', () => {
+    const part = (name: string | null, type: string, disposition: string, cid: string | null) => ({ partId: name, blobId: `b${name}`, name, type, size: 1, disposition, cid })
+    const files = [part('logo.png', 'image/png', 'inline', '<logo@mail>'), part('photo.jpg', 'image/jpeg', 'inline', 'photo@mail'), part('invoice.pdf', 'application/pdf', 'inline', 'invoice@mail'), part(null, 'text/calendar', '', null)]
+    const names = (value: string, type: string) => attachedFiles({ attachments: files, htmlBody: [part('1', type, '', null)], textBody: [part('1', type, '', null)], bodyValues: { 1: { value } } } as never).map((p) => p.name)
+    expect(names('<p>Hello<img src="cid:logo%40mail"></p>', 'text/html')).toEqual(['photo.jpg', 'invoice.pdf'])
+    // A phone's photo sent with plain words: nothing else would show it.
+    expect(names('Hello', 'text/plain')).toEqual(['logo.png', 'photo.jpg', 'invoice.pdf'])
   })
 })

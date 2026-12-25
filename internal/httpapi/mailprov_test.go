@@ -2,6 +2,9 @@ package httpapi_test
 
 import (
 	"context"
+	"os"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -110,7 +113,7 @@ func TestMailProvisioning(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := "hearth:hold:" + itoa(ada2.ID)
-	held, err := remote.HoldByReference(ctx, ref)
+	held, _, err := remote.HoldByReference(ctx, ref)
 	if err != nil || held == "" {
 		t.Fatalf("no hold on the mail server: %q %v", held, err)
 	}
@@ -120,14 +123,76 @@ func TestMailProvisioning(t *testing.T) {
 	if err := e.app.MailProv.PlaceHolds(ctx, 0); err != nil { // again: nothing new
 		t.Fatal(err)
 	}
+	// Another mailbox assigned to her joins the hold, and the hold stays: a
+	// person with two mailboxes had hers released on the mail server as
+	// soon as it was placed, while Hearth went on saying "Mail held".
+	second := strconv.FormatInt(time.Now().UnixNano()%1e9, 10)
+	domainID, err := remote.DomainID(ctx, "example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondID := must(t, admin.do("POST", "/api/v1/admin/mail/domains/"+domainID+"/mailboxes",
+		map[string]any{"name": "desk" + second, "fullName": "Desk", "password": "a-long-password-3", "quotaMb": 0}), 201).body["id"].(string)
+	t.Cleanup(func() { _ = remote.Destroy(context.Background(), secondID) })
+	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+secondID+"/owner", map[string]any{"userId": ada2.ID}), 200)
+	firstID, err := remote.AccountByAddress(ctx, "ada.lovelace2", "example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := e.app.MailProv.PlaceHolds(ctx, 0); err != nil {
+			t.Fatal(err)
+		}
+		id, covers, err := remote.HoldByReference(ctx, ref)
+		if err != nil || id != held || !slices.Contains(covers, firstID) || !slices.Contains(covers, secondID) {
+			t.Fatalf("the hold with a second mailbox: %q %v %v, want %q over %s and %s", id, covers, err, held, firstID, secondID)
+		}
+	}
+	// Lost on the mail server (released in its own console): placed again.
+	if err := e.app.MailProv.ReleaseMailHold(ctx, held); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.MailProv.PlaceHolds(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if held, _, err = remote.HoldByReference(ctx, ref); err != nil || held == "" {
+		t.Fatalf("a lost hold was not placed again: %q %v", held, err)
+	}
 	if err := e.app.Policies.ReleaseHold(ctx, audit.Actor{Name: "test"}, ada2.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.app.MailProv.ReleaseMailHold(ctx, held); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := remote.HoldByReference(ctx, ref); err != nil || again != "" {
+	if again, _, err := remote.HoldByReference(ctx, ref); err != nil || again != "" {
 		t.Fatalf("still held on the mail server: %q %v", again, err)
+	}
+
+	// A revoked profile's mailbox password on a mailbox that was deleted
+	// does not keep the later ones from being revoked.
+	goneID := must(t, admin.do("POST", "/api/v1/admin/mail/domains/"+domainID+"/mailboxes",
+		map[string]any{"name": "gone" + second, "fullName": "Gone", "password": "a-long-password-4", "quotaMb": 0}), 201).body["id"].(string)
+	for _, id := range []string{goneID, secondID} {
+		// Hearth Mail makes none: there the row stands for one from before.
+		p := mailprov.AppPassword{ID: "9"}
+		if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
+			if p, err = remote.CreateAppPassword(ctx, id, "Phone"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := e.app.Pool.Exec(ctx, "INSERT INTO mail_device_passwords (address, remote_account, credential_id) VALUES ('x@example.org', $1, $2)", id, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if id == goneID {
+			must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+goneID, nil), 204)
+		}
+	}
+	if err := e.app.MailProv.SweepDevicePasswords(ctx); err != nil {
+		t.Fatalf("the sweep: %v", err)
+	}
+	var left int
+	if err := e.app.Pool.QueryRow(ctx, "SELECT count(*) FROM mail_device_passwords").Scan(&left); err != nil || left != 0 {
+		t.Fatalf("revoked profiles' passwords left: %d %v", left, err)
 	}
 
 	// Deleted with a retention of 30 days: kept, locked.

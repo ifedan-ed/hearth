@@ -69,9 +69,11 @@ func (s *Service) allows(ctx context.Context, userID int64, address string) (boo
 	return eff.MailAllows(address), nil
 }
 
-// policed is connFor's check: nil when the mailbox may be used now.
+// policed is connFor's check: nil when the mailbox may be used now. The
+// mailboxes of the organisation's own mail server that are the person's
+// (the native one, and those an admin assigned to them) always may.
 func (s *Service) policed(ctx context.Context, a MailAccount) error {
-	if a.Native {
+	if a.Native || a.Owned {
 		return nil
 	}
 	var pv int64 = -1

@@ -211,3 +211,23 @@ func propsOf(t *testing.T, c *client, id int64) docProps {
 	}
 	return p
 }
+
+// A merge of files too large together is refused before any is copied.
+// (Their sizes are only said to be large: nothing of the kind is made.)
+func TestPDFMergeHasATotal(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("ann", false, "user")
+	c := e.client()
+	must(t, c.signin("ann", pw), 200)
+	var ids []int64
+	for i := range 5 {
+		ids = append(ids, newPDF(t, c, "/", fmt.Sprintf("part %d", i), "text"))
+	}
+	if _, err := e.app.Pool.Exec(t.Context(), "UPDATE fs_entries SET size = $1 WHERE id = ANY($2::bigint[])", int64(500<<20), ids); err != nil {
+		t.Fatal(err)
+	}
+	r := c.do("POST", "/api/v1/pdf/merge", map[string]any{"files": ids, "folder": "/", "name": "all"})
+	if r.status != 413 || !strings.Contains(string(r.raw), "too large together") {
+		t.Fatalf("%d %s", r.status, r.raw)
+	}
+}

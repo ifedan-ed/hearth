@@ -13,8 +13,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"mime"
 	"net"
 	"net/http"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
@@ -127,6 +129,30 @@ func TestStartTLSToMailpit(t *testing.T) {
 	m.cfg.tlsConfig = &tls.Config{RootCAs: x509.NewCertPool(), ServerName: "localhost"}
 	if err := m.Send(context.Background(), msg); err == nil {
 		t.Fatal("an untrusted certificate was accepted")
+	}
+}
+
+// TestLongSubject: a long title goes out in lines a mail server takes
+// (RFC 5322 allows 998 characters) and reads back as it was.
+func TestLongSubject(t *testing.T) {
+	for _, subject := range []string{"Приглашение: " + strings.Repeat("заседание учёного совета ", 25) + "конец", "Weekly  round: " + strings.Repeat("ward rounds and  handover ", 50) + "end", "Short"} {
+		raw, err := Compose(mail.Address{Address: "h@example.org"}, &mail.Address{Address: "a@example.org"}, Message{Subject: subject, Text: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, _, _ := strings.Cut(string(raw), "\r\n\r\n")
+		for _, l := range strings.Split(head, "\r\n") {
+			if len(l) > 100 {
+				t.Errorf("a header line of %d characters", len(l))
+			}
+		}
+		m, err := mail.ReadMessage(strings.NewReader(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject")); err != nil || got != subject {
+			t.Errorf("read back as %q (%v)", got, err)
+		}
 	}
 }
 

@@ -254,7 +254,7 @@ function Members() {
         </select>
       </div>
       <div className="field-pair">
-        <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step={0.5} placeholder="Server's own" value={gb(f.quotaMb)}
+        <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={gb(f.quotaMb)}
           onChange={(e) => set({ quotaMb: Math.max(0, Math.round(Number(e.target.value) * 1024) || 0) })} />
         <Field label="Keep a deleted member's mail (days)" type="number" inputMode="numeric" min={0} max={3650} value={f.retentionDays}
           onChange={(e) => set({ retentionDays: Math.max(0, Math.min(3650, Math.floor(Number(e.target.value) || 0))) })} />

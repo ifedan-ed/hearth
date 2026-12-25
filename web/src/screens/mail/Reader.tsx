@@ -22,6 +22,7 @@ import { checkKnown, known } from './core/contacts'
 import { fileSize, longDate, shortDate } from './core/format'
 import { eventHints, type EventHint } from './core/eventHints'
 import { blockSender, canFilter } from './core/filters'
+import { attachedFiles, cidName } from './core/html'
 import { calendarPart } from './core/invitations'
 import { mailboxLabel, orderMailboxes } from './core/mailboxes'
 import { cancelScheduled, pendingSend } from './core/outgoing'
@@ -179,7 +180,7 @@ async function cidsOf(list: Email[]): Promise<Record<string, string>> {
     for (const p of e.attachments ?? []) {
       if (!p.cid || !p.blobId) continue
       try {
-        out[p.cid.replace(/^<|>$/g, '')] = await client(e.acct).blobObjectUrl(p.blobId, p.name ?? 'image', p.type)
+        out[cidName(p.cid)] = await client(e.acct).blobObjectUrl(p.blobId, p.name ?? 'image', p.type)
       } catch {
         // A missing picture leaves a gap in the print.
       }
@@ -192,9 +193,7 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
   const sender = email.from?.[0]
   const own = ownOf(email.acct)
   const recipients = [...(email.to ?? []), ...(email.cc ?? []), ...(email.bcc ?? [])]
-  // Inline pictures show in the body; an invitation's unnamed calendar
-  // alternative is the card above, not a file.
-  const files = (email.attachments ?? []).filter((p) => !(p.disposition === 'inline' && p.cid && /^image\//i.test(p.type)) && !(/^text\/calendar/i.test(p.type) && !p.name))
+  const files = attachedFiles(email)
   const flagged = !!email.keywords.$flagged
   const fromMe = !!sender && own.has(sender.email.toLowerCase())
   // In a group mailbox only: there the Sender is the member who wrote for
@@ -237,8 +236,10 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
     const address = sender?.email
     if (!address || !(await ask(address, 'Block sender'))) return
     try {
-      // The open conversation leaves the view at once, as with Junk.
-      if (!email.mailboxIds[roleMailbox(email.acct, 'junk')?.id ?? '']) markJunk(threadRefOf(email))
+      // A conversation of theirs alone leaves the view at once, as with
+      // Junk; one others wrote in stays, and only their mail goes.
+      const theirs = threadEmails(threadRefOf(email)).every((e) => ownOf(e.acct).has(e.from?.[0]?.email.toLowerCase() ?? '') || e.from?.[0]?.email.toLowerCase() === address.toLowerCase())
+      if (theirs && !email.mailboxIds[roleMailbox(email.acct, 'junk')?.id ?? '']) markJunk(threadRefOf(email))
       await blockSender(email.acct, address)
       showSuccess(`Blocked ${address}`)
     } catch (e) {

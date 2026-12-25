@@ -389,18 +389,29 @@ func (s *Service) SweepDevicePasswords(ctx context.Context) error {
 }
 
 // revokeDevicePasswords forgets a detached row only after the server
-// confirms the credential is gone. The next sweep picks up any left.
+// confirms the credential is gone, or its whole account is. The next sweep
+// picks up any left; one the server refuses never holds back the others.
 func (s *Service) revokeDevicePasswords(ctx context.Context, gone ...store.MailDevicePassword) error {
 	q := store.New(s.d.Pool)
+	var firstErr error
 	for _, g := range gone {
-		if err := s.d.Client.RevokeAppPassword(ctx, g.RemoteAccount, g.CredentialID); err != nil {
+		err := s.d.Client.RevokeAppPassword(ctx, g.RemoteAccount, g.CredentialID)
+		if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
 			return err // tried again on the next round
 		}
-		if err := q.DeleteMailDevicePassword(ctx, g.ID); err != nil {
-			return err
+		if err != nil {
+			if _, there, look := s.d.Client.Account(ctx, g.RemoteAccount); look == nil && !there {
+				err = nil // the mailbox was deleted, and its passwords with it
+			}
+		}
+		if err == nil {
+			err = q.DeleteMailDevicePassword(ctx, g.ID)
+		}
+		if err != nil && firstErr == nil {
+			firstErr = err
 		}
 	}
-	return nil
+	return firstErr
 }
 
 // Kick runs the sweep now (after an app password was revoked), so the

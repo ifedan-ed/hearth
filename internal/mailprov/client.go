@@ -213,6 +213,9 @@ func (c *Client) roundTrip(ctx context.Context, calls []Invocation) (map[string]
 // (unknownCapability), the whole request unread.
 var errUnknownCapability = errors.New("mailprov: the server does not know the admin capability")
 
+// errUnknownMethod: the server has no such method.
+var errUnknownMethod = errors.New("mailprov: the mail server does not know the method")
+
 // ownPrefix is the prefix of the server's own methods under capability cp
 // ("urn:hearth-mail:jmap" gives "hearth-mail:").
 func ownPrefix(cp string) string {
@@ -302,6 +305,9 @@ func (c *Client) post(ctx context.Context, cp string, calls []Invocation) (map[s
 				Description string `json:"description"`
 			}
 			_ = json.Unmarshal(m[1], &e)
+			if e.Type == "unknownMethod" {
+				return nil, fmt.Errorf("%w: %s", errUnknownMethod, method)
+			}
 			return nil, fmt.Errorf("mailprov: %s: %s %s", method, e.Type, e.Description)
 		}
 		out[id] = m[1]
@@ -502,11 +508,12 @@ func (c *Client) CreateAppPassword(ctx context.Context, accountID, description s
 }
 
 // RevokeAppPassword removes one app password of the account; one already
-// gone is fine.
+// gone is fine, and so is a server that keeps none (Hearth Mail, where
+// every sign-in is Hearth's): nothing made before opens anything there.
 func (c *Client) RevokeAppPassword(ctx context.Context, accountID, id string) error {
 	err := c.call(ctx, "x:AppPassword/set", map[string]any{"accountId": accountID, "destroy": []string{id}}, nil)
 	var se *SetError
-	if errors.As(err, &se) && se.Type == "notFound" {
+	if (errors.As(err, &se) && se.Type == "notFound") || errors.Is(err, errUnknownMethod) {
 		return nil
 	}
 	return err
@@ -594,13 +601,13 @@ func (c *Client) ownMethod(name string) string {
 	return ownPrefix(c.cap) + name
 }
 
-// Hold places a legal hold of the mail server's own on one account
+// Hold places a legal hold of the mail server's own on these accounts
 // (hearth-mail:LegalHold: while it is on, the server destroys nothing of the
-// account, whichever client asks, and keeps what is deleted in its
+// accounts, whichever client asks, and keeps what is deleted in its
 // archive). reference ties it to the Hearth hold ("hearth:hold:<user
 // id>"); reason is recorded by the server's own audit. It returns the
 // hold's id.
-func (c *Client) Hold(ctx context.Context, accountID, name, reference, reason string) (string, error) {
+func (c *Client) Hold(ctx context.Context, accountIDs []string, name, reference, reason string) (string, error) {
 	var r struct {
 		Created map[string]struct {
 			ID string `json:"id"`
@@ -610,7 +617,7 @@ func (c *Client) Hold(ctx context.Context, accountID, name, reference, reason st
 	if err != nil {
 		return "", err
 	}
-	hold := map[string]any{"name": name, "reference": reference, "scope": map[string]any{"accounts": []string{accountID}}}
+	hold := map[string]any{"name": name, "reference": reference, "scope": map[string]any{"accounts": accountIDs}}
 	if err := c.call(ctx, c.ownMethod("LegalHold/set"), map[string]any{"accountId": acct, "create": map[string]any{"h": hold}, "reason": reason}, &r); err != nil {
 		return "", err
 	}
@@ -621,30 +628,44 @@ func (c *Client) Hold(ctx context.Context, accountID, name, reference, reason st
 	return id, nil
 }
 
-// HoldByReference is the id of the active hold with that reference, ""
-// when there is none (a run that placed one and failed before recording
-// it finds it again).
-func (c *Client) HoldByReference(ctx context.Context, reference string) (string, error) {
+// WidenHold makes an active hold cover these accounts: all it covers
+// already and the new ones (the server refuses to leave one out).
+func (c *Client) WidenHold(ctx context.Context, holdID string, accountIDs []string, reason string) error {
+	acct, err := c.account(ctx)
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, c.ownMethod("LegalHold/set"), map[string]any{"accountId": acct, "update": map[string]any{holdID: map[string]any{
+		"scope": map[string]any{"accounts": accountIDs}}}, "reason": reason}, nil)
+}
+
+// HoldByReference is the id of the active hold with that reference and
+// the accounts it covers, "" when there is none (a run that placed one and
+// failed before recording it finds it again).
+func (c *Client) HoldByReference(ctx context.Context, reference string) (string, []string, error) {
 	var r struct {
 		List []struct {
 			ID        string `json:"id"`
 			Reference string `json:"reference"`
 			Released  bool   `json:"released"`
+			Scope     struct {
+				Accounts []string `json:"accounts"`
+			} `json:"scope"`
 		} `json:"list"`
 	}
 	acct, err := c.account(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if err := c.call(ctx, c.ownMethod("LegalHold/get"), map[string]any{"accountId": acct, "ids": nil, "properties": []string{"id", "reference", "released"}}, &r); err != nil {
-		return "", err
+	if err := c.call(ctx, c.ownMethod("LegalHold/get"), map[string]any{"accountId": acct, "ids": nil, "properties": []string{"id", "reference", "released", "scope"}}, &r); err != nil {
+		return "", nil, err
 	}
 	for _, h := range r.List {
 		if h.Reference == reference && !h.Released {
-			return h.ID, nil
+			return h.ID, h.Scope.Accounts, nil
 		}
 	}
-	return "", nil
+	return "", nil, nil
 }
 
 // Release releases a hold (the server keeps it, read-only, for its

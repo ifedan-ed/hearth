@@ -44,6 +44,19 @@ func toGray(img image.Image) gray {
 	return g
 }
 
+// Stop says that the analysis has had its time, or that nobody waits for
+// it any more. The analysis runs in the server on files anyone may have
+// made, and its searches compare lines with lines: a page of nothing but
+// dashes would keep it busy for hours. nil never stops.
+type Stop func() bool
+
+func (s Stop) now() bool { return s != nil && s() }
+
+// maxMarks is the most lines in one direction, or lines of text, a page
+// may have and still be searched: more than a hundred times a dense
+// form's or drawing's.
+const maxMarks = 20_000
+
 // Shapes are the lines and boxes drawn on a page, in points.
 type Shapes struct {
 	// Rules are thin horizontal lines; VRules thin vertical ones (column
@@ -66,8 +79,8 @@ func FindRules(img image.Image, dpi float64, dark uint8) Shapes {
 func (p *Picture) Shapes() Shapes {
 	g, pt, dark := p.g, p.pt, p.dark
 	thickPx := int(maxThick/pt + 0.5)
-	hs := runs(g, dark, true, int(minRule/pt), thickPx)
-	vs := runs(g, dark, false, int(minBox/pt), thickPx)
+	hs := runs(g, dark, true, int(minRule/pt), thickPx, p.Stop)
+	vs := runs(g, dark, false, int(minBox/pt), thickPx, p.Stop)
 	var sh Shapes
 	for _, r := range hs {
 		sh.Rules = append(sh.Rules, scale(r, pt))
@@ -75,11 +88,17 @@ func (p *Picture) Shapes() Shapes {
 	for _, v := range vs {
 		sh.VRules = append(sh.VRules, scale(v, pt))
 	}
-	for _, b := range rectangles(hs, vs, int(minBox/pt)) {
+	for _, b := range rectangles(hs, vs, int(minBox/pt), p.Stop) {
+		if p.Stop.now() {
+			break
+		}
 		sh.Cells = append(sh.Cells, scale(b, pt))
 		if empty(g, b, dark) {
 			sh.Boxes = append(sh.Boxes, scale(b, pt))
 		}
+	}
+	if p.Stop.now() {
+		return Shapes{} // half a page's lines would name wrong places
 	}
 	return sh
 }
@@ -99,7 +118,7 @@ func scale(r pxRect, pt float64) Rect {
 // letters, underlined words with descenders and filled bars out.
 // Consecutive rows (a rule two pixels thick) merge into one line, and a
 // line thicker than maxThickPx after merging is dropped (a bar).
-func runs(g gray, dark uint8, horizontal bool, minLen, maxThickPx int) []pxRect {
+func runs(g gray, dark uint8, horizontal bool, minLen, maxThickPx int, stop Stop) []pxRect {
 	along, across := g.w, g.h
 	if !horizontal {
 		along, across = g.h, g.w
@@ -148,8 +167,12 @@ func runs(g gray, dark uint8, horizontal bool, minLen, maxThickPx int) []pxRect 
 			found = append(found, orient(horizontal, start, last, c))
 		}
 	}
+	merged := merge(found, horizontal)
+	if len(merged) > maxMarks {
+		return nil
+	}
 	var thin []pxRect
-	for _, l := range join(merge(found, horizontal), horizontal) {
+	for _, l := range join(merged, horizontal, stop) {
 		if (horizontal && l.y1-l.y0 < maxThickPx) || (!horizontal && l.x1-l.x0 < maxThickPx) {
 			thin = append(thin, l)
 		}
@@ -221,10 +244,10 @@ func merge(ls []pxRect, horizontal bool) []pxRect {
 // aliasing moves a long rule by a pixel along its length, and where it
 // does the scan sees two lines on neighbouring rows, barely overlapping.
 // Pieces within a pixel across and a few pixels along join.
-func join(ls []pxRect, horizontal bool) []pxRect {
-	for changed := true; changed; {
+func join(ls []pxRect, horizontal bool, stop Stop) []pxRect {
+	for changed := true; changed && !stop.now(); {
 		changed = false
-		for i := 0; i < len(ls) && !changed; i++ {
+		for i := 0; i < len(ls) && !changed && !stop.now(); i++ {
 			for j := i + 1; j < len(ls); j++ {
 				a, b := ls[i], ls[j]
 				var near bool
@@ -253,7 +276,7 @@ func overlap1(a0, a1, b0, b1 int) bool {
 
 // rectangles pairs horizontal lines (top and bottom) whose ends line up
 // with vertical lines on both sides: drawn boxes and table cells.
-func rectangles(hs, vs []pxRect, minSide int) []pxRect {
+func rectangles(hs, vs []pxRect, minSide int, stop Stop) []pxRect {
 	const tol = 3
 	var out []pxRect
 	for i, top := range hs {
@@ -265,6 +288,9 @@ func rectangles(hs, vs []pxRect, minSide int) []pxRect {
 			if x1-x0 < minSide {
 				continue
 			}
+			if stop.now() {
+				return nil
+			}
 			left := sideAt(vs, x0, top.y0, bot.y1, tol)
 			right := sideAt(vs, x1, top.y0, bot.y1, tol)
 			if left < 0 || right < 0 || right-left < minSide {
@@ -273,7 +299,7 @@ func rectangles(hs, vs []pxRect, minSide int) []pxRect {
 			out = append(out, pxRect{left, top.y1, right, bot.y0})
 		}
 	}
-	return smallest(out)
+	return smallest(out, stop)
 }
 
 // sideAt finds a vertical line near x (within tol) spanning y0..y1 and
@@ -292,9 +318,12 @@ func sideAt(vs []pxRect, x, y0, y1, tol int) int {
 
 // smallest keeps only boxes that hold no other box: a table's cells, not
 // the table, and a box drawn inside a cell rather than the cell.
-func smallest(rs []pxRect) []pxRect {
+func smallest(rs []pxRect, stop Stop) []pxRect {
 	var out []pxRect
 	for i, r := range rs {
+		if stop.now() {
+			return nil
+		}
 		holds := false
 		for j, o := range rs {
 			if i != j && o.x0 >= r.x0-1 && o.x1 <= r.x1+1 && o.y0 >= r.y0-1 && o.y1 <= r.y1+1 && (o.x1-o.x0)*(o.y1-o.y0) < (r.x1-r.x0)*(r.y1-r.y0) {
@@ -338,6 +367,8 @@ type Picture struct {
 	g    gray
 	pt   float64 // points per pixel
 	dark uint8
+	// Stop ends the search for shapes early (Input.Stop).
+	Stop Stop
 }
 
 // NewPicture keeps a page picture drawn at dpi.
@@ -358,6 +389,9 @@ func (p *Picture) written(r Rect, text []Line) bool {
 	}
 	var masks []pxRect
 	for _, l := range text {
+		if in := l.Rect.inter(r); in.W() < -2 || in.H() < -2 {
+			continue // nowhere near the place
+		}
 		masks = append(masks, pxRect{int((l.Rect[0] - 1) / p.pt), int((l.Rect[1] - 1) / p.pt), int((l.Rect[2] + 1) / p.pt), int((l.Rect[3] + 1) / p.pt)})
 	}
 	ink := func(x, y int) bool {

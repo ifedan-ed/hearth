@@ -7,11 +7,13 @@ package signing
 // carries its own validation data.
 
 import (
+	"bufio"
 	"bytes"
 	"compress/zlib"
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"os"
 	"strconv"
@@ -78,6 +80,10 @@ type SignatureVerification struct {
 	// Trail is the audit trail attached to a Hearth signing record,
 	// checked against its hash rule (nil: the file carries none).
 	Trail *TrailCheck `json:"trail,omitempty"`
+	// TrailUnread: the file holds more attachments than are looked through
+	// for a trail, so whether it carries one is not known. It says nothing
+	// against the signatures, which are checked apart from it.
+	TrailUnread bool `json:"trailUnread,omitempty"`
 }
 
 // TrailCheck is an attached audit trail, checked.
@@ -134,14 +140,14 @@ func (s *Service) Verify(ctx context.Context, u User, fileID int64) (SignatureVe
 // checkAttachedTrail finds a Hearth audit trail attached to doc and
 // checks it: every event's hash, and that the head it states is the one
 // the events give.
-func checkAttachedTrail(doc []byte) *TrailCheck {
-	js := attachedJSON(doc, trail.Format)
-	if js == nil {
-		return nil
+func checkAttachedTrail(ctx context.Context, doc []byte) (*TrailCheck, error) {
+	js, err := attachedJSON(ctx, doc, trail.Format)
+	if err != nil || js == nil {
+		return nil, err
 	}
 	var ex trail.Export
 	if err := json.Unmarshal(js, &ex); err != nil {
-		return nil
+		return nil, nil
 	}
 	tc := &TrailCheck{Request: ex.Request, Origin: ex.Origin, Document: ex.Document.Name, SignedSHA256: ex.Document.SignedSHA256,
 		SignedBytes: ex.Document.SignedBytes, Events: len(ex.Events), Head: ex.Head}
@@ -154,55 +160,98 @@ func checkAttachedTrail(doc []byte) *TrailCheck {
 	default:
 		tc.Intact = true
 	}
-	return tc
+	return tc, nil
 }
 
 // attachedJSON returns the first embedded file in a PDF that is JSON of
 // the given format. It reads the file streams the way Hearth's PDF engine
 // writes them (a direct /Length, Flate or no filter); a file written
 // otherwise is simply not found, which Verify reports as no trail.
-func attachedJSON(doc []byte, format string) []byte {
-	for i := 0; ; {
-		j := bytes.Index(doc[i:], []byte("/Type /EmbeddedFile"))
+//
+// It runs in the server on a file anyone may have made, so its work has an
+// end: the file is gone through once, the first bytes of each attachment
+// say whether it is worth unpacking (a trail begins with its format), and
+// after maxLooked attachments or maxUnpacked bytes it gives up with
+// errTrailUnread, as it does with ctx's error when the person leaves.
+func attachedJSON(ctx context.Context, doc []byte, format string) ([]byte, error) {
+	budget := int64(maxUnpacked)
+	head := make([]byte, 512)
+	br := bufio.NewReader(nil)
+	var zr io.ReadCloser
+	// unpack reads raw's first bytes into b, or all of raw.
+	unpack := func(raw []byte, flate bool, limit int64) ([]byte, error) {
+		if !flate {
+			return raw[:min(int64(len(raw)), limit)], nil
+		}
+		br.Reset(bytes.NewReader(raw))
+		var err error
+		if zr == nil {
+			zr, err = zlib.NewReader(br)
+		} else {
+			err = zr.(zlib.Resetter).Reset(br, nil)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if limit <= int64(len(head)) {
+			n, _ := io.ReadFull(zr, head[:limit])
+			return head[:n], nil
+		}
+		return io.ReadAll(io.LimitReader(zr, limit))
+	}
+	for looked := 0; ; looked++ {
+		j := bytes.Index(doc, []byte("/Type /EmbeddedFile"))
 		if j < 0 {
-			return nil
+			return nil, nil
 		}
-		i += j + 1
-		k := bytes.Index(doc[i:], []byte("stream"))
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if looked == maxLooked {
+			return nil, errTrailUnread
+		}
+		doc = doc[j:]
+		k := bytes.Index(doc, []byte("stream"))
 		if k < 0 {
-			return nil
+			return nil, nil
 		}
-		dict := doc[i : i+k]
-		start := i + k + len("stream")
-		if start < len(doc) && doc[start] == '\r' {
-			start++
-		}
-		if start < len(doc) && doc[start] == '\n' {
-			start++
-		}
-		end := bytes.Index(doc[start:], []byte("endstream"))
+		flate := bytes.Contains(doc[:k], []byte("/FlateDecode"))
+		doc = bytes.TrimPrefix(doc[k+len("stream"):], []byte("\r"))
+		doc = bytes.TrimPrefix(doc, []byte("\n"))
+		end := bytes.Index(doc, []byte("endstream"))
 		if end < 0 {
-			return nil
+			return nil, nil
 		}
-		raw := doc[start : start+end]
-		if bytes.Contains(dict, []byte("/FlateDecode")) {
-			zr, err := zlib.NewReader(bytes.NewReader(raw))
-			if err != nil {
-				continue
-			}
-			raw, err = io.ReadAll(io.LimitReader(zr, 64<<20))
-			if err != nil && len(raw) == 0 {
-				continue
-			}
+		raw := doc[:end]
+		doc = doc[end:]
+		if b, err := unpack(raw, flate, int64(len(head))); err != nil || !bytes.Contains(b, []byte(format)) {
+			continue
 		}
-		var head struct {
+		b, err := unpack(raw, flate, budget+1)
+		if budget -= int64(len(b)); budget < 0 {
+			return nil, errTrailUnread
+		}
+		if err != nil && len(b) == 0 {
+			continue
+		}
+		var is struct {
 			Format string `json:"format"`
 		}
-		if json.Unmarshal(bytes.TrimSpace(raw), &head) == nil && head.Format == format {
-			return bytes.TrimSpace(raw)
+		if json.Unmarshal(bytes.TrimSpace(b), &is) == nil && is.Format == format {
+			return bytes.TrimSpace(b), nil
 		}
 	}
 }
+
+// How far attachedJSON looks: more attachments than any portfolio has, and
+// far more than the longest trail unpacked.
+const (
+	maxLooked   = 200_000
+	maxUnpacked = 128 << 20
+)
+
+// errTrailUnread: the file holds too much to look through for a trail.
+var errTrailUnread = errors.New("signing: too many attachments to look for an audit trail")
 
 // trustList is Hearth's authority and the system's roots, as one PEM.
 func (s *Service) trustList(ctx context.Context) ([]byte, string, error) {
@@ -227,7 +276,13 @@ func (s *Service) VerifyBytes(ctx context.Context, doc []byte) (SignatureVerific
 	if err != nil {
 		return SignatureVerification{}, err
 	}
-	out := SignatureVerification{Trust: desc, Signatures: []SignatureReport{}, Trail: checkAttachedTrail(doc)}
+	out := SignatureVerification{Trust: desc, Signatures: []SignatureReport{}}
+	switch out.Trail, err = checkAttachedTrail(ctx, doc); {
+	case errors.Is(err, errTrailUnread):
+		out.TrailUnread = true
+	case err != nil:
+		return SignatureVerification{}, err
+	}
 	err = s.run(ctx, map[string][]byte{"in.pdf": doc, "trust.pem": trust}, []pdfengine.Step{
 		{Tool: "sign_trust", Args: map[string]any{"paths": []string{"trust.pem"}}},
 		{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}},

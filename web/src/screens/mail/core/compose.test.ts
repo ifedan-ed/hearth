@@ -15,6 +15,8 @@ const original: Email = {
     { partId: '3', blobId: 'b3', size: 10, name: 'a.pdf', type: 'application/pdf', disposition: 'attachment', cid: null },
     { partId: '4', blobId: 'b4', size: 5, name: 'logo.png', type: 'image/png', disposition: 'inline', cid: 'logo' },
   ],
+  htmlBody: [{ partId: '2', blobId: null, size: 30, name: null, type: 'text/html', disposition: null, cid: null }],
+  bodyValues: { 2: { value: '<p>Plans <img src="cid:logo"></p>' } },
 }
 
 describe('outgoing email', () => {

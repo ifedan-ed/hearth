@@ -179,6 +179,7 @@ func (s *Service) freeName(ctx context.Context, u User, folder, name string) (st
 
 // cleanName keeps a file name a name: no folders, no control characters.
 func cleanName(name string) string {
+	name = strings.ToValidUTF8(name, "_")
 	name = strings.Map(func(r rune) rune {
 		if r < 32 || r == '/' || r == '\\' || r == 127 {
 			return '_'
@@ -193,7 +194,8 @@ func cleanName(name string) string {
 		if len(ext) > 20 {
 			ext = ""
 		}
-		name = name[:200-len(ext)] + ext
+		// Cut between letters: half of one is no name Files can store.
+		name = strings.ToValidUTF8(name[:200-len(ext)], "") + ext
 	}
 	return name
 }

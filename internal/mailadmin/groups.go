@@ -3,6 +3,7 @@ package mailadmin
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,25 +58,12 @@ type HostedMember struct {
 
 // members are a group's members, by address.
 func (s *Service) members(ctx context.Context, c *mailprov.Client, groupID string) ([]HostedMember, error) {
-	r, err := c.Batch(ctx,
-		mailprov.Invocation{Method: "x:Account/query", ID: "q", Args: map[string]any{"filter": map[string]any{"memberGroupIds": groupID}}},
-		mailprov.Invocation{Method: "x:Account/get", ID: "a", Args: map[string]any{"#ids": map[string]any{"resultOf": "q", "name": "x:Account/query", "path": "/ids"},
-			"properties": []string{"emailAddress"}}},
-	)
+	list, err := c.GroupMembers(ctx, groupID)
 	if err != nil {
 		return nil, s.refusal(ctx, err)
 	}
-	var got struct {
-		List []struct {
-			ID      string `json:"id"`
-			Address string `json:"emailAddress"`
-		}
-	}
-	if err := json.Unmarshal(r["a"], &got); err != nil {
-		return nil, err
-	}
-	out := make([]HostedMember, 0, len(got.List))
-	for _, m := range got.List {
+	out := make([]HostedMember, 0, len(list))
+	for _, m := range list {
 		out = append(out, HostedMember{ID: m.ID, Address: m.Address})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Address < out[j].Address })
@@ -103,7 +91,8 @@ func (s *Service) GroupMembers(ctx context.Context, groupID string) ([]HostedMem
 
 // SetGroupMembers makes the group's members the user mailboxes at these
 // addresses (on any hosted domain): those added get the group, those
-// left out lose it, in one request.
+// left out lose it. A member the server refuses is the answer; the others
+// are changed, told and recorded.
 func (s *Service) SetGroupMembers(ctx context.Context, actor audit.Actor, groupID string, addresses []string) error {
 	c, err := s.client()
 	if err != nil {
@@ -121,7 +110,7 @@ func (s *Service) SetGroupMembers(ctx context.Context, actor audit.Actor, groupI
 	if err != nil {
 		return err
 	}
-	update := map[string]any{}
+	update := map[string]map[string]any{}
 	for id := range want {
 		update[id] = map[string]any{"memberGroupIds/" + groupID: true}
 	}
@@ -135,33 +124,51 @@ func (s *Service) SetGroupMembers(ctx context.Context, actor audit.Actor, groupI
 	if len(update) == 0 {
 		return nil
 	}
-	if err := c.Call(ctx, "x:Account/set", map[string]any{"update": update}, nil); err != nil {
+	refused, err := c.Update(ctx, update)
+	if err != nil {
 		return s.refusal(ctx, err)
 	}
 	// Those added and those left out: the group mailbox comes to, or
 	// goes from, their open Mail screens now.
 	changed := make([]string, 0, len(update))
-	for id := range update {
-		if addr, ok := want[id]; ok {
+	list := make([]string, 0, len(want))
+	for id, addr := range want {
+		if refused[id] != nil {
+			continue
+		}
+		list = append(list, addr)
+		if update[id] != nil {
 			changed = append(changed, addr)
 		}
 	}
 	for _, m := range have {
-		if _, ok := want[m.ID]; !ok {
+		switch _, ok := want[m.ID]; {
+		case ok:
+		case refused[m.ID] != nil:
+			list = append(list, m.Address)
+		default:
 			changed = append(changed, m.Address)
 		}
 	}
-	s.membersChanged(ctx, changed)
-	list := make([]string, 0, len(want))
-	for _, a := range want {
-		list = append(list, a)
+	if len(changed) > 0 {
+		s.membersChanged(ctx, changed)
+		sort.Strings(list)
+		if err := s.record(ctx, actor, "group.members", g.Address, map[string]any{"members": list}); err != nil {
+			return err
+		}
 	}
-	sort.Strings(list)
-	return s.record(ctx, actor, "group.members", g.Address, map[string]any{"members": list})
+	for _, se := range refused {
+		return s.refusal(ctx, se)
+	}
+	return nil
 }
 
+// callsAtOnce is how many method calls go in one request here: the mail
+// server refuses a request with more than 16 whole.
+const callsAtOnce = 16
+
 // usersAt finds the user mailboxes at these addresses (id to address),
-// in one request; an address with none is refused by name.
+// callsAtOnce to a request; an address with none is refused by name.
 func (s *Service) usersAt(ctx context.Context, c *mailprov.Client, addresses []string) (map[string]string, error) {
 	names, err := s.domainNames(ctx, c)
 	if err != nil {
@@ -188,22 +195,21 @@ func (s *Service) usersAt(ctx context.Context, c *mailprov.Client, addresses []s
 			Args: map[string]any{"filter": map[string]any{"name": local, "domainId": domID, "@type": "User"}}})
 	}
 	out := map[string]string{}
-	if len(calls) == 0 {
-		return out, nil
-	}
-	r, err := c.Batch(ctx, calls...)
-	if err != nil {
-		return nil, s.refusal(ctx, err)
-	}
-	for callID, addr := range asked {
-		var q struct{ IDs []string }
-		if err := json.Unmarshal(r[callID], &q); err != nil {
-			return nil, err
+	for part := range slices.Chunk(calls, callsAtOnce) {
+		r, err := c.Batch(ctx, part...)
+		if err != nil {
+			return nil, s.refusal(ctx, err)
 		}
-		if len(q.IDs) == 0 {
-			return nil, fault.Invalid("members", "No mailbox here: "+addr)
+		for _, call := range part {
+			var q struct{ IDs []string }
+			if err := json.Unmarshal(r[call.ID], &q); err != nil {
+				return nil, err
+			}
+			if len(q.IDs) == 0 {
+				return nil, fault.Invalid("members", "No mailbox here: "+asked[call.ID])
+			}
+			out[q.IDs[0]] = asked[call.ID]
 		}
-		out[q.IDs[0]] = addr
 	}
 	return out, nil
 }
@@ -223,16 +229,18 @@ func (s *Service) DeleteGroup(ctx context.Context, actor audit.Actor, id string)
 	if err != nil {
 		return err
 	}
-	var calls []mailprov.Invocation
-	if len(have) > 0 {
-		update := map[string]any{}
-		for _, m := range have {
-			update[m.ID] = map[string]any{"memberGroupIds/" + id: nil}
-		}
-		calls = append(calls, mailprov.Invocation{Method: "x:Account/set", ID: "m", Args: map[string]any{"update": update}})
+	update := map[string]map[string]any{}
+	for _, m := range have {
+		update[m.ID] = map[string]any{"memberGroupIds/" + id: nil}
 	}
-	calls = append(calls, mailprov.Invocation{Method: "x:Account/set", ID: "g", Args: map[string]any{"destroy": []string{id}}})
-	if _, err := c.Batch(ctx, calls...); err != nil {
+	refused, err := c.Update(ctx, update)
+	if err != nil {
+		return s.refusal(ctx, err)
+	}
+	for _, se := range refused {
+		return s.refusal(ctx, se)
+	}
+	if err := c.Call(ctx, "x:Account/set", map[string]any{"destroy": []string{id}}, nil); err != nil {
 		return s.refusal(ctx, err)
 	}
 	gone := make([]string, len(have))

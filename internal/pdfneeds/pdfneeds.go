@@ -119,6 +119,9 @@ func (s *Service) Register() {
 	s.files.AddWatcher(watcher{s})
 }
 
+// errLeft: the person an analysis ran for left before it was done.
+var errLeft = errors.New("pdfneeds: the analysis was given up")
+
 // PDFNeeds is a PDF's analysis as the screens take it.
 type PDFNeeds struct {
 	pdfdetect.Result
@@ -144,13 +147,27 @@ func (s *Service) Get(ctx context.Context, u files.User, id int64) (PDFNeeds, er
 	// Keyed by the version the person sees, so a newer upload is never
 	// answered with an older analysis in flight.
 	key := strconv.FormatInt(n.ID, 10) + "@" + n.ETag
-	out, err, _ := s.flight.Do(key, func() (any, error) {
-		d, err := s.pdf.Detect(context.WithoutCancel(ctx), u, id)
-		if err != nil {
-			return PDFNeeds{}, err
+	var out any
+	for {
+		out, err, _ = s.flight.Do(key, func() (any, error) {
+			d, err := s.pdf.Detect(ctx, u, id)
+			if ctx.Err() != nil {
+				return PDFNeeds{}, errLeft
+			}
+			if err != nil {
+				return PDFNeeds{}, err
+			}
+			return s.save(ctx, d)
+		})
+		// The analysis stops when the person it was started for leaves the
+		// page; another who shared it starts it again.
+		if !errors.Is(err, errLeft) {
+			break
 		}
-		return s.save(ctx, d)
-	})
+		if ctx.Err() != nil {
+			return PDFNeeds{}, ctx.Err()
+		}
+	}
 	if err != nil {
 		return PDFNeeds{}, err
 	}

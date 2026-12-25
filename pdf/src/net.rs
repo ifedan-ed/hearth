@@ -5,7 +5,11 @@
 //! whole of the engine's network use.
 
 use std::io::Read;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
+
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 /// How long one request may take, connecting included.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -13,10 +17,63 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// more than a few hundred.
 const MAX_BODY: u64 = 4 << 20;
 
-fn agent() -> ureq::Agent {
+fn config() -> ureq::config::Config {
     // No redirects: a revocation list address checked as public must not
     // hand the request on to another one.
-    ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).http_status_as_error(true).max_redirects(0).build().into()
+    ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).http_status_as_error(true).max_redirects(0).build()
+}
+
+/// The agent for the timestamp authority, whose address is the server's
+/// own setting (it may well be on its own network).
+fn agent() -> ureq::Agent {
+    config().into()
+}
+
+/// The agent for addresses a certificate names: it connects to public
+/// addresses only.
+fn public_agent() -> ureq::Agent {
+    ureq::Agent::with_parts(config(), DefaultConnector::default(), PublicOnly(DefaultResolver::default()))
+}
+
+/// Resolves names as usual and refuses a host with any address that is
+/// not public. It is the resolver the connection is made with, so the
+/// addresses checked are the ones connected to: a name looked up once for
+/// a check and again to connect can answer differently the second time.
+#[derive(Debug)]
+struct PublicOnly(DefaultResolver);
+
+impl Resolver for PublicOnly {
+    fn resolve(&self, uri: &ureq::http::Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addrs = self.0.resolve(uri, config, timeout)?;
+        if addrs.iter().any(|a| !public(a.ip())) {
+            return Err(ureq::Error::Io(std::io::Error::other("not a public address")));
+        }
+        Ok(addrs)
+    }
+}
+
+/// Whether an address is on the open internet, by the rule Hearth's own
+/// connections keep to (internal/netguard, Internet): not this machine, a
+/// private or link-local network (a cloud's metadata service is
+/// 169.254.169.254), a carrier's or a private network's, or a reserved block, nor
+/// an IPv6 address that stands for such an IPv4 one or tunnels to one.
+fn public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let [a, b, c, _] = v.octets();
+            let special = a == 0 || a >= 224 || (a == 100 && b & 0xC0 == 64) || (a == 192 && b == 0 && c == 0) || (a == 198 && b & 0xFE == 18);
+            !(special || v.is_private() || v.is_loopback() || v.is_link_local())
+        }
+        IpAddr::V6(v) => match v.segments() {
+            // IPv4-mapped (::ffff:a.b.c.d) and 6to4: judged by that address.
+            [0, 0, 0, 0, 0, 0xffff, hi, lo] | [0x2002, hi, lo, ..] => public(IpAddr::V4(Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)))),
+            // Teredo and the documentation block.
+            [0x2001, 0 | 0xdb8, ..] => false,
+            // Global unicast is 2000::/3: all else is local, reserved,
+            // multicast or a translator's prefix.
+            [first, ..] => first & 0xe000 == 0x2000,
+        },
+    }
 }
 
 /// Only http and https: a URL inside a certificate is data from whoever
@@ -56,8 +113,7 @@ pub fn crl(url: &str) -> Result<Vec<u8>, String> {
     if !allowed(url) {
         return Err(format!("not an http(s) revocation list: {url}"));
     }
-    public_host(url)?;
-    let resp = agent().get(url).call().map_err(|e| format!("revocation list {url}: {e}"))?;
+    let resp = public_agent().get(url).call().map_err(|e| format!("revocation list {url}: {e}"))?;
     let body = read_body(resp).map_err(|e| format!("revocation list {url}: {e}"))?;
     Ok(pem_to_der(&body).unwrap_or(body))
 }
@@ -68,36 +124,12 @@ pub fn ocsp(url: &str, request: &[u8]) -> Result<Vec<u8>, String> {
     if !allowed(url) {
         return Err(format!("not an http(s) OCSP responder: {url}"));
     }
-    public_host(url)?;
-    let resp = agent()
+    let resp = public_agent()
         .post(url)
         .header("Content-Type", "application/ocsp-request")
         .send(request)
         .map_err(|e| format!("OCSP responder {url}: {e}"))?;
     read_body(resp).map_err(|e| format!("OCSP responder {url}: {e}"))
-}
-
-/// Refuses a URL whose host resolves to an address that is not public.
-fn public_host(url: &str) -> Result<(), String> {
-    use std::net::{IpAddr, ToSocketAddrs};
-    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
-    let default = if url.starts_with("https://") { 443 } else { 80 };
-    let target = if authority.starts_with('[') || authority.matches(':').count() == 1 {
-        authority.to_string()
-    } else {
-        format!("{authority}:{default}")
-    };
-    let addrs: Vec<_> = target.to_socket_addrs().map_err(|e| format!("revocation list {url}: {e}"))?.collect();
-    let private = |ip: IpAddr| match ip {
-        IpAddr::V4(v) => v.is_private() || v.is_loopback() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || v.octets()[0] == 100 && v.octets()[1] & 0xC0 == 64,
-        IpAddr::V6(v) => v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80 || v.to_ipv4_mapped().is_some_and(|m| m.is_private() || m.is_loopback()),
-    };
-    if addrs.is_empty() || addrs.iter().any(|a| private(a.ip())) {
-        return Err(format!("revocation list {url}: not a public address"));
-    }
-    Ok(())
 }
 
 /// The DER inside a PEM block ("-----BEGIN X509 CRL-----"), if it is one.
@@ -151,13 +183,27 @@ mod tests {
     }
 
     #[test]
+    fn public_addresses_are_told_from_the_rest() {
+        for ip in ["8.8.8.8", "193.0.6.139", "2a00:1450:4009:81f::200e", "::ffff:8.8.8.8", "2002:808:808::1"] {
+            assert!(public(ip.parse().unwrap()), "{ip} is public");
+        }
+        for ip in [
+            "127.0.0.1", "10.0.0.8", "172.17.0.1", "192.168.1.1", "169.254.169.254", "0.0.0.0", "255.255.255.255", "224.0.0.1", "::", "::1",
+            "fe80::1", "fd00::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:6440:1", "64:ff9b::a9fe:a9fe", "2002:7f00:1::", "ff02::1", "2001:0:4136:e378::1", "2001:db8::1", "::127.0.0.1",
+        ] {
+            assert!(!public(ip.parse().unwrap()), "{ip} is not");
+        }
+    }
+
+    #[test]
     fn only_http_urls_are_fetched() {
         assert!(crl("file:///etc/passwd").is_err());
         assert!(crl("ldap://example.org/cn=x").is_err());
         assert!(timestamp("ftp://x", b"").is_err());
-        assert!(crl("http://127.0.0.1/x.crl").is_err());
-        assert!(crl("http://10.1.2.3:8080/x.crl").is_err());
-        assert!(crl("http://[::1]/x.crl").is_err());
-        assert!(crl("http://localhost/x.crl").is_err());
+        for url in ["http://127.0.0.1/x.crl", "http://10.1.2.3:8080/x.crl", "http://[::1]/x.crl", "http://localhost/x.crl", "http://[::ffff:169.254.169.254]/x"] {
+            let err = crl(url).expect_err(url);
+            assert!(err.contains("not a public address"), "{url}: {err}");
+            assert!(ocsp(url, b"").expect_err(url).contains("not a public address"), "{url}");
+        }
     }
 }

@@ -572,7 +572,7 @@ func LocalPart(pattern, name, username string) string {
 		out = "member"
 	}
 	if len(out) > 48 {
-		out = out[:48]
+		out = strings.TrimRight(out[:48], ".")
 	}
 	return out
 }
@@ -621,7 +621,7 @@ func (s *Service) Retained(ctx context.Context) error {
 	for _, m := range open {
 		err := s.d.Client.SetPassword(ctx, m.RemoteID, randomPassword())
 		var se *SetError
-		if errors.As(err, &se) {
+		if errors.As(err, &se) && se.Type == "notFound" {
 			err = nil // gone on the server already: nothing left to lock
 		}
 		if err == nil {

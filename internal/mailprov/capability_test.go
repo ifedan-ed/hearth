@@ -97,7 +97,7 @@ func TestCapabilityRenamedUnderARunningClient(t *testing.T) {
 	if err := c.Call(ctx, "x:Domain/query", map[string]any{}, nil); err != nil {
 		t.Fatalf("before the rename: %v", err)
 	}
-	if h, err := c.Hold(ctx, "acc1", "Hold", "ref", "why"); err != nil || h != "h1" {
+	if h, err := c.Hold(ctx, []string{"acc1"}, "Hold", "ref", "why"); err != nil || h != "h1" {
 		t.Fatalf("own method before the rename: %q %v", h, err)
 	}
 
@@ -106,7 +106,7 @@ func TestCapabilityRenamedUnderARunningClient(t *testing.T) {
 	if err := c.Call(ctx, "x:Domain/query", map[string]any{}, nil); err != nil {
 		t.Fatalf("after the rename: %v", err)
 	}
-	if h, err := c.Hold(ctx, "acc1", "Hold", "ref", "why"); err != nil || h != "h1" {
+	if h, err := c.Hold(ctx, []string{"acc1"}, "Hold", "ref", "why"); err != nil || h != "h1" {
 		t.Fatalf("own method after the rename: %q %v", h, err)
 	}
 
