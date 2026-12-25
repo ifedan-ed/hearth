@@ -622,6 +622,13 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
             .map(|resources| doc.resolve(resources))
             .is_some_and(|resources| resources.as_dict().is_some_and(|dict| dict.get(b"Pattern").is_some()))
     });
+    // A page's thumbnail (/Thumb, ISO 32000-2 §12.3.4) is a picture of it as it was, with what
+    // the marks cover: it goes, and viewers draw their own.
+    for page in by_page.iter().filter_map(|&pi| source_pages.get(pi)).filter(|page| page.dict.contains(b"Thumb")) {
+        doc.update_dict(page.obj, |d| {
+            d.remove(b"Thumb");
+        })?;
+    }
     // Budget failures must leave even a direct library caller's document untouched.
     let mut remaining = overlay::MAX_BYTES;
     // Overlay text from the installed faces: its fonts named apart from every marked page's own.

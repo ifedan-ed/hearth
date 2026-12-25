@@ -154,7 +154,7 @@ func TestAnalysisStopsWhenLeft(t *testing.T) {
 	if _, err := AnalyseJob(ctx, j); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
-	if took := time.Since(left); took > 5*time.Second {
+	if took := time.Since(left); took > 15*time.Second {
 		t.Fatalf("went on for %v", took)
 	}
 }

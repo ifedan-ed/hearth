@@ -154,18 +154,12 @@ export function nextValue(values: (string | null)[]): string {
   return `Choice ${Math.max(n, values.length) + 1}`
 }
 
-// moveOps are the edit that puts widget i of field f at box: the field's
-// rect for a field with one place; a radio button of a group with
-// several is taken out and put back there with its value (the engine
-// moves a field's first widget only).
+// moveOps are the edit that puts widget i of field f at box: one button of
+// a radio group, or one place of a field shown in several. (It was once
+// taken out and put back: the chosen button's group lost its answer, and
+// a text field shown twice could not be moved.)
 export function moveOps(f: FormField, i: number, box: Box): PDFOp[] {
-  const ws = widgetsOf(f)
-  if (ws.length <= 1) return [{ op: 'field_props', field: f.name, rect: box }]
-  const value = f.export_values?.[i] ?? `Choice ${i + 1}`
-  return [
-    { op: 'delete_field', field: f.name, widget: i + 1 },
-    { op: 'add_field', page: ws[i].page, type: 'radio', rect: box, group: f.name, export: value },
-  ]
+  return [{ op: 'field_props', field: f.name, rect: box, ...(widgetsOf(f).length > 1 ? { widget: i + 1 } : {}) }]
 }
 
 // deleteOps remove widget i of f (a radio button), or the whole field.

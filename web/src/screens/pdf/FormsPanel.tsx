@@ -180,8 +180,6 @@ export default function FormsPanel({ info, openNext, surface, mode, setMode, edi
     const f = byName.get(sel.name)
     if (!f) { setMoving(null); return }
     const ok = await change(moveOps(f, sel.widget, box))
-    // A radio button put back is its group's last.
-    if (ok && widgetsOf(f).length > 1) setSelected([{ name: f.name, widget: widgetsOf(f).length - 1 }])
     // Kept where it was put until the new version's fields come (below),
     // so the box never jumps back meanwhile; a refused move goes back.
     if (!ok) setMoving(null)

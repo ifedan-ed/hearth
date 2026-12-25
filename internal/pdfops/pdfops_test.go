@@ -1,6 +1,8 @@
 package pdfops
 
 import (
+	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -141,5 +143,37 @@ func TestCompressStandardIsLossless(t *testing.T) {
 	}
 	if _, ok := compressSteps("mobile")[2].Args["color"]; ok {
 		t.Fatal("mobile keeps its own picture settings")
+	}
+}
+
+// Whether an edit only added to the file is told a piece at a time, at
+// every place the pieces may end.
+func TestPrefixed(t *testing.T) {
+	long := strings.Repeat("0123456789abcdef", 40<<10) // over two pieces
+	for _, c := range []struct {
+		name, a, b string
+		want       bool
+	}{
+		{"added to", long, long + "more", true},
+		{"the same", long, long, true},
+		{"empty", "", "x", true},
+		{"shorter", long, long[:len(long)-1], false},
+		{"changed at its end", long, long[:len(long)-1] + "!more", false},
+		{"changed at its start", long, "!" + long[1:] + "more", false},
+	} {
+		n, ok, err := prefixed(strings.NewReader(c.a), strings.NewReader(c.b))
+		if err != nil || ok != c.want || (ok && n != int64(len(c.a))) {
+			t.Errorf("%s: %d, %v, %v; want %v", c.name, n, ok, err, c.want)
+		}
+	}
+}
+
+// A file over the limit is refused, never written without its end.
+func TestAtMostRefusesRatherThanCuts(t *testing.T) {
+	if b, err := io.ReadAll(atMost(strings.NewReader("12345"), 5)); err != nil || string(b) != "12345" {
+		t.Fatalf("at the limit: %q, %v", b, err)
+	}
+	if _, err := io.ReadAll(atMost(strings.NewReader("123456"), 5)); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("over the limit: %v", err)
 	}
 }

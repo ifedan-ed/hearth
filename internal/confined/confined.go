@@ -8,8 +8,10 @@
 // The files a job needs are copied into its folder (Dir.Put), the
 // engine is told what to do on stdin, its answer comes back on stdout,
 // and the folder is removed when the job is closed. A crash or a hostile
-// file costs one job, never the server. Each engine also confines itself
-// from inside (hearth-image: Landlock and seccomp); this package is the
+// file costs one job, never the server. hearth-image also confines itself
+// from inside (Landlock and seccomp); hearth-pdf does not: it is safe
+// Rust that opens only paths inside the job's folder, and it needs the
+// network for signing (timestamps, revocation lists). This package is the
 // part both share, so the two cannot drift apart.
 package confined
 
@@ -52,7 +54,7 @@ type Config struct {
 	// it, so a person is told the server is busy instead of waiting on.
 	Wait time.Duration
 	// Jail confines a program that does not confine itself (jail.go);
-	// nil for the engines that do (hearth-image, hearth-pdf).
+	// nil for hearth-image, which does, and hearth-pdf (above).
 	Jail *Jail
 	// Limiter is the jail program (cmd/hearth-jail) for an engine that
 	// confines itself (Jail nil): run in its limits-only mode, it sets

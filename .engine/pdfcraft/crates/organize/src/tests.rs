@@ -5042,3 +5042,45 @@ fn shown_crop_follows_inherited_boxes_rotation_and_user_unit() {
     // A /UserUnit of 2 shows each unit as two points.
     assert_eq!(shown_crop("/MediaBox [0 0 300 400]", "/UserUnit 2", [20.0, 40.0, 220.0, 440.0]), [10.0, 180.0, 110.0, 380.0]);
 }
+
+/// A tagged document of two pages: a heading on each, a figure of the second page described in
+/// words, and a paragraph that begins on the first page and ends on the second.
+fn tagged_doc() -> Document {
+    let b: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 8 0 R >>".into(), // 1
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 400] >>".into(), // 2
+        "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> /StructParents 0 >>".into(), // 3
+        "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> /StructParents 1 >>".into(), // 4
+        body("one"), // 5
+        body("two"), // 6
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(), // 7
+        "<< /Type /StructTreeRoot /K 9 0 R /ParentTree << /Nums [0 [10 0 R 13 0 R] 1 [11 0 R 12 0 R 13 0 R]] >> >>".into(), // 8
+        "<< /Type /StructElem /S /Document /P 8 0 R /T (whole) /K [10 0 R 11 0 R 13 0 R] >>".into(), // 9
+        "<< /Type /StructElem /S /H1 /P 9 0 R /Pg 3 0 R /K 0 /ActualText (first heading) >>".into(), // 10
+        "<< /Type /StructElem /S /Sect /P 9 0 R /T (second part) /K [12 0 R] >>".into(), // 11
+        "<< /Type /StructElem /S /Figure /P 11 0 R /Pg 4 0 R /K 0 /Alt (second figure) >>".into(), // 12
+        "<< /Type /StructElem /S /P /P 9 0 R /Pg 3 0 R /K [1 << /Type /MCR /Pg 4 0 R /MCID 1 >>] /ActualText (both) >>".into(), // 13
+    ];
+    open(build(&b, "/Root 1 0 R"))
+}
+
+#[test]
+fn a_deleted_page_leaves_no_words_in_the_structure_tree() {
+    // (Written unpacked, or no word of the file could be found in its bytes.)
+    let words = |doc: &Document| String::from_utf8_lossy(&write_full(doc, &SaveOptions { object_streams: false, ..SaveOptions::default() }).expect("writes")).into_owned();
+    let mut doc = tagged_doc();
+    delete_pages(&mut doc, &[1]).unwrap();
+    let left = words(&doc);
+    for gone in ["second figure", "second part"] {
+        assert!(!left.contains(gone), "{gone} is still in the file");
+    }
+    for kept in ["whole", "first heading", "both"] {
+        assert!(left.contains(kept), "{kept} is of the page that stays");
+    }
+    full_roundtrip(&doc);
+    let mut doc = tagged_doc();
+    delete_pages(&mut doc, &[0]).unwrap();
+    let left = words(&doc);
+    assert!(!left.contains("first heading"));
+    assert!(left.contains("second figure") && left.contains("second part") && left.contains("both"));
+}

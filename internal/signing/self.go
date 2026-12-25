@@ -85,13 +85,14 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 	if err != nil {
 		return SignedFile{}, err
 	}
-	// The field, checked before any work: one of the document's
-	// signature fields, not signed yet.
-	var before map[string]sigField
+	// The signatures the document has already, which this one must leave
+	// whole; and the field, checked before any work: one of the
+	// document's signature fields, not signed yet.
+	before, err := s.signatureFields(ctx, doc)
+	if err != nil {
+		return SignedFile{}, err
+	}
 	if in.Field != "" {
-		if before, err = s.signatureFields(ctx, doc); err != nil {
-			return SignedFile{}, err
-		}
 		if err := unsignedField(before, in.Field); err != nil {
 			return SignedFile{}, err
 		}
@@ -100,10 +101,10 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 	level := "picture"
 	switch in.Certificate {
 	case "none":
+		if signedAlready(before) {
+			return SignedFile{}, ErrPictureBreaks
+		}
 		if in.Field != "" {
-			if signedAlready(before) {
-				return SignedFile{}, ErrPictureBreaks
-			}
 			out, err = s.pictureInField(ctx, doc, mark, in.Field)
 		} else {
 			out, err = s.stamp(ctx, doc, mark, in.Box)
@@ -131,11 +132,10 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 	default:
 		return SignedFile{}, fault.Invalid("bad_certificate", "Choose none, hearth or own")
 	}
-	// Nothing is written that breaks an earlier signature.
-	if in.Field != "" {
-		if err := s.keptEarlier(ctx, before, out); err != nil {
-			return SignedFile{}, err
-		}
+	// Nothing is written that breaks an earlier signature: a document
+	// certified against changes takes no signature in a box either.
+	if err := s.keptEarlier(ctx, before, out); err != nil {
+		return SignedFile{}, err
 	}
 	target := node.Path
 	opt := files.WriteOptions{IfMatch: node.ETag}

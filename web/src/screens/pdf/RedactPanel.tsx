@@ -15,7 +15,7 @@ import '../../ui/shared.css'
 
 type MatchList = { page: number; rects: Box[] }[]
 
-export default function RedactPanel({ info, openNext, setMode, drawn, setShapes, onClose }: PanelProps) {
+export default function RedactPanel({ info, openNext, saved, setMode, drawn, setShapes, onClose }: PanelProps) {
   const [marks, setMarks] = useState<{ page: number; box: Box }[]>([])
   const [words, setWords] = useState<string[]>([])
   const [word, setWord] = useState('')
@@ -88,7 +88,7 @@ export default function RedactPanel({ info, openNext, setMode, drawn, setShapes,
         ))}
       </div>
       {(words.length > 0 || pats.length > 0) && (
-        <Button busy={busy} onClick={() => void run(async () => setFound((await pdfApi.preview(info.id, { find: words, patterns: pats })).found))}>Show matches</Button>
+        <Button busy={busy} onClick={() => void run(async () => { if (await saved()) setFound((await pdfApi.preview(info.id, { find: words, patterns: pats })).found) })}>Show matches</Button>
       )}
       {found && (
         <ul className="pdf-list">
@@ -98,7 +98,11 @@ export default function RedactPanel({ info, openNext, setMode, drawn, setShapes,
       <label className="check-row"><input type="checkbox" checked={sanitize} onChange={(e) => setSanitize(e.target.checked)} /> Also remove hidden information</label>
       <ErrorText error={error} />
       <Button kind="primary" icon="redact" busy={busy} disabled={!any || !info.canCreate}
-        onClick={() => void run(async () => setDone(await pdfApi.redact(info.id, body())))}>Redact into a new file</Button>
+        onClick={() => void run(async () => {
+          // (The version the boxes stand on: another is refused.)
+          const etag = await saved()
+          if (etag) setDone(await pdfApi.redact(info.id, { ...body(), etag }))
+        })}>Redact into a new file</Button>
       {!info.canCreate && <p className="muted">You cannot make files in this folder.</p>}
     </div>
   )

@@ -653,7 +653,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "tooltip": { "type": "string" },
                 "export_value": { "type": "string", "description": "Checkbox/radio export value; preserves appearance states and selection. Requires a single field." },
                 "caption": { "type": "string", "description": "Normal push-button label; an empty string clears it. Requires a single field." },
-                "widget": { "type": "integer", "minimum": 1, "description": "Widget whose caption or export value changes (1-based, default 1). Requires caption or export_value. See form_fields.captions and export_values." },
+                "widget": { "type": "integer", "minimum": 1, "description": "Widget whose place (rect), caption or export value changes (1-based, default 1). Requires one of them. See form_fields.captions and export_values." },
                 "read_only": { "type": "boolean" },
                 "required": { "type": "boolean" },
                 "multiline": { "type": "boolean" },

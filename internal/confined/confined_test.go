@@ -231,3 +231,12 @@ func TestIdleRunsAtTheIdlePriority(t *testing.T) {
 		}
 	}
 }
+
+// A crash writes no core file: it would hold the document being worked on.
+func TestNoCoreFile(t *testing.T) {
+	r := runner(t, Config{Path: script(t, "ulimit -c; ulimit -Hc"), MemoryMB: 256, Limiter: jailtest.Program(t)})
+	res, err := r.Run(context.Background(), dir(t, r), nil, nil, 1<<10)
+	if err != nil || strings.Join(strings.Fields(string(res.Stdout)), " ") != "0 0" {
+		t.Fatalf("%v %+v", err, res)
+	}
+}

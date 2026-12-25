@@ -23,6 +23,7 @@ mod outline;
 mod outline_io;
 mod pdfx;
 mod prune;
+mod structure;
 mod templates;
 mod transition;
 pub mod view;
@@ -298,6 +299,7 @@ pub fn delete_pages(doc: &mut Document, indices: &[usize]) -> Result<(), Organiz
     }
     drop_widgets(doc, widgets)?;
     drop_destinations_to(doc, &gone, &keep)?;
+    structure::drop_texts_of(doc, &gone)?;
     for r in gone {
         doc.free(r);
     }

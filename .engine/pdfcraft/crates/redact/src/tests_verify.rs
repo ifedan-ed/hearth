@@ -333,12 +333,21 @@ fn a_survivor_in_a_compressed_object_stream_is_found() {
 }
 
 #[test]
-fn a_survivor_in_a_page_thumbnail_is_found() {
+fn a_page_thumbnail_goes_with_what_it_shows() {
     // The page's /Thumb holds a picture of the page as it was, secret included (uncompressed
-    // pixels, so the stored bytes are the pixels). A thumbnail is not page content, so only
-    // the object sweep can find it.
+    // pixels, so the stored bytes are the pixels): redaction takes it off the page.
     let thumb = stream("/Type /XObject /Subtype /Image /Width 7 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8", b"junk SECRETVALUE junk");
     let mut doc = marked(Spec { page: "/Thumb 7 0 R", extra: vec![thumb], ..Spec::default() });
+    let (_, proof) = run(&mut doc);
+    assert!(proof.passed(), "{}", proof.to_text());
+}
+
+#[test]
+fn a_survivor_in_another_program_s_picture_is_found() {
+    // The same pixels where only another program looks (/PieceInfo, which redaction leaves):
+    // not page content, so only the object sweep can find them.
+    let picture = stream("/Type /XObject /Subtype /Image /Width 7 /Height 3 /ColorSpace /DeviceGray /BitsPerComponent 8", b"junk SECRETVALUE junk");
+    let mut doc = marked(Spec { page: "/PieceInfo << /Other << /Private 7 0 R >> >>", extra: vec![picture], ..Spec::default() });
     let (_, proof) = run(&mut doc);
     let s = surface(&proof, Surface::DecodedStreams);
     assert_eq!(s.verdict, Verdict::Survivor, "{}", proof.to_text());

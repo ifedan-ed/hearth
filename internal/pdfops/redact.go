@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,6 +19,10 @@ import (
 // words or phrases, and every match of the engine's patterns (phone,
 // email, credit-card, ssn, date, iban).
 type PDFRedaction struct {
+	// ETag is the version the boxes were drawn on: another one (a page
+	// taken out by someone meanwhile) has other things under them, and
+	// what was meant to go would stay in a file called redacted.
+	ETag     string    `json:"etag,omitempty" maxLength:"200"`
 	Marks    []PDFMark `json:"marks,omitempty" maxItems:"5000"`
 	Find     []string  `json:"find,omitempty" maxItems:"200"`
 	Patterns []string  `json:"patterns,omitempty" maxItems:"6"`
@@ -161,6 +167,9 @@ func (s *Service) Redact(ctx context.Context, u files.User, id int64, r PDFRedac
 	if err != nil {
 		return PDFRedacted{}, err
 	}
+	if r.ETag != "" && r.ETag != n.ETag {
+		return PDFRedacted{}, files.ErrPrecondition
+	}
 	j, err := s.job()
 	if err != nil {
 		return PDFRedacted{}, err
@@ -188,7 +197,7 @@ func redactJob(ctx context.Context, j *pdfengine.Job, r PDFRedaction) (PDFRedact
 	// over text (a figure over its caption), which is no fault of this
 	// redaction and must not stop it.
 	steps := append([]pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"}), step("doc_audit_redactions", map[string]any{"doc": 1}), infoStep()}, r.marks()...)
-	steps = append(steps, step("redact_apply", map[string]any{"doc": 1}), step("doc_save", map[string]any{"doc": 1, "path": "red.pdf"}))
+	steps = append(steps, step("redact_apply", map[string]any{"doc": 1}), step("doc_save", map[string]any{"doc": 1, "path": "red.pdf"}), step("doc_hidden_info", map[string]any{"doc": 1}))
 	rep, err := run(ctx, j, steps...)
 	if err != nil {
 		return PDFRedacted{}, "", err
@@ -201,11 +210,24 @@ func redactJob(ctx context.Context, j *pdfengine.Job, r PDFRedaction) (PDFRedact
 	var applied struct {
 		Applied  int      `json:"applied"`
 		Warnings []string `json:"warnings"`
+		// Holding counts the places that still hold what was removed.
+		Holding struct {
+			Comments int `json:"comments"`
+		} `json:"still_holding"`
 	}
-	_ = rep.First(len(steps)-2, &applied)
+	_ = rep.First(len(steps)-3, &applied)
 	out := PDFRedacted{Applied: applied.Applied, Warnings: applied.Warnings, Removed: []string{}, Checks: []PDFCheck{}}
 	if out.Warnings == nil {
 		out.Warnings = []string{}
+	}
+	// Words and patterns are looked for in what the pages show; a layer
+	// switched off is not searched, and may say them too.
+	var hidden struct {
+		Categories []PDFHidden `json:"categories"`
+	}
+	_ = rep.First(len(steps)-1, &hidden)
+	if len(r.Find)+len(r.Patterns) > 0 && slices.ContainsFunc(hidden.Categories, func(h PDFHidden) bool { return h.Category == "hidden-layers" && h.Count > 0 }) {
+		out.Warnings = append(out.Warnings, "This PDF has hidden layers, which were not searched (Also remove hidden information removes them)")
 	}
 	final := "red.pdf"
 	if r.Sanitize {
@@ -215,6 +237,11 @@ func redactJob(ctx context.Context, j *pdfengine.Job, r PDFRedaction) (PDFRedact
 		}
 		if len(removed) > 0 {
 			final, out.Removed, out.Warnings = "clean.pdf", removed, []string{}
+			// Comments are not among what sanitize takes out: that some
+			// still say what was removed is told, as without it.
+			if applied.Holding.Comments > 0 {
+				out.Warnings = append(out.Warnings, fmt.Sprintf("Comments in the file still hold text that was removed (%d)", applied.Holding.Comments))
+			}
 		}
 	}
 	if out.Checks, err = verify(ctx, j, final, r, already); err != nil {
@@ -287,12 +314,29 @@ func newFindings(before, after audit) int {
 	return n
 }
 
+// says whether a form field's value (a string, or a list of them) holds
+// words, as the search on the pages compares them: capitals and the kind
+// of spaces between them aside.
+func says(value json.RawMessage, words string) bool {
+	plain := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	var one string
+	var many []string
+	if json.Unmarshal(value, &one) == nil {
+		many = []string{one}
+	} else if json.Unmarshal(value, &many) != nil {
+		return false
+	}
+	return slices.ContainsFunc(many, func(v string) bool { return strings.Contains(plain(v), plain(words)) })
+}
+
 // verify reads the saved file again: the engine's audit for covers over
 // live text and unapplied marks (only what the original did not already
-// have), every word and pattern searched for, and every box's text
-// extracted.
+// have), every word and pattern searched for, on the pages and in the
+// form's values (a field without a drawn appearance is on no page the
+// engine reads, and viewers show its value all the same), and every box's
+// text extracted.
 func verify(ctx context.Context, j *pdfengine.Job, name string, r PDFRedaction, already audit) ([]PDFCheck, error) {
-	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": name}), step("doc_audit_redactions", map[string]any{"doc": 1})}
+	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": name}), step("doc_audit_redactions", map[string]any{"doc": 1}), step("form_fields", map[string]any{"doc": 1})}
 	for _, f := range r.Find {
 		steps = append(steps, step("text_find", map[string]any{"doc": 1, "query": f, "limit": 1}))
 	}
@@ -307,13 +351,25 @@ func verify(ctx context.Context, j *pdfengine.Job, name string, r PDFRedaction, 
 	var after audit
 	_ = rep.First(1, &after)
 	checks = append(checks, PDFCheck{What: "text under covers or unapplied marks", Found: newFindings(already, after)})
-	k := 2
+	var form struct {
+		Fields []struct {
+			Name  string          `json:"name"`
+			Value json.RawMessage `json:"value"`
+		} `json:"fields"`
+	}
+	_ = rep.First(2, &form)
+	k := 3
 	for _, f := range r.Find {
 		var res struct {
 			Count int `json:"count"`
 		}
 		_ = rep.First(k, &res)
 		checks = append(checks, PDFCheck{What: "“" + f + "”", Found: res.Count})
+		for _, field := range form.Fields {
+			if says(field.Value, f) {
+				checks = append(checks, PDFCheck{What: "“" + f + "” in the form field “" + field.Name + "”", Found: 1})
+			}
+		}
 		k++
 	}
 	for _, m := range r.Marks {

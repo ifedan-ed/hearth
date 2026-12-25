@@ -2,7 +2,6 @@ package pdfops
 
 import (
 	"context"
-	"io"
 	"path"
 
 	"hearth/internal/fault"
@@ -30,5 +29,5 @@ func (s *Service) Convert(ctx context.Context, u files.User, id int64) (files.No
 		return files.Node{}, err
 	}
 	defer pdf.Close()
-	return s.saveNew(ctx, u, io.LimitReader(pdf, MaxInput), path.Dir(n.Path), base(n.Name)+".pdf")
+	return s.saveNew(ctx, u, atMost(pdf, MaxInput), path.Dir(n.Path), base(n.Name)+".pdf")
 }

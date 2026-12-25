@@ -250,14 +250,29 @@ func (s *Service) drawPDF(ctx context.Context, data []byte, text string) (Copy, 
 	if err := j.PutBytes("in.pdf", data); err != nil {
 		return Copy{}, err
 	}
-	_, err = j.Run(ctx, []pdfengine.Step{
-		{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}},
-		{Tool: "doc_watermark", Args: map[string]any{"doc": 1, "text": text, "opacity": 0.3, "rotation": 45.0, "color": "#808080",
-			"behind": false, "replace": false}},
-		{Tool: "doc_save", Args: map[string]any{"doc": 1, "path": "out.pdf", "full": true}},
-	})
+	// marked are the steps that mark document doc, open already.
+	marked := func(doc int, steps ...pdfengine.Step) []pdfengine.Step {
+		return append(steps,
+			pdfengine.Step{Tool: "doc_watermark", Args: map[string]any{"doc": doc, "text": text, "opacity": 0.3, "rotation": 45.0, "color": "#808080",
+				"behind": false, "replace": false}},
+			pdfengine.Step{Tool: "doc_save", Args: map[string]any{"doc": doc, "path": "out.pdf", "full": true}})
+	}
+	open := pdfengine.Step{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}}
+	_, err = j.Run(ctx, marked(1, open))
+	var se *pdfengine.StepError
+	if errors.As(err, &se) && strings.Contains(se.Message, "is signed") {
+		// The engine never writes a signed file anew. The marked copy is no
+		// signed file (no signature survives a mark): the signatures and
+		// form values become part of the pages, as they look, and the pages
+		// go into a new file (its own first page taken out), which is marked.
+		_, err = j.Run(ctx, marked(2, open,
+			pdfengine.Step{Tool: "doc_flatten", Args: map[string]any{"doc": 1}},
+			pdfengine.Step{Tool: "doc_save", Args: map[string]any{"doc": 1, "path": "flat.pdf", "full": false}},
+			pdfengine.Step{Tool: "doc_create", Args: map[string]any{"from": "blank"}},
+			pdfengine.Step{Tool: "page_insert_file", Args: map[string]any{"doc": 2, "path": "flat.pdf", "at": 2}},
+			pdfengine.Step{Tool: "page_delete", Args: map[string]any{"doc": 2, "pages": []int{1}}}))
+	}
 	if err != nil {
-		var se *pdfengine.StepError
 		if errors.As(err, &se) {
 			// An encrypted or broken PDF: refused, never handed out
 			// unmarked.

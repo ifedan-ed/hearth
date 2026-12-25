@@ -281,6 +281,11 @@ func (j *Job) Run(ctx context.Context, steps []Step) (*Report, error) {
 	}
 	var rep Report
 	if jerr := json.Unmarshal(res.Stdout, &rep); jerr != nil || len(rep.Steps) == 0 {
+		// Rust's own words as it stops for want of memory: the limit, not
+		// a fault, and said as when the engine notices in time.
+		if strings.Contains(res.Stderr, "memory allocation of ") {
+			return nil, ErrOutOfMemory
+		}
 		return nil, fmt.Errorf("pdfengine: the engine stopped (%v): %s", res.Exit, res.Stderr)
 	}
 	if !rep.OK {

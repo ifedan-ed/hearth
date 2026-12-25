@@ -30,10 +30,14 @@ export const addOp = (title: string, page: number): PDFOp => ({ op: 'bookmark', 
 export function EntryList({ marks, page, go, send }: { marks: Bookmark[]; page: number; go: (p: number | null) => void; send: Send }) {
   return (
     <ul className="pdf-outline" role="tree" aria-label="Contents">
-      {marks.map((b, i) => <EntryRow key={b.path.join('.')} b={b} siblings={marks.length} index={i} page={page} go={go} send={send} />)}
+      {marks.map((b, i) => <EntryRow key={keyOf(b)} b={b} siblings={marks.length} index={i} page={page} go={go} send={send} />)}
     </ul>
   )
 }
+
+// An entry is known by its place and its title: one that moved up to
+// another's place would show that one's title in its Rename.
+const keyOf = (b: Bookmark) => `${b.path.join('.')} ${b.title}`
 
 function EntryRow({ b, index, siblings, page, go, send }: { b: Bookmark; index: number; siblings: number; page: number; go: (p: number | null) => void; send: Send }) {
   const [acting, setActing] = useState(false)
@@ -68,7 +72,7 @@ function EntryRow({ b, index, siblings, page, go, send }: { b: Bookmark; index: 
       )}
       {b.children.length > 0 && (
         <ul role="group">
-          {b.children.map((c, i) => <EntryRow key={c.path.join('.')} b={c} index={i} siblings={b.children.length} page={page} go={go} send={send} />)}
+          {b.children.map((c, i) => <EntryRow key={keyOf(c)} b={c} index={i} siblings={b.children.length} page={page} go={go} send={send} />)}
         </ul>
       )}
     </li>

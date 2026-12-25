@@ -30,6 +30,11 @@ type table struct {
 	words    []*word
 }
 
+// maxTableLines is the most lines of a page tried as one table: far past
+// what a page of print holds, so that a page made of a hundred thousand
+// tiny lines does not cost the square of them.
+const maxTableLines = 1000
+
 // findTables are a region's tables, top to bottom. A table starts at a
 // line split in two or more and goes on while the lines below are close
 // (rowGap) and either split too or start right of the table's left edge
@@ -47,7 +52,7 @@ func findTables(reg []rline) []table {
 			continue
 		}
 		j, left := i+1, reg[i].segs[0].x0
-		for ; j < len(reg); j++ {
+		for ; j < min(len(reg), i+maxTableLines); j++ {
 			prev, cur := reg[j-1].l, reg[j]
 			if prev.y0-cur.l.y1 > rowGap*prev.h() {
 				break

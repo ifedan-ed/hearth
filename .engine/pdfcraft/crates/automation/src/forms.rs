@@ -589,8 +589,8 @@ impl Automation {
     }
 
     pub(crate) fn form_set_props(&mut self, a: &Args) -> Result<Value> {
-        if a.get("widget").is_some() && a.get("caption").is_none() && a.get("export_value").is_none() {
-            return Err(bad("widget requires caption or export_value"));
+        if a.get("widget").is_some() && a.get("caption").is_none() && a.get("export_value").is_none() && a.get("rect").is_none() {
+            return Err(bad("widget requires caption, export_value or rect"));
         }
         let single = a.opt_str("field")?;
         let bulk = a.get("fields").is_some();
@@ -665,10 +665,15 @@ impl Automation {
             Some(v) => {
                 let r: Vec<f64> = v.as_array().map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
                 let r = <[f64; 4]>::try_from(r).map_err(|_| ToolError::InvalidArgs("rect must be 4 numbers".into()))?;
-                let page = f.widgets.first().and_then(|w| w.page).ok_or_else(|| failed(format!("{name} is not on a page")))?;
+                let widget = usize::try_from(a.opt_int("widget")?.unwrap_or(1))
+                    .ok()
+                    .and_then(|n| n.checked_sub(1))
+                    .filter(|&i| i == 0 || i < f.widgets.len())
+                    .ok_or_else(|| bad(format!("widget is from 1 to {}", f.widgets.len().max(1))))?;
+                let page = f.widgets.get(widget).and_then(|w| w.page).ok_or_else(|| failed(format!("{name} is not on a page")))?;
                 let p = doc.info.pages.get(page).ok_or_else(|| failed(format!("{name} is on page {}, which could not be read", page + 1)))?;
                 let (u0, u1) = (p.view_to_user(r[0] as f32, r[1] as f32), p.view_to_user(r[2] as f32, r[3] as f32));
-                Some((0, [u0[0].min(u1[0]) as f64, u0[1].min(u1[1]) as f64, u0[0].max(u1[0]) as f64, u0[1].max(u1[1]) as f64]))
+                Some((widget, [u0[0].min(u1[0]) as f64, u0[1].min(u1[1]) as f64, u0[0].max(u1[0]) as f64, u0[1].max(u1[1]) as f64]))
             }
         };
         Ok(FieldProps {

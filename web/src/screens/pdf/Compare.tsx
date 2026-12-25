@@ -7,7 +7,7 @@
 // drawn as one change over every word (compare.ts).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { when } from '../../lib/format'
-import { Button, Dialog, Loading } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Loading } from '../../ui/ui'
 import type { Comparison } from './api'
 import { boxesOn, byPage, clip, common, lookRegions, MOSTLY_DIFFERENT, type Result } from './compare'
 import { openPdf, type Doc } from './viewer'
@@ -15,6 +15,7 @@ import { openPdf, type Doc } from './viewer'
 export default function CompareView({ result, oldUrl, newUrl, onClose }: { result: Comparison; oldUrl: string; newUrl: string; onClose: () => void }) {
   const r = result.result as unknown as Result
   const [docs, setDocs] = useState<[Doc, Doc] | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [at, setAt] = useState(0)
   const share = common(r)
   const different = !r.identical && share !== null && share < MOSTLY_DIFFERENT
@@ -22,10 +23,11 @@ export default function CompareView({ result, oldUrl, newUrl, onClose }: { resul
   const showing = !r.identical && (!different || anyway)
   useEffect(() => {
     if (!showing) return
+    let gone = false
     const a = openPdf(oldUrl)
     const b = openPdf(newUrl)
-    Promise.all([a.promise, b.promise]).then((d) => setDocs(d as [Doc, Doc]), () => {})
-    return () => { void a.destroy(); void b.destroy() }
+    Promise.all([a.promise, b.promise]).then((d) => { if (!gone) setDocs(d as [Doc, Doc]) }, (e) => { if (!gone) setError(e) })
+    return () => { gone = true; void a.destroy(); void b.destroy() }
   }, [oldUrl, newUrl, showing])
   const groups = useMemo(() => byPage(r.changes), [r.changes])
   const pages = useMemo(() => [...new Set([...groups.map((g) => g.page), ...(r.visual ?? []).map((v) => v.page)])].sort((x, y) => x - y), [groups, r.visual])
@@ -59,7 +61,7 @@ export default function CompareView({ result, oldUrl, newUrl, onClose }: { resul
             <span>Page {page}</span>
             <Button icon="chevronDown" disabled={at >= pages.length - 1} onClick={() => setAt(at + 1)}>Next page</Button>
           </div>
-          {!docs ? <Loading /> : (
+          {!docs ? (error ? <ErrorText error={error} /> : <Loading />) : (
             <div className="pdf-compare">
               <figure><figcaption>Before</figcaption><PageView doc={docs[0]} page={oldPage} marks={oldMarks} r={r} tone="old" looks={false} /></figure>
               <figure><figcaption>After</figcaption><PageView doc={docs[1]} page={page} marks={newMarks} r={r} tone="new" looks /></figure>
@@ -99,9 +101,11 @@ function PageView({ doc, page, marks, r, tone, looks }: { doc: Doc; page: number
   const [shown, setShown] = useState<{ w: number; h: number; marks: number[][]; look: number[][] } | null>(null)
   useEffect(() => {
     let gone = false
-    void (async () => {
+    let task: ReturnType<Awaited<ReturnType<Doc['getPage']>>['render']> | undefined
+    const draw = async () => {
       if (page < 1 || page > doc.numPages || !canvas.current) return
       const p = await doc.getPage(page)
+      if (gone || !canvas.current) return
       const base = p.getViewport({ scale: 1 })
       const width = canvas.current.parentElement?.clientWidth || 400
       const vp = p.getViewport({ scale: width / base.width })
@@ -110,7 +114,8 @@ function PageView({ doc, page, marks, r, tone, looks }: { doc: Doc; page: number
       c.width = vp.width * dpr
       c.height = vp.height * dpr
       c.style.width = `${vp.width}px`
-      await p.render({ canvas: c, viewport: p.getViewport({ scale: vp.scale * dpr }) }).promise
+      task = p.render({ canvas: c, viewport: p.getViewport({ scale: vp.scale * dpr }) })
+      await task.promise
       if (gone) return
       // A box on screen, grown by pad pixels so its outline stands just
       // outside the letters it marks rather than across them.
@@ -122,8 +127,11 @@ function PageView({ doc, page, marks, r, tone, looks }: { doc: Doc; page: number
         return [Math.min(x0, x1) - pad, Math.min(y0, y1) - pad, Math.abs(x1 - x0) + 2 * pad, Math.abs(y1 - y0) + 2 * pad]
       }
       setShown({ w: vp.width, h: vp.height, marks: marks.map(to(1)), look: looks ? lookRegions(r, page, [base.width, base.height]).map(to(0)) : [] })
-    })()
-    return () => { gone = true }
+    }
+    draw().catch(() => {})
+    // A page still being drawn holds the canvas: the next one could not be
+    // drawn on it, and the pages shown would not be those named.
+    return () => { gone = true; task?.cancel() }
   }, [doc, page, marks, r, looks])
   return (
     <div className="pdf-cmp-page">

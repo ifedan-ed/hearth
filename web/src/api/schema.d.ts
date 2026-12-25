@@ -25105,6 +25105,7 @@ export interface components {
             warnings: string[];
         };
         PDFRedaction: {
+            etag?: string;
             find?: string[];
             marks?: components["schemas"]["PDFMark"][];
             patterns?: string[];

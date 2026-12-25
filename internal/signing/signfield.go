@@ -37,14 +37,14 @@ var (
 	ErrFieldSigned = pdfdetect.ErrSigned
 	// ErrFieldLocked: signing the field would break an earlier signature
 	// that locks it (FieldMDP) or allows no changes (DocMDP).
-	ErrFieldLocked = fault.Conflict("field_locked", "An earlier signature locks this field: signing it would break that signature")
-	// ErrPictureBreaks: a picture drawn in a signature field of a signed
-	// document. A certificate signature in an empty field is a change
+	ErrFieldLocked = fault.Conflict("field_locked", "An earlier signature allows no other here: signing would break it")
+	// ErrPictureBreaks: a picture drawn on a signed document, in a
+	// signature field of it or on its page. A certificate signature in an empty field is a change
 	// signatures allow (form filling); a new look on a field that takes no
 	// value is not, and validators (pyHanko) then judge the earlier
 	// signatures modified. The workspace's sign_field refuses it the same
 	// way (breaks_signatures).
-	ErrPictureBreaks = fault.Conflict("breaks_signatures", "This PDF is signed: a picture in its field would make its signatures invalid. Sign with a certificate instead.")
+	ErrPictureBreaks = fault.Conflict("breaks_signatures", "This PDF is signed: a picture on it would make its signatures invalid. Sign with a certificate instead.")
 )
 
 // sigField is one signature field as the engine's validator lists it.

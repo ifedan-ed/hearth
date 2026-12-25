@@ -231,3 +231,22 @@ func TestPDFMergeHasATotal(t *testing.T) {
 		t.Fatalf("%d %s", r.status, r.raw)
 	}
 }
+
+// Boxes drawn on one version of a PDF never redact another: what they
+// were to remove would stay in a file called redacted.
+func TestRedactionIsOfTheVersionSeen(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("ann", false, "user")
+	c := e.client()
+	must(t, c.signin("ann", pw), 200)
+	id := newPDF(t, c, "/", "Two", "Public words.\f Secret words.")
+	seen := info(t, c, id).body["etag"]
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": seen, "ops": []map[string]any{{"op": "move", "pages": []int{2}, "to": 1}}}), 200)
+	redact := func(etag any) resp {
+		return c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/redact", id), map[string]any{"etag": etag, "marks": []map[string]any{{"page": 1, "rect": []float64{0, 0, 612, 792}}}})
+	}
+	if r := redact(seen); r.status != 412 {
+		t.Fatalf("boxes of the version before: %d %s", r.status, r.raw)
+	}
+	must(t, redact(info(t, c, id).body["etag"]), 200)
+}

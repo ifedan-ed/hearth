@@ -68,12 +68,9 @@ describe('radio buttons', () => {
       { op: 'add_field', page: 1, type: 'radio', rect: [50, 10, 64, 24], group: 'Size', export: 'Choice 3' },
     ])
   })
-  it('moves one button of a group by taking it out and putting it back with its value', () => {
+  it('moves one place of a field shown in several, a button of its group', () => {
     expect(widgetsOf(group)).toHaveLength(2)
-    expect(moveOps(group, 1, [30, 40, 44, 54])).toEqual([
-      { op: 'delete_field', field: 'Size', widget: 2 },
-      { op: 'add_field', page: 1, type: 'radio', rect: [30, 40, 44, 54], group: 'Size', export: 'Choice 2' },
-    ])
+    expect(moveOps(group, 1, [30, 40, 44, 54])).toEqual([{ op: 'field_props', field: 'Size', rect: [30, 40, 44, 54], widget: 2 }])
     expect(deleteOps(group, 0)).toEqual([{ op: 'delete_field', field: 'Size', widget: 1 }])
   })
   it('copies the selected button on its page clear of the rest of the group', () => {

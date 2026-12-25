@@ -151,7 +151,7 @@ export default function PagesPanel(props: PanelProps) {
       )}
       <div className="pdf-row wrap">
         <Button icon="copy" disabled={!info.canCreate} onClick={async () => {
-          try { made((await pdfApi.extract(info.id, target)).files, 'Made') } catch (e) { setError(e) }
+          try { if (await props.saved()) made((await pdfApi.extract(info.id, target)).files, 'Made') } catch (e) { setError(e) }
         }}>Copy to new PDF</Button>
         <Button icon="split" disabled={!info.canCreate || n < 2} onClick={() => setSplitting(true)}>Split…</Button>
       </div>
@@ -177,6 +177,7 @@ export default function PagesPanel(props: PanelProps) {
         onPick={([it]) => { setInserting(false); void run([{ op: 'insert', at: Math.max(...target) + 1, file: it.id }]) }} />}
       {splitting && <SplitDialog pages={n} picked={sel} onClose={() => setSplitting(false)} onSplit={async (how) => {
         try {
+          if (!(await props.saved())) return
           const r = await pdfApi.split(info.id, how)
           setSplitting(false)
           made(r.files, 'Split into')

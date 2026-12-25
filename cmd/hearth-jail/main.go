@@ -2,7 +2,7 @@
 // (the typst compiler) and then becomes it: internal/confined's runner
 // starts it with the job's folder, what else may be read, the limits and
 // the program to run (confined.JailMain has the rules). Its limits-only
-// mode ("limits") starts the engines that confine themselves (hearth-pdf,
+// mode ("limits") starts the engines it does not confine (hearth-pdf,
 // hearth-image), so their memory and file-size limits hold from their
 // first instruction too.
 //

@@ -173,7 +173,7 @@ func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string,
 	if string(head[:k]) != "%PDF-" {
 		return PDFDoc{}, ErrNotPDF
 	}
-	out, _, err := s.files.Write(ctx, u, n.Path, io.MultiReader(bytes.NewReader(head), io.LimitReader(body, MaxInput)), -1, files.WriteOptions{IfMatch: n.ETag})
+	out, _, err := s.files.Write(ctx, u, n.Path, atMost(io.MultiReader(bytes.NewReader(head), body), MaxInput), -1, files.WriteOptions{IfMatch: n.ETag})
 	if err != nil {
 		return PDFDoc{}, err
 	}
@@ -186,19 +186,18 @@ var ErrAppendAt = fault.Conflict("file_changed", "The file changed meanwhile: op
 
 // saveAppended writes n's present bytes and then body (Save's appendAt)
 // as n's next version, hashing the present bytes on the way for the undo.
+// Both are streamed, so a long book's save takes no memory for the book.
 func (s *Service) saveAppended(ctx context.Context, u files.User, n files.Node, appendAt int64, body io.Reader) (PDFDoc, error) {
 	if appendAt != n.Size {
 		return PDFDoc{}, ErrAppendAt
 	}
-	tail, err := io.ReadAll(io.LimitReader(body, MaxInput-n.Size+1))
-	if err != nil {
-		return PDFDoc{}, err
-	}
-	if len(tail) == 0 {
+	// One byte is read before anything is written: nothing added is no
+	// change, not a new version.
+	first := make([]byte, 1)
+	if _, err := io.ReadFull(body, first); errors.Is(err, io.EOF) {
 		return PDFDoc{}, ErrNoChange
-	}
-	if int64(len(tail)) > MaxInput-n.Size {
-		return PDFDoc{}, ErrTooLarge
+	} else if err != nil {
+		return PDFDoc{}, err
 	}
 	r, _, err := s.files.Read(ctx, u, n.Path, 0, -1)
 	if err != nil {
@@ -207,13 +206,31 @@ func (s *Service) saveAppended(ctx context.Context, u files.User, n files.Node, 
 	defer r.Close()
 	h := sha256.New()
 	head := io.TeeReader(io.LimitReader(r, n.Size), h)
-	out, _, err := s.files.Write(ctx, u, n.Path, io.MultiReader(head, bytes.NewReader(tail)), n.Size+int64(len(tail)), files.WriteOptions{IfMatch: n.ETag})
+	out, _, err := s.files.Write(ctx, u, n.Path, atMost(io.MultiReader(head, bytes.NewReader(first), body), MaxInput), -1, files.WriteOptions{IfMatch: n.ETag})
 	if err != nil {
 		return PDFDoc{}, err
 	}
 	d := s.doc(ctx, u, out)
 	d.Undo = &PDFUndo{Length: n.Size, Hash: hex.EncodeToString(h.Sum(nil))}
 	return d, nil
+}
+
+// atMost reads r, failing with ErrTooLarge once more than limit bytes
+// have come: a file too large is refused, never cut short (a PDF without
+// its end is a damaged one).
+func atMost(r io.Reader, limit int64) io.Reader { return &capped{r: r, left: limit} }
+
+type capped struct {
+	r    io.Reader
+	left int64
+}
+
+func (c *capped) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if c.left -= int64(n); c.left < 0 {
+		return 0, ErrTooLarge
+	}
+	return n, err
 }
 
 // Op is one change in an Edit: pages, text, pictures, form fields.
@@ -303,7 +320,8 @@ type PDFOp struct {
 	// new button joins (a new group otherwise), Export the button's value
 	// in it (each button of a group needs its own). Widget (delete_field)
 	// removes only that widget of the field (1-based: one radio button of
-	// a group), the field with its last. Required and FontSize
+	// a group), the field with its last; (field_props) it is the one Rect
+	// moves, the first without it. Required and FontSize
 	// (field_props) are set when given; a FontSize of 0 is Auto.
 	Field    string   `json:"field,omitempty" maxLength:"200"`
 	Fields   []string `json:"fields,omitempty" maxItems:"1000"`
@@ -457,25 +475,52 @@ func (s *Service) keepStep(ctx context.Context, u files.User, j *pdfengine.Job, 
 // into out: in's length and hash when out begins with in byte for byte
 // (an incremental update), else nil; same when out is in, unchanged.
 func undoOf(j *pdfengine.Job, in, out string) (*PDFUndo, bool, error) {
-	before, err := j.ReadFile(in)
+	a, err := j.Open(in)
 	if err != nil {
 		return nil, false, err
 	}
-	f, err := j.Open(out)
+	defer a.Close()
+	b, err := j.Open(out)
 	if err != nil {
 		return nil, false, err
 	}
-	defer f.Close()
-	head := make([]byte, len(before))
-	if _, err := io.ReadFull(f, head); err != nil || !bytes.Equal(head, before) {
-		return nil, false, nil
+	defer b.Close()
+	h := sha256.New()
+	n, begins, err := prefixed(io.TeeReader(a, h), b)
+	if err != nil || !begins {
+		return nil, false, err
 	}
 	// Nothing after the prefix: the file did not change.
-	if k, _ := f.Read(make([]byte, 1)); k == 0 {
+	if k, _ := io.ReadFull(b, make([]byte, 1)); k == 0 {
 		return nil, true, nil
 	}
-	sum := sha256.Sum256(before)
-	return &PDFUndo{Length: int64(len(before)), Hash: hex.EncodeToString(sum[:])}, false, nil
+	return &PDFUndo{Length: n, Hash: hex.EncodeToString(h.Sum(nil))}, false, nil
+}
+
+// prefixed says whether b begins with all of a, and how long a is (when
+// it does). A piece of each is in memory at a time: a PDF may be half a
+// gigabyte, and several people may be saving one.
+func prefixed(a, b io.Reader) (int64, bool, error) {
+	x, y := make([]byte, 256<<10), make([]byte, 256<<10)
+	var n int64
+	for {
+		k, err := io.ReadFull(a, x)
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return n, false, err
+		}
+		if k == 0 {
+			return n, true, nil
+		}
+		if _, rerr := io.ReadFull(b, y[:k]); errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
+			return n, false, nil
+		} else if rerr != nil {
+			return n, false, rerr
+		}
+		if !bytes.Equal(x[:k], y[:k]) {
+			return n, false, nil
+		}
+		n += int64(k)
+	}
 }
 
 // keptBefore is the way back from a change written in full: the version
@@ -483,7 +528,13 @@ func undoOf(j *pdfengine.Job, in, out string) (*PDFUndo, bool, error) {
 // that size whose bytes hash as in.pdf), or nil when none was kept (a
 // storage without versions).
 func (s *Service) keptBefore(ctx context.Context, u files.User, j *pdfengine.Job, out files.Node) *PDFUndo {
-	before, err := j.ReadFile("in.pdf")
+	before, err := j.Open("in.pdf")
+	if err != nil {
+		return nil
+	}
+	defer before.Close()
+	h := sha256.New()
+	size, err := io.Copy(h, before)
 	if err != nil {
 		return nil
 	}
@@ -491,14 +542,13 @@ func (s *Service) keptBefore(ctx context.Context, u files.User, j *pdfengine.Job
 	if err != nil {
 		return nil
 	}
-	sum := sha256.Sum256(before)
 	for _, v := range vs {
-		if v.Size != int64(len(before)) {
+		if v.Size != size {
 			continue
 		}
 		// The newest of that size is the one this write kept; its bytes
 		// are checked again when it is asked for (Undo).
-		return &PDFUndo{Length: v.Size, Hash: hex.EncodeToString(sum[:]), Version: v.ID}
+		return &PDFUndo{Length: v.Size, Hash: hex.EncodeToString(h.Sum(nil)), Version: v.ID}
 	}
 	return nil
 }
@@ -533,16 +583,29 @@ func (s *Service) Undo(ctx context.Context, u files.User, id int64, etag string,
 	} else if r, _, err = s.files.Read(ctx, u, n.Path, 0, back.Length); err != nil {
 		return PDFDoc{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(r, back.Length+1))
-	r.Close()
+	defer r.Close()
+	// Copied into a job folder and checked there before anything is
+	// written: the older version is never held in memory.
+	j, err := s.job()
 	if err != nil {
 		return PDFDoc{}, err
 	}
-	sum := sha256.Sum256(data)
-	if int64(len(data)) != back.Length || hex.EncodeToString(sum[:]) != back.Hash {
+	defer j.Close()
+	h := sha256.New()
+	if err := j.Put("back.pdf", io.TeeReader(io.LimitReader(r, back.Length+1), h), -1); err != nil {
+		return PDFDoc{}, err
+	}
+	f, err := j.Open("back.pdf")
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil {
+		return PDFDoc{}, err
+	} else if st.Size() != back.Length || hex.EncodeToString(h.Sum(nil)) != back.Hash {
 		return PDFDoc{}, ErrNoUndo
 	}
-	out, _, err := s.files.Write(ctx, u, n.Path, bytes.NewReader(data), back.Length, files.WriteOptions{IfMatch: n.ETag})
+	out, _, err := s.files.Write(ctx, u, n.Path, f, back.Length, files.WriteOptions{IfMatch: n.ETag})
 	if err != nil {
 		return PDFDoc{}, err
 	}
@@ -1037,6 +1100,9 @@ func opStep(i int, op PDFOp, author string, other otherFile) (pdfengine.Step, er
 					return pdfengine.Step{}, bad("a field must be at least 4 points each way")
 				}
 				a["rect"] = op.Rect
+				if op.Widget > 0 {
+					a["widget"] = op.Widget
+				}
 			}
 			if op.Options != nil {
 				a["options"] = op.Options

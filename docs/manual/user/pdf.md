@@ -98,7 +98,9 @@ then print the PDF it makes.
 
 Highlights, drawings and form answers you have not saved yet are printed
 too, and stay unsaved. For marks placed with Fill & Sign and text you are
-editing, Hearth asks to save them first.
+editing, Hearth asks to save them first. Download asks too, and the tools
+that make a new file of the PDF (Copy to new PDF, Split, Export and others)
+save them first, so the new file has them.
 
 Chrome and Edge on a computer print the PDF itself. Other browsers and
 phones print each page as a picture. A long document then takes longer to
@@ -376,6 +378,12 @@ the saved file". Click Open the redacted file to see it.
 
 > Note: If anything readable is left in the saved file, nothing is
 > saved. The original and its versions are left as they were.
+
+If comments, or layers that are switched off, may still hold what you
+removed, the result says so. Also remove hidden information takes out the
+layers; for the comments, use Remove comments and hidden data under More
+tools in the new file. If the PDF changed after you drew your boxes, Hearth
+asks you to look again instead of using them on the wrong page.
 
 ## Recognising text (OCR)
 

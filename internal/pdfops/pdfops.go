@@ -183,6 +183,12 @@ func run(ctx context.Context, j *pdfengine.Job, steps ...pdfengine.Step) (*pdfen
 		if se.Tool == "form_set_image" && strings.Contains(se.Message, " is already signed") {
 			return rep, pdfdetect.ErrSigned
 		}
+		// A tool that has to write the file anew (a part of it, a repair, a
+		// password taken off) in the engine's words: "rewriting it would
+		// invalidate its signatures (save it incrementally instead)".
+		if strings.Contains(se.Message, "is signed: rewriting it would invalidate") || strings.Contains(se.Message, "isn't possible in a signed document: it would rewrite") {
+			return rep, fault.Conflict("signed", "This PDF is signed, and this would write it anew, which its signatures do not survive.")
+		}
 		// A file that asks for a password, in Hearth's words for every tool
 		// (some answered the engine's "the document is protected by a
 		// password", others "This PDF is protected by a password").

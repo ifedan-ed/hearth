@@ -135,7 +135,7 @@ func runs(g gray, dark uint8, horizontal bool, minLen, maxThickPx int, stop Stop
 	const gap = 4 // bridged pixels (dots of a dotted line, dashes)
 	thick := 3    // rows of ink one line may be
 	var found []pxRect
-	for c := 0; c < across; c++ {
+	for c := 0; c < across && !stop.now(); c++ {
 		a := 0
 		for a < along {
 			if !ink(a, c) {

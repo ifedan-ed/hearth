@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"hearth/internal/confined/jailtest"
+	"hearth/internal/pdfengine"
 	"hearth/internal/pdfengine/pdftest"
 )
 
@@ -285,5 +288,58 @@ func TestSigningFieldKeepsEarlierSignatures(t *testing.T) {
 	}
 	if out, ok := pdftest.StrictParse(t, final); !ok {
 		t.Fatalf("qpdf and poppler on the signed lease:\n%s", out)
+	}
+}
+
+// A signature in a box of the person's choosing leaves an earlier one
+// whole too: a document certified against any change takes none, one that
+// is only signed does.
+func TestSigningInABoxKeepsEarlierSignatures(t *testing.T) {
+	e, pki, _ := signingEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	must(t, c.do("POST", "/api/v1/signing/marks", map[string]any{"role": "signature", "source": "drawn", "png": signaturePNG()}), 200)
+	must(t, c.do("POST", "/api/v1/signing/certificates/hearth", nil), 200)
+	newPDF(t, c, "/", "Deed", "Deed")
+	engine, err := pdfengine.New(pdfengine.Config{Path: os.Getenv("TEST_PDF_ENGINE"), Limiter: jailtest.Program(t), Timeout: time.Minute, MemoryMB: 1536, WorkDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, certified := range []bool{true, false} {
+		j, err := engine.NewJob()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer j.Close()
+		_ = j.PutBytes("in.pdf", download(t, c, "/Deed.pdf"))
+		_ = j.PutBytes("id.p12", pki.Identity(t, "Lee", "lee@example.org", "pw"))
+		args := map[string]any{"path": "in.pdf", "out": "out.pdf", "id": "id.p12", "password": "pw"}
+		if certified {
+			args["certify"] = 1
+		}
+		if _, err := j.Run(t.Context(), []pdfengine.Step{{Tool: "hearth_sign", Args: args}}); err != nil {
+			t.Fatal(err)
+		}
+		signed, err := j.ReadFile("out.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := fmt.Sprintf("/deed %v.pdf", certified)
+		must(t, c.do("PUT", "/api/v1/files/content?path="+q(path), signed), 200)
+		id := pnum(must(t, c.do("GET", "/api/v1/files/stat?path="+q(path), nil), 200).body["id"])
+		box := func(certificate string) resp {
+			return c.do("POST", "/api/v1/signing/sign", map[string]any{"fileId": id, "certificate": certificate, "box": map[string]any{"page": 1, "x": 100, "y": 100, "w": 160, "h": 50}})
+		}
+		if r := box("none"); r.status != 409 || r.code() != "breaks_signatures" {
+			t.Errorf("certified %v: a picture: %d %s", certified, r.status, r.raw)
+		}
+		r := box("hearth")
+		if certified && (r.status != 409 || r.code() != "field_locked") || !certified && r.status != 200 {
+			t.Errorf("certified %v: a certificate: %d %s", certified, r.status, r.raw)
+		}
+		if now := download(t, c, path); bytes.Equal(now, signed) != certified || !bytes.HasPrefix(now, signed) {
+			t.Errorf("certified %v: the file is not what it should be", certified)
+		}
 	}
 }

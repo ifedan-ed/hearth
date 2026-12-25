@@ -31,7 +31,7 @@ import type { BlockSave } from './textedit/TextLayer'
 import type { TextBlock } from './textedit/model'
 import { reveal, useEditMode, type EditMode } from './EditMode'
 import { PhoneTools, type PhoneItem } from './PhoneTools'
-import { mark, review, ruleSet, watch, type RuleSet } from './fill'
+import { holdFields, mark, review, ruleSet, watch, type RuleSet } from './fill'
 import { onFormField } from './widgets'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
@@ -99,6 +99,10 @@ export type PanelProps = {
   // takes back: the marks, crops and document changes of the panels.
   edit: (ops: PDFOp[]) => Promise<boolean>
   reload: () => void
+  // saved writes what the screen holds and has not saved before a tool
+  // makes new files of the PDF, so they have it too; it answers the
+  // version the file is at, or '' when it could not be saved.
+  saved: () => Promise<string>
   openNext: (to: string) => void
   setShapes: (s: Shape[]) => void
   // drawn is the last box drawn in a box mode, for the panel that asked.
@@ -458,6 +462,14 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }, [src, locked, surface])
 
+  // The form waits while a change is on its way to the file and back to
+  // the screen (fill.ts, holdFields).
+  const docNow = useRef<Doc | null>(null)
+  docNow.current = doc
+  const heldNow = useRef(false)
+  heldNow.current = saving || busy || (!!doc && !!info && docETag.current !== info.etag)
+  useEffect(() => (box.current ? holdFields(box.current, () => heldNow.current) : undefined), [])
+
   // A form the PDF's own security settings do not allow filling is shown,
   // not typed into: its inputs are switched off as pdf.js draws them.
   const noFill = !!reasonFor(info?.restricted, 'fill')
@@ -474,7 +486,9 @@ export default function Workspace({ path }: ScreenProps) {
     let gone = false
     pdfApi.fields(id).then((r) => { if (!gone) setRules(ruleSet(r.fields as unknown as Parameters<typeof ruleSet>[0])) }, () => {})
     return () => { gone = true }
-  }, [doc])
+    // (Also as the description comes: the document may be on screen before
+    // it, and the form then had no rules for as long as it was open.)
+  }, [doc, !info?.fields])
   useEffect(() => {
     const root = box.current
     if (!root || !rules.size) return
@@ -510,7 +524,11 @@ export default function Workspace({ path }: ScreenProps) {
       // The new version is drawn as a change's is (apply: in the queue
       // of changes, at the zoom and scroll it was left at). The current
       // apply: this handler outlives the render that made it.
-      void applyNow.current(() => pdfApi.open(id), undefined, {}, true)
+      void applyNow.current(async () => {
+        const d = await pdfApi.open(id)
+        const from = docNow.current
+        return dirtyNow.current && from && d.etag !== docETag.current ? carry(id, from, d) : d
+      }, undefined, {}, true)
     })
     const offCatch = onCatchUp(() => { if (recognisingNow.current) void load() })
     return () => { off(); offCatch() }
@@ -662,6 +680,12 @@ export default function Workspace({ path }: ScreenProps) {
     return next
   }
   applyNow.current = apply
+  const saved = (): Promise<string> => {
+    const run = async () => (!dirtyNow.current || !canEdit || (await saveNow.current({ quiet: true, ask: false })) ? latest.current ?? '' : '')
+    const next = queue.current.then(run, run)
+    queue.current = next
+    return next
+  }
   // The current save, for apply's runs (made by an earlier render).
   const saveNow = useRef<(o: SaveOptions) => Promise<boolean>>(async () => false)
   // change runs server edits as one undo step: the server answers an
@@ -1089,6 +1113,15 @@ export default function Workspace({ path }: ScreenProps) {
       recount()
     }
   }
+  // The file as it is stored is what downloads: what is not in it yet is
+  // saved first, on a yes, as for Print.
+  const downloadFile = async () => {
+    if (!info || working) return
+    if (canEdit && (pending || dirtyNow.current)) {
+      if (!(await ask('Save your changes to this PDF before downloading?', 'Save and download', false)) || !(await saveAll())) return
+    }
+    download(urls.content(info.path, true))
+  }
   // Preserve the usual browser action for opening a link in another tab.
   const follow = (e: ReactMouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
@@ -1128,7 +1161,7 @@ export default function Workspace({ path }: ScreenProps) {
     return ok
   }
   const panelProps = info && doc && surface
-    ? { info, doc, surface, page, mode, setMode, apply: panelApply, edit, openNext, reload: () => void load(), setShapes, drawn, editMode, phone, find: prepareAsked.current,
+    ? { info, doc, surface, page, mode, setMode, apply: panelApply, edit, openNext, saved, reload: () => void load(), setShapes, drawn, editMode, phone, find: prepareAsked.current,
       ocr: { recognising, note: ocrNote, run: (force: boolean) => recognise(force) },
       onClose: () => { prepareAsked.current = false; setPanel(null); setShapes([]); void setMode('select') } }
     : null
@@ -1208,7 +1241,7 @@ export default function Workspace({ path }: ScreenProps) {
     ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
     ...(offered('reader') ? [{ label: 'Read', icon: 'read' as IconName, run: () => void openNext(`/reader/${id}`) }] : []),
     ...(info && !inApp ? [{ label: 'Print', icon: 'print' as IconName, off: off(noPrint), run: () => void print() }] : []),
-    ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
+    ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => void downloadFile() }] : []),
     ...(info && (info.signed ?? 0) > 0 ? [{ label: 'Verify signatures', icon: 'certificate' as IconName, run: () => void openNext(`/pdf/signing/verify?file=${id}`) }] : []),
   ]
 
@@ -1250,7 +1283,7 @@ export default function Workspace({ path }: ScreenProps) {
             {!narrow && info?.canShare && <Link onClick={follow} className="btn btn-ghost pdf-link pdf-request" aria-label="Request signatures" title="Request signatures" href={requesting}><Icon name="send" size={20} /><span>Request signatures</span></Link>}
             {!narrow && saveButton}
             {!narrow && info && !inApp && <IconButton icon="print" label="Print" disabled={!doc} onClick={() => void print()} {...off(noPrint)} />}
-            {!narrow && info && <IconButton icon="download" label="Download" onClick={() => download(urls.content(info.path, true))} />}
+            {!narrow && info && <IconButton icon="download" label="Download" onClick={() => void downloadFile()} />}
           </div>
         )}
         {narrow ? (
@@ -1372,6 +1405,28 @@ export default function Workspace({ path }: ScreenProps) {
       )}
     </main>
   )
+}
+
+// carry puts what a document on screen holds and has not saved (marks,
+// typed values) into a version of the file the server made meanwhile
+// (Recognise text, minutes after it was asked for), as a save of that
+// version: opening it used to drop them. Only when that version is the
+// screen's with something added, whose fields and pages are then the same
+// ones; else it is refused, and the screen keeps what it holds.
+async function carry(id: number, from: Doc, d: PDFDoc): Promise<PDFDoc> {
+  const task = openPdf(urls.content(d.path) + '&v=' + encodeURIComponent(d.etag))
+  try {
+    const to = await task.promise
+    const base = await to.getData()
+    if (!appended(await from.getData(), base)) throw new Error('This PDF has a new version. Your unsaved changes are only on this screen.')
+    const held = (from.annotationStorage.serializable as unknown as { map?: Map<string, object> }).map
+    for (const [k, v] of held ?? []) to.annotationStorage.setValue(k, v)
+    const data = await to.saveDocument()
+    const tail = appended(base, data)
+    return await (tail ? pdfApi.save(id, d.etag, tail, base.length) : pdfApi.save(id, d.etag, data))
+  } finally {
+    void task.destroy()
+  }
 }
 
 // PageBox is the page number in the toolbar (under More on a phone), as

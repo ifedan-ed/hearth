@@ -1,9 +1,9 @@
 package confined
 
 // The jail: confinement from inside for a program that does not confine
-// itself (the typst compiler). hearth-image and hearth-pdf confine
-// themselves once they start (Landlock and seccomp, imageops/src/
-// sandbox.rs); typst is someone else's program, run as its release
+// itself (the typst compiler). hearth-image confines
+// itself once it starts (Landlock and seccomp, imageops/src/sandbox.rs),
+// and hearth-pdf runs with the limits only (confined.go says why); typst is someone else's program, run as its release
 // binary, so Hearth puts the same walls around it before it starts.
 //
 // How: the runner starts the jail program (cmd/hearth-jail, a small
@@ -91,7 +91,7 @@ func jailArgs(root string, read, list []string, lim limits, prog string, args []
 const limitsMode = "limits"
 
 // limitsArgs is the jail program's line in its limits-only mode, for the
-// engines that confine themselves (hearth-pdf, hearth-image): it only sets
+// engines it does not confine (hearth-pdf, hearth-image): it only sets
 // the limits and executes the program, so the limits are in force before
 // the program's first instruction.
 //
@@ -229,7 +229,14 @@ func JailMain(argv []string) error {
 // mappings, thread stacks), which for the program after the execve is
 // every allocation it makes. Files it maps to read are not counted, as
 // they should not be.
+//
+// Neither limit asked for or not, a program that crashes writes no core
+// file: that is its whole memory, somebody's document in it, up to the
+// memory limit's size for each crash a hostile file can cause.
 func setLimits(memMB, fileMB int) error {
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil {
+		return fmt.Errorf("limit: %w", err)
+	}
 	for _, l := range []struct{ res, mb int }{{unix.RLIMIT_DATA, memMB}, {unix.RLIMIT_FSIZE, fileMB}} {
 		if l.mb > 0 {
 			lim := uint64(l.mb) << 20

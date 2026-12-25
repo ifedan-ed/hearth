@@ -12,7 +12,7 @@ import { folderOf, pdfApi, size, type Comparison } from './api'
 import { PickFiles } from '../files/pick'
 import { isPdfItem } from './Pick'
 import { PanelHead, reasonFor, Refused, type PanelProps } from './Workspace'
-import { JobStatus, Tool, useJob } from './tools/kit'
+import { JobStatus, Tool, useJob, type Job } from './tools/kit'
 import { HeaderFooterForm, PageNumbersForm, WatermarkForm } from './tools/Marks'
 import { ProtectForm, UnprotectForm } from './tools/Security'
 import { ExportForm, ImagesForm, LayoutForm } from './tools/Convert'
@@ -20,7 +20,7 @@ import { RepairForm, SanitizeForm } from './tools/Cleanup'
 
 const CompareView = lazy(() => import('./Compare'))
 
-export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: PanelProps) {
+export default function ToolsPanel({ info, doc, apply, edit, saved, onClose, ocr }: PanelProps) {
   const job = useJob()
   // ?tool= (Workspace.tsx) names the tool open at first.
   const [open, setOpen] = useState(() => new URLSearchParams(location.search).get('tool') ?? '')
@@ -43,7 +43,10 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: Pan
   const count = doc.numPages
   const marks = { job, count, path: info.path, edit }
   const tool = { id: info.id, canCreate: info.canCreate }
-  const compare = (other: { other?: number; version?: number }, oldUrl: string) => job.run('compare', async (signal) => {
+  // A tool that makes a new file of this one, or reads it as it stands,
+  // reads what is stored: what is on the screen alone is saved first.
+  const making: Job = { ...job, run: (what, fn) => job.run(what, async (signal) => ((await saved()) ? fn(signal) : '')) }
+  const compare = (other: { other?: number; version?: number }, oldUrl: string) => making.run('compare', async (signal) => {
     setComparison({ result: await pdfApi.compare(info.id, other, signal), oldUrl })
   })
   const item = { open, onOpen: setOpen }
@@ -60,7 +63,7 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: Pan
         </>
       )}
       <Tool id="protect" icon="lock" title="Password" {...item}>
-        <ProtectForm job={job} {...tool} />
+        <ProtectForm job={making} {...tool} />
         {canChange && info.encrypted && (
           <>
             <h3>Remove the password</h3>
@@ -103,9 +106,9 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: Pan
           {!ocr.recognising && ocr.note && <p className="muted" role="status">{ocr.note}</p>}
         </Tool>
       )}
-      <Tool id="export" icon="exportFile" title="Export" {...item}><ExportForm job={job} {...tool} /></Tool>
-      <Tool id="images" icon="image" title="Pages to pictures" {...item}><ImagesForm job={job} count={count} {...tool} /></Tool>
-      <Tool id="layout" icon="print" title="Print layout" {...item}><LayoutForm job={job} {...tool} /></Tool>
+      <Tool id="export" icon="exportFile" title="Export" {...item}><ExportForm job={making} {...tool} /></Tool>
+      <Tool id="images" icon="image" title="Pages to pictures" {...item}><ImagesForm job={making} count={count} {...tool} /></Tool>
+      <Tool id="layout" icon="print" title="Print layout" {...item}><LayoutForm job={making} {...tool} /></Tool>
       {canMark && <Tool id="sanitize" icon="hidden" title="Remove comments and hidden data" {...item}><SanitizeForm job={job} id={info.id} etag={info.etag} edit={edit} /></Tool>}
       {canChange && <Tool id="repair" icon="repair" title="Repair" {...item}><RepairForm job={job} id={info.id} apply={apply} /></Tool>}
       <Tool id="compare" icon="compare" title="Compare" {...item}>
