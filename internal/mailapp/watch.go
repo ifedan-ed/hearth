@@ -50,6 +50,10 @@ const (
 	checkRetryMax = 30 * time.Second
 	// maxNotify: more new mails than this at once are announced as a count.
 	maxNotify = 20
+	// notifyWithin: mail received longer ago than this is no news. After a
+	// long stop the watcher catches up on everything, and a week's mail
+	// would be announced at once.
+	notifyWithin = 24 * time.Hour
 )
 
 // OnArrival names who is told of new mail worth a notification (the
@@ -184,13 +188,20 @@ func (s *Service) dropLease(id int64, instance string) {
 }
 
 // watchState is what the follower of one account remembers between
-// checks: where Email/changes starts, the last unread count, and the
-// account's own addresses (mail from them is not "new").
+// checks: where it stands in the mailbox (watchmark.go; saved is the place
+// last kept), the last unread count, and the account's own addresses (mail
+// from them is not "new").
 type watchState struct {
-	emailState string
-	unread     int
-	own        map[string]bool
-	primed     bool
+	mark, saved watchMark
+	loaded      bool // mark was read from the database
+	unread      int
+	own         map[string]bool
+	primed      bool
+	// more: the server had more changes than one check reads. The next
+	// check follows at once; left to the next push, new mail after a
+	// thousand messages marked read elsewhere was announced only once
+	// several more had come.
+	more bool
 }
 
 // follow holds one account: a push stream (or polling), and a check after
@@ -228,10 +239,11 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 		state string
 		stop  context.CancelFunc
 	}
-	// The first check (it records where Email/changes starts) runs now,
-	// before anything follows the account: run after the debounce, it
-	// could start from a state that already holds mail that arrived in
-	// those milliseconds, and that mail would never be announced.
+	// The first check (it catches up on what arrived since the mailbox was
+	// last watched; for one never watched it records where Email/changes
+	// starts) runs now, before anything follows the account: run after the
+	// debounce, it could start from a state that already holds mail that
+	// arrived in those milliseconds, and that mail would never be announced.
 	if a, err := s.accountByID(ctx, id); err == nil && !a.NeedsSignIn {
 		// A mailbox followed for the first time (after a deploy, newly
 		// connected, signed in again) has its sent mail read once for
@@ -305,7 +317,10 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 				s.log.DebugContext(ctx, "mail: check failed", "account", id, "err", err, "retry", retry)
 			} else {
 				retry = 0
-				s.log.DebugContext(ctx, "mail: checked", "account", id, "state", st.emailState)
+				if st.more {
+					nudge()
+				}
+				s.log.DebugContext(ctx, "mail: checked", "account", id, "state", st.mark.state)
 				// The check's answer carried the session's state: when it
 				// is no longer the stream's, the stream starts again.
 				// (Only with group mailboxes on: the setting is asked
@@ -475,15 +490,22 @@ func (s *Service) restartWatch(id int64) {
 // changed: always "mail" (open mail screens fetch the changes), the
 // unread count when it moved, and new mail worth a notification.
 func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) error {
+	if !st.loaded {
+		m, err := s.loadMark(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		st.mark, st.saved, st.loaded = m, m, true
+	}
 	calls := []jmap.Invocation{jmap.Call("Mailbox/get", map[string]any{"properties": []string{"id", "name", "role", "parentId", "unreadEmails", "totalEmails"}}, "m")}
 	if st.own == nil {
 		calls = append(calls, jmap.Call("Identity/get", map[string]any{"properties": []string{"email"}}, "i"))
 	}
-	if st.emailState != "" {
+	if st.mark.state != "" {
 		calls = append(calls,
-			jmap.Call("Email/changes", map[string]any{"sinceState": st.emailState, "maxChanges": 500}, "c"),
+			jmap.Call("Email/changes", map[string]any{"sinceState": st.mark.state, "maxChanges": 500}, "c"),
 			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "c", Name: "Email/changes", Path: "/created"},
-				"properties": []string{"id", "threadId", "mailboxIds", "keywords", "from", "to", "cc", "bcc", "receivedAt", "subject", "preview", "hasAttachment"}}, "n"),
+				"properties": arrivedProps}, "n"),
 			// Mail moved into Sent since (Hearth's composer writes a draft
 			// and moves it there when sent): its recipients, for Other
 			// contacts (arrivals.go). Addresses only, never a body.
@@ -509,13 +531,13 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		}
 	}
 	roles := map[string]string{}
-	unread := 0
+	unread, inbox := 0, ""
 	for _, m := range boxes.List {
 		if m.Role != "" {
 			roles[m.ID] = m.Role
 		}
 		if m.Role == "inbox" {
-			unread = m.UnreadEmails
+			unread, inbox = m.UnreadEmails, m.ID
 			if !st.primed {
 				s.rememberInbox(ctx, a.ID, m.ID)
 			}
@@ -523,22 +545,29 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 	}
 
 	var created, updated []jmap.Email
-	if st.emailState == "" {
+	st.more = false
+	if st.mark.state == "" {
 		var g struct {
 			State string `json:"state"`
 		}
 		_ = r.Get("s", &g)
-		st.emailState = g.State
+		st.mark.state = g.State
 	} else {
 		var ch jmap.Changes
 		switch err := r.Get("c", &ch); {
-		case jmap.IsCannotCalculate(err):
-			// Too far behind to tell what is new: start again from now.
-			st.emailState = ""
+		case stateLost(err) && inbox == "":
+			st.mark.state = "" // nothing to look through: start again from now
+		case stateLost(err):
+			var state string
+			if created, state, err = s.missed(ctx, a, st.mark, inbox); err != nil {
+				return err
+			}
+			st.mark.state = state
 		case err != nil:
 			return err
 		default:
-			st.emailState = ch.NewState
+			st.more = ch.HasMoreChanges && ch.NewState != st.mark.state
+			st.mark.state = ch.NewState
 			var n, u struct{ List []jmap.Email }
 			_ = r.Get("n", &n)
 			created = n.List
@@ -583,17 +612,24 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		}
 		pub(EventNew, ev)
 	}
+	st.mark.noteNewest(created, roles)
+	s.saveMark(ctx, a.ID, st)
 	return nil
 }
 
 // notifiable picks the new mail worth telling someone about: not read
-// already (in another client), not a draft, not from one of their own
+// already (in another client), not old (notifyWithin: caught up on after a
+// stop, or moved here from elsewhere), not a draft, not from one of their own
 // addresses, and not in Junk, Trash, Sent or Drafts. Whether the folder
 // is on screen right now only the tab knows; it decides that.
 func notifiable(created []jmap.Email, roles map[string]string, own map[string]bool) []NewMail {
 	quiet := map[string]bool{"junk": true, "trash": true, "sent": true, "drafts": true}
+	since := jmapTime(time.Now().Add(-notifyWithin))
 	var out []NewMail
 	for _, e := range created {
+		if e.ReceivedAt != "" && e.ReceivedAt < since {
+			continue
+		}
 		if e.Keywords["$seen"] || e.Keywords["$draft"] {
 			continue
 		}

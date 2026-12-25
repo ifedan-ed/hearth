@@ -99,6 +99,13 @@ func TestMailSaveAllAndRules(t *testing.T) {
 	if again := must(t, saveAll("/Invoices"), 200).body["paths"]; fmt.Sprint(again) != fmt.Sprint(got) || stat("/Invoices/invoice-"+run+" (2).txt") != 404 {
 		t.Fatalf("saved again: %v", again)
 	}
+	// Another file of the same name and length is not this attachment: it
+	// stays, and the attachment is saved beside it.
+	must(t, c.do("DELETE", "/api/v1/files?path="+q("/Invoices/invoice-"+run+".txt"), nil), 204)
+	upload(t, c, "/Invoices/invoice-"+run+".txt", "Invoice 43: 240 EUR")
+	if beside := must(t, saveAll("/Invoices"), 200).body["paths"]; fmt.Sprint(beside) != fmt.Sprintf("[/Invoices/invoice-%s (2).txt /Invoices/receipt-%s.txt]", run, run) || stat("/Invoices/invoice-"+run+" (2).txt") != 200 {
+		t.Fatalf("saved over another invoice: %v", beside)
+	}
 	// A file and a missing folder are refused; mail without files too.
 	if r := saveAll("/invoice-" + run + ".txt"); r.status != 400 {
 		t.Fatalf("into a file: %d %s", r.status, r.raw)

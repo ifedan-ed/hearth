@@ -51,6 +51,20 @@ export function parseAddressList(input: string): { addresses: EmailAddress[], re
   return { addresses, rest: rest.join(', ') }
 }
 
+/**
+ * Take the addresses typed and not yet made chips (by header: To, Cc, Bcc)
+ * into a draft. What is no address comes back as the reason not to send:
+ * sent anyway, the message went without that person and nobody was told.
+ */
+export function takeAddresses(draft: { to: EmailAddress[], cc: EmailAddress[], bcc: EmailAddress[] }, typed: Record<string, string>): string {
+  for (const [label, list] of [['To', draft.to], ['Cc', draft.cc], ['Bcc', draft.bcc]] as const) {
+    const { addresses, rest } = parseAddressList(typed[label] ?? '')
+    for (const a of addresses) if (!list.some((x) => x.email.toLowerCase() === a.email.toLowerCase())) list.push(a)
+    if (rest) return `${label}: “${rest}” is not an email address.`
+  }
+  return ''
+}
+
 /** Up to two initials for the avatar. */
 export function initials(a: EmailAddress | null | undefined): string {
   const given = (a?.name ?? '').trim().replace(/^"(.*)"$/, '$1')

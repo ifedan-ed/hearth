@@ -112,6 +112,13 @@ func (c *client) query(acct int, jacct, box, subject string) []string {
 
 // send mails a plain message from one account through Hearth's proxy.
 func (c *client) send(acct int, jacct, from, to, subject, body string) string {
+	c.e.t.Helper()
+	return c.sent(acct, jacct, from, to, subject, body)["id"].(string)
+}
+
+// sent is send with all the server says of the message it made.
+func (c *client) sent(acct int, jacct, from, to, subject, body string) map[string]any {
+	c.e.t.Helper()
 	b := c.boxes(acct, jacct)
 	ids := c.jm(acct, []any{"Identity/get", map[string]any{"accountId": jacct}, "i"})["i"]["list"].([]any)
 	identity := ids[0].(map[string]any)["id"].(string)
@@ -126,7 +133,7 @@ func (c *client) send(acct int, jacct, from, to, subject, body string) string {
 	if created == nil || r["s"]["created"] == nil {
 		c.e.t.Fatalf("not sent: %v", r)
 	}
-	return created["d"].(map[string]any)["id"].(string)
+	return created["d"].(map[string]any)
 }
 
 func TestMailAPI(t *testing.T) {
@@ -405,7 +412,10 @@ func TestMailIMAPAccount(t *testing.T) {
 	defer cancel()
 	// The test server's certificate is its own, for a made-up name.
 	e.app.Mail.TrustIMAPForTests(&tls.Config{InsecureSkipVerify: true})
-	go e.app.Mail.Run(ctx)
+	e.runJobs()
+	watched := make(chan struct{})
+	wctx, unwatch := context.WithCancel(ctx)
+	go func() { e.app.Mail.Run(wctx); close(watched) }()
 	ada := e.user("ada", false, "user")
 	c := e.client()
 	must(t, c.signin("ada", pw), 200)
@@ -474,4 +484,48 @@ func TestMailIMAPAccount(t *testing.T) {
 	if n := len(c.query(acct, j, b["inbox"], "Back to IMAP "+run)); n != 0 {
 		t.Fatalf("%d left after destroy", n)
 	}
+
+	// "Remind me if no reply": the message in Sent has another id than the
+	// draft it was, on sending now as on sending later; without an answer
+	// it comes back to the Inbox.
+	now := c.sent(acct, j, users[2].login, users[0].login, "Unanswered "+run, "Are you coming?")
+	names, _ := now["messageId"].([]any)
+	if len(names) != 1 {
+		t.Fatalf("the message made has no Message-ID: %v", now)
+	}
+	at := time.Now().Add(3 * time.Second).Truncate(time.Second)
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/mail/accounts/%d/remind", acct), map[string]any{"emailId": now["id"], "messageId": names[0], "at": at, "subject": "Unanswered " + run}), 200)
+	scheduled := c.folder(acct, j, "Scheduled")
+	ident := c.jm(acct, []any{"Identity/get", map[string]any{"accountId": j}, "i"})["i"]["list"].([]any)[0].(map[string]any)["id"].(string)
+	made := c.jm(acct, []any{"Email/set", map[string]any{"accountId": j, "create": map[string]any{"d": map[string]any{
+		"mailboxIds": map[string]bool{scheduled: true}, "keywords": map[string]bool{"$draft": true, "$seen": true},
+		"from": []map[string]string{{"email": users[2].login}}, "to": []map[string]string{{"email": users[0].login}}, "subject": "Tomorrow " + run,
+		"bodyValues": map[string]any{"t": map[string]string{"value": "Sent by the scheduler."}}, "textBody": []map[string]string{{"partId": "t", "type": "text/plain"}}}}}, "e"})
+	later := made["e"]["created"].(map[string]any)["d"].(map[string]any)["id"].(string)
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/mail/accounts/%d/send-later", acct), map[string]any{"emailId": later, "identityId": ident, "at": at, "remindAt": at.Add(3 * time.Second), "subject": "Tomorrow " + run}), 200)
+	for _, subject := range []string{"Unanswered ", "Tomorrow "} {
+		eventually(t, subject+"back in the Inbox", 30*time.Second, func() bool { return len(c.query(acct, j, b["inbox"], subject+run)) == 1 })
+	}
+
+	// Mail that arrives while nobody watches the mailbox is announced when
+	// somebody does again: its states end with the connection, so the
+	// watcher looks by date.
+	unwatch()
+	<-watched
+	e.app.Mail.Close()
+	c.send(a1, j1, users[0].login, users[2].login, "Meanwhile "+run, "While you were away.")
+	time.Sleep(2 * time.Second) // it lands
+	go e.app.Mail.Run(ctx)
+	eventually(t, "mail.new for what arrived meanwhile", 30*time.Second, func() bool {
+		for {
+			select {
+			case ev := <-sub.C:
+				if ev.Type == "mail.new" && strings.Contains(string(ev.Data), "Meanwhile "+run) {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	})
 }

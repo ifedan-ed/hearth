@@ -90,6 +90,10 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   startIndexStatus()
   // Group mailboxes' folders and counts: now that the view is on screen.
   void loadGroups()
+  // A mailbox whose server did not answer in the time the page waits for
+  // (first.go firstWait) came without its session: asked for again now,
+  // or it stayed empty, with no word why, until the page was loaded anew.
+  if (state.accounts.some((a) => !a.connected && !a.needsSignIn && !a.error)) void reloadAccounts()
   // Each address's own signature on its server comes into Hearth once.
   for (const a of ownAccounts()) void adoptServerSignatures(a)
 }

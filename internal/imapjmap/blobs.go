@@ -97,15 +97,19 @@ func (c *Conn) messageBlob(ctx context.Context, ref emailRef, path string) ([]by
 	if err := c.ensure(ctx, f); err != nil {
 		return nil, "", err
 	}
-	m := c.lookup(ref.id())
-	if m == nil {
-		return nil, "", ErrBlobNotFound
+	var raw []byte
+	if m := c.lookup(ref.id()); m != nil {
+		raws, err := c.fetchRaw(ctx, f, []*message{m})
+		if err != nil {
+			return nil, "", err
+		}
+		raw = raws[m.uid]
+	} else {
+		// Moved or replaced since its id was handed out: a draft saved again
+		// is a new message, and its files are named by the old one until the
+		// composer has the new names. Read a moment ago, it is still here.
+		raw = c.acct.raw.get(ref.id())
 	}
-	raws, err := c.fetchRaw(ctx, f, []*message{m})
-	if err != nil {
-		return nil, "", err
-	}
-	raw := raws[m.uid]
 	if raw == nil {
 		return nil, "", ErrBlobNotFound
 	}

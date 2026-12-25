@@ -21,10 +21,11 @@ import (
 var ErrHeld = fault.New(403, "legal_hold", "Your organisation keeps your mail: it cannot be deleted for good")
 
 // refuseHeldDestroy refuses a request that destroys mail while the person
-// is held. Only a request naming "destroy" is parsed and asks; others
-// cost nothing.
+// is held. Only a request naming "destroy" (in any letter case:
+// onSuccessDestroyEmail), or holding an escaped character that could spell
+// it, is parsed and asks; others cost nothing.
 func (s *Service) refuseHeldDestroy(ctx context.Context, u User, request []byte) error {
-	if !bytes.Contains(request, []byte("destroy")) || !destroysMail(request) {
+	if !(bytes.Contains(bytes.ToLower(request), []byte("destroy")) || bytes.Contains(request, []byte(`\u`))) || !destroysMail(request) {
 		return nil
 	}
 	held, err := store.New(s.pool).UserHeld(ctx, u.ID)
@@ -39,8 +40,10 @@ func (s *Service) refuseHeldDestroy(ctx context.Context, u User, request []byte)
 
 // destroysMail says whether a JMAP request destroys messages: an
 // Email/set with destroy (ids or a back-reference), or a Mailbox/set
-// destroying mailboxes with onDestroyRemoveEmails. A request that does not
-// parse is left to the server to refuse.
+// destroying mailboxes with onDestroyRemoveEmails, or one of the two that
+// destroy a message as they succeed (EmailSubmission/set's
+// onSuccessDestroyEmail, Email/copy's onSuccessDestroyOriginal). A request
+// that does not parse is left to the server to refuse.
 func destroysMail(request []byte) bool {
 	var req struct {
 		MethodCalls [][]json.RawMessage `json:"methodCalls"`
@@ -57,6 +60,8 @@ func destroysMail(request []byte) bool {
 			Destroy      json.RawMessage `json:"destroy"`
 			DestroyRef   json.RawMessage `json:"#destroy"`
 			RemoveEmails bool            `json:"onDestroyRemoveEmails"`
+			AfterSend    []string        `json:"onSuccessDestroyEmail"`
+			AfterCopy    bool            `json:"onSuccessDestroyOriginal"`
 		}
 		if json.Unmarshal(c[0], &name) != nil || json.Unmarshal(c[1], &args) != nil {
 			continue
@@ -67,6 +72,8 @@ func destroysMail(request []byte) bool {
 		case name == "Email/set" && some:
 			return true
 		case name == "Mailbox/set" && some && args.RemoveEmails:
+			return true
+		case name == "EmailSubmission/set" && len(args.AfterSend) > 0, name == "Email/copy" && args.AfterCopy:
 			return true
 		}
 	}

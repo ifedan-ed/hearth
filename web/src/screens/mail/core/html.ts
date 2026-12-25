@@ -23,6 +23,7 @@
  * https://github.com/bulwarkmail/webmail).
  */
 import DOMPurify from 'dompurify'
+import type { Email } from './types'
 
 const FORBID_TAGS = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'input',
   'button', 'textarea', 'select', 'option', 'meta', 'link', 'base', 'svg', 'math', 'template', 'noscript']
@@ -262,6 +263,21 @@ export function htmlText(html: string): string {
  */
 export function looksLikeHtml(text: string): boolean {
   return /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(text) || /<html[\s>][\s\S]*<\/html\s*>/i.test(text)
+}
+
+/**
+ * A message's HTML body: every text part of it, in order. Mail with a file
+ * between two paragraphs comes in several parts (Apple Mail writes it so),
+ * and a mailing list adds its footer as a plain one; the first part alone
+ * left out what follows. Empty when no part is HTML.
+ */
+export function htmlBodyOf(e: Pick<Email, 'htmlBody' | 'bodyValues'>): string {
+  const parts = (e.htmlBody ?? []).filter((p) => p.type === 'text/html' || p.type === 'text/plain')
+  if (!parts.some((p) => p.type === 'text/html')) return ''
+  return parts.map((p) => {
+    const value = (p.partId ? e.bodyValues?.[p.partId]?.value : undefined) ?? ''
+    return p.type === 'text/html' ? value : value.trim() && `<div>${escapeHtml(value).replace(/\r?\n/g, '<br>')}</div>`
+  }).join('')
 }
 
 /** A picture source the quote keeps as it is: web, blob: and raster data: pictures (cid: ones are given theirs). */

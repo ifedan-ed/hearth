@@ -322,12 +322,12 @@ func (c *Conn) sieveSet(ctx context.Context, x *exchange, raw json.RawMessage) (
 
 // vacation is the VacationResponse singleton.
 type vacation struct {
-	IsEnabled bool    `json:"isEnabled"`
-	FromDate  *string `json:"fromDate"`
-	ToDate    *string `json:"toDate"`
-	Subject   *string `json:"subject"`
-	TextBody  *string `json:"textBody"`
-	HTMLBody  *string `json:"htmlBody"`
+	IsEnabled bool       `json:"isEnabled"`
+	FromDate  *time.Time `json:"fromDate"`
+	ToDate    *time.Time `json:"toDate"` // the first moment after the absence
+	Subject   *string    `json:"subject"`
+	TextBody  *string    `json:"textBody"`
+	HTMLBody  *string    `json:"htmlBody"`
 }
 
 func (c *Conn) vacationGet(ctx context.Context, _ *exchange, _ json.RawMessage) (reply, error) {
@@ -425,13 +425,7 @@ func vacationSieve(v vacation) string {
 	if !v.IsEnabled {
 		return strings.Join(lines, "\r\n") + "\r\n"
 	}
-	var conds []string
-	if v.FromDate != nil && len(*v.FromDate) >= 10 {
-		conds = append(conds, `currentdate :value "ge" "date" `+quoteSieve((*v.FromDate)[:10]))
-	}
-	if v.ToDate != nil && len(*v.ToDate) >= 10 {
-		conds = append(conds, `currentdate :value "le" "date" `+quoteSieve((*v.ToDate)[:10]))
-	}
+	conds := vacationWindow(v)
 	text := ""
 	if v.TextBody != nil {
 		text = *v.TextBody
@@ -447,4 +441,22 @@ func vacationSieve(v vacation) string {
 		lines = append(lines, action)
 	}
 	return strings.Join(lines, "\r\n") + "\r\n"
+}
+
+// vacationWindow is the tests that hold from FromDate until just before
+// ToDate, both moments (RFC 8621 8). They are compared to the second in
+// UTC, never as days: the person's midnight is another day's evening in
+// UTC, and without :zone the server's own time zone would decide, so the
+// replies started and stopped up to a day early or late. "iso8601" is
+// "2026-12-19T23:00:00+00:00"; the bare seconds sort just before it.
+func vacationWindow(v vacation) []string {
+	var conds []string
+	add := func(op string, t *time.Time) {
+		if t != nil {
+			conds = append(conds, `currentdate :zone "+0000" :value "`+op+`" "iso8601" `+quoteSieve(t.UTC().Format("2006-01-02T15:04:05")))
+		}
+	}
+	add("ge", v.FromDate)
+	add("lt", v.ToDate)
+	return conds
 }

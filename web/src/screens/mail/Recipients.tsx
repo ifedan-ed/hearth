@@ -3,20 +3,22 @@
 // addresses on comma, Enter or leaving the field, and suggestions from
 // the directory, Hearth Contacts and Other contacts (the server's one
 // ranking), then people in mail already on the page.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Icon } from '../../ui/icons'
-import { displayName, formatAddress, parseAddressList } from './core/address'
+import { displayName, formatAddress, isEmail, parseAddressList } from './core/address'
 import { searchContacts } from './core/api'
 import { mergeSuggestions, recentPeople, type Suggestion } from './core/suggest'
 import { Person } from './Person'
 import type { EmailAddress } from './core/types'
 import '../../ui/shared.css'
 
-export function Recipients({ label, value, onChange, autoFocus }: { label: string, value: EmailAddress[], onChange: (v: EmailAddress[]) => void, autoFocus?: boolean }) {
+export function Recipients({ label, value, onChange, autoFocus, typed }: { label: string, value: EmailAddress[], onChange: (v: EmailAddress[]) => void, autoFocus?: boolean, typed?: RefObject<Record<string, string>> }) {
   const [text, setText] = useState('')
   const [hits, setHits] = useState<Suggestion[]>([])
   const [sel, setSel] = useState(0)
   const input = useRef<HTMLInputElement>(null)
+  // What is typed and not yet a recipient, for Send (Composer.tsx).
+  useEffect(() => { if (typed) typed.current[label] = text }, [typed, label, text])
 
   useEffect(() => {
     const term = text.trim()
@@ -47,6 +49,8 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
     if (added.length) onChange([...value, ...added])
     setText(rest)
   }
+  const taking = useRef(take)
+  taking.current = take
   const choose = (s: Suggestion) => {
     onChange([...value, { name: s.name || null, email: s.email }])
     setText('')
@@ -57,7 +61,11 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
     if (hits.length && e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, hits.length - 1)) }
     else if (hits.length && e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
     else if (e.key === 'Enter' || e.key === 'Tab' || e.key === ',' || e.key === ';') {
-      if (hits[sel] && e.key !== ',' && e.key !== ';' && text.trim()) { e.preventDefault(); choose(hits[sel]); return }
+      // An address written out whole is the one meant, never the first
+      // suggestion that happens to hold it (ann@x.org in joann@x.org);
+      // one chosen with the arrows still is.
+      const whole = isEmail(text) && sel === 0 && hits[0]?.email.toLowerCase() !== text.trim().toLowerCase()
+      if (!whole && hits[sel] && e.key !== ',' && e.key !== ';' && text.trim()) { e.preventDefault(); choose(hits[sel]); return }
       if (text.trim()) {
         if (e.key !== 'Tab') e.preventDefault()
         take(text)
@@ -75,10 +83,17 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
           </span>
         ))}
         {/* Addresses, never a sign-in: the email keyboard, and nothing for a browser to fill in. */}
-        <input ref={input} inputMode="email" aria-label={label} value={text} autoFocus={autoFocus} autoComplete="off" role="combobox" aria-expanded={hits.length > 0}
+        <input ref={input} className={text ? 'typed' : undefined} inputMode="email" aria-label={label} value={text} autoFocus={autoFocus} autoComplete="off" role="combobox" aria-expanded={hits.length > 0}
           onChange={(e) => { const v = e.target.value; if (/[,;]\s*$/.test(v)) take(v); else setText(v) }}
           onPaste={(e) => { const v = e.clipboardData.getData('text'); if (/[,;\n]/.test(v)) { e.preventDefault(); take(text + v) } }}
-          onKeyDown={key} onBlur={() => setTimeout(() => { if (text.trim()) take(text); setHits([]) }, 150)} />
+          onKeyDown={key} onBlur={() => setTimeout(() => {
+            // What the field holds by then: gone back to meanwhile, it is
+            // still being typed in.
+            const el = input.current
+            if (!el || document.activeElement === el) return
+            if (el.value.trim()) taking.current(el.value)
+            setHits([])
+          }, 150)} />
       </div>
       {hits.length > 0 && (
         <ul className="mail-rcpt-menu" role="listbox">

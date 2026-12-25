@@ -55,6 +55,9 @@ type MailAccount struct {
 
 	userID   int64
 	settings Settings
+	// sealed is the sign-in as the row holds it, to tell a connection
+	// opened with an older one (conns.go staleConn).
+	sealed []byte
 }
 
 // Settings are how to reach an account, apart from its secret
@@ -105,7 +108,7 @@ type IMAPSettings struct {
 // fromRow turns a database row into an Account.
 func fromRow(r store.MailAccount) MailAccount {
 	a := MailAccount{ID: r.ID, Kind: r.Kind, Auth: r.Auth, Server: r.Server, Username: r.Username, Error: r.Error,
-		NeedsSignIn: r.NeedsSignin, Colour: r.Colour, Native: r.Native, Owned: r.Owned || r.Native, Hidden: r.Hidden, userID: r.UserID}
+		NeedsSignIn: r.NeedsSignin, Colour: r.Colour, Native: r.Native, Owned: r.Owned || r.Native, Hidden: r.Hidden, userID: r.UserID, sealed: r.Secret}
 	_ = json.Unmarshal(r.Settings, &a.settings)
 	if a.settings.OAuth != nil {
 		a.Provider = a.settings.OAuth.Provider

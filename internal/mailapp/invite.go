@@ -439,10 +439,16 @@ func (s *Service) sendRaw(ctx context.Context, a MailAccount, raw []byte, from s
 		if err := imp.Err(); err != nil {
 			return err
 		}
-		if err := r.Get("s", &sub); err != nil {
-			return err
+		if err = r.Get("s", &sub); err == nil {
+			err = sub.Err()
 		}
-		if err := sub.Err(); err != nil {
+		if err != nil {
+			// Not sent: the next try imports it anew, so this copy goes, or
+			// a day of tries (the sending limit reached) left one in Drafts
+			// for each.
+			if _, derr := jmap.Run(ctx, c, jmap.Using, jmap.Call("Email/set", map[string]any{"accountId": acct, "destroy": []string{imp.CreatedID("reply")}}, "d")); derr != nil {
+				s.log.DebugContext(ctx, "mail: an unsent calendar mail stays in Drafts", "account", a.ID, "err", derr)
+			}
 			return err
 		}
 		return refusedRecipient(ctx, c, acct, sub.CreatedID("sub"))

@@ -304,6 +304,9 @@ if [ -n "${MAIL_TEST_DOVECOT:-}" ]; then
   eval "$dc"
   containers="$containers $name-dc"
   echo "export MAIL_TEST_DOVECOT_IMAP=$DOVECOT_IMAP MAIL_TEST_DOVECOT_SMTP=$DOVECOT_SMTP"
+  # The IMAP connector's own tests (internal/imapjmap) use the same one, as
+  # scripts/test-imap.sh gives them; without these they skip.
+  echo "export IMAPTEST_DC_IMAP=$DOVECOT_IMAP IMAPTEST_DC_SMTP=$DOVECOT_SMTP IMAPTEST_DC_SIEVE=$DOVECOT_SIEVE IMAPTEST_DC_LMTP=$DOVECOT_LMTP"
 fi
 # With MAIL_TEST_QDRANT=1 a throwaway Qdrant too, for search by meaning
 # in the browser tests (its key in $dir/qdrant-key).

@@ -23570,6 +23570,8 @@ export interface components {
             /** Format: date-time */
             at: string;
             emailId: string;
+            /** @description The message's Message-ID, where creating it answered one (an IMAP mailbox, which gives the message a new id in Sent) */
+            messageId?: string;
             subject?: string;
         };
         MailRenameInputBody: {

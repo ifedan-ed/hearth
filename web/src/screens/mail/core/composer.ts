@@ -11,9 +11,9 @@ import { signatureFor } from './signatures'
 import { loadBodies } from './store'
 import { viewAccount } from './store'
 import * as nc from './api'
-import { cancelScheduled, identityFor, ownAddresses, send, sendLater as scheduleSend, type Answering } from './outgoing'
+import { cancelScheduled, identityFor, ownAddresses, saveDraft, send, sendLater as scheduleSend, type Answering, type SentInfo } from './outgoing'
 import { whenText } from './when'
-import { escapeHtml, htmlText, looksLikeHtml, prepareText, quoteHtml, toFragment } from './html'
+import { escapeHtml, htmlBodyOf, htmlText, looksLikeHtml, prepareText, quoteHtml, toFragment } from './html'
 import { parseMailto } from './mailto'
 import { holdPage } from '../../../lib/stale'
 
@@ -114,9 +114,9 @@ export function bodyTextOf(email: Email): string {
  * really HTML, read the same way, else its text, escaped, line breaks kept.
  */
 export function quoteBodyOf(email: Email, cids: Record<string, string> = {}): string {
-  const html = partValue(email, email.htmlBody, 'text/html')
+  const html = htmlBodyOf(email)
   if (html) return quoteHtml(html, cids)
-  const text = partValue(email, email.textBody, 'text/plain')
+  const text = (email.textBody ?? []).filter((p) => p.type === 'text/plain').map((p) => (p.partId ? email.bodyValues?.[p.partId]?.value ?? '' : '')).join('\n')
   if (looksLikeHtml(text)) return quoteHtml(text, cids)
   return textToParagraphs(text || email.preview)
 }
@@ -128,7 +128,7 @@ export function quoteBodyOf(email: Email, cids: Record<string, string> = {}): st
  * Gmail does). A picture that cannot be fetched is left out.
  */
 async function quotedPictures(email: Email): Promise<ComposeAttachment[]> {
-  const body = `${partValue(email, email.htmlBody, 'text/html')}${partValue(email, email.textBody, 'text/plain')}`
+  const body = `${htmlBodyOf(email)}${partValue(email, email.textBody, 'text/plain')}`
   const parts = (email.attachments ?? []).filter((p) => p.cid && p.blobId && body.includes(`cid:${p.cid.replace(/^<|>$/g, '')}`))
   const pictures = await Promise.all(parts.map(async (p, i): Promise<ComposeAttachment | null> => {
     try {
@@ -204,6 +204,39 @@ function bodyHtml(html: string): string {
   return div.innerHTML
 }
 
+/** Whether there is nothing in a message worth keeping. */
+export function isEmpty(d: Draft): boolean {
+  return !(d.to.length + d.cc.length + d.bcc.length) && !d.subject.trim() && !d.text.trim() && !d.attachments.length
+}
+
+/**
+ * Saves a draft each time `save` is called, one save after another: two at
+ * once both replaced the same saved draft and left two. `bring` readies
+ * its pictures; `say` hears how it goes. `save` answers false when what is
+ * written is not in Drafts (the save failed, or a file is still coming);
+ * `settled` waits for the saves asked for so far.
+ */
+export function draftSaver(draft: Draft, bring: () => Promise<void>, say: (now: 'saving' | 'saved' | 'failed') => void): { save: () => Promise<boolean>, settled: () => Promise<boolean> } {
+  let last = Promise.resolve(true)
+  const save = () => (last = last.then(async () => {
+    if (isEmpty(draft)) return true
+    if (draft.attachments.some((a) => a.state === 'uploading')) return false
+    say('saving')
+    try {
+      await bring()
+      const saved = await saveDraft(draft)
+      draft.savedId = saved.id
+      draft.savedAccount = saved.acct
+      say('saved')
+      return true
+    } catch {
+      say('failed')
+      return false
+    }
+  }))
+  return { save, settled: () => last }
+}
+
 /** How long "Undo" is offered after Send. */
 export const UNDO_MS = 5000
 
@@ -215,7 +248,8 @@ export const UNDO_MS = 5000
  */
 export function sendWithUndo(draft: Draft, answering: Answering | null) {
   const copy = detach(draft)
-  composer.open = false
+  // Another message may have the composer by now: it stays.
+  if (composer.draft === draft) composer.open = false
   composer.pending++
   let toastId = 0
   const timer = setTimeout(async () => {
@@ -223,7 +257,7 @@ export function sendWithUndo(draft: Draft, answering: Answering | null) {
     try {
       const info = await send(copy, answering)
       showSuccess('Sent')
-      await setReminder(copy, info.emailId)
+      await setReminder(copy, info)
     } catch (e) {
       showError(errorText(e))
       open(copy, answering)
@@ -243,10 +277,10 @@ function detach(draft: Draft): Draft {
   return { ...raw(draft), to: [...raw(draft).to], cc: [...raw(draft).cc], bcc: [...raw(draft).bcc], attachments: raw(draft.attachments).map((a) => ({ ...raw(a) })) }
 }
 
-async function setReminder(draft: Draft, emailId: string) {
+async function setReminder(draft: Draft, sent: SentInfo) {
   if (!draft.remindAt) return
   try {
-    await nc.addReminder(draft.account, emailId, new Date(draft.remindAt), draft.subject)
+    await nc.addReminder(draft.account, sent, new Date(draft.remindAt), draft.subject)
   } catch (e) {
     showError(`The reminder was not set: ${errorText(e)}`)
   }
@@ -259,7 +293,7 @@ async function setReminder(draft: Draft, emailId: string) {
  */
 export async function sendLater(draft: Draft, answering: Answering | null, at: Date) {
   const copy = detach(draft)
-  composer.open = false
+  if (composer.draft === draft) composer.open = false
   composer.pending++
   let emailId: string
   try {

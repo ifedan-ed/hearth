@@ -1,6 +1,7 @@
 package mailapp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -43,8 +44,11 @@ func (s *Service) connFor(ctx context.Context, a MailAccount) (jmap.Conn, error)
 	s.mu.Lock()
 	e, ok := s.conns[a.ID]
 	s.mu.Unlock()
-	if ok {
+	if ok && !staleConn(e.account, a) {
 		return e.conn, nil
+	}
+	if ok {
+		s.dropConn(a.ID)
 	}
 	sec, err := s.secretOf(ctx, a.ID)
 	if err != nil {
@@ -74,6 +78,17 @@ func (s *Service) connFor(ctx context.Context, a MailAccount) (jmap.Conn, error)
 	s.conns[a.ID] = e
 	s.mu.Unlock()
 	return e.conn, nil
+}
+
+// staleConn says whether a connection opened for the account as it was
+// then signs in with what the account no longer has: the person signed in
+// again, or an admin renamed the mailbox, on another instance (the web and
+// the jobs are two; dropConn reaches only its own). Used on, it was
+// refused, and that marked the mailbox just renewed as signed out again.
+// An OAuth grant is read anew at each renewal, so its changes are no
+// reason to connect again.
+func staleConn(then, now MailAccount) bool {
+	return then.Username != now.Username || (now.Auth != AuthOAuth && !bytes.Equal(then.sealed, now.sealed))
 }
 
 // dropConn closes an account's connection (renewed, removed, signed out).

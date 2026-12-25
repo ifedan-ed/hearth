@@ -166,6 +166,10 @@ Select several conversations: hold Ctrl or Shift on a computer, or press
 and hold on a phone. The bar that appears marks them read or unread,
 stars, archives, deletes or moves them to Junk.
 
+Archiving, deleting or moving a conversation takes its messages out of
+the folder you are in. Your own answers stay in Sent. In Trash, Delete
+removes for good only the messages that are in Trash.
+
 ### Starring a conversation
 
 A conversation is starred when any message in it is starred. Point at
@@ -197,7 +201,9 @@ signatures.
 A message with several attachments also has Save all to Files under
 them. Choose a folder and select Save here: every attachment is copied
 there. Saving the same message into the same folder again does not
-make second copies.
+make second copies. Another file that is there under the same name
+stays: the attachment is saved beside it with a number, such as
+"invoice (2).pdf".
 
 To save a sender's attachments as their mail arrives, tick Always save
 from (their address) here before you select Save here. From then on
@@ -234,7 +240,9 @@ Press ? in Mail for the full list.
    Select Cc Bcc to add those lines. Select a recipient's name to see
    the address; Copy address copies it.
 3. Type a Subject and the message.
-4. Select Send, or press Ctrl+Enter.
+4. Select Send, or press Ctrl+Enter. An address still being typed in To,
+   Cc or Bcc is added first. If it is not an email address, the message
+   is not sent and Hearth says which text is wrong.
 
 For five seconds after you send, a notice offers Undo. Undo reopens the
 message as it was.
@@ -245,8 +253,10 @@ The composer opens in a corner of the window. Use Full window to give it
 the whole window, or Open in a new window to keep writing while you read
 other mail.
 
-Drafts save themselves as you type, and the line at the foot says "Draft
-saved". Select Discard to throw a draft away.
+Drafts save themselves as you type, with their files, and the line at the
+foot says "Draft saved". Closing the composer saves the draft too. If it
+cannot be saved, the composer stays open. Select Discard to throw a draft
+away.
 
 ### Choosing the sender
 
@@ -316,7 +326,11 @@ waits in Scheduled and goes out at that time, even when every browser is
 closed.
 
 To change a scheduled message, open it in Scheduled and select Cancel
-send. It becomes a draft again and opens in the composer.
+send. It becomes a draft again, with its files, and opens in the composer.
+
+If the mail server refuses the message for good, such as for a recipient's
+address it does not accept, a notification says "Not sent" with the reason.
+The message stays in Scheduled.
 
 ## Getting a reminder when nobody replies
 
@@ -363,6 +377,10 @@ Calendar or from your phone.
 - A cancellation marks the event cancelled. It stays in your calendar
   until you delete it.
 - Answers to meetings you organise are put on your event.
+- Only the organiser's mail changes or cancels an event. A message from
+  another guest does not.
+- Invitations that arrive while Hearth is stopped go in when it runs
+  again.
 
 To choose which invitations go in by themselves, open Mail settings
 and pick under Add invitations to my calendar:
@@ -432,6 +450,9 @@ Select Mail settings at the foot of Mail's navigation.
 3. Choose the First day and Last day, or leave them empty.
 4. Type a Subject and the Message.
 5. Select Save.
+
+The replies start when the First day begins and stop when the Last day
+ends, in the time zone of the device you set them on.
 
 ## Sorting mail with rules
 

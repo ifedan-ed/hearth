@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hearth/internal/config"
+	"hearth/internal/events"
 )
 
 // pushJMAP is a JMAP server small enough to steer: one mailbox, an inbox,
@@ -28,6 +29,7 @@ type pushJMAP struct {
 	refuse int              // the next n watcher checks are refused
 	primed bool             // the watcher took its starting state
 	pushes []chan string    // the open push streams
+	forget bool             // no state is known any more: Email/changes cannot answer
 }
 
 func newPushJMAP(t *testing.T) *pushJMAP {
@@ -126,6 +128,21 @@ func (f *pushJMAP) api(w http.ResponseWriter, r *http.Request) {
 		case name == "Identity/get":
 			out = append(out, []any{name, map[string]any{"accountId": "A", "state": "i", "notFound": []any{},
 				"list": []any{map[string]any{"id": "me", "email": "pat@example.org"}}}, id})
+		case name == "Email/changes" && f.forget:
+			out = append(out, []any{"error", map[string]any{"type": "cannotCalculateChanges"}, id})
+		case name == "Email/query":
+			// The Inbox from a date on, oldest first, in pages of two.
+			after, _ := args["filter"].(map[string]any)["after"].(string)
+			pos, _ := args["position"].(float64)
+			created = []string{}
+			for _, e := range f.emails {
+				if at, _ := e["receivedAt"].(string); at >= after {
+					created = append(created, e["id"].(string))
+				}
+			}
+			created = created[min(int(pos), len(created)):]
+			created = created[:min(2, len(created))]
+			out = append(out, []any{name, map[string]any{"accountId": "A", "queryState": state, "canCalculateChanges": false, "position": pos, "ids": created}, id})
 		case name == "Email/changes":
 			var since int
 			_, _ = fmt.Sscanf(args["sinceState"].(string), "s%d", &since)
@@ -160,12 +177,19 @@ func (f *pushJMAP) api(w http.ResponseWriter, r *http.Request) {
 
 // arrive adds an unread message to the inbox and tells the push streams,
 // with the next n watcher checks refused.
-func (f *pushJMAP) arrive(subject string, refuse int) {
+func (f *pushJMAP) arrive(subject string, refuse int) { f.arriveAt(subject, refuse, time.Now()) }
+
+// arriveAt is arrive with the time it was received and its keywords.
+func (f *pushJMAP) arriveAt(subject string, refuse int, at time.Time, keywords ...string) {
+	kws := map[string]bool{}
+	for _, k := range keywords {
+		kws[k] = true
+	}
 	f.mu.Lock()
 	f.state++
 	f.refuse = refuse
 	f.emails = append(f.emails, map[string]any{"id": fmt.Sprintf("e%d", f.state), "threadId": fmt.Sprintf("t%d", f.state),
-		"mailboxIds": map[string]bool{"in": true}, "keywords": map[string]bool{},
+		"mailboxIds": map[string]bool{"in": true}, "keywords": kws, "receivedAt": at.UTC().Format("2006-01-02T15:04:05Z"),
 		"from": []any{map[string]any{"name": "Sam Sender", "email": "sam@example.org"}}, "subject": subject, "preview": "Are you there?"})
 	msg := fmt.Sprintf(`{"@type":"StateChange","changed":{"A":{"Email":"s%d","Mailbox":"m%d"}}}`, f.state, f.state)
 	pushes := f.pushes
@@ -237,4 +261,114 @@ func TestMailWatcherRetriesARefusedCheck(t *testing.T) {
 		t.Fatalf("the refusals were not met: %d left", n)
 	}
 	t.Logf("new mail announced %v after its push, past two refused checks", time.Since(started).Round(time.Millisecond))
+}
+
+// TestMailWatcherCatchesUp: mail that arrives while nobody watches the
+// mailbox is acted on when somebody does again. The last day's is
+// announced, a week's is not; an invitation is taken up however old. So
+// too when the mail server no longer knows the state the watcher stopped
+// at (as for every IMAP mailbox after a restart), and nothing is told
+// twice.
+func TestMailWatcherCatchesUp(t *testing.T) {
+	f := newPushJMAP(t)
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
+	})
+	// watch runs the watcher until stop, which waits for its end.
+	watch := func() (stop func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { e.app.Mail.Run(ctx); close(done) }()
+		return func() { cancel(); <-done }
+	}
+	stop := watch()
+	pat := e.user("pat", false, "user")
+	c := e.client()
+	must(t, c.signin("pat", pw), 200)
+	acct := int(must(t, c.do("POST", "/api/v1/mail/accounts", map[string]string{"address": f.srv.URL, "username": "pat@example.org", "secret": "secret", "auth": "password"}), 201).body["account"].(map[string]any)["id"].(float64))
+	eventually(t, "the watcher following the mailbox", 10*time.Second, f.ready)
+
+	sub := e.app.Hub.Subscribe(pat.ID, "")
+	defer e.app.Hub.Unsubscribe(sub)
+	told := map[string]int{}
+	hear := func(ev events.Event) {
+		if ev.Type != "mail.new" {
+			return
+		}
+		var got struct {
+			Emails []struct{ Subject string }
+		}
+		if err := json.Unmarshal(ev.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range got.Emails {
+			told[m.Subject]++
+		}
+	}
+	announced := func(subject string) {
+		t.Helper()
+		eventually(t, subject+" announced", 15*time.Second, func() bool {
+			for {
+				select {
+				case ev := <-sub.C:
+					hear(ev)
+				default:
+					return told[subject] > 0
+				}
+			}
+		})
+	}
+	// alone puts a message in a second of its own: dates are told to the
+	// second, and the watcher's place is the newest one's.
+	alone := func(subject string) {
+		time.Sleep(1100 * time.Millisecond)
+		f.arrive(subject, 0)
+		announced(subject)
+		time.Sleep(1100 * time.Millisecond)
+	}
+	alone("While watched")
+
+	for _, lost := range []bool{false, true} {
+		name := map[bool]string{false: "state known", true: "state lost"}[lost]
+		// The check that announced it also kept its place.
+		eventually(t, "the watcher's place kept", 5*time.Second, func() bool {
+			var id string
+			_ = e.app.Pool.QueryRow(context.Background(), `SELECT newest_id FROM mail_watch WHERE account_id = $1`, acct).Scan(&id)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return id == fmt.Sprintf("e%d", f.state)
+		})
+		stop()
+		now := time.Now()
+		if !lost { // by state the server tells of mail of any date
+			f.arriveAt("A week old, "+name, 0, now.Add(-7*24*time.Hour), "$itip")
+		}
+		f.arriveAt("Invitation, "+name, 0, now, "$itip")
+		f.arriveAt("Second, "+name, 0, now)
+		f.arriveAt("Newest, "+name, 0, now)
+		f.mu.Lock()
+		f.forget = lost
+		f.mu.Unlock()
+		stop = watch()
+		for _, s := range []string{"Invitation, ", "Second, ", "Newest, "} {
+			announced(s + name)
+		}
+		f.mu.Lock()
+		f.forget = false
+		f.mu.Unlock()
+		alone("After, " + name) // the watcher goes on from where it caught up
+	}
+	defer func() { stop() }()
+	for subject, n := range told {
+		if n != 1 || strings.HasPrefix(subject, "A week old") {
+			t.Errorf("%q announced %d times", subject, n)
+		}
+	}
+	var invitations int
+	if err := e.app.Pool.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE kind = 'mail.itip'`).Scan(&invitations); err != nil {
+		t.Fatal(err)
+	}
+	if invitations != 3 {
+		t.Errorf("%d invitations taken up, want 3 (the week-old one too)", invitations)
+	}
 }

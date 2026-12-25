@@ -9,7 +9,7 @@
 // a browser window of its own ("Open in a new window": the draft is
 // saved and opened there, so the person can read other mail in the first
 // one while writing). On a phone it is the whole screen.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { EditorTarget } from '../../ui/dictate/editor'
@@ -19,9 +19,10 @@ import { Icon } from '../../ui/icons'
 import { captureDrop } from '../files/dropcapture'
 import { Button, IconButton } from '../../ui/ui'
 import { addHearthFiles, addLocalFiles, addPicture, attachCap, attachLimits, bringPictures, linkTooBig, retry, switchMode } from './core/attachments'
-import { composer, sendLater, sendWithUndo } from './core/composer'
+import { takeAddresses } from './core/address'
+import { composer, draftSaver, isEmpty, sendLater, sendWithUndo } from './core/composer'
 import { fileSize } from './core/format'
-import { allIdentities, discardDraft, identityFor, saveDraft } from './core/outgoing'
+import { allIdentities, discardDraft, identityFor } from './core/outgoing'
 import { useMailVersion } from './core/reactive'
 import { signatureFor } from './core/signatures'
 import { account, errorText, isGroup, state } from './core/state'
@@ -45,7 +46,13 @@ type Place = 'corner' | 'full' | 'window'
 
 export default function Composer({ layout, own = false }: { layout: Layout, own?: boolean }) {
   useMailVersion()
-  const draft = composer.draft
+  // The message this window was opened with. Another one can take the
+  // composer's place while this one still saves or gets its files ready
+  // (a reply begun meanwhile), and that one is then composer.draft: read
+  // from there, the other message was sent in this one's stead, or took
+  // its place in Drafts.
+  const draft = useRef(composer.draft).current
+  const answering = useRef(composer.answering).current
   const [place, setPlace] = useState<Place>(own ? 'window' : 'corner')
   const [sending, setSending] = useState(false)
   const [saveState, setSaveState] = useState<'' | 'saving' | 'saved' | 'failed'>('')
@@ -56,8 +63,12 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   const [immich, setImmich] = useState(false)
   const editor = useRef<EditorHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const saving = useRef<Promise<void> | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Something was changed since the last save; closed, sent or discarded:
+  // nothing is left to save when the window goes.
+  const unsaved = useRef(false)
+  const settled = useRef(false)
+  const typed = useRef<Record<string, string>>({})
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   // The person's font and size when the composer opened (a change in
   // settings applies to the next message).
   const defaults = useMemo(() => ({ font: state.composeFont, size: state.composeSize }), [])
@@ -69,7 +80,9 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   const phone = layout === 'phone'
   const limits = attachLimits(draft.account)
   const cap = attachCap(limits)
-  const chips = draft.attachments.filter((a) => !a.cid)
+  // A picture in the text is no chip, unless it failed: it holds Send back,
+  // and must be there to try again or take out.
+  const chips = draft.attachments.filter((a) => !a.cid || a.state === 'error')
 
   // From: every identity of every account, grouped when there are several.
   const groups = new Map<string, { label: string, options: { value: string, label: string }[] }>()
@@ -95,62 +108,63 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   const flush = () => {
     const v = editor.current?.value()
     if (!v) return
-    composer.draft.html = v.html
-    composer.draft.text = v.text
+    draft.html = v.html
+    draft.text = v.text
   }
 
-  // Autosave: a few seconds after the last change, once there is something.
-  const persist = async () => {
-    flush()
-    if (isEmptyNow() || uploadingNow()) return
-    await saving.current
-    saving.current = (async () => {
-      setSaveState('saving')
-      try {
-        await bringPictures(composer.draft.attachments, composer.draft.html, composer.draft.account)
-        const saved = await saveDraft(composer.draft)
-        composer.draft.savedId = saved.id
-        composer.draft.savedAccount = saved.acct
-        setSaveState('saved')
-      } catch {
-        // Shown in the footer; sending still works.
-        setSaveState('failed')
-      }
-    })()
-    await saving.current
+  // Autosave: a few seconds after the last change, once there is something
+  // (core/composer.ts draftSaver).
+  const saver = useRef(draftSaver(draft, () => bringPictures(draft.attachments, draft.html, draft.account), (now) => {
+    unsaved.current = now === 'failed'
+    setSaveState(now)
+  })).current
+  const persist = () => { flush(); return saver.save() }
+  // Another message took this one's place before it was closed: what was
+  // written since the last save goes to Drafts. (A layout effect: the
+  // editor is still there to be read.)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => () => { if (unsaved.current && !settled.current) void persist() }, [])
+  // Leave the screen, unless another message has it by now.
+  const leave = () => {
+    settled.current = true
+    if (composer.draft === draft) composer.open = false
   }
   // Everything a save writes, but the text, which `edits` counts.
   const fields = JSON.stringify([draft.to, draft.cc, draft.bcc, draft.subject, draft.account, draft.identityId, draft.attachments.map((a) => a.state + a.mode), edits])
+  const opened = useRef(fields)
   useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
+    if (fields !== opened.current) unsaved.current = true
+    clearTimeout(timer.current)
     timer.current = setTimeout(() => void persist(), AUTOSAVE_MS)
-    return () => { if (timer.current) clearTimeout(timer.current) }
+    return () => clearTimeout(timer.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fields])
 
   const close = async () => {
-    if (timer.current) clearTimeout(timer.current)
-    await saving.current
-    flush()
-    if (!isEmptyNow()) await persist()
-    composer.open = false
+    clearTimeout(timer.current)
+    // Also while a file is still being attached: it would be left out.
+    if (!(await persist())) {
+      showError('The draft could not be saved, so it stays here.')
+      return
+    }
+    leave()
   }
   const discard = async () => {
-    if (timer.current) clearTimeout(timer.current)
-    await saving.current
-    try { await discardDraft(composer.draft) } catch (e) { showError(errorText(e)) }
-    composer.open = false
+    clearTimeout(timer.current)
+    await saver.settled()
+    try { await discardDraft(draft) } catch (e) { showError(errorText(e)) }
+    leave()
   }
   // Too-big files become links, pictures from elsewhere become parts, then
   // the draft is saved; false when something failed.
   const prepare = async () => {
-    if (timer.current) clearTimeout(timer.current)
+    clearTimeout(timer.current)
     setSending(true)
     try {
       flush()
-      if (composer.draft.attachments.some((a) => a.state === 'tooBig')) await linkTooBig(composer.draft.attachments, composer.draft.account)
-      await bringPictures(composer.draft.attachments, composer.draft.html, composer.draft.account)
-      if (composer.draft.attachments.some((a) => a.state === 'error')) return false
+      if (draft.attachments.some((a) => a.state === 'tooBig')) await linkTooBig(draft.attachments, draft.account)
+      await bringPictures(draft.attachments, draft.html, draft.account)
+      if (draft.attachments.some((a) => a.state === 'error')) return false
       await persist()
       return true
     } catch (e) {
@@ -161,38 +175,47 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
     }
   }
   // Before a send: linked Hearth files offered for sharing (parts.tsx).
-  const [shares, offerShares] = useShareGate(flush, () => composer.draft)
-  const send = async () => {
-    // The draft is on the server before the Undo pause starts, so closing
-    // the tab meanwhile leaves it in Drafts rather than losing it.
-    if (canSend) await offerShares(async () => { if (await prepare()) sendWithUndo(composer.draft, composer.answering) })
+  const [shares, offerShares] = useShareGate(flush, () => draft)
+  // An address typed and not yet made a chip is a recipient all the same;
+  // text that is none stops the send, or it went without that person.
+  const takeTyped = () => {
+    const wrong = takeAddresses(draft, typed.current)
+    if (wrong) showError(wrong)
+    return !wrong
+  }
+  // The draft is on the server before the Undo pause starts, so closing
+  // the tab meanwhile leaves it in Drafts rather than losing it.
+  const send = async (at?: Date) => {
+    if (canSend && takeTyped()) await offerShares(async () => {
+      if (!(await prepare())) return
+      settled.current = true
+      if (at) await sendLater(draft, answering, at)
+      else sendWithUndo(draft, answering)
+    })
   }
   const picked = async (at: Date) => {
     const kind = picking
     setPicking(null)
-    if (kind === 'remind') {
-      composer.draft.remindAt = at.getTime()
-      return
-    }
-    if (canSend) await offerShares(async () => { if (await prepare()) await sendLater(composer.draft, composer.answering, at) })
+    if (kind === 'remind') draft.remindAt = at.getTime()
+    else await send(at)
   }
   // Open in a window of its own: saved first, then opened there by its
   // reference; this one closes, the mail beside it stays.
   const popOut = async () => {
     flush()
-    if (isEmptyNow()) {
-      composer.open = false
+    if (isEmpty(draft)) {
+      leave()
       window.open('/mail/compose?window=1', '_blank', 'popup,width=900,height=800')
       return
     }
-    await persist()
-    const d = composer.draft
-    if (!d.savedId || !d.savedAccount) {
+    const kept = await persist()
+    const d = draft
+    if (!kept || !d.savedId || !d.savedAccount) {
       showError('The draft could not be saved, so it stays here.')
       return
     }
     window.open(`/mail/compose?window=1&draft=${encodeURIComponent(`${d.savedAccount}:${d.savedId}`)}`, '_blank', 'popup,width=900,height=800')
-    composer.open = false
+    leave()
   }
   const onKey = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -210,16 +233,16 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
     const dropped = captureDrop(dt)
     if (dropped.some((d) => d.entry?.isDirectory)) showError('Folders cannot be attached')
     const files = dropped.flatMap((d) => (d.entry?.isDirectory || !d.file ? [] : [d.file]))
-    if (files.length) addLocalFiles(composer.draft.attachments, files, composer.draft.account)
+    if (files.length) addLocalFiles(draft.attachments, files, draft.account)
   })
   // Files another screen sent here (a photo from Photos).
   useEffect(() => {
     const given = takeFiles()
-    if (given.length) addLocalFiles(composer.draft.attachments, given, composer.draft.account)
+    if (given.length) addLocalFiles(draft.attachments, given, draft.account)
   }, [])
   const remove = (key: string) => {
-    const i = composer.draft.attachments.findIndex((a) => a.key === key)
-    if (i !== -1) composer.draft.attachments.splice(i, 1)
+    const i = draft.attachments.findIndex((a) => a.key === key)
+    if (i !== -1) draft.attachments.splice(i, 1)
   }
 
   const where = phone ? 'full' : place
@@ -249,16 +272,16 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
             </label>
           )}
           <div className="mail-to-line">
-            <Recipients label="To" value={draft.to} onChange={(v) => { draft.to = v }} autoFocus={draft.to.length === 0} />
+            <Recipients label="To" value={draft.to} typed={typed} onChange={(v) => { draft.to = v }} autoFocus={draft.to.length === 0} />
             {!showCc && <button type="button" className="mail-link" onClick={() => setShowCc(true)}>Cc Bcc</button>}
           </div>
-          {showCc && <Recipients label="Cc" value={draft.cc} onChange={(v) => { draft.cc = v }} />}
-          {showCc && <Recipients label="Bcc" value={draft.bcc} onChange={(v) => { draft.bcc = v }} />}
+          {showCc && <Recipients label="Cc" value={draft.cc} typed={typed} onChange={(v) => { draft.cc = v }} />}
+          {showCc && <Recipients label="Bcc" value={draft.bcc} typed={typed} onChange={(v) => { draft.bcc = v }} />}
           <input className="mail-subject" aria-label="Subject" placeholder="Subject" autoComplete="off" value={draft.subject} onChange={(e) => { draft.subject = e.target.value }} />
         </div>
         <Editor ref={editor} initial={draft.html} defaults={defaults} label="Message" focusStart={draft.to.length > 0}
           onChange={() => setEdits((n) => n + 1)}
-          onPicture={async (source) => addPicture(composer.draft.attachments, source, composer.draft.account)}
+          onPicture={async (source) => addPicture(draft.attachments, source, draft.account)}
           tools={(ed) => <DictateButton target={{ current: ed.view.dom as HTMLElement }} makeTarget={() => new EditorTarget(ed)} />} />
         {chips.length > 0 && (
           <ul className="mail-chips">
@@ -273,7 +296,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
             {!isGroup(draft.account) && <IconButton icon="scheduled" label="Send later" disabled={!canSend} onClick={() => setPicking('send')} />}
           </div>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
-            if (e.target.files?.length) addLocalFiles(composer.draft.attachments, e.target.files, composer.draft.account)
+            if (e.target.files?.length) addLocalFiles(draft.attachments, e.target.files, draft.account)
             e.target.value = ''
           }} />
           <IconButton icon="paperclip" label={Number.isFinite(cap) ? `Attach files (up to ${fileSize(cap)})` : 'Attach files'} onClick={() => fileInput.current?.click()} />
@@ -281,7 +304,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
           {currentBoot()?.immich && <IconButton icon="photos" label="Attach from Immich" onClick={() => setImmich(true)} />}
           {!isGroup(draft.account) && (
             <button type="button" className={`icon-btn${draft.remindAt ? ' on' : ''}`} aria-label="Remind me if no reply" title={draft.remindAt ? `Remind me if no reply: ${whenText(draft.remindAt)}` : 'Remind me if no reply'}
-              onClick={() => (draft.remindAt ? (composer.draft.remindAt = null) : setPicking('remind'))}>
+              onClick={() => (draft.remindAt ? (draft.remindAt = null) : setPicking('remind'))}>
               <Icon name="bell" size={19} />
             </button>
           )}
@@ -293,20 +316,12 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
       {shares}
       {immich && <Suspense fallback={null}><ImmichPicker action="Attach" onClose={() => setImmich(false)} onPick={(list) => {
         setImmich(false)
-        addLocalFiles(composer.draft.attachments, list, composer.draft.account)
+        addLocalFiles(draft.attachments, list, draft.account)
       }} /></Suspense>}
       {files && <FilePicker onClose={() => setFiles(false)} onPick={(list, mode) => {
         setFiles(false)
-        addHearthFiles(composer.draft.attachments, list.map((f) => ({ path: f.path, basename: f.name, size: f.size, mime: f.mime })), mode, composer.draft.account)
+        addHearthFiles(draft.attachments, list.map((f) => ({ path: f.path, basename: f.name, size: f.size, mime: f.mime })), mode, draft.account)
       }} />}
     </div>
   )
-
-  function isEmptyNow() {
-    const d = composer.draft
-    return !(d.to.length + d.cc.length + d.bcc.length) && !d.subject.trim() && !d.text.trim() && !d.attachments.length
-  }
-  function uploadingNow() {
-    return composer.draft.attachments.some((a) => a.state === 'uploading')
-  }
 }

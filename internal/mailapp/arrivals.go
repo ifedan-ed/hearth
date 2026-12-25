@@ -234,7 +234,7 @@ func (s *Service) itipArrived(ctx context.Context, a MailAccount, p jobPayload) 
 	case "REQUEST":
 		return s.landInvitation(ctx, owner, a, cal, sender)
 	case "CANCEL":
-		return s.landCancel(ctx, owner, cal)
+		return s.landCancel(ctx, owner, cal, sender)
 	case "REPLY":
 		if s.sched == nil {
 			return nil
@@ -315,7 +315,7 @@ func (s *Service) landInvitation(ctx context.Context, owner pim.User, a MailAcco
 	if len(copies) > 0 {
 		cp := copies[0]
 		old, err := pim.ParseICS([]byte(cp.Data))
-		if err != nil || !newer(cal, old) {
+		if err != nil || !newer(cal, old) || !fromOrganizer(cal, old, sender) {
 			return nil // what arrived is what the calendar holds, or older
 		}
 		next, ok := mergeRequest(cal, old)
@@ -358,7 +358,7 @@ func (s *Service) landInvitation(ctx context.Context, owner pim.User, a MailAcco
 // whole event cancelled (kept, struck through, until the person removes
 // it, as Google does), or the occurrences cancelled taken out of the
 // series. Nothing happens when the calendar holds a newer version.
-func (s *Service) landCancel(ctx context.Context, owner pim.User, cal *ical.Calendar) error {
+func (s *Service) landCancel(ctx context.Context, owner pim.User, cal *ical.Calendar, sender string) error {
 	uid := summarize(cal, nil).UID
 	if uid == "" {
 		return nil
@@ -369,7 +369,7 @@ func (s *Service) landCancel(ctx context.Context, owner pim.User, cal *ical.Cale
 	}
 	for _, cp := range copies {
 		old, err := pim.ParseICS([]byte(cp.Data))
-		if err != nil || outdated(cal, old) {
+		if err != nil || outdated(cal, old) || !fromOrganizer(cal, old, sender) {
 			continue
 		}
 		if r := address(firstOrganizer(old)); r != "" && owner.Is(r) {
@@ -396,6 +396,32 @@ func (s *Service) landCancel(ctx context.Context, owner pim.User, cal *ical.Cale
 		}
 	}
 	return nil
+}
+
+// fromOrganizer says whether an arrived message may change the copy the
+// calendar holds: it names the copy's own organizer, and it was not sent
+// by another guest. Everyone invited knows the event's UID; without this
+// any of them could move or cancel the meeting in the others' calendars,
+// or replace the person's own event under it, by mail (sched's
+// deliverLocal holds messages between people here to the same). A sender
+// who is neither is taken: calendar services mail for the organizer from
+// addresses of their own.
+func fromOrganizer(incoming, held *ical.Calendar, sender string) bool {
+	org := pim.FoldAddress(address(firstOrganizer(held)))
+	if org == "" || pim.FoldAddress(address(firstOrganizer(incoming))) != org {
+		return false
+	}
+	if sender == org {
+		return true
+	}
+	for _, e := range vevents(held) {
+		for i := range e.Props[ical.PropAttendee] {
+			if pim.FoldAddress(address(&e.Props[ical.PropAttendee][i])) == sender {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // putDelivered stores a copy as delivered scheduling: Hearth does not

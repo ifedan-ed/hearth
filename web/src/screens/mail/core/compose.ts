@@ -75,7 +75,8 @@ export function emptyDraft(account: string, identity: Identity | null): Draft {
 
 /**
  * The identity to answer from: the one the original was addressed to, so
- * a reply to a message sent to an alias comes from that alias. Otherwise
+ * a reply to a message sent to an alias comes from that alias; or the
+ * one it was sent from, for a message of one's own. Otherwise
  * the account's own address, otherwise the first identity.
  */
 export function pickIdentity(identities: Identity[], original: Email | null, username: string): Identity | null {
@@ -84,6 +85,9 @@ export function pickIdentity(identities: Identity[], original: Email | null, use
     const addressed = new Set([...(original.to ?? []), ...(original.cc ?? []), ...(original.bcc ?? [])].map((a) => lower(a.email)))
     const hit = identities.find((i) => addressed.has(lower(i.email)))
     if (hit) return hit
+    // One's own sent message is followed up from the address it went from.
+    const own = identities.find((i) => (original.from ?? []).some((a) => lower(a.email) === lower(i.email)))
+    if (own) return own
   }
   return identities.find((i) => lower(i.email) === lower(username)) ?? identities[0] ?? null
 }
@@ -125,6 +129,11 @@ export function inlineParts(html: string, attachments: ComposeAttachment[]): { h
     parts.push(a)
   }
   return { html, parts }
+}
+
+/** The files a draft carries as parts: attachments, then the pictures its text shows. */
+export function sentParts(draft: Draft): ComposeAttachment[] {
+  return [...draft.attachments.filter((a) => a.mode === 'attach' && a.blobId && !a.cid), ...inlineParts(draft.html, draft.attachments).parts]
 }
 
 /** The share-link block appended to the message for files sent as links. */

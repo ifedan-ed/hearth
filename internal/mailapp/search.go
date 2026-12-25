@@ -74,6 +74,7 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 		acct          MailAccount
 		text, subject []string
 		emails        map[string]jmap.Email
+		bins          []string
 	}
 	parts := make([]part, len(accts))
 	var wg sync.WaitGroup
@@ -85,7 +86,7 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 		go func(i int, a MailAccount) {
 			defer wg.Done()
 			p := part{acct: a, emails: map[string]jmap.Email{}}
-			if err := s.searchOne(ctx, a, q, depth, &p.text, &p.subject, p.emails); err != nil {
+			if err := s.searchOne(ctx, a, q, depth, &p.text, &p.subject, p.emails, &p.bins); err != nil {
 				s.log.DebugContext(ctx, "mail search: account failed", "account", a.ID, "err", err)
 			}
 			parts[i] = p
@@ -165,12 +166,27 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 		}
 		return keys[i] < keys[j]
 	})
+	bins := map[string]bool{}
+	for _, p := range parts {
+		for _, id := range p.bins {
+			bins[key(p.acct.ID, id)] = true
+		}
+	}
 	out := []FoundMail{}
 	threads := map[string]bool{}
 	skip := at
 	for _, k := range keys {
 		e := byKey[k]
 		acct, _, _ := strings.Cut(k, ":")
+		// Trash and Junk are left out of the words' own search; mail found
+		// by its meaning alone is judged here.
+		binned := false
+		for id, in := range e.MailboxIDs {
+			binned = binned || (in && bins[acct+":"+id])
+		}
+		if binned {
+			continue
+		}
 		tk := acct + ":" + e.ThreadID
 		if threads[tk] {
 			continue
@@ -199,7 +215,7 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 var rowProps = []string{"id", "threadId", "mailboxIds", "subject", "from", "receivedAt", "preview"}
 
 // searchOne is one account's words-anywhere and words-in-subject results.
-func (s *Service) searchOne(ctx context.Context, a MailAccount, q string, limit int, text, subject *[]string, rows map[string]jmap.Email) error {
+func (s *Service) searchOne(ctx context.Context, a MailAccount, q string, limit int, text, subject *[]string, rows map[string]jmap.Email, bins *[]string) error {
 	r, _, err := s.run(ctx, a, jmap.Call("Mailbox/get", map[string]any{"properties": []string{"id", "role"}}, "m"))
 	if err != nil {
 		return err
@@ -214,6 +230,7 @@ func (s *Service) searchOne(ctx context.Context, a MailAccount, q string, limit 
 			skip = append(skip, m.ID)
 		}
 	}
+	*bins = skip
 	filter := func(cond map[string]any) any {
 		if len(skip) == 0 {
 			return cond

@@ -166,7 +166,9 @@ func (c *Conn) createEmail(ctx context.Context, x *exchange, key string, raw jso
 	}
 	res.touched[f] = true
 	id := emailRef{f.id, f.uidValidity, uid}.id()
-	res.created[key] = map[string]any{"id": id, "blobId": blobOf(id, ""), "size": len(msg)}
+	// The Message-ID too: a move gives the message another id, and by this
+	// one it is found again (a reminder on what was just sent).
+	res.created[key] = map[string]any{"id": id, "blobId": blobOf(id, ""), "size": len(msg), "messageId": []string{msgID}}
 	return nil
 }
 

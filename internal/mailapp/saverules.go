@@ -27,12 +27,8 @@ import (
 // the message, so a message is saved once however often it is seen. The
 // job copies the attachments with saveParts. Nothing is written to the
 // message or the mail server: phones and other mail programs keep plain
-// attachments.
-//
-// What they do not do: mail that arrived while no Hearth instance was
-// watching the mailbox (Hearth stopped) is not saved by a rule; the
-// watcher starts from the mailbox's state when it comes back, as its
-// notifications do.
+// attachments. Mail that arrived while no Hearth instance was watching the
+// mailbox (Hearth stopped) is saved when one does again (watchmark.go).
 
 const jobSaveRule = "mail.saverule"
 

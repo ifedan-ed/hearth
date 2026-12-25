@@ -638,7 +638,7 @@ func (s *Service) Retained(ctx context.Context) error {
 	for _, m := range due {
 		err := s.d.Client.Destroy(ctx, m.RemoteID)
 		var se *SetError
-		if errors.As(err, &se) {
+		if errors.As(err, &se) && se.Type == "notFound" {
 			err = nil // already gone
 		}
 		if err == nil {

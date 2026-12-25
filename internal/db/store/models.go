@@ -1401,6 +1401,13 @@ type MailSignaturePicture struct {
 	CreatedAt time.Time
 }
 
+type MailWatch struct {
+	AccountID  int64
+	EmailState string
+	NewestAt   string
+	NewestID   string
+}
+
 type MeetingSetting struct {
 	Service       string
 	Plain         []byte

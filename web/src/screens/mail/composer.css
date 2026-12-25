@@ -74,7 +74,7 @@
   /* With people in it and nobody typing, the field takes no room of its
      own, so it does not wrap onto an empty line of its own under them; a
      press on the row brings it back (Recipients focuses it). */
-  .mail-rcpt-chips:not(:focus-within):has(.mail-chip-addr) input { flex: 0 0 0; min-width: 0; width: 0; padding: 0; }
+  .mail-rcpt-chips:not(:focus-within):has(.mail-chip-addr) input:not(.typed) { flex: 0 0 0; min-width: 0; width: 0; padding: 0; }
 }
 
 /* The share prompt before Send: each linked file and who cannot open it. */

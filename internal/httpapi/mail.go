@@ -214,9 +214,10 @@ type mailSnoozeInput struct {
 type mailRemindInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		EmailID string    `json:"emailId" maxLength:"256"`
-		At      time.Time `json:"at"`
-		Subject string    `json:"subject,omitempty" maxLength:"1000"`
+		EmailID   string    `json:"emailId" maxLength:"256"`
+		MessageID string    `json:"messageId,omitempty" maxLength:"1000" doc:"The message's Message-ID, where creating it answered one (an IMAP mailbox, which gives the message a new id in Sent)"`
+		At        time.Time `json:"at"`
+		Subject   string    `json:"subject,omitempty" maxLength:"1000"`
 	}
 }
 
@@ -680,7 +681,7 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-remind", Method: http.MethodPost, Path: "/mail/accounts/{id}/remind",
 		Summary: "Bring a sent message back if nobody answered by a time"}), Member,
 		func(ctx context.Context, in *mailRemindInput) (*mailKeyOutput, error) {
-			key, err := s.mail.Remind(ctx, muser(principal(ctx)), in.ID, in.Body.EmailID, in.Body.At, in.Body.Subject)
+			key, err := s.mail.Remind(ctx, muser(principal(ctx)), in.ID, in.Body.EmailID, in.Body.MessageID, in.Body.At, in.Body.Subject)
 			out := &mailKeyOutput{}
 			out.Body.Key = key
 			return out, err

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,9 +66,13 @@ func jobKey(account int64, kind, emailID string) string {
 
 // jobPayload is every mail job's data; each kind uses its part.
 type jobPayload struct {
-	Account    int64      `json:"account"`
-	EmailIDs   []string   `json:"emailIds,omitempty"`
-	SnoozedID  string     `json:"snoozedId,omitempty"`
+	Account   int64    `json:"account"`
+	EmailIDs  []string `json:"emailIds,omitempty"`
+	SnoozedID string   `json:"snoozedId,omitempty"`
+	// MessageIDs name the job's messages in an IMAP mailbox, where moving
+	// them (a snooze to Snoozed, a sent message to Sent) gives them new ids
+	// (snoozed, sentMessage).
+	MessageIDs []string   `json:"messageIds,omitempty"`
 	EmailID    string     `json:"emailId,omitempty"`
 	IdentityID string     `json:"identityId,omitempty"`
 	RemindAt   *time.Time `json:"remindAt,omitempty"`
@@ -118,7 +123,8 @@ func checkWhen(at time.Time) error {
 // messages to Snoozed (or does so right after: the job first, so that
 // nothing moves without a way back).
 func (s *Service) Snooze(ctx context.Context, u User, account int64, emailIDs []string, snoozedID string, until time.Time, subject string) (string, error) {
-	if _, err := s.Account(ctx, u, account); err != nil {
+	a, err := s.Account(ctx, u, account)
+	if err != nil {
 		return "", err
 	}
 	if err := checkWhen(until); err != nil {
@@ -127,22 +133,134 @@ func (s *Service) Snooze(ctx context.Context, u User, account int64, emailIDs []
 	if len(emailIDs) == 0 || snoozedID == "" {
 		return "", fault.New(400, "bad_snooze", "Nothing to snooze")
 	}
+	msgs, err := s.messageIDs(ctx, a, emailIDs)
+	if err != nil {
+		return "", err
+	}
 	key := jobKey(account, jobSnooze, emailIDs[0])
-	_, err := s.jobs.Enqueue(ctx, jobSnooze, key, jobPayload{Account: account, EmailIDs: emailIDs, SnoozedID: snoozedID, Subject: subject}, until)
+	_, err = s.jobs.Enqueue(ctx, jobSnooze, key, jobPayload{Account: account, EmailIDs: emailIDs, MessageIDs: msgs, SnoozedID: snoozedID, Subject: subject}, until)
 	return key, err
 }
 
-// Remind sets "remind me if no reply" on a sent message.
-func (s *Service) Remind(ctx context.Context, u User, account int64, emailID string, at time.Time, subject string) (string, error) {
-	if _, err := s.Account(ctx, u, account); err != nil {
+// messageIDs are the Message-IDs of an IMAP mailbox's messages; none for a
+// JMAP one, whose messages keep their ids for good.
+func (s *Service) messageIDs(ctx context.Context, a MailAccount, emailIDs []string) ([]string, error) {
+	if a.Kind != KindIMAP {
+		return nil, nil
+	}
+	r, _, err := s.run(ctx, a, jmap.Call("Email/get", map[string]any{"ids": emailIDs, "properties": []string{"messageId"}}, "e"))
+	if err != nil {
+		return nil, err
+	}
+	var got struct{ List []jmap.Email }
+	if err := r.Get("e", &got); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range got.List {
+		out = append(out, e.MessageID...)
+	}
+	return out, nil
+}
+
+// snoozedProps are what wake needs of a message.
+var snoozedProps = []string{"id", "mailboxIds", "keywords", "blobId", "receivedAt", "subject", "messageId"}
+
+// snoozed finds a snooze's messages that are still in the Snoozed folder:
+// by their ids, and in an IMAP mailbox by their Message-IDs, as the move
+// there gave them new ids (found by the old ones only, a conversation
+// snoozed in Gmail or any IMAP mailbox never came back).
+func (s *Service) snoozed(ctx context.Context, a MailAccount, p jobPayload) ([]jmap.Email, error) {
+	calls := []jmap.Invocation{jmap.Call("Email/get", map[string]any{"ids": p.EmailIDs, "properties": snoozedProps}, "e")}
+	if len(p.MessageIDs) > 0 {
+		calls = append(calls,
+			jmap.Call("Email/query", map[string]any{"filter": map[string]any{"inMailbox": p.SnoozedID}}, "q"),
+			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "q", Name: "Email/query", Path: "/ids"}, "properties": snoozedProps}, "m"))
+	}
+	r, _, err := s.run(ctx, a, calls...)
+	if err != nil {
+		return nil, err
+	}
+	var got, moved struct{ List []jmap.Email }
+	if err := r.Get("e", &got); err != nil {
+		return nil, err
+	}
+	if len(p.MessageIDs) > 0 {
+		if err := r.Get("m", &moved); err != nil {
+			return nil, err
+		}
+	}
+	var here []jmap.Email
+	seen := map[string]bool{}
+	take := func(e jmap.Email) {
+		if e.MailboxIDs[p.SnoozedID] && !seen[e.ID] {
+			seen[e.ID] = true
+			here = append(here, e)
+		}
+	}
+	for _, e := range got.List {
+		take(e)
+	}
+	for _, e := range moved.List {
+		if slices.ContainsFunc(e.MessageID, func(id string) bool { return slices.Contains(p.MessageIDs, id) }) {
+			take(e)
+		}
+	}
+	return here, nil
+}
+
+// Remind sets "remind me if no reply" on a sent message. messageID is its
+// Message-ID where the sender was told it (an IMAP mailbox: emailID is the
+// draft's, and the message in Sent has another by now); "" otherwise.
+func (s *Service) Remind(ctx context.Context, u User, account int64, emailID, messageID string, at time.Time, subject string) (string, error) {
+	a, err := s.Account(ctx, u, account)
+	if err != nil {
 		return "", err
 	}
 	if err := checkWhen(at); err != nil {
 		return "", err
 	}
+	msgs := []string{messageID}
+	if messageID == "" {
+		if msgs, err = s.messageIDs(ctx, a, []string{emailID}); err != nil {
+			return "", err
+		}
+	}
 	key := jobKey(account, jobRemind, emailID)
-	_, err := s.jobs.Enqueue(ctx, jobRemind, key, jobPayload{Account: account, EmailID: emailID, Subject: subject}, at)
+	_, err = s.jobs.Enqueue(ctx, jobRemind, key, jobPayload{Account: account, EmailID: emailID, MessageIDs: msgs, Subject: subject}, at)
 	return key, err
+}
+
+// remindProps are what remindDue needs of the sent message.
+var remindProps = []string{"id", "threadId", "mailboxIds", "keywords", "blobId", "receivedAt", "subject", "messageId"}
+
+// sentMessage finds a reminder's message: by its id, or in Sent by its
+// Message-ID (an IMAP mailbox gave it a new id there, and by the old one
+// alone no reminder ever fired). ok is false when it is gone.
+func (s *Service) sentMessage(ctx context.Context, a MailAccount, p jobPayload, sentBox string) (e jmap.Email, ok bool, err error) {
+	var got struct{ List []jmap.Email }
+	r, _, err := s.run(ctx, a, jmap.Call("Email/get", map[string]any{"ids": []string{p.EmailID}, "properties": remindProps}, "e"))
+	if err != nil {
+		return e, false, err
+	}
+	if err := r.Get("e", &got); err != nil {
+		return e, false, err
+	}
+	if len(got.List) == 0 && len(p.MessageIDs) > 0 && sentBox != "" {
+		r, _, err := s.run(ctx, a,
+			jmap.Call("Email/query", map[string]any{"filter": map[string]any{"inMailbox": sentBox, "header": []string{"Message-ID", p.MessageIDs[0]}}}, "q"),
+			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "q", Name: "Email/query", Path: "/ids"}, "properties": remindProps}, "e"))
+		if err != nil {
+			return e, false, err
+		}
+		if err := r.Get("e", &got); err != nil {
+			return e, false, err
+		}
+	}
+	if len(got.List) == 0 {
+		return e, false, nil
+	}
+	return got.List[0], true, nil
 }
 
 // SendLater submits a message waiting in Scheduled at its time, then
@@ -293,26 +411,18 @@ var mailboxProps = []string{"id", "name", "role", "parentId"}
 // wake brings a snoozed conversation back. Messages moved out of Snoozed
 // meanwhile stay where they are.
 func (s *Service) wake(ctx context.Context, a MailAccount, p jobPayload) error {
-	r, _, err := s.run(ctx, a,
-		jmap.Call("Mailbox/get", map[string]any{"properties": mailboxProps}, "m"),
-		jmap.Call("Email/get", map[string]any{"ids": p.EmailIDs, "properties": []string{"id", "mailboxIds", "keywords", "blobId", "receivedAt", "subject"}}, "e"))
+	r, _, err := s.run(ctx, a, jmap.Call("Mailbox/get", map[string]any{"properties": mailboxProps}, "m"))
 	if err != nil {
 		return err
 	}
 	var boxes struct{ List []jmap.Mailbox }
-	var got struct{ List []jmap.Email }
 	if err := r.Get("m", &boxes); err != nil {
 		return err
 	}
-	if err := r.Get("e", &got); err != nil {
-		return err
-	}
 	inbox := roleIDs(boxes.List)["inbox"]
-	var here []jmap.Email
-	for _, e := range got.List {
-		if e.MailboxIDs[p.SnoozedID] {
-			here = append(here, e)
-		}
+	here, err := s.snoozed(ctx, a, p)
+	if err != nil {
+		return err
 	}
 	if inbox == "" || len(here) == 0 {
 		return nil
@@ -355,26 +465,24 @@ func (s *Service) wake(ctx context.Context, a MailAccount, p jobPayload) error {
 func (s *Service) remindDue(ctx context.Context, a MailAccount, p jobPayload) error {
 	r, _, err := s.run(ctx, a,
 		jmap.Call("Mailbox/get", map[string]any{"properties": mailboxProps}, "m"),
-		jmap.Call("Identity/get", map[string]any{"properties": []string{"email"}}, "i"),
-		jmap.Call("Email/get", map[string]any{"ids": []string{p.EmailID}, "properties": []string{"id", "threadId", "mailboxIds", "keywords", "blobId", "receivedAt", "subject"}}, "e"))
+		jmap.Call("Identity/get", map[string]any{"properties": []string{"email"}}, "i"))
 	if err != nil {
 		return err
 	}
 	var boxes struct{ List []jmap.Mailbox }
 	var ids struct{ List []jmap.Identity }
-	var got struct{ List []jmap.Email }
 	if err := r.Get("m", &boxes); err != nil {
 		return err
 	}
 	_ = r.Get("i", &ids)
-	if err := r.Get("e", &got); err != nil {
+	roles := roleIDs(boxes.List)
+	sent, ok, err := s.sentMessage(ctx, a, p, roles["sent"])
+	if err != nil {
 		return err
 	}
-	roles := roleIDs(boxes.List)
-	if len(got.List) == 0 || roles["inbox"] == "" {
+	if !ok || roles["inbox"] == "" {
 		return nil // the message is gone
 	}
-	sent := got.List[0]
 	if sched := roles["scheduled"]; sched != "" && sent.MailboxIDs[sched] {
 		// Not sent yet (a send later moved): look again in a quarter hour.
 		_, err := s.jobs.Enqueue(ctx, jobRemind, jobKey(a.ID, jobRemind, p.EmailID), p, time.Now().Add(15*time.Minute))
@@ -425,7 +533,7 @@ func (s *Service) remindDue(ctx context.Context, a MailAccount, p jobPayload) er
 func (s *Service) sendDue(ctx context.Context, a MailAccount, p jobPayload) error {
 	r, _, err := s.run(ctx, a,
 		jmap.Call("Mailbox/get", map[string]any{"properties": mailboxProps}, "m"),
-		jmap.Call("Email/get", map[string]any{"ids": []string{p.EmailID}, "properties": []string{"id", "mailboxIds"}}, "e"))
+		jmap.Call("Email/get", map[string]any{"ids": []string{p.EmailID}, "properties": []string{"id", "mailboxIds", "messageId"}}, "e"))
 	if err != nil {
 		return err
 	}
@@ -457,15 +565,32 @@ func (s *Service) sendDue(ctx context.Context, a MailAccount, p jobPayload) erro
 		return err
 	}
 	if err := res.Err(); err != nil {
+		if lastingRefusal(res.NotCreated["sub"]) {
+			return jobs.Permanent(err)
+		}
 		return err
 	}
 	if p.RemindAt != nil {
 		if _, err := s.jobs.Enqueue(ctx, jobRemind, jobKey(a.ID, jobRemind, p.EmailID),
-			jobPayload{Account: a.ID, EmailID: p.EmailID, Subject: p.Subject}, *p.RemindAt); err != nil {
+			jobPayload{Account: a.ID, EmailID: p.EmailID, MessageIDs: got.List[0].MessageID, Subject: p.Subject}, *p.RemindAt); err != nil {
 			s.log.WarnContext(ctx, "mail: reminder after a scheduled send not set", "err", err)
 		}
 	}
 	return nil
+}
+
+// lastingRefusal says whether the mail server will refuse this message the
+// same way however often it is tried (RFC 8621 7.5: what is wrong is the
+// message, its recipients or its sender): the person is told now, not
+// after a day of tries. A limit (overQuota, rateLimit) and forbiddenToSend,
+// which an SMTP server's "later" also comes as (imapjmap), may pass.
+func lastingRefusal(e jmap.SetError) bool {
+	switch e.Type {
+	case "invalidEmail", "invalidProperties", "invalidRecipients", "noRecipients", "tooManyRecipients", "tooLarge",
+		"forbiddenMailFrom", "forbiddenFrom":
+		return true
+	}
+	return false
 }
 
 // bringToTop replaces e with a copy received now in the given folders
@@ -473,7 +598,7 @@ func (s *Service) sendDue(ctx context.Context, a MailAccount, p jobPayload) erro
 // It returns the id the message now has. A server that will not import
 // gets the message moved in place instead (back, though not on top).
 func (s *Service) bringToTop(ctx context.Context, a MailAccount, e jmap.Email, boxes, keywords map[string]bool, update map[string]any) (string, error) {
-	now := time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	now := jmapTime(time.Now())
 	r, _, err := s.run(ctx, a, jmap.Call("Email/import", map[string]any{"emails": map[string]any{
 		"n": map[string]any{"blobId": e.BlobID, "mailboxIds": boxes, "keywords": keywords, "receivedAt": now}}}, "i"))
 	if err != nil {

@@ -18,6 +18,7 @@
 import { LIST_PROPERTIES, READ_PROPERTIES } from './types'
 import type { Email, FilterCondition, Invocation, Mailbox } from './types'
 import type { Responses } from './client'
+import { MethodError } from './errors'
 import { byRole, OWN_FOLDERS, withLocalRoles } from './mailboxes'
 import { mergeParts, type Part } from './unified'
 import { fuse, strongHits, type RankedList } from './merge'
@@ -127,6 +128,41 @@ export function listCalls(acct: string, filter: FilterCondition | Record<string,
     ['Thread/get', { accountId, '#ids': { resultOf: 't0', name: 'Email/get', path: '/list/*/threadId' } }, 't'],
     ['Email/get', { accountId, '#ids': { resultOf: 't', name: 'Thread/get', path: '/list/*/emailIds' }, properties: [...LIST_PROPERTIES] }, 'e'],
   ]
+}
+
+/** The most objects one call names when the server says it was asked for too many (RFC 8620 asks servers to take 500). */
+const OBJECTS = 250
+
+/**
+ * A page of a list. In one request, as listCalls has it; when its
+ * conversations hold more messages than the server gives at once (one
+ * long conversation is enough, or a long list brought up to date), the
+ * server refuses the whole request, and the same is read in parts: the
+ * page, then its conversations and messages some hundred at a time.
+ */
+export async function listFrom(acct: string, filter: FilterCondition | Record<string, unknown>, position: number, limit: number, extra: Invocation[] = [], tolerate: string[] = []): Promise<Responses> {
+  const c = client(acct)
+  const calls = listCalls(acct, filter, position, limit)
+  try {
+    return await c.request([...calls, ...extra], tolerate)
+  } catch (e) {
+    if (!(e instanceof MethodError) || e.type !== 'requestTooLarge') throw e
+  }
+  const accountId = c.accountId
+  const inParts = async (name: string, ids: string[], more: Record<string, unknown> = {}) => {
+    const list: Record<string, any>[] = []
+    let args: Record<string, any> = {}
+    for (let i = 0; i < ids.length; i += OBJECTS) {
+      args = (await c.request([[name, { accountId, ids: ids.slice(i, i + OBJECTS), ...more }, 'p']])).p.args
+      list.push(...args.list)
+    }
+    return { name, args: { ...args, list } }
+  }
+  const r = await c.request([calls[0], ...extra], tolerate)
+  const rows = await inParts('Email/get', r.q.args.ids as string[], { properties: ['threadId'] })
+  const t = await inParts('Thread/get', [...new Set(rows.args.list.map((e) => e.threadId as string))])
+  const e = await inParts('Email/get', t.args.list.flatMap((x) => x.emailIds as string[]), { properties: [...LIST_PROPERTIES] })
+  return { ...r, t, e }
 }
 
 /** Put threads and emails of a list response into the cache. */
@@ -307,7 +343,7 @@ function partFilter(role: string, acct: string): FilterCondition | Record<string
 async function loadPart(role: string, acct: string, position: number, limit: number) {
   const filter = partFilter(role, acct)
   if (!filter) return
-  const r = await client(acct).request(listCalls(acct, filter, position, limit))
+  const r = await listFrom(acct, filter, position, limit)
   absorb(acct, r)
   const ids = refsOf(acct, r.q.args.ids as string[])
   const key = partKey(role, acct)
@@ -331,7 +367,7 @@ export async function reloadList(silent: boolean, onlyAccount: string | null = n
   try {
     if (view.kind === 'mailbox') {
       const limit = Math.max(PAGE, silent ? state.list.length : 0)
-      const r = await client(view.account).request(listCalls(view.account, { inMailbox: view.mailboxId }, 0, limit))
+      const r = await listFrom(view.account, { inMailbox: view.mailboxId }, 0, limit)
       if (token !== viewToken) return
       absorb(view.account, r)
       state.list = refsOf(view.account, r.q.args.ids)
@@ -364,7 +400,7 @@ export async function loadMore() {
     if (state.total !== null && state.list.length >= state.total) return
     state.listLoading = true
     try {
-      const r = await client(view.account).request(listCalls(view.account, { inMailbox: view.mailboxId }, state.list.length, PAGE))
+      const r = await listFrom(view.account, { inMailbox: view.mailboxId }, state.list.length, PAGE)
       if (token !== viewToken) return
       absorb(view.account, r)
       const seen = new Set(state.list)
@@ -495,7 +531,7 @@ async function showSimilar(ref: string, silent: boolean) {
         const exclude = excludedOf(a.id)
         const any = { operator: 'OR', conditions: words.map((w) => ({ subject: w })) }
         const filter = exclude.length ? { operator: 'AND', conditions: [any, { inMailboxOtherThan: exclude }] } : any
-        const r = await client(a.id).request(listCalls(a.id, filter, 0, 30))
+        const r = await listFrom(a.id, filter, 0, 30)
         return { acct: a.id, r }
       }))
       for (const res of results) {
@@ -561,10 +597,8 @@ export async function runSearch(query: string, silent = false) {
       const filter = exclude.length ? { operator: 'AND', conditions: [{ text: q }, { inMailboxOtherThan: exclude }] } : { text: q }
       const subject = exclude.length ? { operator: 'AND', conditions: [{ subject: q }, { inMailboxOtherThan: exclude }] } : { subject: q }
       const c = client(a.id)
-      const r = await c.request([
-        ...listCalls(a.id, filter, 0, PAGE),
-        ['Email/query', { accountId: c.accountId, filter: subject, sort: [{ property: 'receivedAt', isAscending: false }], limit: PAGE }, 's'],
-      ], ['s'])
+      const r = await listFrom(a.id, filter, 0, PAGE,
+        [['Email/query', { accountId: c.accountId, filter: subject, sort: [{ property: 'receivedAt', isAscending: false }], limit: PAGE }, 's']], ['s'])
       return { acct: a.id, r }
     }))
     const sem = await meaning
@@ -703,12 +737,19 @@ export async function setKeyword(refs: string[], keyword: string, value: boolean
   }))
 }
 
-/** Move whole threads of one account to one of its mailboxes (archive, trash, junk, any folder). */
+/**
+ * Move threads of one account to one of its mailboxes (archive, trash,
+ * junk, any folder). From a folder only the messages in it move: the
+ * sent replies stay in Sent. Moved too, they were in Sent and Trash at
+ * once and went for good when Trash was emptied, or were copied there on
+ * an IMAP server. In a search, which is no folder, the whole conversation
+ * goes.
+ */
 export async function moveThreads(threadRefs: string[], toMailboxId: string) {
   if (threadRefs.length === 0) return
   const acct = splitRef(threadRefs[0]).acct
   const from = viewMailboxFor(acct)
-  const affected = threadRefs.flatMap((t) => threadEmails(t))
+  const affected = threadRefs.flatMap((t) => threadEmails(t)).filter((e) => from === null || e.mailboxIds[from])
   const before = affected.map((e) => ({ ...e }))
   const listBefore = [...state.list]
   const update: Record<string, Record<string, unknown>> = {}
@@ -734,11 +775,17 @@ export async function moveThreads(threadRefs: string[], toMailboxId: string) {
   }
 }
 
-/** Delete threads for good (from Trash). */
+/**
+ * Delete threads for good (from Trash): their messages in Trash, never the
+ * rest of the conversation, such as a reply that arrived in the Inbox
+ * since.
+ */
 export async function destroyThreads(threadRefs: string[]) {
   if (threadRefs.length === 0) return
   const acct = splitRef(threadRefs[0]).acct
-  const ids = threadRefs.flatMap((t) => threadEmails(t)).map((e) => e.id)
+  const trash = roleMailbox(acct, 'trash')?.id ?? ''
+  const ids = threadRefs.flatMap((t) => threadEmails(t)).filter((e) => e.mailboxIds[trash]).map((e) => e.id)
+  if (ids.length === 0) return
   const listBefore = [...state.list]
   removeRows(new Set(threadRefs))
   try {
@@ -842,6 +889,7 @@ export async function refreshAccount(acct: string) {
       calls.push(['Email/get', { accountId, '#ids': { resultOf: 'c', name: 'Email/changes', path: '/updated' }, properties: [...LIST_PROPERTIES] }, 'u'])
     }
     const r = await c.request(calls, ['c', 'n', 'u'])
+    let more = false
     a.mailboxes = withLocalRoles(r.m.args.list as Mailbox[])
     let created: Email[] = []
     if (r.c && r.c.name !== 'error') {
@@ -857,11 +905,14 @@ export async function refreshAccount(acct: string) {
           if (!members.includes(`${acct}:${e.id}`)) threads.set(tref, [...members, `${acct}:${e.id}`])
         }
       }
+      more = !!r.c.args.hasMoreChanges && r.c.args.newState !== rt.emailState
       rt.emailState = r.c.args.newState
     } else if (r.c) {
       // cannotCalculateChanges: start from the server's current state.
       rt.emailState = null
     }
+    // More changed than one answer holds: the rest now, not at the next event.
+    if (more) return await refreshAccount(acct)
     if (!involves(acct)) return
     const before = new Set(state.list)
     await reloadList(true, acct)

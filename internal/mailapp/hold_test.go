@@ -13,6 +13,8 @@ func TestDestroysMail(t *testing.T) {
 		`{"methodCalls":[["Mailbox/set",{"destroy":["b1"]},"0"]]}`:                                             false,
 		`{"methodCalls":[["Email/get",{"ids":["destroy"]},"0"]]}`:                                              false,
 		`{"methodCalls":[["Email/get",{}, "0"],["Email/set",{"destroy":[ "m2" ]},"1"]]}`:                       true,
+		`{"methodCalls":[["EmailSubmission/set",{"create":{},"onSuccessDestroyEmail":["#s"]},"0"]]}`:           true,
+		`{"methodCalls":[["Email/copy",{"create":{},"onSuccessDestroyOriginal":true},"0"]]}`:                   true,
 		`not json destroy`: false,
 	} {
 		if got := destroysMail([]byte(req)); got != want {

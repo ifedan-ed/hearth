@@ -9,7 +9,7 @@
 import { currentBoot } from '../../../lib/boot'
 import * as nc from './api'
 import type { Identity, Invocation } from './types'
-import { toEmailCreate, type Draft } from './compose'
+import { sentParts, toEmailCreate, type Draft } from './compose'
 import { account, client, connectedAccounts, splitRef } from './state'
 import type { EmailAddress } from './types'
 import { ensureRoleMailbox, forgetEmail, roleMailbox, setKeyword, setOrThrow } from './store'
@@ -99,7 +99,31 @@ export async function saveDraft(draft: Draft): Promise<{ id: string, acct: strin
     // The From account changed: the old copy goes from the old account.
     await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] }).catch(() => undefined)
   }
-  return { id: r.s.args.created.d.id as string, acct: draft.account }
+  const id = r.s.args.created.d.id as string
+  await attachFrom(draft, id).catch(() => undefined)
+  return { id, acct: draft.account }
+}
+
+/**
+ * The files of a saved draft from the draft itself. A file's blob is an
+ * upload the server keeps for an hour, or a part of the draft this save
+ * replaced, which is gone now: either way the next save, or the send,
+ * was refused for it ("blob not found"). The saved copy has them all.
+ */
+async function attachFrom(draft: Draft, id: string) {
+  const files = sentParts(draft)
+  if (files.length === 0) return
+  const c = client(draft.account)
+  const r = await c.request([['Email/get', { accountId: c.accountId, ids: [id], properties: ['attachments'], bodyProperties: ['blobId', 'name', 'cid'] }, 'a']])
+  const parts = (r.a.args.list[0]?.attachments ?? []) as { blobId: string | null, name: string | null, cid: string | null }[]
+  for (const a of files) {
+    // By name or Content-ID, each part once: servers list the pictures
+    // before or after the files.
+    const i = parts.findIndex((p) => p.blobId && (a.cid ? p.cid === a.cid : p.name === a.name))
+    if (i === -1) continue
+    a.blobId = parts.splice(i, 1)[0].blobId!
+    a.acct = draft.account
+  }
 }
 
 export async function discardDraft(draft: Draft) {
@@ -112,7 +136,12 @@ export async function discardDraft(draft: Draft) {
 /** What the sent message answers, to flag the original. */
 export interface Answering { ref: string, kind: 'reply' | 'forward' }
 
-export interface SentInfo { emailId: string, submissionId: string }
+export interface SentInfo {
+  emailId: string
+  submissionId: string
+  /** An IMAP mailbox's: emailId names the draft there, not the message in Sent. */
+  messageId?: string
+}
 
 /**
  * Send in one request: create the message in Drafts, submit it, and on
@@ -142,9 +171,19 @@ export async function send(draft: Draft, answering: Answering | null): Promise<S
     }, 's'],
   ]
   const r = await c.request(calls)
+  // Made but not sent: the copy in Drafts is the draft from now on (the
+  // one saved before it went with this request), so the next save
+  // replaces it instead of leaving it behind.
+  const made = r.e.args.created?.draft?.id as string | undefined
+  if (made && r.s.args.notCreated?.sub) {
+    draft.savedId = made
+    draft.savedAccount = acct
+    await attachFrom(draft, made).catch(() => undefined)
+  }
   const notCreated = r.e.args.notCreated?.draft ?? r.s.args.notCreated?.sub
   if (notCreated) throw new Error(notCreated.description || notCreated.type || 'The mail server did not accept the message.')
-  const info: SentInfo = { emailId: r.e.args.created.draft.id as string, submissionId: r.s.args.created.sub.id as string }
+  const info: SentInfo = { emailId: r.e.args.created.draft.id as string, submissionId: r.s.args.created.sub.id as string,
+    messageId: r.e.args.created.draft.messageId?.[0] as string | undefined }
   await afterSending(draft, answering)
   return info
 }
@@ -178,7 +217,18 @@ export async function sendLater(draft: Draft, answering: Answering | null, at: D
     ...(sameAccount ? { destroy: [draft.savedId] } : {}),
   })
   const emailId = r.s.args.created.d.id as string
-  const key = await nc.addSendLater(acct, emailId, identity.id, at, remindAt, draft.subject)
+  // The draft it was made from is gone; taken back, its files are here.
+  await attachFrom(draft, emailId).catch(() => undefined)
+  let key: string
+  try {
+    key = await nc.addSendLater(acct, emailId, identity.id, at, remindAt, draft.subject)
+  } catch (e) {
+    // Nothing would send it: the message in Scheduled is the draft now, and
+    // goes when that is saved or sent.
+    draft.savedId = emailId
+    draft.savedAccount = acct
+    throw e
+  }
   await afterSending(draft, answering)
   return { emailId, key }
 }

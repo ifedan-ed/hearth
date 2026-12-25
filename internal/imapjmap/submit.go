@@ -147,7 +147,11 @@ func (c *Conn) submissionSet(ctx context.Context, x *exchange, raw json.RawMessa
 		old := stateString(c.tag, c.acct.seq)
 		res, err := c.applySet(ctx, x, follow)
 		if err != nil {
-			return reply{}, err
+			// The mail has gone; only its filing in Sent failed (the IMAP
+			// connection was lost meanwhile). An error here would say it was
+			// not sent, and the person, or the job of a scheduled message,
+			// would send it again.
+			return out, nil
 		}
 		out.extra = []jmap.Invocation{jmap.Call("Email/set", c.setAnswer(old, res), "")}
 	}
@@ -214,7 +218,10 @@ func (c *Conn) sendSMTP(ctx context.Context, from string, to []string, data []by
 	if err := cl.SendMail(from, to, bytes.NewReader(data)); err != nil {
 		return err
 	}
-	return cl.Quit()
+	// The message is the server's now; a failed QUIT changes nothing (some
+	// servers just hang up). Reported as a failure, it was sent again.
+	_ = cl.Quit()
+	return nil
 }
 
 func (c *Conn) smtpAuth(ctx context.Context, cl *smtp.Client) error {

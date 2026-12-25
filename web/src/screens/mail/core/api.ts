@@ -308,8 +308,8 @@ export async function addSnooze(account: string, emailIds: string[], snoozedId: 
   return (await api<{ key: string }>('POST', `/mail/accounts/${account}/snooze`, { emailIds, snoozedId, until: until.toISOString(), subject })).key
 }
 
-export async function addReminder(account: string, emailId: string, at: Date, subject: string): Promise<string> {
-  return (await api<{ key: string }>('POST', `/mail/accounts/${account}/remind`, { emailId, at: at.toISOString(), subject })).key
+export async function addReminder(account: string, sent: { emailId: string, messageId?: string }, at: Date, subject: string): Promise<string> {
+  return (await api<{ key: string }>('POST', `/mail/accounts/${account}/remind`, { emailId: sent.emailId, messageId: sent.messageId, at: at.toISOString(), subject })).key
 }
 
 export async function addSendLater(account: string, emailId: string, identityId: string, at: Date, remindAt: Date | null, subject: string): Promise<string> {

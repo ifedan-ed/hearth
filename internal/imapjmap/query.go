@@ -288,6 +288,16 @@ func (e *evaluator) condition(cond map[string]json.RawMessage) (uidSet, error) {
 			kw := strings.ToLower(str(k))
 			keep(func(u uint32, _ *message) bool { return e.threadKeyword(e.threads.of[e.id(u)], kw, k) })
 		case "text", "body", "header":
+			var h []string
+			if k == "header" {
+				_ = json.Unmarshal(raw, &h)
+			}
+			if len(h) == 2 && strings.EqualFold(h[0], "Message-ID") {
+				// In the cache, exactly. Some servers' SEARCH does not find
+				// it (Hearth Mail's looks in its text index).
+				keep(func(_ uint32, m *message) bool { return m.messageID == strings.Trim(h[1], "<> ") })
+				continue
+			}
 			crit := &imap.SearchCriteria{}
 			switch k {
 			case "text":
@@ -295,8 +305,6 @@ func (e *evaluator) condition(cond map[string]json.RawMessage) (uidSet, error) {
 			case "body":
 				crit.Body = []string{str(k)}
 			default:
-				var h []string
-				_ = json.Unmarshal(raw, &h)
 				if len(h) == 0 || len(h) > 2 {
 					return nil, methodErr("invalidArguments", "header")
 				}

@@ -551,6 +551,38 @@ func TestDovecot(t *testing.T) {
 		}
 		t.Fatalf("the rule did not file the report: %s", r.MethodResponses[0].Args)
 	}
+	// Out of office's dates, as the server judges them: the test itself
+	// decides where mail goes instead of a reply. An hour either side of
+	// now is within; the same day an hour from now, or until an hour ago,
+	// is not.
+	hour := func(n int) *time.Time { at := time.Now().Add(time.Duration(n) * time.Hour); return &at }
+	for i, w := range []struct {
+		from, to *time.Time
+		away     bool
+	}{{hour(-1), hour(1), true}, {hour(1), hour(2), false}, {hour(-2), hour(-1), false}, {nil, hour(1), true}, {hour(1), nil, false}} {
+		script := "require [\"fileinto\", \"date\", \"relational\"];\r\nif allof(" + strings.Join(vacationWindow(vacation{FromDate: w.from, ToDate: w.to}), ", ") + ") { fileinto \"Archive\"; stop; }\r\n"
+		up, err := c.Upload(context.Background(), c.account, "application/sieve", strings.NewReader(script))
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := fmt.Sprintf("window%d", i)
+		r := run(t, c, jmap.Call("SieveScript/set", map[string]any{"accountId": c.account, "create": map[string]any{"w": map[string]any{"name": name, "blobId": up.BlobID}},
+			"onSuccessActivateScript": "#w"}, "s"))
+		if err := get[jmap.SetResult](t, r, "s").Err(); err != nil {
+			t.Fatalf("window %d refused: %v", i, err)
+		}
+		lmtp(t, lmtpAddr, user, "From: ed@example.net\r\nTo: "+user+"\r\nSubject: "+name+"\r\n\r\nHello.\r\n")
+		in := func(folder string) []string {
+			r := run(t, c, jmap.Call("Email/query", map[string]any{"accountId": c.account, "filter": map[string]any{"inMailbox": folders[folder], "subject": name}}, "a"))
+			return get[queryResult](t, r, "a").IDs
+		}
+		away, here := in("archive"), in("inbox")
+		if len(away)+len(here) != 1 || (len(away) == 1) != w.away {
+			t.Errorf("window %d: away %v, want %v", i, away, w.away)
+		}
+		// Gone again: the steps below count messages.
+		run(t, c, jmap.Call("Email/set", map[string]any{"accountId": c.account, "destroy": append(away, here...)}, "d"))
+	}
 	// Out of office: stored and read back.
 	run(t, c, jmap.Call("VacationResponse/set", map[string]any{"accountId": c.account, "update": map[string]any{"singleton": map[string]any{
 		"isEnabled": true, "subject": "Away", "textBody": "Back Monday."}}}, "v"))

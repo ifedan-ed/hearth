@@ -148,7 +148,11 @@ func walkStructure(parts []*part, multipartType string, inAlternative bool, text
 			if localHTML != nil {
 				*localHTML = append(*localHTML, p)
 			}
-			if (localText == nil || localHTML == nil) && inlineMedia {
+			// RFC 8621 lists inline media among the attachments only when one
+			// of the two bodies leaves it out. A reader that shows text there
+			// then has it nowhere (the photo an iPhone puts between two texts),
+			// so it is always among them, as Hearth Mail does.
+			if inlineMedia {
 				*attachments = append(*attachments, p)
 			}
 		default:

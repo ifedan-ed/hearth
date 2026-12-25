@@ -232,9 +232,15 @@ func TestBuildRelated(t *testing.T) {
 }
 
 func TestVacationScript(t *testing.T) {
-	from, to, subj, body := "2026-12-20T00:00:00Z", "2027-01-02T00:00:00Z", "Away", "Back in January."
-	s := vacationSieve(vacation{IsEnabled: true, FromDate: &from, ToDate: &to, Subject: &subj, TextBody: &body})
-	for _, want := range []string{`currentdate :value "ge" "date" "2026-12-20"`, `:subject "Away"`, `"Back in January."`, vacationMark} {
+	// Away 20 December to 2 January in Lagos (UTC+1), as the web app sends
+	// it: from their midnight, to the first moment after.
+	var v vacation
+	if err := json.Unmarshal([]byte(`{"isEnabled":true,"fromDate":"2026-12-19T23:00:00Z","toDate":"2027-01-02T23:00:00Z","subject":"Away","textBody":"Back in January."}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	s := vacationSieve(v)
+	for _, want := range []string{`currentdate :zone "+0000" :value "ge" "iso8601" "2026-12-19T23:00:00"`, `currentdate :zone "+0000" :value "lt" "iso8601" "2027-01-02T23:00:00"`,
+		`"fromDate":"2026-12-19T23:00:00Z"`, `:subject "Away"`, `"Back in January."`, vacationMark} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q in\n%s", want, s)
 		}

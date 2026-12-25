@@ -17,6 +17,10 @@ describe('identities', () => {
   it('answers from the address the mail was sent to', () => {
     expect(pickIdentity([main, alias], mail('SALES@x.org'), 'dan@x.org')?.id).toBe('i2')
   })
+  it('follows up one\'s own message from the address it went from', () => {
+    const sent = { ...mail('ann@y.org'), from: [{ name: 'Sales', email: 'sales@x.org' }] }
+    expect(pickIdentity([main, alias], sent, 'dan@x.org')?.id).toBe('i2')
+  })
   it('falls back to the account address, then the first identity', () => {
     expect(pickIdentity([alias, main], mail('nobody@x.org'), 'dan@x.org')?.id).toBe('i1')
     expect(pickIdentity([alias, main], null, 'someone@else')?.id).toBe('i2')

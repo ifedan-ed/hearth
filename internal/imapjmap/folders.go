@@ -289,6 +289,17 @@ func (c *Conn) mailboxSet(ctx context.Context, x *exchange, raw json.RawMessage)
 	notUpdated := map[string]any{}
 	destroyed := []string{}
 	notDestroyed := map[string]any{}
+	// A folder goes only when it is empty, as the server counts it now: one
+	// not looked at yet stood at 0 here, and an IMAP DELETE takes the mail
+	// with the folder.
+	for _, id := range args.Destroy {
+		if f := c.acct.folders[id]; f != nil {
+			f.statusAt, f.dirty = time.Time{}, f.msgs != nil
+			if err := c.counts(ctx, f); err != nil {
+				return reply{}, err
+			}
+		}
+	}
 	err := c.withIMAP(ctx, func(l *link) error {
 		for key, m := range args.Create {
 			name := strings.TrimSpace(m.Name)

@@ -676,6 +676,24 @@ func (q *Queries) MailSignatures(ctx context.Context, userID int64) ([]MailSigna
 	return items, nil
 }
 
+const mailWatch = `-- name: MailWatch :one
+SELECT email_state, newest_at, newest_id FROM mail_watch WHERE account_id = $1
+`
+
+type MailWatchRow struct {
+	EmailState string
+	NewestAt   string
+	NewestID   string
+}
+
+// Where the watcher stands in a mailbox (internal/mailapp watch.go).
+func (q *Queries) MailWatch(ctx context.Context, accountID int64) (MailWatchRow, error) {
+	row := q.db.QueryRow(ctx, mailWatch, accountID)
+	var i MailWatchRow
+	err := row.Scan(&i.EmailState, &i.NewestAt, &i.NewestID)
+	return i, err
+}
+
 const mailboxOwners = `-- name: MailboxOwners :many
 
 SELECT u.id, u.username, u.email, u.display_name, 'assigned'::text AS how, p.address::text AS stored, p.id AS mailbox_id
@@ -1122,6 +1140,28 @@ type SetMailViewParams struct {
 
 func (q *Queries) SetMailView(ctx context.Context, arg SetMailViewParams) error {
 	_, err := q.db.Exec(ctx, setMailView, arg.UserID, arg.View)
+	return err
+}
+
+const setMailWatch = `-- name: SetMailWatch :exec
+INSERT INTO mail_watch (account_id, email_state, newest_at, newest_id) VALUES ($1, $2, $3, $4)
+ON CONFLICT (account_id) DO UPDATE SET email_state = EXCLUDED.email_state, newest_at = EXCLUDED.newest_at, newest_id = EXCLUDED.newest_id
+`
+
+type SetMailWatchParams struct {
+	AccountID  int64
+	EmailState string
+	NewestAt   string
+	NewestID   string
+}
+
+func (q *Queries) SetMailWatch(ctx context.Context, arg SetMailWatchParams) error {
+	_, err := q.db.Exec(ctx, setMailWatch,
+		arg.AccountID,
+		arg.EmailState,
+		arg.NewestAt,
+		arg.NewestID,
+	)
 	return err
 }
 

@@ -6,12 +6,12 @@
  */
 import type { Email } from './types'
 import { formatAddress } from './address'
-import { escapeHtml, prepareHtml, prepareText, releaseStyles, toFragment } from './html'
+import { escapeHtml, htmlBodyOf, prepareHtml, prepareText, releaseStyles, toFragment } from './html'
 import { longDate } from './format'
 
 function bodyOf(e: Email, cids: Record<string, string>): string {
-  const html = e.htmlBody?.find((p) => p.type === 'text/html')
-  if (html?.partId && e.bodyValues?.[html.partId]) return prepareHtml(e.bodyValues[html.partId].value, cids).html
+  const html = htmlBodyOf(e)
+  if (html) return prepareHtml(html, cids).html
   const text = (e.textBody ?? []).map((p) => (p.partId ? e.bodyValues?.[p.partId]?.value ?? '' : '')).join('\n')
   return prepareText(text || e.preview).html
 }

@@ -1,9 +1,11 @@
 package mailapp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"regexp"
 	"strings"
@@ -106,47 +108,8 @@ func (s *Service) SaveAll(ctx context.Context, u User, account int64, shared, em
 // saveParts copies parts into folder. Names are chosen first, one after
 // the other (two attachments of one name become "a.pdf" and
 // "a (2).pdf"), then the copies run saveWidth at a time.
-//
-// A file already in the folder with the same name and size is taken as
-// this attachment saved before and is not written again: "Save all"
-// pressed twice, or a rule's job retried after a failure part-way, does
-// not leave copies. Anything else at that name keeps it, and the
-// attachment takes the next free name.
 func (s *Service) saveParts(ctx context.Context, a MailAccount, shared string, fu files.User, folder string, parts []jmap.BodyPart) ([]string, error) {
-	paths := make([]string, len(parts))
-	write := make([]bool, len(parts))
-	taken := map[string]bool{}
-	for i, p := range parts {
-		name := cleanName(p.Name)
-		ext := path.Ext(name)
-		stem := strings.TrimSuffix(name, ext)
-		for n := 1; ; n++ {
-			if n == 1000 {
-				return nil, fault.New(409, "no_free_name", "Too many files with this name")
-			}
-			candidate := name
-			if n > 1 {
-				candidate = fmt.Sprintf("%s (%d)%s", stem, n, ext)
-			}
-			target := path.Join(folder, candidate)
-			if taken[target] {
-				continue
-			}
-			have, err := s.files.Stat(ctx, fu, target)
-			if errors.Is(err, files.ErrNotFound) {
-				paths[i], write[i] = target, true
-				break
-			}
-			if err != nil {
-				return nil, err
-			}
-			if !have.IsDir && have.Size == p.Size {
-				paths[i] = target
-				break
-			}
-		}
-		taken[paths[i]] = true
-	}
+	var paths []string
 	err := s.checked(ctx, a, func(c jmap.Conn) error {
 		sess, err := c.Session(ctx)
 		if err != nil {
@@ -154,6 +117,10 @@ func (s *Service) saveParts(ctx context.Context, a MailAccount, shared string, f
 		}
 		acct, err := s.accountIn(sess, shared)
 		if err != nil {
+			return err
+		}
+		var write []bool
+		if paths, write, err = s.saveNames(ctx, c, acct, fu, folder, parts); err != nil {
 			return err
 		}
 		g, gctx := errgroup.WithContext(ctx)
@@ -178,4 +145,94 @@ func (s *Service) saveParts(ctx context.Context, a MailAccount, shared string, f
 		return nil, err
 	}
 	return paths, nil
+}
+
+// saveNames chooses each part's place in folder, and says which are still
+// to be written.
+//
+// A file already there with the same name and the same bytes is this
+// attachment saved before and is not written again: "Save all" pressed
+// twice, or a rule's job retried after a failure part-way, does not leave
+// copies. Anything else at that name keeps it, also a file of the same
+// size (last month's form with one digit changed), and the attachment
+// takes the next free name.
+func (s *Service) saveNames(ctx context.Context, c jmap.Conn, acct string, fu files.User, folder string, parts []jmap.BodyPart) (paths []string, write []bool, err error) {
+	paths = make([]string, len(parts))
+	write = make([]bool, len(parts))
+	taken := map[string]bool{}
+	for i, p := range parts {
+		name := cleanName(p.Name)
+		ext := path.Ext(name)
+		stem := strings.TrimSuffix(name, ext)
+		for n := 1; ; n++ {
+			if n == 1000 {
+				return nil, nil, fault.New(409, "no_free_name", "Too many files with this name")
+			}
+			candidate := name
+			if n > 1 {
+				candidate = fmt.Sprintf("%s (%d)%s", stem, n, ext)
+			}
+			target := path.Join(folder, candidate)
+			if taken[target] {
+				continue
+			}
+			have, err := s.files.Stat(ctx, fu, target)
+			if errors.Is(err, files.ErrNotFound) {
+				paths[i], write[i] = target, true
+				break
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			if have.IsDir || have.Size != p.Size {
+				continue
+			}
+			same, err := s.savedBefore(ctx, c, acct, fu, target, p.BlobID)
+			if err != nil {
+				return nil, nil, err
+			}
+			if same {
+				paths[i] = target
+				break
+			}
+		}
+		taken[paths[i]] = true
+	}
+	return paths, write, nil
+}
+
+// savedBefore says whether the file at target holds exactly the
+// attachment's bytes.
+func (s *Service) savedBefore(ctx context.Context, c jmap.Conn, acct string, fu files.User, target, blobID string) (bool, error) {
+	blob, _, err := c.Download(ctx, acct, blobID)
+	if err != nil {
+		return false, err
+	}
+	defer blob.Close()
+	file, _, err := s.files.Read(ctx, fu, target, 0, -1)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	return sameBytes(blob, file)
+}
+
+// sameBytes compares two streams, stopping at the first difference.
+func sameBytes(a, b io.Reader) (bool, error) {
+	x, y := make([]byte, 64<<10), make([]byte, 64<<10)
+	for {
+		n, errA := io.ReadFull(a, x)
+		m, errB := io.ReadFull(b, y)
+		for _, err := range []error{errA, errB} {
+			if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+				return false, err
+			}
+		}
+		if !bytes.Equal(x[:n], y[:m]) {
+			return false, nil
+		}
+		if errA != nil || errB != nil {
+			return true, nil // both ended: the last pieces were equal
+		}
+	}
 }

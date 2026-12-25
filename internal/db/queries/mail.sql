@@ -261,3 +261,11 @@ RETURNING *;
 
 -- name: DeleteMailSaveRule :execrows
 DELETE FROM mail_save_rules WHERE id = $1 AND user_id = $2;
+
+-- Where the watcher stands in a mailbox (internal/mailapp watch.go).
+-- name: MailWatch :one
+SELECT email_state, newest_at, newest_id FROM mail_watch WHERE account_id = $1;
+
+-- name: SetMailWatch :exec
+INSERT INTO mail_watch (account_id, email_state, newest_at, newest_id) VALUES (@account_id, @email_state, @newest_at, @newest_id)
+ON CONFLICT (account_id) DO UPDATE SET email_state = EXCLUDED.email_state, newest_at = EXCLUDED.newest_at, newest_id = EXCLUDED.newest_id;
