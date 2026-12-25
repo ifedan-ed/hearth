@@ -18,15 +18,20 @@ import (
 
 const mailUsage = "usage: hearth mail native set --username NAME --address SERVER [--login LOGIN] < password\n" +
 	"       hearth mail native remove --username NAME\n" +
-	"       hearth mail move --to NAME [--apply] ADDRESS..."
+	"       hearth mail move --to NAME [--apply] ADDRESS...\n" +
+	"       hearth mail sent-in-trash [--restore [--others]]"
 
 // mailCommand is `hearth mail native`: an admin connects a person's own
 // Hearth Mail address as their native mailbox (internal/mailapp
 // native.go), or removes it, which the person cannot do in Mail; and
-// `hearth mail move`: mailboxes of the mail server given to a person.
+// `hearth mail move`: mailboxes of the mail server given to a person; and
+// `hearth mail sent-in-trash`: sent messages found in Trash.
 func mailCommand(args []string) error {
 	if len(args) >= 1 && args[0] == "move" {
 		return mailMove(args[1:], os.Stdout)
+	}
+	if len(args) >= 1 && args[0] == "sent-in-trash" {
+		return mailSentInTrash(args[1:], os.Stdout)
 	}
 	if len(args) < 2 || args[0] != "native" {
 		return errors.New(mailUsage)
@@ -177,4 +182,81 @@ func mailMove(args []string, out io.Writer) error {
 		return err
 	}
 	return a.MailProv.Move(ctx, audit.Actor{Name: "command line"}, u.ID, fl.Args(), *apply, out)
+}
+
+// mailSentInTrash is `hearth mail sent-in-trash`: for every connected
+// mailbox, how many sent messages went to Trash or Junk with a
+// conversation (internal/mailapp senttrash.go), as numbers and dates only.
+// It changes nothing without --restore.
+func mailSentInTrash(args []string, out io.Writer) error {
+	fl := flag.NewFlagSet("mail sent-in-trash", flag.ContinueOnError)
+	restore := fl.Bool("restore", false, "take sent messages that are in Sent too out of Trash and Junk")
+	others := fl.Bool("others", false, "with --restore: also received messages and drafts that are in a folder of their own too")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() > 0 || (*others && !*restore) {
+		return errors.New(mailUsage)
+	}
+	ctx := context.Background()
+	a, err := openApp(ctx)
+	if a != nil {
+		defer a.Close()
+	}
+	if err != nil {
+		return err
+	}
+	unread := 0
+	err = a.Mail.SentInTrashAll(ctx, *restore, *others, func(r mailapp.SentInTrash) {
+		printSentInTrash(out, r)
+		if r.Err != nil {
+			unread++
+		}
+	})
+	if err == nil && unread > 0 {
+		err = fmt.Errorf("mailboxes not read to the end: %d", unread)
+	}
+	return err
+}
+
+// printSentInTrash writes one mailbox's numbers; kinds with none are left
+// out.
+func printSentInTrash(out io.Writer, r mailapp.SentInTrash) {
+	fmt.Fprintln(out, r.Address)
+	none := true
+	line := func(what string, c mailapp.BinCount, more string) {
+		if c.Count == 0 {
+			return
+		}
+		none = false
+		fmt.Fprintf(out, "  %s: %d, the oldest from %s%s", what, c.Count, c.Oldest.Format("2006-01-02"), more)
+		if c.Restored > 0 {
+			fmt.Fprintf(out, "; taken out: %d", c.Restored)
+		}
+		fmt.Fprintln(out)
+	}
+	for _, b := range []struct {
+		name string
+		bin  mailapp.Bin
+	}{{"Trash", r.Trash}, {"Junk", r.Junk}} {
+		line("Sent messages in Sent and "+b.name, b.bin.Sent, "")
+		line("Sent messages in "+b.name+" with another copy in Sent", b.bin.SentCopies, "")
+		line("Own messages in "+b.name+" only (deleted on purpose, or not: cannot be told)", b.bin.Alone,
+			fmt.Sprintf(", with others of their conversation there: %d", b.bin.AloneInTalk))
+		line("Received messages in "+b.name+" and another folder", b.bin.Others, "")
+		line("Drafts in "+b.name+" and another folder", b.bin.Drafts, "")
+	}
+	if r.Elsewhere > 0 {
+		none = false
+		fmt.Fprintf(out, "  Sent messages in Sent and a folder that is not emptied: %d\n", r.Elsewhere)
+	}
+	if r.Groups > 0 {
+		fmt.Fprintf(out, "  Group mailboxes of this sign-in, not looked into: %d\n", r.Groups)
+	}
+	switch {
+	case r.Err != nil:
+		fmt.Fprintf(out, "  Not read to the end: %v\n", r.Err)
+	case none:
+		fmt.Fprintln(out, "  Nothing found")
+	}
 }
