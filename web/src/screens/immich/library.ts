@@ -195,10 +195,18 @@ export class ImmichLibrary implements Pictures {
     return lib
   }
 
-  /** The first photo on screen, and how far into it the screen starts, stay. */
-  keep(old: Layout, now: Layout, top: number): number {
+  /**
+   * The first photo on screen stays where it is; of those drawn already
+   * when there are any. Where two months meet, the end of the upper one may
+   * still be grey: held by a grey place, its photos would push the lower
+   * month's down or up as they arrive.
+   */
+  keep(old: Layout, now: Layout, top: number, height: number, had: ReadonlySet<number>): number {
     if (top <= 0 || !old.rows || !now.rows) return top
-    const i = old.rowStart[Math.min(old.rows - 1, rowAt(old, top))]
+    const first = old.rowStart[Math.min(old.rows - 1, rowAt(old, top))]
+    let i = first
+    while (i < old.y.length && old.y[i] < top + height && !had.has(i)) i++
+    if (!had.has(i) || old.y[i] >= top + height) i = first
     return i < now.y.length ? Math.max(0, now.y[i] + top - old.y[i]) : top
   }
 }

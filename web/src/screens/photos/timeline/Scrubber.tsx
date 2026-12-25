@@ -12,8 +12,9 @@ type Props = {
   days: number[]
   top: number
   height: number
-  // scroll the timeline to y; active while a drag lasts.
-  onScrub: (y: number, active: boolean) => void
+  // scroll the timeline to y (null: it stays where it is); active while a
+  // drag lasts.
+  onScrub: (y: number | null, active: boolean) => void
 }
 
 export function Scrubber({ layout, days, top, height, onScrub }: Props) {
@@ -22,6 +23,11 @@ export function Scrubber({ layout, days, top, height, onScrub }: Props) {
   const [dragging, setDragging] = useState(false)
   const [awake, setAwake] = useState(false)
   const sleep = useRef<number | undefined>(undefined)
+  // Where the drag last scrolled for. The same place on the track is another
+  // place in the timeline once photos arrive under a held finger and are
+  // laid out anew, so only a pointer that moved scrolls: letting go leaves
+  // the photos on screen where they are.
+  const lastY = useRef(NaN)
   const total = Math.max(1, layout.height - height)
   const th = track.current?.clientHeight ?? height
 
@@ -58,10 +64,14 @@ export function Scrubber({ layout, days, top, height, onScrub }: Props) {
     const y = f * total
     return { y, label: monthLabel(days[dayAt(layout, y)] ?? 0), ty: f * r.height }
   }
+  const scrub = (clientY: number, active: boolean) => {
+    onScrub(clientY === lastY.current ? null : at(clientY).y, active)
+    lastY.current = clientY
+  }
   const move = (e: PointerEvent) => {
     const p = at(e.clientY)
     setHover({ y: p.ty, label: p.label })
-    if (dragging) onScrub(p.y, true)
+    if (dragging) scrub(e.clientY, true)
   }
   const down = (e: PointerEvent) => {
     e.preventDefault()
@@ -69,17 +79,24 @@ export function Scrubber({ layout, days, top, height, onScrub }: Props) {
     setDragging(true)
     const p = at(e.clientY)
     setHover({ y: p.ty, label: p.label })
-    onScrub(p.y, true)
+    lastY.current = NaN
+    scrub(e.clientY, true)
   }
   const up = (e: PointerEvent) => {
     setDragging(false)
-    onScrub(at(e.clientY).y, false)
+    scrub(e.clientY, false)
+  }
+  // A drag the system took over (its back gesture, a call) has no place of
+  // its own: the timeline stays where the drag had brought it.
+  const cancel = () => {
+    setDragging(false)
+    onScrub(null, false)
   }
   if (days.length === 0) return null
   const handle = (top / total) * th
   return (
     <div className={`ph-scrubber${dragging ? ' dragging' : ''}${awake || dragging ? ' awake' : ''}`} ref={track}
-      onPointerMove={move} onPointerLeave={() => !dragging && setHover(null)} onPointerDown={down} onPointerUp={up} onPointerCancel={up}
+      onPointerMove={move} onPointerLeave={() => !dragging && setHover(null)} onPointerDown={down} onPointerUp={up} onPointerCancel={cancel}
       role="scrollbar" aria-orientation="vertical" aria-controls="photos-scroll" aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={Math.round((top / total) * 100)} aria-label="Scrub through the timeline">
       {years.map((y) => <span key={y.label} className="ph-year" style={{ transform: `translateY(${y.y}px)` }}>{y.label}</span>)}

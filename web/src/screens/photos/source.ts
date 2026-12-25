@@ -20,6 +20,6 @@ export interface Source {
   at(i: number): Shown | undefined
   /** A photo's picture: the grid's, or the viewer's. */
   src(it: Shown, tier: 'grid' | 'preview'): string
-  /** Where to scroll so that what is on screen stays there in a layout made again. */
-  keep?(old: Layout, now: Layout, top: number): number
+  /** Where to scroll so that what is on screen stays there in a layout made again; had: the photos whose data was here in the old one. */
+  keep?(old: Layout, now: Layout, top: number, height: number, had: ReadonlySet<number>): number
 }

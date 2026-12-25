@@ -77,8 +77,8 @@ address on this network.
 Follow [Hearth Mail with Docker
 Compose](https://github.com/ifedan-ed/hearth-mail/blob/main/deploy/compose/README.md),
 which takes you from the image to a running server with its certificate.
-There is no published image yet: you build it once, which takes about
-half an hour on 8 cores.
+The image is published for x86-64 machines:
+`ghcr.io/ifedan-ed/hearth-mail`.
 
 The steps below use the folder `/srv/hearth-mail`, as that page does.
 
@@ -160,8 +160,7 @@ leave the server and hold only what changed since the last one.
    It ends with "Hearth Mail saved" and the time.
 
 4. Keep a copy of `backup.env` away from the server, with Hearth's
-   restore kit, and the mail server's image file (`docker save`) with
-   them.
+   restore kit.
 
 > Warning: Without the password in `backup.env` nobody can open the
 > copies, and it is not in them.
@@ -221,7 +220,8 @@ start Hearth.
 1. Follow [Restoring a whole server](backups.md#restoring-a-whole-server)
    up to the step that starts Hearth. The network the two share exists
    from then on.
-2. Get the image back: `gunzip -c hearth-mail-image.tar.gz | docker load`.
+2. If you built the image yourself, build or load it again. The published
+   one is fetched when the server starts.
 3. Install restic, make the folder with your kept `backup.env` in it, and
    take the settings out of the newest copy:
 

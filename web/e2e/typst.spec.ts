@@ -144,10 +144,12 @@ test('templates, editing, errors, saving and export', async ({ page, baseURL }, 
   await v.getByRole('button', { name: 'Edit' }).click()
   const editor = v.getByRole('textbox', { name: 'Typst source' })
   await expect(editor).toBeVisible()
-  // The caret to the start of the document with plain arrow keys (the
-  // chords for it differ between platforms: Ctrl+Home, Cmd+Up).
-  await editor.click()
-  for (let i = 0; i < 90; i++) await page.keyboard.press('ArrowUp')
+  // The caret to the start of the document by a click there (the chords
+  // for it differ between platforms, and how many rows it is up from the
+  // middle depends on how the lines wrap on this screen).
+  const top = editor.locator('.cm-line').first()
+  await expect(top).toContainText('// A report')
+  await top.click({ position: { x: 8, y: 8 } })
   await page.keyboard.press('Home')
   await page.keyboard.type('A new first line with #nosuchthing in it.')
   await page.keyboard.press('Enter')

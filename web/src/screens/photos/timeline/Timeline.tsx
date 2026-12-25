@@ -87,32 +87,40 @@ export function Timeline({ lib, head = cachedDayLabel, name, onOpen, sel, scroll
   // Shapes corrected above the screen move what is on it: it is put back
   // before it is drawn.
   const was = useRef(lay)
+  // The photos that were drawn with their data before this drawing.
+  const had = useRef<ReadonlySet<number>>(new Set())
   useLayoutEffect(() => {
     const el = scroller.current, old = was.current
     was.current = lay
     if (!el || !old || !lay || !lib.keep) return
-    el.scrollTop = lib.keep(old, lay, el.scrollTop)
+    // At the timeline's end a shorter layout has already pulled the screen
+    // up: where it was is what counts.
+    const top = el.scrollTop >= el.scrollHeight - el.clientHeight - 1 ? Math.max(el.scrollTop, last.current.y) : el.scrollTop
+    el.scrollTop = lib.keep(old, lay, top, el.clientHeight, had.current)
     last.current.y = el.scrollTop
     setView({ top: el.scrollTop, height: el.clientHeight })
   }, [lay, lib])
+
+  // settle takes the timeline as slow again once nothing has moved a while.
+  const settle = useCallback(() => {
+    clearTimeout(slow.current)
+    slow.current = window.setTimeout(() => setFast(false), 120)
+  }, [])
 
   // Scrolling: where the screen is, and whether it is moving fast.
   const onScroll = useCallback(() => {
     const el = scroller.current
     if (!el) return
     const now = performance.now()
-    const v = Math.abs(el.scrollTop - last.current.y) / Math.max(1, now - last.current.t)
+    // Nothing when it was put back by the layout, not moved.
+    const moved = Math.abs(el.scrollTop - last.current.y)
+    const v = moved / Math.max(1, now - last.current.t)
     last.current = { t: now, y: el.scrollTop }
-    if (v > FAST || scrubbing.current) setFast(true)
-    clearTimeout(slow.current)
-    slow.current = window.setTimeout(() => setFast(false), 120)
+    if (v > FAST || (scrubbing.current && moved)) setFast(true)
+    settle()
     setView({ top: el.scrollTop, height: el.clientHeight })
-  }, [])
+  }, [settle])
 
-  const scrollTo = useCallback((y: number) => {
-    const el = scroller.current
-    if (el) el.scrollTop = y
-  }, [])
   if (scrollToRef) {
     scrollToRef.current = (i: number) => {
       const el = scroller.current
@@ -159,9 +167,10 @@ export function Timeline({ lib, head = cachedDayLabel, name, onOpen, sel, scroll
   const { toggle, extendTo, setMany } = sel
   const pick = useCallback((i: number, shift: boolean) => (shift ? extendTo(i) : toggle(i)), [toggle, extendTo])
 
-  const tiles = []
+  const tiles = [], here = new Set<number>()
   if (lay) for (let i = first; i < end; i++) {
     const d = lib.at(i)
+    if (d) here.add(i)
     tiles.push(
       <Tile key={i} i={i} x={lay.x[i]} y={lay.y[i]} w={lay.w[i]} h={lay.h[i]} id={d?.id ?? 0} src={d ? lib.src(d, 'grid') : ''} hash={d?.hash ?? ''}
         flags={d?.flags ?? 0} duration={d?.duration ?? 0} label={d ? name?.(d) ?? labelOf(d.flags, days[dayOfIndex(lay, i)]) : 'Photo'}
@@ -170,6 +179,7 @@ export function Timeline({ lib, head = cachedDayLabel, name, onOpen, sel, scroll
         onLoaded={markLoaded} onOpen={onOpen} onPick={pick} />,
     )
   }
+  useLayoutEffect(() => { had.current = here })
   // Day headings near the screen.
   const heads = []
   if (lay && days.length) {
@@ -203,8 +213,11 @@ export function Timeline({ lib, head = cachedDayLabel, name, onOpen, sel, scroll
       </div>
       {lay && <Scrubber layout={lay} days={days} top={view.top} height={view.height} onScrub={(y, active) => {
         scrubbing.current = active
+        if (y === null || !scroller.current) return
         if (active) setFast(true)
-        scrollTo(y)
+        scroller.current.scrollTop = y
+        // A place it is at already sends no scroll.
+        settle()
       }} />}
     </div>
   )

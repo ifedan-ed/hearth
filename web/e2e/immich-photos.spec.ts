@@ -92,12 +92,6 @@ test('The timeline by month, the scrubber, and the side remembered', async ({ pa
   const month = async () => (await page.locator('.ph-tile:has(img.in)').first().getAttribute('aria-label'))!
   expect(await month()).toMatch(/20(20|21)$/)
   expect(months.length).toBeLessThan(12)
-  // What is on screen stays while months above and below it arrive.
-  const middle = page.locator('.ph-tile').nth(Math.floor((await page.locator('.ph-tile').count()) / 2))
-  const i = await middle.getAttribute('data-index')
-  const y = (await middle.boundingBox())!.y
-  await page.waitForTimeout(800)
-  expect(Math.abs((await page.locator(`.ph-tile[data-index="${i}"]`).boundingBox())!.y - y)).toBeLessThan(3)
   await shot(page, info, 'imp-3-years-down')
 
   // Kept on the device; Hearth's own side is one press away.
@@ -116,6 +110,144 @@ test('The timeline by month, the scrubber, and the side remembered', async ({ pa
   await expect(page.locator('.ft-mode')).toBeVisible()
   await expect(page.getByRole('tablist', { name: 'Photos from' })).toHaveCount(0)
   expect(policy).toEqual([])
+  await who.dispose()
+})
+
+// holdMonths keeps every month's answer back until arrive(bucket), as a slow
+// Immich does, and makes its pictures narrow, so that the month is laid
+// out quite differently from the guess that stood for it. The last month
+// has only a few, so that the timeline's end shows the one above it too.
+const LAST = 12
+async function holdMonths(page: Page) {
+  const free = new Map<string, { promise: Promise<void>; open: () => void }>()
+  const door = (bucket: string) => {
+    let d = free.get(bucket)
+    if (!d) {
+      let open = () => {}
+      const promise = new Promise<void>((done) => { open = done })
+      free.set(bucket, d = { promise, open })
+    }
+    return d
+  }
+  let last = ''
+  await page.route(/immich\/timeline/, async (route) => {
+    const answer = await route.fetch()
+    const all = await answer.json()
+    last = all.months.at(-1).bucket
+    all.months.at(-1).count = LAST
+    await route.fulfill({ response: answer, json: all })
+  })
+  await page.route(/immich\/month\?bucket=/, async (route) => {
+    const answer = await route.fetch()
+    const bucket = new URL(route.request().url()).searchParams.get('bucket')!
+    const month: Record<string, unknown[]> = await answer.json()
+    month.ratios = month.ratios.map(() => 0.5)
+    if (bucket === last) for (const k in month) if (Array.isArray(month[k])) month[k] = month[k].slice(0, LAST)
+    await door(bucket).promise
+    await route.fulfill({ response: answer, json: month })
+  })
+  return (bucket: string) => door(bucket).open()
+}
+
+// headings are the months in the page, and where they are below the top of
+// the photos; bucketOf is a month's name as Immich's bucket.
+const headings = (page: Page) => page.locator('.ph-day').evaluateAll((all) => all.map((e) => ({
+  month: e.querySelector('h3')!.textContent ?? '',
+  y: e.getBoundingClientRect().top - e.closest('.ph-scroll')!.getBoundingClientRect().top,
+})))
+const bucketOf = (month: string) => new Date(month + ' 1 UTC').toISOString().slice(0, 10)
+
+// placed is the first photo on screen that is drawn with its picture (or
+// photo i): its place in the timeline and on the screen, read at once.
+const placed = (page: Page, i?: string) => page.evaluate((i) => {
+  const box = document.querySelector('.ph-scroll')!.getBoundingClientRect()
+  const tile = i ? document.querySelector(`.ph-tile[data-index="${i}"]`)
+    : [...document.querySelectorAll('.ph-tile:has(img.in)')].find((t) => t.getBoundingClientRect().top >= box.top && t.getBoundingClientRect().bottom <= box.bottom)
+  return tile ? { i: tile.getAttribute('data-index')!, y: tile.getBoundingClientRect().top } : null
+}, i)
+
+// frames lets the page draw what the last thing done to it brought about:
+// a scroll is told of in the next frame, and drawn in the one after.
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
+  let n = 4
+  const next = () => (n-- ? requestAnimationFrame(next) : done())
+  next()
+}))
+
+async function stays(page: Page, was: { i: string; y: number }, what: string) {
+  await frames(page)
+  const now = await placed(page, was.i)
+  expect(now, `${what}: photo ${was.i} is still in the page`).not.toBeNull()
+  expect(Math.abs(now!.y - was.y), what).toBeLessThan(3)
+}
+
+test('The photos on screen stay where they are as months arrive, and as the scrubber is let go', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const { who } = await person(page, baseURL!, info, 'imst')
+  const arrive = await holdMonths(page)
+  await openImmich(page)
+  const scroller = page.locator('.ph-scroll')
+  const onScreen = async () => {
+    await expect.poll(() => placed(page)).not.toBeNull()
+    return (await placed(page))!
+  }
+
+  // Where two months meet: the lower one's photos come first, then the
+  // upper one's, of which only the end is on screen.
+  await scroller.evaluate((e) => { e.scrollTop = e.scrollHeight / 3 })
+  await expect.poll(async () => {
+    await frames(page)
+    const height = await scroller.evaluate((e) => e.clientHeight)
+    const y = (await headings(page)).find((h) => h.y > 0)?.y
+    // Down a screen until a heading is in the page, then to it.
+    await scroller.evaluate((e, by) => { e.scrollTop += by }, y === undefined ? height : Math.round(y - height / 2))
+    return y !== undefined && Math.abs(y - height / 2) < 2
+  }, { timeout: 60_000, intervals: [0] }).toBe(true)
+  const meet = async () => {
+    const all = await headings(page)
+    expect(all.length).toBeGreaterThan(1)
+    return all.slice(-2).map((h) => bucketOf(h.month))
+  }
+  const [upper, lower] = await meet()
+  arrive(lower)
+  let was = await onScreen()
+  arrive(upper)
+  const tilesAbove = (i: string) => page.locator('.ph-tile:has(img)').evaluateAll((all, i) => all.filter((t) => Number(t.getAttribute('data-index')) < i).length, Number(i))
+  await expect.poll(() => tilesAbove(was.i)).toBeGreaterThan(0)
+  await stays(page, was, 'the month above arrived')
+  await shot(page, info, 'imp-3a-months-meet')
+
+  // The same at the timeline's end, which comes up as the month above the
+  // last turns out shorter.
+  await scroller.evaluate((e) => { e.scrollTop = e.scrollHeight })
+  await frames(page)
+  const [before, last] = await meet()
+  arrive(last)
+  was = await onScreen()
+  arrive(before)
+  await expect.poll(() => tilesAbove(was.i)).toBeGreaterThan(0)
+  await stays(page, was, 'the month above the last arrived')
+
+  // The scrubber held still until its month is there, then let go.
+  const box = (await page.getByRole('scrollbar', { name: 'Scrub through the timeline' }).boundingBox())!
+  const press = async (part: number) => {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * part)
+    await page.mouse.down()
+    await frames(page)
+    const month = await page.locator('.ph-scrub-label').textContent()
+    arrive(bucketOf(month ?? ''))
+    return onScreen()
+  }
+  was = await press(0.5)
+  await page.mouse.up()
+  await stays(page, was, 'the scrubber was let go')
+  // Taken over by the system, as by its back gesture: no jump to the top.
+  was = await press(0.7)
+  await page.getByRole('scrollbar', { name: 'Scrub through the timeline' }).dispatchEvent('pointercancel', { clientX: 0, clientY: 0 })
+  await stays(page, was, 'the drag was taken over')
+  await page.mouse.up()
+  await stays(page, was, 'the finger left after it')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
   await who.dispose()
 })
 

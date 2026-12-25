@@ -38,9 +38,23 @@ describe('ImmichLibrary', () => {
     await lib.load(5)
     const after = layout(lib.spine.counts, lib.shapes, opts)
     expect(after.y[300]).not.toBe(row)
-    const top = lib.keep(before, after, row + 10)
+    const top = lib.keep(before, after, row + 10, 800, new Set())
     expect(Math.abs(top - (after.y[before.rowStart[before.rowTop.findIndex((t) => t === row)]] + 10))).toBeLessThan(1)
-    expect(lib.keep(before, after, 0)).toBe(0)
+    expect(lib.keep(before, after, 0, 800, new Set())).toBe(0)
+  })
+
+  it('holds a photo already drawn, not the grey end of the month above it', async () => {
+    const lib = new ImmichLibrary(months, async (b) => (b === '2026-10-01' ? items(5, 200, 0.6) : items(205, 300)), () => {}, [items(0, 5)])
+    await lib.load(205)
+    const before = layout(lib.spine.counts, lib.shapes, opts)
+    // Two rows of October, still grey, over August's first photos.
+    const top = before.y[205] - 500
+    await lib.load(5)
+    const after = layout(lib.spine.counts, lib.shapes, opts)
+    const now = lib.keep(before, after, top, 800, new Set([205, 206, 207]))
+    expect(after.y[205] - now).toBeCloseTo(500, 1)
+    // Drawn, but below the screen: the first place on screen holds.
+    expect(lib.keep(before, after, top, 300, new Set([205]))).toBe(lib.keep(before, after, top, 300, new Set()))
   })
 
   it('takes a month Immich changed meanwhile as it is now, and shifts what follows', async () => {

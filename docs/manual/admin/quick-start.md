@@ -62,7 +62,7 @@ if a file already exists.
 In `.env`, set `POSTGRES_PASSWORD` (`openssl rand -hex 24`),
 `VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, the newest
 [release](https://github.com/ifedan-ed/hearth/releases), such as
-`v1.1.0`.
+`v1.1.1`.
 In `docker-compose.yml`, replace `hearth.example.org` with your
 address. The file runs Hearth with a read-only image, no Linux
 capabilities, its own Postgres and Valkey, backups through restic, and
