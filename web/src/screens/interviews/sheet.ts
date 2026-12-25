@@ -19,7 +19,8 @@ export class Keeper {
   private busy: Promise<void> | null = null
   // told hears each answer and state while the sheet is on the screen.
   told: ((state: State, view?: SheetView, error?: unknown) => void) | null = null
-  constructor(readonly url: string, private readonly send = (d: Draft) => api<SheetView>('PUT', url, d)) {}
+  // keepalive: a sheet closed and the page left at once still arrives.
+  constructor(readonly url: string, private readonly send = (d: Draft) => api<SheetView>('PUT', url, d, { keepalive: true })) {}
 
   put(d: Draft, wait = PAUSE) {
     // A Done still waiting is not lost to what is typed after it.

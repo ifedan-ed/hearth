@@ -37,9 +37,6 @@ Add ClamAV to the compose file:
     mem_limit: 5g
 ```
 
-The repository's `deploy/clamav` builds the same image with a small
-start script that restarts the container when clamd or freshclam stops.
-
 - ClamAV holds about 1 GB of signatures in memory. A scan also holds the
   decoded file: a large photo takes several hundred MB, so four large
   scans at once can reach 4 GB. Give the container 5 GB.

@@ -210,6 +210,24 @@ export function isEmpty(d: Draft): boolean {
 }
 
 /**
+ * Opens a message in a browser window of its own, by its reference in
+ * Drafts once `save` has put it there (an empty one as a new message).
+ * False when it could not be saved: it stays where it is, and says so.
+ */
+export async function openWindow(d: Draft, save: () => Promise<boolean>): Promise<boolean> {
+  let which = ''
+  if (!isEmpty(d)) {
+    if (!(await save()) || !d.savedId || !d.savedAccount) {
+      showError('The draft could not be saved, so it stays here.')
+      return false
+    }
+    which = `&draft=${encodeURIComponent(`${d.savedAccount}:${d.savedId}`)}`
+  }
+  window.open(`/mail/compose?window=1${which}`, '_blank', 'popup,width=900,height=800')
+  return true
+}
+
+/**
  * Saves a draft each time `save` is called, one save after another: two at
  * once both replaced the same saved draft and left two. `bring` readies
  * its pictures; `say` hears how it goes. `save` answers false when what is

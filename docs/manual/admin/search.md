@@ -84,7 +84,14 @@ Click Save after changing a setting.
 
 ## Enabling search by meaning
 
-1. Run Qdrant beside Hearth, with an API key:
+1. Make an API key both containers can read:
+
+   ```sh
+   (umask 077 && openssl rand -hex 32 > secrets/qdrant-key)
+   sudo chown 65532:65532 secrets/qdrant-key
+   ```
+
+   Run Qdrant beside Hearth with it:
 
    ```yaml
      hearth-qdrant:
@@ -109,8 +116,16 @@ Click Save after changing a setting.
    QDRANT_API_KEY_FILE: /run/hearth/qdrant-key
    ```
 
+   Mount the key into the Hearth containers:
+
+   ```yaml
+       volumes:
+         - ./secrets/qdrant-key:/run/hearth/qdrant-key:ro
+   ```
+
 3. Set up LiteLLM ([Copilot and models](copilot.md)) with at least one
-   embedding model.
+   embedding model. Until then Search contents by meaning offers only
+   Off, and search works by words.
 4. In Administration > Search index, choose the model under Search by
    meaning and click Save.
 

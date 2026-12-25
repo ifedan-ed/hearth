@@ -26,7 +26,7 @@ these settings, or none:
 | `MAIL_SMTP_PORT` | `587` | 465 for tls, 587 for starttls |
 | `MAIL_SMTP_TLS` | `starttls` | `tls`, `starttls`, or `none` (only for a relay on localhost) |
 | `MAIL_SMTP_USERNAME` | `noreply@example.org` | leave empty for a relay without login |
-| `MAIL_SMTP_PASSWORD_FILE` | `/run/hearth/smtp-password` | a file holding the password; needs the username |
+| `MAIL_SMTP_PASSWORD_FILE` | `/run/hearth/smtp-password` | a file holding the password; needs the username. Mount it, and give it to Hearth's user ([how](quick-start.md#writing-the-compose-file)) |
 | `MAIL_FROM` | `noreply@example.org` | a plain address |
 | `MAIL_FROM_NAME` | `Hearth Suite` | the sender's name (default `Hearth Suite`) |
 
@@ -70,7 +70,11 @@ each new member and connect it as their own mailbox in Mail.
 
 ### Connecting Hearth Mail
 
-On the mail server, make an API key for an account that holds the
+[Hearth Mail](mail-server.md) has the whole installation: the private
+channel every sign-in needs, the server, and its backup. The key its
+setup answers with is the one to use here.
+
+For a mail server that was set up another way, make an API key for an account that holds the
 administrators' role. Hearth's administrators are the mail server's
 administrators: with that key Hearth manages every mailbox of its
 domains, whatever role the mailbox's own account holds, and runs the

@@ -31,7 +31,7 @@ sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/
 s/^VALKEY_PASSWORD=.*/VALKEY_PASSWORD=$(openssl rand -hex 32)/
 s/^HEARTH_TAG=.*/HEARTH_TAG=$tag/" .env
 
-COMPOSE_PROFILES=calls,dialin docker compose config --quiet
+COMPOSE_PROFILES=office,calls,dialin docker compose config --quiet
 docker compose up -d --wait
 base=http://127.0.0.1:8080
 curl -fsS --retry 60 --retry-connrefused --retry-delay 2 $base/readyz

@@ -1,8 +1,8 @@
 # Hearth with its Postgres and Valkey on one server (docs/manual/admin/quick-start.md).
 # Copy this file and .env.example to a folder such as /srv/hearth,
 # rename .env.example to .env, fill it in, and replace hearth.example.org.
-# Calls and phone dial-in are off until their profiles are named
-# (COMPOSE_PROFILES in .env); replace calls.example.org and 203.0.113.10
+# Hearth Office, calls and phone dial-in are off until their profiles are
+# named (COMPOSE_PROFILES in .env); replace calls.example.org and 203.0.113.10
 # (the server's public address) for them, here and in livekit.yaml.
 name: hearth
 
@@ -29,6 +29,9 @@ x-hearth-environment: &env
   # Backups (docs/manual/admin/backups.md).
   BACKUP_RESTIC: /usr/local/bin/restic
   BACKUP_WORK_DIR: /data/backup-work
+  # Hearth Office, with the profile office below and the ./data/office
+  # mount (docs/manual/admin/office.md). OFFICE_JWT_SECRET comes from .env.
+  # OFFICE_SHARED_DIR: /data/office
   # Mail for invitations and codes (optional):
   # MAIL_SMTP_HOST: smtp.example.org
   # MAIL_SMTP_PORT: "465"
@@ -56,6 +59,7 @@ services:
       - scratch:/data/scratch
       - backup-work:/data/backup-work
       - ./secrets/master.key:/run/hearth/master.key:ro
+      # - ./data/office:/data/office
     ports:
       - 127.0.0.1:8080:8080
     depends_on:
@@ -108,6 +112,38 @@ services:
       interval: 10s
       retries: 10
     mem_limit: 320m
+
+  # Hearth Office (docs/manual/admin/office.md): Word, Excel and PowerPoint
+  # files in the browser. Off unless the profile office is named
+  # (COMPOSE_PROFILES=office in .env). The image is the one this version of
+  # Hearth was tested with.
+  hearth-office:
+    image: ghcr.io/ifedan-ed/hearth-office@sha256:d8f6eda0b18c230dfca3912c078ce2de1f3b1b6976c89fbfc1fbbf473f9f632c
+    restart: unless-stopped
+    profiles: [office]
+    environment:
+      WOPI_ENABLED: "true"
+      EXAMPLE_ENABLED: "false"
+      ADMINPANEL_ENABLED: "false"
+      # The engine reaches Hearth on the private Docker network.
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      JWT_SECRET: ${OFFICE_JWT_SECRET}
+      # Hearth's own address: the only site that may show the editor.
+      HEARTH_FRAME_ANCESTORS: https://hearth.example.org
+    volumes:
+      - ./data/office/themes:/var/www/euro-office/documentserver/web-apps/apps/common/main/resources/themes:ro
+      - ./data/office/fonts:/usr/share/fonts/truetype/hearth:ro
+      # Converted documents, kept across engine updates.
+      - office-engine-db:/var/lib/postgresql
+      - office-engine-files:/var/lib/euro-office/documentserver/App_Data/cache/files
+    ports:
+      - 127.0.0.1:8085:80
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/healthcheck"]
+      interval: 30s
+      retries: 5
+      start_period: 120s
+    mem_limit: 4g
 
   # Calls in Talk (docs/manual/admin/calls.md). Off unless the profile
   # calls is named (COMPOSE_PROFILES=calls in .env). LiveKit runs on the
@@ -194,6 +230,8 @@ services:
     mem_limit: 320m
 
 volumes:
+  office-engine-db:
+  office-engine-files:
   scratch:
   backup-work:
 

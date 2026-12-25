@@ -9,7 +9,8 @@ every setting.
 
 - A Linux server with 2 processor cores and 6 GB of memory (4 GB for
   Hearth, 2 GB for Postgres), and disk for your files plus about 20%.
-- Docker Engine 24 or later with the Compose plugin.
+- Docker Engine 24 or later with the Compose plugin
+  ([installing Docker](https://docs.docker.com/engine/install/)).
 - A domain name pointing at the server, for example `hearth.example.org`,
   and ports 80 and 443 open.
 - Mail for invitations and sign-in codes: any SMTP server (it can wait).
@@ -59,8 +60,9 @@ if a file already exists.
 ```
 
 In `.env`, set `POSTGRES_PASSWORD` (`openssl rand -hex 24`),
-`VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, a
-[published image tag](https://github.com/users/ifedan-ed/packages/container/package/hearth).
+`VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, the newest
+[release](https://github.com/ifedan-ed/hearth/releases), such as
+`v1.1.0`.
 In `docker-compose.yml`, replace `hearth.example.org` with your
 address. The file runs Hearth with a read-only image, no Linux
 capabilities, its own Postgres and Valkey, backups through restic, and
@@ -72,6 +74,14 @@ In this file, put Hearth settings under `x-hearth-environment` at
 the top. Leave `environment: *env` in the `hearth` service so it
 inherits those settings. Add file mounts under that service's
 existing `volumes` list.
+
+A setting whose name ends in `_FILE` names a file inside the container.
+Keep such files in `secrets`, mount each one read-only, and give it to
+the user Hearth runs as, or Hearth stops with `permission denied`:
+
+```sh
+sudo chown 65532:65532 secrets/<file>
+```
 
 > Note: A wrong setting stops Hearth at start with every mistake listed
 > at once.
@@ -106,7 +116,8 @@ list or your shell history.
 
 ## Adding HTTPS
 
-Hearth speaks plain HTTP on 127.0.0.1:8080. Follow
+Hearth speaks plain HTTP on 127.0.0.1:8080. Install a proxy on the same
+server, for example [Caddy](https://caddyserver.com/docs/install). Follow
 [Configuring Caddy](install.md#configuring-caddy) to get a certificate
 automatically. Use the complete example so private booking, sharing
 and sign-in links stay out of [proxy logs](install.md#keeping-sign-in-addresses-private).
@@ -118,8 +129,9 @@ examples, and what any proxy must do, are in
 
 ## Setting up backups
 
-Go to Administration > Backups, choose where the backup goes, the
-schedule and how long backups are kept, and download the restore kit.
+Go to Administration > Backups, choose where the backup goes, turn on
+Every night (it is off until you do), choose how long backups are kept,
+and download the restore kit.
 To run a backup now and see its state:
 
 ```sh
@@ -131,7 +143,8 @@ docker compose exec -T hearth /hearth backup status
 > a database by hand, run `docker compose exec -T hearth /hearth sync
 > new-epoch` before anyone uses Hearth.
 
-See [Backups and restore](backups.md).
+See [Backups and restore](backups.md). If you run Hearth Mail, its mail is
+not in this backup: [back that up too](mail-server.md#backing-up-the-mail).
 
 ## Upgrading
 
@@ -158,8 +171,10 @@ migrates a database back down: to go back, set the previous release in
 - [Setting up meeting services](meetings.md) for calendar events and
   appointments: Google Meet, Zoom, Microsoft Teams, Webex, BigBlueButton,
   Jitsi Meet and plugNmeet.
-- [Mailboxes and mail](mailboxes.md): Hearth Mail or any IMAP and JMAP
-  server.
+- [Hearth Mail](mail-server.md): a mail server of your own, joined to
+  Hearth, and its backup.
+- [Mailboxes and mail](mailboxes.md): outgoing mail, and mailboxes on
+  Hearth Mail or any IMAP and JMAP server.
 - Browser notifications: the three `PUSH_WEB_VAPID_*` settings
   ([configuration](configuration.md#push_web_vapid_public_key)).
 - More people: a second container with `HEARTH_ROLE: jobs` for

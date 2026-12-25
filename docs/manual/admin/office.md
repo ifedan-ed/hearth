@@ -23,37 +23,30 @@ This page covers:
 
 ## Installing the engine container
 
-Add the engine to the compose file. The image is published by digest;
-use the one named in `deploy/office/Dockerfile` of the Hearth version
-you run, so the engine and Hearth match.
+The example compose file of the [quick
+start](quick-start.md#writing-the-compose-file) has the engine as
+`hearth-office`, at the version Hearth was tested with. It starts only
+when the profile `office` is named.
 
-```yaml
-  hearth-office:
-    image: ghcr.io/ifedan-ed/hearth-office@sha256:<digest from deploy/office/Dockerfile>
-    restart: unless-stopped
-    environment:
-      WOPI_ENABLED: "true"
-      EXAMPLE_ENABLED: "false"
-      ADMINPANEL_ENABLED: "false"
-      # The engine reaches Hearth on the private Docker network.
-      ALLOW_PRIVATE_IP_ADDRESS: "true"
-      JWT_SECRET: ${OFFICE_JWT_SECRET}
-      # Hearth's own address: the only site that may show the editor.
-      HEARTH_FRAME_ANCESTORS: ${PUBLIC_URL}
-    volumes:
-      - ./data/office/themes:/var/www/euro-office/documentserver/web-apps/apps/common/main/resources/themes:ro
-      - ./data/office/fonts:/usr/share/fonts/truetype/hearth:ro
-      - office-engine-db:/var/lib/postgresql
-      - office-engine-files:/var/lib/euro-office/documentserver/App_Data/cache/files
-    ports:
-      - 127.0.0.1:8085:80
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/healthcheck"]
-      interval: 30s
-      retries: 5
-      start_period: 120s
-    mem_limit: 4g
-```
+1. Make the folder Hearth shares with the engine:
+
+   ```sh
+   cd /srv/hearth
+   mkdir -p data/office/themes data/office/fonts
+   sudo chown -R 65532:65532 data/office
+   ```
+
+2. In `.env`, set `OFFICE_JWT_SECRET` (`openssl rand -hex 32`), the
+   secret the two share, and add `office` to `COMPOSE_PROFILES` (for
+   example `COMPOSE_PROFILES=office,calls`).
+
+3. In `docker-compose.yml`, remove the comment marks from
+   `OFFICE_SHARED_DIR` and from the `./data/office` mount of the `hearth`
+   service. If you run a jobs container, give it both too.
+
+If your compose file is older than that, copy the service, its two
+volumes and those two lines from
+[the current example](https://github.com/ifedan-ed/hearth/blob/main/deploy/compose/docker-compose.yml).
 
 `HEARTH_FRAME_ANCESTORS` is Hearth's address as people's browsers see it
 (`PUBLIC_URL`). The engine lets only that site show the editor in a
@@ -70,14 +63,7 @@ document's first open after an update does not wait for a new
 conversion. The engine keeps no other state; it is not part of the
 backup.
 
-On the Hearth containers, set:
-
-```yaml
-      OFFICE_SHARED_DIR: /data/office
-      OFFICE_JWT_SECRET: ${OFFICE_JWT_SECRET}
-    volumes:
-      - ./data/office:/data/office
-```
+The two settings:
 
 - `OFFICE_SHARED_DIR` is the folder Hearth shares with the engine. Hearth
   writes the editor's colour themes there (made from your theming, picked
@@ -95,16 +81,14 @@ On the Hearth containers, set:
 Give the engine its own address through your proxy, such as
 `office.example.org`, with WebSockets passed through (co-editing uses
 them). Add these sites to the [Hearth Caddyfile](install.md#configuring-caddy),
-keeping its log filter and `hearth-private` snippet.
+keeping its log filter.
 
 ```
 http://office.example.org {
-	import hearth-private
 	redir https://office.example.org/ 303
 }
 
 office.example.org {
-	import hearth-private
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8085
 }
@@ -114,9 +98,11 @@ office.example.org {
 
 Hearth needs three addresses: the engine's for browsers, the engine's for
 Hearth's server, and Hearth's own for the engine. Set them once after the
-first start. To set the addresses and turn Office on, run:
+first start. Recreate the containers with their new settings, then set
+the addresses and turn Office on:
 
 ```sh
+docker compose up -d --wait
 docker compose exec -T hearth /hearth office set \
   --hearth-office-url https://office.example.org \
   --hearth-office-internal-url http://hearth-office \
@@ -178,9 +164,21 @@ containers, set:
 
 `OFFICE_ENGINE_KEY` (at least 32 characters) is the key the engine
 presents to Hearth's assistant gateway. Give the same value to the engine
-in its AI settings (`aiSettings` in its `NODE_CONFIG`, provider address
-`http://hearth:8080/api/v1/office/ai`); `deploy/docker-compose.yml` in the
-repository has the complete block. Empty: no assistant in the editor.
+in its AI settings, under `environment` of `hearth-office`. Empty: no
+assistant in the editor.
+
+```yaml
+      NODE_CONFIG: >-
+        {"aiSettings":{"version":3,
+        "providers":{"OpenAI":{"name":"OpenAI","url":"http://hearth:8080/api/v1/office/ai","addon":"v1",
+        "key":"${OFFICE_ENGINE_KEY}",
+        "models":[{"id":"hearth-office-assistant","name":"Hearth","object":"model","endpoints":[1],"options":{}}]}},
+        "models":[{"id":"hearth-office-assistant","name":"Hearth","provider":"OpenAI","capabilities":1}],
+        "actions":{"Chat":{"name":"Ask AI","icon":"ask-ai","model":"hearth-office-assistant","capabilities":1},
+        "Summarization":{"name":"Summarization","icon":"summarization","model":"hearth-office-assistant","capabilities":1},
+        "Translation":{"name":"Translation","icon":"translation","model":"hearth-office-assistant","capabilities":1},
+        "TextAnalyze":{"name":"Text analysis","icon":"","model":"hearth-office-assistant","capabilities":1}}}}
+```
 
 ## Adding fonts
 
@@ -238,8 +236,9 @@ kept.
 
 ## Updating the engine
 
-1. Take the digest from the new Hearth version's
-   `deploy/office/Dockerfile`.
+1. Take the `hearth-office` image line from the new Hearth version's
+   example compose file,
+   `https://raw.githubusercontent.com/ifedan-ed/hearth/<tag>/deploy/compose/docker-compose.yml`.
 2. Change it in your compose file.
 3. Run `docker compose up -d hearth-office`.
 

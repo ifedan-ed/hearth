@@ -4,6 +4,10 @@ Hearth can back itself up. It uses restic, so every backup is encrypted,
 deduplicated and compressed, and a plain restic can open the repository
 without Hearth. You set it up in Administration > Backups.
 
+> Warning: Mail is not in this backup. It is on the mail server. If you
+> run Hearth Mail, back it up too: [Backing up the
+> mail](mail-server.md#backing-up-the-mail).
+
 Hearth's own backup does nothing until you set a target under Where.
 With no target there is no nightly backup and no weekly test, and
 nothing is reported as failed.
@@ -45,7 +49,10 @@ it on disk, for example a named volume, not in memory.
 Other settings you may want:
 
 - `BACKUP_LOCAL_ROOTS`: folders on the server a backup may be written to,
-  comma-separated. Empty offers no local folder.
+  comma-separated. Empty offers no local folder. They are folders inside
+  the container: mount each (`./data/backups:/data/backups` for
+  `/data/backups`), and give it to Hearth's user (`sudo chown 65532:65532
+  data/backups`).
 - `BACKUP_VAULTWARDEN_DIR`: the Vaultwarden data folder, mounted
   read-only, so the password vaults are in the backup too
   ([Passwords](passwords.md)).
@@ -84,7 +91,8 @@ The target's passwords and keys are stored sealed with the master key.
 
 Under When, set:
 
-- Every night: the switch and the time the backup starts.
+- Every night: the switch and the time the backup starts. It is off
+  until you turn it on, also after you chose a target.
 - Keep: how many daily, weekly, monthly and yearly backups to keep (7,
   4, 12 and 3 by default). The newest backup of each day, week, month
   and year is kept; older ones are forgotten, and their space is freed
@@ -151,7 +159,15 @@ passwords: everything needed to read the backup, except the age
 identity.
 
 Download it once after setting up the target, and again after changing
-it. On the command line, `hearth backup kit` prints the same file.
+it. On the command line, this saves the same file:
+
+```sh
+docker compose exec -T hearth /hearth backup kit > hearth-restore-kit.json
+```
+
+Up to version 1.1.0 this command also puts log lines at the top of the
+file, and a restore refuses it. Delete everything above the first line
+that is only `{`, or download the kit in Administration.
 
 There is no passphrase to choose or remember: Hearth makes the two
 repositories' passwords itself when the target is first saved, keeps
@@ -170,6 +186,14 @@ backup cannot be opened once the server is gone.
 | The age identity | `age-keygen`, on your own computer | The copy of the master key in the backup |
 | The master key, if no age key is set | `MASTER_KEY_FILE` on the server | Files encrypted at rest, and everything Hearth seals (passwords of external storage, mail, sign-in methods) |
 | The `.env` file and the other secrets | The deploy folder | The server's settings |
+
+The deploy folder is not in the backup either. Save it after each change,
+encrypted to your age key and without the master key and the data:
+
+```sh
+sudo tar -C /srv/hearth -cz --exclude=./data --exclude=./secrets/master.key . |
+  age -r <your age public key> > hearth-settings.tar.gz.age
+```
 
 Keep the restore kit and the age identity in different places. If Master
 key copy is empty, the backup holds no copy of the master key: keep the
@@ -243,38 +267,87 @@ You need the restore kit, your age identity, a new server with Hearth
 installed (the same or a newer version), an empty database and an empty
 file store. `restore-server` works with local storage (`STORAGE=local`).
 
-The commands below run in a one-off container of the Hearth image, so
-the kit and the identity must be inside it: mount the folder that holds
-them, for example with `-v $PWD/restore:/restore:ro`, and give the paths
-under `/restore`.
-
-1. Install Hearth as in [Installing and updating](install.md), with the
-   same settings as the old server, but do not create any users.
-2. Make a new, empty `SYNC_LINEAGE_DIR` folder. Never copy the old one
-   (on Kubernetes: never restore the guard's ConfigMap).
-3. Get the master key back from its copy:
+1. Install Docker and the proxy as on the old server. Put the deploy
+   folder back, and with it the settings:
 
    ```sh
-   docker compose run --rm -T hearth backup restore-key \
-     --kit kit.json --identity age-identity.txt --out /run/hearth/master.key
+   sudo mkdir /srv/hearth && cd /srv/hearth
+   age -d -i age-identity.txt hearth-settings.tar.gz.age | sudo tar -xz -C /srv/hearth
    ```
 
-   `--out` must not exist yet. Write it where `MASTER_KEY_FILE` points
-   (mount a writable folder for this step), then make it read-only.
+   Without a saved folder, follow the [quick start](quick-start.md) up to
+   Starting Hearth, with the same settings as the old server and without
+   making a master key. Do not start Hearth yet, and do not create any
+   users.
 
-4. Restore everything:
+2. Make new, empty data folders. Never copy the old `sync-lineage` (on
+   Kubernetes: never restore the guard's ConfigMap):
 
    ```sh
-   docker compose run --rm -T hearth backup restore-server \
-     --kit kit.json --vaultwarden-dir /data/vaultwarden
+   sudo mkdir -p data/files data/sync-lineage data/vaultwarden
+   sudo chown 65532:65532 data/files data/sync-lineage data/vaultwarden
+   sudo chmod 700 data/sync-lineage
    ```
+
+   Leave out `data/vaultwarden` if you do not run Passwords. Make the
+   other folders your compose file mounts as you did the first time
+   (`data/office`, for example).
+
+3. Put the restore kit in a folder `restore` as `kit.json`, with your age
+   identity as `age-identity.txt`, for Hearth's user to read:
+
+   ```sh
+   sudo chown -R 65532:65532 restore
+   sudo chmod 700 restore
+   ```
+
+4. Get the master key back from its copy, and put it where the compose
+   file mounts it from. This runs without the compose file on purpose:
+   Docker makes a folder of any mounted file that is not there yet.
+
+   ```sh
+   tag=$(sudo grep -oP '^HEARTH_TAG=\K.*' .env)
+   docker run --rm -v "$PWD/restore:/restore" ghcr.io/ifedan-ed/hearth:$tag \
+     backup restore-key --kit /restore/kit.json --identity /restore/age-identity.txt \
+     --out /restore/master.key --restic /usr/local/bin/restic --work-dir /restore/work
+   sudo mv restore/master.key secrets/master.key
+   ```
+
+   If the backup is a folder on this server, put it back first and mount
+   it at the path the kit names, for example with
+   `-v "$PWD/data/backups:/data/backups"`.
+
+5. Restore everything:
+
+   ```sh
+   docker compose run --rm -T -v "$PWD/restore:/restore:ro" -v "$PWD/data/vaultwarden:/vault" \
+     hearth backup restore-server --kit /restore/kit.json --vaultwarden-dir /vault
+   ```
+
+   Leave out the second `-v` and `--vaultwarden-dir` if you do not run
+   Passwords.
 
    It loads the newest run (or the one named with `--run ID`) into the
    database, the file store, Valkey and the Vaultwarden folder, migrates
    the database, and gives every storage a new sync epoch. `--skip
    valkey` leaves the sessions out; people then sign in again.
 
-5. Start Hearth and check `/readyz`.
+6. If you run Hearth Mail, restore it now, before Hearth starts
+   ([Restoring the mail](mail-server.md#restoring-the-mail)).
+
+7. Start Hearth and check `/readyz`:
+
+   ```sh
+   docker compose up -d --wait
+   curl -fsS http://127.0.0.1:8080/readyz
+   ```
+
+8. Remove the kit and the identity from the server: `sudo rm -r restore`.
+
+> Note: If step 5 stops half way, it cannot simply run again ("the
+> database is not empty"). Run `docker compose down`, delete
+> `data/postgres`, `data/valkey`, and what is in `data/files` and
+> `data/vaultwarden`, and start again at step 2.
 
 > Note: `restore-server` refuses to run when a folder it writes into
 > contains `SYNC_LINEAGE_DIR`. That folder must not match the restored
@@ -334,7 +407,8 @@ into other people's private files or messages.
 
 These are not in the copy:
 
-- mail: it is on the mail server, not in Hearth's backup;
+- mail: it is on the mail server, not in Hearth's backup ([Backing up
+  the mail](mail-server.md#backing-up-the-mail));
 - Talk: its chats open only on people's own devices;
 - Office documents in the editor (download them to open them), the
   Copilot and search by meaning;
@@ -499,6 +573,8 @@ sudo rm -rf /srv/hearth-look-back
 If you do not use Hearth's backup, back up these yourself, ideally with
 the containers' data consistent with each other:
 
+- the mail, if you run Hearth Mail ([Backing up the
+  mail](mail-server.md#backing-up-the-mail));
 - a dump of the database: `pg_dump -Fc` of the Hearth database;
 - the file store (`STORAGE_DIR`, or the S3 bucket);
 - the Valkey data folder, if you want sessions kept;

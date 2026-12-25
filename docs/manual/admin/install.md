@@ -304,34 +304,49 @@ own `SCRATCH_DIR` at startup. The image provides `web` and `jobs`
 under `/data/scratch`. Keep the same meeting settings, credentials
 and certificate mounts on both services.
 
+With the compose file of the quick start, change these lines of the
+`hearth` service. `&volumes` names its list, so the jobs container can
+use the same one:
+
 ```yaml
-  hearth:
-    # as above, plus:
     environment:
+      <<: *env
       HEARTH_ROLE: web
       SCRATCH_DIR: /data/scratch/web
+    volumes: &volumes
+      # the lines that are there
+```
 
+Then add the second service after it:
+
+```yaml
   hearth-jobs:
-    image: hearth:local
+    image: ghcr.io/ifedan-ed/hearth:${HEARTH_TAG:?set HEARTH_TAG in .env}
     restart: unless-stopped
     env_file: .env
     environment:
-      # the same settings as hearth, then:
+      <<: *env
       HEARTH_ROLE: jobs
       SCRATCH_DIR: /data/scratch/jobs
-    volumes:
-      # the same volumes as hearth
+    volumes: *volumes
     depends_on:
-      hearth:
-        condition: service_healthy
+      hearth: { condition: service_healthy }
     cpu_shares: 256
     mem_limit: 6g
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 80s
 ```
 
-A YAML anchor (`x-hearth-environment: &env` and `<<: *env`) keeps the
-two lists of settings the same. The jobs container serves only
-`/healthz` and `/readyz` on its `LISTEN` address and needs no port on
-the host.
+If `hearth` is on another network for a service it uses, such as
+`proofing` for LanguageTool, put `hearth-jobs` on it too. The jobs
+container serves only `/healthz` and `/readyz` on its `LISTEN` address and
+needs no port on the host. On an upgrade, recreate both: `docker compose
+up -d --wait hearth hearth-jobs`.
 
 ## Configuring the reverse proxy
 
@@ -385,17 +400,21 @@ logs and their retention separately.
 The example leaves access logging off. Its global
 [log filter](https://caddyserver.com/docs/caddyfile/directives/log#filter)
 also removes URLs and headers from proxy errors. Merge the global
-block with any existing options at the top of your Caddyfile.
-It affects every site using that default logger.
+block with any existing options at the top of your Caddyfile
+(`/etc/caddy/Caddyfile` when Caddy came from a package).
+It affects every site using that default logger. It works with Caddy 2.6
+and later; Debian's and Ubuntu's own packages will do.
 
 ```
 {
 	log default {
 		format filter {
 			wrap json
-			request>uri delete
-			request>headers delete
-			resp_headers delete
+			fields {
+				request>uri delete
+				request>headers delete
+				resp_headers delete
+			}
 		}
 	}
 }
@@ -418,11 +437,20 @@ filter to any other log destination that receives these requests.
 log {
 	format filter {
 		wrap json
-		request>uri delete
-		request>headers delete
-		resp_headers delete
+		fields {
+			request>uri delete
+			request>headers delete
+			resp_headers delete
+		}
 	}
 }
+```
+
+Check the file, then load it:
+
+```sh
+caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
 ```
 
 Caddy gets the certificate, flushes the event stream as it comes and
@@ -603,7 +631,7 @@ own, through the same proxy:
 
 | Service | Example address | Notes |
 | --- | --- | --- |
-| Hearth Office | `office.example.org` | WebSockets for co-editing; allow framing only by Hearth: `Content-Security-Policy: frame-ancestors 'self' https://hearth.example.org` |
+| Hearth Office | `office.example.org` | WebSockets for co-editing; no `Content-Security-Policy` header of your own ([why](office.md#installing-the-engine-container)) |
 | Vaultwarden | `vault.example.org` | for Bitwarden's apps; refuse `/admin` from outside |
 | LiveKit | `calls.example.org` | WebSockets for signalling; media on its own UDP and TCP ports, not through the proxy |
 

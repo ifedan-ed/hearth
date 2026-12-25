@@ -85,6 +85,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"hearth/internal/observe"
 )
 
 // noArgs adapts a command that takes no arguments to the table's shape.
@@ -123,8 +125,12 @@ var commands = []struct {
 	{"stop-budget", stopBudget},
 }
 
-// run finds cmd in the table and runs it with args.
+// run finds cmd in the table and runs it with args. Only the server logs to
+// stdout; a command's stdout is its answer alone.
 func run(cmd string, args []string) error {
+	if cmd != "serve" {
+		observe.LogToStderr()
+	}
 	names := make([]string, len(commands))
 	for i, c := range commands {
 		if c.name == cmd {

@@ -36,8 +36,18 @@ import (
 // nothing a person wrote or named reaches the log in clear. A line logged
 // with a request's context carries the request's id ("rid").
 func Logger(level string, rep *Reporter) *slog.Logger {
-	return newLogger(os.Stdout, level, rep)
+	return newLogger(logTo(), level, rep)
 }
+
+// logTo is where Logger's lines go: stdout, where a server's log belongs,
+// until LogToStderr.
+var logTo = func() io.Writer { return os.Stdout }
+
+// LogToStderr sends the lines of every Logger made after it to stderr.
+// A command calls it (cmd/hearth), because its stdout is its answer: the
+// restore kit, for one, is saved with `hearth backup kit > kit.json`, and a
+// log line in that file made the kit unreadable on the day it was needed.
+func LogToStderr() { logTo = func() io.Writer { return os.Stderr } }
 
 // newLogger is Logger writing to w (tests and benchmarks write to
 // nowhere). The JSON handler writes each line with one Write to w, so

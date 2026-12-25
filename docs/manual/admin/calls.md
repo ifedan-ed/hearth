@@ -189,6 +189,13 @@ profile `calls`, with a `livekit.yaml` beside it. They start only when
 the profile is named: `COMPOSE_PROFILES=calls` in `.env`, or
 `docker compose --profile calls up -d`.
 
+Before the first start, set `CALLS_LIVEKIT_SECRET` and
+`CALLS_REDIS_PASSWORD` in `.env`, and put the server's public address in
+place of `203.0.113.10` in `livekit.yaml` (twice). Copy the
+`enabled_codecs` list from the example below into its `room` part:
+without it a browser in a call with the Hearth apps hears nothing from
+them.
+
 The downloaded file leaves TURN off. The example below includes
 the certificate mount for [TURN](#configuring-turn-for-strict-networks).
 Leave out that mount if you keep TURN off.

@@ -1,7 +1,11 @@
 # Upgrades and migrations
 
-Hearth is upgraded by building a new image and recreating its
-containers. The database is migrated when the new version starts.
+Hearth is upgraded by taking a new image and recreating its
+containers. The database is migrated when the new version starts. With
+the published image, [Upgrading](quick-start.md#upgrading) in the quick
+start has the commands; where this page says to build or rebuild an
+image, set `HEARTH_TAG` to the release instead and run `docker compose
+pull hearth`.
 
 This page covers:
 
@@ -17,8 +21,9 @@ Each Hearth build carries the commit it was built from, given as the
 running container reports, so you can see at a glance that the web and
 jobs containers match.
 
-Build from a known commit. No previous image is kept: to go back,
-rebuild from the commit you were on.
+Every published release stays available under its tag. If you build
+Hearth yourself, build from a known commit. No previous image is kept
+then: to go back, rebuild from the commit you were on.
 
 ```sh
 docker build --build-context pdfcraft-git=../hearth-pdfcraft/.git \

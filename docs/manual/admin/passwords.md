@@ -18,7 +18,16 @@ This page covers:
 
 ## Installing the Vaultwarden container
 
-Add Vaultwarden to the compose file:
+Vaultwarden runs from a small image you build, which takes a few
+seconds. Get its files into the deployment folder:
+
+```sh
+curl -fsSL https://github.com/ifedan-ed/hearth/archive/refs/heads/main.tar.gz |
+  tar -xz --strip-components=2 hearth-main/deploy/vaultwarden
+```
+
+Then add Vaultwarden to the compose file. Do not start it yet: it needs
+the token file of the next section first.
 
 ```yaml
   hearth-vaultwarden:
@@ -49,8 +58,7 @@ Add Vaultwarden to the compose file:
     mem_limit: 256m
 ```
 
-Copy `deploy/vaultwarden` from the repository into the deployment
-folder as `vaultwarden/`. It builds on the official Vaultwarden image and
+The image builds on the official Vaultwarden image and
 replaces Vaultwarden's own web vault with two sets of pages: the
 connector pages Bitwarden's apps use for security keys, and Hearth's
 page for adding a security key. `HEARTH_URL` is Hearth's https address,
@@ -64,22 +72,33 @@ without a trailing slash.
 
 Hearth uses Vaultwarden's admin interface to make and remove accounts.
 
-1. Make a random token of at least 32 characters:
+1. Make a random token that Hearth's user (65532) can read, and show it:
 
    ```sh
-   openssl rand -hex 32 > secrets/vaultwarden-admin-token
+   (umask 077 && openssl rand -hex 32 > secrets/vaultwarden-admin-token)
+   cat secrets/vaultwarden-admin-token
+   sudo chown 65532:65532 secrets/vaultwarden-admin-token
    ```
 
-2. Make its Argon2 hash for Vaultwarden, which keeps only the hash:
+2. Build the image and make the token's Argon2 hash. Vaultwarden keeps
+   only the hash:
 
    ```sh
-   docker compose run --rm hearth-vaultwarden /vaultwarden hash
+   docker compose build hearth-vaultwarden
+   docker run --rm -it hearth-vaultwarden:local /vaultwarden hash
    ```
 
-   Paste the token when asked and save the line it prints (starting
-   `$argon2id$`) as `secrets/vaultwarden-admin-token-hash`.
+   Paste the token twice when asked. It prints
+   `ADMIN_TOKEN='$argon2id$...'`.
 
-3. Give Hearth the plain token and the addresses, as described next.
+3. Save what stands between the quotes, from `$argon2id$` on, as
+   `secrets/vaultwarden-admin-token-hash`.
+
+4. Give Hearth the plain token and the addresses, as described next.
+
+> Note: If Vaultwarden was started before the hash file was there,
+> Docker made a folder in its place. Stop the container, remove the empty
+> folder (`rmdir secrets/vaultwarden-admin-token-hash`) and save the file.
 
 ## Connecting Hearth to Vaultwarden
 
@@ -90,6 +109,17 @@ VAULTWARDEN_URL: http://hearth-vaultwarden
 VAULTWARDEN_ADMIN_TOKEN_FILE: /run/hearth/vaultwarden-admin-token
 VAULTWARDEN_EMAIL_DOMAIN: vault.example.org
 VAULTWARDEN_PUBLIC_URL: https://vault.example.org
+```
+
+Mount the token beside the master key, then start both:
+
+```yaml
+    volumes:
+      - ./secrets/vaultwarden-admin-token:/run/hearth/vaultwarden-admin-token:ro
+```
+
+```sh
+docker compose up -d --wait
 ```
 
 | Setting | Meaning |
@@ -107,16 +137,14 @@ VAULTWARDEN_PUBLIC_URL: https://vault.example.org
 Only Bitwarden's apps need Vaultwarden's own address. Refuse its admin
 page from outside, since only Hearth uses it. Add these sites to the
 [Hearth Caddyfile](install.md#configuring-caddy), keeping its log
-filter and `hearth-private` snippet.
+filter.
 
 ```
 http://vault.example.org {
-	import hearth-private
 	redir https://vault.example.org/ 303
 }
 
 vault.example.org {
-	import hearth-private
 	encode zstd gzip
 	@admin path /admin /admin/*
 	respond @admin 404
@@ -144,6 +172,13 @@ keeps their vault key sealed with Hearth's master key.
 ## Backing up the vaults
 
 Vaultwarden keeps every vault in its data folder (SQLite). Mount that
-folder read-only into the Hearth containers and set
-`BACKUP_VAULTWARDEN_DIR`, and Hearth's backup copies it consistently
-while it runs ([Backups and restore](backups.md)).
+folder read-only into the Hearth containers:
+
+```yaml
+      BACKUP_VAULTWARDEN_DIR: /data/vaultwarden
+    volumes:
+      - ./data/vaultwarden:/data/vaultwarden:ro
+```
+
+Hearth's backup then copies it consistently while it runs ([Backups and
+restore](backups.md)).

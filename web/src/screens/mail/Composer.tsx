@@ -20,7 +20,7 @@ import { captureDrop } from '../files/dropcapture'
 import { Button, IconButton } from '../../ui/ui'
 import { addHearthFiles, addLocalFiles, addPicture, attachCap, attachLimits, bringPictures, linkTooBig, retry, switchMode } from './core/attachments'
 import { takeAddresses } from './core/address'
-import { composer, draftSaver, isEmpty, sendLater, sendWithUndo } from './core/composer'
+import { composer, draftSaver, openWindow, sendLater, sendWithUndo } from './core/composer'
 import { fileSize } from './core/format'
 import { allIdentities, discardDraft, identityFor } from './core/outgoing'
 import { useMailVersion } from './core/reactive'
@@ -40,6 +40,7 @@ const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ defaul
 import './composer.css'
 
 const AUTOSAVE_MS = 3000
+const SAVE_TEXT = { '': '', saving: 'Saving', saved: 'Draft saved', failed: 'Draft not saved' }
 
 /** Where the composer sits: the corner, all of Mail, or a browser window of its own. */
 type Place = 'corner' | 'full' | 'window'
@@ -195,25 +196,15 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
     })
   }
   const picked = async (at: Date) => {
-    const kind = picking
     setPicking(null)
-    if (kind === 'remind') draft.remindAt = at.getTime()
+    if (picking === 'remind') draft.remindAt = at.getTime()
     else await send(at)
   }
   // Open in a window of its own: saved first, then opened there by its
   // reference; this one closes, the mail beside it stays.
   const popOut = async () => {
     flush()
-    let which = ''
-    if (!isEmpty(draft)) {
-      if (!(await persist()) || !draft.savedId || !draft.savedAccount) {
-        showError('The draft could not be saved, so it stays here.')
-        return
-      }
-      which = `&draft=${encodeURIComponent(`${draft.savedAccount}:${draft.savedId}`)}`
-    }
-    window.open(`/mail/compose?window=1${which}`, '_blank', 'popup,width=900,height=800')
-    leave()
+    if (await openWindow(draft, persist)) leave()
   }
   const onKey = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -263,9 +254,10 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
               {/* Which mailbox it leaves from, in that mailbox's colour. */}
               {groups.size > 1 && account(draft.account) && <AccountDot colour={account(draft.account)!.colour} />}
               <select aria-label="From" value={fromValue} onChange={(e) => setFrom(e.target.value)}>
-                {groups.size > 1
-                  ? [...groups.values()].map((g) => <optgroup key={g.label} label={g.label}>{g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>)
-                  : [...groups.values()][0]?.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                {[...groups.values()].map((g) => {
+                  const options = g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)
+                  return groups.size > 1 ? <optgroup key={g.label} label={g.label}>{options}</optgroup> : options
+                })}
               </select>
             </label>
           )}
@@ -306,7 +298,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
               <Icon name="bell" size={19} />
             </button>
           )}
-          <span className="mail-save muted" aria-live="polite">{saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Draft saved' : saveState === 'failed' ? 'Draft not saved' : ''}</span>
+          <span className="mail-save muted" aria-live="polite">{SAVE_TEXT[saveState]}</span>
           <IconButton icon="trash" label="Discard" onClick={() => void discard()} />
         </footer>
       </section>

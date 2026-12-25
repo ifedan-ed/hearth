@@ -44,8 +44,9 @@ export function setHooks(h: Hooks) {
 // onProgress: told the bytes sent so far of a raw body (an upload worth
 // watching), which then goes through XHR, as fetch cannot report it;
 // signal: stops the request (a long job the person cancelled; the
-// server's work stops with the request's context).
-type Options = { raw?: BodyInit; type?: string; headers?: Record<string, string>; retried?: boolean; onProgress?: Progress; signal?: AbortSignal }
+// server's work stops with the request's context);
+// keepalive: the request outlives the page (its body under 64 KB).
+type Options = { raw?: BodyInit; type?: string; headers?: Record<string, string>; retried?: boolean; onProgress?: Progress; signal?: AbortSignal; keepalive?: boolean }
 
 export type Progress = (sent: number) => void
 
@@ -66,7 +67,7 @@ export async function api<T = void>(method: string, path: string, body?: unknown
     statusText = r.statusText
     data = parse(r.text)
   } else {
-    const res = await fetch('/api/v1' + path, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal })
+    const res = await fetch('/api/v1' + path, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal, keepalive: opts.keepalive })
     status = res.status
     statusText = res.statusText
     // The app's build on the server now: a newer one than this page's
