@@ -92,15 +92,8 @@ func (s *Service) run(ctx context.Context, started time.Time, rep *RunReport) er
 	}
 	defer data.close()
 	defer keys.close()
-	for _, r := range []restic.Repo{data.repo, keys.repo} {
-		if err := r.Init(ctx); err != nil {
-			return err
-		}
-		// Only locks left by a run that died are removed: this lane runs
-		// one backup job at a time across every instance.
-		if err := r.Unlock(ctx); err != nil {
-			return err
-		}
+	if err := prepare(ctx, data.repo, keys.repo); err != nil {
+		return err
 	}
 	m := Manifest{Format: ManifestFormat, Run: rep.Run, Started: started.UTC(), Release: s.d.Release}
 	tags := func(part string) []string { return []string{"hearth", "run=" + rep.Run, "part=" + part} }
@@ -136,7 +129,22 @@ func (s *Service) run(ctx context.Context, started time.Time, rep *RunReport) er
 	if _, err := data.repo.Backup(ctx, tags("manifest"), manifestFile, bytes.NewReader(body), nil, nil); err != nil {
 		return fmt.Errorf("the manifest: %w", err)
 	}
-	return s.applyRetention(ctx, l, data.repo, keys.repo, rep)
+	return s.applyRetention(ctx, l, data.repo, keys.repo, "hearth", rep)
+}
+
+// prepare makes the repositories that are not there yet and removes the
+// locks left by a run that died: this lane runs one backup job at a time
+// across every instance.
+func prepare(ctx context.Context, repos ...restic.Repo) error {
+	for _, r := range repos {
+		if err := r.Init(ctx); err != nil {
+			return err
+		}
+		if err := r.Unlock(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // partDatabase is the database part's name (its summary goes into the
@@ -240,15 +248,16 @@ func (s *Service) copyAnchors(ctx context.Context, repo restic.Repo, run string)
 const pruneEvery = 6 * 24 * time.Hour
 
 // applyRetention forgets the runs the policy does not keep (and parts of
-// runs that never finished), and prunes once a week.
-func (s *Service) applyRetention(ctx context.Context, l loaded, data, keys restic.Repo, rep *RunReport) error {
-	all, err := data.Snapshots(ctx, "hearth")
+// runs that never finished), and prunes once a week. tag is whose runs:
+// Hearth's own ("hearth") or the mail's (mailTag); each counts alone.
+func (s *Service) applyRetention(ctx context.Context, l loaded, data, keys restic.Repo, tag string, rep *RunReport) error {
+	all, err := data.Snapshots(ctx, tag)
 	if err != nil {
 		return err
 	}
 	var finished []runTime
 	for _, sn := range all {
-		if sn.Tag("part") == "manifest" {
+		if p := sn.Tag("part"); p == "manifest" || p == mailManifest {
 			finished = append(finished, runTime{ID: sn.Tag("run"), At: sn.Time})
 		}
 	}
@@ -266,7 +275,7 @@ func (s *Service) applyRetention(ctx context.Context, l loaded, data, keys resti
 		return err
 	}
 	rep.Forgotten = len(drop)
-	keySnaps, err := keys.Snapshots(ctx, "hearth")
+	keySnaps, err := keys.Snapshots(ctx, tag)
 	if err != nil {
 		return err
 	}

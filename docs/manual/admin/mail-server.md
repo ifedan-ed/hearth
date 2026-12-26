@@ -8,7 +8,7 @@ This page covers:
 
 - making the private channel between the two;
 - installing the mail server and joining it to Hearth;
-- backing up the mail, which is not in Hearth's own backup;
+- backing up the mail;
 - restoring the two.
 
 You do not need Hearth Mail to read mail in Hearth: Mail opens mailboxes
@@ -114,17 +114,95 @@ The steps below use the folder `/srv/hearth-mail`, as that page does.
 
 ## Backing up the mail
 
-> Warning: Hearth's own backup does not hold mail. Without the steps
-> below, a lost server is lost mail.
+> Warning: Until you do one of the two below, a lost server is lost mail.
 
 Everything is in the mail server's PostgreSQL: messages, folders,
-accounts, settings, certificates and the queue. The script `backup.sh` in
-its folder saves a dump of it, taken while the server goes on working,
-together with the folder's settings and keys. It uses
+accounts, settings, certificates and the queue. Hearth can copy it every
+night to the place its own backups go, read as it was at one moment while
+mail keeps arriving. It reads the database with a role that can change
+nothing.
+
+### Backing up the mail with Hearth
+
+Hearth's backup must be set up first, with a place chosen under Where
+([Turning backups on](backups.md#turning-backups-on)). It may be off.
+
+1. Put the mail server's PostgreSQL on the private channel as well. In
+   `/srv/hearth-mail/docker-compose.yml`, the `postgres` service has:
+
+   ```yaml
+       networks:
+         default: {}
+         hearth:
+           aliases: [mail-postgres]
+   ```
+
+   Newer copies of that file have these lines already. Then:
+
+   ```sh
+   cd /srv/hearth-mail
+   docker compose up -d --wait
+   ```
+
+2. Make the role that only reads, and the file with its address:
+
+   ```sh
+   PASSWORD=$(openssl rand -hex 32)
+   docker compose exec -T postgres psql -U hearth_mail -d hearth_mail <<EOF
+   CREATE ROLE hearth_backup LOGIN PASSWORD '$PASSWORD';
+   GRANT pg_read_all_data TO hearth_backup;
+   EOF
+   cd /srv/hearth
+   (umask 077 && echo "postgres://hearth_backup:$PASSWORD@mail-postgres:5432/hearth_mail" > secrets/mail-database-url)
+   sudo chown 65532:65532 secrets/mail-database-url
+   ```
+
+3. Add to `x-hearth-environment` in Hearth's `docker-compose.yml`:
+
+   ```yaml
+     BACKUP_MAIL_DATABASE_URL_FILE: /run/hearth/mail-database-url
+   ```
+
+4. Mount the file in the `hearth` service, and in the jobs container if you
+   run one:
+
+   ```yaml
+         - ./secrets/mail-database-url:/run/hearth/mail-database-url:ro
+   ```
+
+   The jobs container makes the backups, so it must be on the channel too.
+   Networks it was on already stay in its list:
+
+   ```yaml
+       networks:
+         default: {}
+         mail-channel: {}
+   ```
+
+5. Run `docker compose up -d --wait`. In Administration > Backups, the card
+   Hearth Mail says when the mail is saved next. Click Back up the mail now
+   for the first copy.
+
+The first copy takes about as much room as the mail; later ones add what
+is new.
+
+The mail server's folder is not in this copy. Save it after each change,
+as you do Hearth's own, encrypted to your age key:
+
+```sh
+sudo tar -C /srv/hearth-mail -cz --exclude=./data . |
+  age -r <your age public key> > hearth-mail-settings.tar.gz.age
+```
+
+### Backing up the mail with a script
+
+If you do not use Hearth's backup, the script `backup.sh` in the mail
+server's folder saves a dump of the database, taken while the server goes
+on working, together with the folder's settings and keys. It uses
 [restic](https://restic.net), so the copies are encrypted before they
 leave the server and hold only what changed since the last one.
 
-### Choosing where the copies go
+#### Choosing where the copies go
 
 1. Install restic, version 0.17 or later:
 
@@ -165,7 +243,7 @@ leave the server and hold only what changed since the last one.
 > Warning: Without the password in `backup.env` nobody can open the
 > copies, and it is not in them.
 
-### Saving every night
+#### Saving every night
 
 Hearth's own backup starts at 02:30 unless you chose another time. Save
 the mail shortly before it. This makes a timer for 02:00:
@@ -213,6 +291,83 @@ Hearth does not watch this backup and cannot tell you when it fails: look
 now and then.
 
 ## Restoring the mail
+
+### Restoring what Hearth saved
+
+On an empty server, restore in this order: Hearth's data, the mail, then
+start Hearth.
+
+1. Follow [Restoring a whole server](backups.md#restoring-a-whole-server)
+   up to the step that starts Hearth. The network the two share exists
+   from then on.
+2. Put the mail server's folder back:
+
+   ```sh
+   sudo mkdir /srv/hearth-mail && cd /srv/hearth-mail
+   age -d -i age-identity.txt hearth-mail-settings.tar.gz.age | sudo tar -xz -C /srv/hearth-mail
+   ```
+
+3. Start the mail server once on its empty database, so it makes its
+   tables, and stop it again. Its PostgreSQL stays on:
+
+   ```sh
+   mkdir -p data && sudo chown 2000:2000 data
+   docker compose up -d --wait
+   docker compose stop server
+   ```
+
+4. Load the newest copy:
+
+   ```sh
+   cd /srv/hearth
+   echo "postgres://hearth_mail:$(sudo cat /srv/hearth-mail/secrets/pg-password)@mail-postgres:5432/hearth_mail" |
+     docker compose run --rm -T -v "$PWD/restore:/restore:ro" hearth \
+     backup restore-mail --kit /restore/kit.json --database-url-file /dev/stdin
+   ```
+
+   For an earlier night, add `--run` and its date (`20261212`). It refuses
+   a database that already holds mail, and changes nothing when it stops
+   half way.
+
+5. Start the mail server and have it read every message once:
+
+   ```sh
+   cd /srv/hearth-mail
+   docker compose up -d --wait
+   docker compose exec -T server hearth-mail --config /etc/hearth-mail/config.json --store-check full
+   ```
+
+   The last line should end with "Nothing wrong."
+
+6. Make the reading role again, with the password in
+   `/srv/hearth/secrets/mail-database-url`: it is not in the copy
+   ([Backing up the mail with Hearth](#backing-up-the-mail-with-hearth),
+   step 2).
+7. Start Hearth. Then select Check now in Administration > Mailboxes,
+   Members. People's mail programs go on with the app passwords they
+   have.
+
+To put back only the mail, on a server where Hearth still runs, empty the
+mail server's database first:
+
+```sh
+cd /srv/hearth-mail
+docker compose down
+docker volume rm hearth-mail_pg
+```
+
+> Warning: `docker volume rm` deletes all mail on the server. Check first
+> that History in Administration > Backups shows the copy you want.
+
+Then go on from step 3. For step 4 the running Hearth needs no kit:
+
+```sh
+cd /srv/hearth
+echo "postgres://hearth_mail:$(sudo cat /srv/hearth-mail/secrets/pg-password)@mail-postgres:5432/hearth_mail" |
+  docker compose exec -T hearth /hearth backup restore-mail --database-url-file /dev/stdin
+```
+
+### Restoring what the script saved
 
 On an empty server, restore in this order: Hearth's data, the mail, then
 start Hearth.

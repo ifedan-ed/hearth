@@ -18,6 +18,9 @@ UPDATE backup_settings SET schedule_on = $1, hour = $2, minute = $3, keep_daily 
     personal_hours = $13, personal_kib = $14, updated_at = now()
 WHERE id RETURNING *;
 
+-- name: SetMailBackup :exec
+UPDATE backup_settings SET mail_on = $1, mail_apart = $2, mail_hour = $3, mail_minute = $4, updated_at = now() WHERE id;
+
 -- name: SetBackupPruned :exec
 UPDATE backup_settings SET last_prune_at = now() WHERE id;
 

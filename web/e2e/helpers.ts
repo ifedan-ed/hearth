@@ -475,3 +475,17 @@ export async function quiet(ctx: BrowserContext) {
   if (ctx.browser()?.browserType().name() !== 'firefox') return
   await ctx.addInitScript(() => document.addEventListener('loadstart', (e) => { (e.target as HTMLMediaElement).muted = true }, true))
 }
+
+/**
+ * From here on the administrator's password is given whenever the page
+ * asks for it again: a change of the server's settings needs a recent
+ * sign-in (CONFIRM_MINUTES, 1 on the test server), and a slow machine
+ * takes longer than that.
+ */
+export async function confirming(page: Page) {
+  const prompt = page.getByRole('dialog', { name: 'Confirm your password' })
+  await page.addLocatorHandler(prompt, async () => {
+    await prompt.getByLabel('Password').fill(adminPassword())
+    await prompt.getByRole('button', { name: 'Confirm' }).click()
+  })
+}

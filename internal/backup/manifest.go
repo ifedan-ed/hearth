@@ -132,7 +132,12 @@ type Run struct {
 // runs lists the finished runs in repo, newest first, from their
 // manifests' snapshots (without reading the manifests).
 func runs(ctx context.Context, repo restic.Repo) ([]restic.Snapshot, error) {
-	snaps, err := repo.Snapshots(ctx, "part=manifest")
+	return tagged(ctx, repo, "part=manifest")
+}
+
+// tagged lists the snapshots with a tag, newest first.
+func tagged(ctx context.Context, repo restic.Repo, tag string) ([]restic.Snapshot, error) {
+	snaps, err := repo.Snapshots(ctx, tag)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +169,13 @@ var ErrNoRun = errors.New("backup: no finished backup to restore from")
 // so 20261212 is the newest run of that day), and an id that is none names
 // the ones there are: someone restoring has no page to look them up in.
 func findRun(ctx context.Context, repo restic.Repo, id string) (Manifest, error) {
-	snaps, err := runs(ctx, repo)
+	return findTagged(ctx, repo, "part=manifest", id)
+}
+
+// findTagged is findRun among the manifests with a tag (the mail's runs
+// have one of their own, mail.go).
+func findTagged(ctx context.Context, repo restic.Repo, tag, id string) (Manifest, error) {
+	snaps, err := tagged(ctx, repo, tag)
 	if err != nil {
 		return Manifest{}, err
 	}

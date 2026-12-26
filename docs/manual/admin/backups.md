@@ -4,8 +4,9 @@ Hearth can back itself up. It uses restic, so every backup is encrypted,
 deduplicated and compressed, and a plain restic can open the repository
 without Hearth. You set it up in Administration > Backups.
 
-> Warning: Mail is not in this backup. It is on the mail server. If you
-> run Hearth Mail, back it up too: [Backing up the
+> Warning: Mail is on the mail server, in a database of its own. If you
+> run Hearth Mail, give Hearth the address of that database, and this page
+> backs up the mail too: [Backing up the
 > mail](mail-server.md#backing-up-the-mail).
 
 Hearth's own backup does nothing until you set a target under Where.
@@ -56,6 +57,8 @@ Other settings you may want:
 - `BACKUP_VAULTWARDEN_DIR`: the Vaultwarden data folder, mounted
   read-only, so the password vaults are in the backup too
   ([Passwords](passwords.md)).
+- `BACKUP_MAIL_DATABASE_URL_FILE`: Hearth Mail's database, so the mail is
+  backed up too ([Backing up the mail](mail-server.md#backing-up-the-mail)).
 - `BACKUP_THREADS`: processors restic may use (2 by default, 1 to 16).
 - `BACKUP_TEST_DATABASE_URL`: an empty database for the weekly restore
   test. Empty: Hearth makes one beside the main database and drops it
@@ -106,6 +109,25 @@ read in.
 Backups, restore tests and restores run as background jobs, one at a
 time across all Hearth containers, at the lowest processor and disk
 priority.
+
+## Backing up the mail too
+
+With Hearth Mail's database set up for it ([Backing up the
+mail](mail-server.md#backing-up-the-mail)), the page has a card Hearth
+Mail:
+
+- Back up the mail: on until you turn it off.
+- When: With Hearth's backup, at the time under When above, or At its own
+  time. At its own time it also runs while Every night is off.
+- Back up the mail now.
+
+The mail goes to the same place and is kept for as many days, weeks,
+months and years, but it is a backup of its own with its own lines in
+History. When the mail server is down, only the mail's backup fails, and
+administrators are told as for any other. The weekly restore test reads
+the newest one through from beginning to end.
+
+![The Hearth Mail card in Administration, Backups.](../images/admin-backups-mail.png)
 
 ## What each backup contains
 
@@ -407,8 +429,8 @@ into other people's private files or messages.
 
 These are not in the copy:
 
-- mail: it is on the mail server, not in Hearth's backup ([Backing up
-  the mail](mail-server.md#backing-up-the-mail));
+- mail: it has a backup of its own ([Backing up the
+  mail](mail-server.md#backing-up-the-mail));
 - Talk: its chats open only on people's own devices;
 - Office documents in the editor (download them to open them), the
   Copilot and search by meaning;
@@ -602,6 +624,7 @@ it knew.
 | Command | What it does |
 | --- | --- |
 | `hearth backup run` | a backup now |
+| `hearth backup mail` | a backup of the mail now |
 | `hearth backup test` | the restore test now |
 | `hearth backup status` | the state of backups and tests |
 | `hearth backup kit` | the restore kit, as JSON on standard output |
@@ -609,6 +632,7 @@ it knew.
 | `hearth backup audit-anchors --kit F [--run ID]` | the audit log's daily anchors kept with a run, to compare with the database ([Audit log](audit.md)) |
 | `hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D] [--skip PART,...]` | a whole backup into an empty server; `--run` takes a run's ID or the date it starts with, such as `20261212` |
 | `hearth backup restore-server --kit F [--run ID] --look-back` | a copy to look back at, which changes and sends nothing |
+| `hearth backup restore-mail --database-url-file F [--kit F] [--run ID]` | the mail into Hearth Mail's empty database ([Restoring the mail](mail-server.md#restoring-the-mail)) |
 | `hearth backup look-back-password --username NAME` | in such a copy: a password that signs an administrator in once |
 
 ## Setting limits for personal backups

@@ -270,6 +270,10 @@ type BackupSetting struct {
 	PersonalKib   int32
 	LastPruneAt   *time.Time
 	UpdatedAt     time.Time
+	MailOn        bool
+	MailApart     bool
+	MailHour      int16
+	MailMinute    int16
 }
 
 type BigbluebuttonCleanup struct {

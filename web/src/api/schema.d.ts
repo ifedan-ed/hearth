@@ -244,6 +244,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/backups/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Whether and when Hearth Mail's mail is backed up */
+        put: operations["admin-backups-mail"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/backups/mail/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Back up the mail now */
+        post: operations["admin-backups-mail-run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/backups/restore": {
         parameters: {
             query?: never;
@@ -1172,6 +1206,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/deleted-mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long deleted mail is kept */
+        get: operations["admin-mail-deleted-kept"];
+        /** Keep deleted mail for some days, or not */
+        put: operations["admin-mail-deleted-kept-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/dns-providers": {
         parameters: {
             query?: never;
@@ -1270,6 +1322,23 @@ export interface paths {
         post?: never;
         /** Remove an empty domain */
         delete: operations["admin-mail-domain-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/catch-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Send mail to a domain's unknown addresses to a mailbox, or refuse it */
+        put: operations["admin-mail-domain-catch-all"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1518,6 +1587,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/mailboxes/{id}/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A mailbox's deleted mail that can come back */
+        get: operations["admin-mail-mailbox-deleted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/mailboxes/{id}/deleted/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a mailbox's deleted mail back */
+        post: operations["admin-mail-mailbox-put-back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/mailboxes/{id}/forward": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Forward a mailbox's mail to another address, or stop */
+        put: operations["admin-mail-mailbox-forward"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/mailboxes/{id}/owner": {
         parameters: {
             query?: never;
@@ -1635,6 +1755,58 @@ export interface paths {
         /** Compare Hearth's people with Hearth Mail's directory now */
         post: operations["admin-mail-reconcile"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/spam": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The spam filter's strength, and the senders refused or let through for everyone */
+        get: operations["admin-mail-spam"];
+        /** Set the spam filter's strength */
+        put: operations["admin-mail-spam-strength"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/spam/senders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refuse a sender, or always let one through, for everyone */
+        post: operations["admin-mail-spam-sender-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/spam/senders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a sender off its list */
+        delete: operations["admin-mail-spam-sender-remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8079,6 +8251,23 @@ export interface paths {
         put?: never;
         /** Whether a message's suggested events are in your calendar already, and its meeting link */
         post: operations["mail-event-hints"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/forwards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where an administrator forwards your mailboxes' mail */
+        get: operations["mail-forwards"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -20789,6 +20978,30 @@ export interface components {
             stackId?: number;
             title: string;
         };
+        DeletedMail: {
+            address: string;
+            messages: components["schemas"]["DeletedMessage"][];
+            /** Format: int64 */
+            total: number;
+        };
+        DeletedMailKept: {
+            /** Format: int64 */
+            days: number;
+        };
+        DeletedMessage: {
+            /** Format: date-time */
+            deleted: string;
+            from: string;
+            id: string;
+            /** Format: date-time */
+            received: string;
+            returning?: boolean;
+            /** Format: int64 */
+            size: number;
+            subject?: string;
+            /** Format: date-time */
+            until: string;
+        };
         DeletedPhoto: {
             /** Format: date-time */
             deletedAt: string;
@@ -21960,11 +22173,13 @@ export interface components {
             enabled: boolean;
         };
         HostedContents: {
+            canForward: boolean;
             groups: components["schemas"]["HostedGroup"][];
             lists: components["schemas"]["HostedList"][];
             mailboxes: components["schemas"]["HostedMailbox"][];
         };
         HostedDomain: {
+            catchAll?: string;
             /** @enum {string} */
             dkim: "automatic" | "manual";
             /** Format: int64 */
@@ -22005,6 +22220,7 @@ export interface components {
         HostedMailbox: {
             address: string;
             aliases: components["schemas"]["HostedAlias"][];
+            forward?: components["schemas"]["MailboxForward"];
             hearth?: components["schemas"]["HearthUse"];
             id: string;
             name: string;
@@ -23623,6 +23839,9 @@ export interface components {
             signatures: components["schemas"]["Signature"][];
             view: string;
         };
+        MailCatchAllInputBody: {
+            address: string;
+        };
         MailComposeFontInputBody: {
             font: string;
             /** Format: int32 */
@@ -23646,6 +23865,15 @@ export interface components {
         };
         MailDoneOutputBody: {
             done: boolean;
+        };
+        MailForward: {
+            /** Format: int64 */
+            account: number;
+            keepCopy: boolean;
+            to: string;
+        };
+        MailForwardsOutputBody: {
+            forwards: components["schemas"]["MailForward"][];
         };
         MailHintsInputBody: {
             hints: components["schemas"]["HintCheck"][];
@@ -23731,6 +23959,13 @@ export interface components {
             relays: components["schemas"]["MailRelayInput"][];
             replace?: boolean;
         };
+        MailOverview: {
+            last?: components["schemas"]["HistoryRow"];
+            /** Format: date-time */
+            next?: string;
+            plan: components["schemas"]["MailPlan"];
+            ready: boolean;
+        };
         MailOwnerInputBody: {
             /** Format: int64 */
             userId: number;
@@ -23756,6 +23991,14 @@ export interface components {
             id: string;
             url: string;
         };
+        MailPlan: {
+            apart: boolean;
+            /** Format: int64 */
+            hour: number;
+            /** Format: int64 */
+            minute: number;
+            on: boolean;
+        };
         MailPreviewInBody: {
             /** @enum {string} */
             kind: "invite" | "reminder" | "completed" | "declined" | "cancelled" | "expired" | "owner_completed" | "owner_declined" | "paper";
@@ -23771,6 +24014,13 @@ export interface components {
             reconcile?: components["schemas"]["ReconcileReport"];
             settings: components["schemas"]["ProvisioningSettings"];
             status: components["schemas"]["ProvisioningStatus"];
+        };
+        MailPutBackInputBody: {
+            messages: string[];
+        };
+        MailPutBackOutputBody: {
+            /** Format: int64 */
+            asked: number;
         };
         MailRelay: {
             allDomains: boolean;
@@ -23921,6 +24171,14 @@ export interface components {
             /** Format: date-time */
             until: string;
         };
+        MailSpamSenderInputBody: {
+            blocked: boolean;
+            sender: string;
+        };
+        MailSpamStrengthInputBody: {
+            /** @enum {string} */
+            strength: "off" | "lenient" | "normal" | "strict";
+        };
         MailTestAnswer: {
             /** Format: int64 */
             code?: number;
@@ -23976,6 +24234,10 @@ export interface components {
         };
         MailViewInputBody: {
             view: string;
+        };
+        MailboxForward: {
+            keepCopy: boolean;
+            to: string;
         };
         Mark: {
             attrs?: {
@@ -25075,6 +25337,7 @@ export interface components {
             history: components["schemas"]["HistoryRow"][];
             kinds: components["schemas"]["Kind"][];
             localRoots: string[];
+            mail?: components["schemas"]["MailOverview"];
             /** Format: date-time */
             nextRun?: string;
             /** Format: date-time */
@@ -28217,6 +28480,18 @@ export interface components {
             approvals: number;
             spaces: components["schemas"]["Space"][];
         };
+        SpamControl: {
+            allowed: components["schemas"]["SpamSender"][];
+            blocked: components["schemas"]["SpamSender"][];
+            /** Format: double */
+            score: number;
+            /** @enum {string} */
+            strength: "off" | "lenient" | "normal" | "strict" | "custom";
+        };
+        SpamSender: {
+            id: string;
+            sender: string;
+        };
         Span: {
             /** Format: int64 */
             end: number;
@@ -31258,6 +31533,66 @@ export interface operations {
             };
         };
     };
+    "admin-backups-mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailPlan"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-backups-mail-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-backups-restore": {
         parameters: {
             query?: never;
@@ -33356,6 +33691,66 @@ export interface operations {
             };
         };
     };
+    "admin-mail-deleted-kept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedMailKept"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-deleted-kept-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeletedMailKept"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-mail-dns-provider-add": {
         parameters: {
             query?: never;
@@ -33550,6 +33945,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-catch-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailCatchAllInputBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -34178,6 +34606,105 @@ export interface operations {
             };
         };
     };
+    "admin-mail-mailbox-deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedMail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailPutBackInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailPutBackOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-forward": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailboxForward"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-mail-mailbox-assign": {
         parameters: {
             query?: never;
@@ -34468,6 +34995,126 @@ export interface operations {
         responses: {
             /** @description Accepted */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-spam": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpamControl"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-spam-strength": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSpamStrengthInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-spam-sender-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSpamSenderInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-spam-sender-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -49166,6 +49813,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HintsChecked"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-forwards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailForwardsOutputBody"];
                 };
             };
             /** @description Error */

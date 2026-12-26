@@ -42,6 +42,8 @@ type HostedMailbox struct {
 	// one's Mail, left alone by the reconcile. An admin may assign it to
 	// a person (Owner).
 	NotLinked bool `json:"notLinked,omitempty"`
+	// Forward is where its mail goes on to; nil: nowhere.
+	Forward *MailboxForward `json:"forward,omitempty"`
 }
 
 // HearthUse is why a mailbox is Hearth's: a member's own mailbox, a deleted
@@ -87,6 +89,8 @@ type HostedContents struct {
 	Mailboxes []HostedMailbox `json:"mailboxes"`
 	Groups    []HostedGroup   `json:"groups"`
 	Lists     []HostedList    `json:"lists"`
+	// CanForward: the mail server can forward a mailbox (forward.go).
+	CanForward bool `json:"canForward"`
 }
 
 // aliasJSON and accountJSON are the server's EmailAlias and x:Account as
@@ -217,6 +221,16 @@ func (s *Service) Contents(ctx context.Context, domainID string) (HostedContents
 	}
 	if err := s.markHearth(ctx, c, out.Mailboxes); err != nil {
 		return out, err
+	}
+	fwd, can, err := forwards(ctx, c, nil)
+	if err != nil {
+		return out, s.refusal(ctx, err)
+	}
+	out.CanForward = can
+	for i := range out.Mailboxes {
+		if f, ok := fwd[out.Mailboxes[i].ID]; ok {
+			out.Mailboxes[i].Forward = &f
+		}
 	}
 	// A mailbox that is no Hearth person's is marked: it has no Hearth
 	// account until an admin assigns it.

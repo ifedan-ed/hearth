@@ -13,6 +13,8 @@
 //   /mail/settings/:id/rules    rules and blocked senders
 //   /mail/settings/signatures   signatures (SignatureSettings.tsx, with the editor)
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { api, type Schemas } from '../../api/client'
+import { useData } from '../../lib/data'
 import { useDismiss } from '../../lib/dismiss'
 import { goBack, Link, match, navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
@@ -117,6 +119,9 @@ function Main() {
   // The mailboxes the person can order: all but the native one, which
   // stays first.
   const movable = ownMailboxes().filter((a) => !a.native)
+  // Where an administrator forwards them: shown, not theirs to change.
+  const forwards = useData(() => api<Schemas['MailForwardsOutputBody']>('GET', '/mail/forwards'))
+  const forwardOf = (id: string) => forwards.data?.forwards?.find((f) => String(f.account) === id)
   const byAccount = new Map((status?.status?.accounts ?? []).map((s) => [String(s.account), s]))
   return (
     <>
@@ -130,6 +135,7 @@ function Main() {
               <span className="mail-set-text">
                 <span className="mail-set-name">{a.username}</span>
                 <span className="muted">{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off by your organisation' : a.error ? 'Not reachable' : a.native || a.owned ? 'Hearth' : a.kind === 'imap' ? `IMAP · ${a.server}` : a.server.replace(/^https?:\/\//, '')}</span>
+                {forwardOf(a.id) && <span className="muted">{`Your administrator forwards it to ${forwardOf(a.id)!.to}${forwardOf(a.id)!.keepCopy ? '' : ', no copy stays here'}`}</span>}
               </span>
               {a.needsSignIn && !a.owned && (a.auth === 'oauth' && a.provider
                 ? <a className="btn" href={nc.connectUrl({ address: a.username, provider: a.provider })}>Sign in</a>

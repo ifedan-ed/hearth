@@ -85,9 +85,26 @@ func (s *Service) tick(ctx context.Context, _ json.RawMessage) error {
 			}
 		}
 	}
+	// After Hearth's own, so the two that go together run in that order.
+	if at, ok := s.mailTime(toSettings(loaded{row: set}), toMailPlan(set)); ok {
+		ok, err := due("mail", at)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if _, err := s.d.Jobs.EnqueueAt(ctx, kindMail, "scheduled", nil, now, jobs.PriorityNormal); err != nil {
+				return err
+			}
+		}
+	}
 	if set.TestOn {
 		if _, err := q.LastBackupRun(ctx, "backup"); db.NotFound(err) {
-			return nil // nothing to test yet
+			_, err = q.LastBackupRun(ctx, "mail")
+			if db.NotFound(err) {
+				return nil // nothing to test yet
+			} else if err != nil {
+				return err
+			}
 		} else if err != nil {
 			return err
 		}
@@ -104,13 +121,20 @@ func (s *Service) tick(ctx context.Context, _ json.RawMessage) error {
 	return nil
 }
 
-// BackUpNow queues a run at once.
+// BackUpNow queues a run at once, and the mail's after it when the two go
+// together.
 func (s *Service) BackUpNow(ctx context.Context, by int64) error {
 	if !s.Enabled() {
 		return ErrOff
 	}
-	_, err := s.d.Jobs.EnqueueAt(ctx, kindRun, "now", map[string]any{"by": by}, s.d.Now(), jobs.PriorityInteractive)
-	return err
+	if _, err := s.d.Jobs.EnqueueAt(ctx, kindRun, "now", map[string]any{"by": by}, s.d.Now(), jobs.PriorityInteractive); err != nil {
+		return err
+	}
+	set, err := store.New(s.d.Pool).BackupSettings(ctx)
+	if err != nil || s.d.MailPool == nil || !set.MailOn || set.MailApart {
+		return err
+	}
+	return s.BackUpMailNow(ctx, by)
 }
 
 // TestNow queues a restore test at once.

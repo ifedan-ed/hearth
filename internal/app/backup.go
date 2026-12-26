@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/valkey-io/valkey-go"
@@ -18,13 +20,20 @@ import (
 
 // openBackup makes the server's backup service with every part this
 // deploy has (internal/backup).
-func (a *App) openBackup(box *secretbox.Box) {
+func (a *App) openBackup(box *secretbox.Box) error {
 	cfg := a.Config
+	mail, err := openMailDatabase(cfg)
+	if err != nil {
+		return err
+	}
+	if mail != nil {
+		a.cleanup = append(a.cleanup, mail.Close)
+	}
 	a.Backup = backup.New(backup.Deps{Pool: a.Pool, Box: box, Keyring: a.Keyring, Files: a.Files, Jobs: a.Jobs, Notes: a.notes,
 		PIM: a.PIM, Log: a.Log, Config: cfg.Backup, MasterKey: cfg.MasterKey, DatabaseURL: cfg.DatabaseURL, Zone: cfg.Jobs.TimeZone,
-		Release: observe.Release(),
-		Admins:  func(ctx context.Context) ([]int64, error) { return store.New(a.Pool).ActiveAdminIDs(ctx) },
-		Mailer:  a.Mailer, Origin: cfg.Origin(),
+		Release: observe.Release(), MailPool: mail, MailHere: cfg.Mailboxes.ProvisionURL != "",
+		Admins: func(ctx context.Context) ([]int64, error) { return store.New(a.Pool).ActiveAdminIDs(ctx) },
+		Mailer: a.Mailer, Origin: cfg.Origin(),
 		AdminEmails: func(ctx context.Context) ([]string, error) { return store.New(a.Pool).DigestAdminEmails(ctx) }})
 	DeclareBackupParts(a.Backup, cfg, a.Pool, a.KV)
 	a.Backup.Register()
@@ -34,6 +43,24 @@ func (a *App) openBackup(box *secretbox.Box) {
 		Zone: cfg.Jobs.TimeZone, AllowPrivate: cfg.Files.OwnStorageAllowPrivate})
 	a.PersonalBackup.Register()
 	a.Mounts.AddOAuthOwner(personalOAuth, a.PersonalBackup)
+	return nil
+}
+
+// openMailDatabase is the pool that reads Hearth Mail's database for its
+// backup (BACKUP_MAIL_DATABASE_URL_FILE); nil without one. Nothing is
+// dialled until a backup runs: a mail server that is down keeps no Hearth
+// from starting. One connection: one dump at a time.
+func openMailDatabase(cfg *config.Config) (*pgxpool.Pool, error) {
+	if cfg.Backup.MailDatabaseURL == "" {
+		return nil, nil
+	}
+	pc, err := pgxpool.ParseConfig(cfg.Backup.MailDatabaseURL)
+	if err != nil {
+		return nil, errors.New("BACKUP_MAIL_DATABASE_URL_FILE: not a database address")
+	}
+	pc.MaxConns, pc.MinConns = 1, 0
+	pc.MaxConnIdleTime = time.Minute
+	return pgxpool.NewWithConfig(context.Background(), pc)
 }
 
 // personalOAuth names personal backups in the consent flow's state.

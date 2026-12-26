@@ -149,7 +149,7 @@ func (q *Queries) BackupRunsRunning(ctx context.Context) ([]BackupRun, error) {
 
 const backupSettings = `-- name: BackupSettings :one
 
-SELECT id, kind, params, secret_sealed, schedule_on, hour, minute, keep_daily, keep_weekly, keep_monthly, keep_yearly, test_on, test_weekday, test_hour, key_recipient, upload_kib, personal_hours, personal_kib, last_prune_at, updated_at FROM backup_settings WHERE id
+SELECT id, kind, params, secret_sealed, schedule_on, hour, minute, keep_daily, keep_weekly, keep_monthly, keep_yearly, test_on, test_weekday, test_hour, key_recipient, upload_kib, personal_hours, personal_kib, last_prune_at, updated_at, mail_on, mail_apart, mail_hour, mail_minute FROM backup_settings WHERE id
 `
 
 // Backups (internal/backup): the server's settings and runs, and personal
@@ -178,6 +178,10 @@ func (q *Queries) BackupSettings(ctx context.Context) (BackupSetting, error) {
 		&i.PersonalKib,
 		&i.LastPruneAt,
 		&i.UpdatedAt,
+		&i.MailOn,
+		&i.MailApart,
+		&i.MailHour,
+		&i.MailMinute,
 	)
 	return i, err
 }
@@ -568,7 +572,7 @@ const setBackupSchedule = `-- name: SetBackupSchedule :one
 UPDATE backup_settings SET schedule_on = $1, hour = $2, minute = $3, keep_daily = $4, keep_weekly = $5, keep_monthly = $6,
     keep_yearly = $7, test_on = $8, test_weekday = $9, test_hour = $10, key_recipient = $11, upload_kib = $12,
     personal_hours = $13, personal_kib = $14, updated_at = now()
-WHERE id RETURNING id, kind, params, secret_sealed, schedule_on, hour, minute, keep_daily, keep_weekly, keep_monthly, keep_yearly, test_on, test_weekday, test_hour, key_recipient, upload_kib, personal_hours, personal_kib, last_prune_at, updated_at
+WHERE id RETURNING id, kind, params, secret_sealed, schedule_on, hour, minute, keep_daily, keep_weekly, keep_monthly, keep_yearly, test_on, test_weekday, test_hour, key_recipient, upload_kib, personal_hours, personal_kib, last_prune_at, updated_at, mail_on, mail_apart, mail_hour, mail_minute
 `
 
 type SetBackupScheduleParams struct {
@@ -627,6 +631,10 @@ func (q *Queries) SetBackupSchedule(ctx context.Context, arg SetBackupSchedulePa
 		&i.PersonalKib,
 		&i.LastPruneAt,
 		&i.UpdatedAt,
+		&i.MailOn,
+		&i.MailApart,
+		&i.MailHour,
+		&i.MailMinute,
 	)
 	return i, err
 }
@@ -643,6 +651,27 @@ type SetBackupTargetParams struct {
 
 func (q *Queries) SetBackupTarget(ctx context.Context, arg SetBackupTargetParams) error {
 	_, err := q.db.Exec(ctx, setBackupTarget, arg.Kind, arg.Params, arg.SecretSealed)
+	return err
+}
+
+const setMailBackup = `-- name: SetMailBackup :exec
+UPDATE backup_settings SET mail_on = $1, mail_apart = $2, mail_hour = $3, mail_minute = $4, updated_at = now() WHERE id
+`
+
+type SetMailBackupParams struct {
+	MailOn     bool
+	MailApart  bool
+	MailHour   int16
+	MailMinute int16
+}
+
+func (q *Queries) SetMailBackup(ctx context.Context, arg SetMailBackupParams) error {
+	_, err := q.db.Exec(ctx, setMailBackup,
+		arg.MailOn,
+		arg.MailApart,
+		arg.MailHour,
+		arg.MailMinute,
+	)
 	return err
 }
 

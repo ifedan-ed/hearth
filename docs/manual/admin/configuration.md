@@ -1691,6 +1691,15 @@ Default: empty.
 Vaultwarden's data folder (read-only is enough), so the vaults are part
 of the backup.
 
+### BACKUP_MAIL_DATABASE_URL_FILE
+
+Default: empty.
+
+A file holding the address of Hearth Mail's database, as a role that may
+only read it: `postgres://hearth_backup:<password>@mail-postgres:5432/hearth_mail`.
+Administration > Backups then backs up the mail too ([Backing up the
+mail](mail-server.md#backing-up-the-mail)).
+
 ### BACKUP_THREADS
 
 Default: `2`. Allowed: 1 to 16.

@@ -1,6 +1,7 @@
 // Administration, Mailboxes, Domains: the domains Hearth Mail hosts, each
 // with its state (on or off, DKIM, DNS publishing), the DNS records it
-// needs, switching it off and on, and removing an empty one; and the DNS
+// needs, who gets mail to its unknown addresses, switching it off and on,
+// and removing an empty one; and the DNS
 // provider accounts the server publishes records through, with which of
 // them (or none) publishes each domain's. The records the server published
 // itself are named where they matter: kept by hand after a switch to
@@ -14,7 +15,7 @@ import { api, ApiError, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Icon } from '../../../ui/icons'
 import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../../ui/ui'
-import type { Domain, Overview } from './parts'
+import type { Contents, Domain, Overview } from './parts'
 
 export function Domains({ overview, reload }: { overview: Overview; reload: () => Promise<void> }) {
   const [name, setName] = useState('')
@@ -132,6 +133,7 @@ function DomainDialog({ domain, providers, onClose, onChanged }: {
             </select>
           </div>
         )}
+        <CatchAll domain={domain} onChanged={() => onChanged(false)} />
         <dl className="mailadm-facts">
           <dt>DKIM</dt><dd>{`${domain.dkim === 'automatic' ? 'Automatic' : 'Manual'} · ${domain.dkimKeys} ${domain.dkimKeys === 1 ? 'key' : 'keys'}`}</dd>
           <dt>DNS</dt><dd>{domain.dns === 'automatic' ? `Automatic · ${domain.publish === 'failed' ? 'failed' : domain.publish}` : 'Manual'}</dd>
@@ -198,6 +200,31 @@ function DomainDialog({ domain, providers, onClose, onChanged }: {
         await onChanged(true)
       }} />
     </Dialog>
+  )
+}
+
+// CatchAll is where mail to the domain's unknown addresses goes: refused,
+// or to one of its mailboxes.
+function CatchAll({ domain, onChanged }: { domain: Domain; onChanged: () => Promise<void> }) {
+  const contents = useData(() => api<Contents>('GET', `/admin/mail/domains/${domain.id}/contents`), [domain.id])
+  const id = useId()
+  const set = useAction(async (address: string) => {
+    await api('PUT', `/admin/mail/domains/${domain.id}/catch-all`, { address })
+    await onChanged()
+    toast('Saved')
+  })
+  const to = domain.catchAll ?? ''
+  const boxes = (contents.data?.mailboxes ?? []).map((m) => m.address)
+  return (
+    <div className="field">
+      <label htmlFor={id}>Mail to unknown addresses</label>
+      <select id={id} value={to} disabled={set.busy || !contents.data} onChange={(e) => void set.run(e.target.value)}>
+        <option value="">Refused</option>
+        {boxes.map((a) => <option key={a} value={a}>{`To ${a}`}</option>)}
+        {to && !boxes.includes(to) && <option value={to}>{`To ${to}`}</option>}
+      </select>
+      <ErrorText error={set.error ?? contents.error} />
+    </div>
   )
 }
 

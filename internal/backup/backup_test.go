@@ -57,7 +57,7 @@ func needRestic(t *testing.T) string {
 	return b
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, change ...func(*config.Config)) *world {
 	t.Helper()
 	bin := needRestic(t)
 	testenv.Postgres(t)
@@ -80,6 +80,9 @@ func newWorld(t *testing.T) *world {
 		Jobs:     config.Jobs{TimeZone: time.UTC},
 		Backup: config.Backup{Restic: bin, WorkDir: filepath.Join(root, "work"), LocalRoots: []string{filepath.Join(root, "targets")},
 			VaultwardenDir: vw, Threads: 2},
+	}
+	for _, c := range change {
+		c(cfg)
 	}
 	a, err := app.Open(ctx, cfg)
 	if err != nil {

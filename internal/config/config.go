@@ -371,6 +371,10 @@ type Backup struct {
 	// read-only, which the backup copies. Empty: left out (the page says
 	// so).
 	VaultwardenDir string
+	// BACKUP_MAIL_DATABASE_URL_FILE: a file with the address of Hearth
+	// Mail's PostgreSQL database (postgres://...), as a role that may only
+	// read it. Set, the mail is backed up too; empty, the page says how.
+	MailDatabaseURL string
 	// BACKUP_THREADS: processors restic may use (default 2; 1 to 16).
 	Threads int
 	// BACKUP_TEST_DATABASE_URL: an empty database the weekly restore test
@@ -1124,6 +1128,12 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		VaultwardenDir:  r.str("BACKUP_VAULTWARDEN_DIR", ""),
 		Threads:         r.int("BACKUP_THREADS", 2, 1, 16),
 		TestDatabaseURL: r.str("BACKUP_TEST_DATABASE_URL", ""),
+	}
+	if r.str("BACKUP_MAIL_DATABASE_URL_FILE", "") != "" {
+		c.Backup.MailDatabaseURL = r.secretFile("BACKUP_MAIL_DATABASE_URL_FILE")
+		if u, err := url.Parse(c.Backup.MailDatabaseURL); c.Backup.MailDatabaseURL != "" && (err != nil || u.Scheme != "postgres" && u.Scheme != "postgresql" || u.Host == "") {
+			r.fail("BACKUP_MAIL_DATABASE_URL_FILE: the file holds the mail database's address, postgres://user:password@host:5432/database")
+		}
 	}
 	if c.Backup.Restic != "" && c.Backup.WorkDir == "" {
 		r.fail("BACKUP_WORK_DIR is required with BACKUP_RESTIC")

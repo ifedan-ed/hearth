@@ -5,7 +5,7 @@
 // downloaded. Needs restic (scripts/fetch-restic.sh); skipped
 // without it, as the page then says backups are off.
 import { expect, request, test } from '@playwright/test'
-import { adminPassword, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
+import { adminPassword, confirming, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
 
 // A public key only: nothing in the test can open the key copy, and need
 // not (the Go tests restore the key with its identity).
@@ -143,6 +143,7 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
 
   // Nightly backups switched off: the page says so, and the last backup's
   // "Done" is history, not the healthy green (review 2026-12-15, B3).
+  await confirming(page)
   await nightly.click()
   await expect(nightly).toHaveAttribute('aria-checked', 'false')
   await plan.getByRole('button', { name: 'Save' }).click()

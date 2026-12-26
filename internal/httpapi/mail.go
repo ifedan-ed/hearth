@@ -14,8 +14,10 @@ import (
 	"errors"
 	"hearth/internal/readaudit"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +51,20 @@ func mailUser(id int64, username, email, name, kind string) mailapp.User {
 }
 
 type mailBootOutput struct{ Body mailapp.MailBoot }
+
+// mailForward is where an administrator forwards one of the person's
+// mailboxes (internal/mailadmin forward.go).
+type mailForward struct {
+	Account  int64  `json:"account"`
+	To       string `json:"to"`
+	KeepCopy bool   `json:"keepCopy"`
+}
+
+type mailForwardsOutput struct {
+	Body struct {
+		Forwards []mailForward `json:"forwards"`
+	}
+}
 
 type mailAccountsOutput struct {
 	Body struct {
@@ -422,6 +438,32 @@ func (s *Server) registerMail() {
 			out := &mailAccountsOutput{}
 			out.Body.Accounts = list
 			return out, err
+		})
+
+	// Asked for by Mail's settings alone: it is the mail server's to answer.
+	register(s, reg(huma.Operation{OperationID: "mail-forwards", Method: http.MethodGet, Path: "/mail/forwards",
+		Summary: "Where an administrator forwards your mailboxes' mail"}), Member,
+		func(ctx context.Context, _ *empty) (*mailForwardsOutput, error) {
+			list, err := s.mail.Accounts(ctx, muser(principal(ctx)))
+			if err != nil {
+				return nil, err
+			}
+			own := map[string]int64{}
+			for _, a := range list {
+				if a.Native || a.Owned {
+					own[strings.ToLower(a.Username)] = a.ID
+				}
+			}
+			found, err := s.mailadmin.ForwardsOf(ctx, slices.Sorted(maps.Keys(own)))
+			if err != nil {
+				return nil, err
+			}
+			out := &mailForwardsOutput{}
+			out.Body.Forwards = []mailForward{}
+			for address, f := range found {
+				out.Body.Forwards = append(out.Body.Forwards, mailForward{Account: own[address], To: f.To, KeepCopy: f.KeepCopy})
+			}
+			return out, nil
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-probe", Method: http.MethodGet, Path: "/mail/probe",

@@ -12,12 +12,14 @@
 // to a person, moved to another, or left without one; a person may have
 // several, and no password of the mailbox is asked. Those without a
 // Hearth account are counted in a sentence above the list, each with
-// Assign.
+// Assign. A mailbox's mail may be forwarded, with a copy kept or not, and
+// what was deleted in it put back (DeletedMail.tsx).
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { usePhone } from '../../../lib/media'
-import { ask, Avatar, Button, Dialog, Empty, ErrorText, Field, PasswordField, toast, useAction } from '../../../ui/ui'
+import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, PasswordField, Switch, toast, useAction } from '../../../ui/ui'
+import { DeletedMail } from './DeletedMail'
 import { AddressChips, AddressField, aliasAddresses, gbOf, guardFor, HearthBadge, mbOf, same, unownedSentence, usage, type Domain, type Mailbox } from './parts'
 
 /** A person a mailbox may be assigned to. */
@@ -46,8 +48,8 @@ async function assign(id: string, userId: number) {
   toast(got.connected ? (got.from ? 'Moved' : 'Assigned') : got.note || 'Assigned')
 }
 
-export function MailboxList({ domain, list, reload, creating, onCreated }: {
-  domain: Domain; list: Mailbox[]; reload: () => Promise<void>; creating: boolean; onCreated: () => void
+export function MailboxList({ domain, list, canForward, reload, creating, onCreated }: {
+  domain: Domain; list: Mailbox[]; canForward: boolean; reload: () => Promise<void>; creating: boolean; onCreated: () => void
 }) {
   const [open, setOpen] = useState<Mailbox | null>(null)
   const people = usePeople()
@@ -66,14 +68,14 @@ export function MailboxList({ domain, list, reload, creating, onCreated }: {
                   <span className="muted">{[m.name, usage(m.usedBytes, m.quotaMb), m.aliases?.length ? `${m.aliases.length} ${m.aliases.length === 1 ? 'alias' : 'aliases'}` : ''].filter(Boolean).join(' · ')}</span>
                 </span>
               </button>
-              <span className="badges"><HearthBadge use={m.hearth} notLinked={m.notLinked} /></span>
+              <span className="badges">{m.forward && <Badge>Forwarded</Badge>}<HearthBadge use={m.hearth} notLinked={m.notLinked} /></span>
               {m.notLinked && <Button onClick={() => setOpen(m)}>Assign</Button>}
             </li>
           ))}
         </ul>
       )}
       <NewMailbox domain={domain} people={people} open={creating} onClose={onCreated} onMade={reload} />
-      {open && <MailboxDialog key={open.id} box={open} people={people} onClose={() => setOpen(null)} onChanged={reload} />}
+      {open && <MailboxDialog key={open.id} box={open} canForward={canForward} people={people} onClose={() => setOpen(null)} onChanged={reload} />}
     </>
   )
 }
@@ -136,10 +138,11 @@ function NewMailbox({ domain, people, open, onClose, onMade }: { domain: Domain;
 
 // MailboxDialog is one mailbox: its name, quota and aliases saved
 // together, its address renamed, a new password, and Delete.
-function MailboxDialog({ box, people, onClose, onChanged }: { box: Mailbox; people: Person[]; onClose: () => void; onChanged: () => Promise<void> }) {
+function MailboxDialog({ box, canForward, people, onClose, onChanged }: { box: Mailbox; canForward: boolean; people: Person[]; onClose: () => void; onChanged: () => Promise<void> }) {
   const start = { fullName: box.name, quota: gbOf(box.quotaMb), aliases: aliasAddresses(box.aliases) }
   const [f, setF] = useState(start)
   const [password, setPassword] = useState('')
+  const [deleted, setDeleted] = useState(false)
   const at = box.address.indexOf('@')
   const local = box.address.slice(0, at)
   // The address offered when the person's name changed, else its own.
@@ -225,6 +228,9 @@ function MailboxDialog({ box, people, onClose, onChanged }: { box: Mailbox; peop
             <Button type="submit" busy={act.busy} disabled={name === local || !name}>Rename</Button>
           </form>
         )}
+        {canForward && <Forwarding box={box} onChanged={onChanged} />}
+        <div><Button icon="trash" onClick={() => setDeleted(true)}>Deleted mail</Button></div>
+        {deleted && <DeletedMail id={box.id} address={box.address} onClose={() => setDeleted(false)} />}
         <ErrorText error={act.error} />
         {!box.hearth && (
           <>
@@ -253,5 +259,35 @@ function MailboxDialog({ box, people, onClose, onChanged }: { box: Mailbox; peop
         )}
       </div>
     </Dialog>
+  )
+}
+
+// Forwarding sends a mailbox's mail on to another address, here or
+// elsewhere: the address with Save, a copy kept or not, and Stop.
+function Forwarding({ box, onChanged }: { box: Mailbox; onChanged: () => Promise<void> }) {
+  const [now, setNow] = useState(box.forward ?? null)
+  const [to, setTo] = useState(now?.to ?? '')
+  const [keepCopy, setKeepCopy] = useState(now?.keepCopy ?? true)
+  const save = useAction(async (address: string) => {
+    await api('PUT', `/admin/mail/mailboxes/${box.id}/forward`, { to: address, keepCopy })
+    setNow(address ? { to: address, keepCopy } : null)
+    setTo(address)
+    await onChanged()
+    toast(address ? 'Forwarded' : 'Forwarding stopped')
+  })
+  return (
+    <form className="stack" aria-label="Forwarding" onSubmit={(e) => { e.preventDefault(); void save.run(to.trim().toLowerCase()) }}>
+      <Field label="Forward to" type="email" required maxLength={320} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="name@example.org" value={to}
+        onChange={(e) => setTo(e.target.value)} />
+      <div className="setting">
+        <span className="setting-label">Keep a copy here</span>
+        <Switch label="Keep a copy here" checked={keepCopy} onChange={setKeepCopy} />
+      </div>
+      <ErrorText error={save.error} />
+      <div className="mailadm-removal-actions">
+        <Button type="submit" busy={save.busy} disabled={!to.trim() || (to.trim().toLowerCase() === now?.to && keepCopy === now.keepCopy)}>{now ? 'Save forwarding' : 'Forward'}</Button>
+        {now && <Button disabled={save.busy} onClick={() => void save.run('')}>Stop forwarding</Button>}
+      </div>
+    </form>
   )
 }

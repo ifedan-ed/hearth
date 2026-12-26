@@ -711,6 +711,11 @@ test('administration', async ({ page, baseURL }) => {
     const name = { scan: 'admin-virus-scan', index: 'admin-search-index', apps: 'admin-offered' }[id] ?? `admin-${id}`
     await shot(page, name, () => open(id))
   }
+  await mailBackupFor(page)
+  await shot(page, 'admin-backups-mail', async () => {
+    await open('backups')
+    await page.getByRole('form', { name: 'Hearth Mail' }).scrollIntoViewIfNeeded()
+  })
   await mailFlowFor(page)
   await shot(page, 'admin-mail-flow', () => open('mailboxes?tab=flow'))
   await shot(page, 'admin-mail-check', async () => {
@@ -728,6 +733,22 @@ test('administration', async ({ page, baseURL }) => {
     await page.getByRole('button', { name: /^Add/ }).first().click()
   })
 })
+
+// mailBackupFor answers Administration, Backups with the real page's data
+// and a mail server backed up last night.
+async function mailBackupFor(page: Page) {
+  const night = new Date()
+  night.setUTCHours(2, 40, 0, 0)
+  if (night.getTime() > Date.now()) night.setUTCDate(night.getUTCDate() - 1)
+  const next = new Date(night.getTime() + 86_400_000 - 600_000)
+  await page.route('**/api/v1/admin/backups', async (r) => {
+    const data = await (await r.fetch()).json()
+    data.settings = { ...data.settings, kind: 's3', params: { endpoint: 's3.example.org', bucket: 'hearth-backup' }, schedule: true, hour: 2, minute: 30 }
+    data.mail = { ready: true, plan: { on: true, apart: false, hour: 2, minute: 0 }, next: next.toISOString(),
+      last: { id: 1, kind: 'mail', state: 'done', run: 'sample', started: night.toISOString(), report: { parts: [{ bytes: 3_840_000_000, added: 21_500_000 }] } } }
+    await r.fulfill({ json: data })
+  })
+}
 
 // mailFlowFor answers Administration, Mail flow with a sample server: a
 // message that waits, and a domain with one record missing.

@@ -298,6 +298,11 @@ fi
 # the one folder a backup may go to.
 if [ -x .work/bin/restic ]; then
   export BACKUP_RESTIC="$PWD/.work/bin/restic" BACKUP_WORK_DIR="$work/backup-work" BACKUP_LOCAL_ROOTS="${E2E_BACKUP_ROOT:-$work/backups}"
+  # The mail beside it (web/e2e/backups-mail.spec.ts).
+  if [ -n "${MAIL_TEST_DATABASE_URL:-}" ]; then
+    printf '%s' "$MAIL_TEST_DATABASE_URL" > "$work/mail-database-url"
+    export BACKUP_MAIL_DATABASE_URL_FILE="$work/mail-database-url"
+  fi
 fi
 # The reader's Look up (web/e2e/reader-lookup.spec.ts): the test
 # dictionaries (internal/dict/testdata, made-up definitions in WordNet's

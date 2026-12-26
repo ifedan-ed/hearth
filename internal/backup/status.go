@@ -24,6 +24,8 @@ type Overview struct {
 	Zone       string     `json:"zone"`
 	NextRun    *time.Time `json:"nextRun,omitempty"`
 	NextTest   *time.Time `json:"nextTest,omitempty"`
+	// Mail is Hearth Mail's own backup; nil without a Hearth Mail.
+	Mail *MailOverview `json:"mail,omitempty"`
 	// History: the newest runs, tests and restores, running ones first.
 	History []HistoryRow `json:"history"`
 }
@@ -74,16 +76,23 @@ func (s *Service) Status(ctx context.Context) (Overview, error) {
 	if t := s.NextTest(set); !t.IsZero() {
 		st.NextTest = &t
 	}
-	rows, err := store.New(s.d.Pool).BackupRuns(ctx, store.BackupRunsParams{Kinds: []string{"backup", "test", "restore"}, Lim: 30})
+	if st.Mail, err = s.mailStatus(ctx, set); err != nil {
+		return st, err
+	}
+	rows, err := store.New(s.d.Pool).BackupRuns(ctx, store.BackupRunsParams{Kinds: []string{"backup", "mail", "test", "restore"}, Lim: 30})
 	if err != nil {
 		return st, err
 	}
 	st.History = make([]HistoryRow, len(rows))
 	for i, r := range rows {
-		st.History[i] = HistoryRow{ID: r.ID, Kind: r.Kind, State: r.State, Run: r.RunRef, Started: r.StartedAt, Finished: r.FinishedAt,
-			Error: r.Error, Report: r.Report}
+		st.History[i] = historyRow(r)
 	}
 	return st, nil
+}
+
+func historyRow(r store.BackupRun) HistoryRow {
+	return HistoryRow{ID: r.ID, Kind: r.Kind, State: r.State, Run: r.RunRef, Started: r.StartedAt, Finished: r.FinishedAt,
+		Error: r.Error, Report: r.Report}
 }
 
 // kinds are the targets this deploy offers: a folder on the server only

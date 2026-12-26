@@ -1191,7 +1191,9 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	}
 	a.System = sysinfo.New(sysinfo.Deps{Pool: a.Pool, KV: a.KV, Jobs: a.Jobs, Role: string(cfg.Role), Release: observe.Release(), Requests: observe.RequestTotals,
 		StorageDir: storageDir, Services: services, Grafana: cfg.GrafanaDashboard, Log: a.Log})
-	a.openBackup(box)
+	if err := a.openBackup(box); err != nil {
+		return a, err
+	}
 	a.Stats = stats.New(a.Pool, a.Log, observe.Release())
 	return a, nil
 }

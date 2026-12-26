@@ -19,6 +19,10 @@
 //
 // A new table is in the stream by itself: nothing here names a table.
 //
+// DumpData and LoadData do the same for a PostgreSQL database that is not
+// Hearth's (Hearth Mail's): no migrations, the tables are the ones its own
+// program made.
+//
 // The stream is framed (frame.go) and every table carries its row count and
 // the SHA-256 of its COPY bytes, which Load checks before committing: a
 // damaged or cut stream fails the restore instead of loading half a table.
@@ -31,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"strconv"
 	"strings"
@@ -93,6 +98,17 @@ var skipped = map[string]bool{"public.goose_db_version": true}
 
 // Dump writes the whole database to w as of one snapshot.
 func Dump(ctx context.Context, pool *pgxpool.Pool, w io.Writer) (Summary, error) {
+	return dump(ctx, pool, w, true)
+}
+
+// DumpData writes another program's whole database to w as of one
+// snapshot, for LoadData. A role that may only read is enough.
+func DumpData(ctx context.Context, pool *pgxpool.Pool, w io.Writer) (Summary, error) {
+	return dump(ctx, pool, w, false)
+}
+
+// dump writes the database; ours: it has Hearth's migrations.
+func dump(ctx context.Context, pool *pgxpool.Pool, w io.Writer, ours bool) (Summary, error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return Summary{}, err
@@ -111,8 +127,10 @@ func Dump(ctx context.Context, pool *pgxpool.Pool, w io.Writer) (Summary, error)
 		return sum, err
 	}
 	// The first statement fixes the snapshot; the version is read in it.
-	if err := tx.QueryRow(ctx, `SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied`).Scan(&sum.Header.Migration); err != nil {
-		return sum, fmt.Errorf("dbcopy: schema version: %w", err)
+	if ours {
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied`).Scan(&sum.Header.Migration); err != nil {
+			return sum, fmt.Errorf("dbcopy: schema version: %w", err)
+		}
 	}
 	tables, err := listTables(ctx, tx)
 	if err != nil {
@@ -367,6 +385,139 @@ func loadSome(ctx context.Context, tx pgx.Tx, fr *frameReader, sum *Summary, nam
 	}
 }
 
+// LoadData restores a stream DumpData wrote into pool's database, whose
+// tables the program it belongs to has already made (it was started once
+// and stopped). What is in them is replaced, all in one transaction: on
+// any error the database is as it was. A table or column the program has
+// gained since the backup stays empty; one it no longer has fails the
+// restore, before anything is written over.
+func LoadData(ctx context.Context, pool *pgxpool.Pool, r io.Reader) (Summary, error) {
+	var sum Summary
+	fr := newFrameReader(r)
+	if err := fr.expectJSON(frameHeader, &sum.Header); err != nil {
+		return sum, err
+	}
+	if sum.Header.Format != Format {
+		return sum, fmt.Errorf("dbcopy: stream format %q, want %q", sum.Header.Format, Format)
+	}
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return loadData(ctx, tx, fr, &sum) })
+	return sum, err
+}
+
+// loadData is LoadData's transaction.
+func loadData(ctx context.Context, tx pgx.Tx, fr *frameReader, sum *Summary) error {
+	tables, err := listTables(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if len(tables) == 0 {
+		return errors.New("dbcopy: the database has no tables yet")
+	}
+	fks, err := dropForeignKeys(ctx, tx)
+	if err != nil {
+		return err
+	}
+	here := map[string]map[string]bool{}
+	names := make([]string, len(tables))
+	for i, t := range tables {
+		names[i] = t.Name
+		here[t.Name] = map[string]bool{}
+		for _, c := range t.Columns {
+			here[t.Name][c] = true
+		}
+		if _, err := tx.Exec(ctx, "ALTER TABLE "+t.Name+" DISABLE TRIGGER USER"); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, "TRUNCATE "+strings.Join(names, ", ")); err != nil {
+		return err
+	}
+	err = eachTable(fr, sum, func(t Table) (Table, error) {
+		cols, ok := here[t.Name]
+		if !ok {
+			return t, fmt.Errorf("dbcopy: the backup has table %s, which this database does not", t.Name)
+		}
+		for _, c := range t.Columns {
+			if !cols[c] {
+				return t, fmt.Errorf("dbcopy: the backup has column %s of %s, which this database does not", c, t.Name)
+			}
+		}
+		return copyIn(ctx, tx, fr, t)
+	})
+	if err != nil {
+		return err
+	}
+	for _, s := range sum.Sequences {
+		if _, err := tx.Exec(ctx, "SELECT setval($1::regclass, $2, $3)", s.Name, s.Last, s.IsCalled); err != nil {
+			return fmt.Errorf("dbcopy: sequence %s: %w", s.Name, err)
+		}
+	}
+	for _, n := range names {
+		if _, err := tx.Exec(ctx, "ALTER TABLE "+n+" ENABLE TRIGGER USER"); err != nil {
+			return err
+		}
+	}
+	for _, fk := range fks {
+		if _, err := tx.Exec(ctx, "ALTER TABLE "+fk.table+" ADD CONSTRAINT "+fk.name+" "+fk.def); err != nil {
+			return fmt.Errorf("dbcopy: %s %s: %w", fk.table, fk.name, err)
+		}
+	}
+	return nil
+}
+
+// eachTable reads a stream after its header to its end mark, giving each
+// table to take, which reads its data and end frame; the sequences go into
+// sum.
+func eachTable(fr *frameReader, sum *Summary, take func(Table) (Table, error)) error {
+	for {
+		kind, body, err := fr.next()
+		if err != nil {
+			return err
+		}
+		switch kind {
+		case frameTable:
+			var t Table
+			if err := json.Unmarshal(body, &t); err != nil {
+				return err
+			}
+			got, err := take(t)
+			if err != nil {
+				return err
+			}
+			sum.Tables = append(sum.Tables, got)
+		case frameSequences:
+			if err := json.Unmarshal(body, &sum.Sequences); err != nil {
+				return err
+			}
+		case frameEnd:
+			return nil
+		default:
+			return fmt.Errorf("dbcopy: unexpected frame %q", kind)
+		}
+	}
+}
+
+// Verify reads a whole stream without a database: it must be complete and
+// every table's bytes must match the checksum it was written with.
+func Verify(r io.Reader) (Summary, error) {
+	var sum Summary
+	fr := newFrameReader(r)
+	if err := fr.expectJSON(frameHeader, &sum.Header); err != nil {
+		return sum, err
+	}
+	if sum.Header.Format != Format {
+		return sum, fmt.Errorf("dbcopy: stream format %q, want %q", sum.Header.Format, Format)
+	}
+	err := eachTable(fr, &sum, func(t Table) (Table, error) {
+		h := sha256.New()
+		if _, err := io.Copy(h, fr.dataReader()); err != nil {
+			return t, err
+		}
+		return tableEnd(fr, t, h)
+	})
+	return sum, err
+}
+
 // load is Load's transaction: switches off, copies, switches back on.
 func load(ctx context.Context, tx pgx.Tx, fr *frameReader, sum *Summary) error {
 	tables, err := listTables(ctx, tx)
@@ -476,6 +627,19 @@ func copyIn(ctx context.Context, tx pgx.Tx, fr *frameReader, t Table) (Table, er
 	if _, err := io.Copy(h, data); err != nil {
 		return t, err
 	}
+	end, err := tableEnd(fr, t, h)
+	if err != nil {
+		return t, err
+	}
+	if tag.RowsAffected() != end.Rows {
+		return t, fmt.Errorf("dbcopy: %s: %d rows, the backup says %d", t.Name, tag.RowsAffected(), end.Rows)
+	}
+	return end, nil
+}
+
+// tableEnd reads the frame after a table's data and holds the bytes read
+// (h) against it.
+func tableEnd(fr *frameReader, t Table, h hash.Hash) (Table, error) {
 	var end Table
 	if err := fr.expectJSON(frameTableEnd, &end); err != nil {
 		return t, err
@@ -485,9 +649,6 @@ func copyIn(ctx context.Context, tx pgx.Tx, fr *frameReader, t Table) (Table, er
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != end.SHA256 {
 		return t, fmt.Errorf("dbcopy: %s: checksum %s, the backup says %s", t.Name, got, end.SHA256)
-	}
-	if tag.RowsAffected() != end.Rows {
-		return t, fmt.Errorf("dbcopy: %s: %d rows, the backup says %d", t.Name, tag.RowsAffected(), end.Rows)
 	}
 	return end, nil
 }

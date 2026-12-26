@@ -213,8 +213,9 @@ func (c *Client) roundTrip(ctx context.Context, calls []Invocation) (map[string]
 // (unknownCapability), the whole request unread.
 var errUnknownCapability = errors.New("mailprov: the server does not know the admin capability")
 
-// errUnknownMethod: the server has no such method.
-var errUnknownMethod = errors.New("mailprov: the mail server does not know the method")
+// ErrUnknownMethod: the server has no such method (an older Hearth Mail,
+// another server).
+var ErrUnknownMethod = errors.New("mailprov: the mail server does not know the method")
 
 // ownPrefix is the prefix of the server's own methods under capability cp
 // ("urn:hearth-mail:jmap" gives "hearth-mail:").
@@ -306,7 +307,7 @@ func (c *Client) post(ctx context.Context, cp string, calls []Invocation) (map[s
 			}
 			_ = json.Unmarshal(m[1], &e)
 			if e.Type == "unknownMethod" {
-				return nil, fmt.Errorf("%w: %s", errUnknownMethod, method)
+				return nil, fmt.Errorf("%w: %s", ErrUnknownMethod, method)
 			}
 			return nil, fmt.Errorf("mailprov: %s: %s %s", method, e.Type, e.Description)
 		}
@@ -549,7 +550,7 @@ func (c *Client) CreateAppPassword(ctx context.Context, accountID, description s
 func (c *Client) RevokeAppPassword(ctx context.Context, accountID, id string) error {
 	err := c.call(ctx, "x:AppPassword/set", map[string]any{"accountId": accountID, "destroy": []string{id}}, nil)
 	var se *SetError
-	if (errors.As(err, &se) && se.Type == "notFound") || errors.Is(err, errUnknownMethod) {
+	if (errors.As(err, &se) && se.Type == "notFound") || errors.Is(err, ErrUnknownMethod) {
 		return nil
 	}
 	return err

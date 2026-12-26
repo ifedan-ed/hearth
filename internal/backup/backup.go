@@ -12,6 +12,11 @@
 // leftovers such as thumbnails excluded), Valkey and Passwords'
 // Vaultwarden their own.
 //
+// The mail is Hearth Mail's, in its own database. With that database's
+// address set it is a backup of its own (mail.go): into the same
+// repository, with its own switch, time, runs and history, so either goes
+// on when the other fails or is off.
+//
 // The master key is never in the backup itself: without it the database's
 // sealed secrets and every file encrypted at rest stay closed, so a stolen
 // backup alone opens nothing. Its copy, when an admin gives an age public
@@ -106,9 +111,14 @@ type Deps struct {
 	Notes   *notifications.Service
 	// PIM receives restored calendars and contacts; nil: such a restore
 	// is refused.
-	PIM    *pim.Service
-	Log    *slog.Logger
-	Config config.Backup
+	PIM *pim.Service
+	// MailPool reads Hearth Mail's database (BACKUP_MAIL_DATABASE_URL_FILE);
+	// nil: the mail is not backed up here (mail.go). MailHere: a Hearth
+	// Mail is joined to this Hearth, so the page has something to say.
+	MailPool *pgxpool.Pool
+	MailHere bool
+	Log      *slog.Logger
+	Config   config.Backup
 	// MasterKey is the key itself (for its encrypted copy).
 	MasterKey []byte
 	// DatabaseURL is the server's own, for the restore test's throwaway
@@ -179,6 +189,7 @@ const (
 	kindRun     = "backup.run"
 	kindTest    = "backup.test"
 	kindRestore = "backup.restore"
+	kindMail    = "backup.mail"
 	// runTimeout bounds one run: a first upload of a large store takes
 	// hours; later nights upload only what changed.
 	runTimeout = 12 * time.Hour
@@ -193,6 +204,7 @@ func (s *Service) Register() {
 	// rescheduling and a server that was down catches up.
 	s.d.Jobs.Register(jobs.Kind{Name: kindTick, Every: 5 * time.Minute, Handler: s.tick})
 	s.d.Jobs.Register(jobs.Kind{Name: kindRun, Lane: lane, Timeout: runTimeout, MaxAttempts: 2, Handler: s.runJob})
+	s.d.Jobs.Register(jobs.Kind{Name: kindMail, Lane: lane, Timeout: runTimeout, MaxAttempts: 2, Handler: s.mailJob})
 	s.d.Jobs.Register(jobs.Kind{Name: kindTest, Lane: lane, Timeout: runTimeout, MaxAttempts: 1, Handler: s.testJob})
 	s.d.Jobs.Register(jobs.Kind{Name: kindRestore, Lane: lane, Timeout: runTimeout, MaxAttempts: 1, Handler: s.restoreJob})
 }

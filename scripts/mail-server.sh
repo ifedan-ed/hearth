@@ -350,6 +350,8 @@ echo "mail-server.sh: $image on PostgreSQL ready after $(( ($(date +%s%N) - star
 [ ${#dav[@]} -gt 0 ] && echo "export MAIL_TEST_HEARTH_DAV_URL=$MAIL_TEST_HEARTH_DAV_URL"
 [ -n "$hearthmail" ] && echo "export MAIL_TEST_HEARTH_MAIL=$hearthmail"
 echo "export MAIL_TEST_JMAP_URL=http://$bind:$port MAIL_TEST_MX=$bind:$mx"
+# Its database, as the owner (the tests of the mail's backup).
+echo "export MAIL_TEST_DATABASE_URL=postgres://hearth_mail:$pgpass@$pghost:5432/hearth_mail?sslmode=disable"
 # IMAP and submission only where the plain listeners were made.
 case "$out" in *plain-listeners*) echo "export MAIL_TEST_SMTP=$bind:$smtp MAIL_TEST_IMAP=$bind:$imap" ;; esac
 echo "$out"

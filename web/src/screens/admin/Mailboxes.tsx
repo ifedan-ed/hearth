@@ -12,7 +12,7 @@
 // itself (internal/mailadmin), read and written live through its
 // management API; Limits: the one place its sending limits are changed;
 // Outgoing mail: straight to each recipient's server or through a relay;
-// Mail flow (a chunk of its own): what waits, what happened to a message,
+// Spam: the filter's strength and the senders for everyone; Mail flow: what waits, what happened to a message,
 // whether others accept the mail, who is shut out, and the alarm.
 // Without Hearth Mail connected only Members is shown.
 import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -38,15 +38,18 @@ import './mail/mailadmin.css'
 
 const MailFlow = lazyNamed<{ domains: Domain[] }, typeof import('./mail/flow/MailFlow')>(() => import('./mail/flow/MailFlow'), 'MailFlow')
 
+const Spam = lazyNamed(() => import('./mail/Spam'), 'Spam')
+
 type Settings = Schemas['ProvisioningSettings']
 type Report = Schemas['ReconcileReport']
 
-type Tab = 'members' | 'domains' | 'mailboxes' | 'groups' | 'lists' | 'limits' | 'outgoing' | 'flow'
+type Tab = 'members' | 'domains' | 'mailboxes' | 'groups' | 'lists' | 'limits' | 'outgoing' | 'spam' | 'flow'
 
 const TABS: { id: Tab; title: string }[] = [
   { id: 'members', title: 'Members' }, { id: 'domains', title: 'Domains' }, { id: 'mailboxes', title: 'Mailboxes' },
   { id: 'groups', title: 'Groups' }, { id: 'lists', title: 'Lists' }, { id: 'limits', title: 'Limits' },
-  { id: 'outgoing', title: 'Outgoing mail' }, { id: 'flow', title: 'Mail flow' },
+  { id: 'outgoing', title: 'Outgoing mail' }, { id: 'spam', title: 'Spam' },
+  { id: 'flow', title: 'Mail flow' },
 ]
 
 export function Mailboxes() {
@@ -71,6 +74,7 @@ export function Mailboxes() {
       {tab === 'domains' && <Domains overview={overview.data} reload={overview.reload} />}
       {tab === 'limits' && <Limits />}
       {tab === 'outgoing' && <Outgoing />}
+      {tab === 'spam' && <Suspense fallback={<Loading />}><Spam /></Suspense>}
       {tab === 'flow' && <Suspense fallback={<Loading />}><MailFlow domains={overview.data.domains ?? []} /></Suspense>}
       {(tab === 'mailboxes' || tab === 'groups' || tab === 'lists') && <OnDomain tab={tab} overview={overview.data} />}
     </div>
@@ -109,7 +113,7 @@ function OnDomain({ tab, overview }: { tab: keyof typeof NEW; overview: Overview
       </div>
       {!domain ? null : contents.error ? <ErrorText error={contents.error} /> : !c ? <Loading /> : (
         <>
-          {tab === 'mailboxes' && <MailboxList domain={domain} list={(c.mailboxes ?? []).filter(match)} reload={reload} creating={creating} onCreated={done} />}
+          {tab === 'mailboxes' && <MailboxList domain={domain} list={(c.mailboxes ?? []).filter(match)} canForward={c.canForward} reload={reload} creating={creating} onCreated={done} />}
           {tab === 'groups' && <GroupList domain={domain} list={(c.groups ?? []).filter(match)} mailboxes={addresses} reload={reload} creating={creating} onCreated={done} />}
           {tab === 'lists' && <ListList domain={domain} list={(c.lists ?? []).filter(match)} mailboxes={addresses} reload={reload} creating={creating} onCreated={done} />}
         </>

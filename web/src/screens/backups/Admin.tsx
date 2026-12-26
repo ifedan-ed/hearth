@@ -12,17 +12,16 @@ import { Icon } from '../../ui/icons'
 import { KindFields, splitValues, type Kind } from '../../ui/kindfields'
 import { Badge, Button, Dialog, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { size } from '../files/paths'
+import { MailForm } from './Mail'
+import { StateBadge, pad, partsDetail, type Overview, type Row } from './shared'
 import { scheduleState } from './state'
 import '../settings/settings.css'
 import './backups.css'
 
-type Overview = Schemas['Overview']
 type Plan = Schemas['Plan']
-type Row = Schemas['HistoryRow']
 
 const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const kindLabel: Record<string, string> = { backup: 'Backup', test: 'Restore test', restore: 'Restore' }
-const pad = (n: number) => String(n).padStart(2, '0')
+const kindLabel: Record<string, string> = { backup: 'Backup', mail: 'Mail', test: 'Restore test', restore: 'Restore' }
 
 export function AdminBackups() {
   const { data, setData, error, reload } = useData(() => api<Overview>('GET', '/admin/backups'))
@@ -47,6 +46,7 @@ export function AdminBackups() {
       <Summary data={data} reload={reload} asked={asked} />
       <TargetForm data={data} onSaved={setData} />
       <PlanForm data={data} onSaved={setData} />
+      {data.mail && <MailForm data={data} mail={data.mail} onSaved={setData} asked={asked} />}
       <Contents data={data} />
       <History rows={data.history} />
     </div>
@@ -55,16 +55,6 @@ export function AdminBackups() {
 
 function lastOf(rows: Row[], kind: string) {
   return rows.find((r) => r.kind === kind && r.state !== 'running')
-}
-
-// StateBadge is a run's outcome. While backups are off (stale), a past
-// "Done" is not drawn in the healthy green: it is history, not a sign
-// that the server is backed up.
-function StateBadge({ row, stale }: { row?: Row; stale?: boolean }) {
-  if (!row) return <Badge>Never</Badge>
-  if (row.state === 'running') return <Badge tone="accent">Running</Badge>
-  if (row.state !== 'done') return <Badge tone="warn">Failed</Badge>
-  return stale ? <Badge>Done</Badge> : <Badge tone="ok">Done</Badge>
 }
 
 function Summary({ data, reload, asked }: { data: Overview; reload: () => Promise<unknown>; asked: () => void }) {
@@ -115,7 +105,7 @@ function Summary({ data, reload, asked }: { data: Overview; reload: () => Promis
       )}
       <div className="actions backups-actions">
         <Button kind="primary" icon="archive" disabled={!ready} busy={now.busy} onClick={() => void now.run('run')}>Back up now</Button>
-        <Button icon="check" disabled={!ready || !backup} onClick={() => void now.run('test')}>Test restore now</Button>
+        <Button icon="check" disabled={!ready || (!backup && data.mail?.last?.state !== 'done')} onClick={() => void now.run('test')}>Test restore now</Button>
         <Button icon="restore" disabled={!ready || !backup} onClick={() => setRestoring(true)}>Restore files</Button>
         <Button icon="key" disabled={!ready} busy={kit.busy} onClick={() => void kit.run()}>Restore kit</Button>
       </div>
@@ -131,12 +121,19 @@ function TargetForm({ data, onSaved }: { data: Overview; onSaved: (o: Overview) 
   const [kind, setKind] = useState(s.kind || kinds[0]?.name || '')
   const [values, setValues] = useState<Record<string, string>>(s.params)
   const [checked, setChecked] = useState('')
-  useEffect(() => { setKind(s.kind || kinds[0]?.name || ''); setValues(s.params) }, [s.kind, s.params]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Filled again only when what is stored changed: the page is read again
+  // while a backup runs and after every Save on it, and what is being
+  // typed here must outlive that.
+  const saved = JSON.stringify([s.kind, s.params])
+  useEffect(() => { setKind(s.kind || kinds[0]?.name || ''); setValues(s.params) }, [saved]) // eslint-disable-line react-hooks/exhaustive-deps
   const k = kinds.find((x) => x.name === kind)
   const stored = kind === s.kind ? s.secrets : []
   const save = useAction(async (e: FormEvent) => {
     e.preventDefault()
-    onSaved(await api<Overview>('PUT', '/admin/backups/target', { kind, ...splitValues(k, values) }))
+    const now = await api<Overview>('PUT', '/admin/backups/target', { kind, ...splitValues(k, values) })
+    // A secret just stored does not stay in its field.
+    setValues(now.settings.params)
+    onSaved(now)
     setChecked('')
     toast('Saved')
   })
@@ -179,7 +176,9 @@ function NumberField({ label, value, min, max, onChange, id }: { label: string; 
 
 function PlanForm({ data, onSaved }: { data: Overview; onSaved: (o: Overview) => void }) {
   const [p, setP] = useState<Plan>(data.settings)
-  useEffect(() => setP(data.settings), [data.settings])
+  // As under Where: only when the stored plan itself changed.
+  const saved = JSON.stringify({ ...data.settings, kind: '', params: {}, secrets: [] })
+  useEffect(() => setP(data.settings), [saved]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<Plan>) => setP({ ...p, ...patch })
   const save = useAction(async (e: FormEvent) => {
     e.preventDefault()
@@ -266,15 +265,11 @@ function Contents({ data }: { data: Overview }) {
 // detail is one history row's figures in a few words.
 function detail(r: Row): string {
   const rep = (r.report ?? {}) as Record<string, unknown>
-  if (r.kind === 'backup') {
-    const parts = (rep.parts as { bytes: number; added: number }[] | undefined) ?? []
-    const bytes = parts.reduce((n, p) => n + (p.bytes || 0), 0)
-    const added = parts.reduce((n, p) => n + (p.added || 0), 0)
-    return parts.length ? `${size(bytes)} · ${size(added)} new` : ''
-  }
+  if (r.kind === 'backup' || r.kind === 'mail') return partsDetail(r)
   if (r.kind === 'test') {
     const checked = rep.filesChecked as number | undefined
-    return checked !== undefined ? `${rep.tables ?? 0} tables · ${rep.filesMatched ?? 0}/${checked} files` : ''
+    return [rep.run && checked !== undefined && `${rep.tables ?? 0} tables · ${rep.filesMatched ?? 0}/${checked} files`,
+      !!rep.mail && 'Mail read through'].filter(Boolean).join(' · ')
   }
   // A restore of calendars and contacts makes collections, not a folder.
   if (rep.collections !== undefined) return `${rep.collections} calendars and address books · ${rep.items ?? 0} items`

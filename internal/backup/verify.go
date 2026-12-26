@@ -44,6 +44,8 @@ import (
 //     match the hash the database holds.
 //   - Every other part is read through (Valkey's stream counted, the
 //     Vaultwarden copy unpacked and its database's header checked).
+//   - The mail's newest backup is read through: complete, every table with
+//     the checksum and the rows it was written with (mail.go).
 //
 // Nothing of it touches the live database, file store or Valkey.
 
@@ -62,8 +64,10 @@ type TestReport struct {
 	Rows         int64         `json:"rows"`
 	FilesChecked int           `json:"filesChecked"`
 	FilesMatched int           `json:"filesMatched"`
-	Problems     []string      `json:"problems,omitempty"`
-	Seconds      float64       `json:"seconds"`
+	// Mail is what reading the mail's newest backup through found.
+	Mail     *MailTest `json:"mail,omitempty"`
+	Problems []string  `json:"problems,omitempty"`
+	Seconds  float64   `json:"seconds"`
 }
 
 func (s *Service) testJob(ctx context.Context, raw json.RawMessage) error {
@@ -112,12 +116,23 @@ func (s *Service) test(ctx context.Context, rep *TestReport) error {
 	defer data.close()
 	defer keys.close()
 	m, err := findRun(ctx, data.repo, "")
+	mail, mailErr := findTagged(ctx, data.repo, "part="+mailManifest, "")
+	if errors.Is(err, ErrNoRun) && mailErr == nil {
+		// Only the mail is backed up here.
+		err = nil
+	}
 	if err != nil {
 		return err
+	}
+	if mailErr != nil && !errors.Is(mailErr, ErrNoRun) {
+		return mailErr
 	}
 	rep.Run = m.Run
 	if err := data.repo.Check(ctx, checkSubset); err != nil {
 		rep.Problems = append(rep.Problems, "repository check: "+err.Error())
+	}
+	if mailErr == nil {
+		s.testMail(ctx, data.repo, mail, rep)
 	}
 	scratch, err := s.stageDir("test")
 	if err != nil {

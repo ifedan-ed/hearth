@@ -45,6 +45,8 @@ type backupBrowseOutput struct {
 	}
 }
 
+type backupMailInput struct{ Body backup.MailPlan }
+
 type backupRestoreInput struct{ Body backup.RestoreAsk }
 
 type backupKitOutput struct {
@@ -94,6 +96,19 @@ func (s *Server) registerBackup() {
 		Summary: "Back up now"}), Admin,
 		func(ctx context.Context, _ *empty) (*empty, error) {
 			return &empty{}, s.backup.BackUpNow(ctx, principal(ctx).User.ID)
+		})
+	register(s, huma.Operation{OperationID: "admin-backups-mail", Method: http.MethodPut, Path: "/admin/backups/mail", Tags: tags,
+		Summary: "Whether and when Hearth Mail's mail is backed up"}, AdminFresh,
+		func(ctx context.Context, in *backupMailInput) (*backupStatusOutput, error) {
+			if err := s.backup.SetMail(ctx, in.Body); err != nil {
+				return nil, err
+			}
+			return status(ctx)
+		})
+	register(s, queued(huma.Operation{OperationID: "admin-backups-mail-run", Method: http.MethodPost, Path: "/admin/backups/mail/run", Tags: tags,
+		Summary: "Back up the mail now"}), Admin,
+		func(ctx context.Context, _ *empty) (*empty, error) {
+			return &empty{}, s.backup.BackUpMailNow(ctx, principal(ctx).User.ID)
 		})
 	register(s, queued(huma.Operation{OperationID: "admin-backups-test", Method: http.MethodPost, Path: "/admin/backups/test", Tags: tags,
 		Summary: "Run the restore test now"}), Admin,

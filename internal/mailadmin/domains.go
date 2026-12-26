@@ -36,8 +36,8 @@ type HostedOverview struct {
 }
 
 // HostedDomain is one domain the mail server hosts, as the admin needs it day
-// to day. The server keeps more (certificates, catch-all, branding):
-// that is its console's.
+// to day. The server keeps more (certificates, branding), which its
+// management API alone changes.
 type HostedDomain struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -60,6 +60,9 @@ type HostedDomain struct {
 	// on it, or Hearth's key's account is: never switched off or removed
 	// here.
 	Hearth bool `json:"hearth"`
+	// CatchAll is the mailbox that gets mail to the domain's unknown
+	// addresses; empty: such mail is refused.
+	CatchAll string `json:"catchAll,omitempty"`
 }
 
 // HostedRecord is one DNS record a domain needs, from the server's zone file.
@@ -98,6 +101,7 @@ type domainJSON struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	IsEnabled bool   `json:"isEnabled"`
+	CatchAll  string `json:"catchAllAddress"`
 	DKIM      struct {
 		Type string `json:"@type"`
 	} `json:"dkimManagement"`
@@ -140,7 +144,7 @@ func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
 	}
 	r, err := c.Batch(ctx,
 		mailprov.Invocation{Method: "x:Domain/get", ID: "d", Args: map[string]any{"ids": nil,
-			"properties": []string{"name", "isEnabled", "dkimManagement", "dnsManagement"}}},
+			"properties": []string{"name", "isEnabled", "dkimManagement", "dnsManagement", "catchAllAddress"}}},
 		mailprov.Invocation{Method: "x:DkimSignature/get", ID: "k", Args: map[string]any{"ids": nil, "properties": []string{"domainId", "stage"}}},
 		mailprov.Invocation{Method: "x:Account/get", ID: "a", Args: map[string]any{"ids": []string{key}, "properties": []string{"domainId"}}},
 		mailprov.Invocation{Method: "x:DnsServer/get", ID: "p", Args: map[string]any{"ids": nil, "properties": dnsServerProps}},
@@ -188,7 +192,7 @@ func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
 	}
 	for _, d := range doms.List {
 		dom := HostedDomain{ID: d.ID, Name: d.Name, Enabled: d.IsEnabled, DKIM: strings.ToLower(d.DKIM.Type), DKIMKeys: signing[d.ID],
-			DNS: strings.ToLower(d.DNS.Type), DNSProvider: d.DNS.ServerID, Hearth: inUse.ids[d.ID] || inUse.names[strings.ToLower(d.Name)]}
+			DNS: strings.ToLower(d.DNS.Type), DNSProvider: d.DNS.ServerID, Hearth: inUse.ids[d.ID] || inUse.names[strings.ToLower(d.Name)], CatchAll: d.CatchAll}
 		dom.Publish, dom.PublishError = publishState(dom.DNS, d.ID, tasks.List, failed.List)
 		out.Domains = append(out.Domains, dom)
 	}

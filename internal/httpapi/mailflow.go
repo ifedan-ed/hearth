@@ -13,7 +13,8 @@ import (
 // Administration, Mailboxes, Mail flow (internal/mailadmin): the alarm
 // for when mail stops, the mail that waits, what happened to a message,
 // whether others accept a domain's mail, and the addresses the mail
-// server shuts out.
+// server shuts out; and what goes with a mailbox or a domain: forwarding,
+// the catch-all, spam for everyone, deleted mail put back.
 
 type mailAlarmOutput struct{ Body mailadmin.MailAlarm }
 
@@ -47,6 +48,56 @@ type mailAllowInput struct {
 		// Address is an IP address or a network (192.0.2.0/24).
 		Address string `json:"address" minLength:"1" maxLength:"64"`
 		Note    string `json:"note,omitempty" maxLength:"200"`
+	}
+}
+
+type mailForwardInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body mailadmin.MailboxForward
+}
+
+type mailCatchAllInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		// Address of the mailbox; empty: unknown addresses are refused.
+		Address string `json:"address" maxLength:"320"`
+	}
+}
+
+type mailSpamOutput struct{ Body mailadmin.SpamControl }
+
+type mailSpamStrengthInput struct {
+	Body struct {
+		Strength string `json:"strength" enum:"off,lenient,normal,strict"`
+	}
+}
+
+type mailSpamSenderInput struct {
+	Body struct {
+		// Sender is an address, or a domain for all of its addresses.
+		Sender  string `json:"sender" minLength:"1" maxLength:"253"`
+		Blocked bool   `json:"blocked"`
+	}
+}
+
+type mailDeletedKeptOutput struct{ Body mailadmin.DeletedMailKept }
+
+type mailDeletedKeptInput struct{ Body mailadmin.DeletedMailKept }
+
+type mailDeletedOutput struct{ Body mailadmin.DeletedMail }
+
+type mailPutBackInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		// Messages to put back; none: all of the mailbox's.
+		Messages []string `json:"messages" maxItems:"200"`
+	}
+}
+
+type mailPutBackOutput struct {
+	Body struct {
+		// Asked is how many messages the server is putting back.
+		Asked int `json:"asked"`
 	}
 }
 
@@ -116,5 +167,58 @@ func (s *Server) registerMailFlow() {
 	register(s, op("admin-mail-allowed-remove", http.MethodDelete, "/admin/mail/allowed/{id}", "Take an address off the always-allowed list"), AdminFresh,
 		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
 			return &empty{}, m.Disallow(ctx, actor(principal(ctx)), in.ID)
+		})
+
+	// Forwarding, the catch-all, spam for everyone, deleted mail.
+	register(s, op("admin-mail-mailbox-forward", http.MethodPut, "/admin/mail/mailboxes/{id}/forward", "Forward a mailbox's mail to another address, or stop"), AdminFresh,
+		func(ctx context.Context, in *mailForwardInput) (*empty, error) {
+			return &empty{}, m.SetForward(ctx, actor(principal(ctx)), in.ID, in.Body)
+		})
+	register(s, op("admin-mail-domain-catch-all", http.MethodPut, "/admin/mail/domains/{id}/catch-all", "Send mail to a domain's unknown addresses to a mailbox, or refuse it"), AdminFresh,
+		func(ctx context.Context, in *mailCatchAllInput) (*empty, error) {
+			return &empty{}, m.SetCatchAll(ctx, actor(principal(ctx)), in.ID, in.Body.Address)
+		})
+	register(s, op("admin-mail-spam", http.MethodGet, "/admin/mail/spam", "The spam filter's strength, and the senders refused or let through for everyone"), Admin,
+		func(ctx context.Context, _ *empty) (*mailSpamOutput, error) {
+			c, err := m.Spam(ctx)
+			return &mailSpamOutput{Body: c}, err
+		})
+	register(s, op("admin-mail-spam-strength", http.MethodPut, "/admin/mail/spam", "Set the spam filter's strength"), AdminFresh,
+		func(ctx context.Context, in *mailSpamStrengthInput) (*empty, error) {
+			return &empty{}, m.SetSpamStrength(ctx, actor(principal(ctx)), in.Body.Strength)
+		})
+	sender := op("admin-mail-spam-sender-add", http.MethodPost, "/admin/mail/spam/senders", "Refuse a sender, or always let one through, for everyone")
+	sender.DefaultStatus = http.StatusNoContent
+	register(s, sender, AdminFresh,
+		func(ctx context.Context, in *mailSpamSenderInput) (*empty, error) {
+			return &empty{}, m.AddSpamSender(ctx, actor(principal(ctx)), in.Body.Sender, in.Body.Blocked)
+		})
+	register(s, op("admin-mail-spam-sender-remove", http.MethodDelete, "/admin/mail/spam/senders/{id}", "Take a sender off its list"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, m.RemoveSpamSender(ctx, actor(principal(ctx)), in.ID)
+		})
+	register(s, op("admin-mail-deleted-kept", http.MethodGet, "/admin/mail/deleted-mail", "How long deleted mail is kept"), Admin,
+		func(ctx context.Context, _ *empty) (*mailDeletedKeptOutput, error) {
+			k, err := m.DeletedKept(ctx)
+			return &mailDeletedKeptOutput{Body: k}, err
+		})
+	register(s, op("admin-mail-deleted-kept-set", http.MethodPut, "/admin/mail/deleted-mail", "Keep deleted mail for some days, or not"), AdminFresh,
+		func(ctx context.Context, in *mailDeletedKeptInput) (*empty, error) {
+			return &empty{}, m.SetDeletedKept(ctx, actor(principal(ctx)), in.Body)
+		})
+	register(s, op("admin-mail-mailbox-deleted", http.MethodGet, "/admin/mail/mailboxes/{id}/deleted", "A mailbox's deleted mail that can come back"), Admin,
+		func(ctx context.Context, in *mailDomainPath) (*mailDeletedOutput, error) {
+			p := principal(ctx)
+			d, err := m.Deleted(ctx, actor(p), p.User.ID, in.ID)
+			return &mailDeletedOutput{Body: d}, err
+		})
+	back := op("admin-mail-mailbox-put-back", http.MethodPost, "/admin/mail/mailboxes/{id}/deleted/restore", "Put a mailbox's deleted mail back")
+	back.DefaultStatus = http.StatusOK
+	register(s, back, AdminFresh,
+		func(ctx context.Context, in *mailPutBackInput) (*mailPutBackOutput, error) {
+			out := &mailPutBackOutput{}
+			var err error
+			out.Body.Asked, err = m.PutBack(ctx, actor(principal(ctx)), in.ID, in.Body.Messages)
+			return out, err
 		})
 }

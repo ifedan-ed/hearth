@@ -407,8 +407,8 @@ Only an admin can remove it.
 ## Running Hearth Mail from Hearth
 
 With Hearth Mail connected, Administration > Mailboxes has the tabs
-Domains, Mailboxes, Groups, Lists, Limits, Outgoing mail and Mail flow
-beside Members. Everything there is read from and written to the mail server as
+Domains, Mailboxes, Groups, Lists, Limits, Outgoing mail, Spam and
+Mail flow beside Members. Everything there is read from and written to the mail server as
 you work: Hearth keeps no copy of it. The mail server's other settings
 (TLS, how often the queue is tried) are not in Hearth; see [The mail server's other
 settings](#the-mail-servers-other-settings).
@@ -635,6 +635,64 @@ are removed from it.
 If someone changed the mail server's routing through its management API,
 the tab reads Set by hand on the mail server and lists the rules. They
 stay as they are unless you select Replace and save.
+
+### Forwarding a mailbox
+
+1. Open the Mailboxes tab and select the mailbox.
+2. Type the address under Forward to: here or anywhere else.
+3. Switch Keep a copy here on or off, and select Forward.
+
+Mail that arrives from now on goes to that address. Mail marked as spam is
+not forwarded; it stays in the mailbox's Junk folder. Stop forwarding ends
+it. The list marks the mailbox Forwarded, and its owner sees in Mail >
+Settings where you forward it.
+
+> Note: An older Hearth Mail cannot forward a mailbox: Forward to is then
+> not shown. Update it to have it.
+
+### Taking mail to unknown addresses
+
+Hearth Mail refuses mail to an address that does not exist. To take it
+instead:
+
+1. Open the Domains tab and select the domain.
+2. Under Mail to unknown addresses, choose the mailbox that gets it.
+
+Such a mailbox receives much spam. Choose Refused to go back.
+
+### Setting how strict the spam filter is
+
+1. Open the Spam tab.
+2. Under Spam filter, choose Strict, Normal, Lenient or Off. Strict puts
+   more mail in Junk, Lenient less.
+3. Under Blocked for everyone, add an address or a domain whose mail
+   nobody here is to get. The mail server refuses it.
+4. Under Never spam, add one whose mail is always to reach the Inbox. It
+   counts only when the message proves to come from there (DMARC or SPF),
+   since anyone can write any sender on a message.
+
+People block senders for themselves in Mail > Settings, Rules.
+
+### Putting deleted mail back
+
+Mail deleted for good (emptied from Trash, or removed after its days
+there) can be kept on the mail server for a while. This is off until you
+switch it on:
+
+1. Open the Limits tab and switch on Keep deleted mail to put back.
+2. Set the Days, 30 at first.
+
+Only mail deleted from then on is kept. It counts towards the mailbox's
+quota while it is kept.
+
+To put mail back:
+
+1. Open the Mailboxes tab, select the mailbox, then Deleted mail.
+2. Select Put back beside a message, or Put all back.
+
+The messages return to the folders they were in. You see who each was
+from, when it came and when it was deleted; its subject only in your own
+mailbox. Opening the list is written to the audit log.
 
 ### Knowing when mail stops
 

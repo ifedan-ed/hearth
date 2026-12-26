@@ -24,15 +24,17 @@ import (
 	"hearth/internal/lookback"
 )
 
-const backupUsage = "usage: hearth backup run | test | status | kit\n" +
+const backupUsage = "usage: hearth backup run | mail | test | status | kit\n" +
 	"       hearth backup restore-key --kit FILE --identity FILE --out FILE [--run ID]\n" +
 	"       hearth backup audit-anchors --kit FILE [--run ID]\n" +
 	"       hearth backup restore-server --kit FILE [--run ID] [--vaultwarden-dir DIR] [--skip PART,...] [--look-back]\n" +
+	"       hearth backup restore-mail --database-url-file FILE [--kit FILE] [--run ID]\n" +
 	"       hearth backup look-back-password --username NAME"
 
 // backupCommand is the server's backup (internal/backup; docs/operations.md, "Backups"):
 //
 //	run             back up now, in this process (the page queues it instead)
+//	mail            back up Hearth Mail's mail now, in this process
 //	test            the restore test now
 //	status          the settings, the next runs and the last ones (JSON)
 //	kit             print the restore kit (JSON): where the backup is and its
@@ -51,6 +53,10 @@ const backupUsage = "usage: hearth backup run | test | status | kit\n" +
 //	                the database is closed for good after it: a copy of
 //	                that night to read, which sends nothing
 //	                (docs/look-back.md)
+//	restore-mail    a run of the mail's backup into Hearth Mail's empty
+//	                database: its server started once and stopped, the
+//	                file holding the address of the database's owner. Without
+//	                --kit the backup is the one this server is set up with
 //	look-back-password  a password that signs an administrator in to such
 //	                a copy once
 func backupCommand(args []string) error {
@@ -60,7 +66,7 @@ func backupCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch args[0] {
-	case "run", "test", "status", "kit":
+	case "run", "mail", "test", "status", "kit":
 		a, err := openApp(ctx)
 		if a != nil {
 			defer a.Close()
@@ -72,6 +78,8 @@ func backupCommand(args []string) error {
 		switch args[0] {
 		case "run":
 			out, err = a.Backup.Run(ctx, nil)
+		case "mail":
+			out, err = a.Backup.RunMail(ctx, nil)
 		case "test":
 			out, err = a.Backup.Test(ctx, nil)
 		case "status":
@@ -91,6 +99,8 @@ func backupCommand(args []string) error {
 		return backupAuditAnchors(ctx, args[1:])
 	case "restore-server":
 		return backupRestoreServer(ctx, args[1:])
+	case "restore-mail":
+		return backupRestoreMail(ctx, args[1:])
 	case "look-back-password":
 		return lookBackPassword(ctx, args[1:])
 	}
@@ -258,6 +268,67 @@ func backupRestoreServer(ctx context.Context, args []string) error {
 		return nil
 	}
 	fmt.Fprintln(os.Stderr, "restored run", rep.Run, "; every storage has a new sync epoch")
+	return nil
+}
+
+// backupRestoreMail puts the mail back into Hearth Mail's database.
+func backupRestoreMail(ctx context.Context, args []string) error {
+	fl := flag.NewFlagSet("backup restore-mail", flag.ContinueOnError)
+	urlFile := fl.String("database-url-file", "", "a file with the mail database's address, as its owner (required; /dev/stdin reads it from standard input)")
+	kitFile := fl.String("kit", "", "the restore kit (default: the backup this server is set up with)")
+	run := fl.String("run", "latest", "the run to restore")
+	restic := fl.String("restic", os.Getenv("BACKUP_RESTIC"), "the restic program")
+	work := fl.String("work-dir", os.Getenv("BACKUP_WORK_DIR"), "a folder for restic's cache")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if *urlFile == "" {
+		return errors.New("--database-url-file is required")
+	}
+	address, err := os.ReadFile(*urlFile)
+	if err != nil {
+		return err
+	}
+	pc, err := pgxpool.ParseConfig(strings.TrimSpace(string(address)))
+	if err != nil {
+		return errors.New("--database-url-file: not a database address (postgres://user:password@host:5432/database)")
+	}
+	// One connection, so any other of the same role is the mail server's.
+	pc.MaxConns = 1
+	mail, err := pgxpool.NewWithConfig(ctx, pc)
+	if err != nil {
+		return err
+	}
+	defer mail.Close()
+	var kit *backup.RestoreKit
+	var svc *backup.Service
+	if *kitFile != "" {
+		if *restic == "" || *work == "" {
+			return errors.New("--restic and --work-dir are required")
+		}
+		k, err := readKit(*kitFile)
+		if err != nil {
+			return err
+		}
+		kit, svc = &k, backup.New(backup.Deps{Config: config.Backup{Restic: *restic, WorkDir: *work, Threads: 2}})
+	} else {
+		a, err := openApp(ctx)
+		if a != nil {
+			defer a.Close()
+		}
+		if err != nil {
+			return err
+		}
+		svc = a.Backup
+	}
+	rep, err := svc.RestoreMail(ctx, kit, *run, mail)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	fmt.Fprintln(os.Stderr, "restored the mail of run", rep.Run, "; start the mail server")
 	return nil
 }
 

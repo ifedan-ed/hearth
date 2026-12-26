@@ -41,7 +41,7 @@ test('an admin changes the mail limits in one place', async ({ page, baseURL }, 
 
     // Below Hearth's link size: refused, nothing written.
     await attach.fill('10')
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.locator('.mailadm-limits').getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('alert')).toContainText('at least 10.5 MB, the size above which files are sent as links')
     await shot(page, info, 'maillimits-refused')
     expect((await admin.call('GET', '/admin/mail/limits') as Limits).attachmentMb).toBe(before.attachmentMb)
@@ -49,7 +49,7 @@ test('an admin changes the mail limits in one place', async ({ page, baseURL }, 
     // A new value saved, and there after a reload.
     await attach.fill(String(before.attachmentMb))
     await rcpt.fill(String(next))
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.locator('.mailadm-limits').getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await page.reload()
     await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Limits' }).click()

@@ -4,6 +4,7 @@
 .backups-card { padding: 16px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
 .backups-card h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
 .backups-actions { flex-wrap: wrap; }
+.backups-mail-last { overflow-wrap: anywhere; }
 .backups-keep { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .backups-keep .field { flex: 1 1 120px; min-width: 0; }
 .backups-num input { width: 100%; box-sizing: border-box; }

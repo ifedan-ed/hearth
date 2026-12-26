@@ -2,11 +2,13 @@
 // send (internal/mailadmin limits.go). The values are read live from the
 // server; one it does not answer as a plain number is left empty with
 // "Unavailable" and is not written unless the admin fills it in. Ranges
-// are checked by the server side, whose refusal names the field.
+// are checked by the server side, whose refusal names the field. Under
+// them, how long deleted mail is kept.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Button, ErrorText, Field, Loading, toast, useAction } from '../../../ui/ui'
+import { KeepDeleted } from './DeletedMail'
 
 type Limits = Schemas['MailLimits']
 type Change = Schemas['MailLimitsChange']
@@ -40,6 +42,7 @@ export function Limits() {
   if (error) return <ErrorText error={error} />
   if (!data || !f) return <Loading />
   return (
+    <div className="stack">
     <form className="stack mailadm-limits" onSubmit={(e) => void save.run(e)}>
       <div className="field-pair">
         {FIELDS.map(({ key, label, step }) => (
@@ -51,5 +54,7 @@ export function Limits() {
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
     </form>
+    <KeepDeleted />
+    </div>
   )
 }
