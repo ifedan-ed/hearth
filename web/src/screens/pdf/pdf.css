@@ -262,7 +262,7 @@ dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--
   .pdf-ws.te-open .pdf-panel { display: none; }
   .pdf-actions-grid .btn, .pdf-panel-body .actions .btn { min-height: 44px; }
   .pdf-compare { grid-template-columns: 1fr; }
-  .pdf-home .page-action { width: 100%; }
+  .pdf-home .page-action { flex-wrap: wrap; width: calc(100% - 4px); }
   .pdf-home .page-action > * { flex: 1 1 auto; padding-inline: 8px; }
   .pdf-home .page-action > .only-phone { padding: 0; }
   .pdf-home .page-action > .only-phone > .btn { flex: 1; padding-inline: 8px; }

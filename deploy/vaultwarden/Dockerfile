@@ -1,7 +1,7 @@
-# Passwords' server: Vaultwarden 1.37.5 (AGPL-3.0, unchanged), pinned by
+# Passwords' server: Vaultwarden 1.38.0 (AGPL-3.0, unchanged), pinned by
 # digest. A new version is a new line here, after scripts/test-passwords.sh
 # (Bitwarden's own CLI against Hearth's protocol code) passes on it.
-FROM vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+FROM vaultwarden/server:1.38.0@sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950
 
 # What vault.example serves besides the API (docs/decisions.md,
 # "Passwords: security keys"): not Bitwarden's web vault, which stays

@@ -10,7 +10,8 @@ useDefault = true
 description = "Reviewed test data and constants"
 paths = [
   # The crypto core's test vectors: keys and ciphertexts made for the
-  # tests (crypt/vectors, checked by the Rust and TypeScript suites).
+  # tests (crypt/vectors, checked by the Rust and TypeScript suites), and
+  # Bitwarden's own published ones (bitwarden.json names their source).
   '''(^|/)crypt/vectors/[a-z]+\.json$''',
   # The public links' known answers, made from the format's description
   # (internal/elinks, held equal to the Rust core's).

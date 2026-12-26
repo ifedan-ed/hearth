@@ -8,7 +8,7 @@ const login = (name: string, user: string, uri: string) => {
   const it = blankItem(LOGIN)
   it.id = name
   it.name = name
-  it.login = { username: user, password: 'secret-word', totp: '', uris: [{ uri, match: null }], passwordRevisionDate: null }
+  it.login = { username: user, password: 'secret-word', totp: '', uris: [{ uri, match: null }], passwordRevisionDate: null, passkeys: [], autofillOnPageLoad: null }
   return it
 }
 

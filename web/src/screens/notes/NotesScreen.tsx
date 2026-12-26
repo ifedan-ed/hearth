@@ -371,9 +371,8 @@ function Notes({ path, me }: { path: string; me: number }) {
   }
 
   const pageMenu = (e: React.MouseEvent, info: { id: string; title: string; placed?: boolean }, p?: Page | null) => {
-    const canEdit = current?.notebook.canEdit ?? false
     openMenu(e, [
-      { label: 'Move to section…', icon: 'move', hidden: !canEdit || info.placed, run: () => setDialog({ kind: 'pick', title: `Move “${info.title}” to`, action: 'Move', run: async (to) => {
+      { label: 'Move to section…', icon: 'move', hidden: !canEditHere || info.placed, run: () => setDialog({ kind: 'pick', title: `Move “${info.title}” to`, action: 'Move', run: async (to) => {
         await napi.change(info.id, { sectionId: to })
         void loadPages(section)
         navigate(`/notes/p/${info.id}`)
@@ -401,7 +400,7 @@ function Notes({ path, me }: { path: string; me: number }) {
         setWide(!wide)
       } },
       'sep',
-      { label: 'Delete', icon: 'trash', danger: true, hidden: !canEdit || info.placed, run: async () => {
+      { label: 'Delete', icon: 'trash', danger: true, hidden: !canEditHere || info.placed, run: async () => {
         if (!(await (await choose()).remove({ page: info }))) return
         void loadPages(section)
         if (pageID === info.id) navigate(`/notes/s/${section}`)
@@ -411,7 +410,6 @@ function Notes({ path, me }: { path: string; me: number }) {
 
   const pageHref = (p: PageInfo) => `/notes/p/${p.id}${p.placed ? `?s=${section}` : ''}`
   const openPage = (p: PageInfo) => navigate(pageHref(p))
-  const showList = !pageID
 
   // The section's pages select as every list does (ui/selection); a
   // selection moves, takes out or deletes pages together.
@@ -441,6 +439,7 @@ function Notes({ path, me }: { path: string; me: number }) {
       } },
     ]
   }
+  const bar = <SelectionBar sel={sel} actions={barActions(sel, rows)} label="Selection" />
   return (
     <AppFrame className={`notes-app${pageID ? ' has-page' : ''}`} navigation={
       <AppNavigation label="Notebooks" top={
@@ -489,14 +488,14 @@ function Notes({ path, me }: { path: string; me: number }) {
       {path === '/notes' && allSections.length > 0 &&
         <LandingSection sections={allSections} defaultFolder={defaultFolder} busy={!!(menu || dialog || panel)} landed={landed} />}
       {gone?.path === path ? <NoAccess what={gone.what} /> : <div className="notes-panes">
-        <section className={`notes-list${showList ? ' shown' : ''}`} aria-label="Pages">
+        <section className={`notes-list${pageID ? '' : ' shown'}`} aria-label="Pages">
           {tags ? <Suspense fallback={<Loading />}><TagPages key={tag} tag={tag} pageID={pageID} /></Suspense> : diary ? (
             <Suspense fallback={<Loading />}>
               <DiaryList key={section} section={section} name={!current || current.notebook.sections.length === 1 ? current?.notebook.name ?? 'Diary' : current.name} canEdit={canEditHere}
                 pageID={pageID} pageTitle={page?.id === pageID ? page.title : ''} version={daysNo} bar={barActions} onMenu={pageMenu} onNewPage={() => void newPage()} />
             </Suspense>
           ) : <>
-          {sel.selecting && !foot ? <SelectionBar sel={sel} actions={barActions(sel, rows)} label="Selection" /> : (
+          {sel.selecting && !foot ? bar : (
             <div className="notes-list-head">
               <NavToggle />
               <h1>{current ? current.name : 'Notes'}</h1>
@@ -504,7 +503,7 @@ function Notes({ path, me }: { path: string; me: number }) {
               {rows.length > 0 && <IconButton icon="select" label="Select" onClick={sel.enter} />}
             </div>
           )}
-          {(!sel.selecting || foot) && <SelectionBar sel={sel} actions={barActions(sel, rows)} label="Selection" />}
+          {(!sel.selecting || foot) && bar}
           <ErrorText error={error} />
           {section && sectionError ? <NoAccess what="notebook" error={sectionError} /> : books && books.length === 0 ? (
             <Empty icon="notebook" text="No notebooks yet">

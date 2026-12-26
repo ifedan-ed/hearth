@@ -7,7 +7,7 @@ import { kdfOf } from './account'
 import { b64, fromB64 } from './bytes'
 import { decryptCipher, encryptItem, itemKey, withHistory } from './cipher'
 import {
-  BwError, DEFAULT_KDF, decrypt, decryptFile, decryptText, encrypt, encryptFile, encryptText, forget, newSymKey, rsaDecrypt, rsaEncrypt, rsaGenerate, symKey,
+  BwError, DEFAULT_KDF, decrypt, decryptFile, decryptText, encrypt, encryptFile, encryptText, forget, newSymKey, inV2, rsaDecrypt, rsaEncrypt, rsaGenerate, symKey, unwrapKey, wrapKey,
   type Kdf, type SymKey,
 } from './crypto'
 import type { Collection, Folder, Item, Org, WireCipher, WireSync } from './model'
@@ -53,6 +53,14 @@ export type Member = {
 // Access to a collection, as a member's row or a collection's user shows it.
 export type Access = { id: string; readOnly: boolean; hidePasswords: boolean; manage: boolean }
 
+// KeyChanged: the account has another user key than the one held here (a
+// Bitwarden app changed it), and only the vault password opens it.
+export class KeyChanged extends BwError {
+  constructor() {
+    super('The vault has a new key: enter the vault password')
+  }
+}
+
 export class Vault {
   items: Item[] = []
   folders: Folder[] = []
@@ -62,6 +70,10 @@ export class Vault {
   damaged = 0
   private orgKeys = new Map<string, SymKey>()
   private privateKey: Uint8Array = new Uint8Array()
+  // The public key a V2 account signed as its own.
+  private publicKey: Uint8Array | null = null
+  // New items are sealed whole (a V2 account from security version 2 on).
+  private sealNew = false
   userId = ''
   // The account's key derivation settings (for checks of the vault
   // password: deleting an organisation, a new vault password).
@@ -69,6 +81,11 @@ export class Vault {
   // onChange is told each time the vault's contents were read again (the
   // screens draw anew).
   onChange: (() => void) | null = null
+  // onKeyChanged is told when a reading found another key (KeyChanged).
+  onKeyChanged: (() => void) | null = null
+  // The user key was replaced by the account's new one while the vault was
+  // open or being opened: what Hearth keeps of it is out of date.
+  rekeyed = false
 
   private constructor(
     readonly email: string,
@@ -93,12 +110,17 @@ export class Vault {
   async load(s: WireSync) {
     this.userId = s.profile.id
     this.kdf = kdfOf(s)
-    if (s.profile.privateKey) this.privateKey = await decrypt(this.userKey, s.profile.privateKey)
+    await this.openAccount(s)
     const orgs = s.profile.organizations.filter((o) => o.status === 2 && o.enabled !== false)
     for (const k of this.orgKeys.values()) forget(k)
     this.orgKeys.clear()
-    await Promise.all(orgs.map(async (o) => this.orgKeys.set(o.id, await symKey(await rsaDecrypt(this.privateKey, o.key)))))
-    this.orgs = orgs.map((o) => ({ id: o.id, name: o.name, type: o.type, status: o.status })).sort(byName)
+    // An organisation whose key does not open is left out; the rest of the
+    // vault is there without it.
+    await Promise.all(orgs.map(async (o) => {
+      const k = await rsaDecrypt(this.privateKey, o.key).then(symKey).catch(() => null)
+      if (k) this.orgKeys.set(o.id, k)
+    }))
+    this.orgs = orgs.filter((o) => this.orgKeys.has(o.id)).map((o) => ({ id: o.id, name: o.name, type: o.type, status: o.status })).sort(byName)
     const [folders, collections, items] = await Promise.all([
       Promise.all(s.folders.map(async (f) => ({ id: f.id, name: await decryptText(this.userKey, f.name).catch(() => '?') }))),
       Promise.all(s.collections.filter((c) => this.orgKeys.has(c.organizationId)).map(async (c) => ({
@@ -112,6 +134,40 @@ export class Vault {
     this.items = items.filter((i): i is Item => i !== null).sort(byName)
     this.damaged = items.length - this.items.length
     this.onChange?.()
+  }
+
+  // openAccount opens the account's own keys with the user key held, or
+  // finds that the account has a new one: an app that moves it from V1 to
+  // V2 leaves the new key wrapped by the old, and it is taken over here.
+  private async openAccount(s: WireSync) {
+    const k = s.profile.accountKeys
+    const signing = k?.signatureKeyPair, state = k?.securityState, signed = k?.publicKeyEncryptionKeyPair.signedPublicKey
+    const v2 = signing && state && signed ? { signing: signing.wrappedSigningKey, state: state.securityState, signed } : null
+    const wrapped = v2 ? k!.publicKeyEncryptionKeyPair.wrappedPrivateKey : s.profile.privateKey
+    let key = this.userKey
+    const token = s.userDecryption?.v2UpgradeToken
+    try {
+      if (v2 && key.cbc && token) key = await symKey(await inV2((m) => m.upgradeKey(key.raw, token.wrappedUserKey1, token.wrappedUserKey2)))
+      if (wrapped) this.privateKey = await decrypt(key, wrapped)
+    } catch {
+      throw new KeyChanged()
+    }
+    this.publicKey = null
+    this.sealNew = false
+    if (v2) {
+      // The public key and the security state must be signed by the
+      // account's own key: a server cannot swap them.
+      const a = await inV2((m) => new m.Account(key.raw, wrapped!, v2.signing, v2.signed, v2.state))
+      this.privateKey = a.privateKey() ?? new Uint8Array()
+      this.publicKey = a.publicKey()
+      this.sealNew = a.version() >= 2
+      a.free()
+    }
+    if (key !== this.userKey) {
+      forget(this.userKey)
+      this.userKey = key
+      this.rekeyed = true
+    }
   }
 
   private async decryptOne(c: WireCipher): Promise<Item | null> {
@@ -131,12 +187,32 @@ export class Vault {
   }
 
   async refresh() {
-    await this.load(await fetchSync())
+    try {
+      await this.load(await fetchSync())
+    } catch (e) {
+      if (e instanceof KeyChanged) this.onKeyChanged?.()
+      throw e
+    }
+  }
+
+  // write makes a change under the user key. When it is refused and the
+  // account turns out to have a new key, it is made once more with that.
+  private async write<T>(change: (again: boolean) => Promise<T>): Promise<T> {
+    const held = this.userKey
+    try {
+      return await change(false)
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e
+      await this.refresh()
+      if (this.userKey === held) throw e
+      return change(true)
+    }
   }
 
   // wipe overwrites every key's bytes and drops the decrypted data (lock).
   wipe() {
     this.onChange = null
+    this.onKeyChanged = null
     forget(this.userKey)
     for (const k of this.orgKeys.values()) forget(k)
     this.orgKeys.clear()
@@ -153,20 +229,23 @@ export class Vault {
   async save(it: Item): Promise<Item> {
     const before = it.id ? this.items.find((x) => x.id === it.id) ?? null : null
     const next = withHistory(before, it)
-    const req = await encryptItem(next, this.key(next.orgId), this.userId)
-    let saved: WireCipher
-    if (!next.id) {
-      saved = next.orgId
-        ? await vw<WireCipher>('POST', '/api/ciphers/create', { cipher: req, collectionIds: next.collectionIds })
-        : await vw<WireCipher>('POST', '/api/ciphers', req)
-    } else {
-      saved = await vw<WireCipher>('PUT', `/api/ciphers/${next.id}`, req)
-      if (next.orgId && before && sameSet(before.collectionIds, next.collectionIds) === false) {
-        await vw('PUT', `/api/ciphers/${next.id}/collections`, { collectionIds: next.collectionIds })
-      }
+    const saved = await this.write((again) => this.send(next, again))
+    if (next.orgId && before && !sameSet(before.collectionIds, next.collectionIds)) {
+      await vw('PUT', `/api/ciphers/${next.id}/collections`, { collectionIds: next.collectionIds })
     }
     await this.refresh()
     return this.items.find((x) => x.id === saved.id) ?? next
+  }
+
+  private async send(next: Item, again: boolean): Promise<WireCipher> {
+    // The app that changed the key wrapped the item's key anew.
+    const now = again ? this.items.find((x) => x.id === next.id) : undefined
+    const it = now ? { ...next, keyStr: now.keyStr, src: now.src, revisionDate: now.revisionDate } : next
+    const req = await encryptItem(it, this.key(it.orgId), this.userId, this.sealNew)
+    if (it.id) return vw<WireCipher>('PUT', `/api/ciphers/${it.id}`, req)
+    return it.orgId
+      ? vw<WireCipher>('POST', '/api/ciphers/create', { cipher: req, collectionIds: it.collectionIds })
+      : vw<WireCipher>('POST', '/api/ciphers', req)
   }
 
   // favourite and folder change without re-encrypting anything.
@@ -179,13 +258,16 @@ export class Vault {
     await this.refresh()
   }
 
-  // share moves a personal item into an organisation's collections: it is
-  // encrypted again with the organisation's key. Attachments would need
+  // share moves a personal item into an organisation's collections, field
+  // by field. Its own key, when it has one, is wrapped with the
+  // organisation's; without one every field is encrypted again. Attachments would need
   // their files encrypted again too, so items with attachments stay.
   async share(it: Item, orgId: string, collectionIds: string[]) {
     if (it.attachments.length) throw new BwError('Remove the attachments first, then move the item')
-    const moved: Item = { ...it, orgId, folderId: it.folderId, keyStr: null, collectionIds }
-    const cipher = await encryptItem(moved, this.key(orgId), this.userId)
+    const org = this.key(orgId)
+    const own = it.keyStr ? await unwrapKey(this.userKey, it.keyStr) : null
+    const moved: Item = { ...it, orgId, collectionIds, keyStr: own && (await wrapKey(org, own)), src: own ? it.src : null }
+    const cipher = await encryptItem(moved, org, this.userId, false)
     await vw('PUT', `/api/ciphers/${it.id}/share`, { cipher, collectionIds })
     await this.refresh()
   }
@@ -210,7 +292,7 @@ export class Vault {
     const attKey = await newSymKey()
     const data = await encryptFile(attKey, new Uint8Array(await file.arrayBuffer()))
     const meta = await vw<{ attachmentId: string }>('POST', `/api/ciphers/${it.id}/attachment/v2`, {
-      key: await encrypt(k, attKey.raw), fileName: await encryptText(k, file.name), fileSize: data.length,
+      key: await wrapKey(k, attKey), fileName: await encryptText(k, file.name), fileSize: data.length,
     })
     forget(attKey)
     const form = new FormData()
@@ -231,7 +313,7 @@ export class Vault {
     const res = await transport.raw('GET', u.pathname + u.search)
     if (!res.ok) throw new ApiError(res.status, 'download', 'The attachment could not be read')
     const k = await itemKey(this.key(it.orgId), it.keyStr)
-    const attKey = await symKey(await decrypt(k, a.keyStr))
+    const attKey = await unwrapKey(k, a.keyStr)
     const plain = await decryptFile(attKey, new Uint8Array(await res.arrayBuffer()))
     forget(attKey)
     return new Blob([plain as BlobPart])
@@ -245,10 +327,12 @@ export class Vault {
   // ------------------------------------------------------------ folders --
 
   async saveFolder(f: { id?: string; name: string }) {
-    const body = { name: await encryptText(this.userKey, f.name.trim()) }
-    if (f.id) await vw('PUT', `/api/folders/${f.id}`, body)
-    else await vw('POST', '/api/folders', body)
+    const held = this.userKey
+    const body = { name: await encryptText(held, f.name.trim()) }
+    const saved = f.id ? await vw<Folder>('PUT', `/api/folders/${f.id}`, body) : await vw<Folder>('POST', '/api/folders', body)
     await this.refresh()
+    // The server does not see that a folder's name is under an old key.
+    if (this.userKey !== held) await this.saveFolder({ id: saved.id, name: f.name })
   }
   // Deleting a folder leaves its items, out of any folder.
   async deleteFolder(id: string) {
@@ -261,6 +345,8 @@ export class Vault {
   // importItems adds many items at once, with their folders (made here by
   // name, or existing ones reused).
   async importItems(items: Item[], folderNames: (string | null)[]) {
+    // With the account's key of this moment: an import is one large call.
+    await this.refresh()
     const known = new Map(this.folders.map((f) => [f.name, f.id]))
     const newFolders: string[] = []
     const relations: { key: number; value: number }[] = []
@@ -274,7 +360,7 @@ export class Vault {
         if (at < 0) at = newFolders.push(name) - 1
         relations.push({ key: i, value: at })
       }
-      ciphers.push(await encryptItem({ ...it, orgId: null, keyStr: null }, this.userKey, this.userId))
+      ciphers.push(await encryptItem({ ...it, orgId: null, keyStr: null, src: null }, this.userKey, this.userId, this.sealNew))
     }
     const folders = await Promise.all(newFolders.map(async (n) => ({ name: await encryptText(this.userKey, n) })))
     await vw('POST', '/api/ciphers/import', { ciphers, folders, folderRelationships: relations })
@@ -288,10 +374,10 @@ export class Vault {
   async createOrg(name: string, collection: string) {
     const orgKey = await newSymKey()
     const pair = await rsaGenerate()
-    const mine = await vw<{ publicKey: string }>('GET', `/api/users/${this.userId}/public-key`)
+    const mine = this.publicKey ?? fromB64((await vw<{ publicKey: string }>('GET', `/api/users/${this.userId}/public-key`)).publicKey)
     await vw('POST', '/api/organizations', {
       name: name.trim(), billingEmail: this.email, planType: 0,
-      key: await rsaEncrypt(fromB64(mine.publicKey), orgKey.raw),
+      key: await rsaEncrypt(mine, orgKey.raw),
       collectionName: await encryptText(orgKey, collection.trim()),
       keys: { publicKey: b64(pair.publicKey), encryptedPrivateKey: await encrypt(orgKey, pair.privateKey) },
     })
@@ -371,7 +457,10 @@ export class Vault {
   // changePassword wraps the same user key under a new vault password;
   // nothing else changes (items, "Unlock with Hearth's sign-in").
   async changePassword(oldHash: string, next: { hash: string; stretched: SymKey }) {
-    await vw('POST', '/api/accounts/password', { masterPasswordHash: oldHash, newMasterPasswordHash: next.hash, key: await encrypt(next.stretched, this.userKey.raw) })
+    // First the account's key of this moment: an old one wrapped here would
+    // shut the vault.
+    await this.refresh()
+    await vw('POST', '/api/accounts/password', { masterPasswordHash: oldHash, newMasterPasswordHash: next.hash, key: await wrapKey(next.stretched, this.userKey) })
   }
 
   // accountKey opens an export made "with this account's key"
