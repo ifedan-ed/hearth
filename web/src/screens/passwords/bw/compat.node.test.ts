@@ -3,7 +3,8 @@
 // made and filled by Hearth's own code (account.ts, vault.ts, cipher.ts:
 // what the browser runs) is opened with Bitwarden's official CLI, which
 // must show exactly what Hearth wrote; then the CLI writes, and Hearth's
-// code must read it. Against a throwaway Vaultwarden, straight (the
+// code must read it. For an account on Bitwarden's first encryption, for
+// one on the second (V2), and for one moved while Hearth has it open. Against a throwaway Vaultwarden, straight (the
 // transport replaces Hearth's relay, which only passes calls through).
 //
 // Run by scripts/test-passwords.sh (BW_TEST_* set); skipped otherwise.
@@ -11,13 +12,14 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ApiError } from '../../../api/client'
 import { derive, makeAccount, openUserKey } from './account'
 import { DEFAULT_KDF } from './crypto'
 import { blankItem, CARD, HIDDEN, IDENTITY, LOGIN, NOTE, TEXT, type Item } from './model'
-import { nodeArgon2 } from './testing.node'
+import { moveToV2, nodeArgon2, withTestPair } from './testing.node'
 import { code as totpCode, parseTotp } from './totp'
 import { getSecret, methodsOn, turnOff, turnOn } from './twostep'
-import { fetchSync, useTransport, Vault } from './vault'
+import { fetchSync, KeyChanged, useTransport, Vault } from './vault'
 
 const URL_ = process.env.BW_TEST_VAULTWARDEN_URL ?? ''
 const ADMIN = process.env.BW_TEST_ADMIN_TOKEN ?? ''
@@ -38,13 +40,13 @@ function docker(env: Record<string, string>, script: string, opts: { encoding?: 
   return execFileSync('docker', args, { encoding: 'utf8', stdio: opts.stdio ?? ['ignore', 'pipe', 'pipe'], timeout: 120_000 })
 }
 
-const email = `compat${Date.now()}@vault.hearth.test`
+let email = ''
 const password = 'Fake vault password 4 tests!'
 let token = ''
 
 async function call(method: string, path: string, init: { body?: BodyInit; headers?: Record<string, string> } = {}) {
   const res = await fetch(URL_ + path, { method, body: init.body, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers } })
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`)
+  if (!res.ok) throw new ApiError(res.status, 'vault', `${method} ${path}: ${res.status} ${await res.text()}`)
   return res
 }
 const json = async (method: string, path: string, body?: unknown) => {
@@ -57,7 +59,9 @@ const json = async (method: string, path: string, body?: unknown) => {
 // (internal/vaultwarden): an admin invitation, its verification token,
 // then the registration with the values Hearth's browser code made.
 async function register() {
-  const a = await makeAccount(password, email, DEFAULT_KDF, nodeArgon2)
+  token = ''
+  email = `compat${Date.now()}@vault.hearth.test`
+  const a = await withTestPair(await makeAccount(password, email, DEFAULT_KDF, nodeArgon2))
   const adm = await fetch(URL_ + '/admin', { method: 'POST', body: new URLSearchParams({ token: ADMIN }), redirect: 'manual' })
   const cookie = (adm.headers.get('set-cookie') ?? '').split(';')[0]
   await call('POST', '/admin/invite', { body: JSON.stringify({ email }), headers: { Cookie: cookie, 'Content-Type': 'application/json' } })
@@ -72,9 +76,54 @@ async function register() {
   const tok = await (await call('POST', '/identity/connect/token', {
     body: new URLSearchParams({ grant_type: 'password', scope: 'api offline_access', client_id: 'web', username: email, password: a.authHash,
       device_identifier: crypto.randomUUID(), device_name: 'compat', device_type: '14' }),
-    headers: { 'Bitwarden-Client-Version': '2026.10.0' },
+    headers: { 'Bitwarden-Client-Version': '2026.11.2' },
   })).json()
   token = tok.access_token
+  return a
+}
+
+// signIn signs in again: a new vault password, or a move that ends every
+// session, ended this one.
+async function signIn(pw: string) {
+  const { hash } = await derive(pw, email, DEFAULT_KDF, nodeArgon2)
+  token = ''
+  const tok = await (await call('POST', '/identity/connect/token', {
+    body: new URLSearchParams({ grant_type: 'password', scope: 'api offline_access', client_id: 'web', username: email, password: hash,
+      device_identifier: crypto.randomUUID(), device_name: 'compat', device_type: '14' }),
+    headers: { 'Bitwarden-Client-Version': '2026.11.2' },
+  })).json()
+  token = tok.access_token
+}
+
+async function openVault(pw = password): Promise<Vault> {
+  const sync = await fetchSync()
+  return Vault.open(email, await openUserKey(sync, email, pw, nodeArgon2), sync)
+}
+
+function straight() {
+  useTransport({
+    json: async (m, p, b) => json(m, p, b),
+    raw: (m, p, b) => call(m, p, { body: b }),
+  })
+}
+
+// cli makes a state folder for bw and signs it in.
+function cli() {
+  home = mkdtempSync(join(DIR, 'bw-'))
+  docker({ PW: password, EMAIL: email }, `bw config server ${URL_} >/dev/null && bw login "$EMAIL" "$PW" --raw >/dev/null`)
+}
+function dropCli() {
+  // The CLI writes its state as root: removed from inside a container.
+  if (home) docker({}, 'rm -rf /tmp/bw/* /tmp/bw/.[!.]*', { stdio: 'ignore' })
+  if (home) rmSync(home, { recursive: true, force: true })
+  home = ''
+}
+const bwItems = () => JSON.parse(bw('bw sync >/dev/null && bw list items')) as Record<string, any>[]
+const wire = async (name: string, v: Vault) => (await fetchSync()).ciphers.find((c) => c.id === v.items.find((i) => i.name === name)!.id)!
+
+const PASSKEY = {
+  credentialId: 'b9f2d5c0-1111-4222-8333-444455556666', keyType: 'public-key', keyAlgorithm: 'ECDSA', keyCurve: 'P-256', keyValue: 'AAECAwQFBgcICQ', rpId: 'example.test',
+  userHandle: 'AQID', userName: 'ada', counter: '7', rpName: 'Example', userDisplayName: 'Ada', discoverable: 'true', creationDate: '2026-12-01T10:00:00.000Z',
 }
 
 // bw runs Bitwarden's CLI, signed in to this account, with the script
@@ -84,28 +133,20 @@ function bw(script: string): string {
   return docker({ PW: password }, `export BW_SESSION=$(bw unlock "$PW" --raw 2>/dev/null) && ${script}`)
 }
 
-run('Bitwarden CLI and Hearth on one vault', () => {
+for (const v2 of [false, true]) run(`Bitwarden CLI and Hearth on one vault, encryption ${v2 ? 2 : 1}`, () => {
   let v: Vault
 
   beforeAll(async () => {
-    useTransport({
-      json: async (m, p, b) => json(m, p, b),
-      raw: (m, p, b) => call(m, p, { body: b }),
-    })
+    straight()
     await register()
-    home = mkdtempSync(join(DIR, 'bw-'))
-    docker({ PW: password, EMAIL: email }, `bw config server ${URL_} >/dev/null && bw login "$EMAIL" "$PW" --raw >/dev/null`)
+    if (v2) await moveToV2(json, email, password, true)
+    cli()
     // Hearth opens the vault as the browser does: the wrapped key from the
     // sync, opened with the vault password.
-    const sync = await fetchSync()
-    v = await Vault.open(email, await openUserKey(sync, email, password, nodeArgon2), sync)
+    v = await openVault()
   }, 180_000)
 
-  afterAll(() => {
-    // The CLI writes its state as root: removed from inside a container.
-    if (home) docker({}, 'rm -rf /tmp/bw/* /tmp/bw/.[!.]*', { stdio: 'ignore' })
-    if (home) rmSync(home, { recursive: true, force: true })
-  })
+  afterAll(dropCli)
 
   it('bw shows what Hearth wrote', async () => {
     await v.saveFolder({ name: 'Wörk' })
@@ -113,7 +154,7 @@ run('Bitwarden CLI and Hearth on one vault', () => {
     const login = blankItem(LOGIN, { folderId: folder.id })
     login.name = 'Example mail'
     login.notes = 'line one\nline two ✓'
-    login.login = { username: 'ada@example.test', password: 'first-Pa55', totp: 'JBSWY3DPEHPK3PXP', uris: [{ uri: 'https://mail.example.test', match: 1 }], passwordRevisionDate: null }
+    login.login = { username: 'ada@example.test', password: 'first-Pa55', totp: 'JBSWY3DPEHPK3PXP', uris: [{ uri: 'https://mail.example.test', match: 1 }], passwordRevisionDate: null, passkeys: [PASSKEY], autofillOnPageLoad: null }
     login.fields = [{ name: 'PIN', value: '0420', type: HIDDEN, linkedId: null }, { name: 'Plan', value: 'family', type: TEXT, linkedId: null }]
     let saved = await v.save(login)
     // A second save with a new password puts the old one in its history.
@@ -130,14 +171,25 @@ run('Bitwarden CLI and Hearth on one vault', () => {
     note.name = 'Fake note'
     note.notes = 'Nothing real'
     await v.save(note)
+    const passport = blankItem(8)
+    passport.name = 'Fake passport'
+    passport.other = { ...passport.other!, surname: 'Example', passportNumber: 'X0000000' }
+    await v.save(passport)
     await v.attach(v.items.find((i) => i.name === 'Example mail')!, new File(['attached text'], 'fake.txt'))
     await v.createOrg('Fake family', 'Shared')
     const shared = blankItem(LOGIN, { orgId: v.orgs[0].id, collectionIds: [v.collections[0].id] })
     shared.name = 'Shared router'
-    shared.login = { username: 'admin', password: 'router-Pa55', totp: '', uris: [], passwordRevisionDate: null }
+    shared.login = { username: 'admin', password: 'router-Pa55', totp: '', uris: [], passwordRevisionDate: null, passkeys: [], autofillOnPageLoad: null }
     await v.save(shared)
+    const moving = blankItem(LOGIN)
+    moving.name = 'Moved to the family'
+    moving.login = { ...login.login, uris: [{ uri: 'https://moved.example.test', match: null }] }
+    await v.share(await v.save(moving), v.orgs[0].id, [v.collections[0].id])
+    // Sealed whole in a V2 account's own items, never in an organisation.
+    expect(typeof (await wire('Example mail', v)).data === 'string').toBe(v2)
+    expect((await wire('Moved to the family', v)).name).toMatch(/^2\./)
 
-    const items = JSON.parse(bw('bw sync >/dev/null && bw list items')) as Record<string, any>[]
+    const items = bwItems()
     const byName = (n: string) => items.find((i) => i.name === n)!
     const mail = byName('Example mail')
     expect(mail.login.username).toBe('ada@example.test')
@@ -150,6 +202,9 @@ run('Bitwarden CLI and Hearth on one vault', () => {
     expect(mail.attachments[0].fileName).toBe('fake.txt')
     expect(byName('Fake card').card).toMatchObject({ number: '4111111111111111', code: '123', brand: 'Visa' })
     expect(byName('Fake identity').identity).toMatchObject({ firstName: 'Ada', city: 'Lagos' })
+    expect(mail.login.fido2Credentials[0]).toMatchObject({ rpId: 'example.test', keyValue: 'AAECAwQFBgcICQ', counter: '7', discoverable: 'true' })
+    expect(byName('Moved to the family').login).toMatchObject({ password: 'first-Pa55', uris: [{ uri: 'https://moved.example.test' }], fido2Credentials: [{ rpId: 'example.test' }] })
+    expect(byName('Fake passport').passport).toMatchObject({ surname: 'Example', passportNumber: 'X0000000' })
     expect(byName('Fake note').notes).toBe('Nothing real')
     expect(byName('Shared router').login.password).toBe('router-Pa55')
     expect(byName('Shared router').organizationId).toBe(v.orgs[0].id)
@@ -179,6 +234,16 @@ run('Bitwarden CLI and Hearth on one vault', () => {
     expect(got.fields[0]).toMatchObject({ name: 'Secret field', value: 's3cret', type: 1 })
     expect(v.folders.map((f) => f.name)).toContain('Von bw')
     expect(v.damaged).toBe(0)
+
+    // Each changes what the other wrote, and the other reads that.
+    await v.save({ ...got, notes: 'changed by Hearth' })
+    expect(bwItems().find((i) => i.name === 'Written by bw')).toMatchObject({ notes: 'changed by Hearth', login: { password: 'cli-Pa55', uris: [{ uri: 'https://cli.example.test' }] } })
+    const mail = v.items.find((i) => i.name === 'Example mail')!
+    bw(`bw get item ${mail.id} | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const i=JSON.parse(s);i.notes="changed by bw";console.log(Buffer.from(JSON.stringify(i)).toString("base64"))})' | bw edit item ${mail.id} >/dev/null`)
+    await v.refresh()
+    const back = v.items.find((i) => i.id === mail.id)!
+    expect(back).toMatchObject({ notes: 'changed by bw', login: { password: 'second-Pa55', passkeys: [{ rpId: 'example.test', counter: '7' }] } })
+    expect(await (await v.download(back, back.attachments[0].id)).text()).toBe('attached text')
   }, 300_000)
 
   // Two-step login turned on with Hearth's code (twostep.ts): Bitwarden's
@@ -212,5 +277,82 @@ run('Bitwarden CLI and Hearth on one vault', () => {
     await turnOff(hash)
     expect((await methodsOn()).authenticator).toBe(false)
     expect(login('')).toBe('signed-in')
+  }, 300_000)
+
+  it('a new vault password opens it in bw and in Hearth', async () => {
+    const next = 'Another fake vault password!'
+    const { hash } = await derive(password, email, DEFAULT_KDF, nodeArgon2)
+    await v.changePassword(hash, await derive(next, email, DEFAULT_KDF, nodeArgon2))
+    expect(docker({ PW: next, EMAIL: email }, 'bw logout >/dev/null 2>&1; export BW_SESSION=$(bw login "$EMAIL" "$PW" --raw) && bw list items')).toContain('second-Pa55')
+    await signIn(next)
+    expect((await openVault(next)).items.map((i) => i.name)).toContain('Example mail')
+  }, 300_000)
+})
+
+// An account a Bitwarden app moves to V2 while Hearth has it open.
+run('an account moved to encryption 2 under an open vault', () => {
+  afterAll(dropCli)
+
+  // filled is a V1 account with an item with an attachment and an
+  // organisation with one item.
+  async function filled(): Promise<Vault> {
+    straight()
+    await register()
+    const v = await openVault()
+    const it = blankItem(LOGIN)
+    it.name = 'Old item'
+    it.login!.password = 'old-Pa55'
+    it.login!.uris = [{ uri: 'https://old.example.test', match: null }]
+    await v.attach(await v.save(it), new File(['attached text'], 'fake.txt'))
+    await v.createOrg('Fake family', 'Shared')
+    await v.save({ ...blankItem(NOTE, { orgId: v.orgs[0].id, collectionIds: [v.collections[0].id] }), name: 'Family note' })
+    return v
+  }
+
+  it('with an upgrade token: Hearth takes the new key and the edit is saved', async () => {
+    const v = await filled()
+    const old = v.items.find((i) => i.name === 'Old item')!
+    await moveToV2(json, email, password, true)
+    // The vault still holds the old key and the old copy of the item.
+    await v.save({ ...old, notes: 'typed before the move' })
+    expect(v.rekeyed).toBe(true)
+    expect(v.userKeyBytes.length).toBeGreaterThan(64)
+    await v.saveFolder({ name: 'After' })
+    await v.save({ ...blankItem(NOTE), name: 'New item' })
+    expect([v.damaged, v.orgs.length, v.items.length]).toEqual([0, 1, 3])
+    cli()
+    const items = bwItems()
+    const mine = items.find((i) => i.name === 'Old item')!
+    expect(mine).toMatchObject({ notes: 'typed before the move', login: { password: 'old-Pa55', uris: [{ uri: 'https://old.example.test' }] } })
+    expect(items.map((i) => i.name).sort()).toEqual(['Family note', 'New item', 'Old item'])
+    expect(bw(`bw get attachment fake.txt --itemid ${mine.id} --raw`)).toBe('attached text')
+    expect(bw('bw list folders')).toContain('After')
+  }, 300_000)
+
+  it('a folder saved with the old key is saved again with the new', async () => {
+    const v = await filled()
+    await moveToV2(json, email, password, true)
+    await v.saveFolder({ name: 'Just then' })
+    expect(v.folders.map((f) => f.name)).toEqual(['Just then'])
+  }, 300_000)
+
+  it('without one: only the vault password opens it, the API key still signs in', async () => {
+    const v = await filled()
+    const { hash } = await derive(password, email, DEFAULT_KDF, nodeArgon2)
+    const api = (await json('POST', '/api/accounts/api-key', { masterPasswordHash: hash })) as { apiKey: string }
+    await moveToV2(json, email, password, false)
+    token = ''
+    const tok = await (await call('POST', '/identity/connect/token', {
+      body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'api', client_id: `user.${v.userId}`, client_secret: api.apiKey,
+        device_identifier: crypto.randomUUID(), device_name: 'compat', device_type: '14' }),
+      headers: { 'Bitwarden-Client-Version': '2026.11.2' },
+    })).json()
+    token = tok.access_token
+    let told = false
+    v.onKeyChanged = () => { told = true }
+    await expect(v.refresh()).rejects.toThrow(KeyChanged)
+    expect(told).toBe(true)
+    const again = await openVault()
+    expect(again.items.map((i) => i.name).sort()).toEqual(['Family note', 'Old item'])
   }, 300_000)
 })

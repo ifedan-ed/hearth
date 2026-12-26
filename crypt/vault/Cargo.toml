@@ -1,0 +1,30 @@
+[package]
+name = "hearth-vault-wasm"
+description = "Bitwarden's second account encryption (V2) for Passwords in the browser, through wasm-bindgen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Every primitive is an established crate (RustCrypto; COSE and CBOR from
+# coset and ciborium, the crates Bitwarden's own clients use): this crate
+# only puts them together the way Bitwarden's formats say.
+[dependencies]
+aes = "0.9"
+aes-gcm = "0.11"
+cbc = { version = "0.2", features = ["alloc"] }
+chacha20poly1305 = "0.11"
+xaes-256-gcm = { version = "0.1", default-features = false, features = ["alloc"] }
+hmac = "0.13"
+sha2 = "0.11"
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "zeroize"] }
+coset = "0.4.2"
+ciborium = "0.2"
+serde_json = "1"
+base64 = "0.22"
+zeroize = "1"
+wasm-bindgen = "=0.2.130"
+# The browser's crypto.getRandomValues as the random source.
+getrandom = { version = "0.4", features = ["wasm_js"] }

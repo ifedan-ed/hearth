@@ -6,6 +6,9 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { expect, test, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
+import { makeAccount } from '../src/screens/passwords/bw/account'
+import { b64 } from '../src/screens/passwords/bw/bytes'
+import { moveToV2, nodeArgon2, withTestPair } from '../src/screens/passwords/bw/testing.node'
 import { api, isPhone, makeUser, nav, password, shot, signIn, signedIn, signOut, totp, unique, watchPolicy } from './helpers'
 
 test.skip(!process.env.TEST_VAULTWARDEN_URL, 'no test Vaultwarden (scripts/test.sh --keep)')
@@ -740,6 +743,91 @@ test('two-factor: security keys for Bitwarden apps', async ({ page, context }, i
   expect((await grant()).status).toBe(200)
 
   expectNoSecrets(sent)
+})
+
+// movableVault makes a person with a vault the test can move to Bitwarden's
+// second encryption, as one of its apps would, straight at Vaultwarden.
+async function movableVault(page: Page, info: TestInfo, base: string) {
+  const name = unique(info, base), email = `${name}@vault.hearth.test`
+  await makeUser(info.project.use.baseURL!, name)
+  const a = await withTestPair(await makeAccount(VAULT_PW, email, { type: 0, iterations: 600_000 }, nodeArgon2))
+  const me = await api(info.project.use.baseURL!, name, password)
+  await me.call('POST', '/passwords/account', {
+    authHash: a.authHash, wrappedUserKey: a.wrappedUserKey, publicKey: a.publicKey, wrappedPrivateKey: a.wrappedPrivateKey, kdf: a.kdf,
+    unlockWithSignin: true, userKey: b64(a.userKey.raw),
+  })
+  await me.dispose()
+  const vault = process.env.TEST_VAULTWARDEN_PUBLIC_URL!
+  const res = await page.request.post(vault + '/identity/connect/token', {
+    form: { grant_type: 'password', scope: 'api offline_access', client_id: 'web', username: email, password: a.authHash,
+      device_identifier: crypto.randomUUID(), device_name: 'test', device_type: '14' },
+    headers: { 'Bitwarden-Client-Version': '2026.11.2' },
+  })
+  expect(res.status()).toBe(200)
+  const { access_token } = await res.json()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto('/passwords')
+  await expect(page.getByRole('heading', { name: 'All items', level: 1 })).toBeVisible({ timeout: 30_000 })
+  const move = (keep: boolean) => moveToV2(async (method, path, data) => {
+    const r = await page.request.fetch(vault + path, { method, data, headers: { Authorization: `Bearer ${access_token}` } })
+    expect(r.ok(), await r.text()).toBe(true)
+    const text = await r.text()
+    return text ? JSON.parse(text) : undefined
+  }, email, VAULT_PW, keep)
+  return move
+}
+
+test('an app moves the open vault to the second encryption: the edit is saved', async ({ page }, info) => {
+  test.setTimeout(240_000)
+  const policy = watchPolicy(page)
+  const move = await movableVault(page, info, 'pwmove')
+  await newItem(page, 'Login')
+  await page.getByLabel('Name', { exact: true }).fill('Fake mail')
+  await page.getByLabel('Password', { exact: true }).fill('Fake-Login-Pa55word!')
+  await save(page)
+  // An edit begun before the move and saved after it.
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Notes').fill('typed before the move')
+  await move(true)
+  const resealed = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/passwords/settings'))
+  await save(page)
+  expect((await resealed).status()).toBe(200)
+  await expect(page.getByText('typed before the move')).toBeVisible()
+
+  // What is made now is sealed whole; Hearth's sign-in opens the vault
+  // with the new key.
+  const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/ciphers'))
+  await newItem(page, 'Card')
+  await page.getByLabel('Name', { exact: true }).fill('Fake card')
+  await page.getByLabel('Number', { exact: true }).fill('4111111111111111')
+  await save(page)
+  expect(JSON.parse((await made).postData()!)).toMatchObject({ name: null, data: expect.stringContaining('format_version') })
+  await page.goto('/passwords')
+  const list = page.getByRole('list', { name: 'Items' })
+  await expect(list.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 })
+  await list.getByRole('link', { name: /Fake card/ }).click()
+  await expect(page.getByText('Changed ')).toBeVisible()
+  await page.getByRole('button', { name: 'Show number' }).click()
+  await expect(page.getByText('4111111111111111')).toBeVisible()
+  expect(policy).toEqual([])
+})
+
+test('an app gives the vault a new key: the vault password is asked once', async ({ page }, info) => {
+  test.setTimeout(240_000)
+  const move = await movableVault(page, info, 'pwrekey')
+  await newItem(page, 'Secure note')
+  await page.getByLabel('Name', { exact: true }).fill('Fake note')
+  await save(page)
+  await move(false)
+  await page.getByRole('button', { name: 'Add to favourites' }).click()
+  await expect(page.getByRole('heading', { name: 'Passwords is locked' })).toBeVisible()
+  await page.getByLabel('Vault password').fill(VAULT_PW)
+  const resealed = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/passwords/settings'))
+  await page.getByRole('button', { name: 'Unlock with vault password' }).click()
+  expect((await resealed).status()).toBe(200)
+  await page.goto('/passwords')
+  await expect(page.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake note/ })).toBeVisible({ timeout: 30_000 })
 })
 
 test('sharing through an organisation between two people', async ({ page, browser }, info) => {

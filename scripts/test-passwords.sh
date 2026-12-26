@@ -4,7 +4,9 @@
 # vault, against a throwaway Vaultwarden (the image deploy/vaultwarden
 # pins). Hearth makes the account and writes every kind of item, a
 # folder, an attachment and an organisation's item; the CLI must show
-# all of it as written. Then the CLI writes, and Hearth must read it
+# all of it as written. Then the CLI writes, and Hearth must read it: on
+# an account of Bitwarden's first encryption, of its second, and one moved
+# from the first to the second while Hearth has it open
 # (web/src/screens/passwords/bw/compat.node.test.ts).
 #
 # The CLI accepts only https, so Vaultwarden serves TLS here with a
@@ -37,11 +39,12 @@ token=$(head -c 32 /dev/urandom | base64 | tr -d '/+=')
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 docker run -d --name "$name" -p "127.0.0.1:$port:80" --tmpfs /data -v "$work:/ssl:ro" \
   -e ROCKET_TLS='{certs="/ssl/cert.pem",key="/ssl/key.pem"}' -e DOMAIN="https://localhost:$port" \
-  -e ADMIN_TOKEN="$token" -e SIGNUPS_ALLOWED=false -e INVITATIONS_ALLOWED=false -e WEB_VAULT_ENABLED=false "$vwimage" >/dev/null
+  -e ADMIN_TOKEN="$token" -e SIGNUPS_ALLOWED=false -e INVITATIONS_ALLOWED=false -e WEB_VAULT_ENABLED=false \
+  -e LOGIN_RATELIMIT_MAX_BURST=1000 -e ADMIN_RATELIMIT_MAX_BURST=1000 "$vwimage" >/dev/null
 until curl -fsS --cacert "$work/cert.pem" "https://localhost:$port/alive" >/dev/null 2>&1; do sleep 0.3; done
 
-# The Argon2id the browser gets from Hearth's Rust core.
-[ -f web/src/crypt/pkg/hearth_crypt_wasm_bg.wasm ] || scripts/build-crypt.sh >/dev/null
+# What the browser gets from Rust: Argon2id, and the second encryption.
+[ -f web/src/crypt/pkg/hearth_vault_wasm_bg.wasm ] || scripts/build-crypt.sh >/dev/null
 
 cd web
 NODE_EXTRA_CA_CERTS="$work/cert.pem" BW_TEST_VAULTWARDEN_URL="https://localhost:$port" BW_TEST_ADMIN_TOKEN="$token" \

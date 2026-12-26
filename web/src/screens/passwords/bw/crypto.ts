@@ -16,11 +16,16 @@
 //                    key; organisation keys wrapped for it with RSA-OAEP
 //                    SHA-1 ("4." cipher strings)
 //
+// That is the first account encryption (V1). In the second (V2) the user
+// key is a COSE key and its cipher strings start with "7.": ./v2.ts does
+// those, and the functions here choose by the key and the string.
+//
 // Keys live in memory only. A SymKey keeps its raw bytes so it can be
 // handed to "Unlock with Hearth's sign-in" and overwritten on lock; the
 // CryptoKeys made from them are not extractable.
 import { ApiError } from '../../../api/client'
 import { b64, concat, fromB64, utf8, fromUtf8 } from './bytes'
+import { v2, type V2 } from './v2'
 
 const subtle = () => globalThis.crypto.subtle
 
@@ -30,16 +35,44 @@ export function random(n: number): Uint8Array {
 
 // ----------------------------------------------------------------- keys --
 
-// SymKey is an AES-256-CBC key with its HMAC-SHA256 key (64 bytes in all).
-export type SymKey = { raw: Uint8Array; enc: CryptoKey; mac: CryptoKey }
+// SymKey is an AES-256-CBC key with its HMAC-SHA256 key (64 bytes in all),
+// or a V2 user key: raw is then its padded COSE key, always longer, and
+// cbc is null.
+export type SymKey = { raw: Uint8Array; cbc: { enc: CryptoKey; mac: CryptoKey } | null }
+
+const V1_LEN = 64
 
 export async function symKey(raw: Uint8Array): Promise<SymKey> {
-  if (raw.length !== 64) throw new BwError('A vault key must be 64 bytes')
+  if (raw.length > V1_LEN) {
+    await inV2((m) => m.keyId(raw))
+    return { raw, cbc: null }
+  }
+  if (raw.length !== V1_LEN) throw new BwError('A vault key must be 64 bytes')
   const [enc, mac] = await Promise.all([
     subtle().importKey('raw', raw.slice(0, 32) as BufferSource, 'AES-CBC', false, ['encrypt', 'decrypt']),
     subtle().importKey('raw', raw.slice(32) as BufferSource, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']),
   ])
-  return { raw, enc, mac }
+  return { raw, cbc: { enc, mac } }
+}
+
+// inV2 runs one of the V2 module's functions; its refusals are BwErrors.
+export async function inV2<T>(f: (m: V2) => T): Promise<T> {
+  const m = await v2()
+  try {
+    return f(m)
+  } catch (e) {
+    throw new BwError(e instanceof Error ? e.message : String(e))
+  }
+}
+
+// keyId names a key as the server does, so that it can refuse a value
+// made with a key the account no longer has. A V1 key's id is its COSE
+// thumbprint (RFC 9679): SHA-256 of the CBOR map {1: 4, -1: key}, cut to
+// 16 bytes.
+export async function keyId(key: SymKey): Promise<string> {
+  if (!key.cbc) return inV2((m) => m.keyId(key.raw))
+  const id = (await sha256(concat(new Uint8Array([0xa2, 0x01, 0x04, 0x20, 0x58, 0x40]), key.raw))).subarray(0, 16)
+  return Array.from(id, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 export const newSymKey = () => symKey(random(64))
@@ -78,15 +111,40 @@ function same(a: Uint8Array, b: Uint8Array): boolean {
   return d === 0
 }
 
+// cbcSeal is AES-256-CBC with its HMAC over IV and data: the parts of a
+// type 2 value.
+async function cbcSeal(key: SymKey, data: Uint8Array): Promise<{ iv: Uint8Array; ct: Uint8Array; mac: Uint8Array }> {
+  if (!key.cbc) throw new BwError('Not a key for this kind of value')
+  const iv = random(16)
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-CBC', iv: iv as BufferSource }, key.cbc.enc, data as BufferSource))
+  return { iv, ct, mac: await hmac(key.cbc.mac, concat(iv, ct)) }
+}
+
+// cbcOpen checks the MAC first; a value that does not authenticate is
+// refused, never decrypted.
+async function cbcOpen(key: SymKey, iv: Uint8Array, ct: Uint8Array, mac: Uint8Array): Promise<Uint8Array> {
+  if (!key.cbc || !same(await hmac(key.cbc.mac, concat(iv, ct)), mac)) throw new BwError('The value does not authenticate')
+  return new Uint8Array(await subtle().decrypt({ name: 'AES-CBC', iv: iv as BufferSource }, key.cbc.enc, ct as BufferSource))
+}
+
 // encrypt makes a type 2 cipher string of bytes.
 export async function encrypt(key: SymKey, data: Uint8Array): Promise<string> {
-  const iv = random(16)
-  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-CBC', iv: iv as BufferSource }, key.enc, data as BufferSource))
-  const mac = await hmac(key.mac, concat(iv, ct))
+  const { iv, ct, mac } = await cbcSeal(key, data)
   return `${AES_HMAC}.${b64(iv)}|${b64(ct)}|${b64(mac)}`
 }
 
-export const encryptText = (key: SymKey, text: string) => encrypt(key, utf8(text))
+export async function encryptText(key: SymKey, text: string): Promise<string> {
+  return key.cbc ? encrypt(key, utf8(text)) : inV2((m) => m.sealString(key.raw, utf8(text)))
+}
+
+// wrapKey and unwrapKey: a key encrypted with another key.
+export async function wrapKey(key: SymKey, inner: SymKey): Promise<string> {
+  return key.cbc ? encrypt(key, inner.raw) : inV2((m) => m.sealKey(key.raw, inner.raw))
+}
+
+export async function unwrapKey(key: SymKey, s: string): Promise<SymKey> {
+  return symKey(isV2(s) ? await inV2((m) => m.openKey(key.raw, s)) : await decrypt(key, s))
+}
 
 // encryptMaybe encrypts a text field, leaving an empty one null (as
 // Bitwarden's clients send absent fields).
@@ -102,14 +160,14 @@ function parse(s: string): { type: number; parts: Uint8Array[] } {
   return { type, parts: s.slice(dot + 1).split('|').map(fromB64) }
 }
 
-// decrypt opens a type 2 cipher string. The MAC is checked first; a
-// value that does not authenticate is refused, never decrypted.
+const isV2 = (s: string) => s.startsWith('7.')
+
+// decrypt opens a cipher string of type 2 or 7.
 export async function decrypt(key: SymKey, s: string): Promise<Uint8Array> {
+  if (isV2(s)) return inV2((m) => m.openString(key.raw, s))
   const { type, parts } = parse(s)
   if (type !== AES_HMAC || parts.length !== 3) throw new BwError('Unsupported cipher string')
-  const [iv, ct, mac] = parts
-  if (!same(await hmac(key.mac, concat(iv, ct)), mac)) throw new BwError('The value does not authenticate')
-  return new Uint8Array(await subtle().decrypt({ name: 'AES-CBC', iv: iv as BufferSource }, key.enc, ct as BufferSource))
+  return cbcOpen(key, parts[0], parts[1], parts[2])
 }
 
 export async function decryptText(key: SymKey, s: string): Promise<string> {
@@ -124,17 +182,14 @@ export async function decryptMaybe(key: SymKey, s: string | null | undefined): P
 // Encrypted files (attachments) are one buffer: the type byte, the IV, the
 // MAC, then the data (Bitwarden's EncArrayBuffer).
 export async function encryptFile(key: SymKey, data: Uint8Array): Promise<Uint8Array> {
-  const iv = random(16)
-  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-CBC', iv: iv as BufferSource }, key.enc, data as BufferSource))
-  const mac = await hmac(key.mac, concat(iv, ct))
+  const { iv, ct, mac } = await cbcSeal(key, data)
   return concat(new Uint8Array([AES_HMAC]), iv, mac, ct)
 }
 
 export async function decryptFile(key: SymKey, buf: Uint8Array): Promise<Uint8Array> {
+  if (buf[0] === 7) return inV2((m) => m.openFile(key.raw, buf))
   if (buf.length < 1 + 16 + 32 + 16 || buf[0] !== AES_HMAC) throw new BwError('Unsupported file encryption')
-  const iv = buf.subarray(1, 17), mac = buf.subarray(17, 49), ct = buf.subarray(49)
-  if (!same(await hmac(key.mac, concat(iv, ct)), mac)) throw new BwError('The file does not authenticate')
-  return new Uint8Array(await subtle().decrypt({ name: 'AES-CBC', iv: iv as BufferSource }, key.enc, ct as BufferSource))
+  return cbcOpen(key, buf.subarray(1, 17), buf.subarray(49), buf.subarray(17, 49))
 }
 
 // ------------------------------------------------------ key derivation --
@@ -212,7 +267,9 @@ export async function rsaGenerate(): Promise<RsaPair> {
 
 // rsaEncrypt wraps a key for a public key (a type 4 cipher string).
 export async function rsaEncrypt(publicKey: Uint8Array, data: Uint8Array): Promise<string> {
-  const k = await subtle().importKey('spki', publicKey as BufferSource, OAEP1, false, ['encrypt'])
+  const k = await subtle().importKey('spki', publicKey as BufferSource, OAEP1, false, ['encrypt']).catch(() => {
+    throw new BwError('This account has a kind of key Hearth does not know')
+  })
   return `${RSA_OAEP_SHA1}.${b64(new Uint8Array(await subtle().encrypt(OAEP1, k, data as BufferSource)))}`
 }
 

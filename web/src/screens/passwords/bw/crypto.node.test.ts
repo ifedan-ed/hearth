@@ -7,9 +7,12 @@ import { createCipheriv, createHmac, generateKeyPairSync, pbkdf2Sync, publicEncr
 import { describe, expect, it } from 'vitest'
 import { b64, fromB64, utf8 } from './bytes'
 import {
-  authHash, decrypt, decryptFile, decryptText, encrypt, encryptFile, encryptText, masterKey, normEmail, rsaDecrypt, rsaEncrypt, rsaGenerate, stretch, symKey,
+  authHash, decrypt, decryptFile, decryptText, encrypt, encryptFile, encryptText, masterKey, normEmail, rsaDecrypt, rsaEncrypt, rsaGenerate, stretch, symKey, wrapKey,
 } from './crypto'
-import { nodeArgon2 } from './testing.node'
+import { nodeArgon2, vectors } from './testing.node'
+import { openUserKey } from './account'
+import { decryptCipher, encryptItem } from './cipher'
+import type { Obj, WireCipher, WireSync } from './model'
 
 const email = '  Ada@Vault.Hearth.Test '
 const password = 'correct horse battery staple'
@@ -90,5 +93,52 @@ describe('RSA', () => {
     const s = await rsaEncrypt(pair.publicKey, secret)
     expect(s.startsWith('4.')).toBe(true)
     expect(await rsaDecrypt(pair.privateKey, s)).toEqual(secret)
+  })
+})
+
+// Bitwarden's own values for a V2 account (crypt/vectors/bitwarden.json).
+// The account's signatures and refusals are tested in crypt/vault.
+describe('the second encryption', () => {
+  const a = vectors.account
+  const cipher = (x: Obj) => ({ id: 'i', organizationId: null, folderId: null, type: 1, name: null, notes: null, favorite: false, revisionDate: '2026-12-26T00:00:00Z', ...x }) as WireCipher
+
+  it('the vault password opens the user key', async () => {
+    const kdf = { kdfType: 1, iterations: a.kdf.iterations, memory: a.kdf.memory, parallelism: a.kdf.parallelism }
+    const s = { profile: { key: a.wrappedUserKey }, userDecryption: { masterPasswordUnlock: { kdf, salt: a.email } } } as unknown as WireSync
+    expect(b64((await openUserKey(s, a.email, a.password, nodeArgon2)).raw)).toBe(a.userKey)
+    await expect(openUserKey(s, a.email, 'wrong password', nodeArgon2)).rejects.toThrow('Wrong vault password')
+  })
+
+  it('a sealed item opens, and what this version does not know in it goes back', async () => {
+    const key = await symKey(fromB64(a.userKey))
+    const v = vectors.items[0]
+    const it = await decryptCipher(cipher({ key: v.key, data: v.data }), key)
+    expect(it).toMatchObject({ name: v.name, notes: v.notes, login: { username: v.username, password: v.password }, edit: true })
+    it.src!.content.later = { a: [1, null, 'x'] }
+    it.src!.data.newField = 'kept'
+    const req = await encryptItem({ ...it, notes: 'changed' }, key, 'me', true)
+    expect(req).toMatchObject({ name: null, notes: null, key: v.key, encryptedByKeyId: a.userKeyId })
+    expect(req.login).toBeUndefined()
+    const again = await decryptCipher(cipher({ key: req.key, data: req.data }), key)
+    expect(again.notes).toBe('changed')
+    expect(again.src!.content.later).toEqual({ a: [1, null, 'x'] })
+    expect(again.src!.data.newField).toBe('kept')
+    // Shared into an organisation it goes field by field, and nothing that
+    // was sealed goes in the clear.
+    const org = await symKey(crypto.getRandomValues(new Uint8Array(64)))
+    const own = await symKey(fromB64(v.itemKey))
+    const shared = JSON.stringify(await encryptItem({ ...again, orgId: 'o', keyStr: await wrapKey(org, own) }, org, 'me', false))
+    for (const secret of ['kept', v.name, v.username, v.password]) expect(shared).not.toContain(secret)
+  })
+
+  it('an item of fields keeps what this version does not know', async () => {
+    const key = await symKey(crypto.getRandomValues(new Uint8Array(64)))
+    const uri = { uri: await encryptText(key, 'https://a.example.test'), match: null, later: 'x' }
+    const c = cipher({ name: await encryptText(key, 'A'), login: { username: null, password: null, uris: [uri], later: 5, uri: uri.uri }, archivedDate: '2026-12-01T00:00:00Z' })
+    const req = await encryptItem(await decryptCipher(c, key), key, 'me', true)
+    expect(req).toMatchObject({ archivedDate: '2026-12-01T00:00:00Z', login: { later: 5, uris: [{ later: 'x' }] } })
+    expect(req.login!.uri).toBeUndefined()
+    const sum = (req.login!.uris as { uriChecksum: string }[])[0].uriChecksum
+    expect(await decryptText(key, sum)).toBe(createHash('sha256').update('https://a.example.test').digest('base64'))
   })
 })

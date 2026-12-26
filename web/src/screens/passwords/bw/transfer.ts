@@ -11,7 +11,7 @@ import { b64 } from './bytes'
 import { decryptCipher } from './cipher'
 import { BwError, decryptText, encryptText, masterKey, random, stretch, type Argon2, type Kdf, type SymKey } from './crypto'
 import {
-  blankItem, CARD_FIELDS, HIDDEN, IDENTITY_FIELDS, LOGIN, NOTE, TEXT, type CipherType, type Field, type Item, type UriMatch, type WireCipher,
+  blankItem, CARD_FIELDS, HIDDEN, IDENTITY_FIELDS, LOGIN, NOTE, TEXT, TYPE_DATA, type CipherType, type Field, type FieldType, type Item, type Passkey, type UriMatch, type WireCipher,
 } from './model'
 
 // Parsed is what an importer found: items, and each one's folder by name
@@ -68,7 +68,20 @@ const truthy = (s: string | undefined) => /^(1|true|yes|wahr|ja)$/i.test((s ?? '
 
 // ------------------------------------------------------ Bitwarden JSON --
 
-type ExportItem = Omit<WireCipher, 'id' | 'revisionDate' | 'organizationId'> & { id?: string; organizationId?: string | null; collectionIds?: string[] | null }
+type Texts = Record<string, string | null> | null
+type ExportItem = Omit<WireCipher, 'id' | 'revisionDate' | 'organizationId' | 'collectionIds' | 'login' | 'card' | 'identity' | 'fields' | 'passwordHistory'> & {
+  id?: string
+  organizationId?: string | null
+  collectionIds?: string[] | null
+  login?: {
+    username?: string | null; password?: string | null; totp?: string | null; uris?: { uri: string | null; match?: UriMatch }[] | null
+    passwordRevisionDate?: string | null; fido2Credentials?: Passkey[] | null; autofillOnPageLoad?: boolean | null
+  } | null
+  card?: Texts
+  identity?: Texts
+  fields?: { name: string | null; value: string | null; type: FieldType; linkedId?: number | null }[] | null
+  passwordHistory?: { password: string; lastUsedDate: string }[] | null
+}
 type ExportFile = {
   encrypted: boolean
   passwordProtected?: boolean
@@ -85,7 +98,7 @@ type ExportFile = {
 
 // fromExportItem reads one plain item of Bitwarden's export.
 function fromExportItem(x: ExportItem): Item {
-  const type = ([1, 2, 3, 4].includes(x.type) ? x.type : NOTE) as CipherType
+  const type = (TYPE_DATA[x.type] ? x.type : NOTE) as CipherType
   const it = blankItem(type)
   it.name = x.name || '(no name)'
   it.notes = x.notes ?? ''
@@ -94,11 +107,14 @@ function fromExportItem(x: ExportItem): Item {
   if (it.login && x.login) {
     it.login = {
       username: x.login.username ?? '', password: x.login.password ?? '', totp: x.login.totp ?? '',
-      uris: (x.login.uris ?? []).map((u) => ({ uri: u.uri ?? '', match: (u.match ?? null) as UriMatch })), passwordRevisionDate: x.login.passwordRevisionDate ?? null,
+      uris: (x.login.uris ?? []).map((u) => ({ uri: u.uri ?? '', match: u.match ?? null })), passwordRevisionDate: x.login.passwordRevisionDate ?? null,
+      passkeys: x.login.fido2Credentials ?? [], autofillOnPageLoad: x.login.autofillOnPageLoad ?? null,
     }
   }
   if (it.card && x.card) for (const k of CARD_FIELDS) it.card[k] = x.card[k] ?? ''
   if (it.identity && x.identity) for (const k of IDENTITY_FIELDS) it.identity[k] = x.identity[k] ?? ''
+  const other = x[TYPE_DATA[type]] as Texts
+  if (it.other && other) for (const k of Object.keys(it.other)) it.other[k] = other[k] ?? ''
   it.fields = (x.fields ?? []).map((f) => ({ name: f.name ?? '', value: f.value ?? '', type: f.type, linkedId: f.linkedId ?? null }))
   it.history = (x.passwordHistory ?? []).map((h) => ({ password: h.password, lastUsedDate: h.lastUsedDate }))
   return it
@@ -154,7 +170,7 @@ export async function bitwardenJson(text: string, open: Opener): Promise<Parsed>
     const folderOf = folderPicker(folders)
     const items = await Promise.all((f.items ?? []).map(async (x) => ({ item: await decryptCipher({ ...x, id: '', organizationId: null, revisionDate: '' } as WireCipher, key), folder: folderOf(x.folderId) })))
     return {
-      items: items.map(({ item }) => ({ ...item, id: '', keyStr: null, folderId: null, collectionIds: [], attachments: [], revisionDate: '', creationDate: '' })),
+      items: items.map(({ item }) => ({ ...item, id: '', keyStr: null, src: null, edit: true, folderId: null, collectionIds: [], attachments: [], revisionDate: '', creationDate: '' })),
       folders: items.map((x) => x.folder), format: 'Bitwarden (encrypted JSON)',
     }
   }
@@ -286,12 +302,14 @@ export async function parseImport(name: string, text: string, open: Opener): Pro
 function exportItem(it: Item, folderId: string | null) {
   return {
     id: it.id, organizationId: null, folderId, type: it.type, reprompt: it.reprompt, name: it.name, notes: it.notes || null, favorite: it.favorite,
-    login: it.login ? { uris: it.login.uris.map((u) => ({ match: u.match, uri: u.uri })), username: it.login.username || null, password: it.login.password || null, totp: it.login.totp || null } : undefined,
+    login: it.login ? { uris: it.login.uris.map((u) => ({ match: u.match, uri: u.uri })), username: it.login.username || null, password: it.login.password || null, totp: it.login.totp || null,
+      fido2Credentials: it.login.passkeys.map(({ raw: _, ...p }) => p) } : undefined,
     card: it.card ? Object.fromEntries(CARD_FIELDS.map((k) => [k, it.card![k] || null])) : undefined,
     identity: it.identity ? Object.fromEntries(IDENTITY_FIELDS.map((k) => [k, it.identity![k] || null])) : undefined,
     secureNote: it.type === NOTE ? { type: 0 } : undefined,
+    ...(it.other ? { [TYPE_DATA[it.type]]: Object.fromEntries(Object.entries(it.other).map(([k, v]) => [k, v || null])) } : {}),
     fields: it.fields.map((f) => ({ name: f.name, value: f.value, type: f.type, linkedId: f.linkedId })),
-    passwordHistory: it.history.length ? it.history : null,
+    passwordHistory: it.history.length ? it.history.map((h) => ({ password: h.password, lastUsedDate: h.lastUsedDate })) : null,
     collectionIds: null,
   }
 }

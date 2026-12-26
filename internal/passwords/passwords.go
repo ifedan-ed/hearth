@@ -9,7 +9,7 @@
 // decrypts (web/src/screens/passwords/bw); what reaches this package is
 // cipher strings, the authentication hash Bitwarden's protocol sends a
 // server at registration, and, only while the person keeps "Unlock with
-// Hearth's sign-in" on, their 64-byte user key, which is sealed with the
+// Hearth's sign-in" on, their user key, which is sealed with the
 // master key before it is stored.
 package passwords
 
@@ -133,9 +133,14 @@ type State struct {
 	Settings         Settings `json:"settings"`
 }
 
-// UserKeyLen is a Bitwarden user key: 32 bytes for AES-256 and 32 for
-// HMAC-SHA256.
+// UserKeyLen is a Bitwarden user key of the first account encryption: 32
+// bytes for AES-256 and 32 for HMAC-SHA256.
 const UserKeyLen = 64
+
+// validUserKey reports whether k can be a user key: UserKeyLen bytes, or,
+// of the second account encryption, a COSE key padded to be longer (69 bytes
+// as Bitwarden's apps make them; its fields may grow).
+func validUserKey(k []byte) bool { return len(k) >= UserKeyLen && len(k) <= 96 }
 
 // The refusals the screen acts on.
 var (
@@ -227,8 +232,8 @@ func (n NewVault) check() error {
 		return fault.Invalid("bad_keys", "The vault's keys are not well formed")
 	case !cipherString.MatchString(n.WrappedUserKey) || !cipherString.MatchString(n.WrappedPrivateKey):
 		return fault.Invalid("bad_keys", "The vault's keys are not well formed")
-	case n.UnlockWithSignin != (len(n.UserKey) == UserKeyLen) || (!n.UnlockWithSignin && len(n.UserKey) != 0):
-		return fault.Invalid("bad_user_key", "The vault key is missing or not 64 bytes")
+	case n.UnlockWithSignin != validUserKey(n.UserKey) || (!n.UnlockWithSignin && len(n.UserKey) != 0):
+		return fault.Invalid("bad_user_key", "The vault key is missing or not well formed")
 	}
 	return checkKDF(n.KDF)
 }
@@ -365,12 +370,12 @@ func (s *Service) SetSettings(ctx context.Context, p Person, set Settings, userK
 			return State{}, fault.Invalid("bad_user_key", "No vault key is kept with this setting off")
 		}
 		sealed = nil
-	case len(userKey) == UserKeyLen:
+	case validUserKey(userKey):
 		if sealed, err = s.d.Box.Seal(userKey, userKeyContext(p.ID)); err != nil {
 			return State{}, err
 		}
 	case len(userKey) != 0:
-		return State{}, fault.Invalid("bad_user_key", "The vault key must be 64 bytes")
+		return State{}, fault.Invalid("bad_user_key", "Not a vault key")
 	case len(sealed) == 0:
 		return State{}, fault.Invalid("bad_user_key", "Unlock the vault to turn this on")
 	}
@@ -435,7 +440,7 @@ func (s *Service) twoFactorChange(ctx context.Context, p Person, a *store.Passwo
 	if err != nil {
 		return fmt.Errorf("passwords: open the sealed vault key of %d: %w", p.ID, err)
 	}
-	if len(userKey) != UserKeyLen || subtle.ConstantTimeCompare(kept, userKey) != 1 {
+	if !validUserKey(userKey) || subtle.ConstantTimeCompare(kept, userKey) != 1 {
 		return ErrNeedsTwoFactor
 	}
 	return nil

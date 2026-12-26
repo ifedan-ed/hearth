@@ -27,7 +27,14 @@ const TYPES: { slug: string; type: CipherType; plural: string }[] = [
   { slug: 'card', type: 3, plural: 'Cards' },
   { slug: 'identity', type: 4, plural: 'Identities' },
   { slug: 'note', type: 2, plural: 'Secure notes' },
+  { slug: 'ssh', type: 5, plural: 'SSH keys' },
+  { slug: 'bank', type: 6, plural: 'Bank accounts' },
+  { slug: 'licence', type: 7, plural: 'Driving licences' },
+  { slug: 'passport', type: 8, plural: 'Passports' },
 ]
+// Kinds made here; the others come from Bitwarden's apps, and show among
+// the types when there are any.
+const MADE_HERE = TYPES.filter((t) => t.type <= 4)
 
 // Route is what an address under /passwords shows.
 type Route = {
@@ -76,7 +83,7 @@ export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
       <NavItem name="All items" icon="vault" href="/passwords" active={r.page === 'list' && r.view === ''} count={live.length} />
       <NavItem name="Favourites" icon="star" href="/passwords/favourites" active={r.view === 'favourites'} count={live.filter((i) => i.favorite).length} />
       <NavCaption title="Types" />
-      {TYPES.map((t) => (
+      {TYPES.filter((t) => t.type <= 4 || live.some((i) => i.type === t.type)).map((t) => (
         <NavItem key={t.slug} name={t.plural} icon={TYPE_ICON[t.type]} href={`/passwords/type/${t.slug}`} active={r.view === `type/${t.slug}`}
           count={live.filter((i) => i.type === t.type).length} />
       ))}
@@ -214,7 +221,7 @@ function NewButton({ onPick }: { onPick: (t: CipherType) => void }) {
         const b = (e.currentTarget as HTMLElement).getBoundingClientRect()
         setMenu({ x: b.left, y: b.bottom + 4 })
       }}>New item</Button>
-      {menu && <RowMenu at={menu} close={() => setMenu(null)} actions={TYPES.map((t) => ({ label: TYPE_NAMES[t.type], icon: TYPE_ICON[t.type], run: () => onPick(t.type) }))} />}
+      {menu && <RowMenu at={menu} close={() => setMenu(null)} actions={MADE_HERE.map((t) => ({ label: TYPE_NAMES[t.type], icon: TYPE_ICON[t.type], run: () => onPick(t.type) }))} />}
     </>
   )
 }

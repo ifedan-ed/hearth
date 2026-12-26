@@ -17,7 +17,9 @@
 # copy out ("cannot stat .../release/hearth-pdf", 2026-11-28).
 
 # The crypto core (crypt/) compiled to WebAssembly for the browser's
-# encryption worker, with wasm-bindgen-cli at exactly the crate's version.
+# encryption worker, and beside it Passwords' second account encryption
+# (crypt/vault, a module of its own that only a vault using it loads), with
+# wasm-bindgen-cli at exactly the crates' version.
 # scripts/build-crypt.sh runs this stage alone (crypt-pkg) for development.
 FROM rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8 AS crypt
 RUN rustup target add wasm32-unknown-unknown \
@@ -26,10 +28,12 @@ WORKDIR /src/crypt
 COPY crypt/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=hearth-crypt-target,target=/cache,sharing=locked \
     export CARGO_TARGET_DIR=/cache/$(sha256sum Cargo.lock | cut -c1-16) \
- && cargo clean --release --target wasm32-unknown-unknown -p hearth-crypt -p hearth-crypt-wasm \
- && cargo build --release --locked -j4 --target wasm32-unknown-unknown -p hearth-crypt-wasm \
- && wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir /pkg \
-    $CARGO_TARGET_DIR/wasm32-unknown-unknown/release/hearth_crypt_wasm.wasm
+ && cargo clean --release --target wasm32-unknown-unknown -p hearth-crypt -p hearth-crypt-wasm -p hearth-vault-wasm \
+ && cargo build --release --locked -j4 --target wasm32-unknown-unknown -p hearth-crypt-wasm -p hearth-vault-wasm \
+ && for m in hearth_crypt_wasm hearth_vault_wasm; do \
+      wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir /pkg \
+        $CARGO_TARGET_DIR/wasm32-unknown-unknown/release/$m.wasm || exit 1; \
+    done
 FROM scratch AS crypt-pkg
 COPY --from=crypt /pkg/ /
 

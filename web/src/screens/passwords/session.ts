@@ -12,7 +12,7 @@ import { BwError, DEFAULT_KDF, symKey, type Kdf } from './bw/crypto'
 import { argon2 } from './bw/kdf'
 import { subtitle } from './bw/model'
 import { search } from './bw/search'
-import { fetchSync, Vault } from './bw/vault'
+import { fetchSync, KeyChanged, Vault } from './bw/vault'
 import { setFinder } from './live'
 
 export type State = Schemas['PasswordsState']
@@ -83,17 +83,47 @@ export async function unlockWithPassword(password: string) {
 export async function unlockWithSignin() {
   const st = snap.state!
   const r = await api<{ userKey: string }>('POST', '/passwords/unlock')
-  await opened(await Vault.open(st.email, await symKey(fromB64(r.userKey))))
+  const key = await symKey(fromB64(r.userKey))
+  await opened(await Vault.open(st.email, key).catch((e) => {
+    outdated ||= e instanceof KeyChanged
+    throw e
+  }))
+}
+
+// outdated: the key Hearth keeps sealed no longer opens the vault (a
+// Bitwarden app gave it a new one).
+let outdated = false
+
+// reseal gives Hearth the vault's new key to keep instead.
+async function reseal(v: Vault) {
+  const settings = snap.state?.settings
+  if (!settings?.unlockWithSignin || !(outdated || v.rekeyed)) return
+  outdated = v.rekeyed = false
+  try {
+    setState(await api<State>('PUT', '/passwords/settings', { settings, userKey: b64(v.userKeyBytes) }))
+  } catch {
+    // Tried again with the next change.
+    outdated = true
+  }
 }
 
 async function opened(v: Vault) {
   lockedHere = false
-  v.onChange = changed
+  v.onChange = () => {
+    changed()
+    void reseal(v)
+  }
+  // Only the vault password opens it now: back to the lock screen.
+  v.onKeyChanged = () => {
+    outdated = true
+    lock()
+  }
   set({ vault: v })
   setFinder((term) => search(v.items.filter((i) => !i.deletedDate), term).slice(0, 8).map((it) => ({
     href: `/passwords/item/${it.id}`, title: it.name, sub: subtitle(it), icon: 'key' as const,
   })))
   armTimer()
+  void reseal(v)
 }
 
 // lockedHere: the person locked the vault, or it locked itself, in this

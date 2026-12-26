@@ -229,6 +229,15 @@ func TestSettings(t *testing.T) {
 	if st, err = f.s.SetSettings(ctx, p, on, nil); err != nil || !st.SigninKeyKept {
 		t.Fatalf("change: %+v %v", st, err)
 	}
+	// An app moved the account to the second encryption: its longer key
+	// takes the kept one's place.
+	moved := randBytes(69)
+	if _, err = f.s.SetSettings(ctx, p, on, moved); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.s.SigninKey(ctx, p); err != nil || !bytes.Equal(got, moved) {
+		t.Fatalf("the new key: %v", err)
+	}
 	off := Settings{UnlockWithSignin: false, AutoLockMinutes: 60, ClipboardSeconds: 0}
 	if st, err = f.s.SetSettings(ctx, p, off, nil); err != nil || st.SigninKeyKept {
 		t.Fatalf("off: %+v %v", st, err)
