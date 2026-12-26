@@ -72,6 +72,7 @@ async function register() {
   const tok = await (await call('POST', '/identity/connect/token', {
     body: new URLSearchParams({ grant_type: 'password', scope: 'api offline_access', client_id: 'web', username: email, password: a.authHash,
       device_identifier: crypto.randomUUID(), device_name: 'compat', device_type: '14' }),
+    headers: { 'Bitwarden-Client-Version': '2026.10.0' },
   })).json()
   token = tok.access_token
 }

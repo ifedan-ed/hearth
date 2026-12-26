@@ -155,6 +155,12 @@ type Device struct {
 // Hearth is a browser client of its own.
 const deviceUnknownBrowser = "14"
 
+// clientVersion is Bitwarden's client version Hearth signs in as:
+// Vaultwarden 1.38 refuses a sign-in that names none. It is the last one
+// before Bitwarden's second account encryption (2026.10.1), which Hearth
+// does not read.
+const clientVersion = "2026.10.0"
+
 // forwardFor names the person's address on a call Vaultwarden limits per
 // address (sign-ins, registration).
 func forwardFor(h http.Header, d Device) {
@@ -171,7 +177,7 @@ type Token struct {
 
 func (c *Client) token(ctx context.Context, form url.Values, d Device) (Token, error) {
 	var t Token
-	h := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}}
+	h := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}, "Bitwarden-Client-Version": {clientVersion}}
 	forwardFor(h, d)
 	err := c.call(ctx, http.MethodPost, "/identity/connect/token", h, strings.NewReader(form.Encode()), &t)
 	if err == nil && t.AccessToken == "" {

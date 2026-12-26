@@ -665,7 +665,7 @@ test('two-factor: security keys for Bitwarden apps', async ({ page, context }, i
   const grant = async (extra: Record<string, string> = {}) => {
     const form = new URLSearchParams({ grant_type: 'password', scope: 'api offline_access', client_id: 'desktop', username: `${name}@vault.hearth.test`,
       password: hash, device_identifier: '2b0c1a52-6a3e-4c1e-9a55-2d6f3a1b7c90', device_name: 'test', device_type: '8', ...extra })
-    const res = await page.request.post(vault + '/identity/connect/token', { form: Object.fromEntries(form), failOnStatusCode: false })
+    const res = await page.request.post(vault + '/identity/connect/token', { form: Object.fromEntries(form), headers: { 'Bitwarden-Client-Version': '2026.12.0' }, failOnStatusCode: false })
     return { status: res.status(), body: await res.json() }
   }
   const challenge = async () => {

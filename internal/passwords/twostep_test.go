@@ -223,7 +223,13 @@ func passwordGrant(t *testing.T, email, hash string, twoStep url.Values) (int, s
 	for k, v := range twoStep {
 		form[k] = v
 	}
-	res, err := http.Post(os.Getenv("TEST_VAULTWARDEN_URL")+"/identity/connect/token", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, os.Getenv("TEST_VAULTWARDEN_URL")+"/identity/connect/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Bitwarden-Client-Version", "2026.12.0")
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
