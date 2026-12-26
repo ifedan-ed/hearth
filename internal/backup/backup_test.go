@@ -96,9 +96,7 @@ func newWorld(t *testing.T, change ...func(*config.Config)) *world {
 	w := &world{t: t, ctx: ctx, a: a, cfg: cfg, repo: filepath.Join(root, "targets", "hearth"), identity: id, written: map[string][]byte{}}
 	w.alice = w.user("alice", true)
 	w.bob = w.user("bob", false)
-	if _, err := a.Backup.SetTarget(ctx, backup.TargetChange{Kind: "local", Params: map[string]string{"path": w.repo}}); err != nil {
-		t.Fatal(err)
-	}
+	w.place(folder("Main", w.repo))
 	set, err := a.Backup.Settings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +106,30 @@ func newWorld(t *testing.T, change ...func(*config.Config)) *world {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// folder is a place in a folder.
+func folder(name, path string) backup.PlaceChange {
+	return backup.PlaceChange{Name: name, Kind: "local", Params: map[string]string{"path": path}}
+}
+
+// place adds a place and gives its id.
+func (w *world) place(in backup.PlaceChange) int64 {
+	w.t.Helper()
+	if err := w.a.Backup.SavePlace(w.ctx, 0, in); err != nil {
+		w.t.Fatal(err)
+	}
+	list := w.places()
+	return list[len(list)-1].ID
+}
+
+func (w *world) places() []backup.BackupPlace {
+	w.t.Helper()
+	st, err := w.a.Backup.Status(w.ctx)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return st.Places
 }
 
 func mustURL(s string) *url.URL { u, _ := url.Parse(s); return u }
@@ -240,11 +262,12 @@ func TestWholeServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{}
-	for _, p := range rep.Parts {
+	at := rep.Places[0]
+	for _, p := range at.Parts {
 		names = append(names, p.Name)
 	}
-	if strings.Join(names, ",") != "database,valkey,vaultwarden,files" || !rep.KeyCopy || rep.Anchors != 1 {
-		t.Fatalf("parts %v, key copy %v, anchors %d", names, rep.KeyCopy, rep.Anchors)
+	if strings.Join(names, ",") != "database,valkey,vaultwarden,files" || !at.KeyCopy || at.Anchors != 1 {
+		t.Fatalf("parts %v, key copy %v, anchors %d", names, at.KeyCopy, at.Anchors)
 	}
 	srcRows, err := dbcopy.Count(w.ctx, w.a.Pool)
 	if err != nil {
@@ -258,7 +281,11 @@ func TestWholeServer(t *testing.T) {
 	// The new server: nothing but the kit and the admin's identity.
 	var kitJSON bytes.Buffer
 	_ = jsonEncode(&kitJSON, kit)
-	kit2, err := backup.ReadKit(&kitJSON)
+	fromKit, err := backup.ReadKit(&kitJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kit2, err := fromKit.Place("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +436,7 @@ func TestRestorePersonAndFolder(t *testing.T) {
 		t.Fatalf("a second restore: %q after %q, %v", rep2.Folder, rep.Folder, err)
 	}
 	// Browsing the run shows the folder's contents, folders first.
-	list, err := w.a.Backup.Browse(w.ctx, "", homeKey(w.alice), "Docs")
+	list, err := w.a.Backup.Browse(w.ctx, 0, "", homeKey(w.alice), "Docs")
 	if err != nil || len(list) != 2 || list[0].Name != "sub" || !list[0].IsDir || list[1].Name != "a.txt" {
 		t.Fatalf("browse: %+v %v", list, err)
 	}
@@ -498,14 +525,14 @@ func TestRetention(t *testing.T) {
 		}
 		time.Sleep(1100 * time.Millisecond) // run ids are per second
 	}
-	runs, err := w.a.Backup.Runs(w.ctx)
+	runs, err := w.a.Backup.Runs(w.ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(runs) != 1 {
 		t.Fatalf("%d runs kept, want 1", len(runs))
 	}
-	info, err := w.a.Backup.RunInfo(w.ctx, "")
+	info, err := w.a.Backup.RunInfo(w.ctx, 0, "")
 	if err != nil || len(info.Parts) != 4 {
 		t.Fatalf("the kept run: %+v %v", info, err)
 	}
@@ -517,17 +544,17 @@ func TestRetention(t *testing.T) {
 func TestTargets(t *testing.T) {
 	w := newWorld(t)
 	w.write(w.alice, "/t.txt", []byte("to every target"))
-	cases := map[string]backup.TargetChange{}
+	cases := map[string]backup.PlaceChange{}
 	if addr := os.Getenv("TEST_SFTP_ADDR"); addr != "" {
 		host, port, _ := strings.Cut(addr, ":")
-		cases["sftp"] = backup.TargetChange{Kind: "sftp", Params: map[string]string{"host": host, "port": port,
+		cases["sftp"] = backup.PlaceChange{Name: "SFTP", Kind: "sftp", Params: map[string]string{"host": host, "port": port,
 			"root": os.Getenv("TEST_SFTP_ROOT") + "/b" + itoa(time.Now().UnixNano()), "username": os.Getenv("TEST_SFTP_USER"),
 			"host_key": os.Getenv("TEST_SFTP_HOSTKEY")}, Secret: map[string]string{"password": os.Getenv("TEST_SFTP_PASSWORD")}}
 	}
 	if ep := os.Getenv("TEST_S3_ENDPOINT"); ep != "" {
 		bucket := "backup-" + itoa(time.Now().UnixNano())
 		makeBucket(t, ep, bucket)
-		cases["s3"] = backup.TargetChange{Kind: "s3", Params: map[string]string{"endpoint": ep, "bucket": bucket, "prefix": "hearth",
+		cases["s3"] = backup.PlaceChange{Name: "S3", Kind: "s3", Params: map[string]string{"endpoint": ep, "bucket": bucket, "prefix": "hearth",
 			"access_key": os.Getenv("TEST_S3_ACCESS_KEY"), "use_ssl": "false"}, Secret: map[string]string{"secret_key": os.Getenv("TEST_S3_SECRET_KEY")}}
 	}
 	if len(cases) == 0 {
@@ -535,16 +562,14 @@ func TestTargets(t *testing.T) {
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := w.a.Backup.SetTarget(w.ctx, in); err != nil {
-				t.Fatal(err)
-			}
-			if st, err := w.a.Backup.Check(w.ctx); err != nil || st != "ok" {
+			id := w.place(in)
+			if st, err := w.a.Backup.Check(w.ctx, id); err != nil || st != "ok" {
 				t.Fatalf("check: %q %v", st, err)
 			}
 			if _, err := w.a.Backup.Run(w.ctx, nil); err != nil {
 				t.Fatal(err)
 			}
-			rep, err := w.a.Backup.RestorePieces(w.ctx, nil, backup.RestoreAsk{Storage: homeKey(w.alice), Into: w.alice.ID})
+			rep, err := w.a.Backup.RestorePieces(w.ctx, nil, backup.RestoreAsk{Place: id, Storage: homeKey(w.alice), Into: w.alice.ID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -553,15 +578,15 @@ func TestTargets(t *testing.T) {
 			}
 		})
 	}
-	_, err := w.a.Backup.SetTarget(w.ctx, backup.TargetChange{Kind: "sftp", Params: map[string]string{"host": "h", "port": "99999"}})
+	err := w.a.Backup.SavePlace(w.ctx, 0, backup.PlaceChange{Name: "Bad", Kind: "sftp", Params: map[string]string{"host": "h", "port": "99999"}})
 	if err == nil || !strings.Contains(err.Error(), "Username is required") || !strings.Contains(err.Error(), "port number") ||
 		!strings.Contains(err.Error(), "password or a private key") {
 		t.Fatalf("bad sftp settings: %v", err)
 	}
-	if _, err := w.a.Backup.SetTarget(w.ctx, backup.TargetChange{Kind: "local", Params: map[string]string{"path": "/etc"}}); err == nil {
+	if err := w.a.Backup.SavePlace(w.ctx, 0, folder("Bad", "/etc")); err == nil {
 		t.Fatal("a folder outside BACKUP_LOCAL_ROOTS was accepted")
 	}
-	if _, err := w.a.Backup.SetTarget(w.ctx, backup.TargetChange{Kind: "r2"}); err == nil {
+	if err := w.a.Backup.SavePlace(w.ctx, 0, backup.PlaceChange{Name: "Bad", Kind: "r2"}); err == nil {
 		t.Fatal("an unknown kind was accepted")
 	}
 }

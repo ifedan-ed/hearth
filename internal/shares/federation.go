@@ -1,208 +1,43 @@
 package shares
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
-	"hearth/internal/netguard"
 	"hearth/internal/notifications"
+	"hearth/internal/ocm"
 	"hearth/internal/secretbox"
 	"hearth/internal/storage"
 	"hearth/internal/storage/webdav"
 )
 
-// Federated sharing through Open Cloud Mesh, in the shape the servers
-// that federate with Hearth speak it (checked against their
-// cloud_federation_api and federatedfilesharing):
+// Federated sharing through Open Cloud Mesh (internal/ocm says which
+// version, and how servers find each other and prove their requests):
 //
-//   - discovery at /ocm-provider/ and /.well-known/ocm names our endpoint
-//     (<origin>/ocm) and where shares are read (/public.php/webdav/);
 //   - a share is a POST to the other side's <endPoint>/shares carrying a
 //     shared secret, which is the share's token: the receiving server reads
-//     the files at /public.php/webdav/ signing in with the token as the
-//     user name and an empty password;
+//     the files over WebDAV with it, as a bearer token at the address the
+//     share names. Servers of the first version (Discovery.Old) get that
+//     version's form, and read at /public.php/webdav/ with the token as
+//     the user name and an empty password;
 //   - acceptance, refusal and withdrawal travel as POSTs to
 //     <endPoint>/notifications (SHARE_ACCEPTED, SHARE_DECLINED,
-//     SHARE_UNSHARED), each carrying the shared secret, which is checked.
-//
-// Requests are not signed (the other servers accept unsigned
-// requests from servers that publish no key, unless their admin
-// enforces signing).
-
-// OCMVersion is the protocol version Hearth answers with.
-const OCMVersion = "1.1.0"
-
-// CloudID is a person on a server: user@server (server may carry a scheme
-// and a port).
-type CloudID struct {
-	User   string
-	Server string // host[:port][/path], or with http:// for an http server
-}
-
-func (c CloudID) String() string { return c.User + "@" + c.Server }
-
-// BaseURL is the server's address.
-func (c CloudID) BaseURL() string {
-	if strings.HasPrefix(c.Server, "http://") || strings.HasPrefix(c.Server, "https://") {
-		return strings.TrimRight(c.Server, "/")
-	}
-	return "https://" + strings.TrimRight(c.Server, "/")
-}
-
-// ParseCloudID reads user@server; the user part may itself hold an @.
-func ParseCloudID(s string) (CloudID, error) {
-	s = strings.TrimSpace(s)
-	i := strings.LastIndexByte(s, '@')
-	bad := fault.Invalid("cloud_id", "Write it as name@server")
-	if i <= 0 || i == len(s)-1 || len(s) > 400 || strings.ContainsAny(s, " \t\r\n") {
-		return CloudID{}, bad
-	}
-	id := CloudID{User: s[:i], Server: strings.TrimRight(s[i+1:], "/")}
-	u, err := url.Parse(id.BaseURL())
-	if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return CloudID{}, bad
-	}
-	return id, nil
-}
-
-// ownHost is this server as it appears in cloud ids (with http:// when it
-// is served over http, which only tests do).
-func (s *Service) ownHost() string {
-	if strings.HasPrefix(s.origin, "https://") {
-		return strings.TrimPrefix(s.origin, "https://")
-	}
-	return s.origin
-}
+//     SHARE_UNSHARED).
 
 // CloudIDOf is a local person's federated id.
-func (s *Service) CloudIDOf(username string) string { return username + "@" + s.ownHost() }
-
-// Discovery is the OCM discovery document.
-type Discovery struct {
-	Enabled       bool           `json:"enabled"`
-	APIVersion    string         `json:"apiVersion"`
-	Version       string         `json:"version"`
-	EndPoint      string         `json:"endPoint"`
-	Provider      string         `json:"provider"`
-	ResourceTypes []ResourceType `json:"resourceTypes"`
-	Capabilities  []string       `json:"capabilities"`
-}
-
-// ResourceType is one kind of thing that can be shared.
-type ResourceType struct {
-	Name       string            `json:"name"`
-	ShareTypes []string          `json:"shareTypes"`
-	Protocols  map[string]string `json:"protocols"`
-}
-
-// WebDAVPath is where federated servers read our shares.
-const WebDAVPath = "/public.php/webdav/"
-
-// Discover is our own discovery document.
-func (s *Service) Discover() Discovery {
-	return Discovery{Enabled: s.fed.Enabled, APIVersion: "1.0-proposal1", Version: OCMVersion, EndPoint: s.origin + "/ocm",
-		Provider: "Hearth", Capabilities: []string{"/notifications"},
-		ResourceTypes: []ResourceType{{Name: "file", ShareTypes: []string{"user"}, Protocols: map[string]string{"webdav": WebDAVPath}}}}
-}
-
-// --------------------------------------------------------------- client --
-
-// federationClient makes the client for other servers. Unless insecure is
-// set (tests on one machine), it reaches addresses on the open internet
-// only (netguard.Internet), judged after resolving: a share to
-// user@10.0.0.5, or to a name on the private network, must not make this server
-// call into its own network.
-func federationClient(insecure bool) *http.Client {
-	d := netguard.InternetDialer(10*time.Second, insecure)
-	tr := &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 20 * time.Second,
-		MaxIdleConnsPerHost: 4}
-	return &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 3 || (!insecure && req.URL.Scheme != "https") {
-			return errors.New("federation: redirect refused")
-		}
-		return nil
-	}}
-}
-
-// discovered caches other servers' discovery documents for a while.
-var (
-	discMu    sync.Mutex
-	discCache = map[string]cachedDiscovery{}
-)
-
-type cachedDiscovery struct {
-	at  time.Time
-	doc Discovery
-}
-
-// discover reads another server's OCM discovery.
-func (s *Service) discover(ctx context.Context, base string) (Discovery, error) {
-	discMu.Lock()
-	c, ok := discCache[base]
-	discMu.Unlock()
-	if ok && time.Since(c.at) < 10*time.Minute {
-		return c.doc, nil
-	}
-	if !s.fed.AllowInsecure && !strings.HasPrefix(base, "https://") {
-		return Discovery{}, fault.Invalid("remote_insecure", "The other server must use https")
-	}
-	var doc Discovery
-	var lastErr error
-	for _, p := range []string{"/.well-known/ocm", "/ocm-provider/"} {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+p, nil)
-		req.Header.Set("Accept", "application/json")
-		resp, err := s.fed.HTTP.Do(req)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc)
-		resp.Body.Close()
-		if err == nil && resp.StatusCode == http.StatusOK && doc.EndPoint != "" {
-			discMu.Lock()
-			discCache[base] = cachedDiscovery{at: time.Now(), doc: doc}
-			discMu.Unlock()
-			return doc, nil
-		}
-		lastErr = fmt.Errorf("discovery at %s: %d", p, resp.StatusCode)
-	}
-	s.log.WarnContext(ctx, "OCM discovery failed", "server", base, "err", lastErr)
-	return Discovery{}, fault.New(502, "remote_unreachable", "The other server could not be reached")
-}
-
-// post sends JSON to another server's OCM endpoint.
-func (s *Service) post(ctx context.Context, endPoint, path string, body any) (*http.Response, []byte, error) {
-	raw, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(endPoint, "/")+path, bytes.NewReader(raw))
-	if err != nil {
-		return nil, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	resp, err := s.fed.HTTP.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return resp, data, nil
-}
+func (s *Service) CloudIDOf(username string) string { return username + "@" + s.ocm.Host() }
 
 // --------------------------------------------------------------- sending --
 
@@ -224,7 +59,8 @@ func (f *FlexString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// ocmShare is a share as OCM carries it.
+// ocmShare is a share as OCM carries it. SharedBy is Sender's name in the
+// protocol's first version.
 type ocmShare struct {
 	ShareWith           string      `json:"shareWith"`
 	Name                string      `json:"name"`
@@ -232,39 +68,54 @@ type ocmShare struct {
 	ProviderID          FlexString  `json:"providerId"`
 	Owner               string      `json:"owner"`
 	OwnerDisplayName    string      `json:"ownerDisplayName"`
-	SharedBy            string      `json:"sharedBy"`
-	SharedByDisplayName string      `json:"sharedByDisplayName"`
+	SharedBy            string      `json:"sharedBy,omitempty"`
+	SharedByDisplayName string      `json:"sharedByDisplayName,omitempty"`
 	Sender              string      `json:"sender,omitempty"`
 	SenderDisplayName   string      `json:"senderDisplayName,omitempty"`
 	ShareType           string      `json:"shareType"`
 	ResourceType        string      `json:"resourceType"`
+	Expiration          int64       `json:"expiration,omitempty"`
 	Protocol            OCMProtocol `json:"protocol"`
 }
 
-// OCMProtocol says how a share is read: webdav with a shared secret,
-// either in options (OCM 1.0, the common default) or in webdav (1.1).
+// OCMProtocol says how a share is read: over WebDAV, with a shared
+// secret, in webdav or, in the first version, in options.
 type OCMProtocol struct {
 	Name    string      `json:"name"`
 	Options *OCMOptions `json:"options,omitempty"`
 	WebDAV  *OCMWebDAV  `json:"webdav,omitempty"`
 }
 
-// OCMOptions is the 1.0 form of the protocol's details.
+// OCMOptions is the first version's form of the protocol's details.
 type OCMOptions struct {
-	SharedSecret string `json:"sharedSecret"`
-	Permissions  string `json:"permissions,omitempty"`
+	SharedSecret string   `json:"sharedSecret"`
+	Permissions  string   `json:"permissions,omitempty"`
+	Requirements []string `json:"requirements,omitempty"`
 }
 
-// OCMWebDAV is the 1.1 form.
+// OCMWebDAV is today's form.
 type OCMWebDAV struct {
-	SharedSecret string `json:"sharedSecret"`
-	URI          string `json:"uri,omitempty"`
+	URI          string   `json:"uri"`
+	SharedSecret string   `json:"sharedSecret"`
+	Permissions  []string `json:"permissions,omitempty"`
+	// Requirements are what a reader must be able to do besides (a token
+	// exchange, a second factor).
+	Requirements []string `json:"requirements,omitempty"`
+}
+
+// resourceType is what a file or folder is called to a server.
+func resourceType(to ocm.Discovery, isDir bool) string {
+	// The first version has files only.
+	if isDir && !to.Old() {
+		return "folder"
+	}
+	return "file"
 }
 
 // sendRemote offers a share to a person on another server.
 func (s *Service) sendRemote(ctx context.Context, actor files.User, item files.Node, row store.Share) error {
-	id, _ := ParseCloudID(row.WithText)
-	doc, err := s.discover(ctx, id.BaseURL())
+	id, _ := ocm.ParseCloudID(row.WithText)
+	doc, err := s.ocm.Discover(ctx, id.BaseURL())
 	if err != nil {
 		return err
 	}
@@ -275,26 +126,37 @@ func (s *Service) sendRemote(ctx context.Context, actor files.User, item files.N
 	if err != nil {
 		return err
 	}
-	display := u.DisplayName
-	if display == "" {
-		display = u.Username
-	}
+	display := displayOr(u.DisplayName, u.Username)
 	me := s.CloudIDOf(u.Username)
 	body := ocmShare{ShareWith: id.String(), Name: item.Name, ProviderID: FlexString(strconv.FormatInt(row.ID, 10)), Owner: me,
 		OwnerDisplayName: display, SharedBy: me, SharedByDisplayName: display, Sender: me, SenderDisplayName: display,
-		ShareType: "user", ResourceType: "file",
-		Protocol: OCMProtocol{Name: "webdav", Options: &OCMOptions{SharedSecret: *row.Token, Permissions: "{http://open-cloud-mesh.org/ns}share-permissions"}}}
-	resp, data, err := s.post(ctx, doc.EndPoint, "/shares", body)
+		ShareType: "user", ResourceType: resourceType(doc, item.IsDir)}
+	if row.ExpiresAt != nil {
+		body.Expiration = row.ExpiresAt.Unix()
+	}
+	if doc.Old() {
+		body.Protocol = OCMProtocol{Name: "webdav", Options: &OCMOptions{SharedSecret: *row.Token, Permissions: "{http://open-cloud-mesh.org/ns}share-permissions"}}
+	} else {
+		perm, may := files.Perm(row.Permissions), []string{"read"}
+		if perm&(files.PermCreate|files.PermUpdate|files.PermDelete) != 0 {
+			may = append(may, "write")
+		}
+		if perm&files.PermShare != 0 {
+			may = append(may, "share")
+		}
+		body.Protocol = OCMProtocol{Name: "webdav", WebDAV: &OCMWebDAV{URI: s.origin + ocm.WebDAVPath, SharedSecret: *row.Token, Permissions: may}}
+	}
+	status, data, err := s.ocm.Post(ctx, id.BaseURL(), "/shares", body)
 	if err != nil {
 		s.log.WarnContext(ctx, "OCM share not delivered", "err", err)
 		return fault.New(502, "remote_unreachable", "The other server could not be reached")
 	}
-	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+	if status != http.StatusCreated && status != http.StatusOK {
 		var msg struct {
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(data, &msg)
-		s.log.WarnContext(ctx, "OCM share refused", "status", resp.StatusCode, "message", msg.Message)
+		s.log.WarnContext(ctx, "OCM share refused", "status", status, "message", msg.Message)
 		return fault.New(502, "remote_refused", "The other server refused the share")
 	}
 	return nil
@@ -302,21 +164,34 @@ func (s *Service) sendRemote(ctx context.Context, actor files.User, item files.N
 
 // notifyRemoteUnshare tells the other server a share we made is gone.
 func (s *Service) notifyRemoteUnshare(ctx context.Context, row store.Share) {
-	id, err := ParseCloudID(row.WithText)
+	id, err := ocm.ParseCloudID(row.WithText)
 	if err != nil || row.Token == nil {
 		return
 	}
+	item, _ := store.New(s.pool).GetEntryByID(ctx, row.FileID)
+	s.tellServer(ctx, id.BaseURL(), "SHARE_UNSHARED", strconv.FormatInt(row.ID, 10), *row.Token,
+		func(to ocm.Discovery) string { return resourceType(to, item.IsDir) })
+}
+
+// tellServer sends another server a notification about a share, in the
+// background: nobody waits for a server that is away.
+func (s *Service) tellServer(ctx context.Context, server, kind, id, secret string, resource func(ocm.Discovery) string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		doc, err := s.discover(ctx, id.BaseURL())
+		doc, err := s.ocm.Discover(ctx, server)
 		if err != nil {
 			return
 		}
-		_, _, err = s.post(ctx, doc.EndPoint, "/notifications", ocmNotification{NotificationType: "SHARE_UNSHARED", ResourceType: "file",
-			ProviderID: FlexString(strconv.FormatInt(row.ID, 10)), Notification: map[string]any{"sharedSecret": *row.Token, "message": "File was unshared"}})
+		// The secret, and the id beside the notification, are the first
+		// version's; today's names the share in "file".
+		status, _, err := s.ocm.Post(ctx, server, "/notifications", ocmNotification{NotificationType: kind, SenderDomain: s.ocm.Host(),
+			ResourceType: resource(doc), ProviderID: FlexString(id),
+			Notification: NotificationDetails{Message: kind, SharedSecret: secret, File: NotificationFile{ProviderID: FlexString(id)}}})
 		if err != nil {
-			s.log.WarnContext(ctx, "OCM unshare not delivered", "err", err)
+			s.log.WarnContext(ctx, "OCM notification not delivered", "kind", kind, "err", err)
+		} else if status >= 300 {
+			s.log.WarnContext(ctx, "OCM notification refused", "kind", kind, "status", status)
 		}
 	}()
 }
@@ -340,12 +215,12 @@ var errTooManyOffers = ocmError(http.StatusTooManyRequests, "Too many shares off
 // account's or not, so the refusal says nothing about who exists; a
 // limiter that cannot answer lets the offer through.
 func (s *Service) offerAllowed(ctx context.Context, name string) bool {
-	if s.fed.Offers == nil {
+	if s.offers == nil {
 		return true
 	}
 	// Hashed: the name is whatever the caller sent, of any length.
 	sum := sha256.Sum256([]byte(strings.ToLower(name)))
-	ok, err := s.fed.Offers.Allow(ctx, hex.EncodeToString(sum[:16]))
+	ok, err := s.offers.Allow(ctx, hex.EncodeToString(sum[:16]))
 	if err != nil {
 		s.log.WarnContext(ctx, "federated offers' limit not checked", "err", err)
 		return true
@@ -356,8 +231,10 @@ func (s *Service) offerAllowed(ctx context.Context, name string) bool {
 // Receive records a share another server offers to someone here; they
 // see it once they accept. It returns the name to answer with.
 //
-// Whoever posts an offer is not signed in and, in this version of the
-// protocol, not proven to be the server it names. So:
+// An offer must come from the server of the owner it names
+// (ocm.Service.Proven), which is where the share is read afterwards; one
+// from a server that does not sign its requests is taken as it is. Anybody
+// can have a server, so:
 //   - The recipient is found by username only (never by e-mail
 //     address), and the answer is the same whether the offer was kept
 //     or not: the name as it was sent, never the account's display
@@ -370,34 +247,41 @@ func (s *Service) offerAllowed(ctx context.Context, name string) bool {
 //     post cannot replace the secret of a share someone accepted, nor
 //     fill their notifications.
 //   - Offers are limited per recipient name (offerAllowed).
-func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error) {
-	if !s.fed.Enabled {
+func (s *Service) Receive(ctx context.Context, from ocm.Request, in IncomingShare) (string, error) {
+	if !s.ocm.Enabled() {
 		return "", ocmError(503, "Server does not support federated cloud sharing")
 	}
 	if in.ShareWith == "" || in.Name == "" || in.ProviderID == "" || in.Owner == "" {
 		return "", ocmError(400, "Missing arguments")
 	}
-	if in.ResourceType != "file" {
+	if in.ResourceType != "file" && in.ResourceType != "folder" {
 		return "", ocmError(501, "Resource type not supported")
 	}
 	if in.ShareType != "user" {
 		return "", ocmError(501, "Share type not supported")
 	}
-	secret := ""
-	switch {
-	case in.Protocol.Options != nil && in.Protocol.Options.SharedSecret != "":
-		secret = in.Protocol.Options.SharedSecret
-	case in.Protocol.WebDAV != nil && in.Protocol.WebDAV.SharedSecret != "":
-		secret = in.Protocol.WebDAV.SharedSecret
+	var secret, uri string
+	var requires []string
+	if o := in.Protocol.Options; o != nil {
+		secret, requires = o.SharedSecret, o.Requirements
+	}
+	if d := in.Protocol.WebDAV; d != nil && d.SharedSecret != "" {
+		secret, uri, requires = d.SharedSecret, d.URI, d.Requirements
 	}
 	if in.Protocol.Name != "webdav" && in.Protocol.Name != "multi" || secret == "" {
 		return "", ocmError(501, "Unsupported protocol for data exchange.")
 	}
-	to, err := ParseCloudID(in.ShareWith)
-	if err != nil || !sameServer(to.Server, s.ownHost()) {
+	if len(requires) > 0 {
+		return "", ocmError(501, "Requirements not supported")
+	}
+	if strings.Contains(uri, "://") && !s.ocm.Reachable(uri) {
+		return "", ocmError(400, "Bad uri")
+	}
+	to, err := ocm.ParseCloudID(in.ShareWith)
+	if err != nil || !ocm.SameServer(to.Server, s.ocm.Host()) {
 		return "", ocmError(400, "Share is not for this server")
 	}
-	owner, err := ParseCloudID(in.Owner)
+	owner, err := ocm.ParseCloudID(in.Owner)
 	if err != nil {
 		return "", ocmError(400, "Bad owner")
 	}
@@ -409,6 +293,9 @@ func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error)
 	}
 	if !s.offerAllowed(ctx, to.User) {
 		return "", errTooManyOffers
+	}
+	if _, err := s.ocm.Proven(ctx, from, owner.BaseURL()); err != nil {
+		return "", err
 	}
 	q := store.New(s.pool)
 	u, err := q.GetUserByUsername(ctx, to.User)
@@ -425,15 +312,9 @@ func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error)
 	if err != nil {
 		return "", err
 	}
-	sender := in.SharedByDisplayName
-	if sender == "" {
-		sender = in.OwnerDisplayName
-	}
-	if sender == "" {
-		sender = in.Owner
-	}
+	sender := cmp.Or(in.SenderDisplayName, in.SharedByDisplayName, in.OwnerDisplayName, in.Owner)
 	if _, err := q.CreateRemoteShare(ctx, store.CreateRemoteShareParams{UserID: u.ID, RemoteUrl: owner.BaseURL(), RemoteShareID: string(in.ProviderID),
-		Owner: in.Owner, Sender: sender, Name: name, ResourceType: in.ResourceType, SecretEnc: sealed,
+		Owner: in.Owner, Sender: sender, Name: name, ResourceType: in.ResourceType, SecretEnc: sealed, Uri: uri,
 		Permissions: int32(files.PermRead | files.PermUpdate | files.PermCreate | files.PermDelete)}); db.NotFound(err) {
 		// Already offered: the row stays as it is (CreateRemoteShare).
 		return to.User, nil
@@ -448,66 +329,94 @@ func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error)
 	return to.User, nil
 }
 
-// sameServer compares server parts of cloud ids, ignoring the scheme.
-func sameServer(a, b string) bool {
-	strip := func(s string) string {
-		s = strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(s), "https://"), "http://")
-		return strings.TrimRight(s, "/")
-	}
-	return strip(a) == strip(b)
-}
-
 func remoteSecretContext(uid int64) string { return "ocm-secret:" + strconv.FormatInt(uid, 10) }
 
 // ocmNotification is the body of POST /ocm/notifications.
 type ocmNotification struct {
-	NotificationType string         `json:"notificationType"`
-	ResourceType     string         `json:"resourceType"`
-	ProviderID       FlexString     `json:"providerId"`
-	Notification     map[string]any `json:"notification"`
+	NotificationType string              `json:"notificationType"`
+	SenderDomain     string              `json:"senderDomain,omitempty"`
+	ResourceType     string              `json:"resourceType"`
+	ProviderID       FlexString          `json:"providerId,omitempty"`
+	Notification     NotificationDetails `json:"notification"`
+}
+
+// NotificationDetails says which share: in File, and before that by its
+// secret.
+type NotificationDetails struct {
+	Message      string           `json:"message,omitempty"`
+	SharedSecret string           `json:"sharedSecret,omitempty"`
+	File         NotificationFile `json:"file"`
+}
+
+// NotificationFile names a share by the id its server gave it.
+type NotificationFile struct {
+	ProviderID FlexString `json:"providerId"`
 }
 
 // IncomingNotification is the JSON of POST /ocm/notifications.
 type IncomingNotification = ocmNotification
 
+// errNoSuchShare is the one refusal of a notification about a share that
+// is not there, or not the sender's.
+var errNoSuchShare = ocmError(http.StatusForbidden, "RESOURCE_NOT_FOUND")
+
 // Notified handles a notification from another server: about a share we
-// made (accepted, declined) or one we received (withdrawn). The shared
-// secret must match, so nobody else can drop a share.
-func (s *Service) Notified(ctx context.Context, n IncomingNotification) error {
-	if !s.fed.Enabled {
+// made (accepted, declined) or one we received (withdrawn). Only the
+// server on the other side of the share is heard: it signs the
+// notification or, where it signs nothing, sends the share's secret.
+func (s *Service) Notified(ctx context.Context, from ocm.Request, n IncomingNotification) error {
+	if !s.ocm.Enabled() {
 		return ocmError(503, "Server does not support federated cloud sharing")
 	}
-	secret, _ := n.Notification["sharedSecret"].(string)
-	if n.ProviderID == "" || secret == "" {
-		return ocmError(400, "Missing arguments")
+	providerID, secret := string(cmp.Or(n.Notification.File.ProviderID, n.ProviderID)), n.Notification.SharedSecret
+	// server is the share's other side, want its secret.
+	theirs := func(server, want string) bool {
+		if secret != "" && !sameSecret(want, secret) {
+			return false
+		}
+		signed, err := s.ocm.Proven(ctx, from, server)
+		return err == nil && (signed || secret != "")
 	}
 	q := store.New(s.pool)
 	switch n.NotificationType {
+	case "":
+		return ocmError(400, "Missing arguments")
 	case "SHARE_ACCEPTED", "SHARE_DECLINED", "RESHARE_UNDO":
-		id, err := strconv.ParseInt(string(n.ProviderID), 10, 64)
+		id, err := strconv.ParseInt(providerID, 10, 64)
 		if err != nil {
-			return ocmError(403, "RESOURCE_NOT_FOUND")
+			return errNoSuchShare
 		}
 		row, err := q.GetShare(ctx, id)
-		if err != nil || row.ShareType != TypeRemote || row.Token == nil || !sameSecret(*row.Token, secret) {
-			return ocmError(403, "RESOURCE_NOT_FOUND")
+		if err != nil || row.ShareType != TypeRemote || row.Token == nil {
+			return errNoSuchShare
+		}
+		if to, err := ocm.ParseCloudID(row.WithText); err != nil || !theirs(to.BaseURL(), *row.Token) {
+			return errNoSuchShare
 		}
 		if n.NotificationType != "SHARE_ACCEPTED" {
 			return q.DeleteShare(ctx, row.ID)
 		}
 		return q.SetShareRemoteID(ctx, store.SetShareRemoteIDParams{ID: row.ID, RemoteID: "accepted"})
-	case "SHARE_UNSHARED", "RESHARE_CHANGE_PERMISSION":
-		rows, err := q.RemoteSharesByProvider(ctx, string(n.ProviderID))
+	case "SHARE_UNSHARED", "SHARE_CHANGE_PERMISSION", "RESHARE_CHANGE_PERMISSION":
+		if secret == "" && n.SenderDomain == "" {
+			return ocmError(400, "Missing arguments")
+		}
+		rows, err := q.RemoteSharesByProvider(ctx, providerID)
 		if err != nil {
 			return err
 		}
 		found := false
 		for _, r := range rows {
+			if n.SenderDomain != "" && !ocm.SameServer(n.SenderDomain, r.RemoteUrl) {
+				continue
+			}
 			plain, err := s.box.Open(r.SecretEnc, remoteSecretContext(r.UserID))
-			if err != nil || !sameSecret(string(plain), secret) {
+			if err != nil || !theirs(r.RemoteUrl, string(plain)) {
 				continue
 			}
 			found = true
+			// What a share allows is asked of its server each time, so a
+			// change of it needs nothing here.
 			if n.NotificationType == "SHARE_UNSHARED" {
 				if err := q.DeleteRemoteShare(ctx, r.ID); err != nil {
 					return err
@@ -516,11 +425,14 @@ func (s *Service) Notified(ctx context.Context, n IncomingNotification) error {
 			}
 		}
 		if !found {
-			return ocmError(403, "RESOURCE_NOT_FOUND")
+			return errNoSuchShare
 		}
 		return nil
+	case "REQUEST_RESHARE", "REQUEST_SHARE", "USER_REMOVED", "GROUP_REMOVED", "CONTACT_REMOVED":
+		return ocmError(501, "Notification type not supported")
 	}
-	return ocmError(501, "Notification type not supported")
+	// Any other is taken and left at that, as the specification says.
+	return nil
 }
 
 // RemoteShare is a share offered to someone here from another server.
@@ -611,17 +523,7 @@ func (s *Service) tellRemote(ctx context.Context, r store.RemoteShare, kind stri
 	if err != nil {
 		return
 	}
-	doc, err := s.discover(ctx, r.RemoteUrl)
-	if err != nil {
-		return
-	}
-	resp, _, err := s.post(ctx, doc.EndPoint, "/notifications", ocmNotification{NotificationType: kind, ResourceType: "file",
-		ProviderID: FlexString(r.RemoteShareID), Notification: map[string]any{"sharedSecret": string(secret), "message": kind}})
-	if err != nil {
-		s.log.WarnContext(ctx, "OCM notification not delivered", "kind", kind, "err", err)
-	} else if resp.StatusCode >= 300 {
-		s.log.WarnContext(ctx, "OCM notification refused", "kind", kind, "status", resp.StatusCode)
-	}
+	s.tellServer(ctx, r.RemoteUrl, kind, r.RemoteShareID, string(secret), func(ocm.Discovery) string { return r.ResourceType })
 }
 
 // OpenRemote is the files core's RemoteOpener: an accepted remote share as
@@ -639,24 +541,25 @@ func (s *Service) OpenRemote(ctx context.Context, id int64) (storage.Backend, er
 	if err != nil {
 		return nil, err
 	}
-	path := WebDAVPath
-	if doc, err := s.discover(ctx, r.RemoteUrl); err == nil {
-		for _, rt := range doc.ResourceTypes {
-			if rt.Name == "file" && rt.Protocols["webdav"] != "" {
-				path = rt.Protocols["webdav"]
-			}
-		}
+	root, auth := r.Uri, "Bearer "+string(secret)
+	if !strings.Contains(root, "://") {
+		// Under the path the server names for such shares; it describes
+		// nothing while it is away, and then the usual one is tried.
+		doc, _ := s.ocm.Discover(ctx, r.RemoteUrl)
+		root = strings.TrimRight(r.RemoteUrl, "/") + "/" + strings.Trim(doc.WebDAV(r.ResourceType), "/") + "/" + strings.TrimLeft(r.Uri, "/")
 	}
-	root := strings.TrimRight(r.RemoteUrl, "/") + "/" + strings.TrimLeft(path, "/")
+	if r.Uri == "" { // the protocol's first version
+		auth = "Basic " + base64.StdEncoding.EncodeToString([]byte(string(secret)+":"))
+	}
 	// A shared file is itself the WebDAV root: then a one-file backend.
-	if _, isFile, err := probeRoot(ctx, s.fed.HTTP, root, string(secret)); err != nil {
+	if _, isFile, err := probeRoot(ctx, s.ocm.HTTP(), root, auth); err != nil {
 		return nil, err
 	} else if isFile {
-		return &remoteFile{url: root, user: string(secret), client: s.fed.HTTP}, nil
+		return &remoteFile{url: root, auth: auth, client: s.ocm.HTTP()}, nil
 	}
-	return webdav.New(webdav.Config{URL: root, Username: string(secret),
+	return webdav.New(webdav.Config{URL: root, Authorization: auth,
 		// The same guard as every federation request: no private addresses.
-		Transport: s.fed.HTTP.Transport})
+		Transport: s.ocm.HTTP().Transport})
 }
 
 // SealedColumns is the secret of shares received from other servers,

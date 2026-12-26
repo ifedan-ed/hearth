@@ -537,6 +537,8 @@ func TestMailReconcileOffAtDeploy(t *testing.T) {
 	newPerson(e, "amy", "Amy Bell", "")
 	settings := map[string]any{"enabled": true, "domain": dom, "pattern": "first.last", "quotaMb": 100, "retentionDays": 30}
 	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", settings), 200)
+	// The alarm asks the mail server how it is, every minute.
+	must(t, admin.do("PUT", "/api/v1/admin/mail/alarm", map[string]bool{"enabled": false}), 204)
 	proxy.takeAsked()
 	stopped := make(chan struct{})
 	go func() { _ = e.app.Jobs.Run(ctx); close(stopped) }()

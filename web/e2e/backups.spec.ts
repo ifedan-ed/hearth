@@ -1,9 +1,11 @@
-// Administration, Backups: a target set up and checked, the schedule and
-// what is kept saved, a backup run and tested from the page, one person's
-// folder restored into a new "Restored" folder of their files, their
+// Administration, Backups: two places set up and checked, the schedule and
+// what is kept saved, a backup run while one place is broken (the other is
+// whole, the broken one named), tested from the
+// page, one person's folder restored into a new "Restored" folder of their files, their
 // calendars and contacts restored beside their own, and the restore kit
 // downloaded. Needs restic (scripts/fetch-restic.sh); skipped
 // without it, as the page then says backups are off.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { expect, request, test } from '@playwright/test'
 import { adminPassword, confirming, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
 
@@ -12,7 +14,7 @@ import { adminPassword, confirming, isPhone, makeUser, password, shot, shotTheme
 const recipient = 'age1hwfzm3umrql9esw34r3hzmngsdekw8wz7l8ar5jhgf6cdyk3vpmqlfrxqs'
 
 test('admin sets up backups, backs up, tests and restores a folder', async ({ page, baseURL }, info) => {
-  test.setTimeout(240_000)
+  test.setTimeout(360_000)
   const who = unique(info, 'bk')
   await makeUser(baseURL!, who)
   // The person's files: two in a folder and one beside it, written
@@ -35,14 +37,35 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   if (await page.getByText('Backups are off on this server (BACKUP_RESTIC).').isVisible()) {
     test.skip(true, 'restic not fetched (scripts/fetch-restic.sh)')
   }
-  // Where: a folder on this server.
-  const where = page.getByRole('form', { name: 'Where' })
-  await where.getByLabel('Kind').selectOption('local')
-  await where.getByLabel('Folder').fill(`${process.env.E2E_BACKUP_ROOT}/${info.project.name}-${Date.now()}`)
-  await where.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
-  await where.getByRole('button', { name: 'Check' }).click()
-  await expect(where.getByText('Working')).toBeVisible({ timeout: 30_000 })
+  // Where: two folders on this server, what earlier projects left removed.
+  const where = page.getByRole('region', { name: 'Where' })
+  const placeRow = (name: string) => where.getByRole('listitem', { name, exact: true })
+  const places = where.getByRole('listitem')
+  await expect(where.getByRole('button', { name: 'Add a place' })).toBeVisible()
+  for (let n = await places.count(); n > 0; n--) {
+    await places.first().getByRole('button', { name: 'Remove' }).click()
+    await page.getByRole('dialog', { name: 'Remove' }).getByRole('button', { name: 'Remove' }).click()
+    await expect(places).toHaveCount(n - 1)
+  }
+  const root = `${process.env.E2E_BACKUP_ROOT}/${info.project.name}-${Date.now()}`
+  // The second one's folder is inside a file: nothing can be written there.
+  mkdirSync(root, { recursive: true })
+  writeFileSync(`${root}/attic`, 'in the way')
+  for (const [name, path] of [['Office', `${root}/office`], ['Attic', `${root}/attic/hearth`]]) {
+    await where.getByRole('button', { name: 'Add a place' }).click()
+    const add = page.getByRole('dialog', { name: 'Add a place' })
+    await add.getByLabel('Name').fill(name)
+    await add.getByLabel('Kind').selectOption('local')
+    await add.getByLabel('Folder').fill(path)
+    if (name === 'Attic') await shotThemes(page, info, 'backups-0-add-place')
+    await add.getByRole('button', { name: 'Save' }).click()
+    await expect(add).toBeHidden()
+    await expect(placeRow(name).locator('.badge')).toHaveText('Never')
+  }
+  await placeRow('Office').getByRole('button', { name: 'Check' }).click()
+  await expect(placeRow('Office').getByText('Working')).toBeVisible({ timeout: 30_000 })
+  await placeRow('Attic').getByRole('button', { name: 'Check' }).click()
+  await expect(placeRow('Attic').getByRole('alert')).toContainText('does not answer', { timeout: 90_000 })
 
   // When: nightly at 02:30, keep 7 days and 4 weeks, the key's copy.
   const plan = page.getByRole('form', { name: 'When' })
@@ -70,14 +93,29 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
     await expect(rows(kind).first().getByText('Done')).toBeVisible({ timeout: 120_000 })
   }
   const backups = await before(/^Backup · /)
+  await page.reload()
   await page.getByRole('button', { name: 'Back up now' }).click()
-  await finished(/^Backup · /, backups)
+  await expect(rows(/^Backup · /)).toHaveCount(backups + 1, { timeout: 120_000 })
+  await expect(rows(/^Backup · /).first().getByText('Failed')).toBeVisible({ timeout: 120_000 })
+  await expect(rows(/^Backup · /).first()).toContainText('Attic: ')
+  await expect(placeRow('Office').locator('.badge')).toHaveText('Done')
+  await expect(placeRow('Office')).toContainText(' new')
+  await expect(placeRow('Attic').locator('.badge')).toHaveText('Failed')
+  await where.scrollIntoViewIfNeeded()
+  await shotThemes(page, info, 'backups-1b-one-failed')
+  // Mended: the next backup is whole at both.
+  rmSync(`${root}/attic`)
+  await page.getByRole('button', { name: 'Back up now' }).click()
+  await finished(/^Backup · /, backups + 1)
+  await expect(placeRow('Attic').locator('.badge')).toHaveText('Done')
   await expect(page.getByRole('region', { name: 'In each backup' }).getByText('Encrypted to your age key, in its own repository')).toBeVisible()
 
   // The restore test.
   const tests = await before(/^Restore test · /)
   await page.getByRole('button', { name: 'Test restore now' }).click()
   await finished(/^Restore test · /, tests)
+  // Whose turn it is depends on whether the weekly one has just run.
+  await expect(rows(/^Restore test · /).first()).toContainText(/(Office|Attic) · \d+ tables/)
   await shot(page, info, 'backups-2-history')
 
   // A restore needs a recent sign-in (CONFIRM_MINUTES is 1 in the test
@@ -97,6 +135,8 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   // Restore the person's Reports folder into their own files.
   await page.getByRole('button', { name: 'Restore files' }).click()
   const dialog = page.getByRole('dialog', { name: 'Restore files' })
+  // From the second place.
+  await dialog.getByLabel('Place').selectOption('Attic')
   await dialog.getByLabel('Files of', { exact: true }).selectOption({ label: `${who[0].toUpperCase()}${who.slice(1)} (${who})` })
   await dialog.getByRole('button', { name: 'Reports' }).click()
   await expect(dialog.getByText('q1.md')).toBeVisible()
@@ -154,4 +194,12 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await expect(last).not.toHaveClass(/badge-ok/)
   await expect(page.getByText(/^Backup .* · Test /)).toHaveCount(0)
   await shotThemes(page, info, 'backups-6-off')
+
+  // Removed: the place goes from the list, what is stored there stays.
+  await placeRow('Attic').getByRole('button', { name: 'Remove' }).click()
+  const remove = page.getByRole('dialog', { name: 'Remove' })
+  await expect(remove).toContainText('The backups stored there stay.')
+  await shot(page, info, 'backups-7-remove')
+  await remove.getByRole('button', { name: 'Remove' }).click()
+  await expect(places).toHaveCount(1)
 })

@@ -1,4 +1,4 @@
-/* Backups (Admin.tsx, Personal.tsx): cards of fields on neutral surfaces,
+/* Backups (Admin.tsx, Places.tsx, Personal.tsx): cards of fields on neutral surfaces,
    the history and the restore dialog's folder list. Loaded with these
    screens only. */
 .backups-card { padding: 16px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
@@ -12,6 +12,18 @@
 .backups-parts li { display: flex; gap: 10px; align-items: flex-start; }
 .backups-parts li > .icon { flex: none; margin-top: 2px; color: var(--ok, var(--accent)); }
 .backups-parts .backups-left-out > .icon { color: var(--muted); }
+/* A place: its name and last backup, its state, its buttons; on a phone the
+   buttons share a line of their own. */
+.backups-places { list-style: none; margin: 0; padding: 0; }
+.backups-places li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.backups-place { flex: 1 1 200px; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.backups-place-actions { display: flex; gap: 8px; }
+.backups-places li > p { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .backups-place { flex-basis: 0; }
+  .backups-place-actions { flex: 1 1 100%; }
+  .backups-place-actions > button { flex: 1 1 0; }
+}
 .backups-history .list-main { width: 100%; }
 .backups-history .list-text .small { white-space: normal; overflow-wrap: anywhere; }
 .backups-report { margin: 0 0 8px; padding: 10px; max-height: 280px; overflow: auto; background: var(--surface-2); border-radius: var(--radius-sm); font-size: var(--font-size-200); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -262,7 +262,7 @@ func TestLookBack(t *testing.T) {
 		b.do("DELETE", "/api/v1/files?path="+url.QueryEscape("/old.txt"), "", nil).Body.Close()
 	}
 	// The backup's target, a policy that keeps deleted files, a hold.
-	boss.do("PUT", "/api/v1/admin/backups/target", "application/json", strings.NewReader(`{"kind":"local","params":{"path":"`+filepath.Join(targets, "hearth")+`"}}`)).Body.Close()
+	boss.do("POST", "/api/v1/admin/backups/places", "application/json", strings.NewReader(`{"name":"Folder","kind":"local","params":{"path":"`+filepath.Join(targets, "hearth")+`"}}`)).Body.Close()
 	var aliceID int64
 	if err := src.pool.QueryRow(ctx, "SELECT id FROM users WHERE username = 'alice'").Scan(&aliceID); err != nil {
 		t.Fatal(err)

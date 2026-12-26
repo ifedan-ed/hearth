@@ -27,6 +27,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -166,6 +167,9 @@ func (r Repo) Run(ctx context.Context, args []string, stdin io.Reader, stdout io
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		if ctx.Err() != nil {
+			if why := stderr.retried(); why != "" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return errors.New("the storage does not answer: " + why)
+			}
 			return ctx.Err()
 		}
 		e := &Error{Args: args, Code: exit.ExitCode(), Stderr: stderr.String()}
@@ -206,6 +210,18 @@ func (t *tail) Write(p []byte) (int, error) {
 
 func (t *tail) String() string { return strings.TrimSpace(string(t.b)) }
 
+// retried is what the storage said when restic last tried again; "" when it
+// never had to.
+func (t *tail) retried() string {
+	all := retryLine.FindAllStringSubmatch(t.String(), -1)
+	if len(all) == 0 {
+		return ""
+	}
+	return all[len(all)-1][1]
+}
+
+var retryLine = regexp.MustCompile(`(?m)returned error, retrying after [^:]+: (.+)$`)
+
 // Exists reports whether the repository is there (and opens with the
 // password).
 func (r Repo) Exists(ctx context.Context) (bool, error) {
@@ -216,8 +232,15 @@ func (r Repo) Exists(ctx context.Context) (bool, error) {
 	return err == nil, err
 }
 
+// OpenWait bounds the first look at a repository: restic itself tries a
+// storage that does not answer for a quarter of an hour, and the places
+// after it would wait as long.
+var OpenWait = 45 * time.Second
+
 // Init makes the repository unless it is there already.
 func (r Repo) Init(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, OpenWait)
+	defer cancel()
 	ok, err := r.Exists(ctx)
 	if err != nil || ok {
 		return err

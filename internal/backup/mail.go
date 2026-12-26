@@ -1,9 +1,7 @@
 package backup
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -72,8 +70,8 @@ func toMailPlan(r store.BackupSetting) MailPlan {
 
 // mailTime is the latest moment the mail was to be backed up; false when it
 // is not backed up by the clock.
-func (s *Service) mailTime(set Plan, m MailPlan) (time.Time, bool) {
-	if s.d.MailPool == nil || !s.Enabled() || set.Kind == "" || !m.On {
+func (s *Service) mailTime(set Plan, m MailPlan, places int) (time.Time, bool) {
+	if s.d.MailPool == nil || !s.Enabled() || places == 0 || !m.On {
 		return time.Time{}, false
 	}
 	if m.Apart {
@@ -82,7 +80,7 @@ func (s *Service) mailTime(set Plan, m MailPlan) (time.Time, bool) {
 	return lastDaily(s.d.Now(), set.Hour, set.Minute, s.d.Zone), set.Schedule
 }
 
-func (s *Service) mailStatus(ctx context.Context, set Plan) (*MailOverview, error) {
+func (s *Service) mailStatus(ctx context.Context, set Plan, places int) (*MailOverview, error) {
 	if !s.d.MailHere && s.d.MailPool == nil {
 		return nil, nil
 	}
@@ -92,7 +90,7 @@ func (s *Service) mailStatus(ctx context.Context, set Plan) (*MailOverview, erro
 		return nil, err
 	}
 	out := &MailOverview{Ready: s.d.MailPool != nil, Plan: toMailPlan(row)}
-	if at, ok := s.mailTime(set, out.Plan); ok {
+	if at, ok := s.mailTime(set, out.Plan, places); ok {
 		at = at.AddDate(0, 0, 1)
 		out.Next = &at
 	}
@@ -128,71 +126,16 @@ func (s *Service) BackUpMailNow(ctx context.Context, by int64) error {
 	return err
 }
 
-func (s *Service) mailJob(ctx context.Context, raw json.RawMessage) error {
-	var p struct {
-		By *int64 `json:"by"`
-	}
-	_ = json.Unmarshal(raw, &p)
-	_, err := s.RunMail(ctx, p.By)
-	if errors.Is(err, ErrNoTarget) || errors.Is(err, ErrOff) || errors.Is(err, ErrNoMail) {
-		return jobs.Permanent(err)
-	}
-	return err
-}
-
-// RunMail backs up the mail now. by is the admin who asked (nil: the
-// schedule).
-func (s *Service) RunMail(ctx context.Context, by *int64) (RunReport, error) {
-	started := s.d.Now()
-	rep := RunReport{Run: newRunID(started)}
-	row, err := store.New(s.d.Pool).StartBackupRun(ctx, store.StartBackupRunParams{Kind: "mail", ByUser: by, RunRef: rep.Run})
-	if err != nil {
-		return rep, err
-	}
-	runErr := s.runMail(ctx, started, &rep)
-	rep.Seconds = s.d.Now().Sub(started).Seconds()
-	runErr = stopped(ctx, runErr)
-	s.finish(ctx, row.ID, rep.Run, rep, runErr)
-	if runErr != nil && !errors.Is(runErr, errStopped) {
-		s.tellFailure(ctx, "mail", "The backup of the mail failed: "+short(runErr))
-	}
-	return rep, runErr
-}
-
-func (s *Service) runMail(ctx context.Context, started time.Time, rep *RunReport) error {
-	if s.d.MailPool == nil {
-		return ErrNoMail
-	}
-	l, data, keys, err := s.repos(ctx)
-	if err != nil {
-		return err
-	}
-	defer data.close()
-	defer keys.close()
-	if err := prepare(ctx, data.repo, keys.repo); err != nil {
-		return err
-	}
-	tags := func(part string) []string { return []string{mailTag, "run=" + rep.Run, "part=" + part} }
-	part := Part{Name: partMail, Title: "Mail",
-		Dump: func(ctx context.Context, w io.Writer) (any, error) { return dbcopy.DumpData(ctx, s.d.MailPool, w) }}
-	rec, err := s.backupPart(ctx, data.repo, part, tags(partMail))
-	if err != nil {
-		return err
-	}
-	m := Manifest{Format: ManifestFormat, Run: rep.Run, Started: started.UTC(), Release: s.d.Release, Parts: []RunPart{rec},
-		Database: s.dbSummary(rec.Summary)}
-	m.Parts[0].Summary, rec.Summary = nil, nil
-	rep.Parts = []RunPart{rec}
-	m.Finished = s.d.Now().UTC()
-	body, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	// Last, as with Hearth's own: a run without one did not finish.
-	if _, err := data.repo.Backup(ctx, tags(mailManifest), manifestFile, bytes.NewReader(body), nil, nil); err != nil {
-		return fmt.Errorf("the manifest: %w", err)
-	}
-	return s.applyRetention(ctx, l, data.repo, keys.repo, mailTag, rep)
+// RunMail backs up the mail now, at every place or only at those named. by
+// is the admin who asked (nil: the schedule).
+func (s *Service) RunMail(ctx context.Context, by *int64, only ...int64) (RunReport, error) {
+	return s.backup(ctx, by, only, content{kind: "mail", what: "The backup of the mail", tag: mailTag, manifest: mailManifest,
+		parts: []Part{{Name: partMail, Title: "Mail", Dump: func(ctx context.Context, w io.Writer) (any, error) {
+			if s.d.MailPool == nil {
+				return nil, ErrNoMail
+			}
+			return dbcopy.DumpData(ctx, s.d.MailPool, w)
+		}}}})
 }
 
 // testMail reads the mail's newest backup through for the weekly test.
@@ -229,20 +172,10 @@ type MailReport struct {
 
 // RestoreMail puts a run of the mail's backup into to, Hearth Mail's
 // database: one its server has started on once, so its tables are there,
-// and that holds no mail, with the server stopped. k says where the backup
-// is; nil: this server's own settings. The server reads the restored
+// and that holds no mail, with the server stopped. The server reads the restored
 // database as its own at its next start.
-func (s *Service) RestoreMail(ctx context.Context, k *RestoreKit, run string, to *pgxpool.Pool) (MailReport, error) {
-	var data opened
-	var err error
-	if k != nil {
-		data, err = s.openKit(*k, repoData)
-	} else {
-		var keys opened
-		if _, data, keys, err = s.repos(ctx); err == nil {
-			keys.close()
-		}
-	}
+func (s *Service) RestoreMail(ctx context.Context, k KitPlace, run string, to *pgxpool.Pool) (MailReport, error) {
+	data, err := s.open(k.Target, repoData, k.DataPassword)
 	if err != nil {
 		return MailReport{}, err
 	}

@@ -38,7 +38,7 @@ func (m *noteMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.R
 var outsideAPI = map[string]string{
 	"/ocm-provider":    "Open Cloud Mesh discovery (OCM's own specification)",
 	"/.well-known/ocm": "Open Cloud Mesh discovery (OCM's own specification)",
-	"/ocm/":            "Open Cloud Mesh shares and notifications from other servers",
+	"/ocm/":            "Open Cloud Mesh shares and notifications from other servers, and connected servers' searches for people (internal/ocm, internal/shares)",
 	"/.well-known/apple-app-site-association": "Apple's association file for the native apps",
 	"/.well-known/assetlinks.json":            "Android's association file for the native apps",
 	"/app-install/":                           "iOS's ad hoc installer (manifest.plist and the IPA)",

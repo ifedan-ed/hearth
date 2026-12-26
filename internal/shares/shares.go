@@ -20,7 +20,6 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"math/big"
-	"net/http"
 	"net/mail"
 	"net/url"
 	"strings"
@@ -40,6 +39,7 @@ import (
 	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/ocm"
 	"hearth/internal/publink"
 	"hearth/internal/secretbox"
 	"hearth/internal/users"
@@ -73,7 +73,6 @@ var (
 	ErrNotFound    = fault.New(404, "share_not_found", "Share not found")
 	ErrNoManage    = fault.New(403, "share_not_yours", "Only who shared it, or its owner, may change this share")
 	ErrPassword    = fault.Invalid("share_password", "Use 1 to 200 characters for the password")
-	ErrFedDisabled = fault.New(503, "federation_off", "Sharing with other servers is switched off")
 )
 
 // Mailer sends the share-by-mail invitation (internal/mail; a nil one is
@@ -104,7 +103,9 @@ type Service struct {
 	log      *slog.Logger
 	origin   string // https://hearth.example.com
 	linkKey  []byte // signs link cookies (derived from the master key)
-	fed      Federation
+	// ocm is this server among the others (Federation.OCM).
+	ocm    *ocm.Service
+	offers *publink.Limiter
 	// storages answers the access list for libraries' storages (Spaces).
 	storages StorageAccess
 	// policy is the people's policies (policy.go; O5); nil: none.
@@ -119,14 +120,9 @@ type Service struct {
 
 // Federation is how this server talks to others (federation.go).
 type Federation struct {
-	// Enabled: share with, and accept shares from, other servers.
-	Enabled bool
-	// AllowInsecure lets federation use http and private addresses: for
-	// tests on one machine only, never on a real server (a share to
-	// user@10.0.0.5 would otherwise make Hearth call into its own network).
-	AllowInsecure bool
-	// HTTP is the client for other servers; nil: built from the above.
-	HTTP *http.Client
+	// OCM knows the other servers and proves requests between them; nil:
+	// sharing with them is off.
+	OCM *ocm.Service
 	// Offers is the one control on shares other servers offer (POST
 	// /ocm/shares, which nobody signs in to): the public pages' limiter,
 	// counted per recipient name. Nil: not limited (tests).
@@ -153,10 +149,10 @@ type Deps struct {
 // New makes the Service.
 func New(d Deps) *Service {
 	s := &Service{guests: d.Guests, pool: d.Pool, files: d.Files, notes: d.Notes, hasher: d.Hasher, tries: d.Tries, box: d.Box,
-		mailer: d.Mailer, log: d.Log, origin: strings.TrimRight(d.Origin, "/"), linkKey: deriveKey(d.MasterKey, "share-link-cookie"), fed: d.Federation,
-		davOK: map[string]davEntry{}}
-	if s.fed.HTTP == nil {
-		s.fed.HTTP = federationClient(s.fed.AllowInsecure)
+		mailer: d.Mailer, log: d.Log, origin: strings.TrimRight(d.Origin, "/"), linkKey: deriveKey(d.MasterKey, "share-link-cookie"),
+		ocm: d.Federation.OCM, offers: d.Federation.Offers, davOK: map[string]davEntry{}}
+	if s.ocm == nil {
+		s.ocm = ocm.New(ocm.Config{Log: d.Log, Origin: d.Origin, MasterKey: d.MasterKey})
 	}
 	return s
 }
@@ -365,14 +361,14 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 		tok := newToken()
 		p.Token = &tok
 	case TypeRemote:
-		if !s.fed.Enabled {
-			return Share{}, ErrFedDisabled
+		if !s.ocm.Enabled() {
+			return Share{}, ocm.ErrOff
 		}
-		id, err := ParseCloudID(r.WithText)
+		id, err := ocm.ParseCloudID(r.WithText)
 		if err != nil {
 			return Share{}, err
 		}
-		if id.Server == s.ownHost() {
+		if id.Server == s.ocm.Host() {
 			return Share{}, fault.Invalid("remote_is_local", "That is someone on this server: share with them directly")
 		}
 		p.WithText = id.String()

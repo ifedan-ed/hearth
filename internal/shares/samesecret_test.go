@@ -26,7 +26,7 @@ func TestSameSecret(t *testing.T) {
 // TestFederationSecretsNotComparedPlainly: a timing difference cannot be
 // seen by a test, so this reads the source instead: federation.go never
 // compares the secret a server sent with == or != (the identity audit of
-// 2026-12-04 found two such comparisons in Notified), only through
+// 2026-12-04 found such comparisons in Notified), only through
 // sameSecret.
 func TestFederationSecretsNotComparedPlainly(t *testing.T) {
 	src, err := os.ReadFile("federation.go")
@@ -36,7 +36,7 @@ func TestFederationSecretsNotComparedPlainly(t *testing.T) {
 	if m := regexp.MustCompile(`(?m)^.*[!=]= *secret\b.*$|^.*\bsecret *[!=]= *[^" ].*$`).FindAll(src, -1); len(m) > 0 {
 		t.Fatalf("federation.go compares a sent secret plainly:\n%s", m)
 	}
-	if n := len(regexp.MustCompile(`sameSecret\(`).FindAll(src, -1)); n < 2 {
-		t.Fatalf("federation.go calls sameSecret %d times, want Notified's two", n)
+	if n := len(regexp.MustCompile(`sameSecret\(`).FindAll(src, -1)); n < 1 {
+		t.Fatalf("federation.go calls sameSecret %d times, want Notified's one", n)
 	}
 }

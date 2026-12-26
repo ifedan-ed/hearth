@@ -14,7 +14,8 @@ import (
 // servers ask for it:
 //
 //	/public.php/webdav/...           Basic: the share's token as the user
-//	                                 name, its password (or nothing)
+//	                                 name, its password (or nothing);
+//	                                 or Bearer, the token
 //	/public.php/dav/files/<token>/...  the token in the address; a password
 //	                                 as Basic's password, any user name
 //
@@ -69,6 +70,9 @@ func (h *Handler) Public(links LinkOpener) http.Handler {
 		var token, base string
 		switch {
 		case p == "/public.php/webdav" || strings.HasPrefix(p, "/public.php/webdav/"):
+			if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+				user, hasBasic = bearer, true
+			}
 			if !hasBasic {
 				h.fail(w, r, errUnauthorized)
 				return

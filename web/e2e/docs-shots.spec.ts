@@ -714,15 +714,23 @@ test('administration', async ({ page, baseURL }) => {
     await page.getByRole('button', { name: /^Invite/ }).first().click()
   })
   await page.keyboard.press('Escape')
+  await backupsFor(page)
   for (const id of ['security', 'signin', 'mailboxes', 'audit', 'holds', 'backups', 'encryption', 'office', 'scan', 'index', 'copilot', 'apps']) {
     const name = { scan: 'admin-virus-scan', index: 'admin-search-index', apps: 'admin-offered' }[id] ?? `admin-${id}`
     await shot(page, name, () => open(id))
   }
-  await mailBackupFor(page)
   await shot(page, 'admin-backups-mail', async () => {
     await open('backups')
     await page.getByRole('form', { name: 'Hearth Mail' }).scrollIntoViewIfNeeded()
   })
+  await shot(page, 'admin-backups-place', async () => {
+    await open('backups')
+    await page.getByRole('button', { name: 'Add a place' }).click()
+    const add = page.getByRole('dialog', { name: 'Add a place' })
+    await add.getByLabel('Name').fill('Offsite')
+    await add.getByLabel('Kind').selectOption('b2')
+  })
+  await page.keyboard.press('Escape')
   await mailFlowFor(page)
   await shot(page, 'admin-mail-flow', () => open('mailboxes?tab=flow'))
   await shot(page, 'admin-mail-check', async () => {
@@ -741,18 +749,25 @@ test('administration', async ({ page, baseURL }) => {
   })
 })
 
-// mailBackupFor answers Administration, Backups with the real page's data
-// and a mail server backed up last night.
-async function mailBackupFor(page: Page) {
+// backupsFor answers Administration, Backups with the real page's data, two
+// places and a mail server, all backed up last night.
+async function backupsFor(page: Page) {
   const night = new Date()
   night.setUTCHours(2, 40, 0, 0)
   if (night.getTime() > Date.now()) night.setUTCDate(night.getUTCDate() - 1)
   const next = new Date(night.getTime() + 86_400_000 - 600_000)
   await page.route('**/api/v1/admin/backups', async (r) => {
     const data = await (await r.fetch()).json()
-    data.settings = { ...data.settings, kind: 's3', params: { endpoint: 's3.example.org', bucket: 'hearth-backup' }, schedule: true, hour: 2, minute: 30 }
+    data.settings = { ...data.settings, schedule: true, hour: 2, minute: 30 }
+    const last = { started: night.toISOString(), bytes: 48_300_000_000, added: 312_000_000 }
+    data.enabled = true
+    data.places = [
+      { id: 1, name: 'Office', kind: 'sftp', params: { host: 'nas.example.org' }, secrets: ['password'], last },
+      { id: 2, name: 'Offsite', kind: 'b2', params: { region: 'eu-central-003', bucket: 'hearth-backup' }, secrets: ['secret_key'], last }]
+    data.nextRun = next.toISOString()
+    data.history = [{ id: 1, kind: 'backup', state: 'done', run: 'sample', started: night.toISOString(), report: { places: data.places.map((p: { name: string }) => ({ name: p.name, parts: [last] })) } }]
     data.mail = { ready: true, plan: { on: true, apart: false, hour: 2, minute: 0 }, next: next.toISOString(),
-      last: { id: 1, kind: 'mail', state: 'done', run: 'sample', started: night.toISOString(), report: { parts: [{ bytes: 3_840_000_000, added: 21_500_000 }] } } }
+      last: { id: 1, kind: 'mail', state: 'done', run: 'sample', started: night.toISOString(), report: { places: [{ name: 'Office', parts: [{ bytes: 3_840_000_000, added: 21_500_000 }] }, { name: 'Offsite', parts: [{ bytes: 3_840_000_000, added: 21_500_000 }] }] } } }
     await r.fulfill({ json: data })
   })
 }

@@ -14,7 +14,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,11 +30,13 @@ import (
 	"hearth/internal/storage/local"
 )
 
-// The weekly restore test: the newest run is really restored, into
-// throwaway places, and compared with what it says it holds.
+// The weekly restore test: the newest run at one place is really restored,
+// into a throwaway copy, and compared with what it says it holds. It goes
+// round the places that hold a backup, one each time.
 //
 //   - The repository's structure is checked, and a twelfth of its data
-//     read (a different twelfth each week, so all of it every quarter).
+//     read (a different twelfth each time, so with one place all of it
+//     every quarter).
 //   - The database is loaded into a throwaway database (its own on the
 //     same server, or BACKUP_TEST_DATABASE_URL): every table's rows and
 //     checksum must match the backup's, and Postgres checks every foreign
@@ -53,11 +57,15 @@ import (
 const (
 	sampleFiles = 200
 	sampleBytes = 512 << 20
-	checkSubset = "1/12"
+	// checkParts is into how many the repository's data is divided, one of
+	// them read by each test.
+	checkParts = 12
 )
 
 // TestReport is what a test found.
 type TestReport struct {
+	// Place is the name of the place it read.
+	Place        string        `json:"place"`
 	Run          string        `json:"run"`
 	Parts        []PartOutcome `json:"parts"`
 	Tables       int           `json:"tables"`
@@ -87,7 +95,8 @@ func (s *Service) testJob(ctx context.Context, raw json.RawMessage) error {
 	return nil
 }
 
-// Test runs the restore test on the newest run now.
+// Test runs the restore test now, on the newest run at the place whose turn
+// it is.
 func (s *Service) Test(ctx context.Context, by *int64) (TestReport, error) {
 	started := s.d.Now()
 	var rep TestReport
@@ -95,10 +104,7 @@ func (s *Service) Test(ctx context.Context, by *int64) (TestReport, error) {
 	if err != nil {
 		return rep, err
 	}
-	runErr := s.test(ctx, &rep)
-	if runErr == nil && len(rep.Problems) > 0 {
-		runErr = fmt.Errorf("%d problems: %s", len(rep.Problems), strings.Join(rep.Problems[:min(3, len(rep.Problems))], "; "))
-	}
+	runErr := s.testNext(ctx, &rep)
 	rep.Seconds = s.d.Now().Sub(started).Seconds()
 	runErr = stopped(ctx, runErr)
 	s.finish(ctx, row.ID, rep.Run, rep, runErr)
@@ -108,13 +114,51 @@ func (s *Service) Test(ctx context.Context, by *int64) (TestReport, error) {
 	return rep, runErr
 }
 
-func (s *Service) test(ctx context.Context, rep *TestReport) error {
-	_, data, keys, err := s.repos(ctx)
+// testNext tests the place whose turn it is, and ends its turn.
+func (s *Service) testNext(ctx context.Context, rep *TestReport) error {
+	q := store.New(s.d.Pool)
+	id, err := q.BackupPlaceToTest(ctx)
+	if db.NotFound(err) {
+		if _, err := s.usable(ctx); err != nil {
+			return err
+		}
+		return ErrNoRun
+	}
+	if err != nil {
+		return err
+	}
+	list, err := s.usable(ctx)
+	if err != nil {
+		return err
+	}
+	p := list[max(0, slices.IndexFunc(list, func(p place) bool { return p.row.ID == id }))]
+	rep.Place = p.row.Name
+	// The next twelfth each time the round comes back to a place.
+	week := s.d.Now().Unix() / int64(7*24*time.Hour/time.Second)
+	err = s.test(ctx, p, fmt.Sprintf("%d/%d", week/int64(len(list))%checkParts+1, checkParts), rep)
+	if err == nil && len(rep.Problems) > 0 {
+		err = fmt.Errorf("%d problems: %s", len(rep.Problems), strings.Join(rep.Problems[:min(3, len(rep.Problems))], "; "))
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return err
+	}
+	if terr := q.BackupPlaceTested(context.WithoutCancel(ctx), id); terr != nil {
+		return terr
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", rep.Place, err)
+	}
+	return nil
+}
+
+// test tests the newest run at p. subset is which twelfth of the data it
+// reads ("3/12").
+func (s *Service) test(ctx context.Context, p place, subset string, rep *TestReport) error {
+	data, err := s.open(p.target, repoData, p.sealed.DataPassword)
 	if err != nil {
 		return err
 	}
 	defer data.close()
-	defer keys.close()
 	m, err := findRun(ctx, data.repo, "")
 	mail, mailErr := findTagged(ctx, data.repo, "part="+mailManifest, "")
 	if errors.Is(err, ErrNoRun) && mailErr == nil {
@@ -128,7 +172,7 @@ func (s *Service) test(ctx context.Context, rep *TestReport) error {
 		return mailErr
 	}
 	rep.Run = m.Run
-	if err := data.repo.Check(ctx, checkSubset); err != nil {
+	if err := data.repo.Check(ctx, subset); err != nil {
 		rep.Problems = append(rep.Problems, "repository check: "+err.Error())
 	}
 	if mailErr == nil {

@@ -11,7 +11,7 @@ import (
 )
 
 const acceptedRemoteShares = `-- name: AcceptedRemoteShares :many
-SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at FROM remote_shares WHERE user_id = $1 AND accepted ORDER BY id
+SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at, uri FROM remote_shares WHERE user_id = $1 AND accepted ORDER BY id
 `
 
 func (q *Queries) AcceptedRemoteShares(ctx context.Context, userID int64) ([]RemoteShare, error) {
@@ -37,6 +37,7 @@ func (q *Queries) AcceptedRemoteShares(ctx context.Context, userID int64) ([]Rem
 			&i.Accepted,
 			&i.MountPath,
 			&i.CreatedAt,
+			&i.Uri,
 		); err != nil {
 			return nil, err
 		}

@@ -34,6 +34,8 @@ import (
 
 // RestoreAsk is what an admin asks to restore.
 type RestoreAsk struct {
+	// Place is the place to restore from; 0 the first.
+	Place int64 `json:"place,omitempty"`
 	// Run is the run's id; "" the newest.
 	Run string `json:"run" maxLength:"40"`
 	// Storage is "home:<id>" (a person's files), "tf:<id>" (a team
@@ -164,12 +166,11 @@ func (s *Service) restorePieces(ctx context.Context, req RestoreAsk, rep *Pieces
 	}
 	into := files.User{ID: u.ID, Username: u.Username}
 	rep.Into = u.Username
-	_, data, keys, err := s.repos(ctx)
+	data, err := s.openData(ctx, req.Place)
 	if err != nil {
 		return err
 	}
 	defer data.close()
-	defer keys.close()
 	m, err := findRun(ctx, data.repo, req.Run)
 	if err != nil {
 		return err
@@ -335,8 +336,8 @@ type SnapshotEntry struct {
 	MTime time.Time `json:"mtime"`
 }
 
-// Browse lists a folder of a storage in a run, folders first.
-func (s *Service) Browse(ctx context.Context, run, storage, folder string) ([]SnapshotEntry, error) {
+// Browse lists a folder of a storage in a run at a place, folders first.
+func (s *Service) Browse(ctx context.Context, place int64, run, storage, folder string) ([]SnapshotEntry, error) {
 	prefix, ok := files.StoragePrefix(storage)
 	if !ok {
 		return nil, fault.Invalid("invalid_storage", "Not a person's files or a space's library")
@@ -345,12 +346,11 @@ func (s *Service) Browse(ctx context.Context, run, storage, folder string) ([]Sn
 	if err != nil {
 		return nil, fault.Invalid("invalid_path", "Not a folder path")
 	}
-	_, data, keys, err := s.repos(ctx)
+	data, err := s.openData(ctx, place)
 	if err != nil {
 		return nil, err
 	}
 	defer data.close()
-	defer keys.close()
 	m, err := findRun(ctx, data.repo, run)
 	if err != nil {
 		return nil, err
@@ -395,25 +395,23 @@ type RunDetail struct {
 	KeyCopy     bool               `json:"keyCopy"`
 }
 
-// Runs lists the finished runs in the repository, newest first.
-func (s *Service) Runs(ctx context.Context) ([]restic.Snapshot, error) {
-	_, data, keys, err := s.repos(ctx)
+// Runs lists the finished runs at a place, newest first.
+func (s *Service) Runs(ctx context.Context, place int64) ([]restic.Snapshot, error) {
+	data, err := s.openData(ctx, place)
 	if err != nil {
 		return nil, err
 	}
 	defer data.close()
-	defer keys.close()
 	return runs(ctx, data.repo)
 }
 
-// Run reads one run's manifest.
-func (s *Service) RunInfo(ctx context.Context, run string) (RunDetail, error) {
-	_, data, keys, err := s.repos(ctx)
+// RunInfo reads one run's manifest at a place.
+func (s *Service) RunInfo(ctx context.Context, place int64, run string) (RunDetail, error) {
+	data, err := s.openData(ctx, place)
 	if err != nil {
 		return RunDetail{}, err
 	}
 	defer data.close()
-	defer keys.close()
 	m, err := findRun(ctx, data.repo, run)
 	if errors.Is(err, ErrNoRun) {
 		return RunDetail{}, fault.New(404, "not_found", "No such backup")

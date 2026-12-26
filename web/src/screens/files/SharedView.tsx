@@ -1,6 +1,7 @@
 // Files' Shared view, in three tabs as OneDrive's (docs/plans/
 // sharing-and-sites.md, section 4): With you (what people share with you,
-// by name or through a group or team, newest first, with who and when),
+// by name or through a group or team, newest first, with who and when;
+// on top what people on other servers offer, to accept or decline),
 // By you (everything you share with people, with Remove) and Links (your
 // public links and links sent by mail, with their downloads, end dates
 // and Remove). Each tab is its own address (/files/shared, /by-you,
@@ -11,7 +12,7 @@ import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Icon } from '../../ui/icons'
+import { Icon, type IconName } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { useRows } from '../../ui/find'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
@@ -21,6 +22,7 @@ import { signature, usePlace } from './place'
 
 type Incoming = Schemas['Incoming']
 type Share = Schemas['Share']
+type Remote = Schemas['RemoteShare']
 export type SharedTab = 'with-you' | 'by-you' | 'links'
 
 const tabs: [SharedTab, string, string][] = [
@@ -73,13 +75,14 @@ export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boo
 // item opens, its name a link there (a new tab opens it too); onOpen
 // runs before a plain click goes there. file: what Files' own menu is
 // about (filemenu.tsx), when the item has a place in one's tree.
-function Row({ id, name, isDir, mime, sub, at, href, onOpen, stack, menu, file, children }: {
-  id: number; name: string; isDir: boolean; mime: string; sub: string; at: string; href?: string; onOpen?: () => void; stack?: boolean; menu: FileMenu; file?: FileRef; children?: React.ReactNode
+// icon: instead of the kind's own, where the kind is not known.
+function Row({ id, name, icon, isDir, mime, sub, at, href, onOpen, stack, menu, file, children }: {
+  id: number; name: string; icon?: IconName; isDir: boolean; mime: string; sub: string; at: string; href?: string; onOpen?: () => void; stack?: boolean; menu: FileMenu; file?: FileRef; children?: React.ReactNode
 }) {
   const ways = useRowMenu(menu, file ?? { name })
   return (
     <li {...(file && ways.props)} className={stack ? 'shared-row shared-row-stack' : 'shared-row'} data-place={id}>
-      <span className={`ficon ${kindOf(mime, isDir)}`}><Icon name={iconOf(mime, isDir)} /></span>
+      <span className={`ficon ${kindOf(mime, isDir)}`}><Icon name={icon ?? iconOf(mime, isDir)} /></span>
       <span className="shared-text">
         {href ? <Link className="shared-name" href={href} onClick={onOpen}>{name}</Link> : <span className="shared-name">{name}</span>}
         <span className="shared-sub">{sub}</span>
@@ -110,18 +113,36 @@ const hrefAt = (p: string, s: { isDir: boolean; fileId: number }) => (s.isDir ? 
 
 const openAt = (it: { path: string; isDir: boolean; id: number }) => navigate(hrefAt(it.path, { isDir: it.isDir, fileId: it.id }))
 
+const sharedAt = (s: Incoming | Remote) => ('accepted' in s ? s.createdAt : s.sharedAt)
+const placeOf = (s: Incoming | Remote) => ('accepted' in s ? -s.id : s.shareId)
+
 // WithYou lists what reaches one. Something not in one's files (removed
 // from them, or waiting because one adds shares by hand: Settings, Files)
 // has Add to My files, which puts it
 // at the top of one's files, where it opens and syncs, under a numbered
 // name when something there has its own.
+//
+// What comes from another server is offered first (Accept, Decline); once
+// accepted it is in one's files, and a row here with Leave share. Its row
+// opens by its path (Browser opens a path that is a file), as its kind is
+// known only to the other server. Its place mark is its id below zero,
+// apart from the shares of this server.
 function WithYou() {
-  const { data, error, reload } = useData(() => api<Schemas['IncomingOutputBody']>('GET', '/shares/with-me'))
+  const { data, error, reload } = useData(async () => {
+    const [here, there] = await Promise.all([
+      api<Schemas['IncomingOutputBody']>('GET', '/shares/with-me'),
+      api<Schemas['RemoteSharesOutputBody']>('GET', '/shares/remote'),
+    ])
+    return { shares: here.shares, remote: there.shares }
+  })
   useUsable(data !== null || !!error)
-  const list: Incoming[] | null = data?.shares ?? null
+  const offers = data?.remote.filter((r) => !r.accepted) ?? []
+  // Both kinds in one list, newest first.
+  const list = useMemo<(Incoming | Remote)[] | null>(() => data && [...data.shares, ...data.remote.filter((r) => r.accepted)]
+    .sort((a, b) => Date.parse(sharedAt(b)) - Date.parse(sharedAt(a))), [data])
   const menu = useFileMenu(() => void reload(), openAt)
-  const pages = useRows(list, (s) => `${s.name} ${s.ownerName}`, 'Search Shared with you')
-  const tabPlace = useTabPlace(useMemo(() => list && pages.rows.map((s) => s.shareId), [list, pages.rows]))
+  const pages = useRows(list, (s) => ('accepted' in s ? `${s.path ? basename(s.path) : s.name} ${s.sender} ${s.owner}` : `${s.name} ${s.ownerName}`), 'Search Shared with you')
+  const tabPlace = useTabPlace(useMemo(() => list && pages.rows.map(placeOf), [list, pages.rows]))
   const place = useAction(async (s: Incoming) => {
     const it = await api<Schemas['FileItem']>('POST', `/shares/${s.shareId}/place`)
     await reload()
@@ -129,15 +150,41 @@ function WithYou() {
     // arrives as "Team (2)", and the toast says so.
     toast(it.name === s.name ? `${it.name} added to My files` : `${s.name} added to My files as ${it.name}`, { label: 'Open', run: () => navigate(hrefAt(it.path, { isDir: it.isDir, fileId: it.id })) })
   })
+  const answer = useAction(async (r: Remote, accept: boolean) => {
+    await api('POST', `/shares/remote/${r.id}/${accept ? 'accept' : 'decline'}`)
+    await reload()
+    toast(accept ? `${r.name} added to My files` : `${r.name} declined`)
+  })
+  const leave = useAction(async (r: Remote) => {
+    if (!(await ask(`Leave ${r.name}?`, 'Leave share'))) return
+    await api('DELETE', `/shares/remote/${r.id}`)
+    await reload()
+  })
   if (error) return <ErrorText error={error} />
   if (!list) return <Loading />
-  if (!list.length) return <Empty icon="people" text="Nothing shared with you" />
+  if (!list.length && !offers.length) return <Empty icon="people" text="Nothing shared with you" />
   return (
     <>
-      <ErrorText error={place.error} />
+      <ErrorText error={place.error ?? answer.error ?? leave.error} />
+      {offers.length > 0 && (
+        <ul className="shared-list shared-offers" aria-label="Offered from other servers">
+          {offers.map((r) => (
+            <Row key={r.id} id={-r.id} name={`${r.sender} shared ${r.name}`} icon="globe" isDir={false} mime="" at={r.createdAt} sub={r.owner} stack menu={menu}>
+              <Button kind="primary" disabled={answer.busy} aria-label={`Accept ${r.name}`} onClick={() => void answer.run(r, true)}>Accept</Button>
+              <Button disabled={answer.busy} aria-label={`Decline ${r.name}`} onClick={() => void answer.run(r, false)}>Decline</Button>
+            </Row>
+          ))}
+        </ul>
+      )}
       {pages.find}
-      <ul className="shared-list" aria-label="Shared with you">
-        {pages.rows.map((s) => (
+      {list.length > 0 && <ul className="shared-list" aria-label="Shared with you">
+        {pages.rows.map((s) => 'accepted' in s ? (
+          <Row key={placeOf(s)} id={placeOf(s)} name={s.path ? basename(s.path) : s.name} icon="globe" isDir={false} mime="" at={s.createdAt}
+            sub={s.sender === s.owner ? s.owner : `${s.sender} · ${s.owner}`} stack menu={menu}
+            href={s.path ? routeOf(s.path) : undefined} onOpen={() => tabPlace.leave(placeOf(s))}>
+            <Button disabled={leave.busy} aria-label={`Leave share ${s.name}`} onClick={() => void leave.run(s)}>Leave share</Button>
+          </Row>
+        ) : (
           <Row key={s.shareId} id={s.shareId} name={s.name} isDir={s.isDir} mime={s.mime} at={s.sharedAt}
             sub={`${s.ownerName} · ${roleName[s.role]}`} stack={!s.path}
             menu={menu} file={s.path || s.open ? { id: s.fileId, name: s.name, path: s.path || s.open } : undefined}
@@ -145,7 +192,7 @@ function WithYou() {
             {!s.path && <Button icon="plus" busy={place.busy} onClick={() => void place.run(s)}>Add to My files</Button>}
           </Row>
         ))}
-      </ul>
+      </ul>}
       {pages.pager}
       {menu.element}
     </>

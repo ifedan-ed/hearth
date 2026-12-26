@@ -21,6 +21,7 @@ import { audiobooks } from './audiobooks'
 import { pickDay, pickTime } from './booking'
 import { madeUpChats } from './copilot-chats'
 import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique, uploadFile } from './helpers'
+import { otherServer } from './other-server'
 import { boxes, connect, deliver, message } from './mail'
 import { audit, auditDir, barFaults, simulateInsets, type Finding } from './phone-audit'
 import { savedPagesFor } from './savedpages'
@@ -208,6 +209,14 @@ async function seed(baseURL: string, info: TestInfo) {
     const sh = await o.call('POST', '/shares', { path: '/Club plans', type: 'user', withId: me.id, permissions: 1 })
     await o.dispose()
     await placeShare(baseURL, who, sh.id)
+    // An offer from another server, on top of Shared (nothing is read
+    // from it until it is accepted).
+    const there = await otherServer()
+    const offer = await fetch(`${baseURL}/ocm/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      shareWith: `${who}@${baseURL}`, name: 'Minutes of the summer fair committee.docx', providerId: `audit-${who}`, owner: `ana.sousa@${there.address}`,
+      ownerDisplayName: 'Ana Sousa', shareType: 'user', resourceType: 'file', protocol: { name: 'webdav', options: { sharedSecret: 'audit' } } }) })
+    expect(offer.status, await offer.text()).toBe(201)
+    there.close()
     // Saved pages, from the stand-in archive.
     await savedPagesFor(baseURL, who, pw)
   }
@@ -1367,6 +1376,10 @@ test('settings and administration: every section', async ({ page, baseURL }, inf
   await w.dialog('admin-new-user', async () => {
     await page.goto('/admin/users')
     await page.getByRole('button', { name: /New (user|account)/ }).first().click()
+  })
+  await w.dialog('admin-backup-place', async () => {
+    await page.goto('/admin/backups')
+    await page.getByRole('button', { name: 'Add a place' }).click()
   })
   // Hearth Mail's administration (with the throwaway mail server's key):
   // a mailbox editor as a page on a phone.

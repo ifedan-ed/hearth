@@ -145,8 +145,9 @@ only what a library names there itself, is a small one. The sizes are
 not measured.
 
 Other writable folders, emptyDirs: /tmp, and the per-pod caches in
-`caches` at the image's own paths: /data/backup-work (restic's cache and
-a restore's staging, `BACKUP_WORK_DIR`), /data/typst-packages (the Typst
+`caches` at the image's own paths: /data/backup-work (restic's cache, a
+restore's staging and the database's copy while a backup goes to several
+places, `BACKUP_WORK_DIR`), /data/typst-packages (the Typst
 mirror, `TYPST_PACKAGES`, and admins' fonts beneath it,
 `TYPST_SHARED_FONTS`), /data/immich-cache (`IMMICH_CACHE_DIR`). Web also
 mounts the restore guard's claim. The requests' 2Gi of disk is their
@@ -289,8 +290,9 @@ assume one machine, and the restore guard's volume):
 - Vaultwarden's folder (`BACKUP_VAULTWARDEN_DIR`): another pod's volume,
   not mounted, so Hearth's own backup leaves the Passwords part out.
 - The backup's work folder (`BACKUP_WORK_DIR`): one emptyDir per pod,
-  which is right (a lost cache is read again), but a restore's staging is
-  bounded by `caches.backupWork`, past which the pod is evicted.
+  which is right (a lost cache is read again), but a restore's staging,
+  and the compressed copy of the database a backup to several places makes,
+  are bounded by `caches.backupWork`, past which the pod is evicted.
 - With STORAGE=s3 Hearth's own backup leaves the file store out (the
   bucket's own replication and versioning keep it), a file's time is the
   store's, and a folder move copies every object (docs/todo.md, storage).

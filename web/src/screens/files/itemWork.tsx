@@ -201,7 +201,7 @@ export function useItemWork(host: ItemHost) {
     { label: 'Request signatures', icon: 'send', hidden: !mayRequest(it), run: () => navigate(requestHref(it.id)) },
     // Pictures' actions and the modules' on one file (Office's Repair a copy).
     ...[...editPictures([it]), ...makeOfPictures([it]), ...registry.selectionActions([it])].map(starts([it])),
-    { label: it.mount === 'share' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
+    { label: it.mount === 'share' || it.mount === 'remote' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
   ]
 
   const first = dialog && ('items' in dialog ? dialog.items[0] : dialog.item)

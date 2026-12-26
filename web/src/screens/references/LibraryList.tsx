@@ -122,8 +122,8 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
   }
   const open = (id: number) => navigate(placePath({ ...place, record: id }), place.record > 0)
   const close = () => closePanel(placePath({ ...place, record: 0 }))
-  const source = useMemo(() => arraySource(pages.found, (r) => r.id), [pages.found])
-  const sel = useSelection({ source, version: pages.found, reset: `${library.id}/${place.coll}/${trash}`, paged: pages.paged, open: (i) => open(pages.found[i].id) })
+  const source = useMemo(() => arraySource(all, (r) => r.id), [all])
+  const sel = useSelection({ source, version: all, reset: `${library.id}/${place.coll}/${trash}`, paged: pages.paged, open: (i) => open(all[i].id) })
   const foot = useBarAtFoot()
   const ids = sel.selected()
   const { toggle, extendTo } = sel
@@ -245,7 +245,7 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
           )}
         </div>
         {pages.pager}
-        {rows !== null && <div className="ref-foot muted">{all.length === 1 ? '1 reference' : `${all.length.toLocaleString()} references`}</div>}
+        {rows !== null && <div className="ref-foot muted">{all.length.toLocaleString()} {all.length === 1 ? 'reference' : 'references'}</div>}
       </div>
       {place.record > 0 && (
         <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}

@@ -74,6 +74,79 @@ func (q *Queries) BackupHomes(ctx context.Context) ([]BackupHomesRow, error) {
 	return items, nil
 }
 
+const backupPlacePruned = `-- name: BackupPlacePruned :exec
+UPDATE backup_places SET last_prune_at = now() WHERE id = $1
+`
+
+func (q *Queries) BackupPlacePruned(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, backupPlacePruned, id)
+	return err
+}
+
+const backupPlaceSaved = `-- name: BackupPlaceSaved :exec
+UPDATE backup_places SET last_ok_at = now() WHERE id = $1
+`
+
+func (q *Queries) BackupPlaceSaved(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, backupPlaceSaved, id)
+	return err
+}
+
+const backupPlaceTested = `-- name: BackupPlaceTested :exec
+UPDATE backup_places SET last_test_at = now() WHERE id = $1
+`
+
+func (q *Queries) BackupPlaceTested(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, backupPlaceTested, id)
+	return err
+}
+
+const backupPlaceToTest = `-- name: BackupPlaceToTest :one
+SELECT id FROM backup_places WHERE last_ok_at IS NOT NULL ORDER BY last_test_at NULLS FIRST, id LIMIT 1
+`
+
+// Of the places that hold a backup, the one tested longest ago.
+func (q *Queries) BackupPlaceToTest(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, backupPlaceToTest)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const backupPlaces = `-- name: BackupPlaces :many
+SELECT id, name, kind, params, secret_sealed, last_ok_at, last_test_at, last_prune_at, created_at FROM backup_places ORDER BY id
+`
+
+func (q *Queries) BackupPlaces(ctx context.Context) ([]BackupPlace, error) {
+	rows, err := q.db.Query(ctx, backupPlaces)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BackupPlace{}
+	for rows.Next() {
+		var i BackupPlace
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Params,
+			&i.SecretSealed,
+			&i.LastOkAt,
+			&i.LastTestAt,
+			&i.LastPruneAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const backupRuns = `-- name: BackupRuns :many
 SELECT id, kind, state, run_ref, by_user, started_at, finished_at, report, error FROM backup_runs WHERE kind = ANY($1::text[]) ORDER BY started_at DESC, id DESC LIMIT $2
 `
@@ -219,6 +292,27 @@ func (q *Queries) BackupTeamFolders(ctx context.Context) ([]BackupTeamFoldersRow
 	return items, nil
 }
 
+const createBackupPlace = `-- name: CreateBackupPlace :exec
+INSERT INTO backup_places (name, kind, params, secret_sealed) VALUES ($1, $2, $3, $4)
+`
+
+type CreateBackupPlaceParams struct {
+	Name         string
+	Kind         string
+	Params       []byte
+	SecretSealed []byte
+}
+
+func (q *Queries) CreateBackupPlace(ctx context.Context, arg CreateBackupPlaceParams) error {
+	_, err := q.db.Exec(ctx, createBackupPlace,
+		arg.Name,
+		arg.Kind,
+		arg.Params,
+		arg.SecretSealed,
+	)
+	return err
+}
+
 const createPersonalBackup = `-- name: CreatePersonalBackup :one
 INSERT INTO personal_backups (user_id, name, kind, params, folders, age_recipient, mirror, enabled)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, user_id, name, kind, params, secret_sealed, folders, age_recipient, mirror, enabled, created_at, last_started, last_finished, last_ok, last_error, last_report, failures
@@ -267,6 +361,18 @@ func (q *Queries) CreatePersonalBackup(ctx context.Context, arg CreatePersonalBa
 		&i.Failures,
 	)
 	return i, err
+}
+
+const deleteBackupPlace = `-- name: DeleteBackupPlace :execrows
+DELETE FROM backup_places WHERE id = $1
+`
+
+func (q *Queries) DeleteBackupPlace(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteBackupPlace, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deletePersonalBackup = `-- name: DeletePersonalBackup :execrows
@@ -375,27 +481,6 @@ DELETE FROM personal_backup_files WHERE backup_id = $1
 func (q *Queries) ForgetPersonalBackupFiles(ctx context.Context, backupID int64) error {
 	_, err := q.db.Exec(ctx, forgetPersonalBackupFiles, backupID)
 	return err
-}
-
-const lastBackupRun = `-- name: LastBackupRun :one
-SELECT id, kind, state, run_ref, by_user, started_at, finished_at, report, error FROM backup_runs WHERE kind = $1 AND state <> 'running' ORDER BY started_at DESC, id DESC LIMIT 1
-`
-
-func (q *Queries) LastBackupRun(ctx context.Context, kind string) (BackupRun, error) {
-	row := q.db.QueryRow(ctx, lastBackupRun, kind)
-	var i BackupRun
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.State,
-		&i.RunRef,
-		&i.ByUser,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.Report,
-		&i.Error,
-	)
-	return i, err
 }
 
 const personalBackup = `-- name: PersonalBackup :one
@@ -559,15 +644,6 @@ func (q *Queries) PutPersonalBackupFile(ctx context.Context, arg PutPersonalBack
 	return err
 }
 
-const setBackupPruned = `-- name: SetBackupPruned :exec
-UPDATE backup_settings SET last_prune_at = now() WHERE id
-`
-
-func (q *Queries) SetBackupPruned(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, setBackupPruned)
-	return err
-}
-
 const setBackupSchedule = `-- name: SetBackupSchedule :one
 UPDATE backup_settings SET schedule_on = $1, hour = $2, minute = $3, keep_daily = $4, keep_weekly = $5, keep_monthly = $6,
     keep_yearly = $7, test_on = $8, test_weekday = $9, test_hour = $10, key_recipient = $11, upload_kib = $12,
@@ -639,21 +715,6 @@ func (q *Queries) SetBackupSchedule(ctx context.Context, arg SetBackupSchedulePa
 	return i, err
 }
 
-const setBackupTarget = `-- name: SetBackupTarget :exec
-UPDATE backup_settings SET kind = $1, params = $2, secret_sealed = $3, updated_at = now() WHERE id
-`
-
-type SetBackupTargetParams struct {
-	Kind         string
-	Params       []byte
-	SecretSealed []byte
-}
-
-func (q *Queries) SetBackupTarget(ctx context.Context, arg SetBackupTargetParams) error {
-	_, err := q.db.Exec(ctx, setBackupTarget, arg.Kind, arg.Params, arg.SecretSealed)
-	return err
-}
-
 const setMailBackup = `-- name: SetMailBackup :exec
 UPDATE backup_settings SET mail_on = $1, mail_apart = $2, mail_hour = $3, mail_minute = $4, updated_at = now() WHERE id
 `
@@ -722,6 +783,32 @@ UPDATE personal_backups SET last_started = now() WHERE id = $1
 
 func (q *Queries) StartPersonalBackup(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, startPersonalBackup, id)
+	return err
+}
+
+const updateBackupPlace = `-- name: UpdateBackupPlace :exec
+UPDATE backup_places SET name = $1, kind = $2, params = $3, secret_sealed = $4,
+    last_ok_at = CASE WHEN kind = $2 AND params = $3 THEN last_ok_at END
+WHERE id = $5
+`
+
+type UpdateBackupPlaceParams struct {
+	Name         string
+	Kind         string
+	Params       []byte
+	SecretSealed []byte
+	ID           int64
+}
+
+// Another address holds none of the backups made so far.
+func (q *Queries) UpdateBackupPlace(ctx context.Context, arg UpdateBackupPlaceParams) error {
+	_, err := q.db.Exec(ctx, updateBackupPlace,
+		arg.Name,
+		arg.Kind,
+		arg.Params,
+		arg.SecretSealed,
+		arg.ID,
+	)
 	return err
 }
 

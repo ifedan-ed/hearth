@@ -1,0 +1,245 @@
+package ocm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"hearth/internal/fault"
+)
+
+// APIVersion is the version of the protocol Hearth speaks.
+const APIVersion = "1.5.1"
+
+// WebDAVPath is where other servers read what is shared here.
+const WebDAVPath = "/public.php/webdav/"
+
+// capSigned is the capability of a server that signs and checks requests.
+const capSigned = "http-sig"
+
+// ErrNotProven is the one answer to a request that is not shown to come
+// from the server it names, whatever is wrong with it (the log says).
+var ErrNotProven = fault.New(http.StatusUnauthorized, "ocm_signature", "The request is not signed by the server it names")
+
+var errUnreachable = fault.New(http.StatusBadGateway, "remote_unreachable", "The other server could not be reached")
+
+// Discovery is the document a server describes itself with.
+type Discovery struct {
+	Enabled    bool   `json:"enabled"`
+	APIVersion string `json:"apiVersion"`
+	// Version is the version where APIVersion is the fixed text older
+	// servers want (Document).
+	Version       string         `json:"version,omitempty"`
+	EndPoint      string         `json:"endPoint"`
+	Provider      string         `json:"provider"`
+	ResourceTypes []ResourceType `json:"resourceTypes"`
+	Capabilities  []string       `json:"capabilities"`
+	JWKSURI       string         `json:"jwksUri,omitempty"`
+}
+
+// ResourceType is one kind of thing that can be shared. Protocols holds
+// an address for each way it can be read there (webdav), and an object
+// for each it can be received by (webdav-receive).
+type ResourceType struct {
+	Name       string         `json:"name"`
+	ShareTypes []string       `json:"shareTypes"`
+	Protocols  map[string]any `json:"protocols"`
+}
+
+// Signs says whether the server announces that it signs its requests.
+func (d Discovery) Signs() bool {
+	return slices.ContainsFunc(d.Capabilities, func(c string) bool { return strings.TrimPrefix(c, "/") == capSigned })
+}
+
+// Old says whether the server speaks the first version of the protocol,
+// which has another form for a share.
+func (d Discovery) Old() bool { return d.APIVersion == "" || strings.HasPrefix(d.APIVersion, "1.0") }
+
+// WebDAV is the path shares of that kind are read under.
+func (d Discovery) WebDAV(resourceType string) string {
+	for _, name := range []string{resourceType, "file"} {
+		for _, rt := range d.ResourceTypes {
+			if p, _ := rt.Protocols["webdav"].(string); rt.Name == name && p != "" {
+				return p
+			}
+		}
+	}
+	return WebDAVPath
+}
+
+// Document is this server's own, at /.well-known/ocm. old is its form at
+// the older address (/ocm-provider), for servers that know only that one:
+// they want the first version's name and plain addresses for protocols.
+func (s *Service) Document(old bool) Discovery {
+	d := Discovery{Enabled: s.enabled, APIVersion: APIVersion, EndPoint: s.origin + "/ocm", Provider: "Hearth",
+		Capabilities: []string{capSigned, "notifications", "protocol-object"}, JWKSURI: s.origin + "/ocm/jwks"}
+	names := []string{"file", "folder"}
+	if old {
+		d.APIVersion, d.Version, names = "1.0-proposal1", APIVersion, names[:1]
+	}
+	for _, name := range names {
+		protocols := map[string]any{"webdav": WebDAVPath}
+		if !old {
+			protocols["webdav-receive"] = map[string]string{"uri": "absolute"}
+		}
+		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: name, ShareTypes: []string{"user"}, Protocols: protocols})
+	}
+	return d
+}
+
+// peer is another server as it last described itself.
+type peer struct {
+	at   time.Time
+	doc  Discovery
+	keys []JWK
+}
+
+// Discover reads how another server describes itself, kept ten minutes.
+func (s *Service) Discover(ctx context.Context, server string) (Discovery, error) {
+	p, err := s.peer(ctx, server, 10*time.Minute)
+	return p.doc, err
+}
+
+// peer is a server's document and keys, not older than fresh.
+func (s *Service) peer(ctx context.Context, server string, fresh time.Duration) (peer, error) {
+	server = baseURL(server)
+	s.mu.Lock()
+	p, ok := s.known[server]
+	s.mu.Unlock()
+	if ok && time.Since(p.at) < fresh {
+		return p, nil
+	}
+	if !s.Reachable(server) {
+		return peer{}, fault.Invalid("remote_insecure", "The other server must use https")
+	}
+	var last error
+	for _, path := range []string{"/.well-known/ocm", "/ocm-provider/"} {
+		p = peer{at: time.Now()}
+		if last = s.get(ctx, server+path, &p.doc); last == nil && p.doc.EndPoint == "" {
+			last = errors.New("no endPoint")
+		}
+		if last != nil {
+			continue
+		}
+		if p.doc.Signs() {
+			var set JWKSet
+			if err := s.get(ctx, p.doc.JWKSURI, &set); err != nil {
+				s.log.WarnContext(ctx, "OCM keys not read", "server", server, "err", err)
+			}
+			p.keys = set.Keys
+		}
+		s.mu.Lock()
+		s.known[server] = p
+		s.mu.Unlock()
+		return p, nil
+	}
+	s.log.WarnContext(ctx, "OCM discovery failed", "server", server, "err", last)
+	return peer{}, errUnreachable
+}
+
+// get reads JSON from another server.
+func (s *Service) get(ctx context.Context, address string, into any) error {
+	if !s.Reachable(address) {
+		return fmt.Errorf("not an https address: %q", address)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s answered %d", address, resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into)
+}
+
+// Post sends JSON to another server, at path under its endPoint. It is
+// signed when that server announces that it checks signatures; an older
+// one could take a signature for something else.
+func (s *Service) Post(ctx context.Context, server, path string, body any) (status int, answer []byte, err error) {
+	doc, err := s.Discover(ctx, server)
+	if err != nil {
+		return 0, nil, err
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return 0, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(doc.EndPoint, "/")+path, bytes.NewReader(raw))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if doc.Signs() {
+		s.sign(req, raw, time.Now())
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	answer, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, answer, nil
+}
+
+// Proven checks that a request comes from server. A signature must be
+// that server's; without one the request passes, signed being false, only
+// when that server does not announce signatures. The caller names server
+// from what the request is about: the owner of the share it offers, the
+// other side of the share it is on.
+func (s *Service) Proven(ctx context.Context, q Request, server string) (signed bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if signed, err = s.proven(ctx, q, server); err != nil {
+		s.log.WarnContext(ctx, "a request from another server is not proven", "server", server, "err", err)
+		return false, ErrNotProven
+	}
+	return signed, nil
+}
+
+func (s *Service) proven(ctx context.Context, q Request, server string) (bool, error) {
+	sig, err := q.signature()
+	if err != nil {
+		return false, err
+	}
+	if sig == nil {
+		doc, err := s.Discover(ctx, server)
+		if err == nil && doc.Signs() {
+			err = errors.New("not signed, though the server signs its requests")
+		}
+		return false, err
+	}
+	if err := sig.check(q, time.Now()); err != nil {
+		return false, err
+	}
+	base, err := sig.base(q, s.origin+q.Target)
+	if err != nil {
+		return false, err
+	}
+	// A key not known yet may be a new one: then its server is read again.
+	for _, fresh := range []time.Duration{10 * time.Minute, time.Minute} {
+		p, err := s.peer(ctx, server, fresh)
+		if err != nil {
+			return false, err
+		}
+		for _, k := range p.keys {
+			if k.Kid == sig.keyID {
+				return true, k.verify(sig.alg, base, sig.value)
+			}
+		}
+	}
+	return false, errors.New("signed with a key the server does not publish")
+}

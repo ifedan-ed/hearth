@@ -77,6 +77,9 @@ func (s *Service) DeleteEntry(ctx context.Context, u User, p string, opt DeleteO
 		if l.m.kind == MountShare {
 			return Gone{Left: true}, s.leaveShare(ctx, u, l.m)
 		}
+		if l.m.kind == MountRemote && s.leaveRemote != nil {
+			return Gone{Left: true}, s.leaveRemote(ctx, u, l.m.remoteID)
+		}
 		return Gone{}, mountRootRefusal(l.m)
 	}
 	if !l.m.perm.Has(PermDelete) {

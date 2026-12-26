@@ -237,6 +237,18 @@ type BackupCode struct {
 	Version  int16
 }
 
+type BackupPlace struct {
+	ID           int64
+	Name         string
+	Kind         string
+	Params       []byte
+	SecretSealed []byte
+	LastOkAt     *time.Time
+	LastTestAt   *time.Time
+	LastPruneAt  *time.Time
+	CreatedAt    time.Time
+}
+
 type BackupRun struct {
 	ID         int64
 	Kind       string
@@ -364,6 +376,12 @@ type ConferenceOccurrence struct {
 	Retired         bool
 	DueAt           *time.Time
 	CompletedAt     *time.Time
+}
+
+type ConnectedServer struct {
+	ID        int64
+	Address   string
+	CreatedAt time.Time
 }
 
 type CopilotAction struct {
@@ -2148,6 +2166,7 @@ type RemoteShare struct {
 	Accepted      bool
 	MountPath     string
 	CreatedAt     time.Time
+	Uri           string
 }
 
 type SamlSpKey struct {

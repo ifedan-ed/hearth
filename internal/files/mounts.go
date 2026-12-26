@@ -29,6 +29,8 @@ type mount struct {
 	// versioned: on the primary store, so it has versions and trash.
 	versioned bool
 	shareID   int64
+	// remoteID is the remote_shares id of a share from another server.
+	remoteID int64
 	// itemID is the shared entry of a share (root is where it was when
 	// the table was built; the id is what it is).
 	itemID int64
@@ -353,7 +355,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		}
 		for _, r := range remotes {
 			id := r.ID
-			keep(arrival{m: &mount{key: remoteKey(r.ID), perm: Perm(r.Permissions) &^ PermShare, kind: MountRemote, owner: r.Owner, limit: -1,
+			keep(arrival{m: &mount{key: remoteKey(r.ID), remoteID: r.ID, perm: Perm(r.Permissions) &^ PermShare, kind: MountRemote, owner: r.Owner, limit: -1,
 				ownerKey: remoteKey(r.ID), ownerName: r.Owner}, name: mountName(r.Name),
 				save: func(ctx context.Context, q *store.Queries, point string) error {
 					return q.SetRemoteMountPath(ctx, store.SetRemoteMountPathParams{ID: id, MountPath: point})

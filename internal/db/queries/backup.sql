@@ -9,8 +9,33 @@ SELECT * FROM backup_settings WHERE id;
 -- database lacks it.
 INSERT INTO backup_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING;
 
--- name: SetBackupTarget :exec
-UPDATE backup_settings SET kind = $1, params = $2, secret_sealed = $3, updated_at = now() WHERE id;
+-- name: BackupPlaces :many
+SELECT * FROM backup_places ORDER BY id;
+
+-- name: CreateBackupPlace :exec
+INSERT INTO backup_places (name, kind, params, secret_sealed) VALUES ($1, $2, $3, $4);
+
+-- name: UpdateBackupPlace :exec
+-- Another address holds none of the backups made so far.
+UPDATE backup_places SET name = sqlc.arg(name), kind = sqlc.arg(kind), params = sqlc.arg(params), secret_sealed = sqlc.arg(secret_sealed),
+    last_ok_at = CASE WHEN kind = sqlc.arg(kind) AND params = sqlc.arg(params) THEN last_ok_at END
+WHERE id = sqlc.arg(id);
+
+-- name: DeleteBackupPlace :execrows
+DELETE FROM backup_places WHERE id = $1;
+
+-- name: BackupPlaceSaved :exec
+UPDATE backup_places SET last_ok_at = now() WHERE id = $1;
+
+-- name: BackupPlacePruned :exec
+UPDATE backup_places SET last_prune_at = now() WHERE id = $1;
+
+-- name: BackupPlaceTested :exec
+UPDATE backup_places SET last_test_at = now() WHERE id = $1;
+
+-- name: BackupPlaceToTest :one
+-- Of the places that hold a backup, the one tested longest ago.
+SELECT id FROM backup_places WHERE last_ok_at IS NOT NULL ORDER BY last_test_at NULLS FIRST, id LIMIT 1;
 
 -- name: SetBackupSchedule :one
 UPDATE backup_settings SET schedule_on = $1, hour = $2, minute = $3, keep_daily = $4, keep_weekly = $5, keep_monthly = $6,
@@ -20,9 +45,6 @@ WHERE id RETURNING *;
 
 -- name: SetMailBackup :exec
 UPDATE backup_settings SET mail_on = $1, mail_apart = $2, mail_hour = $3, mail_minute = $4, updated_at = now() WHERE id;
-
--- name: SetBackupPruned :exec
-UPDATE backup_settings SET last_prune_at = now() WHERE id;
 
 -- name: StartBackupRun :one
 INSERT INTO backup_runs (kind, by_user, run_ref) VALUES ($1, $2, $3) RETURNING *;
@@ -34,9 +56,6 @@ WHERE id = sqlc.arg(id);
 
 -- name: BackupRuns :many
 SELECT * FROM backup_runs WHERE kind = ANY(sqlc.arg(kinds)::text[]) ORDER BY started_at DESC, id DESC LIMIT sqlc.arg(lim);
-
--- name: LastBackupRun :one
-SELECT * FROM backup_runs WHERE kind = $1 AND state <> 'running' ORDER BY started_at DESC, id DESC LIMIT 1;
 
 -- name: BackupRunsRunning :many
 SELECT * FROM backup_runs WHERE state = 'running' ORDER BY started_at;

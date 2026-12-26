@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"hearth/internal/db/store"
@@ -12,14 +13,15 @@ import (
 // Overview is everything the Backups page shows.
 type Overview struct {
 	// Enabled: this deploy has restic (BACKUP_RESTIC).
-	Enabled  bool            `json:"enabled"`
+	Enabled bool `json:"enabled"`
+	// Places are where backups go, each with how its last one went.
+	Places   []BackupPlace   `json:"places"`
 	Settings Plan            `json:"settings"`
 	Kinds    []external.Kind `json:"kinds"`
 	// What a backup holds, part by part, and what it leaves out.
 	Parts []PartSummary `json:"parts"`
 	Notes []Omission    `json:"notes"`
-	// LocalRoots are the folders a "Folder on this server" target may be
-	// in.
+	// LocalRoots are the folders a "Folder on this server" may be in.
 	LocalRoots []string   `json:"localRoots"`
 	Zone       string     `json:"zone"`
 	NextRun    *time.Time `json:"nextRun,omitempty"`
@@ -55,7 +57,11 @@ func (s *Service) Status(ctx context.Context) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	st := Overview{Enabled: s.Enabled(), Settings: set, Kinds: s.kinds(set.Kind), Notes: s.notes, LocalRoots: s.d.Config.LocalRoots,
+	list, err := s.places(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+	st := Overview{Enabled: s.Enabled(), Settings: set, Kinds: s.kinds(list), Notes: s.notes, LocalRoots: s.d.Config.LocalRoots,
 		Zone: s.d.Zone.String()}
 	if st.Notes == nil {
 		st.Notes = []Omission{}
@@ -70,13 +76,13 @@ func (s *Service) Status(ctx context.Context) (Overview, error) {
 		}
 		st.Parts = append(st.Parts, PartSummary{Name: p.Name, Title: p.Title, Covers: covers})
 	}
-	if t := s.NextRun(set); !t.IsZero() {
+	if t := s.nextRun(set, len(list)); !t.IsZero() {
 		st.NextRun = &t
 	}
-	if t := s.NextTest(set); !t.IsZero() {
+	if t := s.nextTest(set, len(list)); !t.IsZero() {
 		st.NextTest = &t
 	}
-	if st.Mail, err = s.mailStatus(ctx, set); err != nil {
+	if st.Mail, err = s.mailStatus(ctx, set, len(list)); err != nil {
 		return st, err
 	}
 	rows, err := store.New(s.d.Pool).BackupRuns(ctx, store.BackupRunsParams{Kinds: []string{"backup", "mail", "test", "restore"}, Lim: 30})
@@ -87,6 +93,7 @@ func (s *Service) Status(ctx context.Context) (Overview, error) {
 	for i, r := range rows {
 		st.History[i] = historyRow(r)
 	}
+	st.Places = view(list, st.History)
 	return st, nil
 }
 
@@ -95,15 +102,15 @@ func historyRow(r store.BackupRun) HistoryRow {
 		Error: r.Error, Report: r.Report}
 }
 
-// kinds are the targets this deploy offers: a folder on the server only
-// where BACKUP_LOCAL_ROOTS names some (or the one already chosen).
-func (s *Service) kinds(current string) []external.Kind {
+// kinds are the kinds of place this deploy offers: a folder on the server
+// only where BACKUP_LOCAL_ROOTS names some (or a place is one already).
+func (s *Service) kinds(list []place) []external.Kind {
+	local := len(s.d.Config.LocalRoots) > 0 || slices.ContainsFunc(list, func(p place) bool { return p.row.Kind == "local" })
 	var out []external.Kind
 	for _, k := range TargetKinds() {
-		if k.Name == "local" && len(s.d.Config.LocalRoots) == 0 && current != "local" {
-			continue
+		if k.Name != "local" || local {
+			out = append(out, k)
 		}
-		out = append(out, k)
 	}
 	return out
 }

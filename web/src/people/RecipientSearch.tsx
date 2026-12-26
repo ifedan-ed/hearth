@@ -2,7 +2,9 @@
 // people (guests by their exact name), groups, one's own teams, and an
 // email address (a link by mail, or a guest) or someone on another
 // server typed in full
-// (GET /shares/recipients), with keyboard choice. Files' sharing and
+// (GET /shares/recipients), and people on the connected servers (GET
+// /shares/recipients/elsewhere, listed below when they answer), with
+// keyboard choice. Files' sharing and
 // Deck's board sharing and card assignment pick from it; each says which
 // kinds it takes.
 import { useEffect, useId, useState } from 'react'
@@ -30,23 +32,34 @@ type Props = {
 export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Props) {
   const [q, setQ] = useState('')
   const [res, setRes] = useState<Schemas['Recipients'] | null>(null)
+  // The people found on connected servers; null while they are asked.
+  const [far, setFar] = useState<Schemas['RemotePerson'][] | null>([])
   const [sel, setSel] = useState(0)
   const id = useId()
+  const want = (k: RecipientKind) => kinds.includes(k)
+  const elsewhere = want('remote')
   useEffect(() => {
     const term = q.trim()
     if (!term) return setRes(null)
+    // An answer to words typed over since is dropped.
+    let old = false
     const t = setTimeout(async () => {
-      try {
-        setRes(await api<Schemas['Recipients']>('GET', `/shares/recipients?q=${encodeURIComponent(term)}`))
-        setSel(0)
-      } catch {
-        setRes(null)
+      setFar(elsewhere ? null : [])
+      if (elsewhere) {
+        void api<Schemas['PeopleElsewhereOutputBody']>('GET', `/shares/recipients/elsewhere?q=${encodeURIComponent(term)}`)
+          .then((r) => r.people, () => []).then((people) => { if (!old) setFar(people) })
       }
+      const found = await api<Schemas['Recipients']>('GET', `/shares/recipients?q=${encodeURIComponent(term)}`).catch(() => null)
+      if (old) return
+      setRes(found)
+      setSel(0)
     }, 150)
-    return () => clearTimeout(t)
-  }, [q])
+    return () => {
+      old = true
+      clearTimeout(t)
+    }
+  }, [q, elsewhere])
 
-  const want = (k: RecipientKind) => kinds.includes(k)
   let options: Recipient[] = []
   if (want('user')) for (const p of res?.people ?? []) options.push({ kind: 'user', id: p.id, label: p.name, sub: p.guest ? 'Guest' : p.sub ?? '', guest: p.guest })
   if (want('group')) for (const g of res?.groups ?? []) options.push({ kind: 'group', id: g.id, label: g.name, sub: 'Group' })
@@ -55,7 +68,8 @@ export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Pro
   // An address that is no one listed: shared with as a guest, who signs
   // in with a code mailed there (Files' sharing).
   if (want('guest') && res?.email && !(res.people ?? []).some((p) => p.sub?.toLowerCase() === res.email || p.name.toLowerCase() === res.email)) options.push({ kind: 'guest', address: res.email, label: res.email, sub: 'Guest' })
-  if (want('remote') && res?.remote) options.push({ kind: 'remote', address: res.remote, label: res.remote, sub: 'Other server' })
+  if (res) for (const p of far ?? []) options.push({ kind: 'remote', address: p.address, label: p.name, sub: p.address })
+  if (want('remote') && res?.remote && !far?.some((p) => p.address === res.remote)) options.push({ kind: 'remote', address: res.remote, label: res.remote, sub: 'Other server' })
   if (skip) options = options.filter((o) => !skip(o))
 
   const pick = async (o: Recipient) => {
@@ -78,7 +92,7 @@ export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Pro
             else if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') }
           }} />
       </div>
-      {q.trim() !== '' && res !== null && (
+      {q.trim() !== '' && res !== null && (options.length > 0 || far !== null) && (
         <ul className="share-options" id={id + '-list'} role="listbox">
           {options.length === 0 ? <li className="muted">No results</li> : options.map((o, i) => (
             <li key={o.kind + (o.id ?? o.address)} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); void pick(o) }}>

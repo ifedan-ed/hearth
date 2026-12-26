@@ -22,6 +22,7 @@ import (
 	"hearth/internal/files"
 	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
+	"hearth/internal/ocm"
 	"hearth/internal/secretbox"
 	"hearth/internal/shares"
 	"hearth/internal/storage/local"
@@ -86,7 +87,8 @@ func newEnv(t *testing.T, mailOn bool) *env {
 	us := users.New(pool, hasher, noSessions{}, notes)
 	sh := shares.New(shares.Deps{Pool: pool, Files: fs, Notes: notes, Hasher: hasher, Tries: tries.New(kv, 30, time.Minute),
 		Box: box, Mailer: mailer, Log: slog.Default(), Origin: "https://hearth.test", MasterKey: key,
-		Federation: shares.Federation{Enabled: true}, Guests: us})
+		Federation: shares.Federation{OCM: ocm.New(ocm.Config{Pool: pool, Log: slog.Default(), Origin: "https://hearth.test", MasterKey: key,
+			Enabled: true, AllowInsecure: true})}, Guests: us})
 	return &env{t: t, ctx: context.Background(), files: fs, sh: sh, us: us, q: store.New(pool), mail: m, pool: pool}
 }
 
@@ -396,10 +398,10 @@ func TestMailShares(t *testing.T) {
 func TestFederationRules(t *testing.T) {
 	e := newEnv(t, false)
 	dan := e.user("dan", "user")
-	if _, err := shares.ParseCloudID("nobody"); err == nil {
+	if _, err := ocm.ParseCloudID("nobody"); err == nil {
 		t.Fatal("bad cloud id accepted")
 	}
-	id, err := shares.ParseCloudID("ann@corp.example@cloud.example.org:8443")
+	id, err := ocm.ParseCloudID("ann@corp.example@cloud.example.org:8443")
 	if err != nil || id.User != "ann@corp.example" || id.BaseURL() != "https://cloud.example.org:8443" {
 		t.Fatalf("cloud id %+v %v", id, err)
 	}
@@ -408,20 +410,20 @@ func TestFederationRules(t *testing.T) {
 	if _, err := e.sh.Create(e.ctx, dan, shares.Request{Path: "/x.txt", Type: shares.TypeRemote, WithText: "bob@http://127.0.0.1:9"}); err == nil {
 		t.Fatal("shared to a private, insecure server")
 	}
-	in := shares.IncomingShare{ShareWith: "dan@hearth.test", Name: "Report.pdf", ProviderID: "77", Owner: "ann@cloud.example.org",
+	in := shares.IncomingShare{ShareWith: "dan@hearth.test", Name: "Report.pdf", ProviderID: "77", Owner: "ann@" + olderServer(t),
 		OwnerDisplayName: "Ann", ShareType: "user", ResourceType: "file"}
 	in.Protocol.Name = "webdav"
-	if _, err := e.sh.Receive(e.ctx, in); err == nil {
+	if _, err := e.sh.Receive(e.ctx, ocm.Request{}, in); err == nil {
 		t.Fatal("share without a secret accepted")
 	}
 	in.Protocol.Options = &shares.OCMOptions{SharedSecret: "s3cr3t"}
-	name, err := e.sh.Receive(e.ctx, in)
+	name, err := e.sh.Receive(e.ctx, ocm.Request{}, in)
 	if err != nil || name != "dan" {
 		t.Fatalf("receive: %q %v", name, err)
 	}
 	wrong := in
 	wrong.ShareWith = "dan@elsewhere.org"
-	if _, err := e.sh.Receive(e.ctx, wrong); err == nil {
+	if _, err := e.sh.Receive(e.ctx, ocm.Request{}, wrong); err == nil {
 		t.Fatal("share for another server accepted")
 	}
 	list, _ := e.sh.RemoteShares(e.ctx, dan)
@@ -429,12 +431,12 @@ func TestFederationRules(t *testing.T) {
 		t.Fatalf("pending: %+v", list)
 	}
 	// Withdrawal needs the right secret.
-	bad := shares.IncomingNotification{NotificationType: "SHARE_UNSHARED", ResourceType: "file", ProviderID: "77", Notification: map[string]any{"sharedSecret": "nope"}}
-	if err := e.sh.Notified(e.ctx, bad); err == nil {
+	bad := shares.IncomingNotification{NotificationType: "SHARE_UNSHARED", ResourceType: "file", ProviderID: "77", Notification: shares.NotificationDetails{SharedSecret: "nope"}}
+	if err := e.sh.Notified(e.ctx, ocm.Request{}, bad); err == nil {
 		t.Fatal("unshare with a wrong secret accepted")
 	}
-	bad.Notification["sharedSecret"] = "s3cr3t"
-	if err := e.sh.Notified(e.ctx, bad); err != nil {
+	bad.Notification.SharedSecret = "s3cr3t"
+	if err := e.sh.Notified(e.ctx, ocm.Request{}, bad); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := e.sh.RemoteShares(e.ctx, dan); len(list) != 0 {

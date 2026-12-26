@@ -12,7 +12,21 @@ import (
 
 type backupStatusOutput struct{ Body backup.Overview }
 
-type backupTargetInput struct{ Body backup.TargetChange }
+type backupPlaceInput struct{ Body backup.PlaceChange }
+
+type backupPlacePath struct {
+	ID int64 `path:"id" minimum:"1"`
+}
+
+type backupPlaceChangeInput struct {
+	backupPlacePath
+	Body backup.PlaceChange
+}
+
+// backupAt names the place whose backups are read; left out, the first.
+type backupAt struct {
+	Place int64 `query:"place"`
+}
 
 type backupSettingsInput struct{ Body backup.Plan }
 
@@ -28,12 +42,14 @@ type backupRunsOutput struct {
 }
 
 type backupRunPath struct {
+	backupAt
 	Run string `path:"run" maxLength:"40"`
 }
 
 type backupRunOutput struct{ Body backup.RunDetail }
 
 type backupBrowseInput struct {
+	backupAt
 	Run     string `path:"run" maxLength:"40"`
 	Storage string `query:"storage" maxLength:"40" required:"true"`
 	Path    string `query:"path" maxLength:"4096"`
@@ -57,7 +73,7 @@ type backupKitOutput struct {
 // registerBackup is Administration, Backups (internal/backup): where
 // backups go, when, what is kept, the weekly test, restores and the
 // restore kit. Changes need a recent confirmation; so does the kit, which
-// holds the target's secrets.
+// holds the places' secrets.
 func (s *Server) registerBackup() {
 	tags := []string{"Backups"}
 	status := func(ctx context.Context) (*backupStatusOutput, error) {
@@ -67,10 +83,26 @@ func (s *Server) registerBackup() {
 	register(s, huma.Operation{OperationID: "admin-backups", Method: http.MethodGet, Path: "/admin/backups", Tags: tags,
 		Summary: "The backup's settings, what it holds, the next runs and the history"}, Admin,
 		func(ctx context.Context, _ *empty) (*backupStatusOutput, error) { return status(ctx) })
-	register(s, huma.Operation{OperationID: "admin-backups-target", Method: http.MethodPut, Path: "/admin/backups/target", Tags: tags,
-		Summary: "Where backups go (secrets left out are kept)"}, AdminFresh,
-		func(ctx context.Context, in *backupTargetInput) (*backupStatusOutput, error) {
-			if _, err := s.backup.SetTarget(ctx, in.Body); err != nil {
+	register(s, huma.Operation{OperationID: "admin-backups-place-add", Method: http.MethodPost, Path: "/admin/backups/places", Tags: tags,
+		Summary: "Add a place backups go to"}, AdminFresh,
+		func(ctx context.Context, in *backupPlaceInput) (*backupStatusOutput, error) {
+			if err := s.backup.SavePlace(ctx, 0, in.Body); err != nil {
+				return nil, err
+			}
+			return status(ctx)
+		})
+	register(s, huma.Operation{OperationID: "admin-backups-place-change", Method: http.MethodPut, Path: "/admin/backups/places/{id}", Tags: tags,
+		Summary: "Change a place backups go to (secrets left out are kept)"}, AdminFresh,
+		func(ctx context.Context, in *backupPlaceChangeInput) (*backupStatusOutput, error) {
+			if err := s.backup.SavePlace(ctx, in.ID, in.Body); err != nil {
+				return nil, err
+			}
+			return status(ctx)
+		})
+	register(s, huma.Operation{OperationID: "admin-backups-place-remove", Method: http.MethodDelete, Path: "/admin/backups/places/{id}", Tags: tags,
+		Summary: "Back up to a place no more (what is stored there stays)"}, AdminFresh,
+		func(ctx context.Context, in *backupPlacePath) (*backupStatusOutput, error) {
+			if err := s.backup.RemovePlace(ctx, in.ID); err != nil {
 				return nil, err
 			}
 			return status(ctx)
@@ -83,10 +115,10 @@ func (s *Server) registerBackup() {
 			}
 			return status(ctx)
 		})
-	register(s, huma.Operation{OperationID: "admin-backups-check", Method: http.MethodPost, Path: "/admin/backups/check", Tags: tags,
-		Summary: "Try the target: make its repositories if new and open them"}, Admin,
-		func(ctx context.Context, _ *empty) (*checkOutput, error) {
-			st, err := s.backup.Check(ctx)
+	register(s, huma.Operation{OperationID: "admin-backups-check", Method: http.MethodPost, Path: "/admin/backups/places/{id}/check", Tags: tags,
+		Summary: "Try a place: make its repositories if new and open them"}, Admin,
+		func(ctx context.Context, in *backupPlacePath) (*checkOutput, error) {
+			st, err := s.backup.Check(ctx, in.ID)
 			out := &checkOutput{}
 			out.Body.Status = st
 			return out, err
@@ -111,14 +143,14 @@ func (s *Server) registerBackup() {
 			return &empty{}, s.backup.BackUpMailNow(ctx, principal(ctx).User.ID)
 		})
 	register(s, queued(huma.Operation{OperationID: "admin-backups-test", Method: http.MethodPost, Path: "/admin/backups/test", Tags: tags,
-		Summary: "Run the restore test now"}), Admin,
+		Summary: "Run the restore test now, at the place whose turn it is"}), Admin,
 		func(ctx context.Context, _ *empty) (*empty, error) {
 			return &empty{}, s.backup.TestNow(ctx, principal(ctx).User.ID)
 		})
 	register(s, huma.Operation{OperationID: "admin-backups-runs", Method: http.MethodGet, Path: "/admin/backups/runs", Tags: tags,
-		Summary: "The finished backups in the repository, newest first"}, Admin,
-		func(ctx context.Context, _ *empty) (*backupRunsOutput, error) {
-			snaps, err := s.backup.Runs(ctx)
+		Summary: "The finished backups at a place, newest first"}, Admin,
+		func(ctx context.Context, in *backupAt) (*backupRunsOutput, error) {
+			snaps, err := s.backup.Runs(ctx, in.Place)
 			out := &backupRunsOutput{}
 			out.Body.Runs = make([]backupRunSummary, 0, len(snaps))
 			for _, sn := range snaps {
@@ -129,13 +161,13 @@ func (s *Server) registerBackup() {
 	register(s, huma.Operation{OperationID: "admin-backups-run-info", Method: http.MethodGet, Path: "/admin/backups/runs/{run}", Tags: tags,
 		Summary: "One backup: its parts, and whose files it holds"}, Admin,
 		func(ctx context.Context, in *backupRunPath) (*backupRunOutput, error) {
-			info, err := s.backup.RunInfo(ctx, in.Run)
+			info, err := s.backup.RunInfo(ctx, in.Place, in.Run)
 			return &backupRunOutput{Body: info}, err
 		})
 	register(s, huma.Operation{OperationID: "admin-backups-browse", Method: http.MethodGet, Path: "/admin/backups/runs/{run}/browse", Tags: tags,
 		Summary: "A folder of a person's files, a team folder or a library in one backup"}, Admin,
 		func(ctx context.Context, in *backupBrowseInput) (*backupBrowseOutput, error) {
-			list, err := s.backup.Browse(ctx, in.Run, in.Storage, in.Path)
+			list, err := s.backup.Browse(ctx, in.Place, in.Run, in.Storage, in.Path)
 			out := &backupBrowseOutput{}
 			out.Body.Entries = list
 			return out, err
@@ -146,7 +178,7 @@ func (s *Server) registerBackup() {
 			return &empty{}, s.backup.QueueRestore(ctx, principal(ctx).User.ID, in.Body)
 		})
 	register(s, huma.Operation{OperationID: "admin-backups-kit", Method: http.MethodGet, Path: "/admin/backups/kit", Tags: tags,
-		Summary: "The restore kit: where the backup is and how to open it, for restoring without this server"}, AdminFresh,
+		Summary: "The restore kit: every place the backup is at and how to open it, for restoring without this server"}, AdminFresh,
 		func(ctx context.Context, _ *empty) (*backupKitOutput, error) {
 			k, err := s.backup.Kit(ctx)
 			if err != nil {

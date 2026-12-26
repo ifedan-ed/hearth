@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"hearth/internal/config"
+	"hearth/internal/ocm"
 	"hearth/internal/publink"
 )
 
@@ -242,17 +242,25 @@ func TestDropFolderUpload(t *testing.T) {
 }
 
 func TestOCMEndpoints(t *testing.T) {
-	e := newEnv(t, func(c *config.Config) { c.Federation.Enabled = true })
+	e := newEnv(t, federated)
 	e.user("dan", false, "user")
+	older := olderServer(t)
 	v := e.client()
 	disc := must(t, v.do("GET", "/ocm-provider/", nil), 200)
 	if disc.body["enabled"] != true || disc.body["endPoint"] != e.base+"/ocm" || disc.body["version"] == nil {
 		t.Fatalf("discovery: %s", disc.raw)
 	}
-	must(t, v.do("GET", "/.well-known/ocm", nil), 200)
+	// The specification's document at its address, with the keys it names.
+	disc = must(t, v.do("GET", "/.well-known/ocm", nil), 200)
+	if disc.body["apiVersion"] != ocm.APIVersion || disc.body["jwksUri"] != e.base+"/ocm/jwks" {
+		t.Fatalf("discovery: %s", disc.raw)
+	}
+	if keys := must(t, v.do("GET", "/ocm/jwks", nil), 200); len(keys.body["keys"].([]any)) != 1 {
+		t.Fatalf("keys: %s", keys.raw)
+	}
 	host := strings.TrimPrefix(e.base, "http://")
-	body := map[string]any{"shareWith": "dan@" + host, "name": "Notes.md", "providerId": "9", "owner": "ann@cloud.example.org",
-		"ownerDisplayName": "Ann", "sharedBy": "ann@cloud.example.org", "shareType": "user", "resourceType": "file",
+	body := map[string]any{"shareWith": "dan@" + host, "name": "Notes.md", "providerId": "9", "owner": "ann@" + older,
+		"ownerDisplayName": "Ann", "sharedBy": "ann@" + older, "shareType": "user", "resourceType": "file",
 		"protocol": map[string]any{"name": "webdav", "options": map[string]any{"sharedSecret": "tok123"}}}
 	v.origin = ""
 	r := must(t, v.do("POST", "/ocm/shares", body), 201)
@@ -309,6 +317,12 @@ func TestPublicWebDAV(t *testing.T) {
 	}
 	if res, _ := v.raw("PUT", "/public.php/webdav/new.txt", strings.NewReader("n"), nil); res.StatusCode != 201 {
 		t.Fatalf("put: %d", res.StatusCode)
+	}
+	// As a server of today's Open Cloud Mesh reads a share: the token as
+	// a bearer token (this link's password is then missing).
+	v.basic = nil
+	if res, _ := v.raw("PROPFIND", "/public.php/webdav/", nil, map[string]string{"Depth": "0", "Authorization": "Bearer " + token}); res.StatusCode != 403 {
+		t.Fatalf("bearer, without the password: %d", res.StatusCode)
 	}
 	v.basic = []string{"anyone", "pw!"}
 	if res, b := v.raw("GET", "/public.php/dav/files/"+token+"/new.txt", nil, nil); string(b) != "n" {

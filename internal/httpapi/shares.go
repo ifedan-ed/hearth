@@ -10,6 +10,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/files"
+	"hearth/internal/ocm"
 	"hearth/internal/shares"
 )
 
@@ -124,6 +125,26 @@ type recipientsInput struct {
 }
 
 type recipientsOutput struct{ Body Recipients }
+
+type peopleElsewhereOutput struct {
+	Body struct {
+		People []shares.RemotePerson `json:"people"`
+	}
+}
+
+type connectedServersOutput struct {
+	Body struct {
+		Servers []ocm.ConnectedServer `json:"servers"`
+	}
+}
+
+type connectServerInput struct {
+	Body struct {
+		Address string `json:"address" maxLength:"300" doc:"The other server's address: cloud.example.org"`
+	}
+}
+
+type connectedServerOutput struct{ Body ocm.ConnectedServer }
 
 type remoteSharesOutput struct {
 	Body struct {
@@ -243,6 +264,39 @@ func (s *Server) registerShares() {
 			return s.recipients(ctx, principal(ctx), in.Q)
 		})
 
+	// Apart from share-recipients, so the people here never wait for
+	// another server's answer.
+	register(s, huma.Operation{OperationID: "share-recipients-elsewhere", Method: http.MethodGet, Path: "/shares/recipients/elsewhere", Tags: tags,
+		Summary: "People on the connected servers, found by name"}, Member,
+		func(ctx context.Context, in *recipientsInput) (*peopleElsewhereOutput, error) {
+			list, err := s.shares.PeopleElsewhere(ctx, fuser(principal(ctx)), in.Q)
+			out := &peopleElsewhereOutput{}
+			out.Body.People = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-connected-servers", Method: http.MethodGet, Path: "/admin/connected-servers", Tags: tags,
+		Summary: "The other Hearth servers whose people are found in Share with"}, Admin,
+		func(ctx context.Context, _ *empty) (*connectedServersOutput, error) {
+			list, err := s.ocm.Servers(ctx)
+			out := &connectedServersOutput{}
+			out.Body.Servers = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-connected-server-add", Method: http.MethodPost, Path: "/admin/connected-servers", Tags: tags,
+		Summary: "Connect another Hearth server", DefaultStatus: 201}, AdminFresh,
+		func(ctx context.Context, in *connectServerInput) (*connectedServerOutput, error) {
+			srv, err := s.ocm.Connect(ctx, actor(principal(ctx)), in.Body.Address)
+			return &connectedServerOutput{Body: srv}, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-connected-server-remove", Method: http.MethodDelete, Path: "/admin/connected-servers/{id}", Tags: tags,
+		Summary: "Disconnect another Hearth server (shares stay)"}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.ocm.Disconnect(ctx, actor(principal(ctx)), in.ID)
+		})
+
 	register(s, huma.Operation{OperationID: "remote-shares", Method: http.MethodGet, Path: "/shares/remote", Tags: tags,
 		Summary: "Shares other servers offered one"}, Browser,
 		func(ctx context.Context, _ *empty) (*remoteSharesOutput, error) {
@@ -305,7 +359,7 @@ func (s *Server) recipients(ctx context.Context, p *Principal, q string) (*recip
 		out.Body.Teams = append(out.Body.Teams, recipient{ID: t.ID, Name: t.Name})
 	}
 	if at := strings.LastIndexByte(q, '@'); at > 0 && at < len(q)-1 {
-		if id, err := shares.ParseCloudID(q); err == nil && strings.Contains(id.Server, ".") || strings.Contains(q, "://") || strings.Contains(q[at:], ":") {
+		if id, err := ocm.ParseCloudID(q); err == nil && strings.Contains(id.Server, ".") || strings.Contains(q, "://") || strings.Contains(q[at:], ":") {
 			out.Body.Remote = q
 		}
 		if !strings.Contains(q, "://") && strings.Count(q, "@") == 1 && strings.Contains(q[at:], ".") {
