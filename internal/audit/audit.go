@@ -136,6 +136,10 @@ const (
 	// added, changed or removed, a password reset (target: the domain or
 	// address; details: the operation and what changed, never a password).
 	MailAdminChanged = "admin.mail_admin_changed"
+	// MailTracked: an admin looked up what happened to the mail from or to
+	// an address (target: the address; details: the time looked at and how
+	// many messages were shown).
+	MailTracked = "admin.mail_tracked"
 	// EmailCodeOn: the person chose emailed codes as their second step.
 	EmailCodeOn = "security.email_code_enabled"
 	// A person's own address, changed with the code mailed to the new

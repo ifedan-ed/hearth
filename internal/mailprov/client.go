@@ -337,6 +337,42 @@ func (c *Client) call(ctx context.Context, method string, args, out any) error {
 	return c.Call(ctx, method, args, out)
 }
 
+// CallOwn is Call for one of the server's own methods (ownMethod),
+// name without its prefix ("DeliverabilityReport/get").
+func (c *Client) CallOwn(ctx context.Context, name string, args, out any) error {
+	if _, err := c.account(ctx); err != nil {
+		return err
+	}
+	return c.Call(ctx, c.ownMethod(name), args, out)
+}
+
+// NotReady is why the server says it cannot take mail now, "" when it
+// can: a port it should answer on and does not, or its store away. The
+// server's own readiness page, which needs no key.
+func (c *Client) NotReady(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/healthz/ready", nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		// Another answer than ready or not is none about readiness.
+		return "", nil
+	}
+	var why struct {
+		Unbound []string `json:"unboundListeners"`
+	}
+	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&why)
+	if len(why.Unbound) > 0 {
+		return "It does not listen on " + strings.Join(why.Unbound, ", "), nil
+	}
+	return "Its database does not answer", nil
+}
+
 type setError struct {
 	Type        string   `json:"type"`
 	Description string   `json:"description"`

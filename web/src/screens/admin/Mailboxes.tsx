@@ -12,11 +12,15 @@
 // itself (internal/mailadmin), read and written live through its
 // management API; Limits: the one place its sending limits are changed;
 // Outgoing mail: straight to each recipient's server or through a relay;
-// its deep settings stay in its own console, linked from Domains. Without Hearth Mail connected only Members is shown.
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+// Mail flow (a chunk of its own): what waits, what happened to a message,
+// whether others accept the mail, who is shut out, and the alarm.
+// Without Hearth Mail connected only Members is shown.
+import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
+import { useSearch } from '../../lib/router'
+import { lazyNamed } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { Badge, Button, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { Domains } from './mail/Domains'
@@ -25,39 +29,49 @@ import { Limits } from './mail/Limits'
 import { ListList } from './mail/ListList'
 import { MailboxList } from './mail/MailboxList'
 import { Outgoing } from './mail/Outgoing'
-import { unownedSentence, type Contents, type Overview } from './mail/parts'
+import { unownedSentence, type Contents, type Domain, type Overview } from './mail/parts'
 import '../settings/settings.css'
 import '../../ui/shared.css'
 import '../../ui/sheet.css'
 import './signinprovider.css'
 import './mail/mailadmin.css'
 
+const MailFlow = lazyNamed<{ domains: Domain[] }, typeof import('./mail/flow/MailFlow')>(() => import('./mail/flow/MailFlow'), 'MailFlow')
+
 type Settings = Schemas['ProvisioningSettings']
 type Report = Schemas['ReconcileReport']
 
-type Tab = 'members' | 'domains' | 'mailboxes' | 'groups' | 'lists' | 'limits' | 'outgoing'
+type Tab = 'members' | 'domains' | 'mailboxes' | 'groups' | 'lists' | 'limits' | 'outgoing' | 'flow'
 
 const TABS: { id: Tab; title: string }[] = [
   { id: 'members', title: 'Members' }, { id: 'domains', title: 'Domains' }, { id: 'mailboxes', title: 'Mailboxes' },
   { id: 'groups', title: 'Groups' }, { id: 'lists', title: 'Lists' }, { id: 'limits', title: 'Limits' },
-  { id: 'outgoing', title: 'Outgoing mail' },
+  { id: 'outgoing', title: 'Outgoing mail' }, { id: 'flow', title: 'Mail flow' },
 ]
 
 export function Mailboxes() {
   const overview = useData(() => api<Overview>('GET', '/admin/mail/domains'))
-  const [tab, setTab] = useState<Tab>('members')
+  // A notification's link asks for Mail flow, also while this page is open.
+  const asked = useSearch() === '?tab=flow'
+  const [tab, setTab] = useState<Tab>(asked ? 'flow' : 'members')
+  useEffect(() => { if (asked) setTab('flow') }, [asked])
   useUsable(overview.data !== null || overview.error !== null)
+  // The open tab is in view in a phone's row of them.
+  const tabs = useRef<HTMLDivElement>(null)
+  const ready = overview.data?.connected
+  useEffect(() => { if (ready) tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [ready, tab])
   if (!overview.data) return overview.error ? <ErrorText error={overview.error} /> : <Loading />
   if (!overview.data.connected) return <Members />
   return (
     <div className="stack">
-      <div className="tabs mailadm-tabs" role="tablist" aria-label="Mailboxes">
-        {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={(e) => { setTab(t.id); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}>{t.title}</button>)}
+      <div ref={tabs} className="tabs mailadm-tabs" role="tablist" aria-label="Mailboxes">
+        {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.title}</button>)}
       </div>
       {tab === 'members' && <Members />}
       {tab === 'domains' && <Domains overview={overview.data} reload={overview.reload} />}
       {tab === 'limits' && <Limits />}
       {tab === 'outgoing' && <Outgoing />}
+      {tab === 'flow' && <Suspense fallback={<Loading />}><MailFlow domains={overview.data.domains ?? []} /></Suspense>}
       {(tab === 'mailboxes' || tab === 'groups' || tab === 'lists') && <OnDomain tab={tab} overview={overview.data} />}
     </div>
   )

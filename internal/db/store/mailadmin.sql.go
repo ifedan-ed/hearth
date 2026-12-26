@@ -10,6 +10,35 @@ import (
 	"time"
 )
 
+const keepMailAlarm = `-- name: KeepMailAlarm :exec
+INSERT INTO mail_alarm (state) VALUES ($1)
+ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()
+WHERE mail_alarm.enabled
+`
+
+// What the watch saw. Not kept when it was switched off meanwhile.
+func (q *Queries) KeepMailAlarm(ctx context.Context, state []byte) error {
+	_, err := q.db.Exec(ctx, keepMailAlarm, state)
+	return err
+}
+
+const mailAlarm = `-- name: MailAlarm :one
+SELECT enabled, state FROM mail_alarm WHERE id
+`
+
+type MailAlarmRow struct {
+	Enabled bool
+	State   []byte
+}
+
+// The alarm's switch and what its watch last saw. No row: never looked.
+func (q *Queries) MailAlarm(ctx context.Context) (MailAlarmRow, error) {
+	row := q.db.QueryRow(ctx, mailAlarm)
+	var i MailAlarmRow
+	err := row.Scan(&i.Enabled, &i.State)
+	return i, err
+}
+
 const nativeDomains = `-- name: NativeDomains :many
 SELECT DISTINCT lower(split_part(username, '@', 2))::text AS domain FROM mail_accounts WHERE native
 UNION
@@ -131,4 +160,16 @@ func (q *Queries) ProvisionedByRemote(ctx context.Context, remoteIds []string) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const setMailAlarm = `-- name: SetMailAlarm :exec
+INSERT INTO mail_alarm (enabled) VALUES ($1)
+ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now(),
+    state = CASE WHEN EXCLUDED.enabled THEN mail_alarm.state ELSE '{}' END
+`
+
+// Switched off, what was seen is forgotten: on again, it starts afresh.
+func (q *Queries) SetMailAlarm(ctx context.Context, enabled bool) error {
+	_, err := q.db.Exec(ctx, setMailAlarm, enabled)
+	return err
 }

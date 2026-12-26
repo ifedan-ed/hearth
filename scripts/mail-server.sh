@@ -240,6 +240,11 @@ server:
     local-data: '_dmarc.example.net. 60 IN TXT "v=DMARC1; p=reject"'
     local-data: "client.example.net. 60 IN A $gateway"
     local-data-ptr: "$gateway client.example.net."
+    # late.example.net: a mail server that takes no connection (its MX is
+    # the channel's front, which has no port 25), so mail to it waits in
+    # the queue (the tests of waiting mail).
+    local-data: "late.example.net. 60 IN MX 10 mx.late.example.net."
+    local-data: "mx.late.example.net. 60 IN A $front"
 UNBOUND
   chmod 644 "$dir/unbound.conf"
   docker run -d --name "$name-dns" --user 101:102 --sysctl net.ipv4.ip_unprivileged_port_start=53 --read-only --tmpfs /tmp \

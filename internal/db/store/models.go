@@ -1270,6 +1270,13 @@ type MailAccount struct {
 	Hidden      bool
 }
 
+type MailAlarm struct {
+	ID        bool
+	Enabled   bool
+	State     []byte
+	UpdatedAt time.Time
+}
+
 type MailBlob struct {
 	Key       string
 	Data      []byte

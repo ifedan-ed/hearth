@@ -821,7 +821,9 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	// administration (domains, mailboxes, groups, lists), read and written
 	// live on the server.
 	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, Console: cfg.MailConsole.On(), Log: a.Log, Prov: a.MailProv,
-		MembersChanged: a.Mail.MembersChanged, MailboxRemoved: a.Mail.MailboxRemoved, LinkThreshold: cfg.Mailboxes.LinkThreshold})
+		MembersChanged: a.Mail.MembersChanged, MailboxRemoved: a.Mail.MailboxRemoved, LinkThreshold: cfg.Mailboxes.LinkThreshold,
+		Notes: a.notes, Mailer: mailer, Origin: cfg.Origin()})
+	a.MailAdmin.RegisterJobs(a.Jobs)
 	// A person's legal hold reaches their Hearth Mail mailbox as a hold
 	// of the mail server's own (O7; mailprov holds.go).
 	a.Policies.OnHold(a.MailProv.HoldChanged)

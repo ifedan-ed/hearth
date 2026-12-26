@@ -438,6 +438,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerKerberos()
 	s.registerMailProvisioning()
 	s.registerMailAdmin()
+	s.registerMailFlow()
 	s.registerMailConsole()
 	s.registerAdminSpaces()
 	s.registerMounts()

@@ -1365,6 +1365,14 @@ test('settings and administration: every section', async ({ page, baseURL }, inf
       await page.getByLabel('People\'s mail goes').selectOption('Through a relay')
       await w.step('admin-mail-outgoing')
     })
+    await w.part('admin mail flow', async () => {
+      for (const view of ['Waiting', 'Messages', 'Domain check', 'Blocked']) {
+        await page.goto('/admin/mailboxes?tab=flow')
+        await page.getByRole('tablist', { name: 'Mail flow' }).getByRole('tab', { name: view }).click()
+        await page.waitForTimeout(600)
+        await w.step(`admin-mail-flow-${view.toLowerCase().replace(' ', '-')}`)
+      }
+    })
   }
   w.done()
 })

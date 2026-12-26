@@ -25,3 +25,19 @@ SELECT p.remote_id, p.user_id, p.address, p.delete_at, p.named_for, p.assigned,
        coalesce(u.username, '')::text AS username, coalesce(u.display_name, '')::text AS display_name
 FROM mail_provisioned p LEFT JOIN users u ON u.id = p.user_id
 WHERE p.remote_id = ANY(@remote_ids::text[]);
+
+-- name: MailAlarm :one
+-- The alarm's switch and what its watch last saw. No row: never looked.
+SELECT enabled, state FROM mail_alarm WHERE id;
+
+-- name: SetMailAlarm :exec
+-- Switched off, what was seen is forgotten: on again, it starts afresh.
+INSERT INTO mail_alarm (enabled) VALUES ($1)
+ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now(),
+    state = CASE WHEN EXCLUDED.enabled THEN mail_alarm.state ELSE '{}' END;
+
+-- name: KeepMailAlarm :exec
+-- What the watch saw. Not kept when it was switched off meanwhile.
+INSERT INTO mail_alarm (state) VALUES ($1)
+ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()
+WHERE mail_alarm.enabled;

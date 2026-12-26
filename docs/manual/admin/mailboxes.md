@@ -407,10 +407,10 @@ Only an admin can remove it.
 ## Running Hearth Mail from Hearth
 
 With Hearth Mail connected, Administration > Mailboxes has the tabs
-Domains, Mailboxes, Groups, Lists, Limits and Outgoing mail beside
-Members. Everything there is read from and written to the mail server as
+Domains, Mailboxes, Groups, Lists, Limits, Outgoing mail and Mail flow
+beside Members. Everything there is read from and written to the mail server as
 you work: Hearth keeps no copy of it. The mail server's other settings
-(spam filtering, TLS, the queue) are not in Hearth; see [The mail server's other
+(TLS, how often the queue is tried) are not in Hearth; see [The mail server's other
 settings](#the-mail-servers-other-settings).
 
 > Note: Hearth looks after the mailboxes it relies on. A member's
@@ -636,10 +636,96 @@ If someone changed the mail server's routing through its management API,
 the tab reads Set by hand on the mail server and lists the rules. They
 stay as they are unless you select Replace and save.
 
+### Knowing when mail stops
+
+Every minute Hearth asks the mail server how it is. Every administrator
+gets a notification and a mail when:
+
+- Hearth Mail has not answered for a few minutes;
+- a message has waited more than two hours to go out;
+- far more messages than usual are waiting;
+- Hearth Mail's certificate ends within two weeks and was not renewed;
+- its database does not answer, it does not listen on one of its ports, or
+  its storage reports errors.
+
+You are told once when the trouble begins and once when it is over. The
+mail goes through Hearth's own outgoing mail (see [Configuring outgoing
+mail](#configuring-outgoing-mail)), so it reaches you while Hearth Mail
+is away.
+
+> Note: If Hearth's outgoing mail goes through this same mail server, or
+> your own address is on it, the notification may be all you get while it
+> is away. Set `MAIL_SMTP_HOST` to another server, and give one
+> administrator an address elsewhere.
+
+The Mail flow tab shows on top what is wrong now. To stop the messages,
+switch off Tell administrators when mail stops.
+
+![The Mail flow tab: the alarm's switch, and a message that waits with the reason](../images/admin-mail-flow.png)
+
+### Seeing the mail that waits
+
+1. Open the Mail flow tab. Waiting lists the messages that have not gone
+   out, the oldest first, each with its recipient, its sender and why it
+   waits, in the other server's words.
+2. Select a message to see every recipient, how often it was tried, and
+   when the server tries again and gives up.
+3. Select Try now to deliver it at once, or Cancel message to take it out
+   of the queue. The sender is not told of a cancelled message.
+
+Goes out later marks a message its sender scheduled.
+
+### Finding out what happened to a message
+
+1. Open the Mail flow tab and select Messages.
+2. Type the Address of the sender or a recipient, or a domain, and choose
+   the Day.
+3. Select Search. Each message says Delivered, Marked as spam, Waiting,
+   Refused, or No result.
+4. Select one to see each step, with what the other server answered.
+
+The mail server keeps these records for two weeks (30 days on one set up
+before December 2026). They show addresses,
+times and results, never a subject or a text, and every search is written
+to the audit log.
+
+### Checking that others accept your mail
+
+1. Open the Mail flow tab and select Domain check.
+2. Choose the domain and select Check now.
+
+Each point says Good, Could be better, Wrong or Not known: the mail server
+others are sent to (MX), who may send for the domain (SPF), the signature
+(DKIM), the policy (DMARC), the server's reverse name and certificate,
+encrypted delivery (MTA-STS), the names mail programs ask for their
+settings, and nine common block lists. Under a point that is wrong stand
+the DNS records to set, each with a copy button. The reverse name is set
+by whoever gave you the server's address, not at your DNS provider.
+
+The DNS records are looked up anew at each press. The mail server looks
+at its own address, its certificate and the block lists at most every ten
+minutes; the time under the list says when it last did.
+
+![The domain check: each point with its verdict, and the record to set](../images/admin-mail-check.png)
+
+### Letting a blocked address in
+
+The mail server shuts out a network address for a while when it guesses
+passwords, writes to many unknown addresses or looks for weak spots.
+Sometimes that hits an office where one phone has an old password.
+
+1. Open the Mail flow tab and select Blocked.
+2. Find the address. It says why it is blocked and until when.
+3. Select Let in to end the block, or Always allow for an address that is
+   never to be blocked.
+
+Always allowed lists those addresses; you can add one, or a network such
+as `192.0.2.0/24`. Hearth's own address belongs on it: leave it there.
+
 ### The mail server's other settings
 
-Hearth Mail has no admin console. Its other settings (spam filtering,
-TLS, the queue) are changed through its management API with the
+Hearth Mail has no admin console. Its other settings (TLS, how often the
+queue is tried) are changed through its management API with the
 administrator API key, as Hearth Mail's own documentation describes.
 
 ## Limiting the mailboxes people add

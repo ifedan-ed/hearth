@@ -9,8 +9,11 @@
 // x:Account, x:MailingList, x:DkimSignature, x:Task): nothing of the
 // server is copied into Hearth's database. Its sending limits and how
 // people's mail goes out, directly or through a relay, are here too
-// (limits.go, outgoing.go). Deep server settings (spam, TLS, the queue) stay in the mail server's own console, which
-// the page opens with the admin's Hearth sign-in (internal/mailconsole).
+// (limits.go, outgoing.go), and so is how mail flows: what waits to go
+// out (waiting.go), what happened to a message (tracking.go), whether
+// others accept a domain's mail (check.go), the addresses shut out
+// (blocked.go), and the alarm when mail stops (alarm.go), whose switch
+// and last sight are the one thing kept in Hearth's database.
 //
 // Hearth's own use of the server is guarded here, never left to the
 // admin's care: a Hearth member's own mailbox (their native mailbox, or
@@ -25,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -36,6 +40,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/mailprov"
+	"hearth/internal/notifications"
 )
 
 // Deps is what the Service is built on.
@@ -64,13 +69,38 @@ type Deps struct {
 	// files as links (MAIL_LINK_THRESHOLD_MB): the mail server's largest
 	// attachment may not be set below it (limits.go).
 	LinkThreshold int64
+	// Notes, Mailer and Origin tell the administrators when mail stops
+	// (alarm.go): under the bell, and by Hearth's own outgoing mail (nil:
+	// not set up) with a link to Origin.
+	Notes  *notifications.Service
+	Mailer notifications.Mailer
+	Origin string
 }
 
 // Service administers the mail server for Administration, Mailboxes.
-type Service struct{ d Deps }
+type Service struct {
+	d Deps
+	// resolver looks a domain's records up for its check (check.go); nil:
+	// the machine's own.
+	resolver *net.Resolver
+}
 
 // New makes the Service.
 func New(d Deps) *Service { return &Service{d: d} }
+
+// SetMailer gives the alarm another way to send mail (the tests').
+func (s *Service) SetMailer(m notifications.Mailer) { s.d.Mailer = m }
+
+// SetClient puts another connection to the mail server in place of this
+// one, which it returns (the tests': a server that went away).
+func (s *Service) SetClient(c *mailprov.Client) *mailprov.Client {
+	was := s.d.Client
+	s.d.Client = c
+	return was
+}
+
+// SetResolver gives the domain check another DNS to ask (the tests').
+func (s *Service) SetResolver(r *net.Resolver) { s.resolver = r }
 
 var (
 	errNotConnected = fault.New(409, "mail_not_connected", "Hearth Mail is not connected to this server")

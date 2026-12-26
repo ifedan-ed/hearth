@@ -711,6 +711,12 @@ test('administration', async ({ page, baseURL }) => {
     const name = { scan: 'admin-virus-scan', index: 'admin-search-index', apps: 'admin-offered' }[id] ?? `admin-${id}`
     await shot(page, name, () => open(id))
   }
+  await mailFlowFor(page)
+  await shot(page, 'admin-mail-flow', () => open('mailboxes?tab=flow'))
+  await shot(page, 'admin-mail-check', async () => {
+    await page.getByRole('tab', { name: 'Domain check' }).click()
+    await page.getByRole('button', { name: 'Check now' }).click()
+  })
   // The ordinary case: one address (the stand-in needs the second).
   await shot(page, 'admin-saved-pages', async () => {
     await open('saved-pages')
@@ -722,6 +728,23 @@ test('administration', async ({ page, baseURL }) => {
     await page.getByRole('button', { name: /^Add/ }).first().click()
   })
 })
+
+// mailFlowFor answers Administration, Mail flow with a sample server: a
+// message that waits, and a domain with one record missing.
+async function mailFlowFor(page: Page) {
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+  const domain = { id: 'a', name: 'example.org', enabled: true, dkim: 'automatic', dkimKeys: 1, dns: 'manual', publish: 'manual', hearth: true }
+  await page.route('**/api/v1/admin/mail/domains', (r) => r.fulfill({ json: { connected: true, console: false, domains: [domain], dnsProviders: [], dnsKinds: [], dnsRemovals: [] } }))
+  await page.route('**/api/v1/admin/mail/alarm', (r) => r.fulfill({ json: { enabled: true, mails: true, troubles: [] } }))
+  await page.route('**/api/v1/admin/mail/waiting', (r) => r.fulfill({ json: { total: 1, messages: [{ id: 'm', from: 'alex.morgan@example.org', since: at(-38), nextTry: at(12), size: 4200, recipients: [
+    { address: 'info@example.net', state: 'waiting', tries: 4, server: 'mx.example.net', reason: '451 4.7.1 Please try again later', nextTry: at(12), givesUp: at(4000) }] }] } }))
+  const good = (point: string, text: string) => ({ point, verdict: 'ok', text, set: [], lists: [] })
+  await page.route('**/api/v1/admin/mail/domains/a/check', (r) => r.fulfill({ json: { domain: 'example.org', at: at(0), serverAt: at(-3), points: [
+    good('mx', 'mail.example.org'), good('spf', 'v=spf1 mx -all'), good('dkim', '1 key published'),
+    { point: 'dmarc', verdict: 'bad', text: 'No DMARC record', lists: [], set: [{ name: '_dmarc.example.org', type: 'TXT', value: 'v=DMARC1; p=reject; rua=mailto:postmaster@example.org' }] },
+    good('reverse', '192.0.2.10 is mail.example.org'), good('certificate', 'mail.example.org until 14 March 2027'), good('mtasts', 'Policy: enforce'),
+    good('autoconfig', 'autoconfig.example.org, autodiscover.example.org'), good('blocklists', 'On none')] } }))
+}
 
 test.afterAll(() => {
   if (missed.length) console.log('docs shots not taken:\n  ' + missed.join('\n  '))

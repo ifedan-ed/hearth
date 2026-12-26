@@ -1,0 +1,12 @@
+Subject: Hearth Mail needs attention
+
+Mail needs attention
+
+Hearth Mail does not answer: no mail comes in or goes out
+
+Open Mail flow:
+https://cloud.example.org/admin/mailboxes?tab=flow
+
+-- 
+You got this as an admin of Hearth Suite.
+Hearth Suite, cloud.example.org

@@ -159,6 +159,17 @@ func BackupFailed(to, text, site string) Message {
 		Button: "Open Backups", URL: site + "/admin/backups", Why: "You got this as an admin of Hearth Suite.", Site: site}.MustMessage(to)
 }
 
+// MailAlarm tells an admin that the mail server is in trouble, or that
+// the trouble is over: what, and where to look.
+func MailAlarm(to, text, site string, over bool) Message {
+	l := Letter{Subject: "Hearth Mail needs attention", Heading: "Mail needs attention", Lead: text,
+		Button: "Open Mail flow", URL: site + "/admin/mailboxes?tab=flow", Why: "You got this as an admin of Hearth Suite.", Site: site}
+	if over {
+		l.Subject, l.Heading = "Hearth Mail works again", "Mail works again"
+	}
+	return l.MustMessage(to)
+}
+
 // TestMail is Administration, Mail server's test: through which server,
 // as whom.
 func TestMail(to, instance, host string, port int, from string) Message {

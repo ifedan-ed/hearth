@@ -51,6 +51,8 @@ func samples(t *testing.T) map[string]mail.Message {
 		"notice-mention":   mail.Notice("sam@example.org", "Ada Obi mentioned you in Budget 2027", site+"/files/f/12", "You can stop these mails in Settings, Profile.", site),
 		"notice-form":      mail.Notice("sam@example.org", "New answer to “Team lunch”", site+"/forms/3/answers", "You can stop these mails in the form's settings.", site),
 		"backup-failed":    mail.BackupFailed("admin@example.org", "The backup failed: restic: repository is locked", site),
+		"mail-alarm":       mail.MailAlarm("admin@example.org", "Hearth Mail does not answer: no mail comes in or goes out", site, false),
+		"mail-alarm-over":  mail.MailAlarm("admin@example.org", "Hearth Mail answers again", site, true),
 		"test-mail":        mail.TestMail("admin@example.org", "Hearth Suite", "smtp.example.org", 465, "noreply@example.org"),
 		"share": must(mail.ShareMessage("sam@example.org", mail.Share{Sharer: "Ada Obi", SharerEmail: "ada@example.org", Item: "Budget 2027.xlsx",
 			Link: site + "/s/abc", Expires: &until, Password: true, Note: "Here are the numbers.\nPage 2 has the totals.", Site: site})),

@@ -1,0 +1,28 @@
+/* Administration, Mailboxes, Mail flow. The shared list, tabs and dialog
+   styles and the other Mailboxes tabs' (mailadmin.css) do most of it. */
+
+.mailflow-views { align-self: flex-start; max-width: 100%; }
+
+/* What is wrong now, above everything else on the screen. */
+.mailflow-troubles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mailflow-troubles li { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--warn); border-radius: var(--radius); overflow-wrap: anywhere; }
+
+/* An address or another server's answer is read whole, never cut. */
+.mailflow-list .list-text > * { white-space: normal; overflow-wrap: anywhere; }
+
+/* One thing over what is known about it: a recipient, a step, a point. */
+.mailflow-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mailflow-rows > li { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.mailflow-rows > li:last-child { border-bottom: 0; }
+.mailflow-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.mailflow-row-head .list-title { min-width: 0; }
+.mailflow-row-head .badge { flex: none; }
+.mailflow-answer { font-size: var(--font-size-300); }
+
+.mailflow-row-actions { display: flex; flex: none; gap: 8px; }
+@media (max-width: 720px) {
+  /* An address is long: what goes with it stands under it. */
+  .mailflow-list > li:has(.mailflow-row-actions, .badges) { flex-wrap: wrap; }
+  .mailflow-row-actions { flex: 1 0 100%; padding-bottom: 8px; }
+  .mailflow-list .badges { flex: 1 0 100%; justify-content: flex-start; padding: 0 0 8px 48px; }
+}

@@ -1086,6 +1086,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/alarm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether administrators are told when mail stops, and what is wrong now */
+        get: operations["admin-mail-alarm"];
+        /** Tell administrators when mail stops, or not */
+        put: operations["admin-mail-alarm-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/allowed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Never shut an address out */
+        post: operations["admin-mail-allowed-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/allowed/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take an address off the always-allowed list */
+        delete: operations["admin-mail-allowed-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/blocked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The addresses Hearth Mail shuts out, and the ones it never does */
+        get: operations["admin-mail-blocked"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/blocked/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Let a blocked address in again */
+        delete: operations["admin-mail-blocked-letin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/dns-providers": {
         parameters: {
             query?: never;
@@ -1184,6 +1270,23 @@ export interface paths {
         post?: never;
         /** Remove an empty domain */
         delete: operations["admin-mail-domain-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Whether others accept a domain's mail */
+        post: operations["admin-mail-domain-check"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1531,6 +1634,74 @@ export interface paths {
         put?: never;
         /** Compare Hearth's people with Hearth Mail's directory now */
         post: operations["admin-mail-reconcile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What happened to the mail from or to an address */
+        post: operations["admin-mail-tracks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The mail that has not gone out yet, and why */
+        get: operations["admin-mail-waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/waiting/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel a waiting message */
+        delete: operations["admin-mail-waiting-cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/waiting/{id}/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try to deliver a waiting message now */
+        post: operations["admin-mail-waiting-try"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18474,6 +18645,13 @@ export interface components {
         AllTeamsOutputBody: {
             teams: components["schemas"]["Brief"][];
         };
+        AllowedAddress: {
+            address: string;
+            id: string;
+            note?: string;
+            /** Format: date-time */
+            until?: string;
+        };
         Answered: {
             /** Format: int64 */
             calendarId: number;
@@ -19174,6 +19352,26 @@ export interface components {
             /** Format: int64 */
             viewId?: number;
         };
+        BlockListing: {
+            list: string;
+            lookup?: string;
+            meaning?: string;
+            what: string;
+        };
+        BlockedAddress: {
+            address: string;
+            id: string;
+            /** @enum {string} */
+            reason: "recipients" | "password" | "idle" | "scanning" | "manual" | "other";
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            until?: string;
+        };
+        BlockedAddresses: {
+            allowed: components["schemas"]["AllowedAddress"][];
+            blocked: components["schemas"]["BlockedAddress"][];
+        };
         "BodyStruct { Alerts ListAlert \"json:\\\"alerts\\\"\" }Body": {
             alerts: components["schemas"]["Alert"][];
         };
@@ -19544,6 +19742,15 @@ export interface components {
         };
         CheckOutputBody: {
             status: string;
+        };
+        CheckPoint: {
+            lists: components["schemas"]["BlockListing"][];
+            /** @enum {string} */
+            point: "mx" | "spf" | "dkim" | "dmarc" | "reverse" | "certificate" | "mtasts" | "autoconfig" | "blocklists";
+            set: components["schemas"]["HostedRecord"][];
+            text: string;
+            /** @enum {string} */
+            verdict: "ok" | "warn" | "bad" | "unknown";
         };
         Choice: {
             language: string;
@@ -20789,6 +20996,14 @@ export interface components {
              */
             tookMs: number;
             warnings: components["schemas"]["Diagnostic"][];
+        };
+        DomainCheck: {
+            /** Format: date-time */
+            at: string;
+            domain: string;
+            points: components["schemas"]["CheckPoint"][];
+            /** Format: date-time */
+            serverAt?: string;
         };
         DraftBody: {
             /** Format: int64 */
@@ -23370,6 +23585,18 @@ export interface components {
         MailAdoptOutputBody: {
             adopted: boolean;
         };
+        MailAlarm: {
+            enabled: boolean;
+            mails: boolean;
+            troubles: components["schemas"]["MailTrouble"][];
+        };
+        MailAlarmInputBody: {
+            enabled: boolean;
+        };
+        MailAllowInputBody: {
+            address: string;
+            note?: string;
+        };
         MailBlobInputBody: {
             blobId: string;
         };
@@ -23714,6 +23941,32 @@ export interface components {
         };
         MailTimedOutputBody: {
             timed: components["schemas"]["Timed"][];
+        };
+        MailTrack: {
+            /** Format: date-time */
+            at: string;
+            from: string;
+            id: string;
+            recipients: components["schemas"]["TrackRecipient"][];
+            steps: components["schemas"]["TrackStep"][];
+        };
+        MailTracks: {
+            messages: components["schemas"]["MailTrack"][];
+            more: boolean;
+        };
+        MailTracksInputBody: {
+            address: string;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            until: string;
+        };
+        MailTrouble: {
+            /** @enum {string} */
+            kind: "down" | "waiting" | "queue" | "certificate" | "store";
+            /** Format: date-time */
+            since: string;
+            text: string;
         };
         MailUnsubscribeInputBody: {
             url: string;
@@ -29975,6 +30228,24 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        TrackRecipient: {
+            address: string;
+            answer?: string;
+            /** Format: date-time */
+            nextTry?: string;
+            /** @enum {string} */
+            result: "delivered" | "spam" | "waiting" | "refused" | "unknown";
+            server?: string;
+        };
+        TrackStep: {
+            address?: string;
+            answer?: string;
+            /** Format: date-time */
+            at: string;
+            server?: string;
+            /** @enum {string} */
+            what: "received" | "tried" | "delivered" | "spam" | "waiting" | "refused";
+        };
         TrailCheck: {
             broken?: string;
             document: string;
@@ -30324,6 +30595,35 @@ export interface components {
         Voice: {
             id: string;
             label: string;
+        };
+        WaitingMail: {
+            messages: components["schemas"]["WaitingMessage"][];
+            /** Format: int64 */
+            total: number;
+        };
+        WaitingMessage: {
+            from: string;
+            id: string;
+            /** Format: date-time */
+            nextTry?: string;
+            recipients: components["schemas"]["WaitingRecipient"][];
+            /** Format: date-time */
+            since: string;
+            /** Format: int64 */
+            size: number;
+        };
+        WaitingRecipient: {
+            address: string;
+            /** Format: date-time */
+            givesUp?: string;
+            /** Format: date-time */
+            nextTry?: string;
+            reason?: string;
+            server?: string;
+            /** @enum {string} */
+            state: "waiting" | "delivered" | "refused";
+            /** Format: int64 */
+            tries: number;
         };
         WaitingSignup: {
             /** Format: date-time */
@@ -32878,6 +33178,184 @@ export interface operations {
             };
         };
     };
+    "admin-mail-alarm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailAlarm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-alarm-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAlarmInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-allowed-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAllowInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-allowed-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-blocked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockedAddresses"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-blocked-letin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-mail-dns-provider-add": {
         parameters: {
             query?: never;
@@ -33079,6 +33557,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainCheck"];
+                };
             };
             /** @description Error */
             default: {
@@ -33959,6 +34468,126 @@ export interface operations {
         responses: {
             /** @description Accepted */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailTracksInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTracks"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingMail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-waiting-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-waiting-try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

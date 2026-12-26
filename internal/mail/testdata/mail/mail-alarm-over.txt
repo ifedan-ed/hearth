@@ -1,0 +1,12 @@
+Subject: Hearth Mail works again
+
+Mail works again
+
+Hearth Mail answers again
+
+Open Mail flow:
+https://cloud.example.org/admin/mailboxes?tab=flow
+
+-- 
+You got this as an admin of Hearth Suite.
+Hearth Suite, cloud.example.org
