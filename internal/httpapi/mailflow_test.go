@@ -676,6 +676,8 @@ func TestMailDeletedPutBack(t *testing.T) {
 	deleted := func() resp {
 		return must(t, admin.do("GET", "/api/v1/admin/mail/mailboxes/"+id+"/deleted", nil), 200)
 	}
+	// The server keeps each in a task of its own, after it has answered.
+	mailSoon(t, "three deleted messages kept", func() bool { return len(deleted().body["messages"].([]any)) == 3 })
 	r := deleted()
 	list := r.body["messages"].([]any)
 	if len(list) != 3 || r.body["total"] != float64(3) || strings.Contains(string(r.raw), "Secret") || !strings.Contains(list[0].(map[string]any)["from"].(string), from) {
@@ -699,9 +701,7 @@ func TestMailDeletedPutBack(t *testing.T) {
 	destroyAll(t, v[0], ann, secret)
 	boss := mustUser(t, e, "boss")
 	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+id+"/owner", map[string]any{"userId": boss.ID}), 200)
-	if r := deleted(); !strings.Contains(string(r.raw), "Secret "+mark) {
-		t.Fatalf("%s", r.raw)
-	}
+	mailSoon(t, "the subjects of one's own", func() bool { return strings.Count(string(deleted().raw), "Secret "+mark) == 3 })
 	must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+id+"/owner", nil), 204)
 }
 

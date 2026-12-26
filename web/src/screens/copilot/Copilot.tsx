@@ -10,7 +10,7 @@ import { match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
-import { AppFrame, AppNavigation, NavToggle } from '../../ui/layout'
+import { AppFrame, NavToggle } from '../../ui/layout'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, IconButton } from '../../ui/ui'
 import type { ChatInfo } from './capi'
@@ -111,10 +111,8 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
   })
 
   const nav = (
-    <AppNavigation label="Chats" top={<Button kind="primary" icon="plus" className="nav-new" onClick={fresh}>New chat</Button>}>
-      <History full active={id} version={version} href={(c) => `/copilot/c/${c.id}`}
-        onChanged={(c) => store.renamed(c)} onGone={(gone) => { if (gone === id) fresh() }} />
-    </AppNavigation>
+    <History active={id} version={version} href={(c) => `/copilot/c/${c.id}`} onNew={fresh}
+      onChanged={(c) => store.renamed(c)} onGone={(gone) => { if (gone === id) fresh() }} />
   )
   return (
     <AppFrame navigation={nav} className="cp-frame">

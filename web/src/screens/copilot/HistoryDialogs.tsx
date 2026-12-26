@@ -1,6 +1,6 @@
-// The history's dialogs (History.tsx): naming a chat or a folder, moving
-// a chat to a folder, a folder's menu, and a folder's project (its
-// instructions and files). Their own chunk, fetched when one is first
+// The history's menus and dialogs (History.tsx): a chat's menu and a
+// folder's, naming either, moving a chat to a folder, and a folder's
+// project (its instructions and files). Their own chunk, fetched when one is first
 // opened, so the chat's first use does not carry them.
 import { useRef, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
@@ -15,7 +15,7 @@ import './project.css'
 // NameDialog asks for one name (a chat's title, a folder's name). It
 // opens with the field focused and its text selected, so typing replaces
 // the name and an arrow key keeps it to change.
-export function NameDialog({ title, label, value, action, onClose, onSave }: { title: string; label: string; value: string; action: string; onClose: () => void; onSave: (v: string) => Promise<void> }) {
+function NameDialog({ title, label, value, action, onClose, onSave }: { title: string; label: string; value: string; action: string; onClose: () => void; onSave: (v: string) => Promise<void> }) {
   const [v, setV] = useState(value)
   const save = useAction(async (e: FormEvent) => {
     e.preventDefault()
@@ -40,13 +40,13 @@ export function NewFolder({ onClose, onDone }: { onClose: () => void; onDone: ()
     onSave={async (name) => { await capi.addFolder(name); onClose(); onDone() }} />
 }
 
-export function Rename({ chat, onClose, onDone }: { chat: ChatInfo; onClose: () => void; onDone: (c: ChatInfo) => void }) {
+function Rename({ chat, onClose, onDone }: { chat: ChatInfo; onClose: () => void; onDone: (c: ChatInfo) => void }) {
   return <NameDialog title="Rename chat" label="Title" value={chat.title} action="Rename" onClose={onClose}
     onSave={async (title) => onDone(await capi.change(chat.id, { title }))} />
 }
 
 // Move puts a chat in a folder (or none).
-export function Move({ chat, folders, onClose, onDone }: { chat: ChatInfo; folders: ChatFolder[]; onClose: () => void; onDone: (c: ChatInfo) => void }) {
+function Move({ chat, folders, onClose, onDone }: { chat: ChatInfo; folders: ChatFolder[]; onClose: () => void; onDone: (c: ChatInfo) => void }) {
   const move = useAction(async (folder: number) => onDone(await capi.change(chat.id, { folder })))
   return (
     <Dialog open title="Move to folder" onClose={onClose}>
@@ -70,7 +70,7 @@ type ProjectFile = NonNullable<ChatFolder['files']>[number]
  * chat in it is told, and files it names (the Copilot reads them when a
  * question needs them). Emptied of both, it is an ordinary folder again.
  */
-export function Project({ folder, onClose, onDone }: { folder: ChatFolder; onClose: () => void; onDone: () => void }) {
+function Project({ folder, onClose, onDone }: { folder: ChatFolder; onClose: () => void; onDone: () => void }) {
   const [text, setText] = useState(folder.instructions ?? '')
   const [files, setFiles] = useState<ProjectFile[]>(folder.files ?? [])
   const [picking, setPicking] = useState(false)
@@ -117,26 +117,72 @@ export function Project({ folder, onClose, onDone }: { folder: ChatFolder; onClo
   )
 }
 
+// useMenuDialog is a menu whose picks may open a dialog in its place: a
+// pick that does keeps the menu's component mounted when the menu closes.
+// RowMenu closes before it runs the pick, so the check waits for the
+// pick to have said whether it opens one.
+function useMenuDialog<D extends string>(onClose: () => void) {
+  const [dialog, setDialog] = useState<D | null>(null)
+  const opening = useRef(false)
+  return {
+    dialog,
+    open: (d: D) => () => { opening.current = true; setDialog(d) },
+    close: () => queueMicrotask(() => { if (!opening.current) onClose() }),
+  }
+}
+
+type At = { x: number; y: number }
+
+type ChatMenuProps = {
+  chat: ChatInfo
+  folders: ChatFolder[]
+  at: At
+  onClose: () => void
+  onChange: (c: ChatInfo) => void
+  // onGone: the chat was archived. remove: delete it, with Undo.
+  onGone?: (id: number) => void
+  remove: (c: ChatInfo) => void
+}
+
+/** ChatMenu is a chat's menu and the dialog an action opens. */
+export function ChatMenu({ chat: c, folders, at, onClose, onChange, onGone, remove }: ChatMenuProps) {
+  const { dialog, open, close } = useMenuDialog<'name' | 'move'>(onClose)
+  const done = (after: ChatInfo) => { onChange(after); onClose() }
+  if (dialog === 'name') return <Rename chat={c} onClose={onClose} onDone={done} />
+  if (dialog === 'move') return <Move chat={c} folders={folders} onClose={onClose} onDone={done} />
+  const run = (work: () => Promise<ChatInfo>) => () => void work().then(onChange, (e: Error) => toast(e.message))
+  return (
+    <RowMenu at={at} close={close} actions={[
+      { label: 'Rename', icon: 'pencil', run: open('name') },
+      { label: c.pinned ? 'Unpin' : 'Pin', icon: c.pinned ? 'unpin' : 'pinned', run: run(() => capi.change(c.id, { pinned: !c.pinned })) },
+      { label: 'Move to folder', icon: 'move', run: open('move') },
+      { label: c.archived ? 'Unarchive' : 'Archive', icon: c.archived ? 'unarchive' : 'archive', run: run(async () => {
+        const after = await capi.change(c.id, { archived: !c.archived })
+        if (after.archived) onGone?.(c.id)
+        return after
+      }) },
+      'sep',
+      { label: c.share ? 'Copy link' : 'Share link', icon: c.share ? 'link' : 'share', run: run(() => shareLink(c)) },
+      { label: 'Stop sharing', icon: 'ban', hidden: !c.share, run: run(() => capi.share(c.id, false)) },
+      'sep',
+      { label: 'Delete', icon: 'trash', danger: true, run: () => remove(c) },
+    ]} />
+  )
+}
+
 /**
  * FolderMenu is a chat folder's menu (New chat in it, Project, Rename,
- * Delete folder) and the dialog an action opens, which replaces the menu
- * until it closes. Here, not in History.tsx: the menu is opened rarely,
- * and the history is in the Copilot's first use (web/size-budget.json).
+ * Delete folder) and the dialog an action opens.
  */
-export function FolderMenu({ folder, at, onClose, onChange }: { folder: ChatFolder; at: { x: number; y: number }; onClose: () => void; onChange: () => void }) {
-  const [dialog, setDialog] = useState<'name' | 'project' | null>(null)
-  // A pick that opens a dialog keeps this mounted when the menu closes.
-  const opening = useRef(false)
-  const open = (d: 'name' | 'project') => () => { opening.current = true; setDialog(d) }
+export function FolderMenu({ folder, at, onClose, onChange }: { folder: ChatFolder; at: At; onClose: () => void; onChange: () => void }) {
+  const { dialog, open, close } = useMenuDialog<'name' | 'project'>(onClose)
   if (dialog === 'name') {
     return <NameDialog title="Rename folder" label="Name" value={folder.name} action="Rename" onClose={onClose}
       onSave={async (name) => { await capi.renameFolder(folder.id, name); onChange(); onClose() }} />
   }
   if (dialog === 'project') return <Project folder={folder} onClose={onClose} onDone={() => { onChange(); onClose() }} />
   return (
-    // RowMenu closes before it runs the pick: the check waits for the
-    // pick to have said whether it opens a dialog.
-    <RowMenu at={at} close={() => queueMicrotask(() => { if (!opening.current) onClose() })} actions={[
+    <RowMenu at={at} close={close} actions={[
       { label: 'New chat', icon: 'plus', run: () => navigate(`/copilot?folder=${folder.id}`) },
       { label: 'Project', icon: 'settings', run: open('project') },
       { label: 'Rename', icon: 'pencil', run: open('name') },
@@ -149,12 +195,9 @@ export function FolderMenu({ folder, at, onClose, onChange }: { folder: ChatFold
   )
 }
 
-// shareLink shares a chat by link (on: making the link when it has none,
-// then copying it) or stops sharing it, and gives the chat as it is now.
-// Here rather than in History.tsx, so the list carries none of it until
-// it is used.
-export async function shareLink(c: ChatInfo, on: boolean): Promise<ChatInfo> {
-  if (!on) return capi.share(c.id, false)
+// shareLink copies a chat's link, made first when it has none, and gives
+// the chat as it is now.
+async function shareLink(c: ChatInfo): Promise<ChatInfo> {
   const s = c.share ? c : await capi.share(c.id, true)
   void navigator.clipboard?.writeText(`${location.origin}/copilot/shared/${s.share}`)
   toast('Link copied')

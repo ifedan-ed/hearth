@@ -1,32 +1,30 @@
-// The chat history: search, pinned chats, folders, the recent chats a
-// page at a time, the archive; and each chat's menu (rename, pin, move
-// to a folder, archive, share by link, delete with Undo). The full screen
-// shows all of it in its navigation; the panel a short list (search and
-// recent) in a sheet, with the same rows and menu.
+// The chat history: search and New folder, pinned chats, folders that
+// open in place, the other chats by time (groups.ts) a page at a time,
+// the archive at the foot; and each chat's menu (rename, pin, move to a
+// folder, archive, share by link, delete with Undo). It is the full
+// screen's navigation, and the panel's list of chats.
 //
 // Delete is final on the server (archive is the way to put a chat away),
 // so Undo is given by waiting: the row goes at once, the chat is deleted
 // when the note with Undo has gone (or at once if the page is left
 // first), as Mail sends with Undo.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { csrfToken } from '../../api/client'
+import { api, csrfToken } from '../../api/client'
 import { useData } from '../../lib/data'
-import { useSeen } from '../../lib/seen'
-import { NavCaption, NavItem } from '../../ui/layout'
-import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { forget, useSeen } from '../../lib/seen'
+import { Icon } from '../../ui/icons'
+import { AppNavigation, NavItem } from '../../ui/layout'
+import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { capi, type ChatFolder, type ChatInfo, type ListQuery } from './capi'
+import { byTime } from './groups'
 
-// The dialogs (naming a chat or folder, moving a chat): their own chunk,
-// fetched when one is first opened.
-// One loader for the three, so the history's own chunk carries one.
+// The menus and what they open (naming, moving, sharing, a project):
+// their own chunk, fetched when one is first opened, so the history's
+// own chunk does not carry them. One loader for all, so it is there once.
 const dialogs = () => import('./HistoryDialogs')
 const NewFolder = lazy(() => dialogs().then((m) => ({ default: m.NewFolder })))
-const Rename = lazy(() => dialogs().then((m) => ({ default: m.Rename })))
-const Move = lazy(() => dialogs().then((m) => ({ default: m.Move })))
-// A folder's menu and the dialogs it opens (rename, project): only when
-// a folder's menu is opened, so the history's own chunk does not carry them.
+const ChatMenu = lazy(() => dialogs().then((m) => ({ default: m.ChatMenu })))
 const FolderMenu = lazy(() => dialogs().then((m) => ({ default: m.FolderMenu })))
 
 type Props = {
@@ -34,8 +32,8 @@ type Props = {
   // href: where a row links (the screen); onPick instead (the panel).
   href?: (c: ChatInfo) => string
   onPick?: (c: ChatInfo) => void
-  // full: pinned, folders and the archive too (the screen).
-  full: boolean
+  // onNew: the screen's New chat button (the panel has its own).
+  onNew?: () => void
   // version: changed when a chat was made or answered, to list again.
   version: number
   // onChanged: a chat was renamed, pinned or moved; onGone: deleted or archived.
@@ -69,18 +67,21 @@ function placeOf(e: MouseEvent) {
 }
 
 /** History is the list. */
-export function History({ active, href, onPick, full, version, onChanged, onGone }: Props) {
+export function History({ active, href, onPick, onNew, version, onChanged, onGone }: Props) {
   const [q, setQ] = useState('')
   const [words, setWords] = useState('')
   const [archive, setArchive] = useState(false)
   const [gone, setGone] = useState<Set<number>>(() => new Set(deleting.keys()))
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; chat: ChatInfo } | null>(null)
-  const [renaming, setRenaming] = useState<ChatInfo | null>(null)
-  const [moving, setMoving] = useState<ChatInfo | null>(null)
   const [making, setMaking] = useState(false)
   const [open, setOpen] = useState<Set<number>>(new Set())
   const [tick, setTick] = useState(0)
-  const reload = useCallback(() => setTick((t) => t + 1), [])
+  // After a change: no list is drawn from memory as it was before it.
+  const reload = useCallback(() => {
+    forget('chats:')
+    forget('pinned:')
+    setTick((t) => t + 1)
+  }, [])
 
   // Words are looked up once typing pauses.
   useEffect(() => {
@@ -89,22 +90,19 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
   }, [q])
 
   const searching = words !== ''
-  // The whole history: neither a search nor the archive.
-  const whole = full && !searching && !archive
-  const folders = useData(() => (full ? capi.folders() : Promise.resolve([])), [full, tick, version], `folders:${full}`)
-  const pinned = useData(() => (whole ? capi.chats({ pinned: true }) : Promise.resolve(null)), [whole, tick, version], `pinned:${whole}`)
-  const main: ListQuery = searching ? { q: words, archived: archive } : archive ? { archived: true } : full ? { folder: 'none', pinned: false } : {}
-  const list = usePages(main, [words, archive, full, tick, version])
+  const plain = !searching && !archive
+  const folders = useData(() => capi.folders(), [tick, version], 'folders')
+  const pinned = useData(() => (plain ? capi.chats({ pinned: true }) : Promise.resolve(null)), [plain, tick, version], `pinned:${plain}`)
+  const main: ListQuery = searching ? { q: words, archived: archive } : archive ? { archived: true } : { folder: 'none', pinned: false }
+  const list = usePages(main, [words, archive, tick, version])
+  // The person's time zone (Settings); the device's until it is known, or
+  // when none is set or the browser does not know it (the check throws).
+  const zone = useData(async () => {
+    const { timeZone } = await api<{ timeZone: string }>('GET', '/me/timezone')
+    new Intl.DateTimeFormat([], { timeZone })
+    return timeZone
+  }, [], 'me:timezone')
 
-  const act = useAction(async (fn: () => Promise<unknown>) => {
-    await fn()
-    reload()
-  })
-  const change = (c: ChatInfo, patch: Parameters<typeof capi.change>[1]) => act.run(async () => {
-    const after = await capi.change(c.id, patch)
-    onChanged?.(after)
-    if (patch.archived) onGone?.(c.id)
-  })
   const remove = (c: ChatInfo) => {
     setGone((g) => new Set(g).add(c.id))
     onGone?.(c.id)
@@ -117,30 +115,11 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
       },
     })
   }
-  // Sharing is the dialogs' chunk's (shareLink), loaded on use.
-  const share = (c: ChatInfo, on: boolean) => act.run(async () => onChanged?.(await (await dialogs()).shareLink(c, on)))
-  const actions = (c: ChatInfo): MenuAction[] => [
-    { label: 'Rename', icon: 'pencil', run: () => setRenaming(c) },
-    { label: c.pinned ? 'Unpin' : 'Pin', icon: c.pinned ? 'unpin' : 'pinned', hidden: !full, run: () => void change(c, { pinned: !c.pinned }) },
-    { label: 'Move to folder', icon: 'move', hidden: !full, run: () => setMoving(c) },
-    { label: c.archived ? 'Unarchive' : 'Archive', icon: c.archived ? 'unarchive' : 'archive', run: () => void change(c, { archived: !c.archived }) },
-    'sep',
-    { label: c.share ? 'Copy link' : 'Share link', icon: c.share ? 'link' : 'share', run: () => void share(c, true) },
-    { label: 'Stop sharing', icon: 'ban', hidden: !c.share, run: () => void share(c, false) },
-    'sep',
-    { label: 'Delete', icon: 'trash', danger: true, run: () => remove(c) },
-  ]
   const openMenu = (e: MouseEvent, chat: ChatInfo) => setMenu({ at: placeOf(e), chat })
-  // A dialog changed a chat.
-  const done = (c: ChatInfo) => {
-    setRenaming(null)
-    setMoving(null)
-    onChanged?.(c)
-    reload()
-  }
-  const row = (c: ChatInfo) => gone.has(c.id) ? null : (
-    <div key={c.id} className="cp-history-row">
-      <NavItem name={c.title} icon={c.pinned && !searching ? 'pinned' : c.share ? 'share' : 'chat'} active={c.id === active}
+  const row = (c: ChatInfo) => (
+    <div key={c.id}>
+      <NavItem name={c.share ? <span className="cp-shared-name"><span>{c.title}</span><Icon name="share" size={14} label="Shared by link" /></span> : c.title}
+        title={c.title} active={c.id === active}
         href={href?.(c)} onClick={onPick && ((e) => { e.preventDefault(); onPick(c) })}
         onContextMenu={(e) => openMenu(e, c)}
         actions={<IconButton icon="more" label={`Actions for ${c.title}`} onClick={(e) => openMenu(e, c)} />} />
@@ -148,50 +127,65 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
     </div>
   )
 
-  const folderRows = (f: ChatFolder) => (
-    <FolderRow key={f.id} folder={f} open={open.has(f.id)} version={tick + version} row={row}
-      toggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(f.id)) n.add(f.id); return n })}
-      onChange={reload} />
-  )
+  // What is listed, without the chats just deleted (null or undefined:
+  // still loading). A heading with nothing under it is not shown.
+  const there = (c: ChatInfo) => !gone.has(c.id)
+  const chats = list.chats?.filter(there)
+  const pins = plain ? pinned.data?.chats.filter(there) : []
+  const dirs = plain ? folders.data : []
+  const groups = chats && (searching && chats.length ? [{ name: 'Found', chats }] : byTime(chats, zone.data ?? undefined))
 
-  return (
+  const find = (
+    <div className="cp-find">
+      <div className="search-field">
+        <Icon name="search" size={18} />
+        <input type="search" placeholder={archive ? 'Search the archive' : 'Search chats'} aria-label="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {!archive && <IconButton icon="folderPlus" label="New folder" onClick={() => setMaking(true)} />}
+    </div>
+  )
+  const foot = <NavItem name={archive ? 'Back to chats' : 'Archive'} icon={archive ? 'back' : 'archive'} stay onClick={() => setArchive(!archive)} />
+  const body = (
     <div className="cp-history">
-      <input className="cp-search" type="search" placeholder={archive ? 'Search the archive' : 'Search chats'} aria-label="Search chats"
-        value={q} onChange={(e) => setQ(e.target.value)} />
-      <ErrorText error={list.error || act.error || folders.error || pinned.error} />
-      {archive && <NavItem name="Back to chats" icon="back" onClick={() => setArchive(false)} />}
-      {pinned.data?.chats.some((c) => !gone.has(c.id)) && (
-        <>
-          <NavCaption title="Pinned" />
-          {pinned.data.chats.map(row)}
-        </>
+      <ErrorText error={list.error || folders.error || pinned.error} />
+      {!!pins?.length && <h3>Pinned</h3>}
+      {pins?.map(row)}
+      {!!dirs?.length && <h3>Folders</h3>}
+      {dirs?.map((f) => (
+        <FolderRow key={f.id} folder={f} open={open.has(f.id)} version={tick + version} row={(c) => there(c) && row(c)}
+          toggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(f.id)) n.add(f.id); return n })}
+          onChange={reload} />
+      ))}
+      {!groups && <Loading />}
+      {groups?.map((g) => <Fragment key={g.name}><h3>{g.name}</h3>{g.chats.map(row)}</Fragment>)}
+      {groups?.length === 0 && pins?.length === 0 && dirs?.length === 0 && (
+        <Empty icon={archive ? 'archive' : 'chat'} text={searching ? 'No chats match' : archive ? 'Nothing archived' : 'No chats yet'} />
       )}
-      {whole && (
-        <>
-          <NavCaption title="Folders" action={<IconButton icon="folderPlus" label="New folder" onClick={() => setMaking(true)} />} />
-          {folders.data?.map(folderRows)}
-        </>
-      )}
-      <NavCaption title={searching ? 'Found' : archive ? 'Archive' : 'Chats'} />
-      {list.chats === null && <Loading />}
-      {list.chats?.every((c) => gone.has(c.id)) && <p className="muted cp-none">{searching ? 'No chats match' : archive ? 'Nothing archived' : 'No chats yet'}</p>}
-      {list.chats?.map(row)}
       {list.next && <More onSeen={list.more} />}
-      {whole && <NavItem name="Archive" icon="archive" onClick={() => setArchive(true)} className="cp-archive-link" />}
       <Overlay>
-        {menu && <RowMenu at={menu.at} actions={actions(menu.chat)} close={() => setMenu(null)} />}
-        {renaming && <Rename chat={renaming} onClose={() => setRenaming(null)} onDone={done} />}
+        {menu && <ChatMenu {...menu} folders={folders.data ?? []} onClose={() => setMenu(null)} onGone={onGone} remove={remove}
+          onChange={(c) => { onChanged?.(c); reload() }} />}
         {making && <NewFolder onClose={() => setMaking(false)} onDone={reload} />}
-        {moving && <Move chat={moving} folders={folders.data ?? []} onClose={() => setMoving(null)} onDone={done} />}
       </Overlay>
+    </div>
+  )
+  if (onNew) {
+    return <AppNavigation label="Chats" top={<><Button kind="primary" icon="plus" className="nav-new" onClick={onNew}>New chat</Button>{find}</>} footer={foot}>{body}</AppNavigation>
+  }
+  return (
+    <div className="cp-panel-history" data-surface="panel">
+      <div className="app-navigation-top">{find}</div>
+      <div className="app-navigation-list">{body}</div>
+      <div className="app-navigation-footer">{foot}</div>
     </div>
   )
 }
 
 // usePages is a list of chats fetched a page at a time; more() adds the next.
 function usePages(q: ListQuery, deps: unknown[]) {
-  // Come back to, the list is drawn as it was; what a search found is not.
-  const [chats, setChats] = useSeen<ChatInfo[] | null>(q.q ? '' : `chats:${JSON.stringify(q)}`, null)
+  // Come back to, the list is drawn as it was; not what a search found,
+  // nor that there was nothing.
+  const [chats, setChats] = useSeen<ChatInfo[] | null>(q.q ? '' : `chats:${JSON.stringify(q)}`, null, (c) => (c?.length ? c : null))
   const [next, setNext] = useState<string | undefined>()
   const [error, setError] = useState<unknown>(null)
   const run = useRef(0)
@@ -230,24 +224,32 @@ function More({ onSeen }: { onSeen: () => void }) {
   return <div ref={ref} className="cp-more"><Loading /></div>
 }
 
+type FolderProps = { folder: ChatFolder; row: (c: ChatInfo) => ReactNode; version: number }
+
 // FolderRow is a folder: its chats when open, its menu.
-function FolderRow({ folder, open, toggle, row, version, onChange }: { folder: ChatFolder; open: boolean; toggle: () => void; row: (c: ChatInfo) => ReactNode; version: number; onChange: () => void }) {
-  const chats = useData(() => (open ? capi.chats({ folder: folder.id }) : Promise.resolve(null)), [open, version])
+function FolderRow({ open, toggle, onChange, ...of }: FolderProps & { open: boolean; toggle: () => void; onChange: () => void }) {
+  const { folder } = of
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const at = (e: MouseEvent) => setMenu(placeOf(e))
   return (
-    <div className="cp-folder">
-      <NavItem name={folder.name} icon="folder" onClick={(e) => { e.stopPropagation(); toggle() }} onContextMenu={at}
+    <div>
+      <NavItem name={folder.name} title={folder.name} lead={<Icon name={open ? 'chevronDown' : 'chevron'} size={16} />} stay expanded={open} onClick={toggle} onContextMenu={at}
         actions={<IconButton icon="more" label={`Actions for ${folder.name}`} onClick={at} />} />
-      {open && (
-        <div className="cp-folder-chats" role="group" aria-label={folder.name}>
-          {chats.data === null && <Loading />}
-          {chats.data?.chats.length === 0 && <p className="muted cp-none">Empty</p>}
-          {chats.data?.chats.map(row)}
-        </div>
-      )}
-      <ErrorText error={chats.error} />
+      {open && <FolderChats {...of} />}
       <Overlay>{menu && <FolderMenu folder={folder} at={menu} onClose={() => setMenu(null)} onChange={onChange} />}</Overlay>
+    </div>
+  )
+}
+
+function FolderChats({ folder, row, version }: FolderProps) {
+  const { chats, next, error, more } = usePages({ folder: folder.id }, [version])
+  return (
+    <div className="cp-folder-chats" role="group" aria-label={folder.name}>
+      <ErrorText error={error} />
+      {!chats && !error && <Loading />}
+      {chats?.length === 0 && <p className="muted">Empty</p>}
+      {chats?.map(row)}
+      {next && <More onSeen={more} />}
     </div>
   )
 }

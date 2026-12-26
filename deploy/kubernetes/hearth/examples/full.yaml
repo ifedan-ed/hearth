@@ -132,6 +132,9 @@ secrets:
     # Only for a meeting service using a private certificate authority.
     PLUGNMEET_CA_FILE: {secret: hearth-meetings, key: plugnmeet-ca.pem}
     MAIL_PROVISION_TOKEN_FILE: {key: mail-provision-key}
+    # The mail database's address, as a role that may only read, for the
+    # mail's backup (Administration, Backups).
+    BACKUP_MAIL_DATABASE_URL_FILE: {key: mail-database-url}
     MAIL_GOOGLE_CLIENT_SECRET_FILE: {key: google-client-secret}
     MAIL_MICROSOFT_CLIENT_SECRET_FILE: {key: microsoft-client-secret}
     CONFERENCE_GOOGLE_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-google-client-secret}

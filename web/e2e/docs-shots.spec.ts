@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { audiobooks } from './audiobooks'
 import { pickDay } from './booking'
+import { madeUpChats, openChat } from './copilot-chats'
 import { adminPassword, api, makeUser, password, placeShare, signIn, signedIn, section, openDetails, uploadFile } from './helpers'
 import { showSamples } from './meetings-sample'
 import { boxes, connect, deliver, message } from './mail'
@@ -582,6 +583,12 @@ test('copilot', async ({ page, baseURL }) => {
     await panel.getByRole('textbox').fill('Find the budget file in my projects')
     await panel.getByRole('textbox').press('Enter')
     await page.waitForTimeout(4000)
+  })
+  await madeUpChats(page)
+  await shot(page, 'copilot-chats', async () => {
+    await page.goto(`/copilot/c/${openChat}`)
+    await page.getByRole('navigation', { name: 'Chats' }).getByRole('button', { name: 'Cardiology', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'ECG leads' })).toBeVisible()
   })
 })
 

@@ -116,17 +116,21 @@ type NavItemProps = {
   disabled?: boolean
   title?: string
   className?: string
+  // stay: the pick changes the navigation itself, so on a phone the
+  // drawer stays open; expanded: whether the rows under this one show.
+  stay?: boolean
+  expanded?: boolean
 }
 
 // NavItem is one row of the navigation: a link to a view or a button that
 // filters the screen, with an optional count and actions.
-export function NavItem({ name, icon, lead, href, onClick: picked, onContextMenu, active, count, actions, dim, disabled, title, className }: NavItemProps) {
+export function NavItem({ name, icon, lead, href, onClick: picked, onContextMenu, active, count, actions, dim, disabled, title, className, stay, expanded }: NavItemProps) {
   // On a phone the overlay navigation closes after a pick, whether it
   // changed the route or only the screen's filter.
   const { setOpen } = useContext(NavContext)
   const onClick = (e: MouseEvent) => {
     picked?.(e)
-    if (phone()) setOpen(false)
+    if (!stay && phone()) setOpen(false)
   }
   const cls = `nav-item${active ? ' active' : ''}${dim ? ' dim' : ''}${className ? ' ' + className : ''}`
   const inner = (
@@ -141,7 +145,7 @@ export function NavItem({ name, icon, lead, href, onClick: picked, onContextMenu
       {href !== undefined ? (
         <Link href={href} className={cls} onClick={onClick} onContextMenu={onContextMenu} aria-current={active ? 'page' : undefined} title={title}>{inner}</Link>
       ) : (
-        <button type="button" className={cls} onClick={onClick} onContextMenu={onContextMenu} aria-current={active ? 'true' : undefined} disabled={disabled} title={title}>{inner}</button>
+        <button type="button" className={cls} onClick={onClick} onContextMenu={onContextMenu} aria-current={active ? 'true' : undefined} aria-expanded={expanded} disabled={disabled} title={title}>{inner}</button>
       )}
       {actions && <span className="nav-actions" onClickCapture={() => { if (phone()) setOpen(false) }}>{actions}</span>}
     </div>

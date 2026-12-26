@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, request, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { audiobooks } from './audiobooks'
 import { pickDay, pickTime } from './booking'
+import { madeUpChats } from './copilot-chats'
 import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique, uploadFile } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 import { audit, auditDir, barFaults, simulateInsets, type Finding } from './phone-audit'
@@ -1279,6 +1280,22 @@ test('copilot: panel and full screen', async ({ page, baseURL }, info) => {
     await page.goto('/copilot')
     await page.waitForTimeout(800)
     await w.step('copilot')
+  })
+  // The chat history, with folders and chats of several months, in the
+  // drawer and in the panel.
+  await madeUpChats(page)
+  await w.part('copilot side', async () => {
+    await page.goto('/copilot')
+    await (await nav(page, 'Chats')).getByRole('button', { name: 'Cardiology', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'ECG leads' })).toBeVisible()
+    await w.step('copilot-side')
+  })
+  await w.part('copilot panel side', async () => {
+    await page.goto('/deck')
+    await page.getByRole('button', { name: 'Copilot', exact: true }).click()
+    await page.getByRole('complementary', { name: 'Copilot' }).getByRole('button', { name: 'Chats', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Portugal trip', exact: true })).toBeVisible()
+    await w.step('copilot-panel-side')
   })
   w.done()
 })

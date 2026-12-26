@@ -82,10 +82,8 @@ export default function Panel({ boot, path, onClose, minimise }: PanelProps) {
         <IconButton icon="x" label="Close Copilot" onClick={onClose} />
       </div>
       {history ? (
-        <div className="cp-panel-history" data-surface="panel">
-          <History full={false} active={info?.id ?? null} version={version} onPick={(c) => show(c.id)}
-            onChanged={(c) => store.renamed(c)} onGone={(id) => { if (id === info?.id) show(null) }} />
-        </div>
+        <History active={info?.id ?? null} version={version} onPick={(c) => show(c.id)}
+          onChanged={(c) => store.renamed(c)} onGone={(id) => { if (id === info?.id) show(null) }} />
       ) : (
         <Conversation store={store} page={page} autoFocus empty={<Welcome onPick={(t) => void store.send({ text: t, ...page() })} />} />
       )}

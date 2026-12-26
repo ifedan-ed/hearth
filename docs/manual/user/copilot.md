@@ -266,9 +266,29 @@ Read aloud under an answer plays it in your chosen voice.
 
 ## Managing your chats
 
-Chats are kept. In the history, each chat's menu has Rename, Pin, Move
-to folder, Archive, Share link and Delete (with Undo). Search chats
-looks through your own questions and answers.
+Chats are kept. They are listed on the left of the full page, and in the
+panel under Chats: pinned chats first, then your folders, then the
+others under Today, Yesterday, This week and the months before, by when
+each was last used. The days follow your time zone (Settings, Time
+zone). On a phone, tap Open navigation to see the list.
+
+![The Copilot's chats by time, with a folder open.](../images/copilot-chats.png)
+
+Point at a chat and click … for its menu: Rename, Pin, Move to folder,
+Archive, Share link and Delete (with Undo). On a phone the … button is
+always there. Search chats looks through your own questions and answers.
+
+To keep chats together:
+
+1. Click New folder, beside Search chats, and name it.
+2. In a chat's menu, choose Move to folder.
+3. Click the folder to show or hide its chats.
+
+A folder's own menu has New chat, Project, Rename and Delete folder.
+Deleting a folder keeps its chats.
+
+Archived chats are under Archive at the foot of the list. To put one
+back, open its menu there and choose Unarchive.
 
 A new chat is named a little after its first answer, and its name
 follows the conversation: as it moves to a new subject, the chat is
