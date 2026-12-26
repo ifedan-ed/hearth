@@ -1377,6 +1377,10 @@ test('settings and administration: every section', async ({ page, baseURL }, inf
     await page.goto('/admin/users')
     await page.getByRole('button', { name: /New (user|account)/ }).first().click()
   })
+  await w.dialog('admin-backup-place', async () => {
+    await page.goto('/admin/backups')
+    await page.getByRole('button', { name: 'Add a place' }).click()
+  })
   // Hearth Mail's administration (with the throwaway mail server's key):
   // a mailbox editor as a page on a phone.
   if (process.env.MAIL_TEST_ADMIN_TOKEN) {

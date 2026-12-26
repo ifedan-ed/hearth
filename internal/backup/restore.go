@@ -36,23 +36,14 @@ type PartOutcome struct {
 	Summary any    `json:"summary,omitempty"`
 }
 
-// openKit opens the kit's repository sub ("data" or "keys").
-func (s *Service) openKit(k RestoreKit, sub string) (opened, error) {
-	pw := k.DataPassword
-	if sub == repoKeys {
-		pw = k.KeysPassword
-	}
-	return s.open(k.Target, sub, pw)
-}
-
 // RestoreServer puts a whole run back into a new server: the database
 // into an empty database, the folders into empty folders, the rest
 // through their parts' Load. run "" or "latest" is the newest finished
 // run. skip names parts to leave out (a part this build does not know
 // must be named there, so nothing is left out unnoticed). The caller then
 // starts new sync epochs (cmd/hearth does).
-func (s *Service) RestoreServer(ctx context.Context, k RestoreKit, run string, to Destination, skip []string, say func(string)) (ServerReport, error) {
-	data, err := s.openKit(k, repoData)
+func (s *Service) RestoreServer(ctx context.Context, k KitPlace, run string, to Destination, skip []string, say func(string)) (ServerReport, error) {
+	data, err := s.open(k.Target, repoData, k.DataPassword)
 	if err != nil {
 		return ServerReport{}, err
 	}
@@ -158,12 +149,12 @@ func emptyDir(dir string) error {
 // RestoreKey reads the master key's copy kept with run (or the newest)
 // and opens it with the admin's age identity: the hex line
 // MASTER_KEY_FILE takes.
-func (s *Service) RestoreKey(ctx context.Context, k RestoreKit, run string, identity io.Reader) ([]byte, error) {
+func (s *Service) RestoreKey(ctx context.Context, k KitPlace, run string, identity io.Reader) ([]byte, error) {
 	ids, err := age.ParseIdentities(identity)
 	if err != nil {
 		return nil, fmt.Errorf("backup: the age identity: %w", err)
 	}
-	keys, err := s.openKit(k, repoKeys)
+	keys, err := s.open(k.Target, repoKeys, k.KeysPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -190,8 +181,8 @@ func (s *Service) RestoreKey(ctx context.Context, k RestoreKit, run string, iden
 // RestoreAnchors reads the audit log's day anchors copied with a run
 // ("latest": the newest copy), for comparing with the database's
 // (`hearth audit verify`). Needs only the kit.
-func (s *Service) RestoreAnchors(ctx context.Context, k RestoreKit, run string) ([]audit.Anchor, error) {
-	keys, err := s.openKit(k, repoKeys)
+func (s *Service) RestoreAnchors(ctx context.Context, k KitPlace, run string) ([]audit.Anchor, error) {
+	keys, err := s.open(k.Target, repoKeys, k.KeysPassword)
 	if err != nil {
 		return nil, err
 	}

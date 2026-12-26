@@ -30,17 +30,18 @@ func lastWeekly(now time.Time, weekday, hour int, zone *time.Location) time.Time
 	return t
 }
 
-// NextRun is when the nightly run is next due (zero when it is off).
-func (s *Service) NextRun(set Plan) time.Time {
-	if !set.Schedule || set.Kind == "" || !s.Enabled() {
+// nextRun is when the nightly run is next due (zero when it is off, or
+// there is no place for it).
+func (s *Service) nextRun(set Plan, places int) time.Time {
+	if !set.Schedule || places == 0 || !s.Enabled() {
 		return time.Time{}
 	}
 	return lastDaily(s.d.Now(), set.Hour, set.Minute, s.d.Zone).AddDate(0, 0, 1)
 }
 
-// NextTest is when the weekly restore test is next due.
-func (s *Service) NextTest(set Plan) time.Time {
-	if !set.Test || set.Kind == "" || !s.Enabled() {
+// nextTest is when the weekly restore test is next due.
+func (s *Service) nextTest(set Plan, places int) time.Time {
+	if !set.Test || places == 0 || !s.Enabled() {
 		return time.Time{}
 	}
 	return lastWeekly(s.d.Now(), set.TestWeekday, set.TestHour, s.d.Zone).AddDate(0, 0, 7)
@@ -54,11 +55,12 @@ func (s *Service) tick(ctx context.Context, _ json.RawMessage) error {
 		return nil
 	}
 	q := store.New(s.d.Pool)
-	if err := q.EnsureBackupSettings(ctx); err != nil {
+	places, err := q.BackupPlaces(ctx)
+	if err != nil || len(places) == 0 {
 		return err
 	}
-	set, err := q.BackupSettings(ctx)
-	if err != nil || set.Kind == "" {
+	set, err := s.settings(ctx)
+	if err != nil {
 		return err
 	}
 	// A run whose server died is marked failed once no lease can still
@@ -86,7 +88,7 @@ func (s *Service) tick(ctx context.Context, _ json.RawMessage) error {
 		}
 	}
 	// After Hearth's own, so the two that go together run in that order.
-	if at, ok := s.mailTime(toSettings(loaded{row: set}), toMailPlan(set)); ok {
+	if at, ok := s.mailTime(toSettings(set), toMailPlan(set), len(places)); ok {
 		ok, err := due("mail", at)
 		if err != nil {
 			return err
@@ -98,13 +100,8 @@ func (s *Service) tick(ctx context.Context, _ json.RawMessage) error {
 		}
 	}
 	if set.TestOn {
-		if _, err := q.LastBackupRun(ctx, "backup"); db.NotFound(err) {
-			_, err = q.LastBackupRun(ctx, "mail")
-			if db.NotFound(err) {
-				return nil // nothing to test yet
-			} else if err != nil {
-				return err
-			}
+		if _, err := q.BackupPlaceToTest(ctx); db.NotFound(err) {
+			return nil // nothing to test yet
 		} else if err != nil {
 			return err
 		}

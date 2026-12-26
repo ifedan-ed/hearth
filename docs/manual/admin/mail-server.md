@@ -118,13 +118,13 @@ The steps below use the folder `/srv/hearth-mail`, as that page does.
 
 Everything is in the mail server's PostgreSQL: messages, folders,
 accounts, settings, certificates and the queue. Hearth can copy it every
-night to the place its own backups go, read as it was at one moment while
+night to the places its own backups go, read as it was at one moment while
 mail keeps arriving. It reads the database with a role that can change
 nothing.
 
 ### Backing up the mail with Hearth
 
-Hearth's backup must be set up first, with a place chosen under Where
+Hearth's backup must be set up first, with a place added under Where
 ([Turning backups on](backups.md#turning-backups-on)). It may be off.
 
 1. Put the mail server's PostgreSQL on the private channel as well. In
@@ -325,7 +325,8 @@ start Hearth.
      backup restore-mail --kit /restore/kit.json --database-url-file /dev/stdin
    ```
 
-   For an earlier night, add `--run` and its date (`20261212`). It refuses
+   For an earlier night, add `--run` and its date (`20261212`). With
+   several places, add `--place` and the name of one. It refuses
    a database that already holds mail, and changes nothing when it stops
    half way.
 

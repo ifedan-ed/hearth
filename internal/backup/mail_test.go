@@ -30,8 +30,8 @@ import (
 )
 
 // restoreMail puts the mail's newest backup into address, over one
-// connection, as `hearth backup restore-mail` does.
-func restoreMail(t *testing.T, b *backup.Service, kit *backup.RestoreKit, address string) (backup.MailReport, error) {
+// connection, as `hearth backup restore-mail` does without a kit file.
+func restoreMail(t *testing.T, b *backup.Service, address string) (backup.MailReport, error) {
 	t.Helper()
 	pc, err := pgxpool.ParseConfig(address)
 	if err != nil {
@@ -43,7 +43,11 @@ func restoreMail(t *testing.T, b *backup.Service, kit *backup.RestoreKit, addres
 		t.Fatal(err)
 	}
 	defer p.Close()
-	return b.RestoreMail(context.Background(), kit, "", p)
+	kit, err := b.Kit(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.RestoreMail(context.Background(), kit.Places[0], "", p)
 }
 
 // The mail's backup beside Hearth's own: a run and history of its own, in
@@ -72,14 +76,14 @@ func TestMailBackupBesideHearths(t *testing.T) {
 
 	// The mail alone, with Hearth's own backup never made and off.
 	first, err := b.RunMail(ctx, nil)
-	if err != nil || len(first.Parts) != 1 || first.Parts[0].Bytes == 0 {
+	if err != nil || len(first.Places) != 1 || len(first.Places[0].Parts) != 1 || first.Places[0].Parts[0].Bytes == 0 {
 		t.Fatalf("mail: %+v, %v", first, err)
 	}
 	rep, err := b.Test(ctx, nil)
 	if err != nil || rep.Mail == nil || rep.Mail.Run != first.Run || rep.Mail.Tables != 2 || rep.Mail.Rows != 100 {
 		t.Fatalf("test of the mail alone: %+v, %v", rep, err)
 	}
-	if runs, err := b.Runs(ctx); err != nil || len(runs) != 0 {
+	if runs, err := b.Runs(ctx, 0); err != nil || len(runs) != 0 {
 		t.Fatalf("the mail's run is listed as Hearth's: %v, %v", runs, err)
 	}
 
@@ -99,12 +103,12 @@ func TestMailBackupBesideHearths(t *testing.T) {
 	}
 	time.Sleep(time.Second)
 	second, err := b.RunMail(ctx, nil)
-	if err != nil || second.Kept != 1 || second.Forgotten != 2 {
+	if err != nil || second.Places[0].Kept != 1 || second.Places[0].Forgotten != 2 {
 		t.Fatalf("the mail's second run: %+v, %v", second, err)
 	}
 	time.Sleep(time.Second)
 	own, err := b.Run(ctx, nil)
-	if err != nil || own.Kept != 1 {
+	if err != nil || own.Places[0].Kept != 1 {
 		t.Fatalf("Hearth's second run: %+v, %v", own, err)
 	}
 	if rep, err = b.Test(ctx, nil); err != nil || rep.Run != own.Run || rep.Mail == nil || rep.Mail.Run != second.Run {
@@ -116,26 +120,22 @@ func TestMailBackupBesideHearths(t *testing.T) {
 	}
 
 	// Back: refused over mail and before the server made its tables, then
-	// whole, from the kit alone.
-	kit, err := b.Kit(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := restoreMail(t, b, &kit, address); err == nil || !strings.Contains(err.Error(), "holds mail") {
+	// whole.
+	if _, err := restoreMail(t, b, address); err == nil || !strings.Contains(err.Error(), "holds mail") {
 		t.Fatalf("over mail: %v", err)
 	}
 	dst, empty := testenv.FreshDatabase(t)
-	if _, err := restoreMail(t, b, &kit, empty); err == nil || !strings.Contains(err.Error(), "start the mail server once") {
+	if _, err := restoreMail(t, b, empty); err == nil || !strings.Contains(err.Error(), "start the mail server once") {
 		t.Fatalf("without tables: %v", err)
 	}
 	if _, err := dst.Exec(ctx, `CREATE TABLE s_email (id bigint PRIMARY KEY, body tsvector); CREATE TABLE t (k bytea PRIMARY KEY, v bytea)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restoreMail(t, b, &kit, empty); err == nil || !strings.Contains(err.Error(), "stop it first") {
+	if _, err := restoreMail(t, b, empty); err == nil || !strings.Contains(err.Error(), "stop it first") {
 		t.Fatalf("in use: %v", err)
 	}
 	dst.Close()
-	back, err := restoreMail(t, b, nil, empty)
+	back, err := restoreMail(t, b, empty)
 	if err != nil || back.Run != second.Run || back.Rows != 100 {
 		t.Fatalf("restored: %+v, %v", back, err)
 	}
@@ -456,7 +456,7 @@ func TestMailBackupWhole(t *testing.T) {
 	after := ann.all()
 
 	// The server is lost: an empty database, which it starts on once.
-	if _, err := restoreMail(t, w.a.Backup, nil, owner); err == nil {
+	if _, err := restoreMail(t, w.a.Backup, owner); err == nil {
 		t.Fatal("restored over the mail")
 	}
 	docker("stop", server)
@@ -464,11 +464,11 @@ func TestMailBackupWhole(t *testing.T) {
 	sql("postgres", `CREATE DATABASE hearth_mail`)
 	docker("start", server)
 	live()
-	if _, err := restoreMail(t, w.a.Backup, nil, owner); err == nil || !strings.Contains(err.Error(), "stop it first") {
+	if _, err := restoreMail(t, w.a.Backup, owner); err == nil || !strings.Contains(err.Error(), "stop it first") {
 		t.Fatalf("while the server runs: %v", err)
 	}
 	docker("stop", server)
-	back, err := restoreMail(t, w.a.Backup, nil, owner)
+	back, err := restoreMail(t, w.a.Backup, owner)
 	if err != nil || back.Run != rep.Run {
 		t.Fatalf("restore: %+v, %v", back, err)
 	}
@@ -498,7 +498,7 @@ func TestMailBackupWhole(t *testing.T) {
 					t.Errorf("%s, message %s that came meanwhile: %q, was %q", m.login, id, g, after[id])
 				}
 			}
-			t.Logf("%d messages before, %d sent during, %d in the backup; %d tables, %d rows, %d bytes in %.1fs", len(before[i]), sent, len(got), back.Tables, back.Rows, rep.Parts[0].Bytes, rep.Parts[0].Seconds)
+			t.Logf("%d messages before, %d sent during, %d in the backup; %d tables, %d rows, %d bytes in %.1fs", len(before[i]), sent, len(got), back.Tables, back.Rows, rep.Places[0].Parts[0].Bytes, rep.Places[0].Parts[0].Seconds)
 			before[i] = got
 		}
 	}

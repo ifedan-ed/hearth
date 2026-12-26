@@ -1,5 +1,5 @@
 // Administration, Backups (internal/backup): where the server's backup
-// goes, when it runs and how much is kept, the weekly restore test, the
+// goes (Places.tsx), when it runs and how much is kept, the weekly restore test, the
 // master key's copy, personal backups' hours and bandwidth, what a backup
 // holds, its history, restores of a person or a folder, and the restore
 // kit. Labels and controls only.
@@ -9,10 +9,10 @@ import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
-import { KindFields, splitValues, type Kind } from '../../ui/kindfields'
 import { Badge, Button, Dialog, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { size } from '../files/paths'
 import { MailForm } from './Mail'
+import { Places } from './Places'
 import { StateBadge, pad, partsDetail, type Overview, type Row } from './shared'
 import { scheduleState } from './state'
 import '../settings/settings.css'
@@ -44,7 +44,7 @@ export function AdminBackups() {
     <div className="stack backups">
       {!data.enabled && <p className="error-text">Backups are off on this server (BACKUP_RESTIC).</p>}
       <Summary data={data} reload={reload} asked={asked} />
-      <TargetForm data={data} onSaved={setData} />
+      <Places data={data} onSaved={setData} />
       <PlanForm data={data} onSaved={setData} />
       {data.mail && <MailForm data={data} mail={data.mail} onSaved={setData} asked={asked} />}
       <Contents data={data} />
@@ -77,7 +77,7 @@ function Summary({ data, reload, asked }: { data: Overview; reload: () => Promis
     a.click()
     URL.revokeObjectURL(url)
   })
-  const ready = data.enabled && data.settings.kind !== ''
+  const ready = data.enabled && data.places.length > 0
   const nightly = scheduleState(data)
   return (
     <section className="stack" aria-label="State">
@@ -110,58 +110,8 @@ function Summary({ data, reload, asked }: { data: Overview; reload: () => Promis
         <Button icon="key" disabled={!ready} busy={kit.busy} onClick={() => void kit.run()}>Restore kit</Button>
       </div>
       <ErrorText error={now.error || kit.error} />
-      <RestoreDialog open={restoring} onClose={() => setRestoring(false)} onQueued={() => { asked(); setRestoring(false); void reload() }} />
+      <RestoreDialog open={restoring} places={data.places} onClose={() => setRestoring(false)} onQueued={() => { asked(); setRestoring(false); void reload() }} />
     </section>
-  )
-}
-
-function TargetForm({ data, onSaved }: { data: Overview; onSaved: (o: Overview) => void }) {
-  const s = data.settings
-  const kinds = data.kinds as Kind[]
-  const [kind, setKind] = useState(s.kind || kinds[0]?.name || '')
-  const [values, setValues] = useState<Record<string, string>>(s.params)
-  const [checked, setChecked] = useState('')
-  // Filled again only when what is stored changed: the page is read again
-  // while a backup runs and after every Save on it, and what is being
-  // typed here must outlive that.
-  const saved = JSON.stringify([s.kind, s.params])
-  useEffect(() => { setKind(s.kind || kinds[0]?.name || ''); setValues(s.params) }, [saved]) // eslint-disable-line react-hooks/exhaustive-deps
-  const k = kinds.find((x) => x.name === kind)
-  const stored = kind === s.kind ? s.secrets : []
-  const save = useAction(async (e: FormEvent) => {
-    e.preventDefault()
-    const now = await api<Overview>('PUT', '/admin/backups/target', { kind, ...splitValues(k, values) })
-    // A secret just stored does not stay in its field.
-    setValues(now.settings.params)
-    onSaved(now)
-    setChecked('')
-    toast('Saved')
-  })
-  const check = useAction(async () => {
-    setChecked('…')
-    const r = await api<{ status: string }>('POST', '/admin/backups/check')
-    setChecked(r.status)
-  })
-  return (
-    <form className="stack backups-card" onSubmit={(e) => void save.run(e)} aria-label="Where">
-      <h3>Where</h3>
-      <div className="field">
-        <label htmlFor="bk-kind">Kind</label>
-        <select id="bk-kind" value={kind} onChange={(e) => { setKind(e.target.value); setValues({}) }}>
-          {kinds.map((x) => <option key={x.name} value={x.name}>{x.label}</option>)}
-        </select>
-      </div>
-      {kind === 'local' && data.localRoots.length > 0 && <p className="muted small">{data.localRoots.join(', ')}</p>}
-      <KindFields kind={k} values={values} onChange={setValues} storedSecrets={stored} idPrefix="bk-" />
-      <div className="actions">
-        {checked && <Badge tone={checked === 'ok' ? 'ok' : checked === '…' ? 'neutral' : 'warn'}>{checked === 'ok' ? 'Working' : checked === '…' ? 'Checking' : 'Failed'}</Badge>}
-        <span className="grow" />
-        <Button type="button" disabled={!s.kind || !data.enabled} busy={check.busy} onClick={() => void check.run()}>Check</Button>
-        <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
-      </div>
-      {checked && checked !== 'ok' && checked !== '…' && <p className="error-text" role="alert">{checked}</p>}
-      <ErrorText error={save.error || check.error} />
-    </form>
   )
 }
 
@@ -176,8 +126,10 @@ function NumberField({ label, value, min, max, onChange, id }: { label: string; 
 
 function PlanForm({ data, onSaved }: { data: Overview; onSaved: (o: Overview) => void }) {
   const [p, setP] = useState<Plan>(data.settings)
-  // As under Where: only when the stored plan itself changed.
-  const saved = JSON.stringify({ ...data.settings, kind: '', params: {}, secrets: [] })
+  // Filled again only when the stored plan changed: the page is read again
+  // while a backup runs and after every change on it, and what is being
+  // typed here must outlive that.
+  const saved = JSON.stringify(data.settings)
   useEffect(() => setP(data.settings), [saved]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<Plan>) => setP({ ...p, ...patch })
   const save = useAction(async (e: FormEvent) => {
@@ -268,7 +220,7 @@ function detail(r: Row): string {
   if (r.kind === 'backup' || r.kind === 'mail') return partsDetail(r)
   if (r.kind === 'test') {
     const checked = rep.filesChecked as number | undefined
-    return [rep.run && checked !== undefined && `${rep.tables ?? 0} tables · ${rep.filesMatched ?? 0}/${checked} files`,
+    return [rep.place, rep.run && checked !== undefined && `${rep.tables ?? 0} tables · ${rep.filesMatched ?? 0}/${checked} files`,
       !!rep.mail && 'Mail read through'].filter(Boolean).join(' · ')
   }
   // A restore of calendars and contacts makes collections, not a folder.
@@ -304,12 +256,15 @@ function History({ rows }: { rows: Row[] }) {
 type Detail = Schemas['RunDetail']
 type SnapEntry = Schemas['SnapshotEntry']
 
-// RestoreDialog chooses a backup, whose files (a person, a team folder),
+// RestoreDialog chooses a place when there are several, a backup, whose files (a person, a team folder),
 // which folder, and whose files receive the "Restored" folder; for a
 // person, their calendars and contacts instead, which come back as new
 // calendars and address books beside the receiver's own.
-function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: () => void; onQueued: () => void }) {
-  const runs = useData(async () => (open ? api<Schemas['BackupRunsOutputBody']>('GET', '/admin/backups/runs') : null), [open])
+function RestoreDialog({ open, places, onClose, onQueued }: { open: boolean; places: Overview['places']; onClose: () => void; onQueued: () => void }) {
+  const [chosen, setPlace] = useState(0)
+  // At first one the last backup reached.
+  const place = (places.find((p) => p.id === chosen) ?? places.find((p) => p.last && !p.last.error) ?? places[0])?.id ?? 0
+  const runs = useData(async () => (open ? api<Schemas['BackupRunsOutputBody']>('GET', `/admin/backups/runs?place=${place}`) : null), [open, place])
   const people = useData(async () => (open ? api<Schemas['UsersListOutputBody']>('GET', '/admin/users?limit=200') : null), [open])
   const [run, setRun] = useState('')
   const [source, setSource] = useState('')
@@ -317,7 +272,7 @@ function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: ()
   const [what, setWhat] = useState<'files' | 'pim'>('files')
   const [into, setInto] = useState<number>(0)
   useEffect(() => { if (runs.data?.runs[0] && !run) setRun(runs.data.runs[0].run) }, [runs.data, run])
-  const info = useData(async () => (open && run ? api<Detail>('GET', `/admin/backups/runs/${encodeURIComponent(run)}`) : null), [open, run])
+  const info = useData(async () => (open && run ? api<Detail>('GET', `/admin/backups/runs/${encodeURIComponent(run)}?place=${place}`) : null), [open, run, place])
   const sources = useMemo(() => [
     ...(info.data?.homes ?? []).map((h) => ({ key: `home:${h.id}`, label: h.displayName ? `${h.displayName} (${h.username})` : h.username, user: h.username })),
     ...(info.data?.teamFolders ?? []).map((t) => ({ key: `tf:${t.id}`, label: t.name, user: '' })),
@@ -330,10 +285,10 @@ function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: ()
     if (match) setInto(match.id)
   }, [source, sources, people.data])
   const list = useData(async () => (open && run && source && what === 'files'
-    ? api<{ entries: SnapEntry[] }>('GET', `/admin/backups/runs/${encodeURIComponent(run)}/browse?storage=${encodeURIComponent(source)}&path=${encodeURIComponent(path)}`)
-    : null), [open, run, source, path, what])
+    ? api<{ entries: SnapEntry[] }>('GET', `/admin/backups/runs/${encodeURIComponent(run)}/browse?place=${place}&storage=${encodeURIComponent(source)}&path=${encodeURIComponent(path)}`)
+    : null), [open, run, source, path, what, place])
   const go = useAction(async () => {
-    await api('POST', '/admin/backups/restore', { run, storage: source, path: what === 'files' ? path : '', into, what })
+    await api('POST', '/admin/backups/restore', { place, run, storage: source, path: what === 'files' ? path : '', into, what })
     toast('Restore started')
     onQueued()
   })
@@ -341,6 +296,14 @@ function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: ()
   return (
     <Dialog open={open} title="Restore files" onClose={onClose} wide>
       <div className="stack">
+        {places.length > 1 && (
+          <div className="field">
+            <label htmlFor="rs-place">Place</label>
+            <select id="rs-place" value={place} onChange={(e) => { setPlace(Number(e.target.value)); setRun(''); setSource('') }}>
+              {places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="rs-run">Backup</label>
           <select id="rs-run" value={run} onChange={(e) => { setRun(e.target.value); setSource('') }}>

@@ -1674,14 +1674,15 @@ The restic program: `/usr/local/bin/restic` in the image.
 
 Required with `BACKUP_RESTIC`.
 
-A folder on disk for restic's cache and a restore's staging.
+A folder on disk for restic's cache, a restore's staging and, while a
+backup goes to several places, a compressed copy of the database.
 
 ### BACKUP_LOCAL_ROOTS
 
-Default: empty (no local targets).
+Default: empty (no local folders).
 
 Folders on this server, comma-separated, that a backup may be written
-to. Other targets (S3, SFTP and the like) are set in Administration,
+to. Other places (S3, SFTP and the like) are set in Administration,
 Backups.
 
 ### BACKUP_VAULTWARDEN_DIR

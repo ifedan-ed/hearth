@@ -9,8 +9,8 @@ without Hearth. You set it up in Administration > Backups.
 > backs up the mail too: [Backing up the
 > mail](mail-server.md#backing-up-the-mail).
 
-Hearth's own backup does nothing until you set a target under Where.
-With no target there is no nightly backup and no weekly test, and
+Hearth's own backup does nothing until you add a place under Where.
+With no place there is no nightly backup and no weekly test, and
 nothing is reported as failed.
 
 It is separate from a backup of the whole server, such as a nightly
@@ -23,7 +23,7 @@ independent copies are better than one.
 
 This page covers:
 
-- turning backups on and choosing where they go;
+- turning backups on and choosing the places they go to;
 - the schedule and how long backups are kept;
 - keeping a copy of the master key and the restore kit;
 - checking backups and restoring files or a whole server;
@@ -41,8 +41,9 @@ BACKUP_RESTIC: /usr/local/bin/restic
 BACKUP_WORK_DIR: /data/backup-work
 ```
 
-`BACKUP_WORK_DIR` holds restic's cache and a restore's staging area. Put
-it on disk, for example a named volume, not in memory.
+`BACKUP_WORK_DIR` holds restic's cache, a restore's staging area and, while
+a backup goes to several places, a compressed copy of the database. Put it
+on disk, for example a named volume, not in memory.
 
 > Note: Without `BACKUP_RESTIC`, Administration > Backups says "Backups
 > are off on this server (BACKUP_RESTIC)."
@@ -73,8 +74,12 @@ every value.
 
 ## Choosing where the backup goes
 
+A backup can go to one place or to several, such as a disk in the office
+and a store on the internet.
+
 1. Go to Administration > Backups.
-2. Under Where, choose a Kind:
+2. Under Where, click Add a place.
+3. Give it a name and choose a Kind:
    - Folder on this server: a folder inside one of `BACKUP_LOCAL_ROOTS`.
    - S3-compatible (MinIO and others): endpoint, bucket, access key and
      secret key, with an optional region and folder in the bucket.
@@ -85,17 +90,30 @@ every value.
    - SFTP: host, username, a password or a private key, and the host key
      fingerprint (SHA256). Hearth refuses a server whose key does not
      match.
-3. Click Save, then Check. Check makes the repositories if they do not
-   exist yet and opens them.
+4. Click Save, then Check beside the place. Check makes the repositories
+   if they do not exist yet and opens them.
 
-The target's passwords and keys are stored sealed with the master key.
+![Adding a place in Administration, Backups.](../images/admin-backups-place.png)
+
+The passwords and keys of a place are stored sealed with the master key.
+
+Every backup goes to each place in turn. The database is read once, however
+many places there are. Each place holds whole backups of its own, with its
+own passwords, and needs none of the others. When one place cannot be
+reached, the others still get the backup, and Hearth tries that place once
+more a quarter of an hour later.
+
+The list shows each place's last backup: when it was, how much it held and
+how much of that was new. Edit changes a place. Remove takes it off the
+list; the backups stored there stay, and a restore kit downloaded before
+still opens them. To add the same storage again, give it a new folder.
 
 ## Setting the schedule and how long backups are kept
 
-Under When, set:
+Under When, set what holds for every place:
 
 - Every night: the switch and the time the backup starts. It is off
-  until you turn it on, also after you chose a target.
+  until you turn it on, also after you added a place.
 - Keep: how many daily, weekly, monthly and yearly backups to keep (7,
   4, 12 and 3 by default). The newest backup of each day, week, month
   and year is kept; older ones are forgotten, and their space is freed
@@ -121,7 +139,7 @@ Mail:
   time. At its own time it also runs while Every night is off.
 - Back up the mail now.
 
-The mail goes to the same place and is kept for as many days, weeks,
+The mail goes to the same places and is kept for as many days, weeks,
 months and years, but it is a backup of its own with its own lines in
 History. When the mail server is down, only the mail's backup fails, and
 administrators are told as for any other. The weekly restore test reads
@@ -175,13 +193,13 @@ open files encrypted at rest without your age identity.
 
 ## Downloading the restore kit
 
-Click Restore kit to download `hearth-restore-kit.json`. It says where
-the backup is and holds the target's secrets and the repositories'
+Click Restore kit to download `hearth-restore-kit.json`. It lists every
+place the backup is at and holds their secrets and the repositories'
 passwords: everything needed to read the backup, except the age
 identity.
 
-Download it once after setting up the target, and again after changing
-it. On the command line, this saves the same file:
+Download it once after adding your places, and again after adding or
+changing one. On the command line, this saves the same file:
 
 ```sh
 docker compose exec -T hearth /hearth backup kit > hearth-restore-kit.json
@@ -191,9 +209,9 @@ Up to version 1.1.0 this command also puts log lines at the top of the
 file, and a restore refuses it. Delete everything above the first line
 that is only `{`, or download the kit in Administration.
 
-There is no passphrase to choose or remember: Hearth makes the two
-repositories' passwords itself when the target is first saved, keeps
-them sealed with the master key, and keeps them when the target changes.
+There is no passphrase to choose or remember: Hearth makes the passwords
+of a place's two repositories itself when the place is added, keeps them
+sealed with the master key, and keeps them when the place is edited.
 The restore kit is the only copy outside the server. Without it, the
 backup cannot be opened once the server is gone.
 
@@ -222,22 +240,21 @@ key copy is empty, the backup holds no copy of the master key: keep the
 key file itself somewhere safe, away from the kit, and skip the
 `restore-key` step below by putting it where `MASTER_KEY_FILE` points.
 
-A target on the same machine (a folder, or an object store beside
-Hearth) protects against mistakes and a damaged database, not against
-losing the machine. Keep another copy elsewhere, with Hearth's own
-backup or another tool.
+A place on the same machine (a folder, or an object store beside Hearth)
+protects against mistakes and a damaged database, not against losing the
+machine. Add a second place elsewhere.
 
 ## Checking that backups work
 
-The top of the page shows Nightly backups (On, Off, No target, or Off
+The top of the page shows Nightly backups (On, Off, No place, or Off
 on this server), Last backup and Last restore test, each with its state,
 and the next planned times. While nightly backups are not on, a past
 backup's Done is grey rather than green: it is history, not a sign that
 the server is backed up. Back up now and Test restore now
 start one at once. History lists every run, test and restore.
 
-The weekly restore test takes the newest backup and restores it into
-throwaway places:
+The weekly restore test takes the newest backup at one place, a different
+one each week, and restores it into a throwaway copy:
 
 - the database into a database of its own, with every table's rows and
   checksums compared against what was backed up, and the at-rest keys
@@ -245,23 +262,26 @@ throwaway places:
 - up to 200 files, whose contents are checked against the hashes the
   database holds;
 - the other parts, read through;
-- a twelfth of the repository's data, read and checked, so the whole
-  repository is read about every three months.
+- a twelfth of the repository's data, read and checked, so with one place
+  the whole repository is read about every three months, with two about
+  every six.
 
 Administrators get a notification and an email (to the address on their
 account, when the server's outgoing mail is set up) when a backup or a
-restore test fails. One that a restart of the server stopped (an update,
+restore test fails. It names the places the backup did not reach; so do
+History and `hearth backup status`. One that a restart of the server stopped (an update,
 for example) shows "stopped by a restart of the server" in History and
 starts again by itself; nobody is told of it.
 
 ## Restoring files for one person
 
 1. Click Restore files.
-2. Choose the Backup (the date of the run).
-3. Under Files of, choose whose files or which library to restore from.
-4. Browse to a folder or file, or stay at All to restore everything.
-5. Under Into the files of, choose the person who receives the copy.
-6. Click Restore all, or Restore followed by the name you picked.
+2. With several places, choose the Place to restore from.
+3. Choose the Backup (the date of the run).
+4. Under Files of, choose whose files or which library to restore from.
+5. Browse to a folder or file, or stay at All to restore everything.
+6. Under Into the files of, choose the person who receives the copy.
+7. Click Restore all, or Restore followed by the name you picked.
 
 The files arrive in a new folder named "Restored" with the date and the
 source, in that person's files. Nothing already there is overwritten.
@@ -272,11 +292,12 @@ source, in that person's files. Nothing already there is overwritten.
 ## Restoring one person's calendars and contacts
 
 1. Click Restore files.
-2. Choose the Backup.
-3. Under Files of, choose the person.
-4. Under Restore, choose Calendars and contacts.
-5. Under Into the calendars and contacts of, choose who receives them.
-6. Click Restore calendars and contacts.
+2. With several places, choose the Place to restore from.
+3. Choose the Backup.
+4. Under Files of, choose the person.
+5. Under Restore, choose Calendars and contacts.
+6. Under Into the calendars and contacts of, choose who receives them.
+7. Click Restore calendars and contacts.
 
 Each calendar, task list and address book arrives as a new one named
 with "(backup" and the backup's date, beside what the person has now.
@@ -288,6 +309,10 @@ Subscriptions and shares are not restored.
 You need the restore kit, your age identity, a new server with Hearth
 installed (the same or a newer version), an empty database and an empty
 file store. `restore-server` works with local storage (`STORAGE=local`).
+
+One place is enough. When the kit lists several, add `--place` and the
+name of the one to restore from to `restore-key` and `restore-server`, for
+example `--place Office`. Without it they stop and list the names.
 
 1. Install Docker and the proxy as on the old server. Put the deploy
    folder back, and with it the settings:
@@ -540,7 +565,8 @@ now, or a newer one.
      --kit /restore/kit.json --run 20261212 --look-back
    ```
 
-   A date is the day the backup started, in UTC. If there is none for
+   When the kit lists several places, add `--place` and a name to both
+   commands. A date is the day the backup started, in UTC. If there is none for
    that day, the message lists the backups there are. Leave `--run` out
    for the newest.
 
@@ -625,8 +651,8 @@ it knew.
 | --- | --- |
 | `hearth backup run` | a backup now |
 | `hearth backup mail` | a backup of the mail now |
-| `hearth backup test` | the restore test now |
-| `hearth backup status` | the state of backups and tests |
+| `hearth backup test` | the restore test now, at the place whose turn it is |
+| `hearth backup status` | the state of backups and tests, and of each place |
 | `hearth backup kit` | the restore kit, as JSON on standard output |
 | `hearth backup restore-key --kit F --identity F --out F [--run ID]` | the master key from its encrypted copy |
 | `hearth backup audit-anchors --kit F [--run ID]` | the audit log's daily anchors kept with a run, to compare with the database ([Audit log](audit.md)) |
@@ -634,6 +660,9 @@ it knew.
 | `hearth backup restore-server --kit F [--run ID] --look-back` | a copy to look back at, which changes and sends nothing |
 | `hearth backup restore-mail --database-url-file F [--kit F] [--run ID]` | the mail into Hearth Mail's empty database ([Restoring the mail](mail-server.md#restoring-the-mail)) |
 | `hearth backup look-back-password --username NAME` | in such a copy: a password that signs an administrator in once |
+
+Every command that restores also takes `--place NAME`, needed when there
+are several places.
 
 ## Setting limits for personal backups
 

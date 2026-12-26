@@ -1,4 +1,5 @@
-// What the parts of Administration, Backups share (Admin.tsx, Mail.tsx).
+// What the parts of Administration, Backups share (Admin.tsx,
+// Places.tsx, Mail.tsx).
 import type { Schemas } from '../../api/client'
 import { Badge } from '../../ui/ui'
 import { size } from '../files/paths'
@@ -18,9 +19,13 @@ export function StateBadge({ row, stale }: { row?: Row; stale?: boolean }) {
   return stale ? <Badge>Done</Badge> : <Badge tone="ok">Done</Badge>
 }
 
-// partsDetail is how much a backup held, and how much of it was new.
+// partsDetail is how much a backup held, and how much of it was new over
+// all its places, named when there are several.
 export function partsDetail(r: Row): string {
-  const parts = ((r.report ?? {}) as { parts?: { bytes: number; added: number }[] }).parts ?? []
-  const sum = (of: 'bytes' | 'added') => parts.reduce((n, p) => n + (p[of] || 0), 0)
-  return parts.length ? `${size(sum('bytes'))} · ${size(sum('added'))} new` : ''
+  const places = ((r.report ?? {}) as { places?: { name: string; parts: { bytes: number; added: number }[] }[] }).places ?? []
+  const sum = (p: typeof places[number], of: 'bytes' | 'added') => (p.parts ?? []).reduce((n, x) => n + (x[of] || 0), 0)
+  const bytes = Math.max(0, ...places.map((p) => sum(p, 'bytes')))
+  if (!bytes) return ''
+  return [places.length > 1 && places.map((p) => p.name).join(', '), size(bytes),
+    `${size(places.reduce((n, p) => n + sum(p, 'added'), 0))} new`].filter(Boolean).join(' · ')
 }

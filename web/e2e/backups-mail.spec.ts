@@ -13,7 +13,7 @@ test('the mail is backed up on its own', async ({ page }, info) => {
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   await page.goto('/admin/backups')
-  const where = page.getByRole('form', { name: 'Where' })
+  const where = page.getByRole('region', { name: 'Where' })
   await expect(where).toBeVisible()
   test.skip(await page.getByText('Backups are off on this server (BACKUP_RESTIC).').isVisible(), 'restic not fetched (scripts/fetch-restic.sh)')
   const plan = page.getByRole('form', { name: 'When' })
@@ -21,17 +21,15 @@ test('the mail is backed up on its own', async ({ page }, info) => {
   // A change needs a recent sign-in (a minute, on the test server): the
   // password is given again whenever it is asked for.
   await confirming(page)
-  const saved = async (form: typeof where) => {
+  const saved = async (form: typeof plan) => {
     const answer = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/admin/backups/') && r.ok())
     await form.getByRole('button', { name: 'Save' }).click()
     await expect(form.getByRole('button', { name: 'Save' })).toBeEnabled()
     await answer
   }
 
-  // Save under Where keeps what is typed under When and for the mail, and
-  // the other way round.
-  await where.getByLabel('Kind').selectOption('local')
-  await where.getByLabel('Folder').fill(`${process.env.E2E_BACKUP_ROOT}/mail-${info.project.name}-${Date.now()}`)
+  // Adding a place keeps what is typed under When and for the mail, and
+  // Save on one of these what is typed in the other.
   const weeks = String(5 + (Date.now() % 40))
   await plan.getByLabel('Weeks').fill(weeks)
   const how = mail.getByLabel('When the mail is backed up')
@@ -39,19 +37,22 @@ test('the mail is backed up on its own', async ({ page }, info) => {
   if (await on.getAttribute('aria-checked') !== 'true') await on.click()
   await how.selectOption('apart')
   await mail.getByLabel('Time for the mail').fill('03:10')
-  await saved(where)
+  await where.getByRole('button', { name: 'Add a place' }).click()
+  const add = page.getByRole('dialog', { name: 'Add a place' })
+  const name = `Mail ${info.project.name} ${Date.now()}`
+  await add.getByLabel('Name').fill(name)
+  await add.getByLabel('Kind').selectOption('local')
+  await add.getByLabel('Folder').fill(`${process.env.E2E_BACKUP_ROOT}/${name.replaceAll(' ', '-')}`)
+  await add.getByRole('button', { name: 'Save' }).click()
+  await expect(where.getByRole('listitem', { name })).toBeVisible()
   await expect(plan.getByLabel('Weeks')).toHaveValue(weeks)
   await expect(how).toHaveValue('apart')
   await expect(mail.getByLabel('Time for the mail')).toHaveValue('03:10')
-  const next = `${process.env.E2E_BACKUP_ROOT}/mail-${info.project.name}-next`
-  await where.getByLabel('Folder').fill(next)
   const nightly = plan.getByRole('switch', { name: 'Every night' })
   if (await nightly.getAttribute('aria-checked') === 'true') await nightly.click()
   await saved(plan)
-  await expect(where.getByLabel('Folder')).toHaveValue(next)
   await expect(how).toHaveValue('apart')
   await saved(mail)
-  await expect(where.getByLabel('Folder')).toHaveValue(next)
   await expect(mail.getByText(/^Next .*3:10/)).toBeVisible()
   await page.reload()
   await expect(plan.getByLabel('Weeks')).toHaveValue(weeks)
@@ -100,4 +101,7 @@ test('the mail is backed up on its own', async ({ page }, info) => {
   await expect(on).toHaveAttribute('aria-checked', 'false')
   await on.click()
   await saved(mail)
+  await where.getByRole('listitem', { name }).getByRole('button', { name: 'Remove' }).click()
+  await page.getByRole('dialog', { name: 'Remove' }).getByRole('button', { name: 'Remove' }).click()
+  await expect(where.getByRole('listitem', { name })).toHaveCount(0)
 })

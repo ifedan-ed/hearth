@@ -51,9 +51,9 @@
 //	hearth backup run|test|status|kit
 //	                        the server's backup now, its restore test, its
 //	                        state, its restore kit (cmd/hearth/backup.go)
-//	hearth backup restore-key --kit F --identity F --out F
+//	hearth backup restore-key --kit F [--place P] --identity F --out F
 //	                        the master key back from the backup's copy
-//	hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D]
+//	hearth backup restore-server --kit F [--place P] [--run ID] [--vaultwarden-dir D]
 //	                        a whole backup into this server's empty
 //	                        database and file store; --look-back makes it a
 //	                        copy to read, which sends nothing

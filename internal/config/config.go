@@ -360,8 +360,9 @@ type Backup struct {
 	// restic). Empty: the server's backup is off (personal backups do not
 	// need it).
 	Restic string
-	// BACKUP_WORK_DIR: a folder on disk for restic's cache and the files of
-	// a restore before they are put back. Required with BACKUP_RESTIC.
+	// BACKUP_WORK_DIR: a folder on disk for restic's cache, the files of a
+	// restore before they are put back, and the dumps of a backup that
+	// goes to several places. Required with BACKUP_RESTIC.
 	WorkDir string
 	// BACKUP_LOCAL_ROOTS: comma-separated folders under which an admin may
 	// keep a backup on this server's own disks ("Local folder"). Empty: no

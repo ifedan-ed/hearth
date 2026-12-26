@@ -14,18 +14,22 @@
 //
 // The mail is Hearth Mail's, in its own database. With that database's
 // address set it is a backup of its own (mail.go): into the same
-// repository, with its own switch, time, runs and history, so either goes
+// repositories, with its own switch, time, runs and history, so either goes
 // on when the other fails or is off.
 //
 // The master key is never in the backup itself: without it the database's
 // sealed secrets and every file encrypted at rest stay closed, so a stolen
 // backup alone opens nothing. Its copy, when an admin gives an age public
 // key, is encrypted to that key and kept in a second repository beside the
-// first, with its own password (keycopy.go).
+// first, with its own password (run.go, keyItems).
 //
 // One backup is a "run": a snapshot per part, all tagged with the run's
 // id, and last a manifest (manifest.go) that says what the run holds. A
 // run without a manifest did not finish and is never restored from.
+//
+// It goes to every place the admins chose (place.go), one after the other.
+// Each has repositories of its own, whole without the others; what is
+// dumped is dumped once for all of them (run.go, hold).
 //
 // Runs, tests and restores are jobs in one lane of width one ("backup"):
 // never two at once across instances, stopped by a deploy and run again.
@@ -203,8 +207,8 @@ func (s *Service) Register() {
 	// nightly run, the weekly test), so a changed schedule needs no
 	// rescheduling and a server that was down catches up.
 	s.d.Jobs.Register(jobs.Kind{Name: kindTick, Every: 5 * time.Minute, Handler: s.tick})
-	s.d.Jobs.Register(jobs.Kind{Name: kindRun, Lane: lane, Timeout: runTimeout, MaxAttempts: 2, Handler: s.runJob})
-	s.d.Jobs.Register(jobs.Kind{Name: kindMail, Lane: lane, Timeout: runTimeout, MaxAttempts: 2, Handler: s.mailJob})
+	s.d.Jobs.Register(jobs.Kind{Name: kindRun, Lane: lane, Timeout: runTimeout, MaxAttempts: 2, Handler: s.backupJob(kindRun, s.Run)})
+	s.d.Jobs.Register(jobs.Kind{Name: kindMail, Lane: lane, Timeout: runTimeout, MaxAttempts: 2, Handler: s.backupJob(kindMail, s.RunMail)})
 	s.d.Jobs.Register(jobs.Kind{Name: kindTest, Lane: lane, Timeout: runTimeout, MaxAttempts: 1, Handler: s.testJob})
 	s.d.Jobs.Register(jobs.Kind{Name: kindRestore, Lane: lane, Timeout: runTimeout, MaxAttempts: 1, Handler: s.restoreJob})
 }

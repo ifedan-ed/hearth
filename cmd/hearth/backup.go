@@ -25,20 +25,21 @@ import (
 )
 
 const backupUsage = "usage: hearth backup run | mail | test | status | kit\n" +
-	"       hearth backup restore-key --kit FILE --identity FILE --out FILE [--run ID]\n" +
-	"       hearth backup audit-anchors --kit FILE [--run ID]\n" +
-	"       hearth backup restore-server --kit FILE [--run ID] [--vaultwarden-dir DIR] [--skip PART,...] [--look-back]\n" +
-	"       hearth backup restore-mail --database-url-file FILE [--kit FILE] [--run ID]\n" +
+	"       hearth backup restore-key --kit FILE [--place NAME] --identity FILE --out FILE [--run ID]\n" +
+	"       hearth backup audit-anchors --kit FILE [--place NAME] [--run ID]\n" +
+	"       hearth backup restore-server --kit FILE [--place NAME] [--run ID] [--vaultwarden-dir DIR] [--skip PART,...] [--look-back]\n" +
+	"       hearth backup restore-mail --database-url-file FILE [--kit FILE] [--place NAME] [--run ID]\n" +
 	"       hearth backup look-back-password --username NAME"
 
 // backupCommand is the server's backup (internal/backup; docs/operations.md, "Backups"):
 //
 //	run             back up now, in this process (the page queues it instead)
 //	mail            back up Hearth Mail's mail now, in this process
-//	test            the restore test now
-//	status          the settings, the next runs and the last ones (JSON)
-//	kit             print the restore kit (JSON): where the backup is and its
-//	                passwords; keep it offline
+//	test            the restore test now, at the place whose turn it is
+//	status          the settings, the places and how the last backup went at
+//	                each, the next runs and the last ones (JSON)
+//	kit             print the restore kit (JSON): every place the backup is
+//	                at and its passwords; keep it offline
 //	restore-key     the master key back from its copy, opened with the age
 //	                identity that matches the key copy's recipient; needs no
 //	                database or settings, only BACKUP_RESTIC and
@@ -59,6 +60,8 @@ const backupUsage = "usage: hearth backup run | mail | test | status | kit\n" +
 //	                --kit the backup is the one this server is set up with
 //	look-back-password  a password that signs an administrator in to such
 //	                a copy once
+//
+// A restore reads one place: --place names it when there are several.
 func backupCommand(args []string) error {
 	if len(args) == 0 {
 		return errors.New(backupUsage)
@@ -107,22 +110,33 @@ func backupCommand(args []string) error {
 	return errors.New(backupUsage)
 }
 
-func readKit(name string) (backup.RestoreKit, error) {
+// placeFlag is what every command that restores takes.
+func placeFlag(fl *flag.FlagSet) *string {
+	return fl.String("place", "", "the name of the place to restore from (needed when there are several)")
+}
+
+// readKit is a place of a kit file.
+func readKit(name, place string) (backup.KitPlace, error) {
 	if name == "" {
-		return backup.RestoreKit{}, errors.New("--kit is required")
+		return backup.KitPlace{}, errors.New("--kit is required")
 	}
 	f, err := os.Open(name)
 	if err != nil {
-		return backup.RestoreKit{}, err
+		return backup.KitPlace{}, err
 	}
 	defer f.Close()
-	return backup.ReadKit(f)
+	kit, err := backup.ReadKit(f)
+	if err != nil {
+		return backup.KitPlace{}, err
+	}
+	return kit.Place(place)
 }
 
 // backupAuditAnchors prints the audit anchors kept with a run.
 func backupAuditAnchors(ctx context.Context, args []string) error {
 	fl := flag.NewFlagSet("backup audit-anchors", flag.ContinueOnError)
 	kitFile := fl.String("kit", "", "the restore kit (required)")
+	place := placeFlag(fl)
 	run := fl.String("run", "latest", "the backup run whose copy to read")
 	restic := fl.String("restic", os.Getenv("BACKUP_RESTIC"), "the restic program")
 	work := fl.String("work-dir", os.Getenv("BACKUP_WORK_DIR"), "a folder for restic's cache")
@@ -132,7 +146,7 @@ func backupAuditAnchors(ctx context.Context, args []string) error {
 	if *restic == "" || *work == "" {
 		return errors.New("--restic and --work-dir are required")
 	}
-	kit, err := readKit(*kitFile)
+	kit, err := readKit(*kitFile, *place)
 	if err != nil {
 		return err
 	}
@@ -151,6 +165,7 @@ func backupRestoreKey(ctx context.Context, args []string) error {
 	kitFile := fl.String("kit", "", "the restore kit (required)")
 	identity := fl.String("identity", "", "the age identity file whose public key the copy was made for (required)")
 	out := fl.String("out", "", "where to write the master key; must not exist (required)")
+	place := placeFlag(fl)
 	run := fl.String("run", "latest", "the backup run whose copy to read")
 	restic := fl.String("restic", os.Getenv("BACKUP_RESTIC"), "the restic program")
 	work := fl.String("work-dir", os.Getenv("BACKUP_WORK_DIR"), "a folder for restic's cache")
@@ -160,7 +175,7 @@ func backupRestoreKey(ctx context.Context, args []string) error {
 	if *identity == "" || *out == "" || *restic == "" || *work == "" {
 		return errors.New("--identity, --out, --restic and --work-dir are required")
 	}
-	kit, err := readKit(*kitFile)
+	kit, err := readKit(*kitFile, *place)
 	if err != nil {
 		return err
 	}
@@ -192,6 +207,7 @@ func backupRestoreKey(ctx context.Context, args []string) error {
 func backupRestoreServer(ctx context.Context, args []string) error {
 	fl := flag.NewFlagSet("backup restore-server", flag.ContinueOnError)
 	kitFile := fl.String("kit", "", "the restore kit (required)")
+	place := placeFlag(fl)
 	run := fl.String("run", "latest", "the backup run to restore")
 	vw := fl.String("vaultwarden-dir", "", "Vaultwarden's data folder to restore into (empty or missing)")
 	skip := fl.String("skip", "", "parts to leave out, comma-separated (valkey: people sign in again)")
@@ -199,7 +215,7 @@ func backupRestoreServer(ctx context.Context, args []string) error {
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
-	kit, err := readKit(*kitFile)
+	kit, err := readKit(*kitFile, *place)
 	if err != nil {
 		return err
 	}
@@ -276,6 +292,7 @@ func backupRestoreMail(ctx context.Context, args []string) error {
 	fl := flag.NewFlagSet("backup restore-mail", flag.ContinueOnError)
 	urlFile := fl.String("database-url-file", "", "a file with the mail database's address, as its owner (required; /dev/stdin reads it from standard input)")
 	kitFile := fl.String("kit", "", "the restore kit (default: the backup this server is set up with)")
+	place := placeFlag(fl)
 	run := fl.String("run", "latest", "the run to restore")
 	restic := fl.String("restic", os.Getenv("BACKUP_RESTIC"), "the restic program")
 	work := fl.String("work-dir", os.Getenv("BACKUP_WORK_DIR"), "a folder for restic's cache")
@@ -300,17 +317,16 @@ func backupRestoreMail(ctx context.Context, args []string) error {
 		return err
 	}
 	defer mail.Close()
-	var kit *backup.RestoreKit
+	var from backup.KitPlace
 	var svc *backup.Service
 	if *kitFile != "" {
 		if *restic == "" || *work == "" {
 			return errors.New("--restic and --work-dir are required")
 		}
-		k, err := readKit(*kitFile)
-		if err != nil {
+		if from, err = readKit(*kitFile, *place); err != nil {
 			return err
 		}
-		kit, svc = &k, backup.New(backup.Deps{Config: config.Backup{Restic: *restic, WorkDir: *work, Threads: 2}})
+		svc = backup.New(backup.Deps{Config: config.Backup{Restic: *restic, WorkDir: *work, Threads: 2}})
 	} else {
 		a, err := openApp(ctx)
 		if a != nil {
@@ -320,8 +336,15 @@ func backupRestoreMail(ctx context.Context, args []string) error {
 			return err
 		}
 		svc = a.Backup
+		kit, err := svc.Kit(ctx)
+		if err != nil {
+			return err
+		}
+		if from, err = kit.Place(*place); err != nil {
+			return err
+		}
 	}
-	rep, err := svc.RestoreMail(ctx, kit, *run, mail)
+	rep, err := svc.RestoreMail(ctx, from, *run, mail)
 	if err != nil {
 		return err
 	}

@@ -98,7 +98,7 @@ for user in ("admin", "anna"):
     call("PUT", "/files/content?path=/Photos/v.txt", raw=b"version one")
     call("PUT", "/files/content?path=/Photos/v.txt", raw=b"version two")
 admin = session("admin")
-admin("PUT", "/admin/backups/target", {"kind": "local", "params": {"path": "/targets/hearth"}})
+admin("POST", "/admin/backups/places", {"name": "Folder", "kind": "local", "params": {"path": "/targets/hearth"}})
 st = json.loads(admin("GET", "/admin/backups"))
 st["settings"]["keyRecipient"] = recipient
 admin("PUT", "/admin/backups/settings", st["settings"])
@@ -130,7 +130,7 @@ run = json.load(open(f"{w}/run.json"))
 cpu = [float(l.strip().rstrip('%')) for l in open(f"{w}/cpu") if l.strip().rstrip('%')]
 req = sorted(float(l) * 1000 for l in open(f"{w}/req") if l.strip())
 p95 = req[int(len(req) * .95) - 1] if req else 0
-print(f"backup: {end-start:.1f} s, parts: " + ", ".join(f"{p['name']} {p['bytes']/1e6:.1f} MB" for p in run["parts"]))
+print(f"backup: {end-start:.1f} s, parts: " + ", ".join(f"{p['name']} {p['bytes']/1e6:.1f} MB" for p in run["places"][0]["parts"]))
 base = sorted(float(l) * 1000 for l in open(f"{w}/base") if l.strip())
 print(f"before it: /readyz p50 {statistics.median(base):.1f} ms p95 {base[int(len(base) * .95) - 1]:.1f} ms")
 print(f"load during it: CPU mean {statistics.mean(cpu):.0f} % max {max(cpu):.0f} % (of one core); /readyz p50 {statistics.median(req):.1f} ms p95 {p95:.1f} ms over {len(req)} requests")

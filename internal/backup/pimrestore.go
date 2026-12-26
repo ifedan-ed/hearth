@@ -61,12 +61,11 @@ func (s *Service) restorePIM(ctx context.Context, req RestoreAsk, rep *PiecesRep
 		into.Email = *u.Email
 	}
 
-	_, data, keys, err := s.repos(ctx)
+	data, err := s.openData(ctx, req.Place)
 	if err != nil {
 		return err
 	}
 	defer data.close()
-	defer keys.close()
 	m, err := findRun(ctx, data.repo, req.Run)
 	if err != nil {
 		return err

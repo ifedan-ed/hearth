@@ -68,7 +68,7 @@ export function MailForm({ data, mail, onSaved, asked }: { data: Overview; mail:
       <div className="actions">
         {mail.next && <span className="muted small">Next {when(mail.next)}</span>}
         <span className="grow" />
-        <Button type="button" icon="archive" disabled={!data.enabled || data.settings.kind === ''} busy={now.busy} onClick={() => void now.run()}>Back up the mail now</Button>
+        <Button type="button" icon="archive" disabled={!data.enabled || data.places.length === 0} busy={now.busy} onClick={() => void now.run()}>Back up the mail now</Button>
         <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
       </div>
     </form>

@@ -210,23 +210,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/backups/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Try the target: make its repositories if new and open them */
-        post: operations["admin-backups-check"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/backups/kit": {
         parameters: {
             query?: never;
@@ -234,7 +217,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The restore kit: where the backup is and how to open it, for restoring without this server */
+        /** The restore kit: every place the backup is at and how to open it, for restoring without this server */
         get: operations["admin-backups-kit"];
         put?: never;
         post?: never;
@@ -272,6 +255,58 @@ export interface paths {
         put?: never;
         /** Back up the mail now */
         post: operations["admin-backups-mail-run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/backups/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a place backups go to */
+        post: operations["admin-backups-place-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/backups/places/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a place backups go to (secrets left out are kept) */
+        put: operations["admin-backups-place-change"];
+        post?: never;
+        /** Back up to a place no more (what is stored there stays) */
+        delete: operations["admin-backups-place-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/backups/places/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try a place: make its repositories if new and open them */
+        post: operations["admin-backups-check"];
         delete?: never;
         options?: never;
         head?: never;
@@ -319,7 +354,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The finished backups in the repository, newest first */
+        /** The finished backups at a place, newest first */
         get: operations["admin-backups-runs"];
         put?: never;
         post?: never;
@@ -380,23 +415,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/backups/target": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Where backups go (secrets left out are kept) */
-        put: operations["admin-backups-target"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/backups/test": {
         parameters: {
             query?: never;
@@ -406,7 +424,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run the restore test now */
+        /** Run the restore test now, at the place whose turn it is */
         post: operations["admin-backups-test"];
         delete?: never;
         options?: never;
@@ -19491,6 +19509,17 @@ export interface components {
             /** Format: int64 */
             unused: number;
         };
+        BackupPlace: {
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            last?: components["schemas"]["PlaceLast"];
+            name: string;
+            params: {
+                [key: string]: string;
+            };
+            secrets: string[];
+        };
         BackupRunSummary: {
             run: string;
             /** Format: date-time */
@@ -23519,6 +23548,12 @@ export interface components {
         KindsOutputBody: {
             kinds: components["schemas"]["Kind"][];
         };
+        KitPlace: {
+            dataPassword: string;
+            keysPassword: string;
+            name: string;
+            target: components["schemas"]["Target"];
+        };
         LaneState: {
             /** Format: int64 */
             failed: number;
@@ -25409,6 +25444,7 @@ export interface components {
             nextTest?: string;
             notes: components["schemas"]["Omission"][];
             parts: components["schemas"]["PartSummary"][];
+            places: components["schemas"]["BackupPlace"][];
             settings: components["schemas"]["Plan"];
             zone: string;
         };
@@ -26275,6 +26311,25 @@ export interface components {
             /** Format: double */
             lon: number;
         };
+        PlaceChange: {
+            kind: string;
+            name: string;
+            params: {
+                [key: string]: string;
+            };
+            secret?: {
+                [key: string]: string;
+            };
+        };
+        PlaceLast: {
+            /** Format: int64 */
+            added: number;
+            /** Format: int64 */
+            bytes: number;
+            error?: string;
+            /** Format: date-time */
+            started: string;
+        };
         Plan: {
             /** Format: int64 */
             hour: number;
@@ -26287,17 +26342,12 @@ export interface components {
             /** Format: int64 */
             keepYearly: number;
             keyRecipient: string;
-            kind: string;
             /** Format: int64 */
             minute: number;
-            params: {
-                [key: string]: string;
-            };
             personalHours: string;
             /** Format: int64 */
             personalKiB: number;
             schedule: boolean;
-            secrets: string[];
             test: boolean;
             /** Format: int64 */
             testHour: number;
@@ -27524,18 +27574,18 @@ export interface components {
             /** Format: int64 */
             into: number;
             path: string;
+            /** Format: int64 */
+            place?: number;
             run: string;
             storage: string;
             /** @enum {string} */
             what?: "files" | "pim";
         };
         RestoreKit: {
-            dataPassword: string;
             format: string;
-            keysPassword: string;
             /** Format: date-time */
             made: string;
-            target: components["schemas"]["Target"];
+            places: components["schemas"]["KitPlace"][];
         };
         ReviewInputBody: {
             approve: boolean;
@@ -30328,15 +30378,6 @@ export interface components {
                 [key: string]: string;
             };
         };
-        TargetChange: {
-            kind: string;
-            params: {
-                [key: string]: string;
-            };
-            secret?: {
-                [key: string]: string;
-            };
-        };
         Task: {
             alarms?: components["schemas"]["Alarm"][];
             categories: string[];
@@ -31546,35 +31587,6 @@ export interface operations {
             };
         };
     };
-    "admin-backups-check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CheckOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "admin-backups-kit": {
         parameters: {
             query?: never;
@@ -31665,6 +31677,134 @@ export interface operations {
             };
         };
     };
+    "admin-backups-place-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-backups-place-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-backups-place-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-backups-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-backups-restore": {
         parameters: {
             query?: never;
@@ -31725,7 +31865,9 @@ export interface operations {
     };
     "admin-backups-runs": {
         parameters: {
-            query?: never;
+            query?: {
+                place?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -31827,39 +31969,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Plan"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Overview"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-backups-target": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TargetChange"];
             };
         };
         responses: {

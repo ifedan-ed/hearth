@@ -237,6 +237,18 @@ type BackupCode struct {
 	Version  int16
 }
 
+type BackupPlace struct {
+	ID           int64
+	Name         string
+	Kind         string
+	Params       []byte
+	SecretSealed []byte
+	LastOkAt     *time.Time
+	LastTestAt   *time.Time
+	LastPruneAt  *time.Time
+	CreatedAt    time.Time
+}
+
 type BackupRun struct {
 	ID         int64
 	Kind       string

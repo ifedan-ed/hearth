@@ -3,7 +3,7 @@
 # web/e2e/look-back.spec.ts: backs that server up with its own command,
 # restores the run with --look-back into a database, a Valkey database and
 # a folder of the copy's own, and serves it until stopped. The test has
-# set the backup's target (Administration, Backups) before.
+# added the place NAME (Administration, Backups) before.
 #
 #   scripts/e2e-look-back.sh PORT NAME
 set -euo pipefail
@@ -29,5 +29,5 @@ DATABASE_URL=$(sed -E "s#(://[^/]+/)[^?]*#\1$name#" <<<"$source_db")
 VALKEY_URL=$(sed -E 's#(://[^/]+)(/.*)?$#\1/9#' <<<"$source_kv")
 go run ./scripts/resetdb "$source_db" "$VALKEY_URL" "$name"
 export STORAGE_DIR=$own/files SYNC_LINEAGE_DIR=$own/lineage LISTEN=127.0.0.1:$port
-run backup restore-server --kit "$own/kit.json" --look-back > /dev/null
+run backup restore-server --kit "$own/kit.json" --place "$2" --look-back > /dev/null
 exec "$work/hearth" serve

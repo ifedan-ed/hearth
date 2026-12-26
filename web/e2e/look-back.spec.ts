@@ -44,7 +44,7 @@ test('a copy to look back at reads as that night and takes no change', async ({ 
   const mark = info.project.name === 'desktop' ? '' : ` ${tag}`
   const folder = `Contract${mark}`
   const a = await api(baseURL!, 'admin', adminPassword())
-  await a.call('PUT', '/admin/backups/target', { kind: 'local', params: { path: `${process.env.E2E_BACKUP_ROOT}/${tag}` } })
+  await a.call('POST', '/admin/backups/places', { name: tag, kind: 'local', params: { path: `${process.env.E2E_BACKUP_ROOT}/${tag}` } })
   await a.call('POST', '/files/folder', { path: `/${folder}` })
   await a.raw('PUT', `/files/content?path=${encodeURIComponent(`/${folder}/letter.md`)}`, Buffer.from('# The letter\n\nAs it was that night.'), 'text/markdown')
   const cals = (await a.call('GET', '/pim/collections')).collections as { id: number; kind: string }[]
