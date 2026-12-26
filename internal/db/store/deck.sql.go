@@ -1814,7 +1814,7 @@ func (q *Queries) DeckTeamsByName(ctx context.Context, names []string) ([]DeckTe
 }
 
 const deckUsersByID = `-- name: DeckUsersByID :many
-SELECT id, username, coalesce(nullif(display_name, ''), username)::text AS name FROM users WHERE id = ANY($1::bigint[])
+SELECT id, username, coalesce(nullif(display_name, ''), username)::text AS name FROM users WHERE id = ANY($1::bigint[]) AND kind <> 'remote'
 `
 
 type DeckUsersByIDRow struct {

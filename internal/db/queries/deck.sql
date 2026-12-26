@@ -443,7 +443,7 @@ ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.id;
 
 -- People's user names and names (an export names people by user name).
 -- name: DeckUsersByID :many
-SELECT id, username, coalesce(nullif(display_name, ''), username)::text AS name FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+SELECT id, username, coalesce(nullif(display_name, ''), username)::text AS name FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND kind <> 'remote';
 
 -- Groups and teams by name, without regard to case (an import's
 -- participants).

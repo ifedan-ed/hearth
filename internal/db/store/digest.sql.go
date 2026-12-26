@@ -17,7 +17,7 @@ const digestAccounts = `-- name: DigestAccounts :one
 SELECT count(*) FILTER (WHERE disabled_at IS NULL) AS enabled,
        count(*) FILTER (WHERE disabled_at IS NULL AND kind = 'guest') AS guests,
        count(*) FILTER (WHERE disabled_at IS NOT NULL) AS disabled
-FROM users
+FROM users WHERE kind <> 'remote'
 `
 
 type DigestAccountsRow struct {

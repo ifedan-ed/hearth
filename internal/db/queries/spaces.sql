@@ -755,7 +755,7 @@ UPDATE space_alerts SET pending = '{}' WHERE id = $1;
 SELECT id FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND disabled_at IS NULL;
 
 -- name: UserNames :many
-SELECT id, COALESCE(NULLIF(display_name, ''), username)::text AS name FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+SELECT id, COALESCE(NULLIF(display_name, ''), username)::text AS name FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND kind <> 'remote';
 
 -- name: DropDocValue :exec
 UPDATE space_doc_meta SET data = data - sqlc.arg(key)::text WHERE library_id = $1;

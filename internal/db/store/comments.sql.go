@@ -168,7 +168,7 @@ func (q *Queries) GetThreadComment(ctx context.Context, arg GetThreadCommentPara
 
 const mentionedPeople = `-- name: MentionedPeople :many
 SELECT id, username, COALESCE(NULLIF(display_name, ''), username)::text AS name
-FROM users WHERE id = ANY($1::bigint[])
+FROM users WHERE id = ANY($1::bigint[]) AND kind <> 'remote'
 `
 
 type MentionedPeopleRow struct {

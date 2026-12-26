@@ -94,6 +94,13 @@ func (s *Service) Document(old bool) Discovery {
 	return d
 }
 
+const (
+	// knownServers is how many servers are remembered at once.
+	knownServers = 256
+	// documentSize bounds a server's document, and its keys.
+	documentSize = 64 << 10
+)
+
 // peer is another server as it last described itself.
 type peer struct {
 	at   time.Time
@@ -135,16 +142,32 @@ func (s *Service) peer(ctx context.Context, server string, fresh time.Duration) 
 			}
 			p.keys = set.Keys
 		}
-		s.mu.Lock()
-		s.known[server] = p
-		s.mu.Unlock()
+		s.keep(server, p)
 		return p, nil
 	}
 	s.log.WarnContext(ctx, "OCM discovery failed", "server", server, "err", last)
 	return peer{}, errUnreachable
 }
 
-// get reads JSON from another server.
+// keep remembers a server as it was just read, and of too many forgets
+// the one read longest ago: a request nobody has proven yet may name any
+// server, and has it read.
+func (s *Service) keep(server string, p peer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.known[server]; !ok && len(s.known) >= knownServers {
+		oldest := ""
+		for name, k := range s.known {
+			if oldest == "" || k.at.Before(s.known[oldest].at) {
+				oldest = name
+			}
+		}
+		delete(s.known, oldest)
+	}
+	s.known[server] = p
+}
+
+// get reads a document or keys from another server, documentSize at most.
 func (s *Service) get(ctx context.Context, address string, into any) error {
 	if !s.Reachable(address) {
 		return fmt.Errorf("not an https address: %q", address)
@@ -162,7 +185,7 @@ func (s *Service) get(ctx context.Context, address string, into any) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s answered %d", address, resp.StatusCode)
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into)
+	return json.NewDecoder(io.LimitReader(resp.Body, documentSize)).Decode(into)
 }
 
 // Post sends JSON to another server, at path under its endPoint. It is

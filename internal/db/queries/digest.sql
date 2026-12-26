@@ -80,7 +80,7 @@ GROUP BY msg ORDER BY n DESC, msg;
 SELECT count(*) FILTER (WHERE disabled_at IS NULL) AS enabled,
        count(*) FILTER (WHERE disabled_at IS NULL AND kind = 'guest') AS guests,
        count(*) FILTER (WHERE disabled_at IS NOT NULL) AS disabled
-FROM users;
+FROM users WHERE kind <> 'remote';
 
 -- The week's sign-ins and the accounts behind them. People are accounts
 -- that still exist; accounts deleted since (a test's temporary ones, an
