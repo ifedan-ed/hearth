@@ -11,7 +11,7 @@ import { fileSize } from './core/format'
 export function FilePicker({ onClose, onPick }: { onClose: () => void, onPick: (files: Item[], mode: 'attach' | 'link') => void }) {
   return (
     <PickFiles title="Attach from Files" action="Attach" multiple accept={() => true} onClose={onClose} onPick={(l) => onPick(l, 'attach')}
-      detail={(it) => <span className="muted">{fileSize(it.size)}</span>}
+      detail={(it) => fileSize(it.size)}
       buttons={(picked) => <>
         <Button icon="link" disabled={picked.length === 0} onClick={() => onPick(picked, 'link')}>Send as links</Button>
         <Button kind="primary" icon="paperclip" disabled={picked.length === 0} onClick={() => onPick(picked, 'attach')}>Attach{picked.length > 1 ? ` ${picked.length}` : ''}</Button>

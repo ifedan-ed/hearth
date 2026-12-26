@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -172,12 +173,24 @@ type pdfConvertInput struct {
 	}
 }
 
-// recentPDFs is how many PDFs the app's first page lists.
-const recentPDFs = 20
+// pdfsAPage is how many PDFs a page of the app's first view holds.
+const pdfsAPage = 24
+
+type pdfRecentInput struct {
+	Q    string `query:"q" maxLength:"200" doc:"Only PDFs with these words in their names"`
+	Page int32  `query:"page" minimum:"1" maximum:"10000" default:"1" doc:"Which 24 of them, the newest first"`
+}
+
+// RecentPDF is a PDF with when one last opened it, or it last changed.
+type RecentPDF struct {
+	FileItem
+	LastAt time.Time `json:"lastAt"`
+}
 
 type pdfRecentOutput struct {
 	Body struct {
-		Files []FileItem `json:"files"`
+		Files []RecentPDF `json:"files"`
+		More  bool        `json:"more" doc:"Whether another page follows"`
 	}
 }
 
@@ -227,6 +240,35 @@ type pdfAttachmentsInput struct {
 	}
 }
 
+// recentPDFs is a page of the PDFs one opened or changed last.
+func (s *Server) recentPDFs(ctx context.Context, u files.User, in *pdfRecentInput) (*pdfRecentOutput, error) {
+	used, err := s.usedFiles(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	nodes, more, err := s.files.RecentPage(ctx, u, files.KindPDF, in.Q, used, (in.Page-1)*pdfsAPage, pdfsAPage)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.items(ctx, u, nodes)
+	if err != nil {
+		return nil, err
+	}
+	at := make(map[int64]time.Time, len(used))
+	for _, x := range used {
+		at[x.ID] = x.At
+	}
+	out := &pdfRecentOutput{}
+	out.Body.More, out.Body.Files = more, make([]RecentPDF, len(items))
+	for i, it := range items {
+		out.Body.Files[i] = RecentPDF{FileItem: it, LastAt: it.MTime}
+		if t := at[it.ID]; t.After(it.MTime) {
+			out.Body.Files[i].LastAt = t
+		}
+	}
+	return out, nil
+}
+
 // registerPDF registers the PDF workspace's operations.
 func (s *Server) registerPDF() {
 	tags := []string{"PDF"}
@@ -236,13 +278,8 @@ func (s *Server) registerPDF() {
 	t := s.pdftools
 
 	register(s, op("pdf-recent", http.MethodGet, "/pdf/recent", "The PDFs one worked on lately"), Browser,
-		func(ctx context.Context, _ *struct{}) (*pdfRecentOutput, error) {
-			out := &pdfRecentOutput{}
-			nodes, err := s.recentOf(ctx, fuser(principal(ctx)), files.KindPDF, recentPDFs)
-			if err == nil {
-				out.Body.Files, err = s.items(ctx, fuser(principal(ctx)), nodes)
-			}
-			return out, err
+		func(ctx context.Context, in *pdfRecentInput) (*pdfRecentOutput, error) {
+			return s.recentPDFs(ctx, fuser(principal(ctx)), in)
 		})
 	register(s, op("pdf-open", http.MethodGet, "/pdf/{id}", "A PDF as the workspace opens it: pages, fields, signatures, what may be done"), Browser,
 		func(ctx context.Context, in *pdfIDPath) (*pdfInfoOutput, error) {

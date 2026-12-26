@@ -72,13 +72,13 @@ export function useNameSearch(q: string, accept: (it: Item) => boolean) {
 }
 
 /** The field: Enter takes the first result of the words in it (onEnter, with the search's now()). */
-export function PickSearchField({ q, setQ, onEnter, className = '' }: {
-  q: string; setQ: (q: string) => void; onEnter: () => void; className?: string
+export function PickSearchField({ q, setQ, onEnter, label = 'Search by name' }: {
+  q: string; setQ: (q: string) => void; onEnter: () => void; label?: string
 }) {
   return (
-    <div className={`search-field pick-search ${className}`} role="search">
+    <div className="search-field pick-search" role="search">
       <Icon name="search" size={16} />
-      <input type="search" aria-label="Search by name" placeholder="Search" value={q} maxLength={200} enterKeyHint="search"
+      <input type="search" aria-label={label} placeholder="Search" value={q} maxLength={200} enterKeyHint="search"
         autoComplete="off" onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } }} />
     </div>

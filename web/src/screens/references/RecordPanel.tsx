@@ -3,7 +3,7 @@
 // (PDFs linked from Files, opened in the PDF workspace). A linked file
 // that the person cannot open in Files (a team member's private file) is
 // named as not shared with them.
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useLinkedFile } from '../files/useLinkedFile'
 import { iconOf } from '../files/paths'
 import { Icon } from '../../ui/icons'
@@ -11,10 +11,12 @@ import { AppSidebar } from '../../ui/layout'
 import { Markdown } from '../../ui/markdown'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Copy, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
-import { PickFiles } from '../files/pick'
 import { RecordEditor } from './RecordEditor'
 import { containerLabel, nameText, rapi, typeName, type Collection, type RecordFull } from './rapi'
 import '../../ui/shared.css'
+
+// The picker is fetched when a file is first linked.
+const PickFiles = lazy(() => import('../files/pick').then((m) => ({ default: m.PickFiles })))
 
 type Tab = 'info' | 'notes' | 'files'
 
@@ -179,7 +181,7 @@ function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canE
       </ul>
       {canEdit && <Button icon="link" onClick={() => setPicking(true)}>Link a file</Button>}
       {picking && (
-        <PickFiles title="Link a file" action="Link" accept={(it) => !it.isDir} onClose={() => setPicking(false)}
+        <Suspense fallback={null}><PickFiles title="Link a file" action="Link" accept={(it) => !it.isDir} onClose={() => setPicking(false)}
           onPick={async ([it]) => {
             setPicking(false)
             try {
@@ -188,7 +190,7 @@ function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canE
             } catch (e) {
               setError(e)
             }
-          }} />
+          }} /></Suspense>
       )}
     </div>
   )

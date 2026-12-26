@@ -24,8 +24,8 @@ export function PickFolder({ title, action, start = '/', onClose, onPick, extra 
     <Dialog open title={title} onClose={onClose}>
       <Crumbs path={path} go={setPath} className="pick-crumbs" />
       <ErrorText error={error} />
-      <ul className="pick" aria-label="Folders">
-        {folders === null ? <li><Loading /></li> : folders.length === 0 ? <li className="muted pick-empty">No folders inside</li> : folders.map((it) => (
+      <ul className="pick pick-folders" aria-label="Folders">
+        {folders === null ? <li className="pick-line"><Loading /></li> : folders.length === 0 ? <li className="muted pick-line">No folders inside</li> : folders.map((it) => (
           <li key={it.path}><button type="button" className="pick-row" onClick={() => setPath(it.path)}><Icon name="folder" size={20} /><span className="pick-name">{it.name}</span><Icon name="chevron" size={16} /></button></li>
         ))}
       </ul>

@@ -46,22 +46,24 @@ test('signing: search finds a PDF in any folder; Enter or a tap signs it', async
   await look(page, info, 'sign-1-folder')
 
   await f.fill('lease')
-  const found = page.getByRole('list', { name: 'Found' })
-  const row = found.getByRole('button', { name: /Lease agreement\.pdf/ })
+  const found = page.getByRole('listbox', { name: 'Found' })
+  const row = found.getByRole('option', { name: /Lease agreement\.pdf/ })
   await expect(row).toBeVisible()
-  await expect(row).toContainText('/Contracts/2026')
+  await expect(row).toContainText('Contracts › 2026')
   await expect(found.getByText('lease notes.txt')).toHaveCount(0)
-  await expect(found.getByRole('button')).toHaveCount(1)
+  await expect(found.getByRole('option')).toHaveCount(1)
   await look(page, info, 'sign-2-found')
 
   // Nothing found says so.
   await f.fill('zzzz')
   await expect(found.getByText('No matches')).toBeVisible()
 
-  // Cleared: the folder is back.
+  // Cleared: the recent PDFs are back, and the folders beside them.
   await f.fill('')
+  await expect(page.getByRole('option', { name: /Lease agreement\.pdf/ })).toBeVisible()
+  await page.getByRole('tab', { name: 'Folders' }).click()
   await expect(page.getByRole('button', { name: 'Contracts' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Other.pdf' })).toBeVisible()
+  await expect(page.getByRole('option', { name: /Other\.pdf/ })).toBeVisible()
   await expect(found).toHaveCount(0)
 
   // Enter takes the first found.
@@ -83,7 +85,7 @@ test('signing: search finds a PDF in any folder; Enter or a tap signs it', async
   // A tap (a click on desktop) takes one too.
   await page.goto('/pdf/signing/sign')
   await (await field(page)).fill('agreement')
-  const tapped = page.getByRole('list', { name: 'Found' }).getByRole('button', { name: /Lease agreement\.pdf/ })
+  const tapped = page.getByRole('listbox', { name: 'Found' }).getByRole('option', { name: /Lease agreement\.pdf/ })
   if (!info.project.use.hasTouch) await tapped.click()
   else await tapped.tap()
   await expect(page).toHaveURL(new RegExp(`file=${lease}`))
@@ -95,6 +97,7 @@ test('choose from Files: search ticks PDFs from any folder; clearing returns to 
   const dlg = page.getByRole('dialog', { name: 'PDFs to merge' })
   await expect(dlg).toBeVisible()
   const f = await field(page)
+  await dlg.getByRole('tab', { name: 'Folders' }).click()
   await expect(dlg.getByRole('navigation', { name: 'Folder' })).toBeVisible()
   await look(page, info, 'merge-1-folder')
 
@@ -102,7 +105,7 @@ test('choose from Files: search ticks PDFs from any folder; clearing returns to 
   const found = dlg.getByRole('listbox', { name: 'Found' })
   const lease = found.getByRole('option', { name: 'Lease agreement.pdf' })
   await expect(lease).toBeVisible()
-  await expect(lease).toContainText('/Contracts/2026')
+  await expect(lease).toContainText('Contracts › 2026')
   await expect(found.getByRole('option')).toHaveCount(1)
   await expect(dlg.getByRole('navigation', { name: 'Folder' })).toHaveCount(0)
   // Enter ticks the first found.
@@ -116,7 +119,7 @@ test('choose from Files: search ticks PDFs from any folder; clearing returns to 
   await f.press('Enter')
   const other = found.getByRole('option', { name: 'Other.pdf' })
   await expect(other).toHaveClass(/chosen/)
-  await expect(other).toContainText('/')
+  await expect(other).toContainText('Files')
   await f.fill('lease')
   await expect(lease).toHaveClass(/chosen/)
   // A tap unticks and ticks one.

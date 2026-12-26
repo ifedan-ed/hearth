@@ -1,30 +1,13 @@
-// Pieces the Files screens share: a file's icon or thumbnail, the folder
+// Pieces the Files screens share: the marks beside a name, the folder
 // picker for move and copy, and the small dialogs.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Field, Loading } from '../../ui/ui'
-import { can, filesApi, P, urls, type Item } from './fapi'
+import { can, filesApi, P, type Item } from './fapi'
 import { NewFolder } from './NewFolder'
-import { crumbs, iconOf, join, kindOf, validName, type Kind } from './paths'
+import { crumbs, join, validName } from './paths'
 import { selectFileName, selectFolderName } from './selectName'
-import '../../ui/kinds.css'
 import '../../ui/shared.css'
-
-const pageKinds = new Set<Kind>(['pdf', 'doc', 'sheet', 'slides'])
-
-// FileIcon is a thumbnail when there is one, else the type's icon. Images
-// load lazily, so a long folder asks only for what is on screen.
-export function FileIcon({ item, size = 20, thumb = 64 }: { item: Item; size?: number; thumb?: number }) {
-  const [failed, setFailed] = useState(false)
-  if (item.preview && !failed) {
-    const img = <img src={urls.preview(item.path, thumb) + '&v=' + item.etag} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-    // A page (PDF, document) at row size is mostly white: its type's icon
-    // sits on the corner so the row still says what the file is.
-    if (!pageKinds.has(kindOf(item.mime))) return img
-    return <>{img}<span className="kbadge"><Icon name={iconOf(item.mime)} size={14} /></span></>
-  }
-  return <Icon name={item.isDir && item.mount ? (item.mount === 'share' ? 'share' : item.mount === 'team' ? 'users' : 'folder') : iconOf(item.mime, item.isDir)} size={size} />
-}
 
 // VirusMark warns beside a file's name that the virus scan found
 // something in it. The file stays readable: the mark is the warning.

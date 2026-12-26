@@ -11,16 +11,37 @@ PDFs open in the PDF workspace. You can:
 Every change is saved into the file as a new version, so the earlier one
 stays in the file's version history.
 
-To open a PDF, select it in [Files](files.md). The PDF app in the
-launcher (under Tools) lists the PDFs you worked on recently and the
-tools that start without a document: New PDF, Merge, Convert to PDF and
-Signing.
+To open a PDF, select it in [Files](files.md), or open the PDF app in the
+launcher (under Tools).
 
 > Note: If you can only read a PDF (it was shared with you read only, or
 > it is a signed or dynamic form), the bar shows Read only. You can still
 > view, search and export it.
 
 ![The PDF workspace with the page thumbnails panel open.](../images/pdf-workspace.png)
+
+## Finding and opening a PDF
+
+The PDF app starts with your recent PDFs, the ones you opened or changed
+last first. Each shows its first page, its name, its folder and when it
+was last used. Select one to open it. Its Actions button, or a right
+click on it, has the same menu as in Files.
+
+- To find a PDF by its name, type in Search above the list. It looks in
+  every folder.
+- To choose a PDF from your folders, click Open a PDF.
+- To add PDFs from your device, click Upload, or drop them anywhere on the
+  page. They go to your upload folder.
+- To see older ones, click Next under the list.
+
+![The PDF app's recent PDFs.](../images/pdf-start.png)
+
+The tools that start without a document are here too: New PDF, Merge,
+Convert to PDF and Signing.
+
+Where a tool asks for a file, Recent shows the files you used last and
+Folders goes through your folders. Search finds a file by its name in all
+of them.
 
 ## The workspace
 
@@ -509,9 +530,14 @@ together as a zip.
 To merge PDFs:
 
 1. Open the PDF app and click Merge.
-2. Add PDFs and put them in order.
-3. Name the new file and click Merge. The PDFs can be 2 GB at most
-   together.
+2. Select the PDFs and click Add. A number on each shows the order you
+   chose them in.
+3. To change the order, drag a PDF by the handle at its start, or use Move
+   up and Move down. To leave one out, click its cross.
+4. Name the new file, choose its Folder and click Merge. The PDFs can be
+   2 GB at most together.
+
+![Choosing the PDFs to merge.](../images/pdf-merge.png)
 
 To convert a document, spreadsheet or presentation, select the file in
 Files, open the PDF section of its details, and click Convert to PDF. You

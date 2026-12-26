@@ -68,8 +68,7 @@
 .sign-verify { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; max-width: 860px; }
 .sign-verify p { margin: 0; }
 .sign-tab .sign-verify .card { padding: 12px; }
-.sign-picker { max-width: 640px; }
-.sign-picker-path { display: flex; gap: 6px; align-items: center; color: var(--muted); overflow-wrap: anywhere; }
+.sign-picker .pick { height: auto; overflow: visible; }
 
 /* A request. */
 .sign-request { max-width: 860px; }

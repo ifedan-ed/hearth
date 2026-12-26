@@ -53,8 +53,6 @@
 .ficon.folder { color: var(--accent); }
 .ficon img { width: 100%; height: 100%; object-fit: cover; }
 .ficon, .fcard .thumb { position: relative; }
-.kbadge { position: absolute; right: 1px; bottom: 1px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm);
-  background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
 .fcard .thumb .kbadge { width: 24px; height: 24px; right: 6px; bottom: 6px; }
 /* A page preview (PDF, document) shows the top of the page with its edge
    drawn, so a mostly white page never vanishes into a white row. */

@@ -372,6 +372,10 @@ func TestPDFWorkspaceTools(t *testing.T) {
 	if strings.Contains(string(rec.raw), "scan.png") || !strings.Contains(string(rec.raw), "Blank.pdf") {
 		t.Fatalf("recent: %s", rec.raw)
 	}
+	rec = must(t, c.do("GET", "/api/v1/pdf/recent?q=blan", nil), 200)
+	if list := rec.body["files"].([]any); len(list) != 1 || rec.body["more"] != false || list[0].(map[string]any)["lastAt"] == nil {
+		t.Fatalf("recent by name: %s", rec.raw)
+	}
 
 	// OCR the picture's PDF: its words become searchable text.
 	if helper, _ := ocrtest.Paths(); helper != "" {

@@ -7,14 +7,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { navigate } from '../../lib/router'
 import type { NewFileDialogProps, SelectionDialogProps } from '../../shell/modules'
-import { Icon } from '../../ui/icons'
-import { Button, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Field, toast, useAction } from '../../ui/ui'
 import type { Item } from '../files/fapi'
 import { convertible, folderOf, pdfApi } from './api'
 import { PickFiles } from '../files/pick'
 import { PickFolder } from '../files/PickFolder'
-import { basename, splitExt } from '../files/paths'
-import { isPagePicture, isPdfItem } from './Pick'
+import { FileIcon } from '../files/FileIcon'
+import { basename, folderWords, splitExt } from '../files/paths'
+import { Ordered } from './Ordered'
+import { isPagePicture, isPdfItem, recentPdfs } from './Pick'
 import { PAPER, PaperFields, PicturePages } from './PicturePages'
 
 /** The New menu's "New PDF". */
@@ -146,7 +147,7 @@ export function NewPdfForm({ folder, onClose }: NewFileDialogProps) {
         {from === 'blank' && <Field label="Name" value={name} required maxLength={240} autoFocus onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} />}
         {from === 'file' && (
           <>
-            {file && <ul className="pdf-list"><li><span>{file.name}</span></li></ul>}
+            {file && <p className="pdf-one"><span className="pages-sheet"><FileIcon item={file} size={28} thumb={128} /></span>{file.name}</p>}
             <Button icon="file" onClick={() => setPicking(true)}>{file ? 'Choose another…' : 'Choose…'}</Button>
           </>
         )}
@@ -175,40 +176,27 @@ export function MergeDialog({ onDone, onClose }: { onDone: (id: number) => void;
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const where = folder || (files[0] ? folderOf(files[0].path) : '/')
-  const move = (i: number, d: number) => {
-    const next = [...files]
-    ;[next[i], next[i + d]] = [next[i + d], next[i]]
-    setFiles(next)
-  }
   return (
-    <Dialog open title="Merge PDFs" onClose={onClose}>
+    <Dialog open wide title="Merge PDFs" onClose={onClose}>
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault()
         setBusy(true)
         try { onDone((await pdfApi.merge(files.map((f) => f.id), where, name.trim())).id) } catch (err) { setError(err) } finally { setBusy(false) }
       }}>
-        <ol className="pdf-list pdf-order" aria-label="PDFs in order">
-          {files.map((f, i) => (
-            <li key={f.id}>
-              <span><Icon name="pdf" size={18} /> {f.name}</span>
-              <span>
-                <IconButton icon="chevronUp" label={`Move ${f.name} up`} disabled={i === 0} onClick={() => move(i, -1)} />
-                <IconButton icon="chevronDown" label={`Move ${f.name} down`} disabled={i === files.length - 1} onClick={() => move(i, 1)} />
-                <IconButton icon="x" label={`Leave out ${f.name}`} onClick={() => setFiles(files.filter((x) => x.id !== f.id))} />
-              </span>
-            </li>
-          ))}
-        </ol>
-        <Button icon="plus" onClick={() => setPicking(true)}>Add PDFs…</Button>
+        {files.length > 0 && <Ordered label="PDFs in order" items={files} onChange={setFiles} buttons picture={(it) => <FileIcon item={it} size={28} thumb={128} />} />}
+        <Button type="button" icon="plus" onClick={() => setPicking(true)}>Add PDFs…</Button>
         <Field label="Name of the new PDF" value={name} onChange={(e) => setName(e.target.value)} />
-        <p className="pdf-row">In {where} <Button kind="ghost" onClick={() => setChoosingFolder(true)}>Change…</Button></p>
+        <div className="pdf-where">
+          <span className="field-name">Folder</span>
+          <Button type="button" icon="folder" onClick={() => setChoosingFolder(true)}>{folderWords(where)}</Button>
+        </div>
         <ErrorText error={error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>
           <Button kind="primary" type="submit" busy={busy} disabled={files.length < 2 || !name.trim()}>Merge</Button>
         </div>
       </form>
-      {picking && <PickFiles title="PDFs to merge" action="Add" multiple accept={isPdfItem} onClose={() => setPicking(false)}
+      {picking && <PickFiles title="PDFs to merge" action="Add" multiple accept={isPdfItem} recent={recentPdfs} onClose={() => setPicking(false)}
         onPick={(l) => { setFiles([...files, ...l.filter((x) => !files.some((f) => f.id === x.id))]); setPicking(false) }} />}
       {choosingFolder && <PickFolder title="Save in" action="Save here" start={where} onClose={() => setChoosingFolder(false)} onPick={(f) => { setFolder(f); setChoosingFolder(false) }} />}
     </Dialog>

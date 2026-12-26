@@ -385,6 +385,15 @@ func (s *Server) recentFiles(ctx context.Context, u files.User) ([]RecentFile, e
 // recentOf are the newest files of one kind, among them the ones the
 // person opened since they changed (internal/signals).
 func (s *Server) recentOf(ctx context.Context, u files.User, kind string, limit int32) ([]files.Node, error) {
+	used, err := s.usedFiles(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return s.files.RecentOf(ctx, u, kind, used, limit)
+}
+
+// usedFiles are the files a person opened, edited or shared lately.
+func (s *Server) usedFiles(ctx context.Context, u files.User) ([]files.Used, error) {
 	lately, err := s.signals.Lately(ctx, u.ID, signals.KindFile)
 	if err != nil {
 		return nil, err
@@ -395,7 +404,7 @@ func (s *Server) recentOf(ctx context.Context, u files.User, kind string, limit 
 			used = append(used, files.Used{ID: id, At: at})
 		}
 	}
-	return s.files.RecentOf(ctx, u, kind, used, limit)
+	return used, nil
 }
 
 // touched adds to each file the newest thing the activity feed says about it.

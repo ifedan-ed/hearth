@@ -34,7 +34,7 @@ for (const entry of ['original', 'renamed copy', 'original from the picker'] as 
     if (copy) await s.json('POST', '/pdf/new', { ...pdf, name: 'Form (signed).pdf' })
     const before = (await s.json('GET', `/pdf/${id}`)).etag
     await s.json('POST', '/signing/marks', { role: 'signature', source: 'drawn', png: await signaturePNG(page) })
-    const file = page.getByRole('button', { name: 'Form.pdf', exact: true })
+    const file = page.getByRole('option', { name: /^Form\.pdf/ })
     if (picker) {
       await page.goto('/pdf/signing/sign')
       await file.click()

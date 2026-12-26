@@ -503,6 +503,18 @@ test('forms', async ({ page, baseURL, request }) => {
 test('PDF, signing and the reader', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
   const s = await asAlex(page, baseURL!)
+  await shot(page, 'pdf-start', async () => {
+    await page.goto('/pdf')
+    await expect(page.locator('.pdf-recent img').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(3000)
+  })
+  await shot(page, 'pdf-merge', async () => {
+    await page.goto('/pdf?tool=merge')
+    const pick = page.getByRole('dialog', { name: 'PDFs to merge' })
+    await pick.getByRole('option', { name: 'Project plan.pdf' }).click()
+    await pick.getByRole('option', { name: 'Lease.pdf' }).click()
+    await page.waitForTimeout(3000)
+  })
   await shot(page, 'pdf-workspace', async () => {
     await page.goto(`/pdf/${s.ids.plan}`)
     await expect(page.locator('.pdf-pageno')).toBeVisible({ timeout: 30_000 })
