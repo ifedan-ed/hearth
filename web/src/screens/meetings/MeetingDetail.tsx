@@ -1,9 +1,8 @@
 // One meeting: when and with whom, the way in while there is one, its
 // recordings, and who came where Hearth knows it. Only its organiser sees
-// who came, may give a recording to the people invited (an ordinary share
-// of the file) and may delete the meeting from the list.
+// who came and may give a recording to the people invited (an ordinary
+// share of the file). Delete is RemoveMeeting's.
 import { useState, type ReactNode } from 'react'
-import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -14,7 +13,8 @@ import { BackButton } from '../../ui/BackButton'
 import { dayOf, format, wallAt } from '../calendar/tz'
 import { timeSpan } from '../appointments/time'
 import { JoinButton } from './JoinButton'
-import { address, lengthText, mapi, serviceName, zoneOf, type Detail, type Person, type Recording } from './mapi'
+import { RemoveMeeting } from './RemoveMeeting'
+import { address, bookingPage, has, lengthText, mapi, serviceName, zoneOf, type Detail, type Person, type Recording } from './mapi'
 
 // Where it is shown: a page of its own, or the pane beside the list of past
 // meetings, whose headings are a step lower.
@@ -28,9 +28,6 @@ export function MeetingDetail({ id, ...place }: { id: string } & Place) {
   return <Shown m={m} setData={setData} {...place} />
 }
 
-// has: the person has this app. One that is switched off is no place to go.
-const has = (id: string) => !!currentBoot()?.apps?.some((a) => a.id === id)
-
 // Part is one section of a meeting under its heading.
 function Part({ name, pane, children }: { name: string; pane?: boolean; children: ReactNode }) {
   const Heading = pane ? 'h3' : 'h2'
@@ -42,14 +39,8 @@ function Shown({ m, setData, pane, onDeleted }: { m: Detail; setData: (d: Detail
   const start = Date.parse(m.start)
   // Of another service's meeting Hearth knows only who went there from its page.
   const camePart = m.service === 'talk' ? 'Who came' : 'Joined from Hearth'
-  const remove = useAction(async () => {
-    const kept = m.files.length ? ' Its recordings stay in your files.' : ''
-    if (!(await ask(`Delete “${m.title}” from your past meetings, with who came?${kept}`, 'Delete'))) return
-    await mapi.remove(m.key)
-    toast('Deleted')
-    if (onDeleted) onDeleted()
-    else navigate('/meetings/past', true)
-  })
+  const [removing, setRemoving] = useState(false)
+  const booking = bookingPage(m)
   const body = (
     <>
       <div className="mtg-head">
@@ -59,7 +50,7 @@ function Shown({ m, setData, pane, onDeleted }: { m: Detail; setData: (d: Detail
         <div className="mtg-acts">
           {!m.past && <JoinButton m={m} primary />}
           {m.event && has('calendar') && <Link className="btn btn-secondary" href={`/calendar/day/${dayOf(wallAt(start, zone))}?event=${encodeURIComponent(m.event)}`}><Icon name="calendar" size={18} /><span>Open in Calendar</span></Link>}
-          {!!m.booking && has('appointments') && <Link className="btn btn-secondary" href={`/appointments/bookings${m.past ? '/past' : ''}?booking=${m.booking}`}><Icon name="appointments" size={18} /><span>Open booking</span></Link>}
+          {booking && <Link className="btn btn-secondary" href={booking}><Icon name="appointments" size={18} /><span>Open booking</span></Link>}
         </div>
         {!m.past && address(m) && <Copy value={address(m)} label="Meeting link" />}
       </div>
@@ -72,12 +63,12 @@ function Shown({ m, setData, pane, onDeleted }: { m: Detail; setData: (d: Detail
       {m.invited.length > 0 && (
         <Part name="Invited" pane={pane}><People list={m.invited} /></Part>
       )}
-      {m.canDelete && (
-        <div className="mtg-foot">
-          <ErrorText error={remove.error} />
-          <Button kind="ghost" icon="trash" busy={remove.busy} onClick={() => void remove.run()}>Delete</Button>
-        </div>
-      )}
+      {(m.canDelete || !booking) && <Button kind="ghost" icon="trash" aria-haspopup="dialog" onClick={() => setRemoving(true)}>Delete</Button>}
+      <RemoveMeeting m={removing ? m : null} onClose={() => setRemoving(false)} onDone={() => {
+        setRemoving(false)
+        if (onDeleted) onDeleted()
+        else navigate(m.past ? '/meetings/past' : '/meetings', true)
+      }} />
     </>
   )
   if (pane) return <section className="mtg-pane" aria-label={m.title}><h2>{m.title}</h2>{body}</section>

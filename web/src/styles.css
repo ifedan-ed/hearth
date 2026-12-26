@@ -291,7 +291,8 @@ svg.icon { flex: none; }
 .btn-primary { background: var(--accent); border-color: transparent; color: var(--accent-text); }
 .btn-primary:hover { background: var(--accent-hover); border-color: transparent; }
 .btn-danger { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
-.btn-danger:hover { background: color-mix(in srgb, var(--danger) 18%, var(--danger-soft)); border-color: transparent; }
+/* 5%: more, and the red is under 4.5:1 on it in the light theme. */
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 5%, var(--danger-soft)); border-color: transparent; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text); font-weight: 400; }
 .btn-ghost:hover { background: var(--surface-2); border-color: transparent; }
 .btn.wide { width: 100%; }

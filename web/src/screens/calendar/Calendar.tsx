@@ -17,6 +17,7 @@ import { Agenda } from './Agenda'
 import { capi, DECK_CALENDAR, deckDue, isCalendar, isInvitation, type Collection, type Ev, type Occ, type Scope } from './capi'
 import { movedOccurrence, type Move } from './layout'
 import { MonthView } from './MonthView'
+import { ScopeChoices } from './Scope'
 import { Sidebar } from './Sidebar'
 import { TimeGrid } from './TimeGrid'
 import {
@@ -400,12 +401,7 @@ function zoneLabel(tz: string): string {
 function ScopeDialog({ ask, done }: { ask: { verb: string; following: boolean } | null; done: (s: Scope | null) => void }) {
   return (
     <Dialog open={ask !== null} title={`${ask?.verb ?? ''} a repeating event`} onClose={() => done(null)}>
-      <p>This event repeats. Which ones?</p>
-      <div className="scope-choices">
-        <Button onClick={() => done('this')} autoFocus>This event</Button>
-        {ask?.following !== false && <Button onClick={() => done('following')}>This and following</Button>}
-        <Button onClick={() => done('all')}>All events</Button>
-      </div>
+      <ScopeChoices following={ask?.following} done={done} />
     </Dialog>
   )
 }

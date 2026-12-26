@@ -90,19 +90,18 @@ func (q *Queries) MeetingBookings(ctx context.Context, arg MeetingBookingsParams
 
 const meetingDelete = `-- name: MeetingDelete :execrows
 DELETE FROM talk_meetings WHERE id = $1::bigint AND owner_id = $2::bigint AND NOT repeats
-  AND ended_at IS NOT NULL AND ends_at <= $3::timestamptz
+  AND ended_at IS NOT NULL
 `
 
 type MeetingDeleteParams struct {
 	ID      int64
 	OwnerID int64
-	Now     time.Time
 }
 
-// Deleting a past meeting, by its organiser: one whose time is up and that
-// has ended. Who came goes with it; recordings stay in Files.
+// Deleting a past meeting, by its organiser: one that has ended. Who came
+// goes with it; recordings stay in Files.
 func (q *Queries) MeetingDelete(ctx context.Context, arg MeetingDeleteParams) (int64, error) {
-	result, err := q.db.Exec(ctx, meetingDelete, arg.ID, arg.OwnerID, arg.Now)
+	result, err := q.db.Exec(ctx, meetingDelete, arg.ID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
@@ -457,6 +456,55 @@ func (q *Queries) MeetingRecordings(ctx context.Context, meetings []int64) ([]Me
 	return items, nil
 }
 
+const meetingRemove = `-- name: MeetingRemove :exec
+INSERT INTO meetings_removed (user_id, meeting_id, time_id, object_id)
+VALUES ($1::bigint, $2, $3, $4) ON CONFLICT DO NOTHING
+`
+
+type MeetingRemoveParams struct {
+	UserID    int64
+	MeetingID *int64
+	TimeID    *int64
+	ObjectID  *int64
+}
+
+// Taken off the person's own page: one of a meeting with all its times, one
+// time of a series, or an event.
+func (q *Queries) MeetingRemove(ctx context.Context, arg MeetingRemoveParams) error {
+	_, err := q.db.Exec(ctx, meetingRemove,
+		arg.UserID,
+		arg.MeetingID,
+		arg.TimeID,
+		arg.ObjectID,
+	)
+	return err
+}
+
+const meetingRemoved = `-- name: MeetingRemoved :one
+SELECT EXISTS (SELECT 1 FROM meetings_removed WHERE user_id = $1::bigint
+  AND (meeting_id = $2::bigint OR time_id = $3::bigint OR object_id = $4::bigint))::boolean
+`
+
+type MeetingRemovedParams struct {
+	UserID    int64
+	MeetingID int64
+	TimeID    int64
+	ObjectID  int64
+}
+
+// Whether one of them, named by its key, was.
+func (q *Queries) MeetingRemoved(ctx context.Context, arg MeetingRemovedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, meetingRemoved,
+		arg.UserID,
+		arg.MeetingID,
+		arg.TimeID,
+		arg.ObjectID,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const meetingRoomsLive = `-- name: MeetingRoomsLive :many
 SELECT room_id FROM talk_calls WHERE room_id = ANY($1::bigint[]) AND ended_at IS NULL AND people <> '{}'
 `
@@ -689,6 +737,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
     UNION ALL
     (SELECT 1, m.id, m.starts_at FROM talk_meetings m
      WHERE m.invitees @> ARRAY[$1::bigint] AND m.owner_id <> $1::bigint AND m.ended_at IS NULL AND m.room_id IS NOT NULL
+       AND m.id NOT IN (SELECT r.meeting_id FROM meetings_removed r WHERE r.user_id = $1::bigint AND r.meeting_id IS NOT NULL)
        AND (m.expires_at IS NULL OR m.expires_at > $2::timestamptz)
        AND (m.repeats OR (m.starts_at > $2::timestamptz - interval '7 days' AND m.ends_at IS NOT NULL
          AND (m.ends_at > $2::timestamptz OR EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL AND c.people <> '{}'))))
@@ -703,6 +752,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
      WHERE p.owner_id = $1::bigint AND p.kind = 'calendar' AND o.component = 'VEVENT'
        AND o.first_start < $2::timestamptz + interval '400 days' AND (o.last_end IS NULL OR o.last_end > $2::timestamptz)
        AND NOT starts_with(o.uid, 'appt-')
+       AND o.id NOT IN (SELECT r.object_id FROM meetings_removed r WHERE r.user_id = $1::bigint AND r.object_id IS NOT NULL)
        AND hearth_video_event(o.search_text, o.data)
        AND strpos(o.data, 'X-HEARTH-TALK-MEETING') = 0
      ORDER BY o.first_start, o.id LIMIT 500)
@@ -759,6 +809,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
     (SELECT 1, m.id, m.starts_at FROM talk_meetings m
      WHERE m.invitees @> ARRAY[$1::bigint] AND m.owner_id <> $1::bigint
        AND NOT m.repeats AND m.ends_at IS NOT NULL AND m.title ILIKE $2::text
+       AND m.id NOT IN (SELECT r.meeting_id FROM meetings_removed r WHERE r.user_id = $1::bigint AND r.meeting_id IS NOT NULL)
        AND m.starts_at >= $3::timestamptz
        AND (m.starts_at, 1, m.id) < ($4::timestamptz, $5::int, $6::bigint)
        AND (m.ended_at IS NOT NULL OR m.ends_at <= $7::timestamptz)
@@ -771,8 +822,10 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
          SELECT o.id, o.room_id FROM talk_meetings o WHERE o.owner_id = $1::bigint AND o.repeats AND o.title ILIKE $2::text
          UNION
          SELECT i.id, i.room_id FROM talk_meetings i WHERE i.invitees @> ARRAY[$1::bigint] AND i.repeats AND i.title ILIKE $2::text
+           AND i.id NOT IN (SELECT r.meeting_id FROM meetings_removed r WHERE r.user_id = $1::bigint AND r.meeting_id IS NOT NULL)
      ) m JOIN talk_meeting_times t ON t.meeting_id = m.id
      WHERE t.held_at >= $3::timestamptz
+       AND t.id NOT IN (SELECT r.time_id FROM meetings_removed r WHERE r.user_id = $1::bigint AND r.time_id IS NOT NULL)
        AND (t.held_at, 2, t.id) < ($4::timestamptz, $5::int, $6::bigint)
        AND NOT (EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL AND c.people <> '{}')
            AND NOT EXISTS (SELECT 1 FROM talk_meeting_times later WHERE later.meeting_id = m.id AND later.held_at > t.held_at))
@@ -792,6 +845,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
        AND (o.first_start + interval '14 hours', 4, o.id) < ($4::timestamptz, $5::int, $6::bigint)
        AND o.last_end <= $7::timestamptz + interval '14 hours' AND o.last_end < o.first_start + interval '3 days'
        AND NOT starts_with(o.uid, 'appt-')
+       AND o.id NOT IN (SELECT r.object_id FROM meetings_removed r WHERE r.user_id = $1::bigint AND r.object_id IS NOT NULL)
        AND hearth_video_event(o.search_text, o.data)
        AND strpos(o.data, 'X-HEARTH-TALK-MEETING') = 0 AND strpos(o.data, 'STATUS:CANCELLED') = 0
      ORDER BY o.first_start DESC, o.id DESC LIMIT $8::int)
@@ -834,6 +888,9 @@ type MeetingsPastRow struct {
 // a value, one row by its index: as EXISTS Postgres reads the whole table
 // of times into memory instead. The events come by pim_objects_video, whose
 // condition the statement repeats.
+// What the person removed from the page is left out here and not after, so
+// that a page stays full: NOT IN reads their few rows once and leaves each
+// branch's index and order alone, which NOT EXISTS, a join, need not.
 func (q *Queries) MeetingsPast(ctx context.Context, arg MeetingsPastParams) ([]MeetingsPastRow, error) {
 	rows, err := q.db.Query(ctx, meetingsPast,
 		arg.UserID,

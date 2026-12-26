@@ -5,7 +5,7 @@
 // a finger's size on a phone. Screenshots meetings-*.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { audit, type Known } from './a11y'
-import { expectInside, isPhone, makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { atRest, expectInside, isPhone, makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { coming, past, showSamples } from './meetings-sample'
 
 test.use({ locale: 'en-GB', timezoneId: 'Europe/London' })
@@ -26,6 +26,7 @@ async function tidy(page: Page, info: TestInfo) {
   for (const card of await page.locator('.mtg .card').all()) await expectInside(card)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   if (isPhone(info)) for (const b of await page.locator('.mtg .btn').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await atRest(page)
   expect((await audit(page, info, 'meetings', known, '.mtg')).fresh).toEqual([])
 }
 
@@ -40,6 +41,22 @@ test('coming, past and one meeting, in light and dark', async ({ page, baseURL }
   await expect(page.getByRole('link', { name: 'Join Book club' })).toHaveAttribute('href', 'https://meet.example.net/book-club')
   await shotThemes(page, info, 'meetings-1-coming')
   await tidy(page, info)
+
+  // Delete, on a line: what it can mean for that one.
+  for (const [title, name, ways] of [
+    ['Book club', 'meetings-6-delete', ['Remove from Meetings', 'Delete from Calendar too']],
+    ['Kitchen plans with Sam', 'meetings-7-cancel', ['Cancel meeting', 'Delete from Calendar too']],
+    ['Annual general meeting', 'meetings-8-invited', ['Remove from Meetings']],
+  ] as const) {
+    await page.getByRole('button', { name: `Delete ${title}`, exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete' })
+    await expect(dialog.locator('.scope-choices').getByRole('button')).toHaveCount(ways.length)
+    for (const way of ways) await expect(dialog.getByRole('button', { name: way })).toBeVisible()
+    await shotThemes(page, info, name)
+    await tidy(page, info)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(dialog).toBeHidden()
+  }
 
   await page.getByRole('navigation', { name: 'Meetings' }).getByRole('link', { name: 'Past' }).click()
   await expect(page.locator('.mtg-row')).toHaveCount(past.length)

@@ -7,8 +7,9 @@
 // own, so nothing can disagree.
 //
 // A person sees the meetings they organise and those they were invited to
-// with their account here, and their own calendars' events. Having joined
-// by a link alone lists nothing. Who came is the organiser's to see. A
+// with their account here, and their own calendars' events, but for what
+// they took off their page themselves (Remove). Having joined by a link
+// alone lists nothing. Who came is the organiser's to see. A
 // recording is a file: someone invited sees it here once it is shared with
 // them in Files, and this package has no other way to give it.
 package meetings
@@ -55,6 +56,9 @@ var (
 	ErrNotFound = fault.New(404, "meeting_not_found", "That meeting is not there")
 	// ErrNotOver: only a past meeting of one's own is deleted here.
 	ErrNotOver = fault.Conflict("meeting_not_over", "This meeting is not over yet")
+	// ErrOwn: what the person holds is ended, deleted or cancelled, never
+	// only hidden from them.
+	ErrOwn = fault.Conflict("meeting_own", "End or delete this meeting instead")
 	// ErrChoice: the service named is none a meeting can be started with.
 	ErrChoice = fault.Invalid("meeting_service", "Choose a meeting service")
 )
@@ -539,7 +543,7 @@ func (s *Service) Delete(ctx context.Context, u pim.User, key string) error {
 		if d.time != 0 {
 			n, err = q.MeetingTimeDelete(ctx, store.MeetingTimeDeleteParams{ID: d.time, MeetingID: d.id, OwnerID: u.ID})
 		} else {
-			n, err = q.MeetingDelete(ctx, store.MeetingDeleteParams{ID: d.id, OwnerID: u.ID, Now: s.now()})
+			n, err = q.MeetingDelete(ctx, store.MeetingDeleteParams{ID: d.id, OwnerID: u.ID})
 		}
 		if err != nil {
 			return err
@@ -549,4 +553,27 @@ func (s *Service) Delete(ctx context.Context, u pim.User, key string) error {
 		}
 		return audit.Record(ctx, q, audit.Actor{ID: u.ID, Name: u.Username}, AuditDeleted, audit.Target{Type: "meeting", ID: d.id}, nil)
 	})
+}
+
+// Remove takes a line off the person's own page for good, and changes
+// nothing else: an event with a link of its own stays in Calendar, a
+// meeting they were invited to goes on as it was. A series goes
+// with all its times, unless the key names one of them.
+func (s *Service) Remove(ctx context.Context, u pim.User, key string) error {
+	d, err := s.Get(ctx, u, key)
+	if err != nil {
+		return err
+	}
+	row := store.MeetingRemoveParams{UserID: u.ID}
+	switch {
+	case d.src == ofEvent:
+		row.ObjectID = &d.id
+	case d.src == ofBooking || d.Organising:
+		return ErrOwn
+	case d.time != 0:
+		row.TimeID = &d.time
+	default:
+		row.MeetingID = &d.id
+	}
+	return s.q.MeetingRemove(ctx, row)
 }

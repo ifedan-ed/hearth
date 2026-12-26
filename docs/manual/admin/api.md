@@ -350,6 +350,9 @@ those they organise and those they were invited to.
   now. `service` is `talk`, `plugnmeet`, or `new:<provider>:<id>` as for
   an event's `talkMeeting`. Open the meeting's page with the `link`.
 - `DELETE /api/v1/meetings/{key}`: the organiser deletes a past meeting.
+- `POST /api/v1/meetings/{key}/remove`: takes a meeting the caller was
+  invited to, or an event of their own calendar, off their lists for good.
+  Nothing else changes.
 - `POST /api/v1/meetings/{key}/recordings/{file}/share`: the organiser
   shares a recording's file, view only, with each person invited.
 

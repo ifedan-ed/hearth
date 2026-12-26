@@ -2,7 +2,9 @@
 // whose calendar holds it, opened from the page and from its event; nobody
 // else's; Meet now, where the server makes meetings; then, answered by the
 // test, what needs meetings that are over: paging, finding, sharing a
-// recording and deleting. The pictures are meetings-look.spec's.
+// recording and deleting. Each line's Delete, with the real server: off the
+// page, out of Calendar, a series' times, a meeting made here and one
+// somebody was invited to. The pictures are meetings-look.spec's.
 import { expect, test } from '@playwright/test'
 import { api, makeUser, password, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { opened, past } from './meetings-sample'
@@ -58,6 +60,107 @@ test('coming meetings, one of them, and a meeting started now', async ({ page, c
     await expect(page.locator('.mtg-group').first().getByRole('heading', { level: 2 })).toHaveText('Now')
     await expect(page.locator('.mtg-row').first()).toContainText('Quick word')
   }
+  await a.dispose()
+  await b.dispose()
+  expect(policy).toEqual([])
+})
+
+test('every meeting can be deleted from its line and from its page', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'mtd'), other = unique(info, 'mte')
+  await makeUser(baseURL!, who, { displayName: 'Alex Morgan', email: `${who}@hearth.test` })
+  await makeUser(baseURL!, other, { displayName: 'Sam Okafor', email: `${other}@hearth.test` })
+  const a = await api(baseURL!, who, password), b = await api(baseURL!, other, password)
+  await a.call('PUT', '/me/timezone', { timeZone: 'UTC' })
+  const cal = (await a.call('GET', '/pim/collections?kind=calendar')).collections[0].id
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+  const event = (title: string, days: number, more: object = { location: 'https://teams.microsoft.com/l/meetup-join/19' }) =>
+    a.call('POST', `/pim/calendars/${cal}/events`, { title, start: `${day(days)}T14:00:00`, end: `${day(days)}T14:30:00`, timeZone: 'UTC', ...more })
+  const inCalendar = async () => ((await a.call('GET', `/pim/events?from=${day(-3)}T00:00:00Z&to=${day(12)}T00:00:00Z`)).events as { title: string; start: string }[])
+    .map((e) => `${e.title} ${e.start.slice(0, 10)}`)
+  await event('Supplier review', 2)
+  await event('Roof survey', 3)
+  await event('Weekly numbers', 1, { url: 'https://teams.microsoft.com/l/meetup-join/20', rrule: 'FREQ=WEEKLY' })
+  await event('Budget call', -2)
+  const policy = watchPolicy(page)
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto('/meetings')
+  const rows = page.locator('.mtg-row'), dialog = page.getByRole('dialog', { name: 'Delete' })
+  const row = (title: string) => rows.filter({ hasText: title })
+  const bin = (title: string) => page.getByRole('button', { name: `Delete ${title}`, exact: true })
+  await expect(rows).toHaveCount(3)
+
+  // By the keyboard: opened, left with Escape, opened again. Off the page
+  // it stays in Calendar.
+  await bin('Supplier review').focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('button', { name: 'Remove from Meetings' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(bin('Supplier review')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button', { name: 'Remove from Meetings' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(dialog).toBeHidden()
+  expect(await inCalendar()).toContain(`Supplier review ${day(2)}`)
+  await page.reload()
+  await expect(rows).toHaveCount(2)
+
+  // Out of Calendar too, from its own page.
+  await row('Roof survey').getByRole('link', { name: 'Roof survey', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Delete from Calendar too' }).click()
+  await expect(page).toHaveURL(/\/meetings$/)
+  await expect(rows).toHaveCount(1)
+  expect((await inCalendar()).join()).not.toContain('Roof survey')
+
+  // A series asks which ones, as Calendar does: this one, then all.
+  await bin('Weekly numbers').click()
+  await dialog.getByRole('button', { name: 'Delete from Calendar too' }).click()
+  await expect(dialog.getByText('This event repeats. Which ones?')).toBeVisible()
+  await dialog.getByRole('button', { name: 'This event', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  expect((await inCalendar()).filter((e) => e.startsWith('Weekly'))).toEqual([`Weekly numbers ${day(8)}`])
+  await bin('Weekly numbers').click()
+  await dialog.getByRole('button', { name: 'Delete from Calendar too' }).click()
+  await dialog.getByRole('button', { name: 'All events' }).click()
+  await expect(page.getByText('No coming meetings')).toBeVisible()
+
+  // A past one.
+  await page.goto('/meetings/past')
+  await bin('Budget call').click()
+  await dialog.getByRole('button', { name: 'Remove from Meetings' }).click()
+  await expect(page.getByText('No past meetings')).toBeVisible()
+  expect(await inCalendar()).toEqual([`Budget call ${day(-2)}`, `Supplier review ${day(2)}`])
+
+  // Made in Hearth, where the server makes meetings: the one invited takes
+  // it off their list alone; its organiser cancels it for everyone.
+  if ((await a.call('GET', '/appointments/pages')).talkMeetings) {
+    const invited = { talkMeeting: 'new', attendees: [{ email: `${other}@hearth.test` }] }
+    const titles = async (p: typeof a) => ((await p.call('GET', '/meetings/coming')).meetings as { title: string }[]).map((m) => m.title)
+    await event('Garden plans', 2, invited)
+    await event('Kitchen plans', 3, invited)
+    await event('Paint colours', 4, invited)
+    await expect.poll(() => titles(b)).toEqual(['Garden plans', 'Kitchen plans', 'Paint colours'])
+    await page.goto('/meetings')
+    await bin('Kitchen plans').click()
+    await dialog.getByRole('button', { name: 'Cancel meeting' }).click()
+    await expect(rows).toHaveCount(2)
+    expect(await inCalendar()).toContain(`Kitchen plans ${day(3)}`)
+    await bin('Paint colours').click()
+    await dialog.getByRole('button', { name: 'Delete from Calendar too' }).click()
+    await expect(rows).toHaveCount(1)
+    await expect.poll(() => titles(b)).toEqual(['Garden plans'])
+    await page.context().clearCookies()
+    await signIn(page, other, password)
+    await signedIn(page)
+    await page.goto('/meetings')
+    await bin('Garden plans').click()
+    await expect(dialog.locator('.scope-choices').getByRole('button')).toHaveCount(1)
+    await dialog.getByRole('button', { name: 'Remove from Meetings' }).click()
+    await expect(page.getByText('No coming meetings')).toBeVisible()
+    expect(await titles(a)).toEqual(['Garden plans'])
+  } else info.annotations.push({ type: 'not tried', description: 'meetings made in Hearth: this server makes none' })
   await a.dispose()
   await b.dispose()
   expect(policy).toEqual([])

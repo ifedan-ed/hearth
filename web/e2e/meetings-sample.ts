@@ -48,6 +48,6 @@ export async function showSamples(page: Page, lists: { coming: object[]; past: o
     if (last === 'coming' || last === 'past') return r.fulfill({ json: { meetings: lists[last], zone: 'Europe/London' } })
     // Another than the one written out above: as its line has it.
     const m = [...past, ...coming].find((x) => x.key === last && x.key !== opened.key)
-    return r.fulfill({ json: m ? { ...opened, ...m, files: [], came: opened.came.slice(0, 3), past: past.includes(m) } : opened })
+    return r.fulfill({ json: m ? { ...opened, ...m, files: [], came: opened.came.slice(0, 3), past: past.includes(m), canDelete: past.includes(m) && m.organising } : opened })
   })
 }

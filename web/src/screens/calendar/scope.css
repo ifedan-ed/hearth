@@ -1,0 +1,3 @@
+/* A dialog's choices one under the other (Scope.tsx; Meetings' Delete). */
+.scope-choices { display: flex; flex-direction: column; gap: 8px; }
+.scope-choices .btn { justify-content: flex-start; }

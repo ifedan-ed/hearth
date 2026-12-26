@@ -36,7 +36,20 @@ func TestProbeMeetings(t *testing.T) {
 	exec(t, pool, `INSERT INTO talk_meeting_times (meeting_id, held_at, seen_at) SELECT id, starts_at, starts_at FROM talk_meetings WHERE ended_at IS NOT NULL`)
 	exec(t, pool, `INSERT INTO talk_meeting_people (time_id, user_id) SELECT t.id, u FROM talk_meeting_times t JOIN talk_meetings m ON m.id = t.meeting_id
 		CROSS JOIN LATERAL (SELECT DISTINCT unnest(m.invitees || m.owner_id) AS u) p`)
-	exec(t, pool, `VACUUM (ANALYZE) talk_meetings, talk_meeting_times, talk_meeting_people`)
+	// Today's schema, and what the first account took off its page: 200 of
+	// its events, 100 meetings it was invited to and 50 times. Every other
+	// account took off half of its events.
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `INSERT INTO meetings_removed (user_id, object_id) SELECT p.owner_id, o.id FROM pim_objects o JOIN pim_collections p ON p.id = o.collection_id
+		WHERE p.owner_id = (SELECT min(id) FROM users) ORDER BY o.id LIMIT 200`)
+	exec(t, pool, `INSERT INTO meetings_removed (user_id, meeting_id) SELECT (SELECT min(id) FROM users), id FROM talk_meetings
+		WHERE invitees @> ARRAY[(SELECT min(id) FROM users)] ORDER BY id DESC LIMIT 100`)
+	exec(t, pool, `INSERT INTO meetings_removed (user_id, time_id) SELECT (SELECT min(id) FROM users), id FROM talk_meeting_times ORDER BY id LIMIT 50`)
+	exec(t, pool, `INSERT INTO meetings_removed (user_id, object_id) SELECT p.owner_id, o.id FROM pim_objects o JOIN pim_collections p ON p.id = o.collection_id
+		WHERE p.owner_id <> (SELECT min(id) FROM users) AND o.id % 2 = 0`)
+	exec(t, pool, `VACUUM (ANALYZE) talk_meetings, talk_meeting_times, talk_meeting_people, meetings_removed`)
 
 	r := &probeRead{Pool: pool}
 	q := store.New(r)
@@ -45,7 +58,7 @@ func TestProbeMeetings(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Not talk_calls: none are going on here, and an empty table is read whole.
-	tables := []string{"talk_meetings", "talk_meeting_times", "talk_meeting_people", "appt_bookings", "pim_objects"}
+	tables := []string{"talk_meetings", "talk_meeting_times", "talk_meeting_people", "appt_bookings", "pim_objects", "meetings_removed"}
 	// The statement as measured, then with the plan Postgres keeps for a
 	// prepared one, which no parameter's value can help.
 	both := func(name string) {

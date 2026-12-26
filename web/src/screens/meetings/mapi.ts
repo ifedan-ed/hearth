@@ -21,8 +21,16 @@ export const mapi = {
   get: (key: string) => api<Detail>('GET', `/meetings/${enc(key)}`),
   start: (body: Schemas['MeetNowInputBody']) => api<Schemas['MeetNowOutputBody']>('POST', '/meetings', body),
   remove: (key: string) => api('DELETE', `/meetings/${enc(key)}`),
+  hide: (key: string) => api('POST', `/meetings/${enc(key)}/remove`),
   shareRecording: (key: string, file: number) => api<Detail>('POST', `/meetings/${enc(key)}/recordings/${file}/share`),
 }
+
+// has: the person has this app. One that is switched off is no place to go.
+export const has = (id: string) => !!currentBoot()?.apps?.some((a) => a.id === id)
+
+// bookingPage is where a meeting's booking is kept, '' without one.
+export const bookingPage = (m: Pick<Detail, 'booking' | 'past'>) =>
+  m.booking && has('appointments') ? `/appointments/bookings${m.past ? '/past' : ''}?booking=${m.booking}` : ''
 
 export const zoneOf = (z: string | undefined) => (z && validZone(z) ? z : browserZone())
 

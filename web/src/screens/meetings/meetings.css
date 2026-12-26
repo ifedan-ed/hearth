@@ -28,9 +28,10 @@
 .mtg-title:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
 .mtg-line { display: flex; align-items: center; gap: 6px; }
 .mtg-line .icon, .mtg-line svg { flex: none; }
-:is(.mtg-row, .mtg-rec) > :is(.btn, .badge) { position: relative; flex: none; }
+:is(.mtg-row, .mtg-rec) > :is(.btn, .badge, .icon-btn) { position: relative; flex: none; }
 .mtg-row > .badge { gap: 4px; pointer-events: none; }
 .mtg-join { min-width: 84px; justify-content: center; }
+.mtg-row > .icon-btn { margin-inline: -8px; color: var(--muted); }
 .mtg-was .mtg-title { font-weight: 500; }
 .mtg-find { max-width: 320px; margin-bottom: 20px; }
 .mtg-more { justify-content: center; }
@@ -47,7 +48,10 @@
 .mtg-people li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; overflow-wrap: anywhere; }
 .mtg-people .muted { font-size: var(--font-size-200); }
 .mtg-none { margin: 0; padding-inline: 4px; }
-.mtg-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* Delete's choices (RemoveMeeting.tsx): what is done, and under it what stays. */
+.btn.mtg-choice { height: auto; min-height: 44px; padding-block: 8px; text-align: start; }
+.mtg-choice span { display: flex; flex-direction: column; }
+.mtg-choice small { color: var(--muted); font-size: var(--font-size-200); font-weight: 400; line-height: var(--line-height-200); }
 /* Past meetings and the one open beside them (Meetings.tsx, WIDE): the
    list scrolls with the page, the meeting stays and scrolls by itself. */
 .mtg .app-page:has(.mtg-split) { max-width: 1360px; }
@@ -58,6 +62,8 @@
 @media (max-width: 640px) {
   .mtg-row, .mtg-rec { gap: 12px; padding: 10px 12px; }
   .mtg-when { flex-basis: 3.75rem; }
+  .mtg-join { min-width: 0; padding-inline: 12px; }
+  .mtg-join .icon { display: none; }
   .mtg-find { max-width: none; }
   /* The header names the app already: the lists start with their tabs,
      and the page's button stands under them. */

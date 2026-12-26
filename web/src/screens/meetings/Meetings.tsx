@@ -17,11 +17,12 @@ import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
-import { Badge, Button, Empty, ErrorText, Loading, Page, useAction } from '../../ui/ui'
+import { Badge, Button, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
 import { addDays, dayOf, format, time, wallAt } from '../calendar/tz'
 import { ASK } from '../shared/MeetingLink'
 import { JoinButton } from './JoinButton'
 import { MeetingDetail } from './MeetingDetail'
+import { RemoveMeeting } from './RemoveMeeting'
 import { StartMeeting } from './StartMeeting'
 import { dayName, lengthText, mapi, serviceName, zoneOf, type List, type Meeting } from './mapi'
 import './meetings.css'
@@ -99,6 +100,7 @@ function Coming() {
   const { data, error, reload } = useData(mapi.coming)
   useUsable(!!data || !!error)
   const [starting, setStarting] = useState(false)
+  const [removing, setRemoving] = useState<Meeting | null>(null)
   // Coming back to the tab, or a minute gone: what is on now changes by
   // itself, and a link that ended must not wait there to be pressed. A
   // meeting still being prepared is asked about sooner.
@@ -130,14 +132,21 @@ function Coming() {
                 </span>
                 <What m={m} />
                 <JoinButton m={m} primary={m.now || (i === 0 && j === 0)} />
+                <Bin m={m} onClick={() => setRemoving(m)} />
               </li>
             ))}
           </ul>
         </section>
       ))}
+      <RemoveMeeting m={removing} onClose={() => setRemoving(null)} onDone={() => { setRemoving(null); void reload() }} />
       {starting && <StartMeeting onClose={() => setStarting(false)} onStarted={() => { setStarting(false); void reload() }} />}
     </Page>
   )
+}
+
+// Bin is a line's Delete: the dialog says what that can mean here.
+function Bin({ m, onClick }: { m: Meeting; onClick: () => void }) {
+  return <IconButton icon="trash" label={`Delete ${m.title}`} aria-haspopup="dialog" onClick={onClick} />
 }
 
 // What is a meeting's name, the way to all about it, and under it who
@@ -183,6 +192,15 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
     // Another search meanwhile: its list is not this one's.
     setData((now) => (now === data ? { ...page, meetings: [...data.meetings, ...page.meetings] } : now))
   })
+  const [removing, setRemoving] = useState<Meeting | null>(null)
+  // One is gone: the list stays as long as it was, and the one opened
+  // beside it closes when it was that.
+  const gone = (key: string) => {
+    setRemoving(null)
+    wanted.current = (data?.meetings.length ?? 1) - 1
+    if (key === open) navigate('/meetings/past', true, true)
+    void reload()
+  }
   const zone = zoneOf(data?.zone)
   const months = useMemo(
     () => grouped(data?.meetings ?? [], (m) => format(Date.parse(m.start), zone, { month: 'long', year: 'numeric' })), [data, zone])
@@ -208,6 +226,7 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
                 </span>
                 <What m={m} past wide={wide} shown={m.key === shown} more={[m.people ? `${m.people} ${m.service === 'talk' ? 'came' : 'joined'}` : '']} />
                 {!!m.recordings && <Badge><Icon name="film" size={16} />{m.recordings > 1 ? `${m.recordings} recordings` : 'Recording'}</Badge>}
+                <Bin m={m} onClick={() => setRemoving(m)} />
               </li>
             ))}
           </ul>
@@ -224,8 +243,9 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
           keeps the focus while a search finds nothing. */}
       <div className={shown && 'mtg-split'}>
         <div>{list}</div>
-        {shown && <MeetingDetail key={shown} id={shown} pane onDeleted={() => { navigate('/meetings/past', true, true); void reload() }} />}
+        {shown && <MeetingDetail key={shown} id={shown} pane onDeleted={() => gone(shown)} />}
       </div>
+      <RemoveMeeting m={removing} onClose={() => setRemoving(null)} onDone={() => gone(removing!.key)} />
     </Page>
   )
 }

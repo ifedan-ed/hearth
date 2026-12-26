@@ -274,12 +274,25 @@ with you in Files. It is an ordinary share, for viewing only: change it
 or take it back in Files, as in [Sharing](sharing.md). To give a
 recording to somebody else, share the file itself.
 
-## Deleting a past meeting
+## Deleting a meeting
 
-The organiser can delete a past meeting: open it and select Delete. Who
-came is deleted with it. The calendar event, the booking and the
-recordings stay. Bookings are deleted in Appointments, and events with a
-link of your own in Calendar.
+Select Delete, the bin beside the meeting, or Delete on the meeting's own
+page. What you can choose depends on the meeting:
+
+- An event with a link of your own: Remove from Meetings keeps it in
+  Calendar and takes it off this page for good, a repeating event with all
+  its times. Delete from Calendar too deletes the event. If it repeats,
+  choose This event, This and following, or All events.
+- A coming meeting you organise in Hearth: Cancel meeting, or End meeting
+  while it is on, closes it for everyone and keeps the event in Calendar.
+  Delete from Calendar too deletes the event as well, and the people
+  invited are told as when you delete it in Calendar.
+- A meeting you were invited to: Remove from Meetings takes it off your
+  list only. The meeting goes on, and the event stays in your calendar.
+- A booking: Cancel in Appointments, or Delete in Appointments for a past
+  one, opens it there.
+- A past meeting you organised: Delete takes it off everyone's list, with
+  who came. The calendar event, the booking and the recordings stay.
 
 ## What Hearth keeps
 

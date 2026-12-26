@@ -292,6 +292,119 @@ func TestMeetingsPage(t *testing.T) {
 	sql(`DELETE FROM users WHERE id = $1`, a.p.User)
 }
 
+// Every line can be taken off its person's own page (Remove): an event of
+// their calendar and a meeting they were invited to, coming or past, a
+// series with all its times. It stays gone, for them alone, and what it
+// names stays. What they organise is ended or deleted instead, also when
+// it was ended before its time was up.
+func TestMeetingsRemove(t *testing.T) {
+	e, _ := callsEnv(t)
+	ctx := t.Context()
+	a, b := newTalker(t, e, "alice"), newTalker(t, e, "bob")
+	e.setProfile("bob", "Bob Member", "bob@example.org")
+	calendar := func(tk *talker) string {
+		return fmt.Sprint(int64(must(t, tk.do("GET", "/api/v1/pim/collections?kind=calendar", nil), 200).body["collections"].([]any)[0].(map[string]any)["id"].(float64)))
+	}
+	cal := "/api/v1/pim/calendars/" + calendar(a) + "/events"
+	event := func(title string, days int, more map[string]any) string {
+		day := time.Now().UTC().AddDate(0, 0, days).Format("2006-01-02")
+		in := map[string]any{"title": title, "start": day + "T10:00:00", "end": day + "T11:00:00", "timeZone": "UTC"}
+		for k, v := range more {
+			in[k] = v
+		}
+		return cal + "/" + must(t, a.do("POST", cal, in), 201).body["uri"].(string)
+	}
+	sql := func(q string, args ...any) {
+		t.Helper()
+		if _, err := e.app.Pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func(tk *talker, key string, want int) {
+		t.Helper()
+		must(t, tk.do("POST", "/api/v1/meetings/"+key+"/remove", nil), want)
+	}
+	link := func(rule string) map[string]any {
+		return map[string]any{"location": "https://teams.microsoft.com/l/meetup-join/19", "rrule": rule}
+	}
+	key := func(tk *talker, path, title string) string {
+		t.Helper()
+		return meetingNamed(t, tk, path, title)["key"].(string)
+	}
+
+	// Events with a link of their own: one to come, one that repeats, one over.
+	one, weekly := event("One", 2, link("")), event("Weekly", 1, link("FREQ=WEEKLY"))
+	event("Over", -3, link(""))
+	event("Stays", 3, link(""))
+	sameMeetings(t, "coming", meetingTitles(t, a, "coming"), "Weekly", "One", "Stays")
+	for path, titles := range map[string][]string{"coming": {"One", "Weekly"}, "past": {"Over"}} {
+		for _, title := range titles {
+			k := key(a, path, title)
+			remove(b, k, 404)
+			remove(a, k, 204)
+			must(t, a.do("GET", "/api/v1/meetings/"+k, nil), 404)
+			remove(a, k, 404)
+		}
+	}
+	sameMeetings(t, "coming after", meetingTitles(t, a, "coming"), "Stays")
+	sameMeetings(t, "past after", meetingTitles(t, a, "past"))
+	// They stay in Calendar, and off the page when changed or moved to
+	// another calendar.
+	ev := must(t, a.do("GET", one, nil), 200).body
+	ev["title"] = "One, renamed"
+	must(t, a.do("PUT", one, map[string]any{"event": ev, "scope": "all"}), 200)
+	other := must(t, a.do("POST", "/api/v1/pim/collections", map[string]any{"kind": "calendar", "name": "Other"}), 201).body["id"].(float64)
+	must(t, a.do("POST", weekly+"/move", map[string]any{"to": other}), 200)
+	sameMeetings(t, "coming after changes", meetingTitles(t, a, "coming"), "Stays")
+
+	// Meetings made here, with Bob invited: his list alone changes.
+	with := func(rule string) map[string]any {
+		return map[string]any{"talkMeeting": "new", "rrule": rule, "attendees": []map[string]any{{"email": "bob@example.org"}}}
+	}
+	event("Plan", 4, with(""))
+	event("Series", -13, with("FREQ=WEEKLY"))
+	sql(`INSERT INTO talk_meeting_times (meeting_id, held_at) SELECT id, now() - d * interval '1 day' FROM talk_meetings, unnest(ARRAY[13, 6]) d WHERE title = 'Series'`)
+	sameMeetings(t, "bob's past", meetingTitles(t, b, "past"), "Series", "Series")
+	remove(b, key(b, "past", "Series"), 204)
+	sameMeetings(t, "bob's past without one time", meetingTitles(t, b, "past"), "Series")
+	sameMeetings(t, "the series goes on for bob", meetingTitles(t, b, "coming"), "Series", "Plan")
+	remove(b, key(b, "coming", "Series"), 204)
+	remove(b, key(b, "coming", "Plan"), 204)
+	sameMeetings(t, "bob's coming, all removed", meetingTitles(t, b, "coming"))
+	sameMeetings(t, "bob's past, the series removed", meetingTitles(t, b, "past"))
+	sameMeetings(t, "alice's coming", meetingTitles(t, a, "coming"), "Series", "Stays", "Plan")
+	sameMeetings(t, "alice's past", meetingTitles(t, a, "past"), "Series", "Series")
+	remove(a, key(a, "coming", "Plan"), 409)
+	remove(a, key(a, "past", "Series"), 409)
+
+	// Ended by its organiser before its time was up: over, and deleted at once.
+	tok := must(t, a.do("POST", "/api/v1/meetings", map[string]any{"title": "Quick word", "service": "talk"}), 201).body["token"].(string)
+	sql(`INSERT INTO talk_meeting_times (meeting_id) SELECT id FROM talk_meetings WHERE token = $1`, tok)
+	must(t, a.do("POST", "/api/v1/talk/meet/"+tok+"/end", nil), 204)
+	k := key(a, "past", "Quick word")
+	if d := must(t, a.do("GET", "/api/v1/meetings/"+k, nil), 200).body; d["canDelete"] != true {
+		t.Fatalf("ended early: %v", d)
+	}
+	must(t, a.do("DELETE", "/api/v1/meetings/"+k, nil), 204)
+	sameMeetings(t, "deleted", meetingTitles(t, a, "past"), "Series", "Series")
+
+	// What was removed goes with the event, the meeting and the person.
+	left := func(want int) {
+		t.Helper()
+		var n int
+		if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM meetings_removed`).Scan(&n); err != nil || n != want {
+			t.Fatalf("%d rows of what was removed, want %d: %v", n, want, err)
+		}
+	}
+	left(6)
+	must(t, a.do("DELETE", one, nil), 204)
+	left(5)
+	sql(`DELETE FROM talk_meetings WHERE title = 'Series'`)
+	left(3)
+	sql(`DELETE FROM users WHERE id = $1`, b.p.User)
+	left(2)
+}
+
 // A long history comes a page at a time, each meeting once and newest
 // first over all the places meetings are kept, equal times included.
 func TestMeetingsPaging(t *testing.T) {
@@ -323,6 +436,12 @@ func TestMeetingsPaging(t *testing.T) {
 	if _, err := e.app.Pool.Exec(ctx, `ANALYZE talk_meetings`); err != nil {
 		t.Fatal(err)
 	}
+	// Forty of the newest she was invited to are off her page: the pages
+	// stay full without them.
+	if _, err := e.app.Pool.Exec(ctx, `INSERT INTO meetings_removed (user_id, meeting_id)
+		SELECT $1::bigint, id FROM talk_meetings WHERE invitees @> ARRAY[$1::bigint] ORDER BY starts_at DESC LIMIT 40`, a.p.User); err != nil {
+		t.Fatal(err)
+	}
 	seen := map[string]bool{}
 	last, after, pages := time.Now(), "", 0
 	began := time.Now()
@@ -330,6 +449,9 @@ func TestMeetingsPaging(t *testing.T) {
 	for {
 		r := must(t, a.do("GET", "/api/v1/meetings/past?after="+after, nil), 200).body
 		pages++
+		if n := len(r["meetings"].([]any)); n != 30 && r["next"] != nil {
+			t.Fatalf("page %d has %d", pages, n)
+		}
 		for _, x := range r["meetings"].([]any) {
 			m := x.(map[string]any)
 			at, err := time.Parse(time.RFC3339Nano, m["start"].(string))
@@ -349,7 +471,7 @@ func TestMeetingsPaging(t *testing.T) {
 		}
 	}
 	t.Logf("%d meetings in %d pages, %v a page", len(seen), pages, time.Since(began)/time.Duration(pages))
-	if len(seen) != 4000+3+1 || links != 1 || booked != 3 {
+	if len(seen) != 4000-40+3+1 || links != 1 || booked != 3 {
 		t.Fatalf("%d meetings, %d with a link, %d booked", len(seen), links, booked)
 	}
 	must(t, a.do("GET", "/api/v1/meetings/past?after=nonsense", nil), 422)

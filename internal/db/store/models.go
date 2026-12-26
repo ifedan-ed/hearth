@@ -1415,6 +1415,13 @@ type MeetingSetting struct {
 	UpdatedAt     time.Time
 }
 
+type MeetingsRemoved struct {
+	UserID    int64
+	MeetingID *int64
+	TimeID    *int64
+	ObjectID  *int64
+}
+
 type MountPoint struct {
 	UserID     int64
 	StorageKey string

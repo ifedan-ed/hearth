@@ -109,6 +109,12 @@ func (s *Server) registerMeetings() {
 			return &empty{}, s.meetings.Delete(ctx, puser(principal(ctx)), in.Key)
 		})
 
+	register(s, huma.Operation{OperationID: "meetings-remove", Method: http.MethodPost, Path: "/meetings/{key}/remove", Tags: tags,
+		Summary: "Take a meeting you were invited to, or an event of your calendar, off your Meetings page; nothing else changes"}, Browser,
+		func(ctx context.Context, in *meetingKeyInput) (*empty, error) {
+			return &empty{}, s.meetings.Remove(ctx, puser(principal(ctx)), in.Key)
+		})
+
 	register(s, huma.Operation{OperationID: "meetings-share-recording", Method: http.MethodPost, Path: "/meetings/{key}/recordings/{file}/share", Tags: tags,
 		Summary: "Share a recording of your meeting with the people invited: an ordinary share of the file, view only"}, Member,
 		func(ctx context.Context, in *meetingShareInput) (*meetingOutput, error) {

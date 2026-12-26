@@ -1,6 +1,7 @@
 package meetings
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -60,6 +61,9 @@ func (s *Service) Get(ctx context.Context, u pim.User, key string) (MeetingDetai
 		return d, ErrNotFound
 	}
 	d.Meeting = m
+	if gone, err := s.removed(ctx, u, d.Meeting); err != nil || gone {
+		return MeetingDetail{}, cmp.Or[error](err, ErrNotFound)
+	}
 	switch r.src {
 	case ofBooking:
 		k := b.bookings[r.id]
@@ -77,6 +81,20 @@ func (s *Service) Get(ctx context.Context, u pim.User, key string) (MeetingDetai
 		return d, nil
 	}
 	return d, s.hearthDetail(ctx, u, b.hearth[m.id], &d)
+}
+
+// removed says whether the person took this line off their page (Remove).
+func (s *Service) removed(ctx context.Context, u pim.User, m Meeting) (bool, error) {
+	row := store.MeetingRemovedParams{UserID: u.ID}
+	switch m.src {
+	case ofEvent:
+		row.ObjectID = m.id
+	case ofHearth, ofSeries:
+		row.MeetingID, row.TimeID = m.id, m.time
+	default:
+		return false, nil
+	}
+	return s.q.MeetingRemoved(ctx, row)
 }
 
 // over says whether a meeting named by its key is a past one, as
@@ -152,7 +170,7 @@ func (s *Service) hearthDetail(ctx context.Context, u pim.User, in talk.MeetingI
 				d.Came = append(d.Came, MeetingPerson{Name: p.Name, Guest: p.Guest})
 			}
 		}
-		d.CanDelete = d.Past && (d.time != 0 || !in.Repeats && in.Ends != nil && !in.Ends.After(s.now()))
+		d.CanDelete = d.Past && (d.time != 0 || !in.Repeats)
 	}
 	return s.recordings(ctx, u, in, d)
 }

@@ -17,6 +17,9 @@
 -- a value, one row by its index: as EXISTS Postgres reads the whole table
 -- of times into memory instead. The events come by pim_objects_video, whose
 -- condition the statement repeats.
+-- What the person removed from the page is left out here and not after, so
+-- that a page stays full: NOT IN reads their few rows once and leaves each
+-- branch's index and order alone, which NOT EXISTS, a join, need not.
 -- name: MeetingsPast :many
 SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at FROM (
     (SELECT 1 AS src, m.id, m.starts_at AS at FROM talk_meetings m
@@ -31,6 +34,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
     (SELECT 1, m.id, m.starts_at FROM talk_meetings m
      WHERE m.invitees @> ARRAY[sqlc.arg(user_id)::bigint] AND m.owner_id <> sqlc.arg(user_id)::bigint
        AND NOT m.repeats AND m.ends_at IS NOT NULL AND m.title ILIKE sqlc.arg(title_like)::text
+       AND m.id NOT IN (SELECT r.meeting_id FROM meetings_removed r WHERE r.user_id = sqlc.arg(user_id)::bigint AND r.meeting_id IS NOT NULL)
        AND m.starts_at >= sqlc.arg(since)::timestamptz
        AND (m.starts_at, 1, m.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_src)::int, sqlc.arg(before_id)::bigint)
        AND (m.ended_at IS NOT NULL OR m.ends_at <= sqlc.arg(now)::timestamptz)
@@ -43,8 +47,10 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
          SELECT o.id, o.room_id FROM talk_meetings o WHERE o.owner_id = sqlc.arg(user_id)::bigint AND o.repeats AND o.title ILIKE sqlc.arg(title_like)::text
          UNION
          SELECT i.id, i.room_id FROM talk_meetings i WHERE i.invitees @> ARRAY[sqlc.arg(user_id)::bigint] AND i.repeats AND i.title ILIKE sqlc.arg(title_like)::text
+           AND i.id NOT IN (SELECT r.meeting_id FROM meetings_removed r WHERE r.user_id = sqlc.arg(user_id)::bigint AND r.meeting_id IS NOT NULL)
      ) m JOIN talk_meeting_times t ON t.meeting_id = m.id
      WHERE t.held_at >= sqlc.arg(since)::timestamptz
+       AND t.id NOT IN (SELECT r.time_id FROM meetings_removed r WHERE r.user_id = sqlc.arg(user_id)::bigint AND r.time_id IS NOT NULL)
        AND (t.held_at, 2, t.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_src)::int, sqlc.arg(before_id)::bigint)
        AND NOT (EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL AND c.people <> '{}')
            AND NOT EXISTS (SELECT 1 FROM talk_meeting_times later WHERE later.meeting_id = m.id AND later.held_at > t.held_at))
@@ -64,6 +70,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
        AND (o.first_start + interval '14 hours', 4, o.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_src)::int, sqlc.arg(before_id)::bigint)
        AND o.last_end <= sqlc.arg(now)::timestamptz + interval '14 hours' AND o.last_end < o.first_start + interval '3 days'
        AND NOT starts_with(o.uid, 'appt-')
+       AND o.id NOT IN (SELECT r.object_id FROM meetings_removed r WHERE r.user_id = sqlc.arg(user_id)::bigint AND r.object_id IS NOT NULL)
        AND hearth_video_event(o.search_text, o.data)
        AND strpos(o.data, 'X-HEARTH-TALK-MEETING') = 0 AND strpos(o.data, 'STATUS:CANCELLED') = 0
      ORDER BY o.first_start DESC, o.id DESC LIMIT sqlc.arg(n)::int)
@@ -84,6 +91,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
     UNION ALL
     (SELECT 1, m.id, m.starts_at FROM talk_meetings m
      WHERE m.invitees @> ARRAY[sqlc.arg(user_id)::bigint] AND m.owner_id <> sqlc.arg(user_id)::bigint AND m.ended_at IS NULL AND m.room_id IS NOT NULL
+       AND m.id NOT IN (SELECT r.meeting_id FROM meetings_removed r WHERE r.user_id = sqlc.arg(user_id)::bigint AND r.meeting_id IS NOT NULL)
        AND (m.expires_at IS NULL OR m.expires_at > sqlc.arg(now)::timestamptz)
        AND (m.repeats OR (m.starts_at > sqlc.arg(now)::timestamptz - interval '7 days' AND m.ends_at IS NOT NULL
          AND (m.ends_at > sqlc.arg(now)::timestamptz OR EXISTS (SELECT 1 FROM talk_calls c WHERE c.room_id = m.room_id AND c.ended_at IS NULL AND c.people <> '{}'))))
@@ -98,6 +106,7 @@ SELECT seen.src::int AS src, seen.id::bigint AS id, seen.at::timestamptz AS at F
      WHERE p.owner_id = sqlc.arg(user_id)::bigint AND p.kind = 'calendar' AND o.component = 'VEVENT'
        AND o.first_start < sqlc.arg(now)::timestamptz + interval '400 days' AND (o.last_end IS NULL OR o.last_end > sqlc.arg(now)::timestamptz)
        AND NOT starts_with(o.uid, 'appt-')
+       AND o.id NOT IN (SELECT r.object_id FROM meetings_removed r WHERE r.user_id = sqlc.arg(user_id)::bigint AND r.object_id IS NOT NULL)
        AND hearth_video_event(o.search_text, o.data)
        AND strpos(o.data, 'X-HEARTH-TALK-MEETING') = 0
      ORDER BY o.first_start, o.id LIMIT 500)
@@ -203,11 +212,11 @@ SELECT * FROM appt_bookings WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND owner_id
 -- name: MeetingBooking :one
 SELECT id FROM appt_bookings WHERE owner_id = sqlc.arg(owner_id)::bigint AND event_uid = sqlc.arg(uid)::text AND meeting = sqlc.arg(token)::text;
 
--- Deleting a past meeting, by its organiser: one whose time is up and that
--- has ended. Who came goes with it; recordings stay in Files.
+-- Deleting a past meeting, by its organiser: one that has ended. Who came
+-- goes with it; recordings stay in Files.
 -- name: MeetingDelete :execrows
 DELETE FROM talk_meetings WHERE id = sqlc.arg(id)::bigint AND owner_id = sqlc.arg(owner_id)::bigint AND NOT repeats
-  AND ended_at IS NOT NULL AND ends_at <= sqlc.arg(now)::timestamptz;
+  AND ended_at IS NOT NULL;
 
 -- One time of the organiser's series.
 -- name: MeetingTimeDelete :execrows
@@ -219,3 +228,14 @@ WHERE t.id = sqlc.arg(id)::bigint AND m.id = t.meeting_id AND m.id = sqlc.arg(me
 -- name: MeetingOpenUntil :execrows
 UPDATE talk_meetings SET until_at = sqlc.arg(until_at)::timestamptz, expires_at = sqlc.arg(until_at)::timestamptz
 WHERE token = sqlc.arg(token)::text AND owner_id = sqlc.arg(owner_id)::bigint AND ended_at IS NULL;
+
+-- Taken off the person's own page: one of a meeting with all its times, one
+-- time of a series, or an event.
+-- name: MeetingRemove :exec
+INSERT INTO meetings_removed (user_id, meeting_id, time_id, object_id)
+VALUES (sqlc.arg(user_id)::bigint, sqlc.narg(meeting_id), sqlc.narg(time_id), sqlc.narg(object_id)) ON CONFLICT DO NOTHING;
+
+-- Whether one of them, named by its key, was.
+-- name: MeetingRemoved :one
+SELECT EXISTS (SELECT 1 FROM meetings_removed WHERE user_id = sqlc.arg(user_id)::bigint
+  AND (meeting_id = sqlc.arg(meeting_id)::bigint OR time_id = sqlc.arg(time_id)::bigint OR object_id = sqlc.arg(object_id)::bigint))::boolean;
