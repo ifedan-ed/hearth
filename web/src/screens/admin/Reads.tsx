@@ -7,7 +7,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
-import type { Pages } from '../../ui/pager'
+import type { Pages } from '../../ui/find'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, Loading, useAction } from '../../ui/ui'
 
 type Read = Schemas['Read']

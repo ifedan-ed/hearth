@@ -5,7 +5,7 @@
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { useRows } from '../../ui/pager'
+import { useRows } from '../../ui/find'
 import { ask, Badge, Button, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
 import type { Schemas } from '../../api/client'
 import { sapi, statusWords, type Draft, type Request } from './sapi'

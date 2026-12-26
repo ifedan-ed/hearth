@@ -4,7 +4,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../../api/client'
 import { Icon } from '../../../../ui/icons'
-import { useRows } from '../../../../ui/pager'
+import { useRows } from '../../../../ui/find'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, useAction } from '../../../../ui/ui'
 import { dayOf, firstOf, today, when } from './format'
 

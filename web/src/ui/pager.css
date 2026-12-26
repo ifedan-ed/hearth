@@ -1,4 +1,3 @@
 /* The row under a list that has pages (ui/pager.tsx). */
 .pager { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 0; flex: none; }
-.pager-range { min-width: 0; text-align: center; color: var(--muted); font-size: var(--font-size-300); font-variant-numeric: tabular-nums; }
-.pager .btn { flex: none; }
+.pager-range { color: var(--muted); font-size: var(--font-size-300); text-align: center; }

@@ -8,7 +8,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
-import { useRows } from '../../ui/pager'
+import { useRows } from '../../ui/find'
 import { Button, Empty, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { HeldRow, type HeldComment } from '../spaces/held'
 import '../settings/settings.css'

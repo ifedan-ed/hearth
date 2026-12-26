@@ -8,9 +8,9 @@
 // so Undo is given by waiting: the row goes at once, the chat is deleted
 // when the note with Undo has gone (or at once if the page is left
 // first), as Mail sends with Undo.
-import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { api, csrfToken } from '../../api/client'
+import { api } from '../../api/client'
 import { useData } from '../../lib/data'
 import { forget } from '../../lib/seen'
 import { Icon } from '../../ui/icons'
@@ -51,13 +51,11 @@ const deleting = new Map<number, number>()
 function deleteNow(id: number, keepalive = false) {
   clearTimeout(deleting.get(id))
   deleting.delete(id)
-  return fetch(`/api/v1/copilot/chats/${id}`, { method: 'DELETE', keepalive, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrfToken() } })
+  return api('DELETE', `/copilot/chats/${id}`, undefined, { keepalive })
 }
 
 // Leaving the page does not cancel a delete the person asked for.
-if (typeof addEventListener === 'function') {
-  addEventListener('pagehide', () => { for (const id of [...deleting.keys()]) void deleteNow(id, true) })
-}
+addEventListener('pagehide', () => { for (const id of [...deleting.keys()]) deleteNow(id, true).catch(() => {}) })
 
 // placeOf is where a row's menu opens: at the pointer for a right click,
 // under its button otherwise.
@@ -95,7 +93,7 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
   const folders = useData(() => capi.folders(), [tick, version], 'folders')
   const pinned = useData(() => (plain ? capi.chats({ pinned: true }) : Promise.resolve(null)), [plain, tick, version], `pinned:${plain}`)
   const main: ListQuery = searching ? { q: words, archived: archive } : archive ? { archived: true } : { folder: 'none', pinned: false }
-  const list = useChats(main, `${tick} ${version}`)
+  const list = useChats(main, tick + version)
   // The person's time zone (Settings); the device's until it is known, or
   // when none is set or the browser does not know it (the check throws).
   const zone = useData(async () => {
@@ -107,7 +105,7 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
   const remove = (c: ChatInfo) => {
     setGone((g) => new Set(g).add(c.id))
     onGone?.(c.id)
-    deleting.set(c.id, window.setTimeout(() => void deleteNow(c.id).then(reload), UNDO_MS))
+    deleting.set(c.id, window.setTimeout(() => void deleteNow(c.id).then(reload, reload), UNDO_MS))
     toast('Chat deleted', {
       label: 'Undo', run: () => {
         clearTimeout(deleting.get(c.id))
@@ -183,19 +181,11 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
 }
 
 // useChats is a list of chats, a page at a time; read again as version changes.
-function useChats(q: ListQuery, version: unknown) {
-  const list = useSteps<ChatInfo>(`chats:${JSON.stringify(q)}`, async (before) => {
+function useChats(q: ListQuery, version: number) {
+  return useSteps<ChatInfo>(`chats:${JSON.stringify(q)}`, async (before) => {
     const r = await capi.chats({ ...q, before: before || undefined })
     return { rows: r.chats, next: r.next }
-  }, { own: true })
-  const { reload } = list
-  const read = useRef(version)
-  useEffect(() => {
-    if (read.current === version) return
-    read.current = version
-    void reload()
-  }, [version, reload])
-  return list
+  }, { own: true, version })
 }
 
 type FolderProps = { folder: ChatFolder; row: (c: ChatInfo) => ReactNode; version: number }

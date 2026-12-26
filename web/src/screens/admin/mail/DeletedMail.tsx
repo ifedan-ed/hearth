@@ -5,7 +5,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
-import { useRows } from '../../../ui/pager'
+import { useRows } from '../../../ui/find'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, Loading, Switch, toast, useAction } from '../../../ui/ui'
 
 /** The days offered when keeping is switched on. */

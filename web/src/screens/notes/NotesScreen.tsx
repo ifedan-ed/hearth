@@ -21,13 +21,11 @@ import { NoAccess } from '../../shell/noaccess'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
 import { NavTreeRow } from '../../ui/navtree'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { useRows } from '../../ui/pager'
+import { useRows } from '../../ui/find'
 import { arraySource, SelectionBar, useBarAtFoot, useSelection, type BarAction, type SelectionApi } from '../../ui/selection'
 import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
-import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { routeOf } from '../files/paths'
-import { NameDialog } from '../files/parts'
 import { diaryOffered, foldedBooks, fullWidth, lastDiary, lastSection, napi, refuseDiary, rememberDiary, rememberFolded, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
 import { PageEditor } from './PageEditor'
 import { PageRow } from './PageRow'
@@ -35,6 +33,8 @@ import { dayLabel, isDiary } from './diary'
 import './notes.css'
 import '../../ui/shared.css'
 
+const Details = lazy(() => import('../files/Details').then((m) => ({ default: m.Details })))
+const NameDialog = lazy(() => import('../files/parts').then((m) => ({ default: m.NameDialog })))
 const SavePage = lazy(() => import('./SavePage'))
 // The import dialog, with its styles, loads when it is opened.
 const ImportDialog = lazy(() => import('./Import'))
@@ -544,33 +544,32 @@ function Notes({ path, me }: { path: string; me: number }) {
         </section>
       </div>}
 
-      {panel && <Details key={panel.item.id + panel.section} item={panel.item} section={panel.section} onClose={() => setPanel(null)} onChanged={() => void loadBooks()} />}
+      {panel && <Suspense fallback={null}><Details key={panel.item.id + panel.section} item={panel.item} section={panel.section} onClose={() => setPanel(null)} onChanged={() => void loadBooks()} /></Suspense>}
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
-      <NameDialog open={dialog?.kind === 'notebook'} title="New notebook" action="Create" initial="" onClose={() => { setDialog(null); setBookKind('notebook') }}
-        lead={!ownDiary &&
-          <div className="segmented" role="tablist" aria-label="Kind">
-            {(['notebook', 'diary'] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={bookKind === k} onClick={() => setBookKind(k)}>{k === 'notebook' ? 'Notebook' : 'Diary'}</button>
-            ))}
-          </div>
-        }
-        onSave={async (name) => {
-          const nb = await napi.createNotebook(name, ownDiary ? 'notebook' : bookKind)
-          await loadBooks()
-          navigate(`/notes/s/${nb.sections[0].id}`)
-        }} />
-      <NameDialog open={dialog?.kind === 'rename-notebook'} title="Rename notebook" action="Rename" initial={dialog?.kind === 'rename-notebook' ? dialog.nb.name : ''} onClose={() => setDialog(null)}
-        onSave={async (name) => { if (dialog?.kind === 'rename-notebook') { await napi.updateNotebook(dialog.nb.id, { name }); await loadBooks() } }} />
-      <NameDialog open={dialog?.kind === 'section'} title="New section" action="Create" initial="" onClose={() => setDialog(null)}
-        onSave={async (name) => {
-          if (dialog?.kind !== 'section') return
-          const s = await napi.createSection(dialog.nb.id, name)
-          await loadBooks()
-          navigate(`/notes/s/${s.id}`)
-        }} />
-      <NameDialog open={dialog?.kind === 'rename-section'} title="Rename section" action="Rename" initial={dialog?.kind === 'rename-section' ? dialog.name : ''} onClose={() => setDialog(null)}
-        onSave={async (name) => { if (dialog?.kind === 'rename-section') { await napi.updateSection(dialog.id, { name }); await loadBooks() } }} />
       <Suspense fallback={null}>
+        {dialog?.kind === 'notebook' && <NameDialog open title="New notebook" action="Create" initial="" onClose={() => { setDialog(null); setBookKind('notebook') }}
+          lead={!ownDiary &&
+            <div className="segmented" role="tablist" aria-label="Kind">
+              {(['notebook', 'diary'] as const).map((k) => (
+                <button key={k} type="button" role="tab" aria-selected={bookKind === k} onClick={() => setBookKind(k)}>{k === 'notebook' ? 'Notebook' : 'Diary'}</button>
+              ))}
+            </div>
+          }
+          onSave={async (name) => {
+            const nb = await napi.createNotebook(name, ownDiary ? 'notebook' : bookKind)
+            await loadBooks()
+            navigate(`/notes/s/${nb.sections[0].id}`)
+          }} />}
+        {dialog?.kind === 'rename-notebook' && <NameDialog open title="Rename notebook" action="Rename" initial={dialog.nb.name} onClose={() => setDialog(null)}
+          onSave={async (name) => { await napi.updateNotebook(dialog.nb.id, { name }); await loadBooks() }} />}
+        {dialog?.kind === 'section' && <NameDialog open title="New section" action="Create" initial="" onClose={() => setDialog(null)}
+          onSave={async (name) => {
+            const s = await napi.createSection(dialog.nb.id, name)
+            await loadBooks()
+            navigate(`/notes/s/${s.id}`)
+          }} />}
+        {dialog?.kind === 'rename-section' && <NameDialog open title="Rename section" action="Rename" initial={dialog.name} onClose={() => setDialog(null)}
+          onSave={async (name) => { await napi.updateSection(dialog.id, { name }); await loadBooks() }} />}
         {dialog?.kind === 'color' && <ColourDialog color={dialog.color} onClose={() => setDialog(null)} onPick={async (c) => {
           await (dialog.what === 'notebook' ? napi.updateNotebook(dialog.id, { color: c }) : napi.updateSection(dialog.id, { color: c }))
           void loadBooks()

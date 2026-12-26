@@ -21,7 +21,7 @@ import { capi, contactPath, exportURL, keyOf, matches, photoURL, type GroupCount
 import { Details } from './Details'
 import { Duplicates } from './Duplicates'
 import { Editor } from './Editor'
-import { useRows } from '../../ui/pager'
+import { useRows } from '../../ui/find'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import '../pim/pim.css'
 import './contacts.css'

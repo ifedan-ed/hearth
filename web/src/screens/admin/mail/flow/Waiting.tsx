@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { api, type Schemas } from '../../../../api/client'
 import { useData } from '../../../../lib/data'
 import { Icon } from '../../../../ui/icons'
-import { useRows } from '../../../../ui/pager'
+import { useRows } from '../../../../ui/find'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Loading, toast, useAction } from '../../../../ui/ui'
 import { firstOf, when } from './format'
 
