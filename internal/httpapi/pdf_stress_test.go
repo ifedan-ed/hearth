@@ -529,7 +529,15 @@ func TestPDFStress(t *testing.T) {
 // rewrites the whole file for it, which no signature survives, so it is
 // refused even when the person agreed to break them).
 func refusedRightly(name string, r resp) bool {
-	if name != "remove" || r.status != 422 {
+	if name != "remove" {
+		return false
+	}
+	// The engine's own refusal: hidden data only goes with the whole file
+	// written anew.
+	if r.status == 409 && r.code() == "signed" {
+		return true
+	}
+	if r.status != 422 {
 		return false
 	}
 	msg := string(r.raw)
