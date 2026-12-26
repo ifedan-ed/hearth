@@ -9,6 +9,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
+	"hearth/internal/storage"
 )
 
 // Change is one item of a page of the feed: an entry as it is now
@@ -87,6 +88,9 @@ func checkCursor(c cursor, h store.FsFeedHead) error {
 // cursor, and the storage's markers numbered after it, each at most
 // limit+1. What either read could not see past bounds the page, so the
 // page's cursor is never beyond a number the page may have missed.
+//
+// A page that ends before the head also carries the folders above its
+// entries that the client would only be told of after it (foldersAhead).
 func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText string, limit int) (ChangesPage, error) {
 	limit = clampLimit(limit)
 	var page ChangesPage
@@ -184,7 +188,7 @@ func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText st
 				k++
 				page.Changes = append(page.Changes, Change{Policy: &Policy{Seq: p.Seq, E2EE: p.E2ee}})
 			default:
-				e := entryOf(entries[i], m.rootID, c.Seq, crypt)
+				e := entryOf(entries[i], m.rootID, true, crypt)
 				i++
 				page.Changes = append(page.Changes, Change{Upsert: &e})
 			}
@@ -194,9 +198,56 @@ func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText st
 		}
 		page.Cursor = f.sealCursor(cursor{Mount: mountID, Storage: m.key, Epoch: h.Epoch, Seq: upto})
 		page.More = upto < h.Seq
+		if !page.More {
+			return nil
+		}
+		ahead, err := foldersAhead(ctx, q, m.key, m.rootPath, entries[:i], upto, 0)
+		if err != nil {
+			return err
+		}
+		if crypt, err = cryptOf(ctx, q, ahead); err != nil {
+			return err
+		}
+		for _, e := range ahead {
+			// As it is now, but numbered with the page's end: every later
+			// change of the folder, a marker or its own upsert, counts as
+			// newer (docs/sync-api.md 6.3).
+			up := entryOf(e, m.rootID, true, crypt)
+			up.Seq = upto
+			page.Changes = append(page.Changes, Change{Upsert: &up})
+		}
 		return nil
 	})
 	return page, err
+}
+
+// foldersAhead gives the folders below root and above a page's entries
+// that the client has yet to be told of: numbered after upto (a page of
+// the feed), with an id after afterID (a page of a listing, which goes by
+// id). A folder comes before what is in it. The page carries them too, so
+// whatever the client holds after any page, it holds the folders above it.
+//
+// Without them the client keeps such an entry aside until its folder comes
+// in a later page. When a folder further up leaves the mount before that
+// page is read, the entry's folder never comes, and the one marker names
+// a folder the client cannot connect with the entry: the entry stays with
+// the client for good.
+func foldersAhead(ctx context.Context, q *store.Queries, key, root string, entries []store.FsEntry, upto, afterID int64) ([]store.FsEntry, error) {
+	seen := map[string]bool{}
+	paths := []string{}
+	for _, e := range entries {
+		if e.Path == root {
+			continue
+		}
+		for p := storage.Parent(e.Path); p != root && !seen[p]; p = storage.Parent(p) {
+			seen[p] = true
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	return q.FeedFoldersAhead(ctx, store.FeedFoldersAheadParams{StorageKey: key, Paths: paths, Upto: upto, AfterID: afterID})
 }
 
 // policiesOf reads the policy items numbered in (after, upto], at most
@@ -238,6 +289,8 @@ type TreePage struct {
 // the cursor read with the first: the entries of all pages, then the feed
 // from that cursor, give exactly the subtree (F6), because anything that
 // changed, came or went while the pages were read has a number above it.
+// A page that is not the last also carries the folders above its entries
+// that come in later pages (foldersAhead).
 func (f *Feed) Tree(ctx context.Context, u files.User, mountID, rootID, pageText string, limit int) (TreePage, error) {
 	limit = clampLimit(limit)
 	var page TreePage
@@ -294,18 +347,27 @@ func (f *Feed) Tree(ctx context.Context, u files.User, mountID, rootID, pageText
 		if err != nil {
 			return err
 		}
+		more, last := len(rows) == limit, int64(0)
+		if more {
+			last = rows[len(rows)-1].ID
+			ahead, err := foldersAhead(ctx, q, m.key, re.Path, rows, -1, last)
+			if err != nil {
+				return err
+			}
+			rows = append(rows, ahead...)
+		}
 		crypt, err := cryptOf(ctx, q, rows)
 		if err != nil {
 			return err
 		}
 		for _, e := range rows {
-			page.Entries = append(page.Entries, entryOf(e, m.rootID, -1, crypt))
+			page.Entries = append(page.Entries, entryOf(e, m.rootID, false, crypt))
 		}
 		page.Epoch = tok.Epoch
 		page.Cursor = f.sealCursor(cursor{Mount: mountID, Storage: m.key, Epoch: tok.Epoch, Seq: tok.Cursor})
-		if len(rows) == limit {
+		if more {
 			next := tok
-			next.After, next.Issued = rows[len(rows)-1].ID, time.Now().Unix()
+			next.After, next.Issued = last, time.Now().Unix()
 			s := f.sealPage(next)
 			page.Page = &s
 		}
@@ -352,7 +414,7 @@ func (f *Feed) Locate(ctx context.Context, u files.User, id string) (Located, er
 		if err != nil {
 			return err
 		}
-		out = Located{Mount: best.api.ID, Entry: entryOf(e, best.rootID, -1, crypt)}
+		out = Located{Mount: best.api.ID, Entry: entryOf(e, best.rootID, false, crypt)}
 		return nil
 	})
 	return out, err

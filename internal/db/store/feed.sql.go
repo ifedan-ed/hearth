@@ -305,6 +305,64 @@ func (q *Queries) FeedEntries(ctx context.Context, arg FeedEntriesParams) ([]FsE
 	return items, nil
 }
 
+const feedFoldersAhead = `-- name: FeedFoldersAhead :many
+SELECT id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec FROM fs_entries
+WHERE storage_key = $1::text AND path = ANY($2::text[])
+  AND change_seq > $3::bigint AND id > $4::bigint
+ORDER BY path COLLATE "C"
+`
+
+type FeedFoldersAheadParams struct {
+	StorageKey string
+	Paths      []string
+	Upto       int64
+	AfterID    int64
+}
+
+// Those of the folders at these paths numbered after upto and with an id
+// after after_id, a folder before what is in it (internal/changes,
+// foldersAhead).
+func (q *Queries) FeedFoldersAhead(ctx context.Context, arg FeedFoldersAheadParams) ([]FsEntry, error) {
+	rows, err := q.db.Query(ctx, feedFoldersAhead,
+		arg.StorageKey,
+		arg.Paths,
+		arg.Upto,
+		arg.AfterID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FsEntry{}
+	for rows.Next() {
+		var i FsEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.StorageKey,
+			&i.Path,
+			&i.ParentID,
+			&i.Name,
+			&i.IsDir,
+			&i.Size,
+			&i.Mtime,
+			&i.Etag,
+			&i.Mime,
+			&i.UpdatedAt,
+			&i.ChangeSeq,
+			&i.PlacedSeq,
+			&i.ContentHash,
+			&i.Exec,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const feedGone = `-- name: FeedGone :many
 SELECT storage_key, seq, entry_id, reason, before_chain, after_chain, at FROM fs_gone
 WHERE storage_key = $1::text AND seq > $2::bigint AND seq <= $3::bigint

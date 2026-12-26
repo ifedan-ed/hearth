@@ -28,9 +28,9 @@ type Entry struct {
 	Perms *int   `json:"perms"`
 	Crypt *Crypt `json:"crypt"`
 	Seq   int64  `json:"seq"`
-	// List, on a folder in the feed only: it was put here by a move or a
-	// restore after the cursor, so what is inside it keeps older numbers;
-	// a client that does not hold it lists it (6.3).
+	// List, on a folder in the feed only: it was once put somewhere by a
+	// move or a restore, so what is inside it may have older numbers; a
+	// client that does not hold it lists it (6.3).
 	List bool `json:"list,omitempty"`
 }
 
@@ -59,8 +59,12 @@ func ParseEntryID(s string) (int64, bool) {
 func HashText(sum []byte) string { return "sha256:" + hex.EncodeToString(sum) }
 
 // entryOf shapes a cache row seen through a mount whose root entry is
-// root; cursorSeq decides "list" (pass -1 in listings, which never set it).
-func entryOf(e store.FsEntry, root int64, cursorSeq int64, crypt map[int64]*Crypt) Entry {
+// root; feed says it goes out in the feed, which alone sets "list". Whether
+// the folder was placed after the cursor does not matter: placed before it
+// and changed again since (its encryption), it may not have reached the
+// client either, whose cursor may have passed the place's number while the
+// folder already carried the later one.
+func entryOf(e store.FsEntry, root int64, feed bool, crypt map[int64]*Crypt) Entry {
 	out := Entry{ID: EntryID(e.ID), Name: e.Name, MTime: e.Mtime.UnixMicro(), Exec: e.Exec && !e.IsDir, Seq: e.ChangeSeq}
 	if e.ID != root && e.ParentID != nil {
 		p := EntryID(*e.ParentID)
@@ -69,7 +73,7 @@ func entryOf(e store.FsEntry, root int64, cursorSeq int64, crypt map[int64]*Cryp
 	if e.IsDir {
 		out.Type = "folder"
 		out.Crypt = crypt[e.ID]
-		out.List = cursorSeq >= 0 && e.PlacedSeq > cursorSeq
+		out.List = feed && e.PlacedSeq > 0
 		return out
 	}
 	out.Type = "file"

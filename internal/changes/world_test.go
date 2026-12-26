@@ -278,6 +278,9 @@ type client struct {
 	resyncs map[string]int
 	// unsettled counts answers of 503 because the mounts kept changing.
 	unsettled int
+	// betweenPages, when set, runs once after the first page of the next
+	// listing of the mount: what changes while a device lists.
+	betweenPages func()
 }
 
 func (w *world) client(u files.User, mount string) *client {
@@ -310,6 +313,11 @@ func (c *client) list() {
 			break
 		}
 		page = *tp.Page
+		c.parentsHeld(held, tp.Root, "a page of a listing")
+		if f := c.betweenPages; f != nil {
+			c.betweenPages = nil
+			f()
+		}
 	}
 	c.held, c.cursor = held, cur
 	c.lastSeq = c.seqOf(cur)
@@ -450,7 +458,25 @@ func (c *client) step(pageSize int) bool {
 		c.listFolder(id)
 	}
 	c.cursor, c.lastSeq = p.Cursor, next
+	c.parentsHeld(c.held, "", fmt.Sprintf("the page to %d", next))
 	return p.More
+}
+
+// parentsHeld is F3 after every page, not only the last: a client never
+// waits for a folder that may leave before the next page. root is the
+// listed root, which every page of a listing names and whose own entry may
+// come later ("" once the listing is complete and it is held).
+func (c *client) parentsHeld(held map[string]Entry, root, after string) {
+	c.w.t.Helper()
+	for id, e := range held {
+		if e.Parent == nil || *e.Parent == root {
+			continue
+		}
+		if _, ok := held[*e.Parent]; !ok {
+			c.w.t.Fatalf("%s %s: after %s, entry %s (%s) has a parent %s the client does not hold (F3)%s; parent%s", c.u.Username, c.mount, after,
+				id, e.Name, *e.Parent, c.w.explain(e), c.w.explain(Entry{ID: *e.Parent}))
+		}
+	}
 }
 
 // resync lists the mount again after an expiry; what the new listing

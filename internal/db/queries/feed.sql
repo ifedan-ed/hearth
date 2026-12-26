@@ -153,6 +153,15 @@ WHERE e.storage_key = sqlc.arg(storage_key)::text
 ORDER BY e.change_seq, e.id
 LIMIT sqlc.arg(lim);
 
+-- Those of the folders at these paths numbered after upto and with an id
+-- after after_id, a folder before what is in it (internal/changes,
+-- foldersAhead).
+-- name: FeedFoldersAhead :many
+SELECT * FROM fs_entries
+WHERE storage_key = sqlc.arg(storage_key)::text AND path = ANY(sqlc.arg(paths)::text[])
+  AND change_seq > sqlc.arg(upto)::bigint AND id > sqlc.arg(after_id)::bigint
+ORDER BY path COLLATE "C";
+
 -- Markers of one storage with numbers in (after, upto], oldest first; the
 -- reader keeps those that concern the mount (internal/changes).
 -- The policy items of one storage numbered in (after, upto], oldest first

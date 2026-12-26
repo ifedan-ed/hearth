@@ -19,6 +19,7 @@ import (
 	"hearth/internal/atrest"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
+	"hearth/internal/storage"
 	"hearth/internal/storage/local"
 	"hearth/internal/testenv"
 )
@@ -98,9 +99,10 @@ func (c *client) rootID() string {
 	return ""
 }
 
-// TestF3 reads a page that holds a child before its parent's latest
-// change (a folder renamed after a file was made in it): between pages
-// the tree may be unfinished, after more is false every parent is held.
+// TestF3 reads a page that ends between a child and its parent's latest
+// change (a folder renamed after a file was made in it): the page carries
+// the folder too, numbered with the page's end, and the folder's own
+// change still follows.
 func TestF3(t *testing.T) {
 	w := newWorld(t)
 	ada := w.user("ada")
@@ -112,11 +114,143 @@ func TestF3(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.More || len(p.Changes) != 1 || p.Changes[0].Upsert == nil || p.Changes[0].Upsert.Name != "child.txt" {
-		t.Fatalf("the first page of one should hold the child alone, with more: %+v", p)
+	if !p.More || len(p.Changes) != 2 || p.Changes[0].Upsert == nil || p.Changes[1].Upsert == nil {
+		t.Fatalf("the first page of one should hold the child and its folder, with more: %+v", p)
 	}
-	c.catchUp(1) // paths() checks F3 after more is false
+	child, folder := p.Changes[0].Upsert, p.Changes[1].Upsert
+	if child.Name != "child.txt" || folder.Name != "q" || *child.Parent != folder.ID || folder.Seq != c.seqOf(p.Cursor) {
+		t.Fatalf("the first page of one holds %+v and %+v", child, folder)
+	}
+	next, err := w.feed.Changes(w.ctx, ada, "home", p.Cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Changes) != 1 || next.Changes[0].Upsert == nil || next.Changes[0].Upsert.ID != folder.ID || next.Changes[0].Upsert.Seq <= folder.Seq {
+		t.Fatalf("the second page should hold the folder's own change: %+v", next)
+	}
+	c.catchUp(1)
 	c.check("")
+}
+
+// TestFolderLeavesBetweenPages: a client has read a page that ends between
+// an entry and the latest change of the folder it is in, and a folder
+// further up leaves the mount before the next page. Its one marker must
+// take everything with it: the entry once stayed with the client for good,
+// in a folder it was never told of.
+func TestFolderLeavesBetweenPages(t *testing.T) {
+	for name, change := range map[string]func(w *world, ada files.User){
+		"renamed": func(w *world, ada files.User) {
+			w.mkdir(ada, "/top/new")
+			w.write(ada, "/top/new/x.txt", "x")
+			w.move(ada, "/top/new", "/top/named")
+		},
+		// What comes from another storage is numbered in id order: the
+		// older folder inside before the newer one around it.
+		"from another storage": func(w *world, ada files.User) {
+			w.mkdir(ada, "/Team/inner")
+			w.mkdir(ada, "/Team/outer")
+			w.move(ada, "/Team/inner", "/Team/outer/inner")
+			w.move(ada, "/Team/outer", "/top/outer")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ada := w.user("ada")
+			w.teamFolder("Team", ada)
+			w.mkdir(ada, "/top")
+			c := w.client(ada, "home")
+			change(w, ada)
+			if !c.step(1) {
+				t.Fatal("one page of one held every change")
+			}
+			if err := w.files.Delete(w.ctx, ada, "/top", nil); err != nil {
+				t.Fatal(err)
+			}
+			c.catchUp(1)
+			c.check("")
+		})
+	}
+}
+
+// TestFolderLeavesDuringListing is the same in a listing, which pages by
+// id: an old file in newer folders comes before them, and the upper folder
+// is trashed between two pages.
+func TestFolderLeavesDuringListing(t *testing.T) {
+	w := newWorld(t)
+	ada := w.user("ada")
+	c := w.client(ada, "home")
+	w.write(ada, "/x.txt", "x")
+	w.mkdir(ada, "/top")
+	w.mkdir(ada, "/top/one")
+	w.mkdir(ada, "/top/one/two")
+	w.move(ada, "/x.txt", "/top/one/two/x.txt")
+	c.betweenPages = func() {
+		if err := w.files.Delete(w.ctx, ada, "/top", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.list()
+	if c.betweenPages != nil {
+		t.Fatal("the listing had one page")
+	}
+	c.catchUp(0)
+	c.check("")
+}
+
+// TestPlacedFolderChangedAgain: a folder with old contents is restored,
+// and changes once more (its encryption is turned on) before a device that
+// reads page by page is told of it. The device's cursor has then passed
+// the restore's number: the folder must still say that it is to be listed,
+// or its contents never come.
+func TestPlacedFolderChangedAgain(t *testing.T) {
+	w, _ := newCryptWorld(t)
+	ada := w.user("ada")
+	w.mkdir(ada, "/Secret")
+	w.write(ada, "/Secret/old.txt", "old")
+	if err := w.files.Delete(w.ctx, ada, "/Secret", nil); err != nil {
+		t.Fatal(err)
+	}
+	c := w.client(ada, "home")
+	items, err := w.files.Trash(w.ctx, ada)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("the trash: %v %v", items, err)
+	}
+	if _, err := w.files.RestoreTrash(w.ctx, ada, items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	w.write(ada, "/other.txt", "other")
+	if _, err := w.files.SetEncryption(w.ctx, ada, "/Secret", files.CryptRest, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !c.step(1) {
+		t.Fatal("one page of one held every change")
+	}
+	c.catchUp(1)
+	c.check("")
+}
+
+// TestFolderAheadIsOlderThanItsMarker: the folder a page carries early may
+// have left the mount and come back since the entry's change. Its marker,
+// in the next page, must still count for the client, which holds what was
+// removed from the folder while it was away.
+func TestFolderAheadIsOlderThanItsMarker(t *testing.T) {
+	w := newWorld(t)
+	ada, bob := w.user("ada"), w.user("bob")
+	w.mkdir(ada, "/Shared")
+	w.mkdir(ada, "/Shared/a")
+	w.write(ada, "/Shared/a/old.txt", "old")
+	c := w.client(bob, fmt.Sprintf("share:%d", w.share(ada, "/Shared", bob)))
+	w.write(ada, "/Shared/a/new.txt", "new")
+	w.move(ada, "/Shared/a", "/a")
+	if err := w.files.Delete(w.ctx, ada, "/a/old.txt", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.move(ada, "/a", "/Shared/a")
+	if !c.step(1) {
+		t.Fatal("one page of one held every change")
+	}
+	c.catchUp(1)
+	c.check("Shared")
 }
 
 // TestF4 moves a file between a person's home and a team folder over and
@@ -447,9 +581,10 @@ func TestB3(t *testing.T) {
 	}
 }
 
-// TestB4 writes into a folder encrypted at rest: the hash is of the plain
-// bytes (what a read returns), not of what lies on the disk.
-func TestB4(t *testing.T) {
+// newCryptWorld is newWorld on a primary store that can encrypt at rest,
+// with the store as it lies on the disk.
+func newCryptWorld(t *testing.T) (*world, storage.Backend) {
+	t.Helper()
 	raw, err := local.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +596,13 @@ func TestB4(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := newWorldOn(t, atrest.Wrap(raw, keys, files.NewCryptPolicy(pool, keys)), keys)
+	return newWorldOn(t, atrest.Wrap(raw, keys, files.NewCryptPolicy(pool, keys)), keys), raw
+}
+
+// TestB4 writes into a folder encrypted at rest: the hash is of the plain
+// bytes (what a read returns), not of what lies on the disk.
+func TestB4(t *testing.T) {
+	w, raw := newCryptWorld(t)
 	ada := w.user("ada")
 	dir := w.mkdir(ada, "/Secret")
 	made := w.entryRow(dir.ID).ChangeSeq

@@ -37,7 +37,7 @@ func (f *Feed) Shape(ctx context.Context, u files.User, row store.FsEntry) (Loca
 		if err != nil {
 			return err
 		}
-		out, ok = Located{Mount: best.api.ID, Entry: entryOf(row, best.rootID, -1, crypt)}, true
+		out, ok = Located{Mount: best.api.ID, Entry: entryOf(row, best.rootID, false, crypt)}, true
 		return nil
 	})
 	return out, ok, err
