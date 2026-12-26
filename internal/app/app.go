@@ -91,6 +91,7 @@ import (
 	"hearth/internal/notes"
 	"hearth/internal/notifications"
 	"hearth/internal/observe"
+	"hearth/internal/ocm"
 	"hearth/internal/ocrcloud"
 	"hearth/internal/ocrengine"
 	"hearth/internal/ocrtext"
@@ -204,6 +205,8 @@ type App struct {
 	// Keyring holds the at-rest encryption keys (internal/atrest).
 	Keyring *atrest.Keyring
 	// Shares is sharing (internal/shares).
+	// OCM is this server among the others (shares between servers).
+	OCM    *ocm.Service
 	Shares *shares.Service
 	// ELinks keeps end-to-end public links (internal/elinks).
 	ELinks *elinks.Service
@@ -522,8 +525,9 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		External: func(ctx context.Context, m files.ExternalMount) (storage.Backend, error) {
 			return a.Mounts.Opener()(ctx, m)
 		},
-		Remote:  func(ctx context.Context, id int64) (storage.Backend, error) { return sh.OpenRemote(ctx, id) },
-		Options: files.Options{TrashDays: cfg.Files.TrashDays, MaxVersions: cfg.Files.MaxVersions, ScanRetry: cfg.Scan.RetryFor}})
+		Remote:      func(ctx context.Context, id int64) (storage.Backend, error) { return sh.OpenRemote(ctx, id) },
+		LeaveRemote: func(ctx context.Context, u files.User, id int64) error { return sh.LeaveRemote(ctx, u, id) },
+		Options:     files.Options{TrashDays: cfg.Files.TrashDays, MaxVersions: cfg.Files.MaxVersions, ScanRetry: cfg.Scan.RetryFor}})
 	// The encryption policy for the folders people make at the top of
 	// their files (O4): one statement, only for such a folder.
 	a.Files.SetFolderRule(func(ctx context.Context, userID int64) (string, error) {
@@ -541,11 +545,12 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	m := cfg.Mail
 	mailer := mail.New(mail.Config{Host: m.Host, Port: m.Port, Username: m.Username, Password: m.Password, TLS: m.TLS, From: m.From, FromName: m.FromName})
 	a.Mailer = mailer
+	a.OCM = ocm.New(ocm.Config{Pool: a.Pool, Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
+		Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure})
 	sh = shares.New(shares.Deps{Pool: a.Pool, Files: a.Files, Notes: a.notes, Hasher: a.hasher, Tries: thr, Box: box,
 		Mailer: mailer, Guests: a.Users,
 		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
-		Federation: shares.Federation{Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure,
-			Offers: publink.NewLimiter(a.KV, "ocm")}})
+		Federation: shares.Federation{OCM: a.OCM, Offers: publink.NewLimiter(a.KV, "ocm")}})
 	a.Shares = sh
 	// The sharing policy (O5): judged at making and every opening.
 	a.PolicyCache = orgpolicy.NewCache(a.Pool, a.Auth.Sessions().CachedPolicyVersion)
@@ -1351,7 +1356,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Apps: a.Apps, Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, SavedPages: a.SavedPages, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+	api := httpapi.New(mux, httpapi.Deps{Apps: a.Apps, Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, SavedPages: a.SavedPages, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, OCM: a.OCM, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, Interviews: a.Interviews, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),

@@ -171,9 +171,11 @@ type Service struct {
 	scanner  Scanner
 	external ExternalOpener
 	remote   RemoteOpener
-	locks    *Locks
-	opt      Options
-	lookBack bool
+	// leaveRemote drops an accepted federated share (Deps.LeaveRemote).
+	leaveRemote func(ctx context.Context, u User, remoteShareID int64) error
+	locks       *Locks
+	opt         Options
+	lookBack    bool
 	// previewer makes thumbnails (preview.go); nil: none.
 	previewer Previewer
 	// policy holds the virus scan's settings (scanning.go); check and
@@ -267,9 +269,12 @@ type Deps struct {
 	External ExternalOpener
 	// Remote opens accepted federated shares (internal/shares); nil: none
 	// are mounted.
-	Remote  RemoteOpener
-	Locks   *Locks
-	Options Options
+	Remote RemoteOpener
+	// LeaveRemote drops one of a person's accepted federated shares (a
+	// delete of its top); nil: refused.
+	LeaveRemote func(ctx context.Context, u User, remoteShareID int64) error
+	Locks       *Locks
+	Options     Options
 	// Keyring holds the at-rest keys when Primary is wrapped by
 	// internal/atrest (encryption.go).
 	Keyring *atrest.Keyring
@@ -311,7 +316,7 @@ func New(d Deps) *Service {
 		d.Options.MaxVersions = 50
 	}
 	parts, _ := d.Primary.(storage.PartStager)
-	return &Service{parts: parts, pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
+	return &Service{parts: parts, pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote, leaveRemote: d.LeaveRemote,
 		locks: d.Locks, lookBack: d.LookBack, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
 		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, remoteHolds, d.Log), sessions: newSessions(), cuts: newCuts()}
 }

@@ -4,19 +4,32 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"hearth/internal/audit"
 	"hearth/internal/fault"
+	"hearth/internal/ocm"
 	"hearth/internal/publink"
 	"hearth/internal/shares"
 	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
 
-// offer is a share another server offers to someone at hearth.test.
-func offer(to, id, secret string) shares.IncomingShare {
-	in := shares.IncomingShare{ShareWith: to + "@hearth.test", Name: "Report.pdf", ProviderID: shares.FlexString(id), Owner: "ann@cloud.example.org",
+// olderServer is another server that does not sign its requests; its
+// address.
+func olderServer(t *testing.T) string {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"enabled": true, "apiVersion": "1.0-proposal1", "endPoint": "http://localhost/ocm"}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// offer is a share the server from offers to someone at hearth.test.
+func offer(from, to, id, secret string) shares.IncomingShare {
+	in := shares.IncomingShare{ShareWith: to + "@hearth.test", Name: "Report.pdf", ProviderID: shares.FlexString(id), Owner: "ann@" + from,
 		OwnerDisplayName: "Ann", ShareType: "user", ResourceType: "file"}
 	in.Protocol.Name = "webdav"
 	in.Protocol.Options = &shares.OCMOptions{SharedSecret: secret}
@@ -40,17 +53,18 @@ func (e *env) notices(userID int64) int {
 // second post replaced the secret of a share already accepted.
 func TestFederatedOfferNeverReplaced(t *testing.T) {
 	e := newEnv(t, false)
+	older := olderServer(t)
 	dan := e.user("dan", "user")
-	if _, err := e.sh.Receive(e.ctx, offer("dan", "12", "the owner's secret")); err != nil {
+	if _, err := e.sh.Receive(e.ctx, ocm.Request{}, offer(older, "dan", "12", "the owner's secret")); err != nil {
 		t.Fatal(err)
 	}
 	before, err := e.q.RemoteSharesOfUser(e.ctx, dan.ID)
 	if err != nil || len(before) != 1 {
 		t.Fatalf("the offer: %+v %v", before, err)
 	}
-	again := offer("dan", "12", "somebody else's secret")
+	again := offer(older, "dan", "12", "somebody else's secret")
 	again.Name = "Other.pdf"
-	name, err := e.sh.Receive(e.ctx, again)
+	name, err := e.sh.Receive(e.ctx, ocm.Request{}, again)
 	if err != nil || name != "dan" {
 		t.Fatalf("the second post is answered like the first: %q %v", name, err)
 	}
@@ -70,13 +84,14 @@ func TestFederatedOfferNeverReplaced(t *testing.T) {
 // address, a guest.
 func TestFederatedOfferTellsNothing(t *testing.T) {
 	e := newEnv(t, false)
+	older := olderServer(t)
 	if _, err := e.us.Create(e.ctx, audit.Actor{}, users.NewUser{Username: "dan", DisplayName: "Maintainer Example", Email: "dan@mail.example",
 		Password: "long enough password", Kind: "user"}); err != nil {
 		t.Fatal(err)
 	}
 	e.user("gus", "guest")
 	for _, to := range []string{"dan", "nobody", "dan@mail.example", "gus"} {
-		name, err := e.sh.Receive(e.ctx, offer(to, "5", "s3cr3t"))
+		name, err := e.sh.Receive(e.ctx, ocm.Request{}, offer(older, to, "5", "s3cr3t"))
 		if err != nil || name != to {
 			t.Errorf("%s: answered %q %v, want the name as sent", to, name, err)
 		}
@@ -93,18 +108,20 @@ func TestFederatedOfferTellsNothing(t *testing.T) {
 // another name's offers go on.
 func TestFederatedOffersLimited(t *testing.T) {
 	e := newEnv(t, false)
+	older := olderServer(t)
 	limited := shares.New(shares.Deps{Pool: e.pool, Log: slog.Default(), Origin: "https://hearth.test",
-		Federation: shares.Federation{Enabled: true, Offers: publink.NewLimiter(testenv.Valkey(t), "ocmtest")}})
+		Federation: shares.Federation{OCM: ocm.New(ocm.Config{Log: slog.Default(), Origin: "https://hearth.test", Enabled: true, AllowInsecure: true}),
+			Offers: publink.NewLimiter(testenv.Valkey(t), "ocmtest")}})
 	for i := 0; i < publink.Limit; i++ {
-		if _, err := limited.Receive(e.ctx, offer("nobody", "1", "s")); err != nil {
+		if _, err := limited.Receive(e.ctx, ocm.Request{}, offer(older, "nobody", "1", "s")); err != nil {
 			t.Fatalf("offer %d: %v", i+1, err)
 		}
 	}
 	var f *fault.Error
-	if _, err := limited.Receive(e.ctx, offer("Nobody", "1", "s")); !errors.As(err, &f) || f.Status != 429 {
+	if _, err := limited.Receive(e.ctx, ocm.Request{}, offer(older, "Nobody", "1", "s")); !errors.As(err, &f) || f.Status != 429 {
 		t.Fatalf("past the limit: %v", err)
 	}
-	if _, err := limited.Receive(e.ctx, offer("somebody", "1", "s")); err != nil {
+	if _, err := limited.Receive(e.ctx, ocm.Request{}, offer(older, "somebody", "1", "s")); err != nil {
 		t.Fatalf("another name: %v", err)
 	}
 }

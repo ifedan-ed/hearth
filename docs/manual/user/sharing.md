@@ -65,13 +65,25 @@ themselves, and is switched off after a long time without signing in.
 ## Sharing with another server
 
 To share with someone on another Hearth or compatible server, type their
-federated address, `name@server`, for example `ana@cloud.example.org`,
-and pick it.
+address there in Share with, `name@server`, for example
+`ana@cloud.example.org`, and pick it.
 
-Shares that people on other servers send you come in the same way.
+If your administrator has connected the other server, you can type the
+person's name instead. People there are listed with their address, for
+example "Ana Sousa, ana@cloud.example.org".
 
-> Note: Not in the web app yet: a list of offered shares to accept or
-> decline.
+### Accepting what another server offers
+
+When someone on another server shares with you, you get a notification.
+Select it, or go to Files > Shared > With you. The offer is at the top,
+with the address of the person who sent it.
+
+- Accept puts the item among your files and lists it under With you.
+  Select its name to open it.
+- Decline removes the offer.
+
+To give up an accepted item, choose Leave share beside it under With
+you, or from its menu in your files.
 
 ## Using what others share with you
 

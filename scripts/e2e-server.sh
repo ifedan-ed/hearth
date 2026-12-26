@@ -153,6 +153,9 @@ fi
 # Uploads from a link (web/e2e/link-upload.spec.ts): the spec's own file
 # server is on 127.0.0.1, which only this switch lets the fetcher reach.
 export FILES_LINK_ALLOW_PRIVATE=true
+# Sharing with other servers (web/e2e/sharing-servers.spec.ts): the spec
+# stands in for the other server, on 127.0.0.1 over http.
+export FEDERATION_ALLOW_INSECURE=true
 # Notes' Save a web page and clipped pictures: the test's own site.
 export NOTES_CLIP_ALLOW_PRIVATE=true
 # People's own storage and backup targets (web/e2e/personal-backups.spec.ts):

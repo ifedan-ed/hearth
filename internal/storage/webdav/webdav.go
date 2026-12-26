@@ -37,6 +37,8 @@ type Config struct {
 	URL      string
 	Username string
 	Password string
+	// Authorization, when set, is the header sent instead of them.
+	Authorization string
 	// InsecureTLS skips certificate checks (a self-signed NAS), only when
 	// set on purpose.
 	InsecureTLS bool
@@ -232,7 +234,9 @@ func (c cancelOnClose) Close() error {
 }
 
 func (o *ops) send(req *http.Request, header map[string]string) (*http.Response, error) {
-	if o.cfg.Username != "" || o.cfg.Password != "" {
+	if o.cfg.Authorization != "" {
+		req.Header.Set("Authorization", o.cfg.Authorization)
+	} else if o.cfg.Username != "" || o.cfg.Password != "" {
 		req.SetBasicAuth(o.cfg.Username, o.cfg.Password)
 	}
 	req.Header.Set(MountHeader, "1")

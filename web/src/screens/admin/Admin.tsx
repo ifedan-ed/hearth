@@ -14,6 +14,7 @@ import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, Icon
 import { ExportDialog, KeepDialog, Reads, VerifyDialog } from './Reads'
 import '../settings/settings.css'
 import '../../ui/shared.css'
+import { ConnectedServers } from './ConnectedServers'
 import { Moderation } from './Moderation'
 
 // Each section is registered by its module (screens/admin/sections.ts,
@@ -984,6 +985,7 @@ export function Security() {
         </ul>
       )}
       </SettingsGroup>
+      <ConnectedServers />
       <PolicyDialog open={open} groups={data.groups ?? []} models={data.models ?? []} taken={policies.map((p) => p.groupId)} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void reload() }} />
     </div>
   )

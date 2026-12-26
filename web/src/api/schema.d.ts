@@ -448,6 +448,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/connected-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The other Hearth servers whose people are found in Share with */
+        get: operations["admin-connected-servers"];
+        put?: never;
+        /** Connect another Hearth server */
+        post: operations["admin-connected-server-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/connected-servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect another Hearth server (shares stay) */
+        delete: operations["admin-connected-server-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/copilot": {
         parameters: {
             query?: never;
@@ -13548,6 +13583,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shares/recipients/elsewhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People on the connected servers, found by name */
+        get: operations["share-recipients-elsewhere"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares/remote": {
         parameters: {
             query?: never;
@@ -20145,6 +20197,19 @@ export interface components {
         ConnectOutputBody: {
             url: string;
         };
+        ConnectServerInputBody: {
+            /** @description The other server's address: cloud.example.org */
+            address: string;
+        };
+        ConnectedServer: {
+            /** @description https://cloud.example.org */
+            address: string;
+            /** Format: int64 */
+            id: number;
+        };
+        ConnectedServersOutputBody: {
+            servers: components["schemas"]["ConnectedServer"][];
+        };
         Contact: {
             addresses?: components["schemas"]["ContactAddress"][];
             birthday?: string;
@@ -25990,6 +26055,9 @@ export interface components {
             etag: string;
             password: string;
         };
+        PeopleElsewhereOutputBody: {
+            people: components["schemas"]["RemotePerson"][];
+        };
         PeopleOutputBody: {
             people: components["schemas"]["Person"][];
         };
@@ -27317,6 +27385,10 @@ export interface components {
         };
         RelyingPartyEntity: {
             id: string;
+            name: string;
+        };
+        RemotePerson: {
+            address: string;
             name: string;
         };
         RemoteShare: {
@@ -31881,6 +31953,97 @@ export interface operations {
                 "application/json": components["schemas"]["ReviewInputBody"];
             };
         };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-connected-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectedServersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-connected-server-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectServerInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectedServer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-connected-server-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description No Content */
             204: {
@@ -62114,6 +62277,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recipients"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "share-recipients-elsewhere": {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleElsewhereOutputBody"];
                 };
             };
             /** @description Error */

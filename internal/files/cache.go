@@ -473,6 +473,11 @@ func node(m *mount, e store.FsEntry) Node {
 		n.Name = ""
 	} else {
 		n.Name = n.Path[strings.LastIndexByte(n.Path, '/')+1:]
+		if m.kind == MountRemote && e.Path == "" {
+			// A file from another server is the whole of its storage:
+			// its row there has no name to tell the type by.
+			n.Mime = mimeOf(n.Name, n.IsDir)
+		}
 	}
 	if m.point != "" && strings.Trim(n.Path, "/") == m.point {
 		n.Mount = m.kind

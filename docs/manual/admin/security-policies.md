@@ -178,6 +178,31 @@ needed.
 > Note: Turning off Public links stops the links made before too. They
 > work again if the policy changes.
 
+## Connecting other servers
+
+People can always share with someone on another Hearth server by typing
+the whole address, `name@server`. When two servers are connected, people
+on one are also found by name in Share with on the other.
+
+1. Go to Administration > Security, Connected servers.
+2. Click Add server and type the other server's address, for example
+   `cloud.example.org`: the one its people see in their browser.
+3. Ask the other server's administrator to add your address in the same
+   way.
+
+Names are found once both servers have added each other. There is no
+password or key to exchange.
+
+A search finds the members people on that server find themselves. Guests,
+and people whose policy has Other servers turned off, are not found. If
+the other server is away, its people are left out of the results.
+
+To disconnect a server, click Remove beside it. What is already shared
+stays shared.
+
+> Note: Both servers must be reachable over https on the internet, and
+> [FEDERATION](configuration.md#federation) must be on.
+
 ## Adding watermarks
 
 - Watermark links: PDFs and pictures seen through the covered people's

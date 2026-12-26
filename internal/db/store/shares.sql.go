@@ -24,6 +24,42 @@ func (q *Queries) AcceptRemoteShare(ctx context.Context, arg AcceptRemoteSharePa
 	return err
 }
 
+const addConnectedServer = `-- name: AddConnectedServer :one
+INSERT INTO connected_servers (address) VALUES ($1) ON CONFLICT (address) DO NOTHING RETURNING id, address, created_at
+`
+
+// No row comes back when it is listed already.
+func (q *Queries) AddConnectedServer(ctx context.Context, address string) (ConnectedServer, error) {
+	row := q.db.QueryRow(ctx, addConnectedServer, address)
+	var i ConnectedServer
+	err := row.Scan(&i.ID, &i.Address, &i.CreatedAt)
+	return i, err
+}
+
+const connectedServers = `-- name: ConnectedServers :many
+SELECT id, address, created_at FROM connected_servers ORDER BY address
+`
+
+func (q *Queries) ConnectedServers(ctx context.Context) ([]ConnectedServer, error) {
+	rows, err := q.db.Query(ctx, connectedServers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConnectedServer{}
+	for rows.Next() {
+		var i ConnectedServer
+		if err := rows.Scan(&i.ID, &i.Address, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countDownload = `-- name: CountDownload :one
 UPDATE shares SET download_count = download_count + 1
 WHERE id = $1 AND (download_limit IS NULL OR download_count < download_limit)
@@ -40,10 +76,10 @@ func (q *Queries) CountDownload(ctx context.Context, id int64) (int32, error) {
 
 const createRemoteShare = `-- name: CreateRemoteShare :one
 
-INSERT INTO remote_shares (user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO remote_shares (user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, uri)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (remote_url, remote_share_id, user_id) DO NOTHING
-RETURNING id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at
+RETURNING id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at, uri
 `
 
 type CreateRemoteShareParams struct {
@@ -56,6 +92,7 @@ type CreateRemoteShareParams struct {
 	ResourceType  string
 	SecretEnc     []byte
 	Permissions   int32
+	Uri           string
 }
 
 // ---------------------------------------------------- federated (OCM) --
@@ -73,6 +110,7 @@ func (q *Queries) CreateRemoteShare(ctx context.Context, arg CreateRemoteSharePa
 		arg.ResourceType,
 		arg.SecretEnc,
 		arg.Permissions,
+		arg.Uri,
 	)
 	var i RemoteShare
 	err := row.Scan(
@@ -89,6 +127,7 @@ func (q *Queries) CreateRemoteShare(ctx context.Context, arg CreateRemoteSharePa
 		&i.Accepted,
 		&i.MountPath,
 		&i.CreatedAt,
+		&i.Uri,
 	)
 	return i, err
 }
@@ -157,7 +196,7 @@ func (q *Queries) ExpiredShares(ctx context.Context) ([]Share, error) {
 }
 
 const getRemoteShare = `-- name: GetRemoteShare :one
-SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at FROM remote_shares WHERE id = $1
+SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at, uri FROM remote_shares WHERE id = $1
 `
 
 func (q *Queries) GetRemoteShare(ctx context.Context, id int64) (RemoteShare, error) {
@@ -177,6 +216,7 @@ func (q *Queries) GetRemoteShare(ctx context.Context, id int64) (RemoteShare, er
 		&i.Accepted,
 		&i.MountPath,
 		&i.CreatedAt,
+		&i.Uri,
 	)
 	return i, err
 }
@@ -245,6 +285,17 @@ func (q *Queries) GetShareByToken(ctx context.Context, token *string) (Share, er
 	return i, err
 }
 
+const isConnectedServer = `-- name: IsConnectedServer :one
+SELECT EXISTS (SELECT 1 FROM connected_servers WHERE address = $1)
+`
+
+func (q *Queries) IsConnectedServer(ctx context.Context, address string) (bool, error) {
+	row := q.db.QueryRow(ctx, isConnectedServer, address)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const isTeamMember = `-- name: IsTeamMember :one
 SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2)
 `
@@ -294,7 +345,7 @@ func (q *Queries) MembershipsOf(ctx context.Context, userID int64) ([]Membership
 }
 
 const remoteSharesByProvider = `-- name: RemoteSharesByProvider :many
-SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at FROM remote_shares WHERE remote_share_id = $1
+SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at, uri FROM remote_shares WHERE remote_share_id = $1
 `
 
 func (q *Queries) RemoteSharesByProvider(ctx context.Context, remoteShareID string) ([]RemoteShare, error) {
@@ -320,6 +371,7 @@ func (q *Queries) RemoteSharesByProvider(ctx context.Context, remoteShareID stri
 			&i.Accepted,
 			&i.MountPath,
 			&i.CreatedAt,
+			&i.Uri,
 		); err != nil {
 			return nil, err
 		}
@@ -332,7 +384,7 @@ func (q *Queries) RemoteSharesByProvider(ctx context.Context, remoteShareID stri
 }
 
 const remoteSharesOfUser = `-- name: RemoteSharesOfUser :many
-SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at FROM remote_shares WHERE user_id = $1 ORDER BY id DESC
+SELECT id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at, uri FROM remote_shares WHERE user_id = $1 ORDER BY id DESC
 `
 
 func (q *Queries) RemoteSharesOfUser(ctx context.Context, userID int64) ([]RemoteShare, error) {
@@ -358,6 +410,7 @@ func (q *Queries) RemoteSharesOfUser(ctx context.Context, userID int64) ([]Remot
 			&i.Accepted,
 			&i.MountPath,
 			&i.CreatedAt,
+			&i.Uri,
 		); err != nil {
 			return nil, err
 		}
@@ -367,6 +420,17 @@ func (q *Queries) RemoteSharesOfUser(ctx context.Context, userID int64) ([]Remot
 		return nil, err
 	}
 	return items, nil
+}
+
+const removeConnectedServer = `-- name: RemoveConnectedServer :one
+DELETE FROM connected_servers WHERE id = $1 RETURNING id, address, created_at
+`
+
+func (q *Queries) RemoveConnectedServer(ctx context.Context, id int64) (ConnectedServer, error) {
+	row := q.db.QueryRow(ctx, removeConnectedServer, id)
+	var i ConnectedServer
+	err := row.Scan(&i.ID, &i.Address, &i.CreatedAt)
+	return i, err
 }
 
 const resharesUnder = `-- name: ResharesUnder :many

@@ -170,6 +170,10 @@ const (
 	// (internal/appswitch; details: the apps that went off with it).
 	AppTurnedOff = "admin.app_turned_off"
 	AppTurnedOn  = "admin.app_turned_on"
+	// Another Hearth server put on, or taken off, the list of connected
+	// servers (internal/ocm servers.go).
+	ServerConnected    = "admin.server_connected"
+	ServerDisconnected = "admin.server_disconnected"
 	// KerberosChanged: Kerberos sign-in's settings saved (internal/
 	// kerbsignin; details: the fields and the keytab's principals, never
 	// its keys).

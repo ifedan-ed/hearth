@@ -366,6 +366,12 @@ type ConferenceOccurrence struct {
 	CompletedAt     *time.Time
 }
 
+type ConnectedServer struct {
+	ID        int64
+	Address   string
+	CreatedAt time.Time
+}
+
 type CopilotAction struct {
 	ID         int64
 	ChatID     int64
@@ -2148,6 +2154,7 @@ type RemoteShare struct {
 	Accepted      bool
 	MountPath     string
 	CreatedAt     time.Time
+	Uri           string
 }
 
 type SamlSpKey struct {

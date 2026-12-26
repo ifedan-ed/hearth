@@ -19,13 +19,13 @@ import (
 // "": stat it, read it (with ranges), write it back when the share allows.
 type remoteFile struct {
 	url    string // the WebDAV root, which is the file
-	user   string // the shared secret
+	auth   string // the Authorization header, with the shared secret
 	client *http.Client
 }
 
 // probeRoot reads the type of a WebDAV root: true when it is a file.
-func probeRoot(ctx context.Context, client *http.Client, url, user string) (storage.Info, bool, error) {
-	f := &remoteFile{url: url, user: user, client: client}
+func probeRoot(ctx context.Context, client *http.Client, url, auth string) (storage.Info, bool, error) {
+	f := &remoteFile{url: url, auth: auth, client: client}
 	info, collection, err := f.propfind(ctx)
 	return info, !collection, err
 }
@@ -35,7 +35,7 @@ func (f *remoteFile) request(ctx context.Context, method string, body io.Reader,
 	if err != nil {
 		return nil, err
 	}
-	req.SetBasicAuth(f.user, "")
+	req.Header.Set("Authorization", f.auth)
 	if size >= 0 && body != nil {
 		req.ContentLength = size
 	}
