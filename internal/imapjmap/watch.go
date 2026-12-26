@@ -68,7 +68,11 @@ func (c *Conn) Watch(ctx context.Context, types []string, onChange func(jmap.Sta
 		return err
 	}
 	canIdle := l.caps.Has("IDLE")
+	if err := c.lock(ctx); err != nil {
+		return err
+	}
 	last := c.currentStates()
+	c.unlock()
 	check := func(all bool) {
 		if err = c.lock(ctx); err != nil {
 			return
@@ -170,6 +174,7 @@ const errIdleClosed = errString("the IMAP server closed the IDLE connection")
 
 type states struct{ email, mailbox string }
 
+// currentStates is read with the connection locked.
 func (c *Conn) currentStates() states {
 	return states{stateString(c.tag, c.acct.seq), stateString(c.tag, c.acct.mboxSeq)}
 }

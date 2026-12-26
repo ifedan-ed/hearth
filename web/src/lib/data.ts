@@ -16,7 +16,7 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[] = [], key = '
   // own), and the slower answer must not win: only the latest load's
   // answer is kept, so what is shown always matches the current deps.
   const latest = useRef(0)
-  const reload = useCallback(async () => {
+  const ask = useCallback(async () => {
     const n = ++latest.current
     try {
       const d = await fetchIt()
@@ -31,7 +31,14 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[] = [], key = '
     }
   }, [fetchIt, setData, key])
   useEffect(() => {
-    void reload()
-  }, [reload])
+    void ask()
+  }, [ask])
+  // A reload held from an earlier draw (an action still running while the
+  // words searched for change) asks for what is shown now: asking for the
+  // earlier would drop the answer the screen waits for.
+  const now = useRef(ask)
+  now.current = ask
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reload = useCallback(() => now.current(), [ask])
   return { data, error, reload, setData }
 }

@@ -39,13 +39,15 @@ export function seen<T>(key: string): T | undefined {
 export function useSeen<T>(key: string, none: T, keep: (v: T) => unknown = (v) => v): [T, Dispatch<SetStateAction<T>>] {
   const [held, setHeld] = useState(() => ({ of: key, v: seen<T>(key) ?? none }))
   const v = held.of === key ? held.v : seen<T>(key) ?? none
-  const now = useRef({ v, keep })
-  now.current = { v, keep }
+  const now = useRef({ key, v, none, keep })
+  now.current = { key, v, none, keep }
   const set = useCallback((next: SetStateAction<T>) => {
-    const { v, keep } = now.current
-    const to = next instanceof Function ? next(v) : next
-    now.current = { v: to, keep }
+    // An earlier key's is only remembered: what is shown is another's.
+    const { v, none, keep } = now.current, shown = now.current.key === key
+    const to = next instanceof Function ? next(shown ? v : seen<T>(key) ?? none) : next
     if (key) see(key, keep(to))
+    if (!shown) return
+    now.current.v = to
     setHeld({ of: key, v: to })
   }, [key])
   return [v, set]

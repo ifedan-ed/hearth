@@ -65,8 +65,9 @@ describe('useSeen', () => {
     const { result, rerender } = await renderHook(({ k }) => useSeen<string | null>(k, null), { k: 'one' })
     const set = result.current[1]
     await rerender({ k: 'two' })
+    act(() => result.current[1]('of two'))
     act(() => set('of one'))
-    expect(result.current[0]).toBeNull()
+    expect(result.current[0]).toBe('of two')
     expect(seen('one')).toBe('of one')
   })
 })
@@ -81,6 +82,16 @@ describe('useData with a key', () => {
     expect(again.result.current.data).toBe('old')
     await act(async () => answer.give('new'))
     expect(again.result.current.data).toBe('new')
+  })
+  it('reloads what is shown now, also from an action begun before', async () => {
+    const answers: Record<string, ReturnType<typeof later<string>>> = { all: later(), ann: later() }
+    const { result, rerender } = await renderHook(({ q }) => useData(() => answers[q].p, [q], `users:${q}`), { q: 'all' })
+    await act(async () => answers.all.give('everyone'))
+    const before = result.current.reload
+    await rerender({ q: 'ann' })
+    act(() => void before())
+    await act(async () => answers.ann.give('Ann'))
+    expect(result.current.data).toBe('Ann')
   })
   it('draws nothing again of what was refused', async () => {
     see('gone', 'old')
