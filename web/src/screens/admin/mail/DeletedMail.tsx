@@ -5,6 +5,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
+import { useRows } from '../../../ui/pager'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, Loading, Switch, toast, useAction } from '../../../ui/ui'
 
 /** The days offered when keeping is switched on. */
@@ -50,6 +51,7 @@ export function DeletedMail({ id, address, onClose }: { id: string; address: str
     await reload()
   })
   const list = data?.messages ?? []
+  const pages = useRows(data?.messages, (m) => `${m.subject ?? ''} ${m.from}`, 'Search deleted mail', { own: true })
   return (
     <Dialog open title={`Deleted mail of ${address}`} onClose={onClose} page="back">
       <div className="stack">
@@ -60,8 +62,9 @@ export function DeletedMail({ id, address, onClose }: { id: string; address: str
               <Button busy={back.busy} onClick={() => void back.run([])}>Put all back</Button>
             </div>
             <ErrorText error={back.error} />
+            {pages.find}
             <ul className="list mailadm-deleted">
-              {list.map((m) => (
+              {pages.rows.map((m) => (
                 <li key={m.id}>
                   <span className="list-main">
                     <span className="list-text">
@@ -74,6 +77,7 @@ export function DeletedMail({ id, address, onClose }: { id: string; address: str
                 </li>
               ))}
             </ul>
+            {pages.pager}
             {data.total > list.length && <p className="mailadm-unowned">{`The ${list.length} last deleted are listed`}</p>}
           </>
         )}

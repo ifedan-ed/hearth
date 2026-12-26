@@ -1,11 +1,12 @@
 // Tags across notebooks: the list under Tags in the navigation, and the
 // pages of one tag in place of a section's pages. Its own chunk, loaded
 // when Tags is opened.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { on } from '../../lib/events'
 import { Link, navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { NavItem, NavToggle } from '../../ui/layout'
+import { useSteps, useWords } from '../../ui/pager'
 import { Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
 import { dayLabel } from './diary'
 import type { PageRef } from './napi'
@@ -46,26 +47,13 @@ export function TagPages({ tag, pageID }: { tag: string; pageID: string }) {
 }
 
 function Pages({ tag, pageID }: { tag: string; pageID: string }) {
-  const [pages, setPages] = useState<PageRef[] | null>(null)
-  const [next, setNext] = useState('')
-  const [error, setError] = useState<unknown>(null)
   const [renaming, setRenaming] = useState(false)
-  // Only the latest load's answer is kept.
-  const loadNo = useRef(0)
-  const load = useCallback(async (cursor = '') => {
-    const n = ++loadNo.current
-    try {
-      const r = await tagPages(tag, cursor)
-      if (n !== loadNo.current) return
-      setPages((cur) => (cursor && cur ? [...cur, ...r.pages.filter((p) => !cur.some((x) => x.id === p.id))] : r.pages))
-      setNext(r.next ?? '')
-      setError(null)
-    } catch (e) {
-      if (n === loadNo.current) setError(e)
-    }
-  }, [tag])
-  useEffect(() => { setPages(null); void load() }, [load])
-  useOnPages(useCallback(() => void load(), [load]))
+  const { words, find } = useWords('Search pages')
+  const { rows: pages, page, pager, error, reload } = useSteps<PageRef>(`tag:${tag}:${words}`, async (cursor) => {
+    const r = await tagPages(tag, words, cursor)
+    return { rows: r.pages, next: r.next }
+  })
+  useOnPages(useCallback(() => void reload(), [reload]))
   return (
     <>
       <div className="notes-list-head">
@@ -73,22 +61,23 @@ function Pages({ tag, pageID }: { tag: string; pageID: string }) {
         <h1>#{tag}</h1>
         {!!pages?.length && <IconButton icon="pencil" label="Rename tag" onClick={() => setRenaming(true)} />}
       </div>
+      {(words || pages?.length || page > 1) ? find : null}
       <ErrorText error={error} />
-      {!pages ? !error && <Loading /> : !pages.length ? <Empty icon="tag" text="No pages have this tag" /> : (
-        <ul className="notes-pages" aria-label={`Pages tagged ${tag}`}>
+      {!pages ? !error && <Loading /> : !pages.length ? <Empty icon="tag" text={words ? 'Nothing found' : 'No pages have this tag'} /> : (
+        <ul key={page} className="notes-pages" aria-label={`Pages tagged ${tag}`}>
           {pages.map((p) => (
             <li key={p.id} className={p.id === pageID ? 'active' : ''}>
               <span className="np-lead"><Icon name="doc" size={18} /></span>
-              <Link href={`/notes/p/${p.id}?t=${encodeURIComponent(tag)}`} aria-current={p.id === pageID ? 'page' : undefined}>
+              <Link href={`/notes/p/${p.id}?t=${encodeURIComponent(tag)}${page > 1 ? `&page=${page}` : ''}`} aria-current={p.id === pageID ? 'page' : undefined}>
                 <span className="np-title"><span>{dayLabel(p.title)}</span></span>
                 <span className="np-snippet">{p.snippet || 'No text'}</span>
                 <span className="np-snippet">{p.notebook} › {p.section}</span>
               </Link>
             </li>
           ))}
-          {next && <li><Button onClick={() => void load(next)}>More</Button></li>}
         </ul>
       )}
+      {pager}
       {renaming && <RenameTag tag={tag} onClose={() => setRenaming(false)} />}
     </>
   )

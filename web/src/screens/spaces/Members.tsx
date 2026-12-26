@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
+import { useRows } from '../../ui/pager'
 import { Avatar, Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { SpacePermissionsDialog } from './perms'
 import { can } from './sapi'
@@ -25,6 +26,7 @@ export default function Members({ ctx }: { ctx: SpaceCtx }) {
   const [manage, setManage] = useState(false)
   const { data, error, reload } = useData(() => api<{ people: Person[]; members: Grant[] }>('GET', `/spaces/${space.id}/members`), [space.id], `spaces:members:${space.id}`)
   useUsable(data !== null || !!error)
+  const pages = useRows(data?.people, (p) => `${p.name} ${p.username}`, 'Search members')
   // Grants to a person are already in the people above; the rest say how
   // the others are in, and "everyone" is the one that is no list of people.
   const via = data?.members.filter((g) => g.kind !== 'user') ?? []
@@ -34,8 +36,9 @@ export default function Members({ ctx }: { ctx: SpaceCtx }) {
       <ErrorText error={error} />
       {!data ? !error && <Loading /> : (
         <>
+          {pages.find}
           <ul className="list space-members" aria-label="People">
-            {data.people.map((p) => (
+            {pages.rows.map((p) => (
               <li key={p.id}>
                 <span className="list-main">
                   <Avatar name={p.name} />
@@ -48,6 +51,7 @@ export default function Members({ ctx }: { ctx: SpaceCtx }) {
               </li>
             ))}
           </ul>
+          {pages.pager}
           {via.length > 0 && (
             <>
               <h3 className="space-section">Access through</h3>

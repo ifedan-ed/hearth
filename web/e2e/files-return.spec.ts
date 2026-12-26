@@ -227,7 +227,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     await expect(page.getByRole('status').filter({ hasText: '1 selected' })).toBeAttached()
     const selbar = page.getByRole('toolbar', { name: 'Selection' })
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
-    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(2000)
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(800)
     // On a computer the bar is what stays at the top while selecting: the
     // top row (New, the folder's name) scrolls away and the bar sits right
     // under the app's bar, nothing drawn over it. On a phone at the foot.

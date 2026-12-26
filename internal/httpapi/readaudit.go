@@ -21,12 +21,15 @@ type readsInput struct {
 	Before   int64  `query:"before" minimum:"0" default:"0"`
 	Username string `query:"username" maxLength:"254"`
 	Kind     string `query:"kind" enum:",file,mail,contact,event" default:""`
+	Q        string `query:"q" maxLength:"200" doc:"Words in who, what or from where"`
+	Offset   int    `query:"offset" minimum:"0" default:"0" doc:"Reads to pass over, for a page further on"`
 	Limit    int    `query:"limit" minimum:"1" maximum:"200" default:"100"`
 }
 
 type readsOutput struct {
 	Body struct {
 		Reads []readaudit.Read `json:"reads"`
+		Total int64            `json:"total"`
 	}
 }
 
@@ -61,9 +64,9 @@ func (s *Server) registerReadAudit() {
 	register(s, huma.Operation{OperationID: "admin-audit-reads", Method: http.MethodGet, Path: "/admin/audit/reads", Tags: tags,
 		Summary: "The audit of reads, newest first"}, Admin,
 		func(ctx context.Context, in *readsInput) (*readsOutput, error) {
-			list, err := s.reads.List(ctx, in.Before, in.Username, in.Kind, in.Limit)
+			list, total, err := s.reads.List(ctx, readaudit.Query{Before: in.Before, Username: in.Username, Kind: in.Kind, Words: in.Q, Offset: in.Offset, Limit: in.Limit})
 			out := &readsOutput{}
-			out.Body.Reads = list
+			out.Body.Reads, out.Body.Total = list, total
 			return out, err
 		})
 

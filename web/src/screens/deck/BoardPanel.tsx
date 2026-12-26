@@ -8,6 +8,7 @@ import { ago, when } from '../../lib/format'
 import { RecipientSearch, type Recipient } from '../../people/RecipientSearch'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
+import { PAGE, useRows, useSteps } from '../../ui/pager'
 import { ask, Avatar, Button, IconButton, Loading, toast } from '../../ui/ui'
 import { activityText } from './activity'
 import { COLORS, dapi, textOn, type ACL, type Activity, type BoardView, type Label, type Notify, type Trash } from './dapi'
@@ -195,11 +196,14 @@ function Deleted({ view, onChanged }: { view: BoardView; onChanged: () => Promis
   const [trash, setTrash] = useState<Trash | null>(null)
   const load = () => dapi.trash(view.board.id).then(setTrash, fail)
   useEffect(() => { void load() }, [view.board.id, view.cards.length, view.stacks.length])
+  const pages = useRows(trash?.cards, (c) => c.title, 'Search deleted cards', { own: true })
   if (!trash) return <Loading />
   if (!trash.stacks.length && !trash.cards.length) return <p className="muted">Nothing deleted</p>
   const canEdit = view.board.perm.edit && !view.board.archived
   const canManage = view.board.perm.manage && !view.board.archived
   return (
+    <>
+    {pages.find}
     <ul className="feed deck-deleted">
       {trash.stacks.map((s) => (
         <li key={'s' + s.id}>
@@ -207,21 +211,27 @@ function Deleted({ view, onChanged }: { view: BoardView; onChanged: () => Promis
           {canManage && <Button onClick={async () => { try { await dapi.restoreStack(s.id); await load(); await onChanged() } catch (e) { fail(e) } }}>Restore</Button>}
         </li>
       ))}
-      {trash.cards.map((c) => (
+      {pages.rows.map((c) => (
         <li key={'c' + c.id}>
           <span className="what">{c.title} <span className="muted">· {ago(c.deletedAt)}</span></span>
           {canEdit && <Button onClick={async () => { try { await dapi.restoreCard(c.id); await load() } catch (e) { fail(e) } }}>Restore</Button>}
         </li>
       ))}
     </ul>
+    {pages.pager}
+    </>
   )
 }
 
 function History({ view }: { view: BoardView }) {
-  const [list, setList] = useState<Activity[] | null>(null)
-  useEffect(() => { void dapi.boardActivity(view.board.id).then(setList, () => setList([])) }, [view.board.id, view.cards, view.stacks])
+  const { rows: list, pager, reload } = useSteps<Activity>(`board-activity:${view.board.id}`, async (before) => {
+    const rows = await dapi.boardActivity(view.board.id, Number(before))
+    return { rows, next: rows.length === PAGE ? String(rows[PAGE - 1].id) : '' }
+  }, { own: true })
+  useEffect(() => { void reload() }, [reload, view.cards, view.stacks])
   if (!list) return <Loading />
   return (
+    <>
     <ul className="feed deck-activity">
       {list.map((a) => (
         <li key={a.id}>
@@ -230,5 +240,7 @@ function History({ view }: { view: BoardView }) {
         </li>
       ))}
     </ul>
+    {pager}
+    </>
   )
 }

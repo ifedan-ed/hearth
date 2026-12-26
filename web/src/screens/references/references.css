@@ -199,7 +199,6 @@ button.ref-file:hover { background: var(--surface-2); }
 .ref-pm-text .ref-row-sub { white-space: normal; }
 .ref-pm-badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .ref-pm-item > .btn, .ref-pm-item > .badge { margin-top: 8px; flex: none; }
-.ref-more { display: flex; justify-content: center; margin-top: 16px; }
 /* PubMed's spelling of terms that found little: a line above the results. */
 .ref-pm-spell { margin: 16px 0 0; }
 .ref-pm-spell .ref-link { font-weight: 600; min-height: 32px; }

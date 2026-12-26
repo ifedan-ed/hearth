@@ -73,18 +73,14 @@
 .mail-list-sub { font-size: var(--font-size-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-btn.spinning svg { animation: spin .8s linear infinite; } /* raw: a spinner's turn */
 .icon-btn.on { color: var(--accent); }
-.mail-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; min-height: 34px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted); border: 1px solid transparent; }
-.mail-search:focus-within { border-color: var(--accent); background: var(--surface); }
-.mail-search input { border: 0; background: transparent; outline: none; width: 100%; min-height: 32px; color: var(--text); font: inherit; }
 .mail-offer { display: flex; align-items: center; gap: 10px; margin: 8px 12px 0; padding: 4px 4px 4px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); font-size: var(--font-size-300); }
 .mail-offer > span { flex: 1; }
 .mail-offer .btn { min-height: 32px; }
 .mail-list-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; position: relative; }
-.mail-rows { position: relative; }
-.mail-group { position: absolute; left: 0; right: 0; height: 34px; padding: 12px 16px 0; font-size: var(--font-size-300); font-weight: 600; color: var(--muted); }
+.mail-group { height: 34px; box-sizing: border-box; padding: 12px 16px 0; font-size: var(--font-size-300); font-weight: 600; color: var(--muted); }
 /* Rows as Tidings': edge to edge, a hairline between, the open one
    marked by a bar on its left. */
-.mail-row { position: absolute; left: 0; right: 0; height: 80px; padding: 10px 16px 0 40px; border-bottom: 1px solid var(--border); box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; outline-offset: -2px; }
+.mail-row { position: relative; height: 82px; padding: 10px 16px 0 40px; border-bottom: 1px solid var(--border); box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; outline-offset: -2px; }
 .mail-row:hover { background: var(--surface-2); }
 .mail-row.selected { background: var(--accent-soft); }
 .mail-row.selected::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
@@ -121,6 +117,7 @@
 .mail-spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; display: inline-block; } /* raw: a spinner's turn */
 .mail-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 56px 16px; color: var(--muted); text-align: center; }
 .mail-empty p { margin: 6px 0 0; }
+.mail-list > .pager { border-top: 1px solid var(--border); padding: 4px 8px; }
 
 /* ------------------------------------------------------------- reader -- */
 .mail-reader { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface); }
@@ -298,6 +295,8 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; 
 
 
 .mail-fab { position: fixed; right: max(16px, var(--safe-right)); bottom: calc(16px + var(--safe-bottom)); z-index: 30; width: 48px; height: 48px; border-radius: var(--radius); border: 0; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; box-shadow: var(--shadow-8); cursor: pointer; }
+/* Above the list's pages. */
+.mail-list:has(> .pager) ~ .mail-fab { bottom: calc(72px + var(--safe-bottom)); }
 .mail-fab:hover { background: var(--accent-hover); }
 
 /* ------------------------------------------------------------- tablet -- */

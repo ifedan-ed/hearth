@@ -11,6 +11,7 @@ import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { RecipientSearch, type Recipient } from '../../people/RecipientSearch'
 import { Icon } from '../../ui/icons'
+import { useRows } from '../../ui/pager'
 import { ask, Button, Dialog, Empty, ErrorText, Field, Loading, useAction } from '../../ui/ui'
 import '../settings/settings.css'
 import '../../ui/shared.css'
@@ -46,6 +47,8 @@ export function Holds() {
     await api('DELETE', `/admin/holds/${h.userId}`)
     await reload()
   })
+  const pages = useRows(data?.holds, (h) => [h.displayName, h.username, h.reason, h.heldBy].join(' '), 'Search holds')
+  const spacePages = useRows(data?.spaces, (h) => [h.title, h.reason, h.heldBy].join(' '), 'Search held spaces', { name: 'spaces' })
   if (!data) return <Loading />
   const holds = data.holds ?? []
   const spaceHolds = data.spaces ?? []
@@ -55,9 +58,10 @@ export function Holds() {
       <RecipientSearch label="Put a hold on" placeholder="Name or username" kinds={['user']}
         skip={(r) => holds.some((h) => h.userId === r.id)} onPick={async (r) => { setPicked(r); return true }} />
       <ErrorText error={release.error} />
+      {pages.find}
       {holds.length === 0 ? <Empty icon="shield" text="No holds" /> : (
         <ul className="list" aria-label="Holds">
-          {holds.map((h) => (
+          {pages.rows.map((h) => (
             <li key={h.userId}>
               <span className="list-main">
                 <span className="list-icon"><Icon name="lock" /></span>
@@ -72,11 +76,13 @@ export function Holds() {
           ))}
         </ul>
       )}
+      {pages.pager}
       <h2 className="section-title">Spaces</h2>
+      {spacePages.find}
       <ErrorText error={releaseSpace.error} />
       {spaceHolds.length > 0 && (
         <ul className="list" aria-label="Held spaces">
-          {spaceHolds.map((h) => (
+          {spacePages.rows.map((h) => (
             <li key={h.spaceId}>
               <span className="list-main">
                 <span className="list-icon"><Icon name="lock" /></span>
@@ -91,6 +97,7 @@ export function Holds() {
           ))}
         </ul>
       )}
+      {spacePages.pager}
       {spaces === null ? (
         <div className="actions"><Button onClick={() => void pickSpace()}>Hold a space</Button></div>
       ) : (

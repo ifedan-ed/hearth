@@ -11,7 +11,8 @@ SELECT EXISTS (SELECT 1 FROM notifications
 -- a person with Talk: push.Service.TalkOn). An empty list leaves out none;
 -- never NULL.
 -- name: ListNotifications :many
-SELECT * FROM notifications WHERE user_id = @user_id AND kind <> ALL (@without::text[]) ORDER BY id DESC LIMIT @lim;
+SELECT * FROM notifications WHERE user_id = @user_id AND (@before_id::bigint = 0 OR id < @before_id::bigint)
+    AND kind <> ALL (@without::text[]) ORDER BY id DESC LIMIT @lim;
 
 -- name: CountUnreadNotifications :one
 SELECT count(*) FROM notifications WHERE user_id = @user_id AND read_at IS NULL AND kind <> ALL (@without::text[]);

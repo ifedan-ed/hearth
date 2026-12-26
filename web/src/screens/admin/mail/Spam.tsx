@@ -4,6 +4,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
+import { useRows } from '../../../ui/pager'
 import { Button, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 
 type Control = Schemas['SpamControl']
@@ -39,13 +40,15 @@ export function Spam() {
 // Senders is one list: each sender with Remove, and a field to add one.
 function Senders({ title, list, blocked, reload }: { title: string; list: Schemas['SpamSender'][]; blocked: boolean; reload: () => Promise<void> }) {
   const [sender, setSender] = useState('')
+  const pages = useRows(list, (x) => x.sender, 'Search senders', { own: true })
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
   return (
     <section className="stack" aria-label={title}>
       <h3 className="mailadm-h3">{title}</h3>
+      {pages.find}
       {list.length > 0 && (
         <ul className="list compact">
-          {list.map((s) => (
+          {pages.rows.map((s) => (
             <li key={s.id}>
               <span className="list-main"><span className="list-text"><span className="list-title">{s.sender}</span></span></span>
               <IconButton icon="trash" label={`Remove ${s.sender}`} disabled={act.busy} onClick={() => void act.run(() => api('DELETE', `/admin/mail/spam/senders/${s.id}`))} />
@@ -53,6 +56,7 @@ function Senders({ title, list, blocked, reload }: { title: string; list: Schema
           ))}
         </ul>
       )}
+      {pages.pager}
       <form className="inline-form" onSubmit={(e: FormEvent) => {
         e.preventDefault()
         void act.run(async () => {

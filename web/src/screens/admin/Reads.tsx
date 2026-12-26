@@ -4,30 +4,23 @@
 // of the log's hash chain. Part of Administration, Audit log (its chunk).
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
+import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
+import type { Pages } from '../../ui/pager'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, Loading, useAction } from '../../ui/ui'
 
 type Read = Schemas['Read']
 
 const KIND_WORDS: Record<string, string> = { file: 'File', mail: 'Message', contact: 'Contact', event: 'Event' }
 
-// Reads lists the reads, newest first, a hundred at a time.
-export function Reads() {
-  const [reads, setReads] = useState<Read[] | null>(null)
-  const [more, setMore] = useState(false)
-  const load = async (before: number) => {
-    const r = await api<Schemas['ReadsOutputBody']>('GET', `/admin/audit/reads?before=${before}&limit=100`)
-    const got = r.reads ?? []
-    setReads((xs) => (before ? [...(xs ?? []), ...got] : got))
-    setMore(got.length === 100)
-  }
-  useEffect(() => {
-    void load(0)
-  }, [])
-  useUsable(reads !== null)
-  if (reads === null) return <Loading />
-  if (reads.length === 0) return <Empty icon="list" text="Nothing yet" />
+// Reads lists the reads, newest first, by the audit's pages.
+export function Reads({ pages }: { pages: Pages }) {
+  const { data } = useData(() => api<Schemas['ReadsOutputBody']>('GET', `/admin/audit/reads?${pages.query}`), [pages.query])
+  useUsable(data !== null)
+  const reads: Read[] = data?.reads ?? []
+  if (data === null) return <Loading />
+  if (reads.length === 0 && pages.page === 1) return <Empty icon="list" text={pages.words ? 'Nothing found' : 'Nothing yet'} />
   return (
     <>
       <ul className="list audit" aria-label="Reads">
@@ -41,7 +34,7 @@ export function Reads() {
           </li>
         ))}
       </ul>
-      {more && <div className="actions"><Button onClick={() => load(reads[reads.length - 1].id)}>More</Button></div>}
+      {pages.pager(reads.length, data.total)}
     </>
   )
 }

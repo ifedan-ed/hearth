@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"hearth/internal/db/store"
@@ -18,10 +19,10 @@ import (
 
 // Actions recorded. Grouped by prefix, which the admin screen filters on.
 const (
-	SigninOK         = "signin.ok"
-	SigninFailed     = "signin.failed"
-	SigninThrottled  = "signin.throttled"
-	SignOut          = "signin.signout"
+	SigninOK        = "signin.ok"
+	SigninFailed    = "signin.failed"
+	SigninThrottled = "signin.throttled"
+	SignOut         = "signin.signout"
 	// LookBackPassword: a one-time password for an administrator, made on
 	// the command line of a copy for looking back (internal/auth,
 	// lookback.go).
@@ -38,8 +39,8 @@ const (
 	// AppHandoffMade: an app session made a code to sign another app in
 	// (Hearth Talk by Hearth; internal/auth, handoff.go);
 	// AppFromHandoff: that app signed in with it.
-	AppHandoffMade    = "signin.app_handoff"
-	AppFromHandoff    = "signin.app_from_handoff"
+	AppHandoffMade = "signin.app_handoff"
+	AppFromHandoff = "signin.app_from_handoff"
 	// AppSigninAllowed: a person allowed a native app in on the web page
 	// (internal/auth, appsignin.go); AppFromBrowser: that app then signed
 	// in with the code it was given.
@@ -68,10 +69,10 @@ const (
 	VirusFound = "security.virus_found"
 	// VirusIgnored and VirusDeleted: a finding an admin dismissed as a
 	// false alarm, or whose file was deleted for good.
-	VirusIgnored      = "admin.virus_ignored"
-	VirusDeleted      = "security.virus_deleted"
-	UserCreated       = "admin.user_created"
-	UserDeleted       = "admin.user_deleted"
+	VirusIgnored = "admin.virus_ignored"
+	VirusDeleted = "security.virus_deleted"
+	UserCreated  = "admin.user_created"
+	UserDeleted  = "admin.user_deleted"
 	// UserDeletionKept: an account deleted while a retention policy keeps
 	// its deleted files; disabled now, removed when the days have passed
 	// (details: keptUntil).
@@ -379,12 +380,25 @@ type Entry struct {
 	Details    map[string]any `json:"details"`
 }
 
-// List returns up to limit entries older than beforeID (0: the newest),
-// optionally only actions starting with prefix.
-func List(ctx context.Context, q *store.Queries, beforeID int64, prefix string, limit int32) ([]Entry, error) {
-	rows, err := q.ListAudit(ctx, store.ListAuditParams{BeforeID: beforeID, ActionPrefix: prefix, Lim: limit})
+// Query is which entries to list: those older than Before (0: from the
+// newest), or a page of them (Offset); of actions starting with Prefix, and
+// with Words in who, what, on what or from where, when given.
+type Query struct {
+	Before        int64
+	Prefix, Words string
+	Offset, Limit int32
+}
+
+// List returns entries newest first, and how many there are in all.
+func List(ctx context.Context, q *store.Queries, in Query) ([]Entry, int64, error) {
+	words := strings.TrimSpace(in.Words)
+	rows, err := q.ListAudit(ctx, store.ListAuditParams{BeforeID: in.Before, ActionPrefix: in.Prefix, Words: words, Off: in.Offset, Lim: in.Limit})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	total, err := q.CountAudit(ctx, store.CountAuditParams{ActionPrefix: in.Prefix, Words: words})
+	if err != nil {
+		return nil, 0, err
 	}
 	out := make([]Entry, 0, len(rows))
 	for _, r := range rows {
@@ -396,5 +410,5 @@ func List(ctx context.Context, q *store.Queries, beforeID int64, prefix string, 
 		_ = json.Unmarshal(r.Details, &e.Details)
 		out = append(out, e)
 	}
-	return out, nil
+	return out, total, nil
 }

@@ -13,6 +13,7 @@ import { match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useSeen } from '../../lib/seen'
 import { Icon, type IconName } from '../../ui/icons'
+import { PAGE, useRows } from '../../ui/pager'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
 import { closePanel } from '../../ui/leave'
@@ -553,6 +554,8 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
     }
   }
 
+  // Tree is a task with the subtasks shown under it.
+  type Tree = { group: string; nodes: Node[] }
   // The headings rows go under: Today has Overdue and Today, Upcoming a
   // day each (overdue first), a list its sections (tasks in none first).
   type Shown = { key: string; title: string; rows: Node[]; late?: boolean; section?: string; list?: Collection }
@@ -571,6 +574,21 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
     }
     return [{ key: 'all', title: '', rows }]
   })()
+
+  // The list by pages, a task with its subtasks being one of the fifty;
+  // the words are looked for in both.
+  const trees = groups.flatMap((g) => g.rows.reduce<Tree[]>((all, n) => {
+    if (n.depth === 0 || !all.length) all.push({ group: g.key, nodes: [n] })
+    else all[all.length - 1].nodes.push(n)
+    return all
+  }, []))
+  const pages = useRows(tasks && trees, (x) => x.nodes.map((n) => [n.task.summary, n.task.description, ...(n.task.categories ?? [])].join(' ')).join(' '), 'Search tasks',
+    { of: JSON.stringify(view), open: selKey, is: (x) => x.nodes.some((n) => keyOf(n.task) === selKey) })
+  const lastPage = pages.page * PAGE >= pages.found.length
+  // A section with no tasks keeps its heading, to add one: on the last page.
+  const onPage = groups.map((g) => ({ ...g, here: pages.rows.filter((x) => x.group === g.key).flatMap((x) => x.nodes) }))
+    .filter((g) => g.here.length > 0 || (g.rows.length === 0 && lastPage && pages.found.length === trees.length))
+  const show = (v: View) => { setView(v); pages.go(1, true) }
 
   const row = (n: Node) => {
     const t = n.task
@@ -630,17 +648,17 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
     <AppFrame className={`tasks${selected ? ' has-pane' : ''}`} navigation={
       <AppNavigation label="Task lists">
         {inbox && (
-          <NavItem name={inbox.name} icon="inbox" active={view.kind === 'list' && view.id === inbox.id} onClick={() => setView({ kind: 'list', id: inbox.id })}
+          <NavItem name={inbox.name} icon="inbox" active={view.kind === 'list' && view.id === inbox.id} onClick={() => show({ kind: 'list', id: inbox.id })}
             onContextMenu={(e) => listMenu(e, inbox)} count={counts((t) => t.list === inbox.id) || ''} actions={<IconButton icon="more" label={`Actions for ${inbox.name}`} onClick={(e) => listMenu(e, inbox)} />} />
         )}
         {smart.map((s) => (
-          <NavItem key={s.kind} name={s.title} icon={s.icon} active={view.kind === s.kind} onClick={() => setView({ kind: s.kind })} count={viewCount(s.kind) || ''} />
+          <NavItem key={s.kind} name={s.title} icon={s.icon} active={view.kind === s.kind} onClick={() => show({ kind: s.kind })} count={viewCount(s.kind) || ''} />
         ))}
-        {hasDeck && <NavItem name="Deck cards" icon="deck" active={view.kind === 'cards'} onClick={() => setView({ kind: 'cards' })} />}
+        {hasDeck && <NavItem name="Deck cards" icon="deck" active={view.kind === 'cards'} onClick={() => show({ kind: 'cards' })} />}
         <NavCaption title="Lists" action={<IconButton icon="plus" label="New list" onClick={() => setDialog({ kind: 'list', edit: null })} />} />
         {lists.filter((l) => l !== inbox).map((l) => (
           <NavItem key={l.id} name={<>{l.name}{!l.owned && <span className="muted"> · {l.owner}</span>}</>} lead={<Dot color={l.color} />} dim={l.hidden}
-            active={view.kind === 'list' && view.id === l.id} onClick={() => setView({ kind: 'list', id: l.id })} onContextMenu={(e) => listMenu(e, l)}
+            active={view.kind === 'list' && view.id === l.id} onClick={() => show({ kind: 'list', id: l.id })} onContextMenu={(e) => listMenu(e, l)}
             count={counts((t) => t.list === l.id) || ''} actions={<IconButton icon="more" label={`Actions for ${l.name}`} onClick={(e) => listMenu(e, l)} />} />
         ))}
       </AppNavigation>
@@ -668,7 +686,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
         <ErrorText error={error} />
         {lost ? <NoAccess what="task"><Button onClick={() => navigate('/tasks', true)}>Tasks</Button></NoAccess> : view.kind === 'cards' ? null : tasks === null ? !error && <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
           <Empty icon="checkSquare" text={inView.length > 0 ? 'All done' : view.kind === 'today' ? 'Nothing due today' : view.kind === 'upcoming' ? 'Nothing planned' : 'No tasks here'} />
-        ) : groups.map((g) => (
+        ) : <>{pages.find}{onPage.map((g) => (
           <section key={g.key} className="tgroup" aria-label={g.title || viewTitle}>
             {g.title && (
               <div className={`tgroup-head${g.late ? ' late' : ''}`}>
@@ -687,13 +705,13 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
               <QuickAdd list={target.id} listName={(id) => listOf(id)?.name ?? ''} placeholder={`Add a task to ${g.title}`}
                 onAdd={(text, read) => add(text, read, g.section)} />
             )}
-            {g.rows.length > 0 && (
+            {g.here.length > 0 && (
               <ul className="tlist" aria-label={g.title ? `Tasks: ${g.title}` : 'Tasks'}>
-                {g.rows.map(row)}
+                {g.here.map(row)}
               </ul>
             )}
           </section>
-        ))}
+        ))}{pages.pager}</>}
         {view.kind === 'list' && listOf(view.id)?.writable && tasks !== null && (
           <button className="link-btn taddsection" onClick={() => { setSectionName(''); setDialog({ kind: 'section', list: listOf(view.id)!, from: null }) }}>
             <Icon name="plus" size={16} />Add section

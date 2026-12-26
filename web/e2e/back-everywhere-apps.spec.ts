@@ -273,11 +273,13 @@ test('Meetings', async ({ page, baseURL }, info) => {
   const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)
   await a.call('POST', `/pim/calendars/${cal}/events`, { title: 'Kitchen plans', start: `${day}T14:00:00`, end: `${day}T14:30:00`, timeZone: 'UTC', location: 'https://us02web.zoom.us/j/5550100' })
   await a.call('POST', '/interviews', { title: 'Spring interviews', day, zone: 'UTC' })
-  // Meetings that are over are made up here: four, and more on Load more.
+  // Meetings that are over are made up here: four, and more on the next page,
+  // the one opened among those.
+  const over = [...past].reverse()
   await page.route((u) => u.pathname.startsWith('/api/v1/meetings/') && !u.pathname.endsWith('/coming'), (r) => {
     const u = new URL(r.request().url()), q = (u.searchParams.get('q') ?? '').toLowerCase()
     if (!u.pathname.endsWith('/past')) return u.pathname.endsWith('/' + opened.key) ? r.fulfill({ json: { ...opened, files: [{ ...opened.files[0], file: film }] } }) : r.continue()
-    const rows = past.filter((m) => m.title.toLowerCase().includes(q))
+    const rows = over.filter((m) => m.title.toLowerCase().includes(q))
     return r.fulfill({ json: { zone: 'UTC', ...(q ? { meetings: rows } : u.searchParams.get('after') ? { meetings: rows.slice(4) } : { meetings: rows.slice(0, 4), next: 'n1' }) } })
   })
   await enter()
@@ -285,15 +287,15 @@ test('Meetings', async ({ page, baseURL }, info) => {
   const rows = page.locator('.mtg-row')
   const was = () => page.getByRole('link', { name: opened.title, exact: true })
   const event = () => page.getByRole('dialog', { name: 'Edit event' })
-  const shown = () => new RegExp(`/meetings/past/${opened.key}$`)
+  const shown = () => new RegExp(`/meetings/past/${opened.key}(\\?page=2)?$`)
   await walk(page, info, [
     { place: 'Meetings, coming up', at: '/meetings', opens: 'a meeting', open: () => page.getByRole('link', { name: 'Kitchen plans', exact: true }), shown: () => /\/meetings\/[^/]+$/, back: arrow(page), escape: 'stays' },
     { place: 'A meeting', at: '/meetings', opens: 'its event in Calendar', before: async () => { await page.getByRole('link', { name: 'Kitchen plans', exact: true }).click(); await expect(page).toHaveURL(/\/meetings\/[^/]+$/) },
       open: () => page.getByRole('link', { name: 'Open in Calendar' }), shown: () => event().getByLabel('Title'), back: () => event().getByRole('button', { name: /^(Close|Back|Cancel)$/ }).first().click(), escape: 'back' },
     { place: 'Meetings, interviews', at: '/meetings/interviews', opens: 'an interview day', open: () => page.locator('main').getByRole('link', { name: /Spring interviews/ }).first(), shown: () => /\/meetings\/interviews\/\d+$/, back: arrow(page), escape: 'stays' },
     // On a computer it opens beside the list, with nothing to go back from.
-    { place: 'Meetings, past, all loaded', at: '/meetings/past', opens: 'a meeting', before: async () => { await button(page, 'Load more').click(); await expect(rows).toHaveCount(past.length) },
-      open: was, shown, back: wide ? undefined : arrow(page), escape: 'stays', kept: () => expect(rows).toHaveCount(past.length) },
+    { place: 'Meetings, past, the next page', at: '/meetings/past', opens: 'a meeting', before: async () => { await button(page, 'Next').click(); await expect(rows).toHaveCount(past.length - 4) },
+      open: was, shown, back: wide ? undefined : arrow(page), escape: 'stays', kept: () => expect(rows).toHaveCount(past.length - 4) },
     { place: 'Meetings, past, searched', at: '/meetings/past', opens: 'a recording', before: async () => { await page.getByLabel('Find a past meeting').fill('drawings'); await expect(rows).toHaveCount(1); await was().click(); await expect(page).toHaveURL(shown()) },
       open: () => page.getByRole('link', { name: opened.files[0].name }), shown: () => new RegExp(`select=${film}$`), kept: () => expect(page.getByRole('region', { name: 'Recordings' })).toBeVisible() },
   ])

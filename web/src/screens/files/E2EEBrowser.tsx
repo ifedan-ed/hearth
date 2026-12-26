@@ -16,6 +16,7 @@ import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
+import { useRows } from '../../ui/pager'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { can, filesApi, P, type Item } from './fapi'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -147,6 +148,7 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
   // Links: for whoever may share the item, unless the organisation's
   // policy has them off (the server judges every link itself).
   const talkOn = !!currentBoot()?.apps.some((a) => a.id === 'talk')
+  const pages = useRows(f && rows, (row) => row.entry?.name ?? '', 'Search this folder', { of: dir })
   const linksOn = !currentBoot()?.sharing?.noLinks
   const hereLabel = dir === root ? root.slice(root.lastIndexOf('/') + 1) : f?.entries[here]?.name ?? ''
   const actions = (row: Row): MenuAction[] => [
@@ -205,9 +207,10 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
       ) : error ? <div className="e2ee-gate"><ErrorText error={error} /></div>
         : !f ? <Loading />
         : rows.length === 0 ? <Empty icon="lock" text="Empty encrypted folder">{writable && <Button icon="upload" onClick={() => input.current?.click()}>Upload</Button>}</Empty>
-        : (
+        : (<>
+          {pages.find}
           <div className="flist" role="grid" aria-label="Encrypted files">
-            {rows.map((row) => (
+            {pages.rows.map((row) => (
               // The row is what is pressed (and focused, Enter opens): a
               // whole row's height on a phone, as other lists' rows.
               <div key={row.name} role="row" className="frow" tabIndex={0} onClick={() => open(row)} onContextMenu={(e) => rowMenu(e, row)}
@@ -227,7 +230,8 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
               </div>
             ))}
           </div>
-        )}
+          {pages.pager}
+        </>)}
       {menu && <RowMenu at={menu.at} actions={actions(menu.row)} close={() => setMenu(null)} />}
       <NameDialog open={dialog?.kind === 'mkdir'} title="New encrypted folder" action="Create" initial="New folder"
         onSave={async (name) => { await mkdir(root, here, name, async (dest) => { await filesApi.mkdir(dest) }); reload() }} onClose={() => setDialog(null)} />

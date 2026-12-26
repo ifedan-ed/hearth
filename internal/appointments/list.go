@@ -43,16 +43,17 @@ func (s *Service) Bookings(ctx context.Context, u pim.User) ([]Booking, error) {
 }
 
 // PastBookings lists a person's bookings that are over or cancelled,
-// newest first. after is the cursor the page before gave ("": the first
+// newest first; words, when given, are in the name, address or title.
+// after is the cursor the page before gave ("": the first
 // page); next is "" on the last page.
-func (s *Service) PastBookings(ctx context.Context, u pim.User, after string) (list []Booking, next string, err error) {
+func (s *Service) PastBookings(ctx context.Context, u pim.User, words, after string) (list []Booking, next string, err error) {
 	before, id := pastFrom, int64(0)
 	if after != "" {
 		if before, id, err = readCursor(after); err != nil {
 			return nil, "", err
 		}
 	}
-	rows, err := s.q.ApptPastBookings(ctx, store.ApptPastBookingsParams{OwnerID: u.ID, Now: s.now(), Before: before, BeforeID: id, N: pastPage + 1})
+	rows, err := s.q.ApptPastBookings(ctx, store.ApptPastBookingsParams{OwnerID: u.ID, Now: s.now(), Before: before, BeforeID: id, N: pastPage + 1, Words: strings.ToLower(strings.TrimSpace(words))})
 	if err != nil {
 		return nil, "", err
 	}

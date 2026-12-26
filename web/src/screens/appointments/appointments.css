@@ -24,7 +24,6 @@
 .appt-booking p { margin: 0; overflow-wrap: anywhere; }
 .appt-booking .meet-link { margin-top: 4px; }
 .appt-booking[aria-current] { box-shadow: inset 4px 0 0 var(--accent); }
-.appt-more { justify-content: center; }
 .appt-time { font-weight: 600; font-variant-numeric: tabular-nums; }
 .appt-answer { white-space: pre-wrap; }
 .appt-where, .appt-refused { display: flex; align-items: center; gap: 6px; }

@@ -8,6 +8,7 @@ import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
+import { useRows } from '../../ui/pager'
 import { ask, Button, Empty, ErrorText, Loading, useAction } from '../../ui/ui'
 import '../settings/settings.css'
 import '../../ui/shared.css'
@@ -26,14 +27,16 @@ export function AppReports() {
     await api('DELETE', `/admin/app-reports/${r.id}`)
     await reload()
   })
+  const list = useRows(data?.reports, (r) => [r.displayName, r.username, platformName[r.platform], r.platform, r.version, r.device, r.text].join(' '), 'Search reports')
   if (!data) return <Loading />
   const reports = data.reports ?? []
   if (reports.length === 0) return <Empty icon="alert" text="No problem reports" />
   return (
     <div className="stack">
       <ErrorText error={remove.error} />
+      {list.find}
       <ul className="list app-reports" aria-label="Problem reports">
-        {reports.map((r) => (
+        {list.rows.map((r) => (
           <li key={r.id}>
             <span className="list-main">
               <span className="list-icon"><Icon name="device" /></span>
@@ -48,6 +51,7 @@ export function AppReports() {
           </li>
         ))}
       </ul>
+      {list.pager}
     </div>
   )
 }

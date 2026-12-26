@@ -22,6 +22,7 @@ import { Icon, type IconName } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { NoAccess } from '../../shell/noaccess'
+import { useRows } from '../../ui/pager'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { filesApi, P, type Item } from '../files/fapi'
 import { isPDF } from '../../modules/pdf'
@@ -194,7 +195,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
     }>
       <div className="lib-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Upload to ${f.path === '/' ? lib.title : lib.title + ' › ' + f.path.split('/').filter(Boolean).join(' › ')}`} />}
-      <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={(openDoc || viewing?.doc)?.name} rows={rows} onDetails={(doc) => setOpen({ doc, folder: f, details: true })} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
+      <DocTable folder={f.path} docs={f.items} columns={f.columns} view={view} names={names} openName={(openDoc || viewing?.doc)?.name} rows={rows} onDetails={(doc) => setOpen({ doc, folder: f, details: true })} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
         request={(doc) => mayRequest(ctx, lib, doc)} onOpen={choose} head={(enter) => <>
       <div className="lib-tools" role="toolbar" aria-label="Library actions">
         {edit && <Uploader space={space.id} lib={libraryId} folder={f.path} onDone={reload} bind={(fn) => { sendDropped.current = fn }} />}
@@ -287,8 +288,8 @@ function shownColumns(view: SpaceView | undefined, columns: Column[]): { key: st
 // as in every list (ui/selection), in the order shown; while selecting on
 // a computer the selection bar stands where the library's tools (head)
 // were.
-function DocTable({ docs, columns, view, names, openName, rows, request, onOpen, onDetails, head, space, lib, edit, onChanged }: {
-  docs: Doc[]; columns: Column[]; view?: SpaceView; names: Names; openName?: string; onOpen: (d: Doc) => void
+function DocTable({ folder, docs, columns, view, names, openName, rows, request, onOpen, onDetails, head, space, lib, edit, onChanged }: {
+  folder: string; docs: Doc[]; columns: Column[]; view?: SpaceView; names: Names; openName?: string; onOpen: (d: Doc) => void
   // A file opens on a click, a document in its editor's own page, so its
   // details have a button of their own on the row.
   onDetails: (d: Doc) => void
@@ -300,20 +301,24 @@ function DocTable({ docs, columns, view, names, openName, rows, request, onOpen,
 }) {
   const cols = shownColumns(view, columns)
   const groupCol = columns.find((c) => c.key === view?.groupBy)
-  const groups = groupItems(docs, view?.groupBy ?? '', (d) => {
+  const all = groupItems(docs, view?.groupBy ?? '', (d) => {
     if (view?.groupBy === 'name') return d.name
     if (view?.groupBy === 'size') return size(d.size)
     if (view?.groupBy === 'modified') return when.format(new Date(d.mtime))
     return groupCol ? formatValue(groupCol, d.data[groupCol.key], names) || '(empty)' : ''
   })
   // The rows in the order shown (groups one after another), for ranges.
-  const order = useMemo(() => groups.flatMap((g) => g.rows), [docs, view, columns])
-  rows.current = order
-  const index = useMemo(() => new Map(order.map((d, i) => [d.id, i])), [order])
-  const source = useMemo(() => arraySource(order, (d) => d.id), [order])
-  const sel = useSelection({ source, version: order, open: (i) => onOpen(order[i]) })
+  const whole = useMemo(() => all.flatMap((g) => g.rows), [docs, view, columns])
+  const pages = useRows(whole, (d) => d.name, 'Search this folder', { of: folder })
+  rows.current = pages.found
+  const order = pages.rows
+  const groups = all.map((g) => ({ ...g, count: g.rows.length, rows: g.rows.filter((d) => order.includes(d)) })).filter((g) => g.rows.length > 0)
+  const { found } = pages
+  const index = useMemo(() => new Map(found.map((d, i) => [d.id, i])), [found])
+  const source = useMemo(() => arraySource(found, (d) => d.id), [found])
+  const sel = useSelection({ source, version: found, reset: folder, paged: pages.paged, open: (i) => onOpen(found[i]) })
   const foot = useBarAtFoot()
-  const chosen = order.filter((d) => sel.keys.has(d.id))
+  const chosen = found.filter((d) => sel.keys.has(d.id))
   const actions: BarAction[] = [
     { label: 'Download', icon: 'download', hidden: chosen.length !== 1 || chosen[0].isDir, run: () => { location.href = docURL(space, lib, chosen[0], true) } },
     { label: 'Request signatures', icon: 'send', hidden: chosen.length !== 1 || !request(chosen[0]), run: () => navigate(requestHref(chosen[0].id)) },
@@ -331,6 +336,7 @@ function DocTable({ docs, columns, view, names, openName, rows, request, onOpen,
   return (
     <>
     {sel.selecting && !foot ? <div className="lib-selbar">{bar}</div> : <>{head(sel.enter)}{bar}</>}
+    {pages.find}
     <div className="lib-table-wrap">
       <table className="lib-table" role="grid" aria-label="Files" {...sel.listProps}>
         <thead>
@@ -338,7 +344,7 @@ function DocTable({ docs, columns, view, names, openName, rows, request, onOpen,
         </thead>
         {groups.map((g, gi) => (
           <tbody key={gi}>
-            {g.name && <tr className="lib-group"><th colSpan={cols.length + 1}>{groupCol?.title ?? libraryBuiltIns[view!.groupBy]}: {g.name} <span className="muted">({g.rows.length})</span></th></tr>}
+            {g.name && <tr className="lib-group"><th colSpan={cols.length + 1}>{groupCol?.title ?? libraryBuiltIns[view!.groupBy]}: {g.name} <span className="muted">({g.count})</span></th></tr>}
             {g.rows.map((d) => { const i = index.get(d.id) ?? 0; return (
               <tr key={d.id} data-place={d.id} {...sel.rowProps(i)} className={d.name === openName ? 'selected' : undefined} aria-current={d.name === openName || undefined} onClick={() => onOpen(d)}>
                 {cols.map((c) => c.key === 'name' ? (
@@ -369,6 +375,7 @@ function DocTable({ docs, columns, view, names, openName, rows, request, onOpen,
         ))}
       </table>
     </div>
+    {pages.pager}
     </>
   )
 }

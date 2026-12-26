@@ -14,6 +14,7 @@ import { Link, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
+import { PAGE, useSteps, useWords } from '../../ui/pager'
 import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Loading, Page, Switch, toast, useAction } from '../../ui/ui'
 import { browserZone, validZone } from '../calendar/tz'
 import { ASK, MeetingLink } from '../shared/MeetingLink'
@@ -107,43 +108,51 @@ function Pages() {
 // (a notification's or a mail's link) shows that one: marked, and among
 // the past ones when it is not to come any more.
 function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
-  const { data, error, reload, setData } = useData<{ bookings: Booking[]; next?: string }>(
-    async () => (past ? aapi.pastBookings() : { bookings: await aapi.bookings() }), [], `appointments:bookings:${past ?? ''}`)
-  const [paged, setPaged] = useState(false)
-  useUsable((!!data && (!data.bookings.length || !!zone)) || !!error)
+  const wanted = Number(new URLSearchParams(useSearch()).get('booking'))
+  const { words, find } = useWords('Search bookings')
+  const { rows, data, page, go, error, reload, pager } = useSteps(`appointments:bookings:${past ?? ''}:${words}`, async (after) => {
+    if (past) {
+      const r = await aapi.pastBookings(words, after)
+      return { rows: r.bookings, next: r.next, at: 0 }
+    }
+    // Those to come are one answer. at is the page of the one asked for.
+    const all = (await aapi.bookings()).filter((b) => `${b.name} ${b.email} ${b.title}`.toLowerCase().includes(words.toLowerCase()))
+    const from = Number(after), to = from + PAGE
+    return { rows: all.slice(from, to), next: all.length > to ? String(to) : '', at: Math.floor(all.findIndex((b) => b.id === wanted) / PAGE) + 1 }
+  })
+  useUsable((!!rows && (!rows.length || !!zone)) || !!error)
   // Coming back to the tab: a meeting may have ended meanwhile, and a
-  // link that is dead must not wait there to be joined. Pages already
-  // added are not taken away for it.
+  // link that is dead must not wait there to be joined.
   useEffect(() => {
-    if (paged) return
     const back = () => { if (document.visibilityState === 'visible') void reload() }
     document.addEventListener('visibilitychange', back)
     return () => document.removeEventListener('visibilitychange', back)
-  }, [reload, paged])
+  }, [reload])
   // A meeting still being prepared gets its Start without a reload.
   useEffect(() => {
-    if (paged || !data?.bookings.some((b) => b.joinState === 'preparing')) return
+    if (!rows?.some((b) => b.joinState === 'preparing')) return
     const t = setTimeout(() => void reload(), ASK)
     return () => clearTimeout(t)
-  }, [data, reload, paged])
-  const wanted = Number(new URLSearchParams(useSearch()).get('booking'))
-  const found = !!data?.bookings.some((b) => b.id === wanted)
-  const ready = !!data && !!zone
+  }, [rows, reload])
+  const found = !!rows?.some((b) => b.id === wanted)
+  const ready = !!rows && !!zone
+  const on = data?.at ?? 0
   useEffect(() => {
     if (!wanted || !ready) return
     if (found) document.getElementById(`booking-${wanted}`)?.scrollIntoView({ block: 'center' })
+    else if (on) go(on, true)
     else if (!past) navigate(`/appointments/bookings/past?booking=${wanted}`, true)
-  }, [wanted, ready, found, past])
+  }, [wanted, ready, found, on, go, past])
   const days = useMemo(() => {
     const out: { day: string; items: { booking: Booking; time: string }[] }[] = []
     if (!zone) return out
-    for (const b of data?.bookings ?? []) {
+    for (const b of rows ?? []) {
       const day = bookingDay(b.start, zone)
       if (out.length === 0 || out[out.length - 1].day !== day) out.push({ day, items: [] })
       out[out.length - 1].items.push({ booking: b, time: timeSpan(b.start, b.end, zone, false) })
     }
     return out
-  }, [data, zone])
+  }, [rows, zone])
   const [target, setTarget] = useState(0)
   const cancel = useAction(async (b: Booking) => {
     if (!zone || !(await ask(`Cancel ${b.name}'s booking for ${timeSpan(b.start, b.end, zone)} (${zone})?`, 'Cancel booking'))) return
@@ -156,30 +165,24 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
   const [doomed, setDoomed] = useState<Booking | 'all'>()
   const deleted = () => {
     setDoomed(undefined)
-    setPaged(false)
     toast('Deleted')
     void reload()
   }
-  const more = useAction(async () => {
-    if (!data?.next) return
-    setPaged(true)
-    const page = await aapi.pastBookings(data.next)
-    setData({ bookings: [...data.bookings, ...page.bookings], next: page.next })
-  })
   return (
     <Page title="Bookings">
       <nav className="tabs" aria-label="Bookings">
         <Link href="/appointments/bookings" className={past ? undefined : 'active'} aria-current={past ? undefined : 'page'}>Upcoming</Link>
         <Link href="/appointments/bookings/past" className={past ? 'active' : undefined} aria-current={past ? 'page' : undefined}>Past</Link>
       </nav>
-      {zone && !!data?.bookings.length && (
+      {(!!rows?.length || !!words || page > 1) && find}
+      {zone && !!rows?.length && (
         <div className="appt-card-head">
           <p className="muted">{zoneLabel(zone, fallback)}</p>
           <span className="grow" />
           {past && <Button kind="ghost" icon="trash" onClick={() => setDoomed('all')}>Clear past</Button>}
         </div>
       )}
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : !data.bookings.length ? <Empty icon="people" text={past ? 'No past bookings' : 'No bookings'} /> : !zone ? <Loading /> : days.map((d) => (
+      {error ? <ErrorText error={error} /> : !rows ? <Loading /> : !rows.length ? <Empty icon="people" text={words ? 'Nothing found' : past ? 'No past bookings' : 'No bookings'} /> : !zone ? <Loading /> : days.map((d) => (
         <section key={d.day} className="appt-day" aria-label={d.day}>
           <h2 className="section-title">{d.day}</h2>
           <ul className="card" data-surface="card">
@@ -208,8 +211,7 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
           </ul>
         </section>
       ))}
-      <ErrorText error={more.error} />
-      {data?.next && <div className="actions appt-more"><Button busy={more.busy} onClick={() => void more.run()}>Load more</Button></div>}
+      {pager}
       {doomed && zone && <DeletePast what={doomed} zone={zone} onClose={() => setDoomed(undefined)} onDone={deleted} />}
     </Page>
   )

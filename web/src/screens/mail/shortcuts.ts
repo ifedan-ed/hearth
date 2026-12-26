@@ -43,8 +43,8 @@ export function useShortcuts(help: () => void) {
       const latest = thread ? threadEmails(thread).at(-1) : undefined
       const actions: Record<string, () => void> = {
         c: () => compose(),
-        j: () => stepSelection(1),
-        k: () => stepSelection(-1),
+        j: () => void stepSelection(1),
+        k: () => void stepSelection(-1),
         Escape: () => closeThread(),
         '?': help,
         ...(thread ? {

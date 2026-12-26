@@ -21,7 +21,7 @@ import { capi, contactPath, exportURL, keyOf, matches, photoURL, type GroupCount
 import { Details } from './Details'
 import { Duplicates } from './Duplicates'
 import { Editor } from './Editor'
-import { useScrollWindow } from '../../ui/scrollwindow'
+import { useRows } from '../../ui/pager'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import '../pim/pim.css'
 import './contacts.css'
@@ -106,6 +106,10 @@ export default function Contacts({ path }: { path: string }) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     return (others?.contacts ?? []).filter((o) => words.every((w) => o.email.includes(w) || o.name.toLowerCase().includes(w)))
   }, [others, q])
+  // The words are looked for above, in more than the row says.
+  const pages = useRows(list && shown, () => '', '', { open: r.ref ? keyOf(r.ref) : '', is: (c) => !!r.ref && keyOf(c) === keyOf(r.ref) })
+  const otherPages = useRows(others && shownOthers, () => '', '', { name: 'others' })
+  const show = (f: Filter) => { setFilter(f); pages.go(1, true) }
   const dropOther = (o: Other) => setOthers((x) => x && { ...x, contacts: x.contacts.filter((c) => c.email !== o.email) })
   // Add to contacts: a card in the default book; the server takes the
   // address out of Other contacts.
@@ -224,21 +228,21 @@ export default function Contacts({ path }: { path: string }) {
           <NavItem name="Find duplicates" icon="merge" onClick={() => navigate('/contacts/duplicates')} active={r.view === 'dupes'} />
           <NavItem name="Import" icon="upload" onClick={() => setDialog({ kind: 'import' })} disabled={writableBooks.length === 0} />
         </>}>
-        <NavItem name="All contacts" icon="contacts" active={filter.kind === 'all'} onClick={() => setFilter({ kind: 'all' })}
+        <NavItem name="All contacts" icon="contacts" active={filter.kind === 'all'} onClick={() => show({ kind: 'all' })}
           count={list?.filter((c) => visibleBooks.has(c.book)).length ?? ''} />
         {groups.length > 0 && <NavCaption title="Groups" />}
         {groups.map((g) => (
           <NavItem key={g.name} name={g.name} icon="users" count={g.count} active={filter.kind === 'group' && filter.name === g.name}
-            onClick={() => setFilter({ kind: 'group', name: g.name })} onContextMenu={(e) => groupMenu(e, g)}
+            onClick={() => show({ kind: 'group', name: g.name })} onContextMenu={(e) => groupMenu(e, g)}
             actions={<IconButton icon="more" label={`Actions for ${g.name}`} onClick={(e) => groupMenu(e, g)} />} />
         ))}
         <NavCaption title="Address books" action={<IconButton icon="plus" label="New address book" onClick={() => setDialog({ kind: 'book', edit: null })} />} />
         {books.map((b) => (
           <NavItem key={b.id} name={<>{b.name}{!b.owned && <span className="muted"> · {b.owner}</span>}</>} lead={<Dot color={b.color} />}
-            dim={b.hidden} active={filter.kind === 'book' && filter.id === b.id} onClick={() => setFilter({ kind: 'book', id: b.id })} onContextMenu={(e) => bookMenu(e, b)}
+            dim={b.hidden} active={filter.kind === 'book' && filter.id === b.id} onClick={() => show({ kind: 'book', id: b.id })} onContextMenu={(e) => bookMenu(e, b)}
             actions={<IconButton icon="more" label={`Actions for ${b.name}`} onClick={(e) => bookMenu(e, b)} />} />
         ))}
-        {others !== null && <NavItem name="Other contacts" icon="history" count={others.enabled ? others.contacts.length : ''} active={filter.kind === 'other'} onClick={() => setFilter({ kind: 'other' })} />}
+        {others !== null && <NavItem name="Other contacts" icon="history" count={others.enabled ? others.contacts.length : ''} active={filter.kind === 'other'} onClick={() => show({ kind: 'other' })} />}
       </AppNavigation>
     }>
       <div className="contacts-body">
@@ -247,7 +251,7 @@ export default function Contacts({ path }: { path: string }) {
           <NavToggle />
           <div className="search-field">
             <Icon name="search" size={18} />
-            <input type="search" placeholder="Search contacts" aria-label="Search contacts" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input type="search" placeholder="Search contacts" aria-label="Search contacts" value={q} onChange={(e) => { setQ(e.target.value); pages.go(1, true); otherPages.go(1, true) }} />
           </div>
           <span className="only-phone"><IconButton icon="plus" label="New contact" onClick={() => navigate('/contacts/new')} disabled={!defaultBook} /></span>
         </div>
@@ -259,14 +263,14 @@ export default function Contacts({ path }: { path: string }) {
           </div>
           {!others.enabled ? <div className="clist-empty"><Empty icon="history" text="Other contacts are off" /></div>
             : shownOthers.length === 0 ? <div className="clist-empty"><Empty icon="history" text={q ? 'No contact matches' : 'Nobody yet'} /></div>
-            : <OtherList items={shownOthers} onAdd={(o) => void addOther(o)} onDelete={(o) => void deleteOther(o)} />}
+            : <><OtherList key={otherPages.page} items={otherPages.rows} onAdd={(o) => void addOther(o)} onDelete={(o) => void deleteOther(o)} />{otherPages.pager}</>}
         </>) : list === null ? !error && <Loading /> : shown.length === 0 ? (
           <div className="clist-empty">
             <Empty icon="contacts" text={q ? 'No contact matches' : filter.kind === 'group' ? 'Nobody in this group' : 'No contacts yet'}>
               {!q && defaultBook && <Button icon="upload" onClick={() => setDialog({ kind: 'import' })}>Import a vCard file</Button>}
             </Empty>
           </div>
-        ) : <ContactList items={shown} selected={r.ref ? keyOf(r.ref) : ''} />}
+        ) : <><ContactList key={pages.page} items={pages.rows} selected={r.ref ? keyOf(r.ref) : ''} />{pages.pager}</>}
       </section>
 
       {pane && <section className="cpane">{pane}</section>}
@@ -285,22 +289,13 @@ export default function Contacts({ path }: { path: string }) {
   )
 }
 
-const ROW = 60
-
-// ContactList is the virtualised list: only the rows in view are drawn.
 function ContactList({ items, selected }: { items: Summary[]; selected: string }) {
   const box = useRef<HTMLDivElement>(null)
-  const win = useScrollWindow(box, items.length, ROW)
-  // Keep the open contact in view when the list changes under it.
-  useEffect(() => {
-    const i = items.findIndex((c) => keyOf(c) === selected)
-    if (i >= 0) win.scrollTo(i)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected])
+  // The open contact is in view.
+  useEffect(() => box.current?.querySelector('.crow.active')?.scrollIntoView({ block: 'nearest' }), [selected])
   return (
     <div ref={box} className="clist" role="list" aria-label="Contacts">
-      <div style={{ height: win.padTop }} />
-      {items.slice(win.start, win.end).map((c) => {
+      {items.map((c) => {
         const k = keyOf(c)
         return (
           <Link key={k} href={contactPath(c)} role="listitem" className={`crow${k === selected ? ' active' : ''}`} aria-current={k === selected ? 'true' : undefined}>
@@ -312,21 +307,16 @@ function ContactList({ items, selected }: { items: Summary[]; selected: string }
           </Link>
         )
       })}
-      <div style={{ height: win.padBottom }} />
     </div>
   )
 }
 
 // OtherList is the Other contacts: a name and address, how many sent
-// messages it was on, Add to contacts and Delete. Virtualised as the
-// contacts are: a person may have thousands.
+// messages it was on, Add to contacts and Delete.
 function OtherList({ items, onAdd, onDelete }: { items: Other[]; onAdd: (o: Other) => void; onDelete: (o: Other) => void }) {
-  const box = useRef<HTMLDivElement>(null)
-  const win = useScrollWindow(box, items.length, ROW)
   return (
-    <div ref={box} className="clist" role="list" aria-label="Other contacts">
-      <div style={{ height: win.padTop }} />
-      {items.slice(win.start, win.end).map((o) => (
+    <div className="clist" role="list" aria-label="Other contacts">
+      {items.map((o) => (
         <div key={o.email} role="listitem" className="crow">
           <Avatar name={o.name || o.email} size={40} />
           <span className="crow-text">
@@ -337,7 +327,6 @@ function OtherList({ items, onAdd, onDelete }: { items: Other[]; onAdd: (o: Othe
           <IconButton icon="trash" label={`Delete ${o.name || o.email}`} onClick={() => onDelete(o)} />
         </div>
       ))}
-      <div style={{ height: win.padBottom }} />
     </div>
   )
 }

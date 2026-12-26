@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
+import { useRows } from '../../ui/pager'
 import { ask, Badge, Button, Copy, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { GroupPicker } from './Admin'
 import '../settings/settings.css'
@@ -242,6 +243,7 @@ function KerberosLinks({ realm }: { realm: string }) {
   const [username, setUsername] = useState('')
   const [principal, setPrincipal] = useState('')
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
+  const pages = useRows(data?.links, (l) => `${l.username} ${l.principal}`, 'Search linked accounts')
   if (!data) return <Loading />
   const add = () => act.run(async () => {
     await api('PUT', '/admin/kerberos/links', { username: username.trim(), principal: principal.trim() })
@@ -254,14 +256,16 @@ function KerberosLinks({ realm }: { realm: string }) {
   return (
     <form className="stack" aria-label="Linked accounts" onSubmit={(e) => { e.preventDefault(); void add() }}>
       <h3 className="krb-links-title">Linked accounts</h3>
+      {pages.find}
       {data.links.length > 0 && (
         <ul className="krb-keys krb-links" aria-label="Linked principals">
-          {data.links.map((l) => (
+          {pages.rows.map((l) => (
             <li key={l.userId}><span className="field-value">{l.username}</span><span className="muted">{l.principal}</span>
               <IconButton icon="trash" label={`Unlink ${l.username}`} onClick={() => void remove(l)} /></li>
           ))}
         </ul>
       )}
+      {pages.pager}
       <div className="field-pair">
         <Field label="Username" maxLength={254} autoCapitalize="none" spellCheck={false} className="grow" value={username} onChange={(e) => setUsername(e.target.value)} />
         <Field label="Principal" maxLength={512} autoCapitalize="none" spellCheck={false} className="grow" placeholder={`name@${realm || 'REALM'}`}

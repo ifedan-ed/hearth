@@ -8,7 +8,7 @@ import * as nc from './api'
 import { showAction } from './toast'
 import type { Email } from './types'
 import { emails, handleError, isGroup, refOf, splitRef, state, threadRefOf } from './state'
-import { currentRole, destroyThreads, ensureRoleMailbox, moveThreads, openThread, refreshAccount, setKeyword, threadEmails, viewMailboxFor } from './store'
+import { currentRole, destroyThreads, ensureRoleMailbox, goPage, hasNext, moveThreads, openThread, PAGE, refreshAccount, setKeyword, threadEmails, viewMailboxFor } from './store'
 import { whenText } from './when'
 
 /** The conversation whose snooze time is being picked (toolbar or "b"). */
@@ -138,21 +138,30 @@ export function setFlag(threadRefs: string[], on: boolean) {
   if (refs.length) void setKeyword(refs, '$flagged', on)
 }
 
-/** Select the row `step` away from the open one (j/k). */
-export function stepSelection(step: number) {
-  const rows = state.list.map((ref) => threadOfRow(ref)).filter((t): t is string => !!t)
-  if (rows.length === 0) return
+/** Select the row `step` away from the open one (j/k), past the page's end on the next page. */
+export async function stepSelection(step: 1 | -1) {
+  const threadsOf = () => state.list.map((ref) => threadOfRow(ref)).filter((t): t is string => !!t)
+  let rows = threadsOf()
   const i = state.selectedThread ? rows.indexOf(state.selectedThread) : -1
-  const next = rows[Math.min(rows.length - 1, Math.max(0, i + step))]
+  let to = Math.max(0, i + step)
+  if (i >= 0 && !rows[i + step] && (step > 0 ? hasNext() : state.page > 1)) {
+    const { page } = state
+    await goPage(page + step)
+    if (state.page === page) return
+    rows = threadsOf()
+    to = step > 0 ? 0 : rows.length - 1
+  }
+  const next = rows[Math.min(rows.length - 1, to)]
   if (next) void openThread(next)
 }
 
-/** Position of the open conversation in the list, for the reader's "3 of 50". */
-export function selectionPosition(): { index: number, count: number } | null {
+/** Position of the open conversation in the whole list, for the reader's "53 / 1240". */
+export function selectionPosition(): { index: number, count: number, last: boolean } | null {
   if (!state.selectedThread) return null
-  const rows = state.list.map((ref) => threadOfRow(ref))
-  const index = rows.indexOf(state.selectedThread)
-  return index === -1 ? null : { index, count: rows.length }
+  const at = state.list.findIndex((ref) => threadOfRow(ref) === state.selectedThread)
+  if (at === -1) return null
+  const before = (state.page - 1) * PAGE
+  return { index: before + at, count: state.total ?? before + state.list.length, last: at === state.list.length - 1 && !hasNext() }
 }
 
 /**

@@ -411,14 +411,16 @@ func (s *Service) withGroups(ctx context.Context, q *store.Queries, rows []store
 	return out, nil
 }
 
-// List returns a page of accounts matching q (username, email or name).
+// List returns a page of accounts matching query (username, email or
+// name), and how many match in all.
 func (s *Service) List(ctx context.Context, query string, offset, limit int32) ([]User, int64, error) {
 	q := store.New(s.pool)
-	rows, err := q.ListUsers(ctx, store.ListUsersParams{Q: strings.TrimSpace(query), Off: offset, Lim: limit})
+	query = strings.TrimSpace(query)
+	rows, err := q.ListUsers(ctx, store.ListUsersParams{Words: query, Off: offset, Lim: limit})
 	if err != nil {
 		return nil, 0, err
 	}
-	total, err := q.CountUsers(ctx)
+	total, err := q.CountUsers(ctx, query)
 	if err != nil {
 		return nil, 0, err
 	}

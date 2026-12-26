@@ -110,8 +110,14 @@ SELECT coalesce(least(
 -- backlog would bury everything else.
 -- name: ListJobs :many
 SELECT * FROM jobs WHERE (sqlc.arg(state)::text = '' OR state = sqlc.arg(state)::text) AND (lane = '' OR state <> 'pending')
+  AND (sqlc.arg(words)::text = '' OR position(lower(sqlc.arg(words)::text) IN lower(kind || ' ' || coalesce(key, '') || ' ' || last_error)) > 0)
 ORDER BY CASE WHEN state IN ('pending', 'running') THEN run_at END ASC NULLS LAST, finished_at DESC NULLS LAST, id DESC
-LIMIT sqlc.arg(lim);
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountJobs :one
+-- How many jobs ListJobs has in all.
+SELECT count(*) FROM jobs WHERE (sqlc.arg(state)::text = '' OR state = sqlc.arg(state)::text) AND (lane = '' OR state <> 'pending')
+  AND (sqlc.arg(words)::text = '' OR position(lower(sqlc.arg(words)::text) IN lower(kind || ' ' || coalesce(key, '') || ' ' || last_error)) > 0);
 
 -- name: RequeueJob :execrows
 UPDATE jobs SET state = 'pending', run_at = now(), attempts = 0, last_error = '' WHERE id = $1 AND state = 'failed';

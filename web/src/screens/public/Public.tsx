@@ -10,6 +10,7 @@ import { Icon } from '../../ui/icons'
 import { iconOf, isMarkdown, kindOf, parent } from '../files/paths'
 import { isPDF } from '../../modules/pdf'
 import { sendChunks } from '../files/upload'
+import { useRows } from '../../ui/pager'
 import { Button, ErrorText, Loading } from '../../ui/ui'
 import { Brand } from '../Brand'
 import { Btn, Notice, Secret, SignedOutPage } from '../signin'
@@ -237,6 +238,8 @@ function Folder({ share }: { share: PublicShare }) {
       const r = await api<Schemas['PublicListOutputBody']>('GET', `/public/${encodeURIComponent(share.token)}/list?path=${encodeURIComponent(p)}`)
       setItems(r.items)
       setPath(p)
+      pages.go(1)
+      photos.go(1)
       setError(null)
     } catch (e) {
       setError(e)
@@ -251,6 +254,8 @@ function Folder({ share }: { share: PublicShare }) {
   const pictures = items.filter((it) => it.preview && kindOf(it.mime) === 'image')
   const gallery = pictures.length > 1 && pictures.length * 2 >= items.filter((it) => !it.isDir).length
   const rows = gallery ? items.filter((it) => !pictures.includes(it)) : items
+  const pages = useRows(rows, (it) => it.name, 'Search this folder', { own: true, of: path })
+  const photos = useRows(pictures, () => '', '', { own: true, of: path })
   const at = open ? pictures.findIndex((it) => it.path === open.path) : -1
   useEffect(() => {
     if (!open) return
@@ -281,8 +286,8 @@ function Folder({ share }: { share: PublicShare }) {
       {share.note && path === '/' && <p className="pub-note">{share.note}</p>}
       <ErrorText error={error} />
       {items.length === 0 ? <p className="muted pub-empty">Empty</p> : rows.length > 0 && (
-        <ul className="list pub-list">
-          {rows.map((it) => (
+        <>{pages.find}<ul className="list pub-list">
+          {pages.rows.map((it) => (
             <li key={it.path}>
               <button className="list-main" onClick={() => (it.isDir ? void load(it.path) : inOffice(share, it.name) ? setEditing(it) : setOpen(it))}>
                 <span className={`list-icon ${kindOf(it.mime, it.isDir)}`}>
@@ -300,17 +305,18 @@ function Folder({ share }: { share: PublicShare }) {
               )}
             </li>
           ))}
-        </ul>
+        </ul>{pages.pager}</>
       )}
-      {gallery && (
+      {gallery && (<>
         <ul className="pub-gallery" aria-label="Pictures">
-          {pictures.map((it) => (
+          {photos.rows.map((it) => (
             <li key={it.path}><button onClick={() => setOpen(it)} aria-label={it.name} title={it.name}>
               <img src={`${base(share.token)}/preview?path=${encodeURIComponent(it.path)}&w=512&h=512`} alt="" loading="lazy" decoding="async" />
             </button></li>
           ))}
         </ul>
-      )}
+        {photos.pager}
+      </>)}
       {editing && <Suspense fallback={null}><LinkEditor token={share.token} path={editing.path} name={editing.name} editable={share.officeEdit} onClose={() => setEditing(null)} /></Suspense>}
       {open && (
         <div className="pub-viewer" role="dialog" aria-label={open.name}>

@@ -17,6 +17,7 @@ import { lazyScreen, type Badge, type NewFileContext, type NewFileEntry } from '
 import { useRegistry } from '../../shell/registry'
 import { useRetryOnline } from '../../lib/online'
 import { NoAccess } from '../../shell/noaccess'
+import { useRows } from '../../ui/pager'
 import { Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details } from './Details'
 import { extractable, opensHere, useItemWork } from './itemWork'
@@ -30,10 +31,10 @@ import { carriesFiles } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
 import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './uploads'
 import { captureDrop, pickFolder } from './dropcapture'
-import { useWidth, useWindow } from './virtual'
+import { useWidth } from './virtual'
 import { editPictures, makeOfPictures } from './pictureActions'
 import { mayRequest, requestHref } from '../signing/request'
-import { signature, usePlace } from './place'
+import { signature, topOfRow, usePlace } from './place'
 import { choose, isTimeline, loadMarks, saveMarks, settle } from './timelines'
 import { stickyHead } from './sticky'
 
@@ -47,8 +48,7 @@ const RenameMany = lazy(() => import('./RenameMany').then((m) => ({ default: m.R
 
 // Row and card sizes are fixed (files.css), so windowing is arithmetic and
 // nothing moves as thumbnails arrive.
-const ROW = { desk: 44, phone: 56 }
-const CARD = { desk: 176, phone: 162, min: 150, gap: { desk: 12, phone: 8 } }
+const CARD = { min: 150, gap: { desk: 12, phone: 8 } }
 
 const usePhone = () => useMedia('(max-width: 720px)')
 
@@ -216,7 +216,6 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [dragging, setDragging] = useState(false)
   const [dropOn, setDropOn] = useState<string | null>(null)
   const phone = usePhone()
-  const listRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
@@ -442,13 +441,15 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // here, without a request; but not remembered ones (null: it asks).
   const send = (src: Source, into = dir) => uploader.send(src, into, into === dir && !remembered.current ? items : null)
 
-  const sorted = useMemo(() => sortItems(items ?? [], sort.key, sort.asc), [items, sort])
+  const all = useMemo(() => sortItems(items ?? [], sort.key, sort.asc), [items, sort])
+  // The folder by pages; sorted is the page on screen.
+  const pages = useRows(items && all, (it) => it.name, 'Search this folder', { of: dir })
+  const sorted = pages.rows
+  const { first } = pages.paged
   const writable = folder ? can(folder, P.create) : false
-  const listWin = useWindow(listRef, view === 'list' ? sorted.length : 0, phone ? ROW.phone : ROW.desk)
   const gridWidth = useWidth(gridRef, view === 'grid' && items !== null)
   const gap = phone ? CARD.gap.phone : CARD.gap.desk
   const cols = phone ? 2 : Math.max(1, Math.floor((gridWidth + gap) / (CARD.min + gap)))
-  const gridWin = useWindow(gridRef, view === 'grid' ? sorted.length : 0, phone ? CARD.phone : CARD.desk, cols)
   // Rows are dragged to move them with a mouse; on a touch screen a hold
   // selects instead (and a drag would fight the scroll).
   const fine = useMedia('(hover: hover) and (pointer: fine)')
@@ -461,6 +462,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const setSorting = (key: SortKey) => {
     const s = { key, asc: sort.key === key ? !sort.asc : true }
     setSort(s)
+    pages.go(1, true)
     store('hearth-files-sort', s.key)
     store('hearth-files-asc', s.asc ? '1' : '0')
   }
@@ -535,6 +537,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       if (!showDetails && cameFrom()) return goBack(routeOf(dir))
       if (own) navigate(routeOf(dir), true)
     }
+    // A viewer's Next may have gone on to another page's file.
+    pages.turnTo((x) => x.id === it.id)
     if (!backToDetails.current) place.again(it.id)
     void reload()
   }
@@ -555,9 +559,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
 
   // Selection is ui/selection's (the box, Ctrl and Shift, press and hold,
   // the keyboard); Files adds Delete and F2 for the focused row.
-  const source = useMemo(() => arraySource(sorted, (it) => it.id), [sorted])
+  const source = useMemo(() => arraySource(pages.found, (it) => it.id), [pages.found])
   const filesKeys = (e: KeyboardEvent, i: number) => {
-    const cur = sorted[i]
+    const cur = pages.found[i]
     if ((e.key === 'Delete' || e.key === 'Backspace') && selectedRef.current.length) { void work.remove(selectedRef.current); return true }
     if (e.key === 'F2' && cur && can(cur, P.update | P.delete)) { work.rename(cur); return true }
   }
@@ -565,39 +569,32 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // selected, a phone's Back leads to that screen.
   const linked = useRef<number | null>(null)
   const sel = useSelection({
-    source, version: sorted, reset: dir, columns: view === 'grid' ? cols : 1, keys: filesKeys,
-    open: (i) => open(sorted[i]),
-    reveal: (i) => (view === 'list' ? listWin : gridWin).scrollTo(i),
+    source, version: pages.found, reset: dir, paged: pages.paged, columns: view === 'grid' ? cols : 1, keys: filesKeys,
+    open: (i) => open(pages.found[i]),
     back: () => {
       if (linked.current === null) return false
       goBack('/files/all')
       return true
     },
   })
-  const selected = useMemo(() => sorted.filter((i) => sel.keys.has(i.id)), [sorted, sel.keys])
+  const selected = useMemo(() => pages.found.filter((i) => sel.keys.has(i.id)), [pages.found, sel.keys])
 
   // The folder's place (place.ts): coming back to it (Back, a viewer's
   // close, an editor's back arrow) puts the page where it was left, the
-  // opened file's row in view and focused. Rows are found by arithmetic,
-  // drawn or not (the list is windowed); the grid waits for its width.
+  // opened file's row in view and focused. The grid waits for its width.
   const layout = view === 'grid' ? `grid${cols}` : view
   const placeSig = useMemo(() => signature(sorted.map((it) => it.id), layout), [sorted, layout])
   const place = usePlace({
-    list: 'files:' + dir, sig: placeSig, version: sorted,
+    list: `files:${dir}${pages.page > 1 ? `?page=${pages.page}` : ''}`, sig: placeSig, version: sorted,
     ready: items !== null && listed === dir && view !== 'timeline' && (view !== 'grid' || gridWidth > 0),
-    locate: (id) => {
-      const i = sorted.findIndex((it) => it.id === id)
-      return i < 0 ? null : (view === 'list' ? listWin : gridWin).topOf(i)
-    },
     focus: (id) => {
-      const i = sorted.findIndex((it) => it.id === id)
+      const i = pages.found.findIndex((it) => it.id === id)
       if (i >= 0) sel.focusRow(i)
     },
   })
   still.current = () => place.still(() => {
-    if (view === 'timeline' || scrollY < ROW.phone) return
-    const win = view === 'list' ? listWin : gridWin
-    return sorted.find((_, i) => (win.topOf(i) ?? 0) > scrollY + 100)?.id
+    if (view === 'timeline' || scrollY < 56) return
+    return sorted.find((it) => (topOfRow(it.id) ?? 0) > scrollY + 100)?.id
   })
   const selectedRef = useRef(selected)
   selectedRef.current = selected
@@ -615,18 +612,18 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   }, [search])
 
   // The row asked for (toReveal), once the list holds it: drawn and
-  // focused (the windowed list scrolls to it), selected if asked, and
+  // focused, its page turned to, selected if asked, and
   // marked for a moment so the eye finds it.
   useEffect(() => {
     const want = toReveal.current
     if (!want) return
-    const i = sorted.findIndex((it) => it.id === want.id)
-    if (i < 0) return
+    if (!sorted.some((it) => it.id === want.id)) { pages.turnTo((it) => it.id === want.id); return }
+    const i = pages.found.findIndex((it) => it.id === want.id)
     toReveal.current = null
     if (want.select) {
       sel.setKeys([want.id])
       linked.current = cameFrom() ? want.id : null
-      if (!phone) setDetails(sorted[i])
+      if (!phone) setDetails(pages.found[i])
     }
     sel.focusRow(i)
     // Into the middle, not just inside the edge: on a phone the selection
@@ -743,6 +740,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   )
   const bar = <SelectionBar sel={sel} actions={barActions} label="Selection" />
   const barInPlace = sel.selecting && !barAtFoot
+  // Not while another folder is on its way: the page asked for is its own.
+  const foot = dir === path && listed === dir && pages.pager
 
   // The breadcrumb: each folder above a link up to it. A press anywhere on
   // the bar but those links (the free space, the open folder's own name,
@@ -799,7 +798,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       onDrop={(e) => writable && void onDrop(e)}
       onClick={(e) => { if (e.target === e.currentTarget) sel.clear() }}
       onPointerOver={(e) => {
-        const it = e.pointerType === 'mouse' && e.buttons === 0 ? sorted[Number((e.target as Element).closest('[data-sel-index]')?.getAttribute('data-sel-index') ?? -1)] : undefined
+        const it = e.pointerType === 'mouse' && e.buttons === 0 ? pages.found[Number((e.target as Element).closest('[data-sel-index]')?.getAttribute('data-sel-index') ?? -1)] : undefined
         rest(it?.isDir && it.mount !== 'external' ? it.path : null)
       }}
       onPointerLeave={() => rest(null)}
@@ -833,13 +832,13 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         <div className="flist" aria-busy="true" aria-label="Loading">
           {Array.from({ length: 8 }, (_, i) => <div key={i} className="frow skeleton-row"><span /><span className="ficon skel" /><span className="skel-line" /></div>)}
         </div>
-      ) : sorted.length === 0 ? (
+      ) : all.length === 0 ? (
         <Empty icon="folder" text="Empty folder">
           {writable && <Button icon="upload" onClick={() => fileInput.current?.click()}>Upload</Button>}
         </Empty>
       ) : view === 'list' ? (
-        <>{bar}
-        <div className="flist" role="grid" aria-label="Files" aria-rowcount={sorted.length + 1} {...sel.listProps} onKeyDown={undefined}>
+        <>{pages.find}{bar}
+        <div className="flist" role="grid" aria-label="Files" aria-rowcount={pages.found.length + 1} {...sel.listProps} onKeyDown={undefined}>
           {!barInPlace && (
             <div className="frow head" role="row">
               <span />
@@ -847,9 +846,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
               <span /><span /><span />
             </div>
           )}
-          <div ref={listRef} style={{ paddingTop: listWin.padTop, paddingBottom: listWin.padBottom }}>
-          {sorted.slice(listWin.start, listWin.end).map((it, j) => { const i = listWin.start + j; return (
-            <div key={it.id} role="row" aria-rowindex={i + 2} {...sel.rowProps(i)}
+          {sorted.map((it, k) => { const i = first + k; return (
+            <div key={it.id} data-place={it.id} role="row" aria-rowindex={i + 2} {...sel.rowProps(i)}
               className={`frow${dropOn === it.path ? ' drop-target' : ''}${found === it.id ? ' found' : ''}`}
               onClick={() => open(it)} onPointerDown={(e) => prepare(e, it)} onContextMenu={(e) => rowMenu(e, it)}
               draggable={fine && can(it, P.delete)} onDragStart={(e) => dragStart(e, it)} {...dropTarget(it)}>
@@ -873,15 +871,14 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
               <IconButton icon="more" label={`Actions for ${it.name}`} tabIndex={-1} onClick={(e) => rowMenu(e, it)} />
             </div>
           ) })}
-          </div>
-        </div></>
+        </div>{foot}</>
       ) : (
-        <>{bar}{!barInPlace && <div className="fgrid-head">{sortRow}</div>}
-        <div role="grid" aria-label="Files" aria-rowcount={sorted.length} {...sel.listProps} onKeyDown={undefined}>
+        <>{pages.find}{bar}{!barInPlace && <div className="fgrid-head">{sortRow}</div>}
+        <div role="grid" aria-label="Files" aria-rowcount={pages.found.length} {...sel.listProps} onKeyDown={undefined}>
           <div ref={gridRef} className="fgrid"
-            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, paddingTop: gridWin.padTop, paddingBottom: gridWin.padBottom }}>
-            {sorted.slice(gridWin.start, gridWin.end).map((it, j) => { const i = gridWin.start + j; return (
-              <div key={it.id} role="row" {...sel.rowProps(i)} aria-label={it.name} className={`fcard${found === it.id ? ' found' : ''}`}
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            {sorted.map((it, k) => { const i = first + k; return (
+              <div key={it.id} data-place={it.id} role="row" {...sel.rowProps(i)} aria-label={it.name} className={`fcard${found === it.id ? ' found' : ''}`}
                 onClick={() => open(it)} onPointerDown={(e) => prepare(e, it)} onContextMenu={(e) => rowMenu(e, it)}
                 draggable={fine && can(it, P.delete)} onDragStart={(e) => dragStart(e, it)} {...dropTarget(it)}>
                 <SelectBox sel={sel} i={i} label={it.name} round />
@@ -891,7 +888,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
               </div>
             ) })}
           </div>
-        </div></>
+        </div>{foot}</>
       )}
       {dragging && <DropOverlay text={`Upload to ${folderWords(dropOn ?? dir)}`} />}
       <ErrorText error={error} />
@@ -905,7 +902,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       {newMenu && <RowMenu at={newMenu} actions={registry.newFile(currentBoot()).map((n) => ({ label: n.label, icon: n.icon, run: () => (n.dialog ? setNewDialog(n) : n.run?.(newContext)) }))} close={() => setNewMenu(null)} />}
       {newDialog?.dialog && <Suspense fallback={null}><newDialog.dialog folder={dir} onDone={(it) => { setNewDialog(null); made(it); open(it) }} onClose={() => setNewDialog(null)} /></Suspense>}
       {renaming && <Suspense fallback={null}><RenameMany items={renaming} dir={dir} names={(items ?? []).map((i) => i.name)} onDone={() => void reload()} onClose={() => { setRenaming(null); sel.clear() }} /></Suspense>}
-      {viewing && Opener && <Suspense fallback={null}><Opener item={viewing} items={sorted} onOpen={setViewing} onClose={() => closed(viewing)} onDetails={(it) => closed(it, true)} replace={pathOf(location.pathname) === viewing.path} /></Suspense>}
+      {viewing && Opener && <Suspense fallback={null}><Opener item={viewing} items={pages.found} onOpen={setViewing} onClose={() => closed(viewing)} onDetails={(it) => closed(it, true)} replace={pathOf(location.pathname) === viewing.path} /></Suspense>}
       {details && <Details key={details.id + (detailsAt ?? '')} item={listedDetails ?? details} section={detailsAt}
         opener={listedDetails && reader(listedDetails) ? { button: openButton, run: () => { backToDetails.current = true; open(listedDetails) } } : undefined}
         onClose={() => { if (!viewing) { setDetails(null); setDetailsAt(undefined) } }} onChanged={() => void reload()} />}

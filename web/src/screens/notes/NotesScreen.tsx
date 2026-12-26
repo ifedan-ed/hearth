@@ -21,6 +21,7 @@ import { NoAccess } from '../../shell/noaccess'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
 import { NavTreeRow } from '../../ui/navtree'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { useRows } from '../../ui/pager'
 import { arraySource, SelectionBar, useBarAtFoot, useSelection, type BarAction, type SelectionApi } from '../../ui/selection'
 import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { Details } from '../files/Details'
@@ -415,9 +416,10 @@ function Notes({ path, me }: { path: string; me: number }) {
 
   // The section's pages select as every list does (ui/selection); a
   // selection moves, takes out or deletes pages together.
-  const rows = useMemo(() => pages ?? [], [pages])
+  const shown = useRows(pages, (p) => `${label(p.title)} ${p.snippet}`, 'Search pages', { of: section, open: pageID, is: (p) => p.id === pageID })
+  const rows = shown.found
   const source = useMemo(() => arraySource(rows, (p) => p.id), [rows])
-  const sel = useSelection({ source, version: rows, reset: section, open: (i) => openPage(rows[i]) })
+  const sel = useSelection({ source, version: rows, reset: section, paged: shown.paged, open: (i) => openPage(rows[i]) })
   const foot = useBarAtFoot()
   const count = (n: number) => (n === 1 ? '1 page' : `${n} pages`)
   const barActions = (sel: SelectionApi<string>, rows: PageInfo[]): BarAction[] => {
@@ -517,13 +519,15 @@ function Notes({ path, me }: { path: string; me: number }) {
             <Empty icon="doc" text="No pages in this section">
               {canEditHere && <Button kind="primary" onClick={() => void newPage()}>New page</Button>}
             </Empty>
-          ) : (
-            <ul className="notes-pages" role="grid" aria-label="Pages" {...sel.listProps}>
-              {pages.map((p, i) => (
-                <PageRow key={p.id} page={p} i={i} sel={sel} href={pageHref(p)} active={p.id === pageID} date={new Date(p.updated).toLocaleDateString()} onMenu={(e) => pageMenu(e, p)} />
+          ) : (<>
+            {shown.find}
+            <ul key={shown.page} className="notes-pages" role="grid" aria-label="Pages" {...sel.listProps}>
+              {shown.rows.map((p, k) => (
+                <PageRow key={p.id} page={p} i={shown.paged.first + k} sel={sel} href={pageHref(p)} active={p.id === pageID} date={new Date(p.updated).toLocaleDateString()} onMenu={(e) => pageMenu(e, p)} />
               ))}
             </ul>
-          )}
+            {shown.pager}
+          </>)}
           </>}
         </section>
         <section className={`notes-page${pageID ? ' shown' : ''}`} aria-label="Page">

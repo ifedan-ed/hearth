@@ -277,8 +277,8 @@ the name. New folder is not offered in folders you may not add to.
 
 On a computer, point at a row and click the circle that appears, or
 click its icon. Ctrl-click (Cmd-click on a Mac) adds items one by one,
-Shift-click selects a range, and Ctrl+A (Cmd+A) selects everything.
-Escape clears the selection.
+Shift-click selects a range, and Ctrl+A (Cmd+A) selects everything in
+the folder, on every page of it. Escape clears the selection.
 
 On a phone, press and hold a row, then tap more rows. The actions sit in
 a bar at the bottom, with Done to finish.

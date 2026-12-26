@@ -88,28 +88,55 @@ func (q *Queries) AuditReadsOn(ctx context.Context) (bool, error) {
 	return column_1, err
 }
 
+const countReads = `-- name: CountReads :one
+SELECT count(*) FROM audit_reads
+WHERE ($1::text = '' OR username = $1::text)
+  AND ($2::text = '' OR kind = $2::text)
+  AND ($3::text = '' OR position(lower($3::text) IN lower(username || ' ' || target_name || ' ' || ip)) > 0)
+`
+
+type CountReadsParams struct {
+	Username string
+	Kind     string
+	Words    string
+}
+
+// How many reads ListReads has in all.
+func (q *Queries) CountReads(ctx context.Context, arg CountReadsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countReads, arg.Username, arg.Kind, arg.Words)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const listReads = `-- name: ListReads :many
 SELECT id, at, user_id, username, kind, target, target_name, action, ip FROM audit_reads
 WHERE ($1::bigint = 0 OR id < $1::bigint)
   AND ($2::text = '' OR username = $2::text)
   AND ($3::text = '' OR kind = $3::text)
-ORDER BY id DESC LIMIT $4
+  AND ($4::text = '' OR position(lower($4::text) IN lower(username || ' ' || target_name || ' ' || ip)) > 0)
+ORDER BY id DESC LIMIT $6 OFFSET $5
 `
 
 type ListReadsParams struct {
 	Before   int64
 	Username string
 	Kind     string
+	Words    string
+	Off      int32
 	Lim      int32
 }
 
 // Reads, newest first, before an id (0: from the newest), optionally of
-// one person (by username) and one kind.
+// one person (by username) and one kind; or a page of them (off), of
+// those with q in who, what or from where.
 func (q *Queries) ListReads(ctx context.Context, arg ListReadsParams) ([]AuditRead, error) {
 	rows, err := q.db.Query(ctx, listReads,
 		arg.Before,
 		arg.Username,
 		arg.Kind,
+		arg.Words,
+		arg.Off,
 		arg.Lim,
 	)
 	if err != nil {

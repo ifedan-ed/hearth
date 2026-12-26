@@ -116,12 +116,15 @@ type groupRenameInput struct {
 type auditInput struct {
 	Before int64  `query:"before" minimum:"0" default:"0"`
 	Prefix string `query:"prefix" enum:",signin.,security.,admin." default:""`
+	Q      string `query:"q" maxLength:"200" doc:"Words in who, what, on what or from where"`
+	Offset int32  `query:"offset" minimum:"0" default:"0" doc:"Entries to pass over, for a page further on"`
 	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"100"`
 }
 
 type auditOutput struct {
 	Body struct {
 		Entries []audit.Entry `json:"entries"`
+		Total   int64         `json:"total"`
 	}
 }
 
@@ -273,9 +276,9 @@ func (s *Server) registerAdmin() {
 	register(s, huma.Operation{OperationID: "admin-audit", Method: http.MethodGet, Path: "/admin/audit", Tags: tags,
 		Summary: "The audit log, newest first"}, Admin,
 		func(ctx context.Context, in *auditInput) (*auditOutput, error) {
-			list, err := audit.List(ctx, store.New(s.pool), in.Before, in.Prefix, in.Limit)
+			list, total, err := audit.List(ctx, store.New(s.pool), audit.Query{Before: in.Before, Prefix: in.Prefix, Words: in.Q, Offset: in.Offset, Limit: in.Limit})
 			out := &auditOutput{}
-			out.Body.Entries = list
+			out.Body.Entries, out.Body.Total = list, total
 			return out, err
 		})
 }

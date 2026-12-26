@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -234,18 +235,28 @@ func readOf(r store.AuditRead) Read {
 		TargetName: r.TargetName, Action: r.Action, IP: r.Ip}
 }
 
-// List is reads newest first, before an id (0: the newest), of one person
-// (by username) and one kind when given.
-func (s *Service) List(ctx context.Context, before int64, username, kind string, limit int) ([]Read, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 100
+// Query is which reads to list: those before an id (0: from the newest),
+// or a page of them (Offset); of one person (by username), of one kind and
+// with Words in who, what or from where, when given.
+type Query struct {
+	Before                int64
+	Username, Kind, Words string
+	Offset, Limit         int
+}
+
+// List is reads newest first, and how many there are in all.
+func (s *Service) List(ctx context.Context, in Query) ([]Read, int64, error) {
+	words := strings.TrimSpace(in.Words)
+	rows, err := s.q.ListReads(ctx, store.ListReadsParams{Before: in.Before, Username: in.Username, Kind: in.Kind, Words: words, Off: int32(in.Offset), Lim: int32(in.Limit)})
+	if err != nil {
+		return nil, 0, err
 	}
-	rows, err := s.q.ListReads(ctx, store.ListReadsParams{Before: before, Username: username, Kind: kind, Lim: int32(limit)})
+	total, err := s.q.CountReads(ctx, store.CountReadsParams{Username: in.Username, Kind: in.Kind, Words: words})
 	out := make([]Read, len(rows))
 	for i, r := range rows {
 		out[i] = readOf(r)
 	}
-	return out, err
+	return out, total, err
 }
 
 // KeepDays is how long audit entries are kept; 0 for always.

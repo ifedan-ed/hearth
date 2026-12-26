@@ -10,6 +10,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
+import { useRows } from '../../ui/pager'
 import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { size } from '../files/paths'
 import '../settings/settings.css'
@@ -145,13 +146,16 @@ function Findings({ items, reload }: { items: Finding[] | null; reload: () => Pr
     }
     await reload()
   })
-  const list = items ?? []
+  // A notification's link names one (#f12): its page is turned to.
+  const asked = Number(location.hash.slice(2))
+  const list = useRows(items, (it) => [it.name, it.owner, it.storage, it.path, it.signature].join(' '), 'Search findings', { open: asked, is: (it) => it.id === asked })
   return (
     <section className="stack" aria-label="Viruses found">
       <h3 className="scanner-head">Viruses found</h3>
-      {list.length === 0 ? <p className="muted">None</p> : (
+      {list.find}
+      {(items ?? []).length === 0 ? <p className="muted">None</p> : (
         <ul className="scanner-q">
-          {list.map((it) => (
+          {list.rows.map((it) => (
             <li key={it.id} id={`f${it.id}`} className="setting">
               <div className="scanner-q-what">
                 <strong>{it.name}</strong>
@@ -170,6 +174,7 @@ function Findings({ items, reload }: { items: Finding[] | null; reload: () => Pr
           ))}
         </ul>
       )}
+      {list.pager}
       <ErrorText error={act.error} />
     </section>
   )

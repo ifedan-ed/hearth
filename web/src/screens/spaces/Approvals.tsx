@@ -6,6 +6,7 @@ import { api } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useRows } from '../../ui/pager'
 import { Badge, Button, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import { HeldRow, type HeldComment } from './held'
 import type { Approval } from './sapi'
@@ -23,6 +24,10 @@ export default function Approvals({ onChanged }: { onChanged: () => void }) {
   const heldList = held.data?.comments ?? []
   const mine = data?.approvals.filter((a) => a.mine) ?? []
   const rest = data?.approvals.filter((a) => !a.mine) ?? []
+  const words = (a: Approval) => `${a.title} ${a.spaceTitle} ${a.requester}`
+  const heldPages = useRows(heldList, () => '', '', { name: 'comments' })
+  const minePages = useRows(mine, words, 'Search what waits for you')
+  const restPages = useRows(rest, words, 'Search the others', { name: 'others' })
   const changed = () => {
     void reload()
     onChanged()
@@ -32,11 +37,16 @@ export default function Approvals({ onChanged }: { onChanged: () => void }) {
       {(error && !data) || (held.error && !held.data) ? <NotNow retry={() => Promise.all([reload(), held.reload()])} /> : !data || !held.data ? <Loading /> : data.approvals.length === 0 && heldList.length === 0 ? <Empty icon="approve" text="Nothing to approve" /> : (
         <>
           {heldList.length > 0 && <h2 className="space-section">Comments</h2>}
-          {heldList.map((c) => <HeldRow key={c.id} c={c} api="/space-comments" onChanged={() => { void held.reload(); onChanged() }} />)}
+          {heldPages.rows.map((c) => <HeldRow key={c.id} c={c} api="/space-comments" onChanged={() => { void held.reload(); onChanged() }} />)}
+          {heldPages.pager}
           {mine.length > 0 && <h2 className="space-section">Waiting for you</h2>}
-          {mine.map((a) => <ApprovalRow key={a.id} a={a} onChanged={changed} />)}
+          {minePages.find}
+          {minePages.rows.map((a) => <ApprovalRow key={a.id} a={a} onChanged={changed} />)}
+          {minePages.pager}
           {rest.length > 0 && <h2 className="space-section">Others</h2>}
-          {rest.map((a) => <ApprovalRow key={a.id} a={a} onChanged={changed} />)}
+          {restPages.find}
+          {restPages.rows.map((a) => <ApprovalRow key={a.id} a={a} onChanged={changed} />)}
+          {restPages.pager}
         </>
       )}
     </Page>

@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
+import { useRows } from '../../../ui/pager'
 import { Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, ask, useAction } from '../../../ui/ui'
 import './bots.css'
 
@@ -154,6 +155,7 @@ export default function AdminBots() {
     await fn()
     await reload()
   })
+  const pages = useRows(data?.bots, (b) => `${b.name} ${sub(b)}`, 'Search bots')
   if (error) return <ErrorText error={error} />
   if (!data) return <Loading />
   return (
@@ -162,8 +164,9 @@ export default function AdminBots() {
         <h2 className="talk-details-h">Bots</h2>
         <Button icon="plus" onClick={() => setEditing('new')}>New bot</Button>
       </div>
+      {pages.find}
       {!data.bots.length && <span className="muted">None</span>}
-      {data.bots.map((b) => (
+      {pages.rows.map((b) => (
         <div key={b.id} className="talk-admin-bot" role="group" aria-label={b.name}>
           <div className="talk-admin-bot-main">
             <strong>{b.name}</strong>
@@ -182,6 +185,7 @@ export default function AdminBots() {
           </div>
         </div>
       ))}
+      {pages.pager}
       <ErrorText error={act.error} />
       {editing && (
         <BotForm bot={editing === 'new' ? undefined : editing} per={data.perMinute} onClose={() => setEditing(null)}

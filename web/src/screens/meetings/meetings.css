@@ -33,8 +33,6 @@
 .mtg-join { min-width: 84px; justify-content: center; }
 .mtg-row > .icon-btn { margin-inline: -8px; color: var(--muted); }
 .mtg-was .mtg-title { font-weight: 500; }
-.mtg-find { max-width: 320px; margin-bottom: 20px; }
-.mtg-more { justify-content: center; }
 /* One meeting. */
 .mtg-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 28px; }
 .mtg-head p { margin: 0; }
@@ -64,7 +62,6 @@
   .mtg-when { flex-basis: 3.75rem; }
   .mtg-join { min-width: 0; padding-inline: 12px; }
   .mtg-join .icon { display: none; }
-  .mtg-find { max-width: none; }
   /* The header names the app already: the lists start with their tabs,
      and the page's button stands under them. */
   .mtg-lists .app-page { display: flex; flex-direction: column; }

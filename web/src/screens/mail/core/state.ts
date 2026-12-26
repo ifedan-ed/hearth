@@ -88,9 +88,14 @@ export const state = observable({
    */
   hidden: [] as nc.AccountInfo[],
   view: null as View | null,
-  /** One email reference per conversation row. */
+  /** One email reference per conversation row of the page on screen. */
   list: [] as string[],
+  /** The page of the list on screen, the first being 1 (store.ts, goPage). */
+  page: 1,
+  /** All the list has; null while a search has not come to its end. */
   total: null as number | null,
+  /** A search with another page after this one, while total is null. */
+  more: false,
   listLoading: false,
   listError: '',
   /** The open conversation, as a thread reference. */

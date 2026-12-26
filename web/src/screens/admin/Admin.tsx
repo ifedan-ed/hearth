@@ -6,8 +6,8 @@ import { useData } from '../../lib/data'
 import type { ScreenProps } from '../../shell/modules'
 import { ago, device, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
-import { useKept } from '../../lib/kept'
 import { Icon, type IconName } from '../../ui/icons'
+import { usePages, useRows } from '../../ui/pager'
 import { RowMenu } from '../../ui/rowmenu'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
@@ -34,13 +34,8 @@ function randomPassword() {
 }
 
 function Users({ me }: { me: User }) {
-  const [q, setQ] = useKept('users', '')
-  const [term, setTerm] = useState(q.trim())
-  useEffect(() => {
-    const t = setTimeout(() => setTerm(q.trim()), 200)
-    return () => clearTimeout(t)
-  }, [q])
-  const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?q=${encodeURIComponent(term)}&limit=200`), [term], `admin:users:${term}`)
+  const pages = usePages('Search users')
+  const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?${pages.query}`), [pages.query], `admin:users:${pages.query}`)
   const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'), [], 'admin:groups')
   // Accounts people asked for themselves that wait for an admin
   // (Administration, Sign-in: Creating accounts, Needs approval).
@@ -54,10 +49,7 @@ function Users({ me }: { me: User }) {
   return (
     <div className="stack">
       <div className="toolbar">
-        <label className="search-box grow">
-          <Icon name="search" size={18} />
-          <input type="search" placeholder="Search users" aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
+        {pages.find}
         <Button icon="mail" onClick={() => setAdding(true)}>Add by email</Button>
         <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New user</Button>
       </div>
@@ -110,6 +102,7 @@ function Users({ me }: { me: User }) {
           ))}
         </ul>
       )}
+      {pages.pager(data?.users?.length, data?.total)}
       <CreateUser open={creating} groups={groups.data?.groups ?? []} onClose={() => setCreating(false)} onCreated={() => { void reload(); void groups.reload() }} />
       <AddByEmail open={adding} groups={groups.data?.groups ?? []} onClose={() => setAdding(false)} onAdded={() => { void reload(); void groups.reload() }} />
       <UserDialog user={open} me={me} groups={groups.data?.groups ?? []} onClose={() => setOpen(null)} onChanged={(u) => { setOpen(u); void reload(); void groups.reload() }} />
@@ -357,7 +350,7 @@ export function Groups() {
     await reload()
   })
   useUsable(data !== null)
-  const list = data?.groups ?? []
+  const list = useRows(data?.groups, (g) => g.name, 'Search groups')
   return (
     <div className="stack">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
@@ -365,9 +358,10 @@ export function Groups() {
         <Button kind="primary" icon="plus" type="submit" busy={create.busy}>Create</Button>
       </form>
       <ErrorText error={create.error} />
-      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="users" text="No groups" /> : (
+      {list.find}
+      {data === null ? <Loading /> : (data.groups ?? []).length === 0 ? <Empty icon="users" text="No groups" /> : (
         <ul className="list">
-          {list.map((g) => (
+          {list.rows.map((g) => (
             <li key={g.id}>
               <button className="list-main" onClick={() => setOpen(g)}>
                 <span className="list-icon"><Icon name="users" /></span>
@@ -381,7 +375,8 @@ export function Groups() {
           ))}
         </ul>
       )}
-      <GroupDialog group={open} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); void reload() }} />
+      {list.pager}
+      <GroupDialog key={open?.id} group={open} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); void reload() }} />
     </div>
   )
 }
@@ -390,6 +385,7 @@ function GroupDialog({ group, onClose, onChanged }: { group: Schemas['GroupInfo'
   const [name, setName] = useState('')
   const members = useData(async () => (group ? api<Schemas['GroupMembersOutputBody']>('GET', `/admin/groups/${group.id}/members`) : null), [group?.id])
   const act = useAction(async (fn: () => Promise<void>) => fn())
+  const list = useRows(members.data?.members, (p) => `${p.displayName} ${p.username}`, 'Search members', { own: true })
   useEffect(() => setName(group?.name ?? ''), [group])
   if (!group) return <Dialog open={false} title="" onClose={onClose}>{null}</Dialog>
   return (
@@ -402,15 +398,15 @@ function GroupDialog({ group, onClose, onChanged }: { group: Schemas['GroupInfo'
         <GroupQuota group={group} onSaved={onChanged} />
         <ErrorText error={act.error} />
         {members.data && ((members.data.members ?? []).length === 0 ? <p className="muted">No members</p> : (
-          <ul className="list compact">
-            {(members.data.members ?? []).map((p) => (
+          <>{list.find}<ul className="list compact">
+            {list.rows.map((p) => (
               <li key={p.id}>
                 <span className="list-main"><Avatar name={p.displayName || p.username} size={28} /><span className="list-text"><span className="list-title">{p.displayName || p.username}</span><span className="muted">{p.username}</span></span></span>
                 <span className="muted hide-phone">Group admin</span>
                 <Switch label={`Group admin: ${p.displayName || p.username}`} checked={p.admin} onChange={(admin) => void act.run(async () => { await api('PUT', `/admin/groups/${group.id}/admins/${p.id}`, { admin }); await members.reload() })} />
               </li>
             ))}
-          </ul>
+          </ul>{list.pager}</>
         ))}
         <div className="danger-zone">
           <Button kind="danger" icon="trash" onClick={() => act.run(async () => {
@@ -459,37 +455,28 @@ function actionText(a: string) {
 
 export function Audit() {
   const [prefix, setPrefix] = useState('')
-  const [entries, setEntries] = useState<Schemas['Entry'][] | null>(null)
-  const [more, setMore] = useState(false)
-  const load = async (before: number) => {
-    const r = await api<Schemas['AuditOutputBody']>('GET', `/admin/audit?prefix=${prefix}&before=${before}&limit=100`)
-    const got = r.entries ?? []
-    setEntries((xs) => (before ? [...(xs ?? []), ...got] : got))
-    setMore(got.length === 100)
-  }
   const [dialog, setDialog] = useState<'export' | 'keep' | 'verify' | null>(null)
   const reads = prefix === 'reads'
-  useEffect(() => {
-    setEntries(null)
-    if (!reads) void load(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefix])
+  const pages = usePages(reads ? 'Search reads' : 'Search the log')
+  const { data } = useData(async () => (reads ? null : api<Schemas['AuditOutputBody']>('GET', `/admin/audit?prefix=${prefix}&${pages.query}`)), [prefix, pages.query])
+  const entries = data?.entries ?? null
   useUsable(reads || entries !== null)
+  const show = (value: string) => { setPrefix(value); pages.go(1, true) }
   return (
     <div className="stack">
       <div className="toolbar">
-        <span className="grow" />
+        {pages.find}
         <IconButton icon="certificate" label="Verify" onClick={() => setDialog('verify')} />
         <IconButton icon="download" label="Export" onClick={() => setDialog('export')} />
         <IconButton icon="tune" label="Keep entries" onClick={() => setDialog('keep')} />
       </div>
       <div className="segmented" role="tablist" aria-label="Filter">
-        {filters.map((f) => <button key={f.value} role="tab" aria-selected={prefix === f.value} onClick={() => setPrefix(f.value)}>{f.title}</button>)}
+        {filters.map((f) => <button key={f.value} role="tab" aria-selected={prefix === f.value} onClick={() => show(f.value)}>{f.title}</button>)}
       </div>
       <ExportDialog open={dialog === 'export'} onClose={() => setDialog(null)} />
       <KeepDialog open={dialog === 'keep'} onClose={() => setDialog(null)} />
       <VerifyDialog open={dialog === 'verify'} onClose={() => setDialog(null)} />
-      {reads ? <Reads /> : entries === null ? <Loading /> : entries.length === 0 ? <Empty icon="list" text="Nothing yet" /> : (
+      {reads ? <Reads pages={pages} /> : entries === null ? <Loading /> : entries.length === 0 ? <Empty icon="list" text={pages.words ? 'Nothing found' : 'Nothing yet'} /> : (
         <ul className="list audit">
           {entries.map((e) => (
             <li key={e.id}>
@@ -502,7 +489,7 @@ export function Audit() {
           ))}
         </ul>
       )}
-      {!reads && more && <div className="actions"><Button onClick={() => entries && load(entries[entries.length - 1].id)}>More</Button></div>}
+      {!reads && pages.pager(entries?.length, data?.total)}
     </div>
   )
 }
@@ -650,13 +637,14 @@ export function Spaces() {
   const { data, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'), [], 'admin:spaces')
   const [open, setOpen] = useState<Schemas['AdminSpace'] | null>(null)
   useUsable(data !== null)
-  const list = data?.spaces ?? []
+  const list = useRows(data?.spaces, (x) => `${x.title} ${x.managers.join(' ')}`, 'Search spaces')
   const used = (s: Schemas['AdminSpace']) => s.libraries.reduce((n, l) => n + l.used, 0)
   return (
     <div className="stack">
-      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="spaces" text="No spaces" /> : (
+      {list.find}
+      {data === null ? <Loading /> : (data.spaces ?? []).length === 0 ? <Empty icon="spaces" text="No spaces" /> : (
         <ul className="list" aria-label="Spaces">
-          {list.map((s) => (
+          {list.rows.map((s) => (
             <li key={s.id}>
               <button className="list-main" onClick={() => setOpen(s)}>
                 <span className="list-icon"><Icon name={s.teamName ? 'users' : 'spaces'} /></span>
@@ -670,6 +658,7 @@ export function Spaces() {
           ))}
         </ul>
       )}
+      {list.pager}
       <SpaceDialog space={open} onClose={() => setOpen(null)} onSaved={(close) => { if (close) setOpen(null); void reload() }} />
       <Moderation />
     </div>
@@ -768,7 +757,8 @@ function Lanes({ lanes, load }: { lanes: Schemas['LaneState'][]; load?: Schemas[
 
 export function Jobs() {
   const [state, setState] = useState('')
-  const { data, reload } = useData(() => api<Schemas['JobsOutputBody']>('GET', `/admin/jobs?state=${state}`), [state], `admin:jobs:${state}`)
+  const pages = usePages('Search jobs')
+  const { data, reload } = useData(() => api<Schemas['JobsOutputBody']>('GET', `/admin/jobs?state=${state}&${pages.query}`), [state, pages.query], `admin:jobs:${state}:${pages.query}`)
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
   useUsable(data !== null)
   const tone = (s: string) => (s === 'failed' ? 'warn' : s === 'done' ? 'ok' : s === 'running' ? 'accent' : 'neutral') as 'warn' | 'ok' | 'accent' | 'neutral'
@@ -776,11 +766,12 @@ export function Jobs() {
     <div className="stack">
       <div className="segmented" role="tablist" aria-label="State">
         {jobStates.map((s) => (
-          <button key={s.value} role="tab" aria-selected={state === s.value} onClick={() => setState(s.value)}>
+          <button key={s.value} role="tab" aria-selected={state === s.value} onClick={() => { setState(s.value); pages.go(1, true) }}>
             {s.title}{s.value && data ? ` ${data.counts[s.value] ?? 0}` : ''}
           </button>
         ))}
       </div>
+      {pages.find}
       <ErrorText error={act.error} />
       {data && data.lanes.length > 0 && <Lanes lanes={data.lanes} load={data.load} />}
       {data === null ? <Loading /> : data.jobs.length === 0 ? <Empty icon="list" text="No jobs" /> : (
@@ -802,6 +793,7 @@ export function Jobs() {
           ))}
         </ul>
       )}
+      {pages.pager(data?.jobs.length, data?.total)}
     </div>
   )
 }
@@ -824,18 +816,18 @@ export function Invites({ boot }: ScreenProps) {
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; inv: Schemas['Invite'] } | null>(null)
   const act = useAction(async (fn: () => Promise<void>) => fn())
   useUsable(data !== null)
-  const list = data?.invites ?? []
+  const list = useRows(data?.invites, (inv) => [inv.email, inv.displayName, ...(inv.groups ?? []).map((g) => g.name)].join(' '), 'Search invitations')
   const groupsOnly = !boot.user?.isAdmin
   return (
     <div className="stack">
       <div className="toolbar">
-        <span className="grow" />
+        {list.find ?? <span className="grow" />}
         <Button kind="primary" icon="plus" onClick={() => setInviting(true)} disabled={groupsOnly && (data?.groups ?? []).length === 0}>Invite</Button>
       </div>
       <ErrorText error={act.error} />
-      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="mail" text="No open invitations" /> : (
+      {data === null ? <Loading /> : (data.invites ?? []).length === 0 ? <Empty icon="mail" text="No open invitations" /> : (
         <ul className="list">
-          {list.map((inv) => (
+          {list.rows.map((inv) => (
             <li key={inv.id}>
               <span className="list-main">
                 <Avatar name={inv.displayName || inv.email} />
@@ -851,6 +843,7 @@ export function Invites({ boot }: ScreenProps) {
           ))}
         </ul>
       )}
+      {list.pager}
       {menu && <RowMenu at={menu.at} close={() => setMenu(null)} actions={[
         { label: 'Resend', icon: 'mail', run: () => void act.run(async () => { await api('POST', `/admin/invites/${menu.inv.id}/resend`); toast('Sent'); await reload() }) },
         { label: 'Revoke', icon: 'trash', danger: true, run: () => void act.run(async () => {

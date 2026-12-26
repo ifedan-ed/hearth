@@ -14,6 +14,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
+import { useRows } from '../../ui/pager'
 import { ask, Button, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { countRows, recognitionOff, recognitionOn } from './counts'
 import '../settings/settings.css'
@@ -173,19 +174,21 @@ function Counts({ data }: { data: Status }) {
 const states: Record<string, string> = { failed: 'Failed', skipped: 'Not indexed', waiting: 'Waiting' }
 
 function Problems({ data }: { data: Status }) {
-  const list = data.problems ?? []
-  if (list.length === 0) return null
+  const pages = useRows(data.problems, (p) => `${p.path} ${p.reason}`, 'Search what is not indexed')
+  if (!data.problems?.length) return null
   return (
     <section className="stack" aria-label="Not indexed">
       <h3 className="ix-head">Not indexed</h3>
+      {pages.find}
       <ul className="ix-list">
-        {list.map((p) => (
+        {pages.rows.map((p) => (
           <li key={p.kind + p.path + p.at}>
             <span className="ix-row"><strong>{p.path}</strong><span className="badge">{p.state === 'waiting' && !recognitionOn(data) ? recognitionOff : states[p.state] ?? p.state}</span></span>
             <span className="muted small">{p.reason} · <time dateTime={p.at} title={when(p.at)}>{ago(p.at)}</time></span>
           </li>
         ))}
       </ul>
+      {pages.pager}
     </section>
   )
 }

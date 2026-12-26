@@ -28,6 +28,7 @@ import (
 	"log/slog"
 	mrand "math/rand/v2"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -652,12 +653,27 @@ type Job struct {
 	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
 }
 
-// List shows jobs, waiting first by time, then finished newest first.
-func (r *Runner) List(ctx context.Context, state string, limit int32) ([]Job, map[string]int64, error) {
+// Listed is a page of jobs, how many the list has in all, and how many are
+// in each state.
+type Listed struct {
+	Jobs   []Job
+	Total  int64
+	Counts map[string]int64
+}
+
+// List shows a page of jobs, waiting first by time, then finished newest
+// first: of one state, and with words in the kind, the key or the error,
+// when given.
+func (r *Runner) List(ctx context.Context, state, words string, offset, limit int32) (Listed, error) {
 	q := store.New(r.pool)
-	rows, err := q.ListJobs(ctx, store.ListJobsParams{State: state, Lim: limit})
+	words = strings.TrimSpace(words)
+	rows, err := q.ListJobs(ctx, store.ListJobsParams{State: state, Words: words, Off: offset, Lim: limit})
 	if err != nil {
-		return nil, nil, err
+		return Listed{}, err
+	}
+	total, err := q.CountJobs(ctx, store.CountJobsParams{State: state, Words: words})
+	if err != nil {
+		return Listed{}, err
 	}
 	out := make([]Job, len(rows))
 	for i, j := range rows {
@@ -670,12 +686,12 @@ func (r *Runner) List(ctx context.Context, state string, limit int32) ([]Job, ma
 	counts := map[string]int64{"pending": 0, "running": 0, "done": 0, "failed": 0}
 	cs, err := q.JobCounts(ctx)
 	if err != nil {
-		return nil, nil, err
+		return Listed{}, err
 	}
 	for _, c := range cs {
 		counts[c.State] = c.N
 	}
-	return out, counts, nil
+	return Listed{Jobs: out, Total: total, Counts: counts}, nil
 }
 
 // Retry runs a failed job again now.

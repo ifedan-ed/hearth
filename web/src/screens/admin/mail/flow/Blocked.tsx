@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../../api/client'
 import { useData } from '../../../../lib/data'
 import { Icon } from '../../../../ui/icons'
+import { useRows } from '../../../../ui/pager'
 import { ask, Button, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../../ui/ui'
 import { when } from './format'
 import { Failed } from './Waiting'
@@ -18,6 +19,7 @@ export function Blocked() {
   const [f, setF] = useState({ address: '', note: '' })
   const act = useAction(async (fn: () => Promise<void>) => { await fn(); await reload() })
   const allow = (address: string, note: string) => api('POST', '/admin/mail/allowed', { address, note })
+  const pages = useRows(data?.blocked, (b) => `${b.address} ${REASON[b.reason]}`, 'Search blocked addresses')
   if (error) return <Failed error={error} again={reload} />
   if (!data) return <Loading />
   const blocked = data.blocked ?? []
@@ -29,9 +31,10 @@ export function Blocked() {
           <h3>Blocked now</h3>
           <Button icon="refresh" onClick={() => void reload()}>Refresh</Button>
         </div>
+        {pages.find}
         {blocked.length === 0 ? <Empty icon="check" text="Nobody is blocked" /> : (
           <ul className="list mailflow-list">
-            {blocked.map((b) => (
+            {pages.rows.map((b) => (
               <li key={b.id}>
                 <span className="list-main">
                   <span className="list-text">
@@ -54,6 +57,7 @@ export function Blocked() {
             ))}
           </ul>
         )}
+        {pages.pager}
       </section>
       <section className="stack" aria-label="Always allowed">
         <div className="mailadm-section-head"><h3>Always allowed</h3></div>

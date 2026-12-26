@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { api, type Schemas } from '../../../../api/client'
 import { useData } from '../../../../lib/data'
 import { Icon } from '../../../../ui/icons'
+import { useRows } from '../../../../ui/pager'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Loading, toast, useAction } from '../../../../ui/ui'
 import { firstOf, when } from './format'
 
@@ -18,6 +19,7 @@ const later = (m: Message) => waitingOf(m).every((r) => r.tries === 0) && !!m.ne
 export function Waiting() {
   const { data, error, reload } = useData(() => api<Schemas['WaitingMail']>('GET', '/admin/mail/waiting'))
   const [openId, setOpenId] = useState<string | null>(null)
+  const pages = useRows(data?.messages, (m) => [senderOf(m), ...(m.recipients ?? []).flatMap((r) => [r.address, r.reason])].join(' '), 'Search waiting mail')
   if (error) return <Failed error={error} again={reload} />
   if (!data) return <Loading />
   const list = data.messages ?? []
@@ -28,9 +30,10 @@ export function Waiting() {
         <h3>{data.total === 1 ? '1 message' : `${data.total} messages`}</h3>
         <Button icon="refresh" onClick={() => void reload()}>Refresh</Button>
       </div>
+      {pages.find}
       {list.length === 0 ? <Empty icon="check" text="Nothing is waiting" /> : (
         <ul className="list mailflow-list">
-          {list.map((m) => {
+          {pages.rows.map((m) => {
             const to = waitingOf(m)
             return (
               <li key={m.id}>
@@ -48,6 +51,7 @@ export function Waiting() {
           })}
         </ul>
       )}
+      {pages.pager}
       {open && <MessageDialog m={open} onClose={() => setOpenId(null)} onChanged={reload} />}
     </>
   )

@@ -4,6 +4,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../../api/client'
 import { Icon } from '../../../../ui/icons'
+import { useRows } from '../../../../ui/pager'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, useAction } from '../../../../ui/ui'
 import { dayOf, firstOf, today, when } from './format'
 
@@ -32,9 +33,11 @@ export function Tracks() {
   const look = useAction(async (e: FormEvent) => {
     e.preventDefault()
     setFound(null)
+    pages.go(1)
     setFound(await api<Schemas['MailTracks']>('POST', '/admin/mail/tracks', { address: f.address, ...dayOf(f.day) }))
   })
   const list = found?.messages ?? []
+  const pages = useRows(found?.messages, (m) => [m.from, ...(m.recipients ?? []).map((r) => r.address)].join(' '), 'Search these messages', { own: true })
   return (
     <>
       <form className="inline-form" onSubmit={(e) => void look.run(e)}>
@@ -45,8 +48,8 @@ export function Tracks() {
       </form>
       <ErrorText error={look.error} />
       {found && (list.length === 0 ? <Empty icon="mail" text="No messages" /> : (
-        <ul className="list mailflow-list">
-          {list.map((m) => (
+        <>{pages.find}<ul className="list mailflow-list">
+          {pages.rows.map((m) => (
             <li key={m.id}>
               <button className="list-main" onClick={() => setOpen(m)}>
                 <span className="list-icon"><Icon name="mail" /></span>
@@ -58,7 +61,7 @@ export function Tracks() {
               <span className="badges">{results(m).map((r) => <Badge key={r} tone={RESULT[r].tone}>{RESULT[r].text}</Badge>)}</span>
             </li>
           ))}
-        </ul>
+        </ul>{pages.pager}</>
       ))}
       {found?.more && <p className="mailadm-unowned">Only the newest messages of the day are shown</p>}
       {open && (

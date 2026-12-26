@@ -19393,6 +19393,8 @@ export interface components {
         };
         AuditOutputBody: {
             entries: components["schemas"]["Entry"][];
+            /** Format: int64 */
+            total: number;
         };
         AuditSettingsInputBody: {
             /** Format: int64 */
@@ -23336,6 +23338,8 @@ export interface components {
             jobs: components["schemas"]["Job"][];
             lanes: components["schemas"]["LaneState"][];
             load?: components["schemas"]["JobLoad"];
+            /** Format: int64 */
+            total: number;
         };
         JoinDecideInputBody: {
             approve?: boolean;
@@ -26795,6 +26799,8 @@ export interface components {
         };
         ReadsOutputBody: {
             reads: components["schemas"]["Read"][];
+            /** Format: int64 */
+            total: number;
         };
         RecentFile: {
             approved?: boolean;
@@ -31257,6 +31263,10 @@ export interface operations {
             query?: {
                 before?: number;
                 prefix?: "" | "signin." | "security." | "admin.";
+                /** @description Words in who, what, on what or from where */
+                q?: string;
+                /** @description Entries to pass over, for a page further on */
+                offset?: number;
                 limit?: number;
             };
             header?: never;
@@ -31328,6 +31338,10 @@ export interface operations {
                 before?: number;
                 username?: string;
                 kind?: "" | "file" | "mail" | "contact" | "event";
+                /** @description Words in who, what or from where */
+                q?: string;
+                /** @description Reads to pass over, for a page further on */
+                offset?: number;
                 limit?: number;
             };
             header?: never;
@@ -33110,6 +33124,10 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "" | "pending" | "running" | "done" | "failed";
+                /** @description Words in the kind, the key or the error */
+                q?: string;
+                /** @description Jobs to pass over, for a page further on */
+                offset?: number;
                 limit?: number;
             };
             header?: never;
@@ -38118,6 +38136,8 @@ export interface operations {
             query?: {
                 /** @description next of the page before; empty for the newest */
                 after?: string;
+                /** @description Only bookings with this in the name, the address or the title */
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -54459,7 +54479,10 @@ export interface operations {
     };
     notifications: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only older ones than this notification (its id): the page after the one it ends. 0 or absent: the newest. */
+                before?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

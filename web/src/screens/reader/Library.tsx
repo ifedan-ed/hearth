@@ -15,6 +15,7 @@ import { useUsable } from '../../lib/usable'
 import { useKept } from '../../lib/kept'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
+import { useRows } from '../../ui/pager'
 import { Button, Dialog, Empty, ErrorText, IconButton, Loading, Page, ask, useAction } from '../../ui/ui'
 import { urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
@@ -64,14 +65,16 @@ function Library() {
   // Search: the list narrowed as one types; Continue reading steps aside.
   const [q, setQ] = useKept('words', '')
   const items = all.filter((it) => (filter === 'all' || it.kind === filter) && (!shelf || it.shelves.includes(shelf)) && matches(it, q, shelves))
+  const pages = useRows(data && items, () => '', '')
+  const narrow = (f: () => void) => { f(); pages.go(1, true) }
   // Continue reading: what one read on in last, unfinished.
-  const going = filter === 'all' && !shelf && !q.trim()
+  const going = filter === 'all' && !shelf && !q.trim() && pages.page === 1
     ? [...all].filter((it) => it.readAt && !it.readAt.startsWith('0001') && it.percent < 99.5).sort((a, b) => b.readAt.localeCompare(a.readAt)).slice(0, CONTINUE)
     : []
   const kinds = (
     <div className="segmented" role="tablist" aria-label="Show">
       {([['all', 'All'], ['epub', 'Books'], ['pdf', 'PDFs'], ['audiobook', 'Audiobooks']] as [Filter, string][]).map(([id, label]) => (
-        <button key={id} role="tab" aria-selected={filter === id} onClick={() => setFilter(id)}>{label}</button>
+        <button key={id} role="tab" aria-selected={filter === id} onClick={() => narrow(() => setFilter(id))}>{label}</button>
       ))}
     </div>
   )
@@ -81,7 +84,7 @@ function Library() {
       {!data && !error && <Loading />}
       {data && all.length > 0 && (
         <form role="search" className="library-search" onSubmit={(e) => e.preventDefault()}>
-          <input type="search" aria-label="Find in Library" placeholder="Find" value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" maxLength={200} />
+          <input type="search" aria-label="Find in Library" placeholder="Find" value={q} onChange={(e) => narrow(() => setQ(e.target.value))} enterKeyHint="search" maxLength={200} />
         </form>
       )}
       {data && (
@@ -91,9 +94,9 @@ function Library() {
         <div className="library-shelves">
           {shelves.length > 0 && (
             <div className="library-shelf-pills" role="radiogroup" aria-label="Shelf">
-              <button role="radio" aria-checked={shelf === 0} onClick={() => setShelf(0)}>All shelves</button>
+              <button role="radio" aria-checked={shelf === 0} onClick={() => narrow(() => setShelf(0))}>All shelves</button>
               {shelves.map((s) => (
-                <button key={s.id} role="radio" aria-checked={shelf === s.id} onClick={() => setShelf(s.id)}>{s.name}</button>
+                <button key={s.id} role="radio" aria-checked={shelf === s.id} onClick={() => narrow(() => setShelf(s.id))}>{s.name}</button>
               ))}
             </div>
           )}
@@ -131,7 +134,7 @@ function Library() {
         <>
           {going.length > 0 && <h2 className="library-head">All</h2>}
           <ul className="library">
-            {items.map((it) => (
+            {pages.rows.map((it) => (
               <li key={it.file.id} className="library-item">
                 <button className="library-open" onClick={() => navigate(`/reader/${it.file.id}`)} aria-label={`${it.kind === 'audiobook' ? 'Listen to' : 'Read'} ${it.title}`}>
                   <Cover it={it} />
@@ -151,6 +154,7 @@ function Library() {
               </li>
             ))}
           </ul>
+          {pages.pager}
         </>
       )}
       {data && q.trim() && items.length === 0 && <p className="muted">No titles found</p>}

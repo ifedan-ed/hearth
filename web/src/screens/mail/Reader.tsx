@@ -124,8 +124,8 @@ export function Reader({ layout, onBack }: { layout: Layout; onBack: () => void 
         {layout !== 'phone' && position && (
           <div className="mail-reader-nav">
             <span className="muted">{position.index + 1} / {position.count}</span>
-            <IconButton icon="chevronUp" label="Previous (k)" disabled={position.index === 0} onClick={() => stepSelection(-1)} />
-            <IconButton icon="chevronDown" label="Next (j)" disabled={position.index >= position.count - 1} onClick={() => stepSelection(1)} />
+            <IconButton icon="chevronUp" label="Previous (k)" disabled={position.index === 0} onClick={() => void stepSelection(-1)} />
+            <IconButton icon="chevronDown" label="Next (j)" disabled={position.last} onClick={() => void stepSelection(1)} />
           </div>
         )}
       </header>

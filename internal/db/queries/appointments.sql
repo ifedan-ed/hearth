@@ -128,17 +128,20 @@ JOIN (
      WHERE o.owner_id = sqlc.arg(owner_id) AND o.status = 'booked'
        AND o.starts_at < sqlc.arg(now)::timestamptz AND o.ends_at <= sqlc.arg(now)::timestamptz
        AND (o.starts_at, o.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
+       AND (sqlc.arg(words)::text = '' OR position(sqlc.arg(words)::text IN lower(o.name || ' ' || o.email || ' ' || o.title)) > 0)
      ORDER BY o.starts_at DESC, o.id DESC LIMIT sqlc.arg(n)::int)
     UNION ALL
     (SELECT e.id FROM appt_bookings e
      WHERE e.owner_id = sqlc.arg(owner_id) AND e.status = 'booked' AND e.ends_at > sqlc.arg(now)::timestamptz
        AND EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = e.meeting AND m.ended_at IS NOT NULL)
        AND (e.starts_at, e.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
+       AND (sqlc.arg(words)::text = '' OR position(sqlc.arg(words)::text IN lower(e.name || ' ' || e.email || ' ' || e.title)) > 0)
      ORDER BY e.starts_at DESC, e.id DESC LIMIT sqlc.arg(n)::int)
     UNION ALL
     (SELECT c.id FROM appt_bookings c
      WHERE c.owner_id = sqlc.arg(owner_id) AND c.status = 'cancelled'
        AND (c.starts_at, c.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
+       AND (sqlc.arg(words)::text = '' OR position(sqlc.arg(words)::text IN lower(c.name || ' ' || c.email || ' ' || c.title)) > 0)
      ORDER BY c.starts_at DESC, c.id DESC LIMIT sqlc.arg(n)::int)
 ) seen ON seen.id = b.id
 ORDER BY b.starts_at DESC, b.id DESC LIMIT sqlc.arg(n)::int;

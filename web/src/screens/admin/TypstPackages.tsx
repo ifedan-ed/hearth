@@ -4,12 +4,13 @@
 // document imports it, its checksum kept, and never replaced. The list
 // shows what is mirrored, with sizes and last use, and removes a version
 // (fetched again the next time a document needs it).
-import { useMemo, useRef, useState } from 'react'
+import { useRef } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
-import { Button, ErrorText, Field, IconButton, Loading, ask, toast, useAction } from '../../ui/ui'
+import { useRows } from '../../ui/pager'
+import { Button, ErrorText, IconButton, Loading, ask, toast, useAction } from '../../ui/ui'
 import { size } from '../files/paths'
 import '../settings/settings.css'
 import './typstpackages.css'
@@ -20,7 +21,6 @@ type Mirrored = Schemas['Mirrored']
 export function TypstPackages() {
   const { data, error, reload } = useData(() => api<View>('GET', '/admin/typst/packages'))
   useUsable(data !== null || error !== null)
-  const [q, setQ] = useState('')
   const fetchIndex = useAction(async () => {
     await api<View>('POST', '/admin/typst/packages/index')
     await reload()
@@ -31,7 +31,7 @@ export function TypstPackages() {
     await api('DELETE', `/admin/typst/packages/${p.namespace}/${encodeURIComponent(p.name)}/${encodeURIComponent(p.version)}`)
     await reload()
   })
-  const shown = useMemo(() => (data?.packages ?? []).filter((p) => !q || p.name.includes(q.toLowerCase())), [data, q])
+  const pages = useRows(data?.packages, (p) => `${p.name} ${p.version}`, 'Search packages')
   if (error) return <ErrorText error={error} />
   if (!data) return <Loading />
   if (!data.on) return <div className="stack"><p className="muted">Packages are off on this server.</p><SharedFonts /></div>
@@ -52,9 +52,9 @@ export function TypstPackages() {
       </div>
       {data.packages.length > 0 && (
         <>
-          <Field label="Find" type="search" value={q} onChange={(e) => setQ(e.target.value)} />
+          {pages.find}
           <ul className="stack ty-pkgs" aria-label="Mirrored packages">
-            {shown.map((p) => (
+            {pages.rows.map((p) => (
               <li key={`${p.name}@${p.version}`} className="setting">
                 <span className="setting-label">{p.name} <span className="muted">{p.version}</span></span>
                 <span className="ty-pkg-meta">
@@ -65,6 +65,7 @@ export function TypstPackages() {
               </li>
             ))}
           </ul>
+          {pages.pager}
         </>
       )}
       <SharedFonts />

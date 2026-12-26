@@ -21,15 +21,13 @@ SELECT * FROM users WHERE webauthn_handle = $1;
 
 -- name: ListUsers :many
 SELECT * FROM users
-WHERE sqlc.arg(q)::text = ''
-   OR lower(username) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
-   OR lower(coalesce(email, '')) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
-   OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
+WHERE position(lower(sqlc.arg(words)::text) IN lower(username || ' ' || coalesce(email, '') || ' ' || display_name)) > 0
 ORDER BY lower(username)
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- name: CountUsers :one
-SELECT count(*) FROM users;
+SELECT count(*) FROM users
+WHERE position(lower(sqlc.arg(words)::text) IN lower(username || ' ' || coalesce(email, '') || ' ' || display_name)) > 0;
 
 -- name: CountActiveAdmins :one
 SELECT count(*) FROM users WHERE is_admin AND disabled_at IS NULL;

@@ -6,7 +6,6 @@
 .saved-again { margin-top: 12px; }
 .saved-list .list-main { min-height: 44px; color: var(--text); text-decoration: none; }
 .saved-sub { font-size: var(--font-size-300); }
-.saved-more { justify-content: center; margin-top: 16px; }
 .saved-inside { margin-top: 24px; }
 .saved-inside h2 { margin: 0 0 8px; font-size: var(--font-size-400); }
 

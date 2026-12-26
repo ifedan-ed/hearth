@@ -13,6 +13,7 @@ import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
+import { useRows } from '../../ui/pager'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { useFileMenu, useRowMenu, type FileMenu, type FileRef } from './filemenu'
 import { basename, iconOf, kindOf, parent, routeOf } from './paths'
@@ -119,7 +120,8 @@ function WithYou() {
   useUsable(data !== null || !!error)
   const list: Incoming[] | null = data?.shares ?? null
   const menu = useFileMenu(() => void reload(), openAt)
-  const tabPlace = useTabPlace(useMemo(() => list?.map((s) => s.shareId) ?? null, [list]))
+  const pages = useRows(list, (s) => `${s.name} ${s.ownerName}`, 'Search Shared with you')
+  const tabPlace = useTabPlace(useMemo(() => list && pages.rows.map((s) => s.shareId), [list, pages.rows]))
   const place = useAction(async (s: Incoming) => {
     const it = await api<Schemas['FileItem']>('POST', `/shares/${s.shareId}/place`)
     await reload()
@@ -133,8 +135,9 @@ function WithYou() {
   return (
     <>
       <ErrorText error={place.error} />
+      {pages.find}
       <ul className="shared-list" aria-label="Shared with you">
-        {list.map((s) => (
+        {pages.rows.map((s) => (
           <Row key={s.shareId} id={s.shareId} name={s.name} isDir={s.isDir} mime={s.mime} at={s.sharedAt}
             sub={`${s.ownerName} · ${roleName[s.role]}`} stack={!s.path}
             menu={menu} file={s.path || s.open ? { id: s.fileId, name: s.name, path: s.path || s.open } : undefined}
@@ -143,6 +146,7 @@ function WithYou() {
           </Row>
         ))}
       </ul>
+      {pages.pager}
       {menu.element}
     </>
   )
@@ -155,7 +159,8 @@ function ByYou({ links }: { links: boolean }) {
   useUsable(data !== null || !!error)
   // The tab's rows: links (public and mailed) or shares with people.
   const list = useMemo(() => data?.shares.filter((s) => (s.type === 'link' || s.type === 'email') === links) ?? null, [data, links])
-  const tabPlace = useTabPlace(useMemo(() => list?.map((s) => s.id) ?? null, [list]))
+  const pages = useRows(list, (s) => `${s.name} ${s.withName} ${s.label ?? ''}`, links ? 'Search links' : 'Search Shared by you', { of: String(links) })
+  const tabPlace = useTabPlace(useMemo(() => list && pages.rows.map((s) => s.id), [list, pages.rows]))
   const menu = useFileMenu(() => void reload(), openAt)
   const remove = useAction(async (s: Share) => {
     const what = s.type === 'link' ? 'Delete this link? It stops working at once.' : `Stop sharing ${s.name} with ${s.withName}?`
@@ -176,8 +181,9 @@ function ByYou({ links }: { links: boolean }) {
   return (
     <>
       <ErrorText error={remove.error} />
+      {pages.find}
       <ul className="shared-list" aria-label={links ? 'Links' : 'Shared by you'}>
-        {list.map((s) => (
+        {pages.rows.map((s) => (
           <Row key={s.id} id={s.id} name={s.name} isDir={s.isDir} mime="" at={s.createdAt} sub={subOf(s)} href={s.path ? hrefAt(s.path, s) : undefined} onOpen={() => tabPlace.leave(s.id)}
             menu={menu} file={s.path ? { id: s.fileId, name: s.name, path: s.path } : undefined}>
             {s.url && <IconButton icon="copy" label={`Copy link to ${s.name}`} onClick={() => {
@@ -188,6 +194,7 @@ function ByYou({ links }: { links: boolean }) {
           </Row>
         ))}
       </ul>
+      {pages.pager}
       {menu.element}
     </>
   )

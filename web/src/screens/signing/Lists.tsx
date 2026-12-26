@@ -5,6 +5,7 @@
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useRows } from '../../ui/pager'
 import { ask, Badge, Button, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
 import type { Schemas } from '../../api/client'
 import { sapi, statusWords, type Draft, type Request } from './sapi'
@@ -14,14 +15,16 @@ const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString(undefine
 export function Inbox() {
   const { data, error } = useData(() => sapi.inbox(), [], 'signing:inbox')
   useUsable(data !== null || error !== null)
+  const pages = useRows(data, (it) => `${it.name} ${it.from}`, 'Search requests')
   return (
     <Page title="To sign">
       <ErrorText error={error} />
       {!data && !error && <Loading />}
       {data?.length === 0 && <Empty icon="inbox" text="Nothing to sign. Requests sent to you appear here." />}
+      {pages.find}
       {!!data?.length && (
         <ul className="sign-list">
-          {data.map((it) => (
+          {pages.rows.map((it) => (
             <li key={it.requestId}>
               <a href={it.link} className="sign-row">
                 <span className="sign-row-main">
@@ -36,6 +39,7 @@ export function Inbox() {
           ))}
         </ul>
       )}
+      {pages.pager}
     </Page>
   )
 }
@@ -52,6 +56,9 @@ export function Sent() {
   const { data: sent, error, reload } = useData(() => Promise.all([sapi.drafts(), sapi.sent()]), [], 'signing:sent')
   useUsable(sent !== null || error !== null)
   const drafts = sent?.[0], data = sent?.[1].requests, others = sent?.[1].onYourFiles
+  const pages = useRows(data, (q) => `${q.name} ${(q.signers ?? []).map((x) => x.name).join(' ')}`, 'Search requests')
+  const draftPages = useRows(drafts, (d) => d.name, 'Search drafts', { name: 'drafts' })
+  const otherPages = useRows(others, (o) => `${o.file} ${o.sender}`, 'Search these', { name: 'others' })
   const drop = useAction(async (d: Draft) => {
     if (!(await ask(`Delete the draft for ${d.name}?`, 'Delete'))) return
     await sapi.removeDraft(d.id)
@@ -66,9 +73,10 @@ export function Sent() {
     <Page title="Sent" action={<Link href="/pdf/signing/new" className="btn btn-primary">Request signatures</Link>}>
       <ErrorText error={error ?? drop.error ?? stop.error} />
       {!data && !error && <Loading />}
+      {draftPages.find}
       {!!drafts?.length && (
         <ul className="sign-list" aria-label="Drafts">
-          {drafts.map((d) => (
+          {draftPages.rows.map((d) => (
             <li key={d.id} className="sign-draft">
               <Link href={`/pdf/signing/new?draft=${d.id}`} className="sign-row">
                 <span className="sign-row-main">
@@ -82,11 +90,13 @@ export function Sent() {
           ))}
         </ul>
       )}
+      {draftPages.pager}
       {!!others?.length && (
         <section aria-label="Sent by others for your files">
           <h2>Sent by others for your files</h2>
+          {otherPages.find}
           <ul className="sign-list">
-            {others.map((r) => (
+            {otherPages.rows.map((r) => (
               <li key={r.id} className="sign-draft">
                 <span className="sign-row">
                   <span className="sign-row-main">
@@ -98,6 +108,7 @@ export function Sent() {
               </li>
             ))}
           </ul>
+          {otherPages.pager}
         </section>
       )}
       {data?.length === 0 && !drafts?.length && !others?.length && (
@@ -105,9 +116,10 @@ export function Sent() {
           <Link href="/pdf/signing/new" className="btn btn-primary">Request signatures</Link>
         </Empty>
       )}
+      {pages.find}
       {!!data?.length && (
         <ul className="sign-list">
-          {data.map((r) => (
+          {pages.rows.map((r) => (
             <li key={r.id}>
               <Link href={`/pdf/signing/requests/${r.id}`} className="sign-row">
                 <span className="sign-row-main">
@@ -120,6 +132,7 @@ export function Sent() {
           ))}
         </ul>
       )}
+      {pages.pager}
     </Page>
   )
 }

@@ -66,12 +66,12 @@ test('selecting in a folder of 5,000 files', async ({ page, baseURL }, info) => 
 
   // A range from the first row to the last, thousands of rows apart: click
   // the first (its box with the shared selection; the row itself before
-  // it), scroll to the end and Shift-click the last.
+  // it), go to the last page and Shift-click the last.
   const first = page.locator('.flist [role=row][aria-rowindex="2"]')
   if (shared) await first.locator('.sel-input').click({ force: true })
   else await first.click()
   await page.locator('.files-main').focus()
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+  await page.evaluate((p) => { history.pushState(null, '', `?page=${p}`); dispatchEvent(new PopStateEvent('popstate')) }, COUNT / 50)
   await expect(page.getByText(`file-0${COUNT - 1}.txt`)).toBeVisible()
   const range = await timed(page, `
     const rows = [...document.querySelectorAll('.flist [role=row]')]

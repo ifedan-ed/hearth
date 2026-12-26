@@ -12,9 +12,10 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import { api, csrfToken } from '../../api/client'
 import { useData } from '../../lib/data'
-import { forget, useSeen } from '../../lib/seen'
+import { forget } from '../../lib/seen'
 import { Icon } from '../../ui/icons'
 import { AppNavigation, NavItem } from '../../ui/layout'
+import { useSteps } from '../../ui/pager'
 import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { capi, type ChatFolder, type ChatInfo, type ListQuery } from './capi'
 import { byTime } from './groups'
@@ -94,7 +95,7 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
   const folders = useData(() => capi.folders(), [tick, version], 'folders')
   const pinned = useData(() => (plain ? capi.chats({ pinned: true }) : Promise.resolve(null)), [plain, tick, version], `pinned:${plain}`)
   const main: ListQuery = searching ? { q: words, archived: archive } : archive ? { archived: true } : { folder: 'none', pinned: false }
-  const list = usePages(main, [words, archive, tick, version])
+  const list = useChats(main, `${tick} ${version}`)
   // The person's time zone (Settings); the device's until it is known, or
   // when none is set or the browser does not know it (the check throws).
   const zone = useData(async () => {
@@ -130,7 +131,7 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
   // What is listed, without the chats just deleted (null or undefined:
   // still loading). A heading with nothing under it is not shown.
   const there = (c: ChatInfo) => !gone.has(c.id)
-  const chats = list.chats?.filter(there)
+  const chats = list.rows?.filter(there)
   const pins = plain ? pinned.data?.chats.filter(there) : []
   const dirs = plain ? folders.data : []
   const groups = chats && (searching && chats.length ? [{ name: 'Found', chats }] : byTime(chats, zone.data ?? undefined))
@@ -161,7 +162,7 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
       {groups?.length === 0 && pins?.length === 0 && dirs?.length === 0 && (
         <Empty icon={archive ? 'archive' : 'chat'} text={searching ? 'No chats match' : archive ? 'Nothing archived' : 'No chats yet'} />
       )}
-      {list.next && <More onSeen={list.more} />}
+      {list.pager}
       <Overlay>
         {menu && <ChatMenu {...menu} folders={folders.data ?? []} onClose={() => setMenu(null)} onGone={onGone} remove={remove}
           onChange={(c) => { onChanged?.(c); reload() }} />}
@@ -181,47 +182,20 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
   )
 }
 
-// usePages is a list of chats fetched a page at a time; more() adds the next.
-function usePages(q: ListQuery, deps: unknown[]) {
-  // Come back to, the list is drawn as it was; not what a search found,
-  // nor that there was nothing.
-  const [chats, setChats] = useSeen<ChatInfo[] | null>(q.q ? '' : `chats:${JSON.stringify(q)}`, null, (c) => (c?.length ? c : null))
-  const [next, setNext] = useState<string | undefined>()
-  const [error, setError] = useState<unknown>(null)
-  const run = useRef(0)
-  const query = useRef(q)
-  query.current = q
+// useChats is a list of chats, a page at a time; read again as version changes.
+function useChats(q: ListQuery, version: unknown) {
+  const list = useSteps<ChatInfo>(`chats:${JSON.stringify(q)}`, async (before) => {
+    const r = await capi.chats({ ...q, before: before || undefined })
+    return { rows: r.chats, next: r.next }
+  }, { own: true })
+  const { reload } = list
+  const read = useRef(version)
   useEffect(() => {
-    const n = ++run.current
-    setError(null)
-    capi.chats(query.current).then((r) => { if (n === run.current) { setChats(r.chats); setNext(r.next) } }, (e) => { if (n === run.current) setError(e) })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
-  const more = useCallback(() => {
-    if (!next) return
-    const n = run.current
-    const at = next
-    setNext(undefined)
-    capi.chats({ ...query.current, before: at }).then((r) => {
-      if (n !== run.current) return
-      setChats((c) => [...(c ?? []), ...r.chats])
-      setNext(r.next)
-    }, setError)
-  }, [next])
-  return { chats, next, error, more }
-}
-
-// More fetches the next page when it comes into view.
-function More({ onSeen }: { onSeen: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) onSeen() })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [onSeen])
-  return <div ref={ref} className="cp-more"><Loading /></div>
+    if (read.current === version) return
+    read.current = version
+    void reload()
+  }, [version, reload])
+  return list
 }
 
 type FolderProps = { folder: ChatFolder; row: (c: ChatInfo) => ReactNode; version: number }
@@ -242,14 +216,14 @@ function FolderRow({ open, toggle, onChange, ...of }: FolderProps & { open: bool
 }
 
 function FolderChats({ folder, row, version }: FolderProps) {
-  const { chats, next, error, more } = usePages({ folder: folder.id }, [version])
+  const { rows: chats, error, pager } = useChats({ folder: folder.id }, version)
   return (
     <div className="cp-folder-chats" role="group" aria-label={folder.name}>
       <ErrorText error={error} />
       {!chats && !error && <Loading />}
       {chats?.length === 0 && <p className="muted">Empty</p>}
       {chats?.map(row)}
-      {next && <More onSeen={more} />}
+      {pager}
     </div>
   )
 }

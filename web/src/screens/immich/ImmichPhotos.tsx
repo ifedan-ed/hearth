@@ -15,6 +15,7 @@ import { goBack, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
+import { useSteps } from '../../ui/pager'
 import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { download } from '../files/fapi'
 import { dayLabel, monthLabel } from '../photos/api'
@@ -335,19 +336,12 @@ function Albums({ onOpen }: { onOpen: (a: Album) => void }) {
 }
 
 function People({ onOpen }: { onOpen: (p: Person) => void }) {
-  const [people, setPeople] = useState<Person[] | null>(null)
-  const [next, setNext] = useState(1)
-  const [error, setError] = useState<unknown>(null)
-  const load = useCallback((page: number) => {
-    setError(null)
-    photosApi.people(page).then((r) => {
-      setPeople((old) => [...(page > 1 ? old ?? [] : []), ...(r.people ?? [])])
-      setNext(r.next)
-    }, setError)
-  }, [])
-  useEffect(() => load(1), [load])
+  const { rows: people, error, reload, pager } = useSteps<Person>('immich:people', async (at) => {
+    const r = await photosApi.people(Number(at) || 1)
+    return { rows: r.people ?? [], next: r.next > 0 ? String(r.next) : '' }
+  }, { name: 'people' })
   useUsable(people !== null)
-  if (error && !people) return <Trouble error={error} retry={() => load(1)} />
+  if (error && !people) return <Trouble error={error} retry={() => void reload()} />
   if (!people) return <Loading />
   if (!people.length) return <Empty icon="people" text="No people" />
   return (
@@ -363,7 +357,7 @@ function People({ onOpen }: { onOpen: (p: Person) => void }) {
         ))}
       </ul>
       <ErrorText error={error} />
-      {next > 0 && <div className="actions"><Button onClick={() => load(next)}>Show more</Button></div>}
+      {pager}
     </div>
   )
 }

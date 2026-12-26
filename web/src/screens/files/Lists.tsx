@@ -11,6 +11,7 @@ import { useRetryOnline } from '../../lib/online'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
+import { useRows } from '../../ui/pager'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { Feed } from './details/activity'
 import { download, filesApi, urls, type Item } from './fapi'
@@ -49,18 +50,21 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
   useUsable(items !== null)
   const menu = useFileMenu(reload, (it) => openRow(it))
   const { fix } = menu
-  const rows = useMemo(() => {
-    const now = fix(items ?? [])
+  const all = useMemo(() => {
+    if (!items) return null
+    const now = fix(items)
     return favourites ? now.filter((it) => it.favourite) : now
   }, [items, fix, favourites])
-  const source = useMemo(() => arraySource(rows, (it) => it.id), [rows])
+  const pages = useRows(all, (it) => it.path, `Search ${title}`, { of: title })
+  const { rows, found } = pages
+  const source = useMemo(() => arraySource(found, (it) => it.id), [found])
   // Coming back from an item opened here (Back, an editor's back arrow)
   // puts the list where it was, the item focused (place.ts).
   const sig = useMemo(() => signature(rows.map((it) => it.id)), [rows])
   const place = usePlace({
-    list: 'view:' + location.pathname, sig, ready: items !== null, version: rows,
+    list: `view:${location.pathname}${pages.page > 1 ? `?page=${pages.page}` : ''}`, sig, ready: items !== null, version: rows,
     focus: (id) => {
-      const i = rows.findIndex((it) => it.id === id)
+      const i = found.findIndex((it) => it.id === id)
       if (i >= 0) sel.focusRow(i)
     },
   })
@@ -68,10 +72,10 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
     place.leave(it.id)
     navigate(routeOf(it.path))
   }
-  const sel = useSelection({ source, version: rows, open: (i) => openRow(rows[i]) })
+  const sel = useSelection({ source, version: found, paged: pages.paged, open: (i) => openRow(found[i]) })
   // While selecting on a computer the bar is what stays at the top (files.css, .bar-top).
   const barAtFoot = useBarAtFoot()
-  const chosen = rows.filter((it) => sel.keys.has(it.id))
+  const chosen = found.filter((it) => sel.keys.has(it.id))
   const actions: BarAction[] = [
     { label: 'Download', icon: 'download', run: () => download(chosen.length === 1 && !chosen[0].isDir ? urls.content(chosen[0].path, true) : urls.zip(chosen.map((c) => c.path), title)) },
     { label: 'Remove from favourites', icon: 'star', hidden: !favourites, run: async () => {
@@ -83,11 +87,12 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
   return (
     <div className={`flat-rows${sel.selecting && !barAtFoot ? ' bar-top' : ''}`} onKeyDown={sel.onKeyDown}>
       {head?.(rows.length ? sel.enter : undefined)}
-      {items === null ? <Loading /> : !rows.length ? <Empty icon="file" text={empty} /> : (
+      {items === null ? <Loading /> : !all?.length ? <Empty icon="file" text={empty} /> : (
         <>
+          {pages.find}
           <SelectionBar sel={sel} actions={actions} label="Selection" />
           <div className="flist" role="grid" aria-label={title} {...sel.listProps} onKeyDown={undefined}>
-            {rows.map((it, i) => (
+            {rows.map((it, k) => { const i = pages.paged.first + k; return (
               <div key={it.id} role="row" {...sel.rowProps(i)} data-place={it.id} className="frow flat-row" onClick={() => openRow(it)}
                 onContextMenu={(e) => { e.preventDefault(); menu.ask({ file: it, at: { x: e.clientX, y: e.clientY }, from: e.currentTarget }) }}>
                 <span className={`ficon sel-slot ${kindOf(it.mime, it.isDir)}`} role="gridcell"><FileIcon item={it} /><SelectBox sel={sel} i={i} label={it.name} /></span>
@@ -103,8 +108,9 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
                   menu.ask({ file: it, at: { x: e.clientX, y: e.clientY }, from: e.currentTarget.parentElement })
                 }} />
               </div>
-            ))}
+            ) })}
           </div>
+          {pages.pager}
         </>
       )}
       {menu.element}
@@ -186,12 +192,13 @@ export function Trash() {
   })
   useUsable(data !== null)
   const items = data?.items ?? null
-  const rows = useMemo(() => items ?? [], [items])
-  const source = useMemo(() => arraySource(rows, (t) => t.id), [rows])
+  const pages = useRows(items, (t) => `${t.originalPath} ${t.name}`, 'Search Trash')
+  const { rows, found } = pages
+  const source = useMemo(() => arraySource(found, (t) => t.id), [found])
   // Nothing in the trash opens: a click on a row selects it.
-  const sel = useSelection({ source, version: rows })
+  const sel = useSelection({ source, version: found, paged: pages.paged })
   const barAtFoot = useBarAtFoot()
-  const chosen = rows.filter((t) => sel.keys.has(t.id))
+  const chosen = found.filter((t) => sel.keys.has(t.id))
   const many = (what: string) => (chosen.length === 1 ? chosen[0].name : `${chosen.length} items`) + ' ' + what
   const actions: BarAction[] = [
     { label: 'Restore', icon: 'restore', run: () => act.run(async () => { for (const t of chosen) await filesApi.restore(t.id); sel.clear() }, many('restored')) },
@@ -211,9 +218,10 @@ export function Trash() {
       <ErrorText error={act.error ?? error} />
       {items === null ? !error && <Loading /> : items.length === 0 ? <Empty icon="trash" text="The trash is empty" /> : (
         <>
+          {pages.find}
           <SelectionBar sel={sel} actions={actions} label="Selection" />
           <div className="flist" role="grid" aria-label="Trash" {...sel.listProps} onKeyDown={undefined}>
-            {rows.map((t, i) => (
+            {rows.map((t, k) => { const i = pages.paged.first + k; return (
               <div key={t.id} role="row" {...sel.rowProps(i)} className="frow trash-row" onClick={() => sel.toggle(i)}>
                 <span className={`ficon sel-slot ${kindOf(t.mime, t.isDir)}`} role="gridcell"><Icon name={iconOf(t.mime, t.isDir)} /><SelectBox sel={sel} i={i} label={t.name} /></span>
                 <span className="fname" role="gridcell" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0 }}>
@@ -228,8 +236,9 @@ export function Trash() {
                   if (await ask(`Delete ${t.name} for good?`, 'Delete')) await act.run(() => filesApi.purge(t.id), `${t.name} deleted`)
                 }} />
               </div>
-            ))}
+            ) })}
           </div>
+          {pages.pager}
         </>
       )}
     </div>

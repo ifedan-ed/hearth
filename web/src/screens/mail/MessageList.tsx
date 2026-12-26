@@ -1,19 +1,18 @@
-// The conversation list: one row per conversation, newest first, with a
-// date header where the day bucket changes; the search box above it.
-// Long folders are drawn a window at a time (rows and headers have fixed
-// heights, so positions are sums and nothing jumps), and scrolling near
-// the end loads the next page.
+// The conversation list: a page of fifty conversations, newest first, with
+// a date header where the day bucket changes; the search box above it, the
+// pages (ui/pager) under it, always in view. The page is the store's: a
+// conversation opened and left, or another app, leaves the list at it.
 //
 // Conversations select as every list does (ui/selection): the box in the
 // row's left gutter on hover, press and hold on a phone, Ctrl, Shift and
-// the keyboard, with a bar of actions on the selection. "All" is every
-// conversation loaded so far: a folder's later pages come as the list
-// scrolls, and acting on a whole folder of thousands is not a thing the
-// list does by itself.
+// the keyboard, with a bar of actions on the selection. "All" is the page:
+// acting on a whole folder of thousands is not a thing the list does by
+// itself.
 import { NavToggle } from '../../ui/layout'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
+import { FindField, Pager } from '../../ui/pager'
 import { Button, IconButton } from '../../ui/ui'
 import { archive, isThreadFlagged, isThreadUnread, threadFlagged, markJunk, setFlag, setRead, toggleRead, trash } from './core/actions'
 import { displayName } from './core/address'
@@ -23,17 +22,11 @@ import { mailboxLabel, roleLabel } from './core/mailboxes'
 import { askPermission, dismissOffer, notifications } from './core/notifications'
 import { openMessage } from './core/open'
 import { account, emails, ownAccounts, refOf, state, threadRefOf } from './core/state'
-import { currentRole, selectedScope, hasMore, loadMore, mailboxById, refreshAll, runSearch, threadEmails } from './core/store'
+import { currentRole, goPage, selectedScope, mailboxById, refreshAll, runSearch, threadEmails } from './core/store'
 import type { Email } from './core/types'
 import { useMailVersion } from './core/reactive'
 import { colourVar } from './core/colours'
 import { MailboxSwitch } from './MailboxSheet'
-
-const ROW = 82
-const HEADER = 34
-const OVERSCAN = 8
-
-type Line = { kind: 'header', text: string, top: number } | { kind: 'row', ref: string, top: number }
 
 function titleOf(): string {
   const view = state.view
@@ -63,89 +56,29 @@ function unreadOf(): number {
 export function MessageList() {
   const version = useMailVersion()
   const scroller = useRef<HTMLDivElement>(null)
-  const [win, setWin] = useState({ top: 0, height: 900 })
   const [refreshing, setRefreshing] = useState(false)
   const searching = state.view?.kind === 'search'
   const outgoing = ['sent', 'drafts', 'scheduled'].includes(currentRole() ?? '')
   // Rows of several mailboxes carry their mailbox's colour.
   const mixed = ownAccounts().length > 1 && selectedScope() === 'all'
 
-  // Rows with a header whenever the date bucket changes. Search results
-  // keep their rank order, so they have no headers.
-  const lines = useMemo(() => {
-    const out: Line[] = []
-    let last = ''
-    let top = 0
-    for (const ref of state.list) {
-      const e = emails.get(ref)
-      if (!e) continue
-      const bucket = searching ? '' : bucketOf(e.receivedAt)
-      if (bucket && bucket !== last) {
-        out.push({ kind: 'header', text: bucket, top })
-        top += HEADER
-      }
-      last = bucket
-      out.push({ kind: 'row', ref, top })
-      top += ROW
-    }
-    return { out, height: top }
-    // The list and the cache are the store's; their identities change on writes.
-  }, [version, searching])
+  // The page's conversations, in its order. The list and the cache are
+  // the store's; their identities change on writes.
+  const rows = useMemo(() => state.list.filter((ref) => emails.has(ref)), [version])
 
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el) return
-    let frame = 0
-    const measure = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => setWin({ top: el.scrollTop, height: el.clientHeight }))
-    }
-    measure()
-    el.addEventListener('scroll', measure, { passive: true })
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => {
-      el.removeEventListener('scroll', measure)
-      ro.disconnect()
-      cancelAnimationFrame(frame)
-    }
-  }, [])
-
-  // Near the end: the next page.
-  useEffect(() => {
-    if (win.top + win.height > lines.height - 600 && hasMore() && !state.listLoading) void loadMore()
-  }, [win, lines.height])
-
-  // A new folder starts at the top; a search refining itself does not jump.
-  const viewKey = state.view ? JSON.stringify(state.view.kind === 'search' ? { kind: 'search' } : state.view) : ''
+  // A new folder or page starts at the top; a search refining itself does not jump.
+  const viewKey = state.view ? JSON.stringify([state.view.kind === 'search' ? 'search' : state.view, state.page]) : ''
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 })
   }, [viewKey])
 
   // Keep the open conversation's row in view when j/k moves past the edge.
   useEffect(() => {
-    const el = scroller.current
-    const line = lines.out.find((l) => l.kind === 'row' && threadOfRef(l.ref) === state.selectedThread)
-    if (!el || !line) return
-    if (line.top < el.scrollTop) el.scrollTop = line.top
-    else if (line.top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = line.top + ROW - el.clientHeight
+    scroller.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' })
   }, [state.selectedThread])
 
-  // The selection's rows: the conversations in the list's order.
-  const rows = useMemo(() => lines.out.flatMap((l) => (l.kind === 'row' ? [l.ref] : [])), [lines])
-  const rowIndex = useMemo(() => new Map(rows.map((r, i) => [r, i])), [rows])
   const source = useMemo(() => arraySource(rows, (r) => r), [rows])
-  const sel = useSelection({
-    source, version: rows, reset: viewKey,
-    open: (i) => void openMessage(rows[i]),
-    reveal: (i) => {
-      const el = scroller.current
-      const line = lines.out.find((l) => l.kind === 'row' && l.ref === rows[i])
-      if (!el || !line) return
-      if (line.top < el.scrollTop) el.scrollTop = line.top
-      else if (line.top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = line.top + ROW - el.clientHeight
-    },
-  })
+  const sel = useSelection({ source, version: rows, reset: viewKey, open: (i) => void openMessage(rows[i]) })
   const foot = useBarAtFoot()
   const threads = () => [...new Set(sel.selected().map((r) => threadOfRef(r)).filter((t): t is string => !!t))]
   const anyUnread = [...sel.keys].some((r) => { const t = threadOfRef(r); return !!t && isThreadUnread(t) })
@@ -162,10 +95,10 @@ export function MessageList() {
   const { toggle, extendTo } = sel
   const pick = useMemo(() => (i: number, shift: boolean) => (shift ? extendTo(i) : toggle(i)), [toggle, extendTo])
 
-  const visible = lines.out.filter((l) => l.top + ROW >= win.top - OVERSCAN * ROW && l.top <= win.top + win.height + OVERSCAN * ROW)
+  // The date a row stands under. Search results keep their rank order, so they have none.
+  const dayOf = (i: number) => (searching || i < 0 ? '' : bucketOf(emails.get(rows[i])!.receivedAt))
   const unread = unreadOf()
   const subtitle = subtitleOf()
-
 
   return (
     <section className="mail-list" aria-label="Messages">
@@ -201,19 +134,21 @@ export function MessageList() {
         ref={(el) => { scroller.current = el; sel.listProps.ref(el) }}>
         {searching && state.search.meaningError && <div className="mail-notice" role="status"><Icon name="sparkles" size={15} />{state.search.meaningError}</div>}
         {state.listError && <div className="mail-notice error" role="alert"><Icon name="alert" size={15} />{state.listError}</div>}
-        <div className="mail-rows" style={{ height: lines.height }}>
-          {visible.map((l) => l.kind === 'header'
-            ? <div key={'h' + l.text} className="mail-group" style={{ top: l.top }}>{l.text}</div>
-            : <Row key={l.ref} email={emails.get(l.ref)!} info={rowInfo(l.ref)} top={l.top} showFolder={searching} showAccount={mixed} outgoing={outgoing}
-              current={threadOfRef(l.ref) === state.selectedThread} fresh={state.fresh.has(l.ref)}
-              byMeaning={state.search.meaning.has(l.ref)} onOpen={openMessage}
-              index={rowIndex.get(l.ref) ?? -1} checked={sel.keys.has(l.ref)} focused={sel.focus === rowIndex.get(l.ref)} onPick={pick} />)}
-        </div>
-        {state.listLoading && <div className="mail-more"><span className="mail-spinner" /></div>}
-        {!state.listLoading && state.list.length === 0 && !state.listError && (
+        {rows.map((ref, i) => (
+          <Fragment key={ref}>
+            {dayOf(i) !== dayOf(i - 1) && <div className="mail-group">{dayOf(i)}</div>}
+            <Row email={emails.get(ref)!} info={rowInfo(ref)} showFolder={searching} showAccount={mixed} outgoing={outgoing}
+              current={threadOfRef(ref) === state.selectedThread} fresh={state.fresh.has(ref)}
+              byMeaning={state.search.meaning.has(ref)} onOpen={openMessage}
+              index={i} checked={sel.keys.has(ref)} focused={sel.focus === i} onPick={pick} />
+          </Fragment>
+        ))}
+        {state.listLoading && rows.length === 0 && <div className="mail-more"><span className="mail-spinner" /></div>}
+        {!state.listLoading && state.list.length === 0 && !state.total && !state.more && !state.listError && (
           <div className="mail-empty"><Icon name={searching ? 'search' : 'inbox'} size={30} /><p>{searching ? 'Nothing found' : 'No messages'}</p></div>
         )}
       </div>
+      {!(sel.selecting && foot) && <Pager page={state.page} shown={rows.length || undefined} total={state.total} more={state.more} busy={state.listLoading} onPage={(p) => void goPage(p)} />}
     </section>
   )
 }
@@ -231,11 +166,10 @@ function SearchBox() {
   const [q, setQ] = useState(inView)
   useEffect(() => setQ(inView), [inView])
   return (
-    <form className="mail-search" role="search" onSubmit={(e) => { e.preventDefault(); void runSearch(q) }}>
-      <Icon name="search" size={17} />
-      <input type="search" placeholder="Search mail" aria-label="Search mail" value={q} onChange={(e) => {
-        setQ(e.target.value)
-        if (!e.target.value) void runSearch('')
+    <form onSubmit={(e) => { e.preventDefault(); void runSearch(q) }}>
+      <FindField label="Search mail" value={q} onChange={(v) => {
+        setQ(v)
+        if (!v) void runSearch('')
       }} />
     </form>
   )
@@ -264,7 +198,7 @@ function rowInfo(ref: string): RowInfo {
 }
 
 type RowProps = {
-  email: Email, info: RowInfo, top: number, showFolder: boolean, showAccount: boolean, outgoing: boolean,
+  email: Email, info: RowInfo, showFolder: boolean, showAccount: boolean, outgoing: boolean,
   // current: the open conversation; checked: in the selection.
   current: boolean, fresh: boolean, byMeaning: boolean, onOpen: (ref: string) => void
   index: number, checked: boolean, focused: boolean, onPick: (i: number, shift: boolean) => void
@@ -274,7 +208,7 @@ const sameInfo = (a: RowInfo, b: RowInfo) => a.count === b.count && a.unread ===
   a.attachment === b.attachment && a.noReply === b.noReply && a.senders === b.senders
 
 /** One conversation row; memoised on its email object (replaced, never mutated, on change). */
-const Row = memo(function Row({ email: e, info, top, showFolder, showAccount, outgoing, current, fresh, byMeaning, onOpen, index, checked, focused, onPick }: RowProps) {
+const Row = memo(function Row({ email: e, info, showFolder, showAccount, outgoing, current, fresh, byMeaning, onOpen, index, checked, focused, onPick }: RowProps) {
   const thread = threadRefOf(e)
   const { unread, flagged, attachment, noReply, count } = info
   const answered = !!e.keywords.$answered
@@ -284,7 +218,7 @@ const Row = memo(function Row({ email: e, info, top, showFolder, showAccount, ou
   const folders = showFolder ? Object.keys(e.mailboxIds).map((id) => mailboxById(e.acct, id)).filter((m) => m && m.role !== 'inbox').map((m) => mailboxLabel(m!)) : []
   const canArchive = !['archive', 'trash', 'junk'].includes(currentRole() ?? '')
   return (
-    <div className={`mail-row${unread ? ' unread' : ''}${current ? ' selected' : ''}${fresh ? ' fresh' : ''}`} style={{ top }} role="option"
+    <div className={`mail-row${unread ? ' unread' : ''}${current ? ' selected' : ''}${fresh ? ' fresh' : ''}`} role="option"
       data-sel-index={index} tabIndex={focused ? 0 : -1} aria-selected={checked} aria-current={current || undefined} onClick={() => onOpen(refOf(e))}>
       {showAccount && a && <span className="mail-row-bar" style={{ background: colourVar(a.colour) }} title={a.username} aria-hidden />}
       <span className="mail-row-lead sel-slot">
@@ -316,6 +250,6 @@ const Row = memo(function Row({ email: e, info, top, showFolder, showAccount, ou
       <div className="mail-row-preview">{folders.map((f) => <span key={f} className="mail-tag">{f}</span>)}{e.preview}</div>
     </div>
   )
-}, (p, n) => p.email === n.email && sameInfo(p.info, n.info) && p.top === n.top && p.showFolder === n.showFolder && p.showAccount === n.showAccount &&
+}, (p, n) => p.email === n.email && sameInfo(p.info, n.info) && p.showFolder === n.showFolder && p.showAccount === n.showAccount &&
   p.outgoing === n.outgoing && p.current === n.current && p.fresh === n.fresh && p.byMeaning === n.byMeaning &&
   p.index === n.index && p.checked === n.checked && p.focused === n.focused && p.onPick === n.onPick)

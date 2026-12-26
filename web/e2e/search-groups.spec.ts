@@ -1,6 +1,6 @@
 // The search's groups (docs/decisions.md, 2026-12-02, "Search: one
 // group, page by page"): the header's box shows a few of each kind and
-// Show all; a group's page lists a page of it with Load more, which
+// Show all; a group's page lists a page of it with Next, which
 // brings the next page (keyboard focus on its first result); the tabs
 // switch between All and the groups; the address keeps the term and the
 // group, so back, forward and a reload come back to them. At desktop,
@@ -38,7 +38,7 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   // 8 by name, more once the index has read some of them.
   await box.getByRole('option', { name: /^Files \d+\+, show all$/ }).click()
 
-  // The group's page: Files chosen, the first 20, then Load more.
+  // The group's page: Files chosen, the first 20, then Next.
   await expect(page).toHaveURL(/\/search\?q=peony&group=files$/)
   await expect(page.getByRole('heading', { name: 'Search', level: 1 })).toBeVisible()
   const tabs = page.getByRole('navigation', { name: 'Search groups' })
@@ -49,13 +49,14 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   await noSideways(page)
   await picture(page, info.project.name, '2-group')
   await shot(page, info, 'search-groups-01-group')
-  const more = page.getByRole('button', { name: 'Load more' })
-  await more.click()
-  await expect(rows).toHaveCount(27)
-  await expect(more).toBeHidden()
-  // The first new result has the focus; every name is there once.
-  await expect(rows.nth(20).getByRole('link')).toBeFocused()
+  const more = page.getByRole('button', { name: 'Next', exact: true })
   const names = await rows.locator('.found-name').allTextContents()
+  await more.click()
+  await expect(rows).toHaveCount(7)
+  await expect(more).toBeDisabled()
+  // The first result has the focus; every name is there once.
+  await expect(rows.first().getByRole('link')).toBeFocused()
+  names.push(...await rows.locator('.found-name').allTextContents())
   expect(new Set(names).size).toBe(27)
   await picture(page, info.project.name, '3-page-two')
 
@@ -71,9 +72,9 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
 
   // Back to the group, forward to All, and a reload keeps the group.
   await page.goBack()
-  await expect(page).toHaveURL(/group=files$/)
-  // As long as it was left, Load more included.
-  await expect(rows).toHaveCount(27)
+  await expect(page).toHaveURL(/group=files&page=2$/)
+  // On the page it was left at.
+  await expect(rows).toHaveCount(7)
   await page.goForward()
   await expect(page).toHaveURL(/\/search\?q=peony$/)
   await group.getByRole('link', { name: 'Show all Files' }).click()

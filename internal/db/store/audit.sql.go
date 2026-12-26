@@ -257,6 +257,25 @@ func (q *Queries) AuditUnsealedBefore(ctx context.Context, beforeAt time.Time) (
 	return count, err
 }
 
+const countAudit = `-- name: CountAudit :one
+SELECT count(*) FROM audit_log
+WHERE ($1::text = '' OR action LIKE $1::text || '%')
+  AND ($2::text = '' OR position(lower($2::text) IN lower(actor_name || ' ' || replace(action, '_', ' ') || ' ' || target_name || ' ' || ip)) > 0)
+`
+
+type CountAuditParams struct {
+	ActionPrefix string
+	Words        string
+}
+
+// How many entries ListAudit has in all.
+func (q *Queries) CountAudit(ctx context.Context, arg CountAuditParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAudit, arg.ActionPrefix, arg.Words)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertAudit = `-- name: InsertAudit :exec
 INSERT INTO audit_log (actor_id, actor_name, action, target_type, target_id, target_name, ip, user_agent, details)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -294,24 +313,29 @@ SELECT id, at, actor_id, actor_name, action, target_type, target_id, target_name
 WHERE ($1::bigint = 0 OR id < $1::bigint)
   AND ($2::text = '' OR action LIKE $2::text || '%')
   AND ($3::bigint IS NULL OR actor_id = $3::bigint)
+  AND ($4::text = '' OR position(lower($4::text) IN lower(actor_name || ' ' || replace(action, '_', ' ') || ' ' || target_name || ' ' || ip)) > 0)
 ORDER BY id DESC
-LIMIT $4
+LIMIT $6 OFFSET $5
 `
 
 type ListAuditParams struct {
 	BeforeID     int64
 	ActionPrefix string
 	ActorID      *int64
+	Words        string
+	Off          int32
 	Lim          int32
 }
 
-// Newest first, by keyset (before_id) so paging stays fast however long
-// the log gets.
+// Newest first: by keyset (before_id), or a page of the log (off), of the
+// entries with q in who, what, on what or from where.
 func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLog, error) {
 	rows, err := q.db.Query(ctx, listAudit,
 		arg.BeforeID,
 		arg.ActionPrefix,
 		arg.ActorID,
+		arg.Words,
+		arg.Off,
 		arg.Lim,
 	)
 	if err != nil {

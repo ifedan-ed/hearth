@@ -8,6 +8,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
+import { useRows } from '../../ui/pager'
 import { Button, Empty, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { HeldRow, type HeldComment } from '../spaces/held'
 import '../settings/settings.css'
@@ -21,6 +22,7 @@ const names: Record<string, string> = { abuse: 'Abuse', spam: 'Spam', sexual: 'S
 export function Moderation() {
   const { data, setData, error } = useData(() => api<View>('GET', '/admin/moderation'))
   const held = useData(() => api<{ comments: HeldComment[] }>('GET', '/admin/comments/held'))
+  const pages = useRows(held.data?.comments, () => '', '', { name: 'held' })
   const [form, setForm] = useState<Settings | null>(null)
   useEffect(() => { if (data) setForm({ enabled: data.enabled, model: data.model, thresholds: data.thresholds, ifDown: data.ifDown }) }, [data])
   const save = useAction(async (e: FormEvent) => {
@@ -76,7 +78,8 @@ export function Moderation() {
       <h3>Held comments</h3>
       {held.data === null ? <Loading /> : held.data.comments.length === 0
         ? <Empty icon="comment" text="Nothing held" />
-        : held.data.comments.map((c) => <HeldRow key={c.id} c={c} api="/admin/comments" onChanged={() => void held.reload()} />)}
+        : pages.rows.map((c) => <HeldRow key={c.id} c={c} api="/admin/comments" onChanged={() => void held.reload()} />)}
+      {pages.pager}
     </section>
   )
 }

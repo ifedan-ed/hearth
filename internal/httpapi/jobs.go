@@ -10,13 +10,17 @@ import (
 )
 
 type jobsInput struct {
-	State string `query:"state" enum:",pending,running,done,failed" default:""`
-	Limit int32  `query:"limit" minimum:"1" maximum:"500" default:"200"`
+	State  string `query:"state" enum:",pending,running,done,failed" default:""`
+	Q      string `query:"q" maxLength:"200" doc:"Words in the kind, the key or the error"`
+	Offset int32  `query:"offset" minimum:"0" default:"0" doc:"Jobs to pass over, for a page further on"`
+	Limit  int32  `query:"limit" minimum:"1" maximum:"500" default:"200"`
 }
 
 type jobsOutput struct {
 	Body struct {
-		Jobs   []jobs.Job       `json:"jobs"`
+		Jobs []jobs.Job `json:"jobs"`
+		// Total: how many jobs the list has, of the state and the words asked for.
+		Total  int64            `json:"total"`
 		Counts map[string]int64 `json:"counts"`
 		// Lanes: background work (Photos' stages), with why its backlog
 		// waits when it does.
@@ -37,12 +41,12 @@ func (s *Server) registerJobs() {
 	register(s, huma.Operation{OperationID: "admin-jobs", Method: http.MethodGet, Path: "/admin/jobs", Tags: tags,
 		Summary: "Scheduled jobs: waiting by time, then finished"}, Admin,
 		func(ctx context.Context, in *jobsInput) (*jobsOutput, error) {
-			list, counts, err := s.jobs.List(ctx, in.State, in.Limit)
+			list, err := s.jobs.List(ctx, in.State, in.Q, in.Offset, in.Limit)
 			if err != nil {
 				return nil, err
 			}
 			out := &jobsOutput{}
-			out.Body.Jobs, out.Body.Counts = list, counts
+			out.Body.Jobs, out.Body.Total, out.Body.Counts = list.Jobs, list.Total, list.Counts
 			if out.Body.Lanes, err = s.jobs.Lanes(ctx); err != nil {
 				return nil, err
 			}

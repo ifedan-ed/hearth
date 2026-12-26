@@ -8,23 +8,23 @@
 // (screens/interviews), /meetings/past and /meetings/past/<key>: a past
 // meeting opens beside the list where there is room for both, and in its
 // place where there is not.
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
-import { useKept } from '../../lib/kept'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
-import { Badge, Button, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import { useSteps, useWords } from '../../ui/pager'
+import { Badge, Button, Empty, ErrorText, IconButton, Loading, Page } from '../../ui/ui'
 import { addDays, dayOf, format, time, wallAt } from '../calendar/tz'
 import { ASK } from '../shared/MeetingLink'
 import { JoinButton } from './JoinButton'
 import { MeetingDetail } from './MeetingDetail'
 import { RemoveMeeting } from './RemoveMeeting'
 import { StartMeeting } from './StartMeeting'
-import { dayName, lengthText, mapi, serviceName, zoneOf, type List, type Meeting } from './mapi'
+import { dayName, lengthText, mapi, serviceName, zoneOf, type Meeting } from './mapi'
 import './meetings.css'
 
 export default function Meetings({ path }: ScreenProps) {
@@ -155,7 +155,7 @@ function What({ m, more, past, shown, wide }: { m: Meeting; more?: string[]; pas
   const line = [...(more ?? []), serviceName(m), m.organising ? '' : m.organiser].filter(Boolean)
   return (
     <span className="mtg-what">
-      <Link className="mtg-title" href={`/meetings/${past ? 'past/' : ''}${m.key}`} keepScroll={wide} aria-current={shown || undefined}>{m.title}</Link>
+      <Link className="mtg-title" href={`/meetings/${past ? `past/${m.key}${location.search}` : m.key}`} keepScroll={wide} aria-current={shown || undefined}>{m.title}</Link>
       <span className="mtg-line">
         <span>{line.join(' · ')}</span>
         {m.repeats && <Icon name="repeat" size={16} label="Repeats" />}
@@ -165,55 +165,27 @@ function What({ m, more, past, shown, wide }: { m: Meeting; more?: string[]; pas
 }
 
 function Past({ open, wide }: { open?: string; wide: boolean }) {
-  const [typed, setTyped] = useKept('find', '')
-  const [q, setQ] = useState(typed.trim())
-  useEffect(() => {
-    const t = setTimeout(() => setQ(typed.trim()), 250)
-    return () => clearTimeout(t)
-  }, [typed])
-  // Come back to, the list is as long as it was (Load more).
-  const [length, setLength] = useKept('length', 0)
-  const wanted = useRef(length)
-  const { data, error, reload, setData } = useData<List>(async () => {
-    const list = await mapi.past(q)
-    while (list.next && list.meetings.length < wanted.current) {
-      const page = await mapi.past(q, list.next)
-      list.meetings.push(...page.meetings)
-      list.next = page.next
-    }
-    wanted.current = 0
-    return list
-  }, [q], `meetings:past:${q}`)
-  useEffect(() => { if (data) setLength(data.meetings.length) }, [data, setLength])
-  useUsable(!!data || !!error)
-  const more = useAction(async () => {
-    if (!data?.next) return
-    const page = await mapi.past(q, data.next)
-    // Another search meanwhile: its list is not this one's.
-    setData((now) => (now === data ? { ...page, meetings: [...data.meetings, ...page.meetings] } : now))
+  const { words: q, find } = useWords('Find a past meeting')
+  const { rows, data, page, error, reload, pager } = useSteps(`meetings:past:${q}`, async (after) => {
+    const list = await mapi.past(q, after)
+    return { ...list, rows: list.meetings }
   })
+  useUsable(!!data || !!error)
   const [removing, setRemoving] = useState<Meeting | null>(null)
-  // One is gone: the list stays as long as it was, and the one opened
-  // beside it closes when it was that.
+  // One is gone: the one opened beside the list closes when it was that.
   const gone = (key: string) => {
     setRemoving(null)
-    wanted.current = (data?.meetings.length ?? 1) - 1
-    if (key === open) navigate('/meetings/past', true, true)
+    if (key === open) navigate(`/meetings/past${location.search}`, true, true)
     void reload()
   }
   const zone = zoneOf(data?.zone)
   const months = useMemo(
-    () => grouped(data?.meetings ?? [], (m) => format(Date.parse(m.start), zone, { month: 'long', year: 'numeric' })), [data, zone])
+    () => grouped(rows ?? [], (m) => format(Date.parse(m.start), zone, { month: 'long', year: 'numeric' })), [rows, zone])
   // The newest stands open until one is chosen.
-  const shown = wide ? open ?? data?.meetings[0]?.key : undefined
+  const shown = wide ? open ?? rows?.[0]?.key : undefined
   const list = (
     <>
-      {(!!data?.meetings.length || !!typed) && (
-        <label className="search-field mtg-find">
-          <Icon name="search" size={18} />
-          <input type="search" aria-label="Find a past meeting" placeholder="Find a meeting" maxLength={200} value={typed} onChange={(e) => setTyped(e.target.value)} />
-        </label>
-      )}
+      {(!!rows?.length || !!q || page > 1) && find}
       {error ? <ErrorText error={error} /> : !data ? <Loading /> : !months.length ? <Empty icon={q ? 'search' : 'video'} text={q ? 'No meeting found' : 'No past meetings'} /> : months.map((g) => (
         <section key={g.name} className="mtg-group" aria-label={g.name}>
           <h2>{g.name}</h2>
@@ -232,8 +204,7 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
           </ul>
         </section>
       ))}
-      <ErrorText error={more.error} />
-      {data?.next && <div className="actions mtg-more"><Button busy={more.busy} onClick={() => void more.run()}>Load more</Button></div>}
+      {pager}
     </>
   )
   return (

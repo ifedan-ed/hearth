@@ -48,10 +48,11 @@ func (q *Queries) CountActiveAdmins(ctx context.Context) (int64, error) {
 
 const countUsers = `-- name: CountUsers :one
 SELECT count(*) FROM users
+WHERE position(lower($1::text) IN lower(username || ' ' || coalesce(email, '') || ' ' || display_name)) > 0
 `
 
-func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countUsers)
+func (q *Queries) CountUsers(ctx context.Context, words string) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsers, words)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -419,22 +420,19 @@ func (q *Queries) IdleGuests(ctx context.Context, cut time.Time) ([]IdleGuestsRo
 
 const listUsers = `-- name: ListUsers :many
 SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users
-WHERE $1::text = ''
-   OR lower(username) LIKE '%' || lower($1::text) || '%'
-   OR lower(coalesce(email, '')) LIKE '%' || lower($1::text) || '%'
-   OR lower(display_name) LIKE '%' || lower($1::text) || '%'
+WHERE position(lower($1::text) IN lower(username || ' ' || coalesce(email, '') || ' ' || display_name)) > 0
 ORDER BY lower(username)
 LIMIT $3 OFFSET $2
 `
 
 type ListUsersParams struct {
-	Q   string
-	Off int32
-	Lim int32
+	Words string
+	Off   int32
+	Lim   int32
 }
 
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsers, arg.Q, arg.Off, arg.Lim)
+	rows, err := q.db.Query(ctx, listUsers, arg.Words, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

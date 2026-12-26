@@ -21,7 +21,7 @@ func one(t *testing.T, what string, list []Booking, err error) Booking {
 
 func (e *env) past(u pim.User) []Booking {
 	e.t.Helper()
-	list, next, err := e.s.PastBookings(e.ctx, u, "")
+	list, next, err := e.s.PastBookings(e.ctx, u, "", "")
 	if err != nil || next != "" {
 		e.t.Fatalf("past bookings: next %q, %v", next, err)
 	}
@@ -191,7 +191,7 @@ func TestPastBookingsPages(t *testing.T) {
 	var seen []Booking
 	after := ""
 	for i, want := range []int{pastPage, pastPage, 3} {
-		list, next, err := e.s.PastBookings(e.ctx, ada, after)
+		list, next, err := e.s.PastBookings(e.ctx, ada, "", after)
 		if err != nil || len(list) != want || (next == "") != (i == 2) {
 			t.Fatalf("page %d: %d bookings, next %q, %v", i, len(list), next, err)
 		}
@@ -207,8 +207,12 @@ func TestPastBookingsPages(t *testing.T) {
 	if len(ids) != n || !slices.ContainsFunc(seen, func(b Booking) bool { return b.Status == "cancelled" }) {
 		t.Fatalf("%d different bookings, want %d", len(ids), n)
 	}
+	// Words are looked for in all of them, not in a page.
+	if list, next, err := e.s.PastBookings(e.ctx, ada, " n52 ", ""); err != nil || next != "" || len(list) != 1 || list[0].Name != "N52" {
+		t.Fatalf("found %d, next %q, %v", len(list), next, err)
+	}
 	for _, bad := range []string{"x", "1", "_", "1_x", "-5_1", fmt.Sprintf("%d_1", int64(1)<<62)} {
-		if _, _, err := e.s.PastBookings(e.ctx, ada, bad); err == nil {
+		if _, _, err := e.s.PastBookings(e.ctx, ada, "", bad); err == nil {
 			t.Fatalf("cursor %q taken", bad)
 		}
 	}

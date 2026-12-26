@@ -19,9 +19,9 @@ import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from '
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import { useSearch } from '../../lib/router'
+import { navigate, useSearch } from '../../lib/router'
 import { lazyNamed } from '../../shell/modules'
-import { Icon } from '../../ui/icons'
+import { useRows } from '../../ui/pager'
 import { Badge, Button, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { Domains } from './mail/Domains'
 import { GroupList } from './mail/GroupList'
@@ -55,7 +55,7 @@ const TABS: { id: Tab; title: string }[] = [
 export function Mailboxes() {
   const overview = useData(() => api<Overview>('GET', '/admin/mail/domains'))
   // A notification's link asks for Mail flow, also while this page is open.
-  const asked = useSearch() === '?tab=flow'
+  const asked = new URLSearchParams(useSearch()).get('tab') === 'flow'
   const [tab, setTab] = useState<Tab>(asked ? 'flow' : 'members')
   useEffect(() => { if (asked) setTab('flow') }, [asked])
   useUsable(overview.data !== null || overview.error !== null)
@@ -68,7 +68,7 @@ export function Mailboxes() {
   return (
     <div className="stack">
       <div ref={tabs} className="tabs mailadm-tabs" role="tablist" aria-label="Mailboxes">
-        {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.title}</button>)}
+        {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => { setTab(t.id); navigate(location.pathname, true, true) }}>{t.title}</button>)}
       </div>
       {tab === 'members' && <Members />}
       {tab === 'domains' && <Domains overview={overview.data} reload={overview.reload} />}
@@ -91,10 +91,12 @@ function OnDomain({ tab, overview }: { tab: keyof typeof NEW; overview: Overview
   const [domainId, setDomainId] = useState(() => (domains.find((d) => d.hearth) ?? domains[0])?.id ?? '')
   const domain = domains.find((d) => d.id === domainId)
   const contents = useData(async () => (domainId ? api<Contents>('GET', `/admin/mail/domains/${domainId}/contents`) : null), [domainId])
-  const [q, setQ] = useState('')
+  const text = (x: { address: string; name: string }) => `${x.address} ${x.name}`
+  const mailboxes = useRows(tab === 'mailboxes' ? contents.data?.mailboxes : [], text, 'Search mailboxes', { of: `${tab}:${domainId}` })
+  const groups = useRows(tab === 'groups' ? contents.data?.groups : [], text, 'Search group mailboxes', { of: `${tab}:${domainId}` })
+  const lists = useRows(tab === 'lists' ? contents.data?.lists : [], text, 'Search mailing lists', { of: `${tab}:${domainId}` })
+  const open = { mailboxes, groups, lists }[tab]
   const [creating, setCreating] = useState(false)
-  const needle = q.trim().toLowerCase()
-  const match = (x: { address: string; name: string }) => !needle || x.address.includes(needle) || x.name.toLowerCase().includes(needle)
   const addresses = useMemo(() => (contents.data?.mailboxes ?? []).map((m) => m.address), [contents.data])
   const reload = async () => { await contents.reload() }
   const done = () => setCreating(false)
@@ -102,20 +104,18 @@ function OnDomain({ tab, overview }: { tab: keyof typeof NEW; overview: Overview
   return (
     <div className="stack">
       <div className="toolbar mailadm-toolbar">
-        <select aria-label="Domain" value={domainId} onChange={(e) => { setDomainId(e.target.value); setQ('') }}>
+        <select aria-label="Domain" value={domainId} onChange={(e) => { setDomainId(e.target.value); open.go(1, true) }}>
           {domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
-        <label className="search-box grow">
-          <Icon name="search" size={18} />
-          <input type="search" placeholder="Filter" aria-label="Filter" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
+        {open.find ?? <span className="grow" />}
         <Button kind="primary" icon="plus" disabled={!domain} onClick={() => setCreating(true)}>{NEW[tab]}</Button>
       </div>
       {!domain ? null : contents.error ? <ErrorText error={contents.error} /> : !c ? <Loading /> : (
         <>
-          {tab === 'mailboxes' && <MailboxList domain={domain} list={(c.mailboxes ?? []).filter(match)} canForward={c.canForward} reload={reload} creating={creating} onCreated={done} />}
-          {tab === 'groups' && <GroupList domain={domain} list={(c.groups ?? []).filter(match)} mailboxes={addresses} reload={reload} creating={creating} onCreated={done} />}
-          {tab === 'lists' && <ListList domain={domain} list={(c.lists ?? []).filter(match)} mailboxes={addresses} reload={reload} creating={creating} onCreated={done} />}
+          {tab === 'mailboxes' && <MailboxList domain={domain} list={mailboxes.rows} unowned={mailboxes.found.filter((m) => m.notLinked).length} canForward={c.canForward} reload={reload} creating={creating} onCreated={done} />}
+          {tab === 'groups' && <GroupList domain={domain} list={groups.rows} mailboxes={addresses} reload={reload} creating={creating} onCreated={done} />}
+          {tab === 'lists' && <ListList domain={domain} list={lists.rows} mailboxes={addresses} reload={reload} creating={creating} onCreated={done} />}
+          {open.found.length > 0 && open.pager}
         </>
       )}
     </div>

@@ -48,12 +48,11 @@ async function assign(id: string, userId: number) {
   toast(got.connected ? (got.from ? 'Moved' : 'Assigned') : got.note || 'Assigned')
 }
 
-export function MailboxList({ domain, list, canForward, reload, creating, onCreated }: {
-  domain: Domain; list: Mailbox[]; canForward: boolean; reload: () => Promise<void>; creating: boolean; onCreated: () => void
+export function MailboxList({ domain, list, unowned, canForward, reload, creating, onCreated }: {
+  domain: Domain; list: Mailbox[]; unowned: number; canForward: boolean; reload: () => Promise<void>; creating: boolean; onCreated: () => void
 }) {
   const [open, setOpen] = useState<Mailbox | null>(null)
   const people = usePeople()
-  const unowned = list.filter((m) => m.notLinked).length
   return (
     <>
       {unowned > 0 && <p className="mailadm-unowned">{unownedSentence(unowned)}</p>}

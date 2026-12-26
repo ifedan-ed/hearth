@@ -178,7 +178,6 @@
 .cp-folder-chats { padding-top: 2px; }
 .cp-folder-chats .nav-item, .cp-folder-chats p { padding-left: 36px; }
 .cp-folder-chats p { margin: 4px 0; font-size: var(--font-size-300); }
-.cp-more { min-height: 32px; }
 /* A title has the row's whole width until the menu's button shows (always
    on a touch screen). */
 @media (hover: hover) {

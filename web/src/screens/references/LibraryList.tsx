@@ -1,5 +1,5 @@
 // A library's records as one long list: the whole library comes in one
-// answer (small rows, RefRow) and is drawn in windows (useScrollWindow),
+// answer (small rows, RefRow) and is shown by pages (useRows),
 // so sorting and filtering by a tag happen at once on the client and a
 // library of 10,000 records scrolls without delay. Searching asks the
 // server (titles, authors, abstracts, notes and identifiers are searched
@@ -12,7 +12,7 @@
 // under it (Show items from subcollections, remembered). A search covers
 // what is shown, the whole library, or collections chosen (the scope
 // beside the search box, shown while searching).
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { useMedia } from '../../lib/media'
 import { navigate } from '../../lib/router'
 import { useKept } from '../../lib/kept'
@@ -22,7 +22,7 @@ import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
-import { useScrollWindow } from '../../ui/scrollwindow'
+import { useRows } from '../../ui/pager'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { closePanel } from '../../ui/leave'
 import { DRAG_RECORDS } from './CollectionTree'
@@ -31,8 +31,6 @@ import { placePath, type Place, type SearchScope } from './ReferencesScreen'
 import { rapi, type Collection, type Library, type ListScope, type Row } from './rapi'
 
 const RecordPanel = lazyScreen(() => import('./RecordPanel'))
-
-const ROW = 56
 
 type Sort = 'added' | 'title' | 'author' | 'year'
 
@@ -80,7 +78,6 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
   const [moving, setMoving] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [viewMenu, setViewMenu] = useState<{ x: number; y: number } | null>(null)
-  const box = useRef<HTMLDivElement>(null)
   const fine = useMedia('(hover: hover) and (pointer: fine)')
   const trash = place.view === 'trash'
   const unfiled = place.view === 'unfiled'
@@ -110,20 +107,23 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
   const listed = !!rows
   useEffect(() => { if (listed) RecordPanel.ahead?.() }, [listed])
 
-  const shown = useMemo(() => {
+  const all = useMemo(() => {
     const list = (rows ?? []).filter((r) => !tag || (r.tags ?? []).includes(tag))
     return query ? list : [...list].sort(sorters[sort])
   }, [rows, tag, sort, query])
-  const win = useScrollWindow(box, shown.length, ROW)
+  // The words are looked for by the server; the answer is shown by pages.
+  const pages = useRows(rows && all, () => '', '', { open: place.record, is: (r) => r.id === place.record })
+  const shown = pages.rows
 
   const setSorted = (s: Sort) => {
     setSort(s)
+    pages.go(1, true)
     try { localStorage.setItem('hearth.references.sort', s) } catch { /* not kept */ }
   }
   const open = (id: number) => navigate(placePath({ ...place, record: id }), place.record > 0)
   const close = () => closePanel(placePath({ ...place, record: 0 }))
-  const source = useMemo(() => arraySource(shown, (r) => r.id), [shown])
-  const sel = useSelection({ source, version: shown, reset: `${library.id}/${place.coll}/${trash}`, open: (i) => open(shown[i].id), reveal: win.scrollTo })
+  const source = useMemo(() => arraySource(pages.found, (r) => r.id), [pages.found])
+  const sel = useSelection({ source, version: pages.found, reset: `${library.id}/${place.coll}/${trash}`, paged: pages.paged, open: (i) => open(pages.found[i].id) })
   const foot = useBarAtFoot()
   const ids = sel.selected()
   const { toggle, extendTo } = sel
@@ -183,7 +183,7 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
           <h1 className="ref-title" title={title}>{title}</h1>
           <label className="ref-search">
             <Icon name="search" size={18} />
-            <input type="search" value={words} onChange={(e) => setWords(e.target.value)} placeholder="Search references" aria-label="Search references" />
+            <input type="search" value={words} onChange={(e) => { setWords(e.target.value); pages.go(1, true) }} placeholder="Search references" aria-label="Search references" />
           </label>
           {scopeShown && (
             <select className="ref-scope" value={scopeValue} aria-label="Search in" onChange={(e) => {
@@ -215,18 +215,15 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
         </div>
         {bar}</>}
         <ErrorText error={error} />
-        <div className="ref-list" role="grid" aria-label="References" aria-busy={rows === null} {...sel.listProps}
-          ref={(el) => { box.current = el; sel.listProps.ref(el) }}>
-          {rows === null ? <Loading /> : shown.length === 0 ? (
+        <div className="ref-list" role="grid" aria-label="References" aria-busy={rows === null} {...sel.listProps}>
+          {rows === null ? <Loading /> : all.length === 0 ? (
             query ? <Empty icon="search" text="No references match" />
               : trash ? <Empty icon="trash" text="The trash is empty" />
                 : unfiled ? <Empty icon="inbox" text="Every reference is in a collection" />
                 : <Empty icon="references" text="No references yet">{canEdit && <Button kind="primary" icon="plus" onClick={onAdd}>Add reference</Button>}</Empty>
           ) : (
-            <div style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
-              {shown.slice(win.start, win.end).map((r, k) => {
-                const i = win.start + k
-                return (
+            <div key={pages.page}>
+              {shown.map((r, k) => { const i = pages.paged.first + k; return (
                   <div key={r.id} role="row" {...sel.rowProps(i)} aria-current={place.record === r.id || undefined}
                     draggable={fine && canEdit && !trash} onDragStart={(e) => dragStart(e, r)}
                     className={`ref-row${place.record === r.id ? ' active' : ''}`} onClick={() => open(r.id)}>
@@ -243,12 +240,12 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
                     </span>
                     <span className="ref-row-year">{r.year || ''}</span>
                   </div>
-                )
-              })}
+              ) })}
             </div>
           )}
         </div>
-        {rows !== null && <div className="ref-foot muted">{shown.length === 1 ? '1 reference' : `${shown.length.toLocaleString()} references`}</div>}
+        {pages.pager}
+        {rows !== null && <div className="ref-foot muted">{all.length === 1 ? '1 reference' : `${all.length.toLocaleString()} references`}</div>}
       </div>
       {place.record > 0 && (
         <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}

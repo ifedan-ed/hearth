@@ -543,7 +543,7 @@ test('live updates from another browser', async ({ page, baseURL }, info) => {
 })
 
 for (const count of [200, 5000]) {
-  test(`a folder of ${count} files: time to a usable screen, smooth scrolling`, async ({ page, baseURL }, info) => {
+  test(`a folder of ${count} files: time to a usable screen, its pages`, async ({ page, baseURL }, info) => {
     test.setTimeout(count > 1000 ? 300_000 : 60_000)
     const name = unique(info, 'fs')
     await makeUser(baseURL!, name)
@@ -554,30 +554,18 @@ for (const count of [200, 5000]) {
     await page.goto('/files/all/Big', { waitUntil: 'load' })
     const m = await usable(page)
     console.log(`[${info.project.name}] files ${count}: ${JSON.stringify(m)}`)
-    // Only what is near the screen is drawn.
+    // A page of the folder is drawn.
     expect(m.rowsDrawn).toBeLessThan(60)
     // The screen as it is (a whole-page picture of 5000 rows is too tall).
     await page.screenshot({ path: `screenshots/${info.project.name}/${count > 1000 ? '81-folder-5000' : '80-folder-200'}.png` })
-    // The last file is reachable by scrolling, and drawn when there.
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    // The rest is behind Next, and any of it is found by its name.
+    await expect(page.getByText(`1-50 of ${count.toLocaleString('en-US')}`)).toBeVisible()
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(row(page, 'file 0050.txt')).toBeVisible()
+    await expect(page).toHaveURL(/page=2/)
     const last = `file ${String(count - 1).padStart(4, '0')}.txt`
+    await page.getByRole('searchbox', { name: 'Search this folder' }).fill(last)
     await expect(row(page, last)).toBeVisible()
-    // Scrolling through it stays smooth: frames while scrolling quickly.
-    const fps = await page.evaluate(async () => {
-      let frames = 0
-      const end = performance.now() + 1000
-      window.scrollTo(0, 0)
-      while (performance.now() < end) {
-        window.scrollBy(0, 400)
-        await new Promise(requestAnimationFrame)
-        frames++
-      }
-      return frames
-    })
-    console.log(`[${info.project.name}] files ${count}: ${fps} frames in 1 s of scrolling`)
-    // Headless frame rates swing with the machine's load; this floor
-    // catches drawing every row (a few frames a second), not jitter.
-    expect(fps).toBeGreaterThan(10)
     expect(m.usableMs).toBeLessThan(count > 1000 ? 4000 : 2500)
     await api.dispose()
   })

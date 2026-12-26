@@ -10,6 +10,7 @@ import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from 'react
 import { usePhone } from '../../lib/media'
 import { EditorBar } from '../../ui/editorbar'
 import { NavTreeRow } from '../../ui/navtree'
+import { FindField, Pager } from '../../ui/pager'
 import { Sparkline } from '../../ui/sparkline'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -81,6 +82,8 @@ const menu: MenuAction[] = [
 export function Design() {
   const [on, setOn] = useState(true)
   const [dialog, setDialog] = useState(false)
+  const [find, setFind] = useState('')
+  const [page, setPage] = useState(2)
   // The editor page: a dialog on a computer, a page with its bar on a phone.
   const [editor, setEditor] = useState<string | null>(null)
   const phone = usePhone()
@@ -167,6 +170,11 @@ export function Design() {
           <span className="chips"><span className="chip">Work<button type="button" aria-label="Remove Work">×</button></span></span>
         </div>
         <Copy value="hearth-example-token" label="Token" />
+      </Group>
+
+      <Group title="Pages of a list">
+        <FindField label="Search people" value={find} onChange={setFind} />
+        <Pager page={page} shown={page === 25 ? 40 : 50} total={1240} onPage={setPage} />
       </Group>
 
       <Group title="Sparklines">

@@ -94,7 +94,8 @@ export type PlaceOptions = {
 
 const rowOf = (id: number) => [...document.querySelectorAll<HTMLElement>(`[data-place="${id}"]`)].find((r) => r.getClientRects().length > 0) ?? null
 
-function locateRow(id: number): number | null {
+/** topOfRow is where an item's row starts on the page, or null. */
+export function topOfRow(id: number): number | null {
   const el = rowOf(id)
   return el ? el.getBoundingClientRect().top + scrollY : null
 }
@@ -115,7 +116,7 @@ function focusRow(id: number) {
 // when they come back. leave(id) is called as an item opens from the
 // list; again(id) after an overlay over the list closes on item id (the
 // list stayed mounted: no Back is involved).
-export function usePlace({ list, sig, ready, version, locate = locateRow, focus = focusRow }: PlaceOptions) {
+export function usePlace({ list, sig, ready, version, locate = topOfRow, focus = focusRow }: PlaceOptions) {
   // The place waiting for its rows, decided as the list is reached.
   const pending = useRef<Place | null>(null)
   // The address the list is shown under: the scroll is kept only while
