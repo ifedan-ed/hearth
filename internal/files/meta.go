@@ -344,20 +344,34 @@ type Used struct {
 // RecentOf lists the newest files of one kind: the ones changed last,
 // among them the ones used since they changed.
 func (s *Service) RecentOf(ctx context.Context, u User, kind string, used []Used, limit int32) ([]Node, error) {
-	keys, err := s.keysOf(ctx, u)
+	out, _, err := s.RecentPage(ctx, u, kind, "", used, 0, limit)
+	return out, err
+}
+
+// RecentPage is a page of RecentOf's list: the limit files after the first
+// skip, only those with words in their names when there are any, and
+// whether more follow.
+func (s *Service) RecentPage(ctx context.Context, u User, kind, words string, used []Used, skip, limit int32) ([]Node, bool, error) {
+	ms, err := s.mountsOf(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	p := store.RecentFilesOfKindParams{Keys: keys, Kind: kind, Lim: limit * 3, NotesRoot: NotesRoot, UsedIds: []int64{}, UsedAt: []time.Time{}}
-	for _, x := range used {
-		p.UsedIds, p.UsedAt = append(p.UsedIds, x.ID), append(p.UsedAt, x.At)
+	// One row more than the page says whether there is a next one.
+	p := store.RecentFilesOfKindParams{Kind: kind, Pattern: likeEscape(strings.TrimSpace(words)), Skip: skip, Lim: limit + 1, NotesRoot: NotesRoot,
+		Keys: make([]string, len(ms)), Roots: make([]string, len(ms)), UsedIds: make([]int64, len(used)), UsedAt: make([]time.Time, len(used))}
+	for i, m := range ms {
+		p.Keys[i], p.Roots[i] = m.key, m.root
+	}
+	for i, x := range used {
+		p.UsedIds[i], p.UsedAt[i] = x.ID, x.At
 	}
 	rows, err := store.New(s.pool).RecentFilesOfKind(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out, err := s.visible(ctx, u, rows)
-	return out[:min(len(out), int(limit))], err
+	more := len(rows) > int(limit)
+	out, err := s.visible(ctx, u, rows[:min(len(rows), int(limit))])
+	return out, more, err
 }
 
 // ----------------------------------------------------------------- tags --

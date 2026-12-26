@@ -1,20 +1,38 @@
-/* The "choose from Files" dialogs (pick.tsx). */
-.pick-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; font-size: var(--font-size-300); }
+/* The "choose from Files" dialogs (pick.tsx, PickFolder.tsx): the files as
+   cards, a list's folders as short rows above them. */
+@media (min-width: 721px) { .dialog-wide:has(.pick.tiles) { width: min(760px, calc(100vw - 24px)); } }
+.pick-search { margin-bottom: 12px; }
+.pick-where { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 8px; }
+.pick-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; font-size: var(--font-size-300); }
 .pick-crumbs span { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
 .pick-crumbs button { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); font: inherit; }
-.pick { list-style: none; margin: 0 0 16px; padding: 4px; height: min(380px, 50dvh); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.pick { height: min(460px, 52dvh); margin: 0 0 16px; overflow: auto; list-style: none; }
+.pick.tiles { --tile: 132px; padding: 4px; grid-auto-rows: max-content; }
+.pick.pick-folders { height: min(380px, 50dvh); margin-top: 8px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
 .pick-row:hover { background: var(--surface-2); }
-.pick-row.chosen { background: var(--accent-soft); }
-li.pick-row { list-style: none; }
-.pick-slot { width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); flex: none; }
+.pick-row > svg:first-child { flex: none; color: var(--accent); }
+.pick.tiles .pick-row { border: 1px solid var(--border); }
+/* The files start on a line of their own. */
+.pick-dir + .pick-file { grid-column-start: 1; }
 .pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick-order { min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-text); font-size: var(--font-size-200); }
-.pick-empty { padding: 12px; }
-/* The search by name (PickSearch.tsx) above the list, and a found file's
-   folder under its name. */
-.pick-search { margin-bottom: 8px; }
-.pick-found .pick-row { padding-top: 4px; padding-bottom: 4px; }
-.pick-hit { display: flex; flex-direction: column; }
-.pick-hit > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick-where { font-size: var(--font-size-200); color: var(--muted); }
+.pick-line { grid-column: 1 / -1; padding: 12px; }
+.pick-file { position: relative; }
+.pick-file.tile { height: auto; }
+.pick-file > .sel-box { position: absolute; top: 0; left: 0; }
+.pick-file > .sel-box:not(.on)::before { border-color: var(--border-max); background: var(--surface); }
+.pick-file.chosen { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.pick-file.chosen .thumb { background: transparent; }
+.pick-order { position: absolute; top: 8px; right: 8px; min-width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-text); font-size: var(--font-size-200); font-weight: 600; }
+
+/* A phone: rows with a small picture. */
+@media (max-width: 720px) {
+  .pick.tiles { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .pick .tile { flex-direction: row; align-items: center; min-height: 64px; height: auto; border-color: transparent; }
+  .pick .tile .thumb { width: 48px; height: 56px; aspect-ratio: auto; margin: 4px 0 4px 4px; border-radius: var(--radius-sm); overflow: hidden; }
+  .pick .tile .thumb img { max-width: 100%; max-height: 100%; box-shadow: 0 0 0 1px var(--border); }
+  .pick .tile .kbadge { display: none; }
+  .pick .tile-text { flex: 1; }
+  .pick-file > .sel-box { position: relative; order: -1; }
+  .pick-order { position: static; flex: none; margin-right: 12px; }
+}

@@ -25968,7 +25968,9 @@ export interface components {
             found: components["schemas"]["PDFFound"][];
         };
         PdfRecentOutputBody: {
-            files: components["schemas"]["FileItem"][];
+            files: components["schemas"]["RecentPDF"][];
+            /** @description Whether another page follows */
+            more: boolean;
         };
         PdfRepairInputBody: {
             breakSignatures?: boolean;
@@ -26825,6 +26827,38 @@ export interface components {
             size: number;
             tags: components["schemas"]["Tag"][];
             touch?: components["schemas"]["Touch"];
+            virus?: components["schemas"]["VirusMark"];
+        };
+        RecentPDF: {
+            approved?: boolean;
+            /** Format: int64 */
+            comments: number;
+            crypt?: components["schemas"]["Crypt"];
+            etag: string;
+            favourite: boolean;
+            foreign?: boolean;
+            /** Format: int64 */
+            id: number;
+            isDir: boolean;
+            /** Format: date-time */
+            lastAt: string;
+            mime: string;
+            mount?: string;
+            mountKind?: string;
+            /** Format: date-time */
+            mtime: string;
+            name: string;
+            notInMyFiles?: boolean;
+            owner?: string;
+            path: string;
+            /** Format: int64 */
+            permissions: number;
+            preview: boolean;
+            /** @enum {string} */
+            shared?: "people" | "public";
+            /** Format: int64 */
+            size: number;
+            tags: components["schemas"]["Tag"][];
             virus?: components["schemas"]["VirusMark"];
         };
         Recipe: {
@@ -55472,7 +55506,12 @@ export interface operations {
     };
     "pdf-recent": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only PDFs with these words in their names */
+                q?: string;
+                /** @description Which 24 of them, the newest first */
+                page?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

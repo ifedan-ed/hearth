@@ -15,7 +15,7 @@ import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } 
 import { Feed } from './details/activity'
 import { download, filesApi, urls, type Item } from './fapi'
 import { useFileMenu } from './filemenu'
-import { FileIcon } from './parts'
+import { FileIcon } from './FileIcon'
 import { iconOf, kindOf, parent, placeOf, routeOf, size } from './paths'
 import { signature, usePlace } from './place'
 import { stickyHead } from './sticky'

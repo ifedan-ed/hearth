@@ -681,6 +681,11 @@ test('PDF workspace, the reader, Office', async ({ page, baseURL }, info) => {
     await page.goto('/pdf')
     await page.waitForTimeout(800)
     await w.step('pdf-tools')
+    await page.goto('/pdf?tool=merge')
+    await page.getByRole('option').first().click()
+    await w.step('pdf-pick')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await w.step('pdf-merge')
   })
   await w.part('reader pdf', async () => {
     await page.goto(`/reader/${s.ids.pdf}`)

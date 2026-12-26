@@ -14,7 +14,7 @@ import { join, uniqueName } from '../files/paths'
 import { uploadFile } from '../files/upload'
 import { pdfApi, folderOf } from './api'
 import { PickFiles } from '../files/pick'
-import { isPdfItem } from './Pick'
+import { isPdfItem, recentPdfs } from './Pick'
 import type { Doc } from './viewer'
 import { off, PanelHead, reasonFor, Refused, type PanelProps } from './Workspace'
 import { JobStatus, useJob } from './tools/kit'
@@ -173,7 +173,7 @@ export default function PagesPanel(props: PanelProps) {
         ))}
       </ol>
       </div>
-      {inserting && <PickFiles title="Insert pages from" action="Insert" accept={isPdfItem} start={folderOf(info.path)} onClose={() => setInserting(false)}
+      {inserting && <PickFiles title="Insert pages from" action="Insert" accept={isPdfItem} recent={recentPdfs} start={folderOf(info.path)} onClose={() => setInserting(false)}
         onPick={([it]) => { setInserting(false); void run([{ op: 'insert', at: Math.max(...target) + 1, file: it.id }]) }} />}
       {splitting && <SplitDialog pages={n} picked={sel} onClose={() => setSplitting(false)} onSplit={async (how) => {
         try {

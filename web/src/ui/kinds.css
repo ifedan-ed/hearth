@@ -4,3 +4,6 @@
 :is(.ficon, .thumb, .lib-icon, .list-icon).sheet { color: var(--ok); }
 :is(.ficon, .thumb, .lib-icon, .list-icon).slides { color: var(--warn); }
 :is(.ficon, .thumb, .lib-icon, .list-icon).pdf { color: var(--danger); }
+/* On a page's small picture, its type's icon in the corner. */
+.kbadge { position: absolute; right: 1px; bottom: 1px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm);
+  background: var(--surface); box-shadow: 0 0 0 1px var(--border); }

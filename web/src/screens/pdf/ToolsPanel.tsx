@@ -10,7 +10,7 @@ import { Button, Loading } from '../../ui/ui'
 import { filesApi } from '../files/fapi'
 import { folderOf, pdfApi, size, type Comparison } from './api'
 import { PickFiles } from '../files/pick'
-import { isPdfItem } from './Pick'
+import { isPdfItem, recentPdfs } from './Pick'
 import { PanelHead, reasonFor, Refused, type PanelProps } from './Workspace'
 import { JobStatus, Tool, useJob, type Job } from './tools/kit'
 import { HeaderFooterForm, PageNumbersForm, WatermarkForm } from './tools/Marks'
@@ -124,7 +124,7 @@ export default function ToolsPanel({ info, doc, apply, edit, saved, onClose, ocr
         <Button icon="compare" onClick={() => setPicking(true)}>With another PDF…</Button>
         <JobStatus job={job} what="compare" />
       </Tool>
-      {picking && <PickFiles title="Compare with" action="Compare" accept={isPdfItem} start={folderOf(info.path)} onClose={() => setPicking(false)}
+      {picking && <PickFiles title="Compare with" action="Compare" accept={isPdfItem} recent={recentPdfs} start={folderOf(info.path)} onClose={() => setPicking(false)}
         onPick={([it]) => { setPicking(false); void compare({ other: it.id }, `/api/v1/files/content?path=${encodeURIComponent(it.path)}`) }} />}
       {comparison && (
         <Suspense fallback={<Loading />}>

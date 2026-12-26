@@ -590,4 +590,27 @@ func TestRecentOfKind(t *testing.T) {
 	if got := list(files.KindPDF, used...); got != "Report.pdf Newer.pdf" {
 		t.Fatalf("PDFs with one opened since: %s", got)
 	}
+
+	// A page at a time, the opened one first, and by the words of a name.
+	page := func(words string, skip int32) string {
+		t.Helper()
+		nodes, more, err := e.svc.RecentPage(e.ctx, dan, files.KindPDF, words, used, skip, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := fmt.Sprint(more)
+		for _, n := range nodes {
+			out += " " + n.Name
+		}
+		return out
+	}
+	for _, c := range []struct {
+		words string
+		skip  int32
+		want  string
+	}{{"", 0, "true Report.pdf"}, {"", 1, "false Newer.pdf"}, {"", 2, "false"}, {" NEW ", 0, "false Newer.pdf"}, {"%", 0, "false"}, {"hers", 0, "false"}} {
+		if got := page(c.words, c.skip); got != c.want {
+			t.Errorf("page %q after %d: %q, want %q", c.words, c.skip, got, c.want)
+		}
+	}
 }

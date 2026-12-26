@@ -34,7 +34,8 @@ const withAgreed = (ops: PDFOp[], a?: Agreed) => (a?.substitute ? ops.map((o) =>
 
 export const pdfApi = {
   open: (id: number) => api<PDFInfo>('GET', `/pdf/${id}`),
-  recent: () => api<{ files: FileNode[] }>('GET', '/pdf/recent'),
+  // A page of the PDFs used last, only those with q in their names.
+  recent: (q = '', page = 1) => api<Schemas['PdfRecentOutputBody']>('GET', `/pdf/recent?q=${encodeURIComponent(q)}&page=${page}`),
   // save stores the file pdf.js wrote; with appendAt, data is only what
   // pdf.js added after the file's appendAt bytes (appended.ts).
   save: (id: number, etag: string, data: Uint8Array, appendAt = 0) =>

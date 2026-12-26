@@ -194,16 +194,16 @@ dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--
 .pdf-changes ins { color: var(--ok); text-decoration: none; }
 .chg { font-weight: 600; margin-right: 6px; }
 
-.pdf-home { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
-.pdf-home h2 { margin: 12px 0 0; font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; }
-.pdf-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.pdf-tiles button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; text-align: left; font: inherit; }
-.pdf-tiles button:hover { background: var(--surface-2); }
-.pdf-tiles svg { color: var(--accent); }
-.pdf-recent { list-style: none; margin: 0; padding: 0; }
-.pdf-recent a { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; min-height: var(--click); padding: 4px 44px 4px 8px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; }
-.pdf-recent a:hover { background: var(--surface-2); }
-.pdf-recent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-home { flex: 1; display: flex; flex-direction: column; }
+.pdf-home > .app-page { max-width: 1240px; }
+.pdf-home > .app-page > .pick-search { flex: none; max-width: 420px; margin-bottom: 16px; }
+.pdf-recent .tile { height: 100%; }
+/* Every one is a PDF, so none says so. */
+.pdf-recent .kbadge { display: none; }
+/* The … button stands beside the name, under the picture. */
+.pdf-recent .tile-text { padding-right: var(--click); }
+.pdf-recent > .file-row > .file-more { top: auto; bottom: 8px; right: 4px; }
+.pdf-pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 24px; }
 
 /* The tools' lists (Workspace.tsx): a tool's name opens its form below
    it, one at a time; a running job's bar, time and Cancel. */
@@ -262,8 +262,11 @@ dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--
   .pdf-ws.te-open .pdf-panel { display: none; }
   .pdf-actions-grid .btn, .pdf-panel-body .actions .btn { min-height: 44px; }
   .pdf-compare { grid-template-columns: 1fr; }
-  .pdf-recent a { grid-template-columns: auto 1fr; }
-  .pdf-recent a > .muted { display: none; }
+  .pdf-home .page-action { width: 100%; }
+  .pdf-home .page-action > * { flex: 1 1 auto; padding-inline: 8px; }
+  .pdf-home .page-action > .only-phone { padding: 0; }
+  .pdf-home .page-action > .only-phone > .btn { flex: 1; padding-inline: 8px; }
+  .pdf-recent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pdf-zoom { display: none; }
 }
 

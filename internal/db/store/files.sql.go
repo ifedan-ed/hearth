@@ -1814,42 +1814,57 @@ func (q *Queries) RecentFiles(ctx context.Context, arg RecentFilesParams) ([]FsE
 
 const recentFilesOfKind = `-- name: RecentFilesOfKind :many
 WITH used AS (
-    SELECT ($2::bigint[])[i] AS id, ($3::timestamptz[])[i] AS at
-    FROM generate_series(1, cardinality($2::bigint[])) AS i
+    SELECT ($3::bigint[])[i] AS id, ($4::timestamptz[])[i] AS at
+    FROM generate_series(1, cardinality($3::bigint[])) AS i
+), mounts AS (
+    SELECT unnest($5::text[]) AS k, unnest($6::text[]) AS r
 ), found AS (
-    SELECT f.id FROM unnest($4::text[]) AS k(key)
-    CROSS JOIN LATERAL (SELECT e.id FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir AND file_kind(e.mime) = $5::text
-                          AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, $6::text || '/'))
-                        ORDER BY e.mtime DESC LIMIT $1) f
+    SELECT f.id FROM (SELECT DISTINCT mounts.k FROM mounts) AS s
+    CROSS JOIN LATERAL (SELECT e.id FROM fs_entries e WHERE e.storage_key = s.k AND NOT e.is_dir AND file_kind(e.mime) = $7::text
+                          AND lower(e.name) LIKE '%' || lower($8::text) || '%'
+                          AND EXISTS (SELECT 1 FROM mounts m WHERE m.k = s.k AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+                          AND NOT (starts_with(s.k, 'home:') AND starts_with(e.path, $9::text || '/'))
+                        ORDER BY e.mtime DESC LIMIT $1::int + $2::int) f
     UNION
     SELECT e.id FROM used JOIN fs_entries e ON e.id = used.id
-    WHERE NOT e.is_dir AND file_kind(e.mime) = $5::text AND e.storage_key = ANY($4::text[])
-      AND NOT (starts_with(e.storage_key, 'home:') AND starts_with(e.path, $6::text || '/'))
+    WHERE NOT e.is_dir AND file_kind(e.mime) = $7::text
+      AND lower(e.name) LIKE '%' || lower($8::text) || '%'
+      AND EXISTS (SELECT 1 FROM mounts m WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+      AND NOT (starts_with(e.storage_key, 'home:') AND starts_with(e.path, $9::text || '/'))
 )
 SELECT e.id, e.storage_key, e.path, e.parent_id, e.name, e.is_dir, e.size, e.mtime, e.etag, e.mime, e.updated_at, e.change_seq, e.placed_seq, e.content_hash, e.exec FROM found JOIN fs_entries e ON e.id = found.id LEFT JOIN used ON used.id = e.id
-ORDER BY greatest(e.mtime, used.at) DESC
-LIMIT $1
+ORDER BY greatest(e.mtime, used.at) DESC, e.id DESC
+LIMIT $2::int OFFSET $1::int
 `
 
 type RecentFilesOfKindParams struct {
+	Skip      int32
 	Lim       int32
 	UsedIds   []int64
 	UsedAt    []time.Time
 	Keys      []string
+	Roots     []string
 	Kind      string
+	Pattern   string
 	NotesRoot string
 }
 
 // RecentFiles of one kind (file_kind, the index fs_entries_recent_kind),
 // with the files used lately among them: those ids at those times, taken
-// into the order when they were used after they changed.
+// into the order when they were used after they changed. A page at a time
+// (skip rows, then lim), only names holding pattern (the words escaped
+// for LIKE; ” is every name), and of a storage only what is under one of
+// its roots (as SearchNamesPage), so a page is full.
 func (q *Queries) RecentFilesOfKind(ctx context.Context, arg RecentFilesOfKindParams) ([]FsEntry, error) {
 	rows, err := q.db.Query(ctx, recentFilesOfKind,
+		arg.Skip,
 		arg.Lim,
 		arg.UsedIds,
 		arg.UsedAt,
 		arg.Keys,
+		arg.Roots,
 		arg.Kind,
+		arg.Pattern,
 		arg.NotesRoot,
 	)
 	if err != nil {

@@ -234,24 +234,33 @@ LIMIT sqlc.arg(lim);
 
 -- RecentFiles of one kind (file_kind, the index fs_entries_recent_kind),
 -- with the files used lately among them: those ids at those times, taken
--- into the order when they were used after they changed.
+-- into the order when they were used after they changed. A page at a time
+-- (skip rows, then lim), only names holding pattern (the words escaped
+-- for LIKE; '' is every name), and of a storage only what is under one of
+-- its roots (as SearchNamesPage), so a page is full.
 -- name: RecentFilesOfKind :many
 WITH used AS (
     SELECT (sqlc.arg(used_ids)::bigint[])[i] AS id, (sqlc.arg(used_at)::timestamptz[])[i] AS at
     FROM generate_series(1, cardinality(sqlc.arg(used_ids)::bigint[])) AS i
+), mounts AS (
+    SELECT unnest(sqlc.arg(keys)::text[]) AS k, unnest(sqlc.arg(roots)::text[]) AS r
 ), found AS (
-    SELECT f.id FROM unnest(sqlc.arg(keys)::text[]) AS k(key)
-    CROSS JOIN LATERAL (SELECT e.id FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir AND file_kind(e.mime) = sqlc.arg(kind)::text
-                          AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, sqlc.arg(notes_root)::text || '/'))
-                        ORDER BY e.mtime DESC LIMIT sqlc.arg(lim)) f
+    SELECT f.id FROM (SELECT DISTINCT mounts.k FROM mounts) AS s
+    CROSS JOIN LATERAL (SELECT e.id FROM fs_entries e WHERE e.storage_key = s.k AND NOT e.is_dir AND file_kind(e.mime) = sqlc.arg(kind)::text
+                          AND lower(e.name) LIKE '%' || lower(sqlc.arg(pattern)::text) || '%'
+                          AND EXISTS (SELECT 1 FROM mounts m WHERE m.k = s.k AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+                          AND NOT (starts_with(s.k, 'home:') AND starts_with(e.path, sqlc.arg(notes_root)::text || '/'))
+                        ORDER BY e.mtime DESC LIMIT sqlc.arg(skip)::int + sqlc.arg(lim)::int) f
     UNION
     SELECT e.id FROM used JOIN fs_entries e ON e.id = used.id
-    WHERE NOT e.is_dir AND file_kind(e.mime) = sqlc.arg(kind)::text AND e.storage_key = ANY(sqlc.arg(keys)::text[])
+    WHERE NOT e.is_dir AND file_kind(e.mime) = sqlc.arg(kind)::text
+      AND lower(e.name) LIKE '%' || lower(sqlc.arg(pattern)::text) || '%'
+      AND EXISTS (SELECT 1 FROM mounts m WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
       AND NOT (starts_with(e.storage_key, 'home:') AND starts_with(e.path, sqlc.arg(notes_root)::text || '/'))
 )
 SELECT e.* FROM found JOIN fs_entries e ON e.id = found.id LEFT JOIN used ON used.id = e.id
-ORDER BY greatest(e.mtime, used.at) DESC
-LIMIT sqlc.arg(lim);
+ORDER BY greatest(e.mtime, used.at) DESC, e.id DESC
+LIMIT sqlc.arg(lim)::int OFFSET sqlc.arg(skip)::int;
 
 -- name: EntriesByIDs :many
 SELECT * FROM fs_entries WHERE id = ANY(sqlc.arg(ids)::bigint[]);

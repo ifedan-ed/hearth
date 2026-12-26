@@ -1,6 +1,6 @@
 // The order of a new PDF's pages as a row is moved.
 import { expect, it } from 'vitest'
-import { moved } from './PicturePages'
+import { moved } from './Ordered'
 
 it('puts a page at another place and keeps the rest in order', () => {
   expect(moved(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd'])

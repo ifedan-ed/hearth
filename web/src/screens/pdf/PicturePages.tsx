@@ -1,64 +1,16 @@
 // The pictures a new PDF is made of, a page each (New PDF's "From
 // pictures" and the Make PDF action on pictures chosen in Files): their
-// order, changed by dragging a row by its handle or with the arrow keys
-// on it, and the paper they are fitted to. Each row shows its picture on
-// the sheet as it will be, edge included.
-import { useRef, useState } from 'react'
-import { Icon } from '../../ui/icons'
-import { IconButton } from '../../ui/ui'
+// order (Ordered.tsx) and the paper they are fitted to. Each row shows its
+// picture on the sheet as it will be, edge included.
+import { useState } from 'react'
 import { urls, type Item } from '../files/fapi'
-import { size } from '../files/paths'
-import './pictures.css'
+import { Ordered } from './Ordered'
 
 export type Paper = { paper: 'a4' | 'letter' | ''; margin: number }
 export const PAPER: Paper = { paper: 'a4', margin: 0 }
 
-// moved is the list with the item at one place put at another.
-export function moved<T>(list: T[], from: number, to: number): T[] {
-  const next = [...list]
-  next.splice(to, 0, ...next.splice(from, 1))
-  return next
-}
-
 export function PicturePages({ items, onChange, paper }: { items: Item[]; onChange: (items: Item[]) => void; paper: Paper }) {
-  const list = useRef<HTMLOListElement>(null)
-  const [held, setHeld] = useState<number | null>(null)
-  const put = (from: number, to: number) => {
-    if (to === from || to < 0 || to >= items.length) return
-    onChange(moved(items, from, to))
-  }
-  // The held row goes where the finger is: rows are of one height, so the
-  // row under it is the place, and a place out of view is brought in.
-  const drag = (y: number) => {
-    const from = items.findIndex((it) => it.id === held)
-    if (from < 0 || !list.current) return
-    const rows = [...list.current.children]
-    const under = rows.findIndex((r) => y < r.getBoundingClientRect().bottom)
-    const to = under < 0 ? rows.length - 1 : under
-    rows[to].scrollIntoView({ block: 'nearest' })
-    put(from, to)
-  }
-  return (
-    <ol className="pages" aria-label="Pages in order" ref={list}>
-      {items.map((it, i) => (
-        <li key={it.id} className={held === it.id ? 'held' : undefined}>
-          <button type="button" className="pages-handle" aria-label={`Move ${it.name}`} title="Move"
-            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setHeld(it.id) }}
-            onPointerMove={(e) => { if (held === it.id) drag(e.clientY) }}
-            onPointerUp={() => setHeld(null)} onPointerCancel={() => setHeld(null)}
-            onKeyDown={(e) => {
-              const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
-              if (!by) return
-              e.preventDefault()
-              put(i, i + by)
-            }}><Icon name="drag" size={20} /></button>
-          <Sheet item={it} paper={paper} />
-          <span className="pages-name"><span dir="auto">{it.name}</span><span className="muted">{size(it.size)}</span></span>
-          {items.length > 1 && <IconButton type="button" icon="x" label={`Leave out ${it.name}`} onClick={() => onChange(items.filter((x) => x.id !== it.id))} />}
-        </li>
-      ))}
-    </ol>
-  )
+  return <Ordered label="Pages in order" items={items} onChange={onChange} picture={(it) => <Sheet item={it} paper={paper} />} />
 }
 
 // Sheet is the page in small: white paper lying or standing as its
@@ -70,10 +22,8 @@ function Sheet({ item, paper }: { item: Item; paper: Paper }) {
   // share of that side.
   const style = paper.paper ? { aspectRatio: lying ? `${h} / ${w}` : `${w} / ${h}`, [lying ? 'width' : 'height']: '100%', padding: `${(paper.margin / h) * 100}%` } : undefined
   return (
-    <span className="pages-sheet">
-      <span className={paper.paper ? 'paper' : undefined} style={style}>
-        <img src={urls.preview(item.path, 256)} alt="" loading="lazy" onLoad={(e) => setLying(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)} />
-      </span>
+    <span className={paper.paper ? 'paper' : undefined} style={style}>
+      <img src={urls.preview(item.path, 256)} alt="" loading="lazy" onLoad={(e) => setLying(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)} />
     </span>
   )
 }
