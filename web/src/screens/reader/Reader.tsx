@@ -14,7 +14,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useDark } from '../../lib/dark'
 import { useMedia } from '../../lib/media'
 import { goBack, navigate } from '../../lib/router'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { AppFrame, AppSidebar } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -36,11 +36,11 @@ import { ZoomControl } from './Zoom'
 import './reader.css'
 import '../../ui/shared.css'
 
-const Epub = lazy(() => import('./Epub'))
+const Epub = lazyScreen(() => import('./Epub'))
 // An audiobook's screen and player: fetched when one is opened, never
 // before (audio/player.ts).
-const Audiobook = lazy(() => import('./audio/Audiobook'))
-const Pdf = lazy(() => import('./Pdf'))
+const Audiobook = lazyScreen(() => import('./audio/Audiobook'))
+const Pdf = lazyScreen(() => import('./Pdf'))
 const Find = lazy(() => import('./Find'))
 const Print = lazy(() => import('../pdf/print/Print').then((m) => ({ default: m.Print })))
 // The contents as a tree one can fold and filter (ui/outline), fetched

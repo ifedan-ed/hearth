@@ -9,7 +9,7 @@ import { addDays, browserZone, formatDay, today } from '../calendar/tz'
 import { iapi } from './iapi'
 
 export default function Days({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
-  const { data, error } = useData(iapi.list)
+  const { data, error } = useData(iapi.list, [], 'interviews:all')
   useUsable(!!data || !!error)
   const now = today(browserZone())
   const groups = data ? [

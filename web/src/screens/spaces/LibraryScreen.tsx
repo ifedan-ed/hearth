@@ -88,7 +88,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
   const { space } = ctx
   const registry = useRegistry()
   const search = useSearch()
-  const folder = useData(() => steady(() => api<Folder>('GET', `/spaces/${space.id}/libraries/${libraryId}?path=${encodeURIComponent(path)}${viewId ? `&view=${viewId}` : ''}`)), [libraryId, path, viewId])
+  const folder = useData(() => steady(() => api<Folder>('GET', `/spaces/${space.id}/libraries/${libraryId}?path=${encodeURIComponent(path)}${viewId ? `&view=${viewId}` : ''}`)), [libraryId, path, viewId], `spaces:library:${libraryId}:${viewId}:${path}`)
   const f = folder.data
   // strict: opened by a link that names the revision, so only that one shows.
   const [open, setOpen] = useState<{ doc: Doc; folder: Folder; details?: boolean; strict?: boolean }>()

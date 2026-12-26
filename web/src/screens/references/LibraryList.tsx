@@ -12,10 +12,12 @@
 // under it (Show items from subcollections, remembered). A search covers
 // what is shown, the whole library, or collections chosen (the scope
 // beside the search box, shown while searching).
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useMedia } from '../../lib/media'
 import { navigate } from '../../lib/router'
 import { useKept } from '../../lib/kept'
+import { useSeen } from '../../lib/seen'
+import { lazyScreen } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
@@ -28,7 +30,7 @@ import { CollectionPicker, ScopeDialog } from './dialogs'
 import { placePath, type Place, type SearchScope } from './ReferencesScreen'
 import { rapi, type Collection, type Library, type ListScope, type Row } from './rapi'
 
-const RecordPanel = lazy(() => import('./RecordPanel'))
+const RecordPanel = lazyScreen(() => import('./RecordPanel'))
 
 const ROW = 56
 
@@ -71,7 +73,6 @@ type Props = {
 }
 
 export function LibraryList({ place, library, collections, tag, version, canEdit, canDelete, deep, setDeep, scope, setScope, onChanged, onExport, onAdd }: Props) {
-  const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [words, setWords] = useKept('words', '')
   const [query, setQuery] = useState(words.trim())
@@ -93,6 +94,9 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
   const here: ListScope = trash ? { trash } : unfiled ? { unfiled } : place.coll ? { collections: [place.coll], deep } : {}
   const searched: ListScope = !query || trash || scope.kind === 'here' ? here : scope.kind === 'all' ? {} : { collections: scope.ids, deep: true }
   const asked = JSON.stringify(searched)
+  // Another list is never drawn as the one before; what a search finds is
+  // not the list.
+  const [rows, setRows] = useSeen<Row[] | null>(query ? '' : `refs:${library.id}:${asked}`, null)
   useEffect(() => {
     let live = true
     rapi.items(library.id, { ...(JSON.parse(asked) as ListScope), q: query || undefined }).then(
@@ -100,7 +104,11 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
       (e) => { if (live) setError(e) },
     )
     return () => { live = false }
-  }, [library.id, asked, query, version])
+  }, [library.id, asked, query, version, setRows])
+  // A record's panel is fetched once the list is here, not with the first
+  // record.
+  const listed = !!rows
+  useEffect(() => { if (listed) RecordPanel.ahead?.() }, [listed])
 
   const shown = useMemo(() => {
     const list = (rows ?? []).filter((r) => !tag || (r.tags ?? []).includes(tag))
@@ -243,8 +251,8 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
         {rows !== null && <div className="ref-foot muted">{shown.length === 1 ? '1 reference' : `${shown.length.toLocaleString()} references`}</div>}
       </div>
       {place.record > 0 && (
-        <Suspense fallback={null}><RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}
-          onClose={close} onChanged={onChanged} /></Suspense>
+        <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}
+          onClose={close} onChanged={onChanged} />
       )}
       {moving && <CollectionPicker title="Add to collection" collections={collections} onClose={() => setMoving(false)} onPick={async (c) => {
         await rapi.batch(library.id, { ids, addTo: c })

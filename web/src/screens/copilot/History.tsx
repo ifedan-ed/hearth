@@ -12,6 +12,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEve
 import { createPortal } from 'react-dom'
 import { csrfToken } from '../../api/client'
 import { useData } from '../../lib/data'
+import { useSeen } from '../../lib/seen'
 import { NavCaption, NavItem } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
@@ -21,7 +22,7 @@ import { capi, type ChatFolder, type ChatInfo, type ListQuery } from './capi'
 // fetched when one is first opened.
 // One loader for the three, so the history's own chunk carries one.
 const dialogs = () => import('./HistoryDialogs')
-const NameDialog = lazy(() => dialogs().then((m) => ({ default: m.NameDialog })))
+const NewFolder = lazy(() => dialogs().then((m) => ({ default: m.NewFolder })))
 const Rename = lazy(() => dialogs().then((m) => ({ default: m.Rename })))
 const Move = lazy(() => dialogs().then((m) => ({ default: m.Move })))
 // A folder's menu and the dialogs it opens (rename, project): only when
@@ -88,8 +89,10 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
   }, [q])
 
   const searching = words !== ''
-  const folders = useData(() => (full ? capi.folders() : Promise.resolve([])), [full, tick, version])
-  const pinned = useData(() => (full && !searching && !archive ? capi.chats({ pinned: true }) : Promise.resolve(null)), [full, searching, archive, tick, version])
+  // The whole history: neither a search nor the archive.
+  const whole = full && !searching && !archive
+  const folders = useData(() => (full ? capi.folders() : Promise.resolve([])), [full, tick, version], `folders:${full}`)
+  const pinned = useData(() => (whole ? capi.chats({ pinned: true }) : Promise.resolve(null)), [whole, tick, version], `pinned:${whole}`)
   const main: ListQuery = searching ? { q: words, archived: archive } : archive ? { archived: true } : full ? { folder: 'none', pinned: false } : {}
   const list = usePages(main, [words, archive, full, tick, version])
 
@@ -157,13 +160,13 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
         value={q} onChange={(e) => setQ(e.target.value)} />
       <ErrorText error={list.error || act.error || folders.error || pinned.error} />
       {archive && <NavItem name="Back to chats" icon="back" onClick={() => setArchive(false)} />}
-      {!searching && !archive && pinned.data?.chats.some((c) => !gone.has(c.id)) && (
+      {pinned.data?.chats.some((c) => !gone.has(c.id)) && (
         <>
           <NavCaption title="Pinned" />
-          {pinned.data!.chats.map(row)}
+          {pinned.data.chats.map(row)}
         </>
       )}
-      {full && !searching && !archive && (
+      {whole && (
         <>
           <NavCaption title="Folders" action={<IconButton icon="folderPlus" label="New folder" onClick={() => setMaking(true)} />} />
           {folders.data?.map(folderRows)}
@@ -174,12 +177,11 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
       {list.chats?.every((c) => gone.has(c.id)) && <p className="muted cp-none">{searching ? 'No chats match' : archive ? 'Nothing archived' : 'No chats yet'}</p>}
       {list.chats?.map(row)}
       {list.next && <More onSeen={list.more} />}
-      {full && !searching && !archive && <NavItem name="Archive" icon="archive" onClick={() => setArchive(true)} className="cp-archive-link" />}
+      {whole && <NavItem name="Archive" icon="archive" onClick={() => setArchive(true)} className="cp-archive-link" />}
       <Overlay>
         {menu && <RowMenu at={menu.at} actions={actions(menu.chat)} close={() => setMenu(null)} />}
         {renaming && <Rename chat={renaming} onClose={() => setRenaming(null)} onDone={done} />}
-        {making && <NameDialog title="New folder" label="Name" value="" action="Make folder" onClose={() => setMaking(false)}
-          onSave={async (name) => { await capi.addFolder(name); setMaking(false); reload() }} />}
+        {making && <NewFolder onClose={() => setMaking(false)} onDone={reload} />}
         {moving && <Move chat={moving} folders={folders.data ?? []} onClose={() => setMoving(null)} onDone={done} />}
       </Overlay>
     </div>
@@ -188,7 +190,8 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
 
 // usePages is a list of chats fetched a page at a time; more() adds the next.
 function usePages(q: ListQuery, deps: unknown[]) {
-  const [chats, setChats] = useState<ChatInfo[] | null>(null)
+  // Come back to, the list is drawn as it was; what a search found is not.
+  const [chats, setChats] = useSeen<ChatInfo[] | null>(q.q ? '' : `chats:${JSON.stringify(q)}`, null)
   const [next, setNext] = useState<string | undefined>()
   const [error, setError] = useState<unknown>(null)
   const run = useRef(0)

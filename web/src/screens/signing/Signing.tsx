@@ -5,9 +5,9 @@
 // a file oneself and sending one for signing open from Files (and the
 // workspace) at /pdf/signing/sign and /pdf/signing/new, both with
 // ?file=<id>; a request's draft reopens at /pdf/signing/new?draft=<id>.
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
 import { match, useSearch } from '../../lib/router'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Loading } from '../../ui/ui'
 import './signing.css'
 
@@ -18,9 +18,9 @@ import Certificates from './Certificates'
 import Verify from './Verify'
 
 // The two screens that draw PDF pages load pdf.js with them.
-const SignYourself = lazy(() => import('./SignYourself'))
-const NewRequest = lazy(() => import('./NewRequest'))
-const AddSigner = lazy(() => import('./AddSigner'))
+const SignYourself = lazyScreen(() => import('./SignYourself'))
+const NewRequest = lazyScreen(() => import('./NewRequest'))
+const AddSigner = lazyScreen(() => import('./AddSigner'))
 
 // Where Signing's views are (modules/signing.ts, hosted.path).
 const base = '/pdf/signing'

@@ -149,7 +149,8 @@ function ImageBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
 }
 
 function NewsBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
-  const { data } = useData(() => api<{ news: NewsItem[] }>('GET', `/spaces/news?scope=${block.scope || 'space'}&space=${ctx.space.id}&limit=${block.limit || 4}`), [block.scope, block.limit])
+  const { data } = useData(() => api<{ news: NewsItem[] }>('GET', `/spaces/news?scope=${block.scope || 'space'}&space=${ctx.space.id}&limit=${block.limit || 4}`), [block.scope, block.limit],
+    `spaces:news-block:${ctx.space.id}:${block.scope}:${block.limit}`)
   if (!data) return <div className="blk-loading" />
   if (data.news.length === 0) return <p className="muted">No news yet</p>
   return <NewsCards news={data.news} showSpace={block.scope !== 'space'} />
@@ -160,7 +161,7 @@ const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 function LibraryBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
   const path = block.path || '/'
   const { data, error, reload } = useData(() => steady(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${block.libraryId}?path=${encodeURIComponent(path)}&limit=${block.limit || 5}${block.viewId ? `&view=${block.viewId}` : ''}`)),
-    [block.libraryId, path, block.limit, block.viewId])
+    [block.libraryId, path, block.limit, block.viewId], `spaces:library-block:${block.libraryId}:${block.viewId}:${block.limit}:${path}`)
   if (error && !refused(error)) return <NotNow retry={reload} />
   if (error) return <p className="muted">Not available</p>
   if (!data) return <div className="blk-loading" />
@@ -186,7 +187,7 @@ function LibraryBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
 
 function ListBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
   const { data, error, reload } = useData(() => steady(() => api<ListPage>('GET', `/spaces/${ctx.space.id}/lists/${block.listId}?limit=${block.limit || 5}${block.viewId ? `&view=${block.viewId}` : ''}`)),
-    [block.listId, block.limit, block.viewId])
+    [block.listId, block.limit, block.viewId], `spaces:list-block:${block.listId}:${block.viewId}:${block.limit}`)
   if (error && !refused(error)) return <NotNow retry={reload} />
   if (error) return <p className="muted">Not available</p>
   if (!data) return <div className="blk-loading" />
@@ -222,7 +223,7 @@ function EventsBlock({ block }: { block: Block }) {
     const from = new Date()
     const to = new Date(from.getTime() + (block.days || 30) * 86_400_000)
     return api<Schemas['ViewsOutputBody']>('GET', `/pim/events?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}&calendars=${block.calendarId}`)
-  }, [block.calendarId, block.days])
+  }, [block.calendarId, block.days], `events-block:${block.calendarId}:${block.days}`)
   if (error) return <p className="muted">Calendar not available</p>
   if (!data) return <div className="blk-loading" />
   const list = (data.events ?? []).filter((e) => e.calendarId === block.calendarId).sort((a, b) => a.start.localeCompare(b.start)).slice(0, block.limit || 5)

@@ -8,8 +8,8 @@
 // /forms/<id>/settings, and /forms/answer/<token>: the fill page's way
 // through sign-in (a form for signed-in people sends a stranger here; the
 // web app signs them in, then this goes back to the fill page).
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
-import type { ScreenProps } from '../../shell/modules'
+import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -24,8 +24,8 @@ import './forms.css'
 
 // The Answers and Settings tabs are in the parts' chunk (parts.ts): the
 // editor, where a form opens, draws without them.
-const Answers = lazy(() => import('./parts').then((m) => ({ default: m.Answers })))
-const FormSettings = lazy(() => import('./parts').then((m) => ({ default: m.FormSettings })))
+const Answers = lazyScreen(async () => ({ default: (await import('./parts')).Answers }))
+const FormSettings = lazyScreen(async () => ({ default: (await import('./parts')).FormSettings }))
 
 export default function Forms({ path }: ScreenProps) {
   const answer = match('/forms/answer/:token', path)
@@ -64,7 +64,7 @@ const mark = (id: number) => `hsl(${(id * 137) % 360} 55% 48%)`
 
 // Home lists one's forms as cards, newest change first.
 function Home() {
-  const { data, error } = useData(() => fapi.list())
+  const { data, error } = useData(() => fapi.list(), [], 'forms:all')
   useUsable(data !== null || !!error)
   const [making, setMaking] = useState(false)
   return (

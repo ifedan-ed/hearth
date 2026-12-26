@@ -41,7 +41,7 @@ const templates: { id: Template; name: string }[] = [
 
 // Home lists the tables one reaches, newest change first.
 function Home() {
-  const { data, error } = useData(() => tapi.tables())
+  const { data, error } = useData(() => tapi.tables(), [], 'tables:all')
   useUsable(data !== null || !!error)
   const [making, setMaking] = useState(false)
   const [importing, setImporting] = useState(false)

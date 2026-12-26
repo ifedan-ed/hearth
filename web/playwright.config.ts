@@ -100,6 +100,10 @@ const pdfMeasure = process.env.E2E_PDF_MEASURE === '1'
 // And for large calls (calls-measure.spec.ts: --project calls-measure).
 if (process.argv.some((a) => /(^|=)calls-measure$/.test(a))) process.env.E2E_CALLS_MEASURE = '1'
 const callsMeasure = process.env.E2E_CALLS_MEASURE === '1'
+// And for how every app opens (apps-measure.spec.ts: --project apps-measure,
+// --project apps-measure-phone).
+if (process.argv.some((a) => /(^|=)apps-measure(-phone)?$/.test(a))) process.env.E2E_APPS_MEASURE = '1'
+const appsMeasure = process.env.E2E_APPS_MEASURE === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -125,14 +129,14 @@ export default defineConfig({
   // regression checks: iPhone 15, the 375 px iPhone SE, and the 320 px
   // first iPhone SE as the narrowest phone still in use.
   projects: [
-    { name: 'desktop', testIgnore: /(mobile|old-engine|calls-measure)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'phone', testIgnore: /(mobile|old-engine|calls-measure)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    { name: 'desktop', testIgnore: /(mobile|old-engine|calls-measure|apps-measure)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', testIgnore: /(mobile|old-engine|calls-measure|apps-measure)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     // Photos, PDF detection and form fields, the Copilot's chat, Typst
     // documents, selecting by touch and the Connect a device page (the
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(back-everywhere(-apps)?|pdf-print|no-office|meetings(-look)?|files-open|admin-apps|saved-pages|comments-markdown|files-remembered|admin-meetings|pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras|-build)?|files-return|files-path|search(-look|-speed|-groups|-states|-found|-epub)?|docs-site|help|photos(-bench)?|pdf-detect|talk-delete(-for-me)?|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field|-places|-drafts|-namedate|-ways)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|backups-mail|personal-backups|mail-mailboxes|mail-person-card|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab|-audiobook)?|app-inset|appointments(-layout)?|interviews(-scores)?|booking-flow|bookings|pdf-book|pdf-tools|pdf-ocr|sync-devices|app-signin|signin(-designs|-self|-code)?|home(-zone|-file-menu)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|mail-flow|mail-care|e2ee-(links|open)|mail-compose(-shots)?|mail-files|mail-keeps|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|spaces-library|spaces-text|spaces-reopen|spaces-layout|spaces-open|office-spaces|deck-documents|deck-more|plugnmeet-(appointments|calendar|recording)|meeting-connections|conference-(calendar|appointments|join|flow)|calendar(-moves)?|meeting-loading|talk(-files|-previews|-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide|-stickers|-dialin|-group-call|-ready|-list-menu|-send-file)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|notes-diary|notes-tags|notes-sections|notes-clipper|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|immich-photos|notes-default|notes-links|pdf-contents|pdf-links|pdf-views|picker-new-folder|picture-tools|no-access|spaces-template)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(back-everywhere(-apps)?|pdf-print|no-office|meetings(-look)?|files-open|admin-apps|saved-pages|comments-markdown|files-remembered|apps-remembered|admin-meetings|pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras|-build)?|files-return|files-path|search(-look|-speed|-groups|-states|-found|-epub)?|docs-site|help|photos(-bench)?|pdf-detect|talk-delete(-for-me)?|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field|-places|-drafts|-namedate|-ways)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|backups-mail|personal-backups|mail-mailboxes|mail-person-card|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab|-audiobook)?|app-inset|appointments(-layout)?|interviews(-scores)?|booking-flow|bookings|pdf-book|pdf-tools|pdf-ocr|sync-devices|app-signin|signin(-designs|-self|-code)?|home(-zone|-file-menu)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|mail-flow|mail-care|e2ee-(links|open)|mail-compose(-shots)?|mail-files|mail-keeps|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|spaces-library|spaces-text|spaces-reopen|spaces-layout|spaces-open|office-spaces|deck-documents|deck-more|plugnmeet-(appointments|calendar|recording)|meeting-connections|conference-(calendar|appointments|join|flow)|calendar(-moves)?|meeting-loading|talk(-files|-previews|-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide|-stickers|-dialin|-group-call|-ready|-list-menu|-send-file)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|notes-diary|notes-tags|notes-sections|notes-clipper|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|immich-photos|notes-default|notes-links|pdf-contents|pdf-links|pdf-views|picker-new-folder|picture-tools|no-access|spaces-template)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -178,6 +182,10 @@ export default defineConfig({
     ] : []),
     // What a large call and a day of interviews cost, when asked for by name
     // (calls-measure.spec.ts; ten minutes of a whole machine).
+    ...(appsMeasure ? [
+      { name: 'apps-measure', testMatch: /apps-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+      { name: 'apps-measure-phone', testMatch: /apps-measure\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    ] : []),
     ...(callsMeasure ? [
       { name: 'calls-measure', testMatch: /calls-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     ] : []),
@@ -225,8 +233,8 @@ export default defineConfig({
     // every screen stands in. Not old-engine.spec: it plays an older
     // engine only in the old-* projects (as desktop and phone leave it).
     ...(process.env.E2E_WEBKIT ? [
-      { name: 'desktop-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
-      { name: 'iphone-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+      { name: 'desktop-webkit', testIgnore: /(mobile|old-engine|apps-measure)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'iphone-webkit', testIgnore: /(mobile|old-engine|apps-measure)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     ] : []),
   ],
   webServer: process.env.E2E_BASE_URL ? undefined : {

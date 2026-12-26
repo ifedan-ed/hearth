@@ -12,7 +12,7 @@ import { sapi, statusWords, type Draft, type Request } from './sapi'
 const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 export function Inbox() {
-  const { data, error } = useData(() => sapi.inbox())
+  const { data, error } = useData(() => sapi.inbox(), [], 'signing:inbox')
   useUsable(data !== null || error !== null)
   return (
     <Page title="To sign">
@@ -49,7 +49,7 @@ const progress = (r: Request) => {
 }
 
 export function Sent() {
-  const { data: sent, error, reload } = useData(() => Promise.all([sapi.drafts(), sapi.sent()]))
+  const { data: sent, error, reload } = useData(() => Promise.all([sapi.drafts(), sapi.sent()]), [], 'signing:sent')
   useUsable(sent !== null || error !== null)
   const drafts = sent?.[0], data = sent?.[1].requests, others = sent?.[1].onYourFiles
   const drop = useAction(async (d: Draft) => {

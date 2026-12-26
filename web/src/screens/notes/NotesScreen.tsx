@@ -11,17 +11,18 @@
 // /notes/file/<file id> (Files opens a page here), /notes/clip (the web
 // clipper's tab).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { goBack, match, navigate, useSearch } from '../../lib/router'
+import { see, useSeen } from '../../lib/seen'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
 import { NavTreeRow } from '../../ui/navtree'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { arraySource, SelectionBar, useBarAtFoot, useSelection, type BarAction, type SelectionApi } from '../../ui/selection'
-import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { routeOf } from '../files/paths'
@@ -37,13 +38,16 @@ const SavePage = lazy(() => import('./SavePage'))
 // The import dialog, with its styles, loads when it is opened.
 const ImportDialog = lazy(() => import('./Import'))
 // Choosing a colour or a section, when it is asked.
-const ColourDialog = lazy(() => import('./Choose').then((m) => ({ default: m.ColourDialog })))
-const PlaceSection = lazy(() => import('./Choose').then((m) => ({ default: m.PlaceSection })))
-const SectionPicker = lazy(() => import('./Choose').then((m) => ({ default: m.SectionPicker })))
+const choose = () => import('./Choose')
+const ColourDialog = lazy(() => choose().then((m) => ({ default: m.ColourDialog })))
+const PlaceSection = lazy(() => choose().then((m) => ({ default: m.PlaceSection })))
+const SectionPicker = lazy(() => choose().then((m) => ({ default: m.SectionPicker })))
+type Props<F extends (p: never) => unknown> = Parameters<F>[0]
 // A diary's calendar, years and months, only when one is opened.
-const DiaryList = lazy(() => import('./Diary').then((m) => ({ default: m.DiaryList })))
-const TagsNav = lazy(() => import('./Tags').then((m) => ({ default: m.TagsNav })))
-const TagPages = lazy(() => import('./Tags').then((m) => ({ default: m.TagPages })))
+const DiaryList = lazyScreen<Props<typeof import('./Diary').DiaryList>>(() => import('./Diary').then((m) => ({ default: m.DiaryList })))
+const tagViews = () => import('./Tags')
+const TagsNav = lazyScreen<Props<typeof import('./Tags').TagsNav>>(() => tagViews().then((m) => ({ default: m.TagsNav })))
+const TagPages = lazyScreen<Props<typeof import('./Tags').TagPages>>(() => tagViews().then((m) => ({ default: m.TagPages })))
 // The web clipper's tab loads only on /notes/clip, which the bookmarklet
 // opens; opening Notes itself never needs it.
 const ClipScreen = lazy(() => import('./Clip').then((m) => ({ default: m.ClipScreen })))
@@ -59,6 +63,9 @@ type Dialogs =
   | { kind: 'import' }
   | { kind: 'save' }
 
+// refused says why something was not done.
+const refused = (e: unknown, other: string) => toast(e instanceof ApiError ? e.message : other)
+
 // roomBeyondSheet says whether the open page's pane is wider than the
 // sheet with its margins: the width notes.css's note-scroll container
 // query switches at (892 px).
@@ -73,7 +80,7 @@ export default function NotesScreen({ path, boot }: ScreenProps) {
 
 // Only /notes mounts this child. A late reply can refresh the notebooks
 // after a pick, but only the original visit can open its default section.
-function LandingSection({ sections, defaultFolder, busy }: { sections: Section[]; defaultFolder: () => Promise<number>; busy: boolean }) {
+function LandingSection({ sections, defaultFolder, busy, landed }: { sections: Section[]; defaultFolder: () => Promise<number>; busy: boolean; landed: { current: number } }) {
   const drawer = useNavigationDrawerOpen()
   const [made, setMade] = useState(0)
   const section = useMemo(() => {
@@ -89,8 +96,11 @@ function LandingSection({ sections, defaultFolder, busy }: { sections: Section[]
     return () => { active = false }
   }, [section, defaultFolder])
   useEffect(() => {
-    if (section && !drawer && !busy && location.pathname === '/notes') navigate(`/notes/s/${section}`, true)
-  }, [section, drawer, busy])
+    if (section && !drawer && !busy && location.pathname === '/notes') {
+      landed.current = section
+      navigate(`/notes/s/${section}`, true)
+    }
+  }, [section, drawer, busy, landed])
   return null
 }
 
@@ -102,8 +112,7 @@ function Notes({ path, me }: { path: string; me: number }) {
   const tags = !!tag || path === '/notes/tags'
   const [tagsOpen, setTagsOpen] = useState(!!tag)
   const routeSection = Number(match('/notes/s/:id', path)?.id) || 0
-  const [books, setBooks] = useState<Notebook[] | null>(null)
-  const [pages, setPages] = useState<PageInfo[] | null>(null)
+  const [books, setBooks] = useSeen<Notebook[] | null>('notebooks', null)
   const [page, setPage] = useState<Page | null>(null)
   const [pageError, setPageError] = useState<unknown>(null)
   const [error, setError] = useState<unknown>(null)
@@ -118,7 +127,12 @@ function Notes({ path, me }: { path: string; me: number }) {
   const [wide, setWide] = useState(fullWidth)
   const [bookKind, setBookKind] = useState<'notebook' | 'diary'>('notebook')
 
-  const section = routeSection || fromSection || (pageID ? page?.section.id ?? 0 : 0)
+  // While a page is on its way the section it was opened from stays, and its
+  // list with it.
+  const last = useRef(0)
+  const section = routeSection || fromSection || (!pageID ? 0 : page?.id === pageID ? page.section.id : last.current)
+  last.current = section
+  const [pages, setPages] = useSeen<PageInfo[] | null>(section ? `leaves:${section}` : '', null)
   const allSections = useMemo(() => (books ?? []).flatMap((b) => b.sections.map((s) => ({ ...s, notebook: b }))), [books])
   const current = allSections.find((s) => s.id === section)
   const canEditHere = current?.notebook.canEdit ?? false
@@ -142,10 +156,15 @@ function Notes({ path, me }: { path: string; me: number }) {
   }, [openBook])
   const toggleFold = (id: number) => setFolded(folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id])
 
+  const landed = useRef(0)
   const loadBooks = useCallback(async () => {
     try {
-      setBooks(await napi.notebooks())
+      const list = await napi.notebooks()
+      setBooks(list)
       setError(null)
+      // The section /notes opened from memory is gone meanwhile: the next one.
+      const at = landed.current
+      if (location.pathname === `/notes/s/${at}` && !list.some((b) => b.sections.some((s) => s.id === at))) navigate('/notes', true)
     } catch (e) {
       setError(e)
     }
@@ -191,10 +210,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     const share = Number(match('/notes/shared/:id', path)?.id)
     if (!share || !books || askedShare.current === share) return
     askedShare.current = share
-    // ?section=<id>: a section's link opened by someone the notebook is
-    // shared with (the link's page sends them here) opens at that section.
-    const wanted = Number(new URLSearchParams(search).get('section')) || 0
-    void import('./openShare').then((m) => m.openShare(share, wanted, books, setBooks)).then((found) => { if (!found) setGone({ path, what: 'notebook' }) }, setError)
+    void import('./openShare').then((m) => m.openShare(share, books, setBooks)).then((found) => { if (!found) setGone({ path, what: 'notebook' }) }, setError)
   }, [path, books])
 
   // The section's pages. Only the latest load's answer is kept: loads
@@ -210,20 +226,20 @@ function Notes({ path, me }: { path: string; me: number }) {
     if (diary && id === section) return setDaysNo((x) => x + 1)
     try {
       const list = await napi.pages(id)
+      if (id !== section) return see(`leaves:${id}`, list)
       if (n !== pagesLoad.current) return
       setPages(list)
       setSectionError(null)
     } catch (e) {
       if (n !== pagesLoad.current) return
-      setPages([])
+      setPages(null)
       setSectionError(e)
     }
-  }, [diary, section])
+  }, [diary, section, setPages])
   useEffect(() => {
-    if (!section) { setPages(null); return }
+    if (!section) return
     rememberSection(section)
     if (diary) rememberDiary(section)
-    setPages(null)
     setSectionError(null)
     void loadPages(section)
   }, [section, loadPages])
@@ -279,7 +295,7 @@ function Notes({ path, me }: { path: string; me: number }) {
       void loadPages(sec)
       navigate(`/notes/p/${p.id}`, replace)
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not make a page')
+      refused(e, 'Could not make a page')
       if (replace) navigate('/notes', true)
     }
   }
@@ -297,7 +313,7 @@ function Notes({ path, me }: { path: string; me: number }) {
       await loadBooks()
       navigate(`/notes/p/${id}`)
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not make the diary')
+      refused(e, 'Could not make the diary')
     } finally {
       starting.current = false
     }
@@ -309,14 +325,17 @@ function Notes({ path, me }: { path: string; me: number }) {
     try {
       setPanel({ item: await filesApi.stat(p), section })
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not open it')
+      refused(e, 'Could not open it')
     }
   }
 
-  const bookMenu = (e: React.MouseEvent, nb: Notebook) => {
+  const openMenu = (e: React.MouseEvent, actions: MenuAction[]) => {
     e.preventDefault()
     e.stopPropagation()
-    setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
+    setMenu({ at: { x: e.clientX, y: e.clientY }, actions })
+  }
+  const bookMenu = (e: React.MouseEvent, nb: Notebook) => {
+    openMenu(e, [
       { label: 'New section', icon: 'plus', run: () => setDialog({ kind: 'section', nb }), hidden: !nb.canEdit || isDiary(nb) },
       { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-notebook', nb }), hidden: nb.shared || nb.default },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id: nb.id, what: 'notebook', color: nb.color }), hidden: !nb.canEdit },
@@ -325,25 +344,19 @@ function Notes({ path, me }: { path: string; me: number }) {
       // notebook's path is where its share is placed in one's files.
       { label: 'Show in Files', icon: 'folder', run: () => navigate(routeOf(nb.path)) },
       // The default folder's notebook has no Delete, nor its separator.
-      ...(nb.default ? [] : ['sep', { label: nb.shared ? 'Leave' : 'Delete', icon: 'trash', danger: true, run: () => void deleteBook(nb) }] satisfies MenuAction[]),
-    ] })
+      ...(nb.default ? [] : ['sep', { label: nb.shared ? 'Leave' : 'Delete', icon: 'trash', danger: true, run: () => void remove({ nb }) }] satisfies MenuAction[]),
+    ])
   }
-  const deleteBook = async (nb: Notebook) => {
-    if (!(await ask(nb.shared ? `Stop seeing ${nb.name}?` : `Delete ${nb.name} and all its pages? It goes to the trash in Files.`, nb.shared ? 'Leave' : 'Delete'))) return
-    try {
-      await napi.deleteNotebook(nb.id)
-      navigate('/notes')
-      void loadBooks()
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not delete it')
-    }
+  // remove asks, deletes (Choose.tsx) and leaves what is gone.
+  const remove = async (what: Parameters<typeof import('./Choose').remove>[0]) => {
+    if (!(await (await choose()).remove(what))) return
+    navigate('/notes')
+    void loadBooks()
   }
   const sectionMenu = (e: React.MouseEvent, sec: Section, nb: Notebook) => {
     const { id, name, color, default: isDefault } = sec
     const stays = !nb.canEdit || isDefault || isDiary(nb)
-    e.preventDefault()
-    e.stopPropagation()
-    setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
+    openMenu(e, [
       { label: 'New page', icon: 'plus', run: () => void newPage(id), hidden: !nb.canEdit },
       { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-section', id, name }), hidden: !nb.canEdit || isDefault },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id, what: 'section', color }), hidden: !nb.canEdit },
@@ -353,24 +366,13 @@ function Notes({ path, me }: { path: string; me: number }) {
       { label: 'Show in Files', icon: 'folder', run: () => navigate(routeOf(nb.path + '/' + name)) },
       // The separator goes with Delete (not the default folder's).
       ...(nb.canEdit && !isDefault ? ['sep' as const] : []),
-      { label: 'Delete', icon: 'trash', danger: true, hidden: !nb.canEdit || isDefault, run: async () => {
-        if (!(await ask(`Delete the section ${name} and its pages? It goes to the trash in Files.`, 'Delete'))) return
-        try {
-          await napi.deleteSection(id)
-          navigate('/notes')
-          void loadBooks()
-        } catch (err) {
-          toast(err instanceof ApiError ? err.message : 'Could not delete it')
-        }
-      } },
-    ] })
+      { label: 'Delete', icon: 'trash', danger: true, hidden: !nb.canEdit || isDefault, run: () => void remove({ sec }) },
+    ])
   }
 
   const pageMenu = (e: React.MouseEvent, info: { id: string; title: string; placed?: boolean }, p?: Page | null) => {
-    e.preventDefault()
-    e.stopPropagation()
     const canEdit = current?.notebook.canEdit ?? false
-    setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
+    openMenu(e, [
       { label: 'Move to section…', icon: 'move', hidden: !canEdit || info.placed, run: () => setDialog({ kind: 'pick', title: `Move “${info.title}” to`, action: 'Move', run: async (to) => {
         await napi.change(info.id, { sectionId: to })
         void loadPages(section)
@@ -390,13 +392,7 @@ function Notes({ path, me }: { path: string; me: number }) {
       // The page's file in its folder, selected (Files' /files/id/<id>
       // finds it in one's tree, a share placed there included). A page
       // in the list is read first for its file.
-      { label: 'Show in Files', icon: 'folder', run: async () => {
-        try {
-          navigate(`/files/id/${(p ?? (await napi.page(info.id))).fileId}`)
-        } catch (err) {
-          toast(err instanceof ApiError ? err.message : 'Could not open it')
-        }
-      } },
+      { label: 'Show in Files', icon: 'folder', run: async () => (await choose()).showInFiles(info.id, p) },
       { label: 'Copy link', icon: 'link', run: () => { void navigator.clipboard?.writeText(`${location.origin}/notes/p/${info.id}`); toast('Link copied') } },
       // Only for the open page, and only where the pane has room beyond
       // the sheet (notes.css): elsewhere it would change nothing.
@@ -406,16 +402,11 @@ function Notes({ path, me }: { path: string; me: number }) {
       } },
       'sep',
       { label: 'Delete', icon: 'trash', danger: true, hidden: !canEdit || info.placed, run: async () => {
-        if (!(await ask(`Delete “${info.title}”? It goes to the trash in Files.`, 'Delete'))) return
-        try {
-          await napi.deletePage(info.id)
-          void loadPages(section)
-          if (pageID === info.id) navigate(`/notes/s/${section}`)
-        } catch (err) {
-          toast(err instanceof ApiError ? err.message : 'Could not delete it')
-        }
+        if (!(await (await choose()).remove({ page: info }))) return
+        void loadPages(section)
+        if (pageID === info.id) navigate(`/notes/s/${section}`)
       } },
-    ] })
+    ])
   }
 
   const pageHref = (p: PageInfo) => `/notes/p/${p.id}${p.placed ? `?s=${section}` : ''}`
@@ -433,9 +424,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     const chosen = rows.filter((p) => sel.keys.has(p.id))
     const filed = chosen.filter((p) => !p.placed)
     const bulk = async (fn: (p: PageInfo) => Promise<unknown>, done: string) => {
-      let failed = 0
-      for (const p of chosen) await fn(p).catch(() => failed++)
-      toast(failed ? `${failed} could not be changed` : done)
+      await (await choose()).each(chosen, fn, done)
       sel.clear()
       void loadPages(section)
       reload()
@@ -445,7 +434,7 @@ function Notes({ path, me }: { path: string; me: number }) {
         run: (to) => bulk((p) => napi.change(p.id, { sectionId: to }), `${count(chosen.length)} moved`) }) },
       { label: 'Take out of this section', icon: 'x', hidden: filed.length > 0, run: () => void bulk((p) => napi.unplace(p.id, section), `${count(chosen.length)} taken out`) },
       { label: 'Delete', icon: 'trash', danger: true, hidden: !canEditHere || filed.length !== chosen.length, run: async () => {
-        if (!(await ask(`Delete ${count(chosen.length)}? They go to the trash in Files.`, 'Delete'))) return
+        if (!(await (await choose()).sure(count(chosen.length)))) return
         const open = chosen.some((p) => p.id === pageID)
         await bulk((p) => napi.deletePage(p.id), `${count(chosen.length)} deleted`)
         if (open) navigate(`/notes/s/${section}`)
@@ -498,7 +487,7 @@ function Notes({ path, me }: { path: string; me: number }) {
       </AppNavigation>
     }>
       {path === '/notes' && allSections.length > 0 &&
-        <LandingSection sections={allSections} defaultFolder={defaultFolder} busy={!!(menu || dialog || panel)} />}
+        <LandingSection sections={allSections} defaultFolder={defaultFolder} busy={!!(menu || dialog || panel)} landed={landed} />}
       {gone?.path === path ? <NoAccess what={gone.what} /> : <div className="notes-panes">
         <section className={`notes-list${showList ? ' shown' : ''}`} aria-label="Pages">
           {tags ? <Suspense fallback={<Loading />}><TagPages key={tag} tag={tag} pageID={pageID} /></Suspense> : diary ? (
@@ -524,7 +513,7 @@ function Notes({ path, me }: { path: string; me: number }) {
                 <Button onClick={() => setDialog({ kind: 'import' })}>Import notes</Button>
               </div>
             </Empty>
-          ) : !section ? null : pages === null ? <Loading /> : pages.length === 0 ? (
+          ) : !section ? !books && <Loading /> : pages === null ? <Loading /> : pages.length === 0 ? (
             <Empty icon="doc" text="No pages in this section">
               {canEditHere && <Button kind="primary" onClick={() => void newPage()}>New page</Button>}
             </Empty>

@@ -14,7 +14,7 @@ import NewSpace from './NewSpace'
 import { spaceHref, type NewsItem, type Space } from './sapi'
 
 export default function SpacesHome({ user, spaces, reload }: { user: User; spaces: Space[] | null; reload: () => unknown }) {
-  const news = useData(() => api<{ news: NewsItem[] }>('GET', '/spaces/news?scope=all&limit=12'))
+  const news = useData(() => api<{ news: NewsItem[] }>('GET', '/spaces/news?scope=all&limit=12'), [], 'spaces:news')
   const [creating, setCreating] = useState(false)
   useUsable(spaces !== null)
   const canCreate = user.kind !== 'guest'

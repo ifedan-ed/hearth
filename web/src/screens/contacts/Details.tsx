@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { goBack, Link, navigate } from '../../lib/router'
+import { useSeen } from '../../lib/seen'
 import { Icon, type IconName } from '../../ui/icons'
 import { EditorBar } from '../../ui/editorbar'
 import { NoAccess } from '../../shell/noaccess'
@@ -19,7 +20,7 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
   ref_: Ref; books: Collection[]; groups: GroupCount[]
   onDelete: (c: Ref & { fn: string; etag: string }) => void; onChanged: () => void
 }) {
-  const [c, setC] = useState<Contact | null>(null)
+  const [c, setC] = useSeen<Contact | null>(`contact:${ref_.book}/${ref_.uri}`, null)
   const [error, setError] = useState<unknown>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [picking, setPicking] = useState<null | 'copy' | 'move'>(null)

@@ -115,7 +115,12 @@ test('deck: start dates, a cover and linked cards', async ({ page, baseURL }, in
   // Unlink from this side.
   await page.getByRole('complementary', { name: 'Card details' }).getByRole('button', { name: 'Unlink Buy wood' }).click()
   await expect(page.getByRole('complementary', { name: 'Card details' }).getByRole('list', { name: 'Linked cards' })).toHaveCount(0)
-  await closeCard(page)
+  // On a phone the card covers the board, and its close is Back: to the card
+  // it was opened from.
+  if (isPhone(info)) {
+    await page.getByRole('complementary', { name: 'Card details' }).getByRole('button', { name: 'Close sidebar' }).click()
+    await expect(page).toHaveURL(new RegExp(`/deck/board/${g.house}/card/${g.wood}$`))
+  } else await closeCard(page)
 
   // Calendar draws the card from its start to its due time.
   await page.goto(`/calendar/day/${localInput(start).slice(0, 10)}`)

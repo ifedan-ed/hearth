@@ -1,9 +1,14 @@
 // useData loads what a screen shows and reloads it on demand (after a
 // change) or when deps change.
+//
+// key, when given, names what is loaded (with its deps in it): shown before
+// in this tab, it is drawn at once from memory (lib/seen.ts) and loaded all
+// the same.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { see, useSeen } from './seen'
 
-export function useData<T>(load: () => Promise<T>, deps: unknown[] = []) {
-  const [data, setData] = useState<T | null>(null)
+export function useData<T>(load: () => Promise<T>, deps: unknown[] = [], key = '') {
+  const [data, setData] = useSeen<T | null>(key, null)
   const [error, setError] = useState<unknown>(null)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const fetchIt = useCallback(load, deps)
@@ -19,9 +24,12 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[] = []) {
       setData(d)
       setError(null)
     } catch (e) {
-      if (n === latest.current) setError(e)
+      if (n !== latest.current) return
+      // Taken away or deleted: not drawn from memory next time.
+      if ([403, 404, 410].includes((e as { status?: number } | null)?.status ?? 0)) see(key, null)
+      setError(e)
     }
-  }, [fetchIt])
+  }, [fetchIt, setData, key])
   useEffect(() => {
     void reload()
   }, [reload])

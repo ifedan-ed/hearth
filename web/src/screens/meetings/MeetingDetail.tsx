@@ -21,7 +21,7 @@ import { address, bookingPage, has, lengthText, mapi, serviceName, zoneOf, type 
 type Place = { pane?: boolean; onDeleted?: () => void }
 
 export function MeetingDetail({ id, ...place }: { id: string } & Place) {
-  const { data: m, error, setData } = useData(() => mapi.get(id), [id])
+  const { data: m, error, setData } = useData(() => mapi.get(id), [id], `meetings:one:${id}`)
   useUsable(!!m || !!error)
   if (error) return <NoAccess what="meeting" error={error} />
   if (!m) return place.pane ? <div className="mtg-pane"><Loading /></div> : <Page title="Meeting" back={<BackButton parent="/meetings" />}><Loading /></Page>

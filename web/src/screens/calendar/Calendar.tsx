@@ -3,13 +3,14 @@
 // days are shown, the occurrences in them, the display time zone, moving
 // events, the editor, keyboard shortcuts and live updates. Loaded on first
 // visit, with its own styles.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, type Boot } from '../../api/client'
 import { on, onCatchUp } from '../../lib/events'
 import { usePhone } from '../../lib/media'
 import { kept } from '../../lib/kept'
 import { arrival, cameFrom, goBack, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { forget, see, seen, useSeen } from '../../lib/seen'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, IconButton, Loading, toast } from '../../ui/ui'
 import { AppFrame, NavToggle } from '../../ui/layout'
@@ -86,11 +87,10 @@ export function rangeOf(view: View, day: string, weekStart: number): { first: st
 export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   const hasDeck = boot.apps.some((a) => a.id === 'deck')
   const phone = usePhone()
-  const [tz, setTz] = useState(browserZone())
+  const [tz, setTz] = useSeen('zone', browserZone())
   const weekStart = useMemo(() => weekStartFor(), [])
   const { view, day } = parsePath(path, tz, phone)
-  const [collections, setCollections] = useState<Collection[] | null>(null)
-  const [events, setEvents] = useState<Occ[] | null>(null)
+  const [collections, setCollections] = useSeen<Collection[] | null>('calendars', null)
   const [error, setError] = useState<unknown>(null)
   // loaded: the days the events shown are of (from-to). noEvent: a link's
   // event was not among its day's.
@@ -103,6 +103,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   const range = rangeOf(view, day, weekStart)
   const from = dayStart(range.first, tz)
   const to = dayStart(addDays(range.first, range.count), tz)
+  const [events, setEvents] = useState<Occ[] | null>(() => seen<Occ[]>(`events:${from}-${to}`) ?? null)
   const todayDay = today(tz)
 
   // /calendar/new?attendee=… (a person card's "Schedule a meeting"): a
@@ -135,6 +136,12 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   // Occurrences for the days shown. The last ones stay on screen while
   // the next load, so nothing jumps; a newer request cancels an older one.
   const req = useRef<AbortController | null>(null)
+  // Days seen before in this tab are drawn at once.
+  useLayoutEffect(() => {
+    const was = seen<Occ[]>(`events:${from}-${to}`)
+    if (was) setEvents(was)
+  }, [from, to])
+  useEffect(() => { if (loaded === `${from}-${to}`) see(`events:${loaded}`, events) }, [events, loaded, from, to])
   const loadEvents = useCallback(async () => {
     req.current?.abort()
     const ac = new AbortController()
@@ -172,7 +179,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   }, [search])
   useEffect(() => {
     const w = wantedEvent.current
-    if (!w || !events) return
+    if (!w || !events || loaded !== `${from}-${to}`) return
     const parts = w.split('/')
     const cal = Number(parts.shift())
     const rid = parts.pop() ?? ''
@@ -181,7 +188,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
     // Not among these: the day's own load is still to come, or it has and
     // the event is not there for this person.
     if (!occ) {
-      setNoEvent(loaded === `${from}-${to}`)
+      setNoEvent(true)
       return
     }
     setNoEvent(false)
@@ -195,6 +202,8 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined
     const later = (f: () => void) => {
+      // Other days than those shown may have changed with them.
+      forget('events:')
       clearTimeout(t)
       t = setTimeout(f, 250)
     }

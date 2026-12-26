@@ -8,13 +8,13 @@
 // (screens/interviews), /meetings/past and /meetings/past/<key>: a past
 // meeting opens beside the list where there is room for both, and in its
 // place where there is not.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
 import { useKept } from '../../lib/kept'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { Badge, Button, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
@@ -44,8 +44,8 @@ export default function Meetings({ path }: ScreenProps) {
   )
 }
 
-const InterviewDays = lazy(() => import('../interviews/Days'))
-const InterviewDay = lazy(() => import('../interviews/DayPage'))
+const InterviewDays = lazyScreen(() => import('../interviews/Days'))
+const InterviewDay = lazyScreen(() => import('../interviews/DayPage'))
 
 function Interviews() {
   const [adding, setAdding] = useState(false)
@@ -97,7 +97,7 @@ function grouped(list: Meeting[], name: (m: Meeting) => string): Group[] {
 }
 
 function Coming() {
-  const { data, error, reload } = useData(mapi.coming)
+  const { data, error, reload } = useData(mapi.coming, [], 'meetings:coming')
   useUsable(!!data || !!error)
   const [starting, setStarting] = useState(false)
   const [removing, setRemoving] = useState<Meeting | null>(null)
@@ -183,7 +183,7 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
     }
     wanted.current = 0
     return list
-  }, [q])
+  }, [q], `meetings:past:${q}`)
   useEffect(() => { if (data) setLength(data.meetings.length) }, [data, setLength])
   useUsable(!!data || !!error)
   const more = useAction(async () => {

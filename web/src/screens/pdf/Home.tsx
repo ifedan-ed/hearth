@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Link, navigate, useSearch } from '../../lib/router'
+import { useSeen } from '../../lib/seen'
 import { HostedNav } from '../../shell/HostedNav'
 import type { ScreenProps } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
@@ -44,7 +45,7 @@ const pdfHref = (id: number) => `/pdf/${id}`
 // Recent is the PDF home's own view: the PDFs worked on lately, with the
 // open tool's dialog over it.
 function Recent({ tool }: { tool: Tool }) {
-  const [recent, setRecent] = useState<FileNode[] | null>(null)
+  const [recent, setRecent] = useSeen<FileNode[] | null>('pdfs', null)
   const [error, setError] = useState<unknown>(null)
   const [folder, setFolder] = useState('')
   const load = () => void pdfApi.recent().then((r) => setRecent(r.files), setError)

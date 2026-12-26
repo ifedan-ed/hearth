@@ -4,6 +4,7 @@
 // screen: confirm_required opens the password prompt and retries once, and
 // a lost session sends the app back to sign-in.
 import type { components } from './schema'
+import { forget } from '../lib/seen'
 import { seenBuild } from '../lib/stale'
 
 export type Schemas = components['schemas']
@@ -75,6 +76,7 @@ export async function api<T = void>(method: string, path: string, body?: unknown
     seenBuild(res.headers.get('X-Hearth-Web'))
     data = status === 204 || status === 202 ? {} : await res.json().catch(() => ({}))
   }
+  if (method !== 'GET' && status < 300) forget(path.split('/')[1] + ':')
   if (status === 204 || status === 202) return undefined as T
   if (status >= 200 && status < 300) {
     if (data && typeof data.csrf === 'string' && data.csrf) setCsrf(data.csrf)

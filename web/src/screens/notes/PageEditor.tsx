@@ -77,8 +77,9 @@ export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidt
   const saver = useRef<() => void>(() => {})
   // Start co-editing: the stored state, or (the first editor) one made
   // from the file's document and offered to the server; a tab that lost
-  // that race loads the page again.
-  useEffect(() => {
+  // that race loads the page again. Before the frame is drawn: a page that has
+  // its state opens with no spinner between it and the one before.
+  useLayoutEffect(() => {
     let live = true
     let sync: NoteSync | null = null
     const go = async () => {

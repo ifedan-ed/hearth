@@ -2,12 +2,13 @@
 // people on the left, the timetable on the right; on a phone the three are
 // rows that open, and the timetable shows a room at a time. Every change
 // answers with the whole day, which is then what is shown.
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 import { useData } from '../../lib/data'
 import { usePhone } from '../../lib/media'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { lazyScreen } from '../../shell/modules'
 import { NoAccess } from '../../shell/noaccess'
 import { BackButton } from '../../ui/BackButton'
 import { Icon, type IconName } from '../../ui/icons'
@@ -29,8 +30,8 @@ export type Open =
 // itself, and a way to open an editor.
 export type Edit = { day: Day; change: (f: () => Promise<Day>, said?: string) => Promise<boolean>; error: unknown; set: (d: Day) => void; open: (o: Open) => void }
 
-const Today = lazy(() => import('./Today'))
-const Scores = lazy(() => import('./Scores'))
+const Today = lazyScreen(() => import('./Today'))
+const Scores = lazyScreen(() => import('./Scores'))
 
 // tab: '' for setting the day up, 'today' for the day while it is held,
 // 'scores' for its scores.

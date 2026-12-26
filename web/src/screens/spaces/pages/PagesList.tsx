@@ -26,8 +26,8 @@ function StateBadge({ p }: { p: PageInfo }) {
 
 export default function PagesList({ ctx, kind }: { ctx: SpaceCtx; kind: 'page' | 'news' }) {
   const { space } = ctx
-  const pages = useData(() => steady(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=${kind}`)), [kind])
-  const news = useData(() => (kind === 'news' ? api<{ news: NewsItem[] }>('GET', `/spaces/news?scope=space&space=${space.id}&limit=50`) : Promise.resolve(null)), [kind])
+  const pages = useData(() => steady(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=${kind}`)), [kind], `spaces:pages:${space.id}:${kind}`)
+  const news = useData(() => (kind === 'news' ? api<{ news: NewsItem[] }>('GET', `/spaces/news?scope=space&space=${space.id}&limit=50`) : Promise.resolve(null)), [kind], `spaces:news:${space.id}:${kind}`)
   const [making, setMaking] = useState(false)
   const edit = can(space.level, 'edit')
   useUsable(pages.data !== null)

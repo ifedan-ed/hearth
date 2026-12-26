@@ -23,7 +23,8 @@ import { Loading } from '../ui/ui'
 // A component, normally lazy (lazyScreen below) so its code loads on
 // first use; Home's frame is the one eager screen (it is the first page
 // after signing in; its layouts are chunks of their own, web/src/home).
-type Lazy<P> = LazyExoticComponent<ComponentType<P>> | ComponentType<P>
+type Ahead = { ahead?: () => void }
+type Lazy<P> = (LazyExoticComponent<ComponentType<P>> | ComponentType<P>) & Ahead
 
 // What every screen is given by the shell.
 export type ScreenProps = { boot: Boot; setBoot: (b: Boot) => void; path: string }
@@ -488,7 +489,10 @@ export class Registry {
 // React.lazy appeared about 300 ms after its code and data had arrived
 // (measured: a folder's list was asked for at 440 ms, its code there at
 // 145 ms). Once loaded, the component draws at once on every later use.
-export function lazyScreen<P>(load: () => Promise<{ default: ComponentType<P> }>): FunctionComponent<P> {
+//
+// ahead fetches the code before its use (the launcher, as the pointer rests
+// on an app); what fails then is asked for again when it is opened.
+export function lazyScreen<P>(load: () => Promise<{ default: ComponentType<P> }>): FunctionComponent<P> & Ahead {
   let loaded: ComponentType<P> | null = null
   let loading: Promise<unknown> | null = null
   const start = () => (loading ??= Promise.all([load(), loadIcons()]).then(([m]) => { loaded = m.default }))
@@ -509,7 +513,7 @@ export function lazyScreen<P>(load: () => Promise<{ default: ComponentType<P> }>
     if (error) throw error
     return loaded ? createElement(loaded as ComponentType<P & JSX.IntrinsicAttributes>, props as P & JSX.IntrinsicAttributes) : createElement(Loading)
   }
-  return LazyScreen
+  return Object.assign(LazyScreen, { ahead: () => { start().catch(() => { loading = null }) } })
 }
 
 // lazyNamed is lazyScreen for one named export of a module, for

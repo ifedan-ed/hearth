@@ -12,9 +12,10 @@
 // under it), any of them with /r/<record> after it (that record open),
 // and /references/pubmed.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useSeen } from '../../lib/seen'
 import { useKept } from '../../lib/kept'
 import { AppFrame, AppNavigation, NavCaption, NavItem } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -30,8 +31,8 @@ import './references.css'
 // Duplicates (with merging) and PubMed load when first opened: the list
 // is what most visits need.
 const ExportDialog = lazy(() => import('./ExportDialog'))
-const Duplicates = lazy(() => import('./Duplicates').then((m) => ({ default: m.Duplicates })))
-const PubMedView = lazy(() => import('./PubMed').then((m) => ({ default: m.PubMedView })))
+const Duplicates = lazyScreen(async () => ({ default: (await import('./Duplicates')).Duplicates }))
+const PubMedView = lazyScreen(async () => ({ default: (await import('./PubMed')).PubMedView }))
 
 /** Where the screen is: parsed from the path. */
 export type Place = { lib: number; coll: number; view: 'all' | 'trash' | 'duplicates' | 'pubmed' | 'unfiled'; record: number }
@@ -80,8 +81,8 @@ export function remember(key: string, v: unknown) {
 
 export default function ReferencesScreen({ path }: ScreenProps) {
   const place = parsePlace(path)
-  const [libs, setLibs] = useState<Library[] | null>(null)
-  const [loaded, setLoaded] = useState<{ lib: number; view: LibraryView } | null>(null)
+  const [libs, setLibs] = useSeen<Library[] | null>('ref-libraries', null)
+  const [fresh, setFresh] = useState(false)
   const [destination, setDestination] = useState({ lib: 0, coll: 0 })
   const [librariesError, setLibrariesError] = useState<unknown>(null)
   const [viewError, setViewError] = useState<unknown>(null)
@@ -105,10 +106,11 @@ export default function ReferencesScreen({ path }: ScreenProps) {
     rapi.libraries().then(libraries => {
       if (!live) return
       setLibs(libraries)
+      setFresh(true)
       setLibrariesError(null)
     }, e => { if (live) setLibrariesError(e) })
     return () => { live = false }
-  }, [countsVersion])
+  }, [countsVersion, setLibs])
 
   // /references alone opens one's own library.
   // Search and Add reference share one destination and one view request.
@@ -117,7 +119,7 @@ export default function ReferencesScreen({ path }: ScreenProps) {
   const searching = place.view === 'pubmed'
   const lib = searching && libs?.some(l => l.id === destination.lib && l.can !== 'read')
     ? destination.lib : place.lib || personal
-  const view = loaded?.lib === lib ? loaded.view : null
+  const [view, setView] = useSeen<LibraryView | null>(`ref-library:${lib}`, null)
   const target = searching ? destination.lib === lib ? destination.coll : 0 : place.coll
   useEffect(() => {
     if (!place.lib && place.view !== 'pubmed' && lib) navigate(placePath({ lib }), true)
@@ -129,11 +131,11 @@ export default function ReferencesScreen({ path }: ScreenProps) {
     let live = true
     rapi.view(lib).then(view => {
       if (!live) return
-      setLoaded({ lib, view })
+      setView(view)
       setViewError(null)
     }, e => { if (live) setViewError(e) })
     return () => { live = false }
-  }, [lib, version])
+  }, [lib, version, setView])
   useEffect(() => { setTag('') }, [lib, place.coll, place.view])
   useEffect(() => { setScope({ kind: 'here', ids: [] }) }, [lib])
   useEffect(() => { document.title = 'References - Hearth Suite' }, [])
@@ -237,7 +239,7 @@ export default function ReferencesScreen({ path }: ScreenProps) {
       <Suspense fallback={<Loading />}>
       {place.view === 'pubmed'
         ? <PubMedView libs={libs ?? []} lib={lib} coll={target} cols={cols} choose={setDestination} onAdded={libChanged} />
-        : !library ? libs && lib ? <NoAccess what="library" /> : !error && <Loading />
+        : !library ? fresh && lib ? <NoAccess what="library" /> : !error && <Loading />
           : place.view === 'duplicates'
             ? <Duplicates lib={lib} name={library.name} coll={place.coll} collections={cols} canEdit={canEdit} canDelete={canDelete} onChanged={libChanged} />
             : <LibraryList key={`${lib}-${place.coll}-${place.view}`} place={{ ...place, lib }} library={library} collections={cols}

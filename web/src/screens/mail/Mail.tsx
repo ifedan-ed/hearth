@@ -13,6 +13,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Boot } from '../../api/client'
 import { cameFrom, goBack, navigate, readdress, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { lazyScreen } from '../../shell/modules'
 import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
@@ -41,7 +42,7 @@ import './mail.css'
 
 // The composer and settings load on first use: most visits only read.
 const Composer = lazy(loadComposer)
-const Settings = lazy(() => import('./Settings'))
+const Settings = lazyScreen(() => import('./Settings'))
 
 export type Layout = 'desktop' | 'tablet' | 'phone'
 

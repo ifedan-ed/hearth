@@ -2,10 +2,46 @@
 // section's colour, the section a page goes to, and where a section goes.
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
+import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
-import { Button, Dialog, ErrorText, toast } from '../../ui/ui'
+import { ask, Button, Dialog, ErrorText, toast } from '../../ui/ui'
 import { isDiary } from './diary'
-import type { Notebook, Section } from './napi'
+import { napi, type Notebook, type Page, type Section } from './napi'
+
+// remove deletes a notebook (a shared one is only left), a section or a page,
+// once the person has said so; false when it is still there.
+export async function remove({ nb, sec, page }: { nb?: Notebook; sec?: Section; page?: { id: string; title: string } }): Promise<boolean> {
+  const what = nb ? `${nb.name} and all its pages` : sec ? `the section ${sec.name} and its pages` : `“${page!.title}”`
+  if (!(await (nb?.shared ? ask(`Stop seeing ${nb.name}?`, 'Leave') : ask(`Delete ${what}? It goes to the trash in Files.`, 'Delete')))) return false
+  try {
+    await (nb ? napi.deleteNotebook(nb.id) : sec ? napi.deleteSection(sec.id) : napi.deletePage(page!.id))
+    return true
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : 'Could not delete it')
+    return false
+  }
+}
+
+/** sure asks before several pages are deleted ("3 pages"). */
+export const sure = (pages: string) => ask(`Delete ${pages}? They go to the trash in Files.`, 'Delete')
+
+// showInFiles opens a page's file in its folder; a page only listed is read
+// first for its file.
+export async function showInFiles(id: string, page?: Page | null) {
+  try {
+    navigate(`/files/id/${(page ?? (await napi.page(id))).fileId}`)
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : 'Could not open it')
+  }
+}
+
+// each does fn to every page chosen, one after the other, and says done or how
+// many it could not be done to.
+export async function each<P>(chosen: P[], fn: (p: P) => Promise<unknown>, done: string) {
+  let failed = 0
+  for (const p of chosen) await fn(p).catch(() => failed++)
+  toast(failed ? `${failed} could not be changed` : done)
+}
 
 const palette = ['', '#0070ad', '#2e7d32', '#c62828', '#6a1b9a', '#ef6c00', '#00838f', '#5d4037']
 

@@ -37,7 +37,7 @@ export default function ListScreen({ ctx, listId, item }: { ctx: SpaceCtx; listI
 
   // The list's own settings and columns (its rows are the grid's: the
   // Tables routes, through Spaces' rules).
-  const { data: page, error, reload: load } = useData(() => steady(() => api<ListPage>('GET', `/spaces/${space.id}/lists/${listId}?limit=1`)), [space.id, listId])
+  const { data: page, error, reload: load } = useData(() => steady(() => api<ListPage>('GET', `/spaces/${space.id}/lists/${listId}?limit=1`)), [space.id, listId], `spaces:list:${listId}`)
   useEffect(() => setOpen(item), [item])
   useUsable(page !== null || !!error)
 

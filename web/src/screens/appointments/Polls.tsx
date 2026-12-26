@@ -17,7 +17,7 @@ import { aapi, minutesText, type Collection, type Poll, type PollInput } from '.
 import { timeSpan, zoneLabel, type DisplayZone } from './time'
 
 export function PollList({ zone, fallback }: DisplayZone) {
-  const { data, error } = useData(() => aapi.polls())
+  const { data, error } = useData(() => aapi.polls(), [], 'appointments:polls')
   useUsable(data !== null || !!error)
   return (
     <Page title="Polls" action={<Button kind="primary" icon="plus" onClick={() => navigate('/appointments/polls/new')}>New poll</Button>}>

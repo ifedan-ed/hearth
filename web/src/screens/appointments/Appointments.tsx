@@ -40,7 +40,7 @@ export default function Appointments({ path, boot }: ScreenProps) {
   const pageRoute = match('/appointments/pages/:id', path)
   const pollRoute = match('/appointments/polls/:id', path)
   const view = path.startsWith('/appointments/bookings') ? 'bookings' : path.startsWith('/appointments/polls') ? 'polls' : 'pages'
-  const { data, error } = useData(accountZone)
+  const { data, error } = useData(accountZone, [], 'zone')
   const display = { zone: error ? browserZone() : data, fallback: !!error }
   const nav = (
     <AppNavigation label="Appointments">
@@ -61,7 +61,7 @@ export default function Appointments({ path, boot }: ScreenProps) {
 
 // Pages lists the booking pages with their links.
 function Pages() {
-  const { data, error, reload } = useData(async () => (await aapi.pages()).pages ?? [])
+  const { data, error, reload } = useData(async () => (await aapi.pages()).pages ?? [], [], 'appointments:pages')
   useUsable(data !== null || !!error)
   const [target, setTarget] = useState(0)
   const remove = useAction(async (id: number, title: string) => {
@@ -108,7 +108,7 @@ function Pages() {
 // the past ones when it is not to come any more.
 function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
   const { data, error, reload, setData } = useData<{ bookings: Booking[]; next?: string }>(
-    async () => (past ? aapi.pastBookings() : { bookings: await aapi.bookings() }))
+    async () => (past ? aapi.pastBookings() : { bookings: await aapi.bookings() }), [], `appointments:bookings:${past ?? ''}`)
   const [paged, setPaged] = useState(false)
   useUsable((!!data && (!data.bookings.length || !!zone)) || !!error)
   // Coming back to the tab: a meeting may have ended meanwhile, and a

@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Boot } from '../api/client'
 import { useTheming } from '../lib/theming'
+import { useSeen } from '../lib/seen'
 import { useUsable } from '../lib/usable'
 import type { HomeData, HomeLayout, ScreenProps } from '../shell/modules'
 import { RECENT_FILES_EVENT } from '../shell/recentFiles'
@@ -39,8 +40,9 @@ export function HomeView({ boot, layout, embedded = false }: { boot: Boot; layou
   const registry = useRegistry()
   const [first] = useState(() => (!bootUsed && boot.home?.data.layout === layout ? boot.home : undefined))
   bootUsed = true
-  const [data, setData] = useState<HomeData | null>(first?.data ?? null)
-  const [custom, setCustom] = useState<Custom | null>(first?.custom ?? null)
+  // Come back to, Home is drawn as it was and reads again behind.
+  const [data, setData] = useSeen<HomeData | null>(`home:${layout}`, first?.data ?? null)
+  const [custom, setCustom] = useSeen<Custom | null>('home', first?.custom ?? null)
   const [chunk, setChunk] = useState<LayoutChunk | undefined>(() => loadedLayout(layout))
   const [error, setError] = useState<unknown>(null)
   const [customizing, setCustomizing] = useState(false)
@@ -49,6 +51,8 @@ export function HomeView({ boot, layout, embedded = false }: { boot: Boot; layou
   }, [layout])
   useEffect(() => {
     if (first) {
+      setData(first.data)
+      setCustom(first.custom)
       offerRecent(first.data)
       return
     }

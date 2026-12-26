@@ -59,8 +59,8 @@ function childrenOf(pages: PageInfo[]) {
 export default function Wiki({ ctx, pageId }: { ctx: SpaceCtx; pageId: number }) {
   const { space } = ctx
   const search = new URLSearchParams(useSearch())
-  const list = useData(() => steady(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=wiki`)))
-  const [pages, setPages] = useState<PageInfo[]>([])
+  const list = useData(() => steady(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=wiki`)), [space.id], `spaces:pages:${space.id}:wiki`)
+  const [pages, setPages] = useState<PageInfo[]>(list.data?.pages ?? [])
   useEffect(() => { if (list.data) setPages(list.data.pages) }, [list.data])
   const kids = useMemo(() => childrenOf(pages), [pages])
   // With no page named, the first page at the top of the tree.

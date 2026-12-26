@@ -89,7 +89,7 @@ function List() {
 
 // Find is the words and the tag, written into the address.
 function Find({ q, tag }: { q: string; tag: string }) {
-  const { data: tags } = useData(() => savedApi.tags())
+  const { data: tags } = useData(() => savedApi.tags(), [], 'saved-tags')
   const [text, setText] = useState(q)
   const typed = useRef(q)
   useEffect(() => { if (q !== typed.current.trim()) setText(q) }, [q])

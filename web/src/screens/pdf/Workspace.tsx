@@ -12,7 +12,7 @@ import { arrival, goBack, Link, navigate } from '../../lib/router'
 import { useBackLabel } from '../../shell/back'
 import { keptPage } from './keptPage'
 import { on, onCatchUp } from '../../lib/events'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
@@ -40,13 +40,13 @@ import { requestHref } from '../signing/request'
 import { useLeaveGuard } from '../../ui/leave'
 import type { PdfOutlineEntry } from '../../ui/outline/pdf'
 
-const PagesPanel = lazy(() => import('./PagesPanel'))
-const RedactPanel = lazy(() => import('./RedactPanel'))
-const FormsPanel = lazy(() => import('./FormsPanel'))
-const EditPanel = lazy(() => import('./EditPanel'))
-const ToolsPanel = lazy(() => import('./ToolsPanel'))
-const DocumentPanel = lazy(() => import('./DocumentPanel'))
-const ContentsPanel = lazy(() => import('./ContentsPanel'))
+const PagesPanel = lazyScreen(() => import('./PagesPanel'))
+const RedactPanel = lazyScreen(() => import('./RedactPanel'))
+const FormsPanel = lazyScreen(() => import('./FormsPanel'))
+const EditPanel = lazyScreen(() => import('./EditPanel'))
+const ToolsPanel = lazyScreen(() => import('./ToolsPanel'))
+const DocumentPanel = lazyScreen(() => import('./DocumentPanel'))
+const ContentsPanel = lazyScreen(() => import('./ContentsPanel'))
 const Locked = lazy(() => import('./Locked'))
 const Print = lazy(() => import('./print/Print').then((m) => ({ default: m.Print })))
 // Fill & Sign: loaded only when the PDF asks for something.

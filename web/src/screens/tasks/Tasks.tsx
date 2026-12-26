@@ -11,6 +11,7 @@ import { api, ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useSeen } from '../../lib/seen'
 import { Icon, type IconName } from '../../ui/icons'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
@@ -72,13 +73,20 @@ const noInbox = (e: unknown) => {
 // Find its current title by the same identity used for the description.
 const taskMetaID = (key: string) => `task-meta-${encodeURIComponent(key)}`
 
+const NONE: never[] = []
+// saved: a task still on its way is not one to come back to.
+const saved = (ts: Task[] | null) => ts?.filter((t) => t.uid)
+
 export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partial<Pick<ScreenProps, 'boot'>>) {
   const hasDeck = !!boot?.apps.some((a) => a.id === 'deck')
   const sel = match('/tasks/t/:list/:uri', path)
   const selKey = sel ? `${sel.list}/${sel.uri}` : ''
-  const [lists, setLists] = useState<Collection[]>([])
-  const [settings, setSettings] = useState<TaskSettings | null>(null)
-  const [tasks, setTasks] = useState<Task[] | null>(null)
+  const [lists, setLists] = useSeen<Collection[]>('task-lists', NONE)
+  const [settings, setSettings] = useSeen<TaskSettings | null>('task-settings', null)
+  const [tasks, setTasks] = useSeen<Task[] | null>('tasks', null, saved)
+  // fresh: the server has answered since the screen opened; what is drawn
+  // from memory before that says nothing of what is not there.
+  const [fresh, setFresh] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [view, setView] = useState<View>(() => {
     const v = remembered<View | { kind: 'planned' }>('view', { kind: 'all' })
@@ -194,6 +202,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
         if (twins.size) heldBack.current = true
         return [...shown.filter((x) => !twins.has(x)), ...keep]
       })
+      setFresh(true)
       setError(null)
     } catch (e) {
       if (added === latestLoad.current) setError(e)
@@ -225,9 +234,9 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
   // A view whose list is gone falls back to all tasks; so does Deck's
   // cards' view for someone without Deck.
   useEffect(() => {
-    if (view.kind === 'list' && lists.length > 0 && !lists.some((l) => l.id === view.id)) setView({ kind: 'all' })
+    if (view.kind === 'list' && fresh && lists.length > 0 && !lists.some((l) => l.id === view.id)) setView({ kind: 'all' })
     if (view.kind === 'cards' && !hasDeck) setView({ kind: 'all' })
-  }, [lists, view, hasDeck])
+  }, [lists, view, hasDeck, fresh])
 
   const visible = useMemo(() => new Set(lists.filter((l) => !l.hidden).map((l) => l.id)), [lists])
   const inView = useMemo(() => {
@@ -610,7 +619,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
   const selected = (tasks ?? []).find((t) => keyOf(t) === selKey) ?? null
   // The address names a task that is not here (deleted, or in a list no
   // longer shared).
-  const lost = selKey !== '' && tasks !== null && !error && !selected
+  const lost = selKey !== '' && fresh && !error && !selected
   // The Inbox stands above the views, as Todoist's does.
   const inbox = lists.find((l) => l.id === settings?.inbox)
   const counts = (pred: (t: Task) => boolean) => (tasks ?? []).filter((t) => !isDone(t) && pred(t)).length

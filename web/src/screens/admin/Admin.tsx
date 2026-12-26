@@ -40,11 +40,11 @@ function Users({ me }: { me: User }) {
     const t = setTimeout(() => setTerm(q.trim()), 200)
     return () => clearTimeout(t)
   }, [q])
-  const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?q=${encodeURIComponent(term)}&limit=200`), [term])
-  const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
+  const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?q=${encodeURIComponent(term)}&limit=200`), [term], `admin:users:${term}`)
+  const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'), [], 'admin:groups')
   // Accounts people asked for themselves that wait for an admin
   // (Administration, Sign-in: Creating accounts, Needs approval).
-  const waiting = useData(() => api<Schemas['WaitingSignupsOutputBody']>('GET', '/admin/signups'))
+  const waiting = useData(() => api<Schemas['WaitingSignupsOutputBody']>('GET', '/admin/signups'), [], 'admin:signups')
   const answer = useAction(async (fn: () => Promise<void>) => { await fn(); await waiting.reload(); await reload() })
   const [creating, setCreating] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -348,7 +348,7 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
 }
 
 export function Groups() {
-  const { data, reload } = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
+  const { data, reload } = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'), [], 'admin:groups')
   const [name, setName] = useState('')
   const [open, setOpen] = useState<Schemas['GroupInfo'] | null>(null)
   const create = useAction(async () => {
@@ -647,7 +647,7 @@ function GroupQuota({ group, onSaved }: { group: Schemas['GroupInfo']; onSaved: 
 // for a space that is no team's, Delete. Below the list: comment
 // moderation and the comments held for review (Moderation.tsx).
 export function Spaces() {
-  const { data, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'))
+  const { data, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'), [], 'admin:spaces')
   const [open, setOpen] = useState<Schemas['AdminSpace'] | null>(null)
   useUsable(data !== null)
   const list = data?.spaces ?? []
@@ -768,7 +768,7 @@ function Lanes({ lanes, load }: { lanes: Schemas['LaneState'][]; load?: Schemas[
 
 export function Jobs() {
   const [state, setState] = useState('')
-  const { data, reload } = useData(() => api<Schemas['JobsOutputBody']>('GET', `/admin/jobs?state=${state}`), [state])
+  const { data, reload } = useData(() => api<Schemas['JobsOutputBody']>('GET', `/admin/jobs?state=${state}`), [state], `admin:jobs:${state}`)
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
   useUsable(data !== null)
   const tone = (s: string) => (s === 'failed' ? 'warn' : s === 'done' ? 'ok' : s === 'running' ? 'accent' : 'neutral') as 'warn' | 'ok' | 'accent' | 'neutral'

@@ -35,6 +35,11 @@ export function NameDialog({ title, label, value, action, onClose, onSave }: { t
   )
 }
 
+export function NewFolder({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  return <NameDialog title="New folder" label="Name" value="" action="Make folder" onClose={onClose}
+    onSave={async (name) => { await capi.addFolder(name); onClose(); onDone() }} />
+}
+
 export function Rename({ chat, onClose, onDone }: { chat: ChatInfo; onClose: () => void; onDone: (c: ChatInfo) => void }) {
   return <NameDialog title="Rename chat" label="Title" value={chat.title} action="Rename" onClose={onClose}
     onSave={async (title) => onDone(await capi.change(chat.id, { title }))} />

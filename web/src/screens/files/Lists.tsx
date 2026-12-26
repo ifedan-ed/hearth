@@ -138,7 +138,8 @@ export function Favourites() {
 
 export function Tags({ id }: { id?: number }) {
   const tags = useData(() => filesApi.tags())
-  const files = useData(async () => (id ? filesApi.tagged(id) : null), [id])
+  // of: one tag's files are never shown as another's.
+  const files = useData(async () => (id ? { of: id, ...(await filesApi.tagged(id)) } : null), [id])
   useRetryOnline(tags.error, tags.reload)
   useRetryOnline(files.error, files.reload)
   useUsable(tags.data !== null)
@@ -156,7 +157,7 @@ export function Tags({ id }: { id?: number }) {
       )}
     </>
   )
-  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.items ?? null} empty="No files with this tag"
+  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.of === id ? files.data?.items ?? null : null} empty="No files with this tag"
     reload={() => { void files.reload(); void tags.reload() }} />
   return <div className="files-main"><Head title="Tags" />{chips}</div>
 }

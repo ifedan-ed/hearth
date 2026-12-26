@@ -23,7 +23,7 @@ const kind: Record<string, string> = { group: 'Group', team: 'Team', team_admins
 export default function Members({ ctx }: { ctx: SpaceCtx }) {
   const { space, user } = ctx
   const [manage, setManage] = useState(false)
-  const { data, error, reload } = useData(() => api<{ people: Person[]; members: Grant[] }>('GET', `/spaces/${space.id}/members`), [space.id])
+  const { data, error, reload } = useData(() => api<{ people: Person[]; members: Grant[] }>('GET', `/spaces/${space.id}/members`), [space.id], `spaces:members:${space.id}`)
   useUsable(data !== null || !!error)
   // Grants to a person are already in the people above; the rest say how
   // the others are in, and "everyone" is the one that is no list of people.

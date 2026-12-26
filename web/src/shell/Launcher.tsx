@@ -27,6 +27,8 @@ import { useRegistry } from './registry'
 const COLS = 4
 // The files search is asked this long after the last key.
 const PAUSE_MS = 150
+// REST is how long the pointer stays on an app before its code is fetched.
+const REST = 60
 // How many apps the launcher shows before "All apps": two rows. Enough
 // for what is used every day; a short, calm panel however many apps an
 // instance has.
@@ -119,11 +121,21 @@ export function Launcher({ boot, apps, groups, recentIds, current, badges, sheet
     setSel(-1)
   }
 
+  // An app's code is on its way as the pointer rests on its tile, or a
+  // finger touches it: most of the wait is over by the click.
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(resting.current), [])
+  const rest = (a?: HearthModule) => {
+    clearTimeout(resting.current)
+    if (a) resting.current = setTimeout(() => a.screen?.ahead?.(), REST)
+  }
+
   const tile = (a: HearthModule) => {
     const on = current?.id === a.id
     const n = badges[a.id] ?? 0
     return (
       <Link key={a.id} id={`launcher-app-${a.id}`} href={a.route!} onClick={close} aria-current={on ? 'page' : undefined}
+        onPointerEnter={() => rest(a)} onPointerLeave={() => rest()} onPointerDown={() => a.screen?.ahead?.()}
         className={`launcher-tile${on ? ' active' : ''}${tiles[sel]?.id === a.id ? ' sel' : ''}`} aria-label={n > 0 ? `${a.name}, ${n} unread` : a.name}>
         <span className="launcher-tile-icon"><Icon name={a.icon} size={24} />{n > 0 && <span className="launcher-badge" aria-hidden>{n > 99 ? '99+' : n}</span>}</span>
         <span className="launcher-tile-name">{a.name}</span>

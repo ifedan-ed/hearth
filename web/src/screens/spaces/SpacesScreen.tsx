@@ -8,6 +8,7 @@ import { createContext, Suspense, useCallback, useContext, useEffect, useState, 
 import { api, type User } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, match, navigate, useSearch } from '../../lib/router'
+import { see, seen, useSeen } from '../../lib/seen'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
@@ -71,7 +72,7 @@ export default function SpacesScreen({ boot, path }: ScreenProps) {
 // AllSpaces is the Spaces home and the approvals list, with the list of
 // one's spaces in the navigation.
 function AllSpaces({ user, path }: { user: User; path: string }) {
-  const spaces = useData(() => steady(() => api<{ spaces: Space[]; approvals: number }>('GET', '/spaces')))
+  const spaces = useData(() => steady(() => api<{ spaces: Space[]; approvals: number }>('GET', '/spaces')), [], 'spaces:all')
   const nav = (
     <AppNavigation label="Spaces">
       <NavItem name="Spaces" icon="home" href="/spaces" active={path === '/spaces'} />
@@ -96,22 +97,25 @@ function AllSpaces({ user, path }: { user: User; path: string }) {
 // OneSpace loads a space (with its hub and home page) and its contents, and
 // draws its frame around the screen the rest of the path names.
 function OneSpace({ slug, rest, user }: { slug: string; rest: string; user: User }) {
-  const [home, setHome] = useState<Home | null>(null)
-  const [contents, setContents] = useState<Contents | null>(null)
+  const [home, setHome] = useSeen<Home | null>(`spaces:at:${slug}`, null)
+  const [contents, setContents] = useSeen<Contents | null>(`spaces:contents:${slug}`, null)
   const [error, setError] = useState<unknown>(null)
   const reloadSpace = useCallback(async () => {
     try {
       setHome(await steady(() => api<Home>('GET', `/space-at/${slug}`)))
       setError(null)
     } catch (e) {
+      if (refused(e)) see(`spaces:at:${slug}`, null)
       setError(e)
     }
-  }, [slug])
+  }, [slug, setHome])
+  // The list of one's spaces knows the id already: both are asked at once.
+  const id = home?.space.id ?? seen<{ spaces: Space[] }>('spaces:all')?.spaces.find((s) => s.slug === slug)?.id
   const reloadContents = useCallback(async () => {
-    if (!home) return
-    setContents(await steady(() => api<Contents>('GET', `/spaces/${home.space.id}/contents`)))
+    if (!id) return
+    setContents(await steady(() => api<Contents>('GET', `/spaces/${id}/contents`)))
     setError(null)
-  }, [home?.space.id])
+  }, [id, setContents])
   useEffect(() => {
     void reloadSpace()
   }, [reloadSpace])

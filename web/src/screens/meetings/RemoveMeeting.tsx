@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { api, ApiError } from '../../api/client'
 import { useData } from '../../lib/data'
+import { forget } from '../../lib/seen'
 import { Link } from '../../lib/router'
 import { Icon, type IconName } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Loading, toast, useAction } from '../../ui/ui'
@@ -40,6 +41,9 @@ function Ways({ m, onClose, onDone }: { m: Meeting | Detail } & Way) {
   const [series, setSeries] = useState<Occ | null>(null)
   const act = useAction(async (run: () => Promise<unknown>, said: string) => {
     await run()
+    // Meetings and the calendar's days, whichever request it was.
+    forget('meetings:')
+    forget('events:')
     toast(said)
     onDone()
   })

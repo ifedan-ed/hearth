@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { ApiError } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useSeen } from '../../lib/seen'
 import { useKept } from '../../lib/kept'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -40,7 +41,10 @@ type Props = {
 type Moving = { kind: 'card'; id: number; drop: Drop | null } | { kind: 'stack'; id: number; drop: Drop | null }
 
 export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBoardsChanged }: Props) {
-  const [view, setView] = useState<BoardView | null>(null)
+  const [view, setView] = useSeen<BoardView | null>(`board:${id}`, null)
+  // fresh: the board the server has answered for since it was opened. One
+  // drawn from memory cannot say that a card is gone.
+  const [fresh, setFresh] = useState(0)
   const [error, setError] = useState<unknown>(null)
   const [filter, setFilter] = useKept('cards', '')
   const [cardFilter, setCardFilter] = useKept<CardFilter>('cardFilter', noFilter)
@@ -65,11 +69,12 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   const load = useCallback(async () => {
     try {
       setView(await dapi.board(id))
+      setFresh(id)
       setError(null)
     } catch (e) {
       setError(e)
     }
-  }, [id])
+  }, [id, setView])
   useEffect(() => { void load() }, [load])
   useUsable(view !== null || !!error)
   useEffect(() => { if (view) document.title = `${view.board.title} - Deck - Hearth Suite` }, [view?.board.title])
@@ -111,7 +116,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   // Only as the address is opened: a card archived while open is not one.
   const arrived = useRef(0)
   useEffect(() => {
-    if (!cardId || !view || arrived.current === cardId) return
+    if (!cardId || !view || fresh !== id || arrived.current === cardId) return
     if (view.cards.some((c) => c.id === cardId)) { arrived.current = cardId; return }
     let live = true
     void dapi.archived(id).then((list) => {
@@ -124,7 +129,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
       }
     }, () => {})
     return () => { live = false }
-  }, [cardId, view, id])
+  }, [cardId, view, id, fresh])
 
   // The boards a card may move to (for the move dialog).
   useEffect(() => {

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client'
 import { Link, navigate, useSearch } from '../../../lib/router'
 import { holdPage } from '../../../lib/stale'
+import { see, useSeen } from '../../../lib/seen'
 import { useUsable } from '../../../lib/usable'
 import { Icon } from '../../../ui/icons'
 import { AppSidebar } from '../../../ui/layout'
@@ -30,17 +31,22 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 
 export default function PageScreen({ ctx, pageId }: { ctx: SpaceCtx; pageId: number }) {
   const search = useSearch()
-  const [page, setPage] = useState<Page | null>(null)
+  const [page, setPage] = useSeen<Page | null>(`spaces:page:${pageId}`, null)
+  // fresh: the page the server has answered for. Editing starts from that
+  // answer, never from what the tab remembers.
+  const [fresh, setFresh] = useState(0)
   const [error, setError] = useState<unknown>(null)
   const load = useCallback(async () => {
     if (!pageId) return
     try {
       setPage(await steady(() => api<Page>('GET', `/spaces/${ctx.space.id}/pages/${pageId}`)))
+      setFresh(pageId)
       setError(null)
     } catch (e) {
+      if (refused(e)) see(`spaces:page:${pageId}`, null)
       setError(e)
     }
-  }, [ctx.space.id, pageId])
+  }, [ctx.space.id, pageId, setPage])
   useEffect(() => { void load() }, [load])
   useUsable(page !== null || !!error || !pageId)
   // A wiki page has its own screen.
@@ -49,8 +55,8 @@ export default function PageScreen({ ctx, pageId }: { ctx: SpaceCtx; pageId: num
   }, [page, ctx.space.slug])
   if (error && !refused(error)) return <NotNow retry={load} />
   if (error) return <NoAccess what="page"><Link href={spaceHref(ctx.space.slug)} className="btn btn-secondary">Home</Link></NoAccess>
-  if (!page) return <Loading />
-  const editing = new URLSearchParams(search).get('edit') === '1' && can(page.level, 'edit')
+  const editing = page && new URLSearchParams(search).get('edit') === '1' && can(page.level, 'edit')
+  if (!page || (editing && fresh !== pageId)) return <Loading />
   return editing
     ? <PageEditor key={`e${page.id}`} ctx={ctx} page={page} onSaved={setPage} />
     : <PageView key={`v${page.id}`} ctx={ctx} page={page} onChanged={setPage} />

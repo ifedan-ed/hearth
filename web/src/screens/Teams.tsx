@@ -19,7 +19,7 @@ const roleName: Record<string, string> = { owner: 'Owner', admin: 'Admin', membe
 // TeamsScreen is the Teams module's screen (/teams and /teams/<id>).
 export default function TeamsScreen({ boot, path }: ScreenProps) {
   const user = boot.user!
-  const list = useData(() => api<Schemas['TeamsOutputBody']>('GET', '/teams'))
+  const list = useData(() => api<Schemas['TeamsOutputBody']>('GET', '/teams'), [], 'teams:all')
   const m = match('/teams/:id', path)
   const open = m ? Number(m.id) : null
   const nav = (
@@ -99,9 +99,9 @@ function TeamDialog({ open, onClose, onSaved, team }: { open: boolean; onClose: 
 }
 
 function TeamView({ id, user, onChanged }: { id: number; user: User; onChanged: () => unknown }) {
-  const { data, error, reload, setData } = useData(() => api<Schemas['TeamOutputBody']>('GET', `/teams/${id}`), [id])
+  const { data, error, reload, setData } = useData(() => api<Schemas['TeamOutputBody']>('GET', `/teams/${id}`), [id], `teams:${id}`)
   // The team's space (Spaces, phase 4): each team has one.
-  const space = useData(() => api<Schemas['Space']>('GET', `/space-of-team/${id}`).catch(() => null), [id])
+  const space = useData(() => api<Schemas['Space']>('GET', `/space-of-team/${id}`).catch(() => null), [id], `teams:space:${id}`)
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn() })

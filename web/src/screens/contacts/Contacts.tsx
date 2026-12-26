@@ -11,6 +11,7 @@ import { api, ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useSeen } from '../../lib/seen'
 import { useKept } from '../../lib/kept'
 import { Icon } from '../../ui/icons'
 import { ask, Avatar, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
@@ -38,13 +39,15 @@ function route(path: string) {
   return { view: 'list' as const, ref: null }
 }
 
+const NONE: never[] = []
+
 export default function Contacts({ path }: { path: string }) {
   const r = route(path)
-  const [list, setList] = useState<Summary[] | null>(null)
-  const [groups, setGroups] = useState<GroupCount[]>([])
-  const [books, setBooks] = useState<Collection[]>([])
+  const [list, setList] = useSeen<Summary[] | null>('contacts', null)
+  const [groups, setGroups] = useSeen<GroupCount[]>('contact-groups', NONE)
+  const [books, setBooks] = useSeen<Collection[]>('address-books', NONE)
   // null: Mail could not say (no Other contacts entry).
-  const [others, setOthers] = useState<Others | null>(null)
+  const [others, setOthers] = useSeen<Others | null>('other-contacts', null)
   const [filter, setFilter] = useKept<Filter>('filter', { kind: 'all' })
   const [q, setQ] = useKept('words', '')
   const [error, setError] = useState<unknown>(null)

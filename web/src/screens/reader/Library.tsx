@@ -7,13 +7,13 @@
 // reader (an audiobook's folder by Add to Library, in Files); taking one
 // out keeps its highlights and bookmarks for next time. /files/library/highlights is the highlights
 // hub (Highlights.tsx), a view of its own.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useData } from '../../lib/data'
 import { ago } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useKept } from '../../lib/kept'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, Empty, ErrorText, IconButton, Loading, Page, ask, useAction } from '../../ui/ui'
 import { urls } from '../files/fapi'
@@ -24,7 +24,7 @@ import { warmReader } from './warm'
 import './reader.css'
 import '../../ui/shared.css'
 
-const Highlights = lazy(() => import('./Highlights'))
+const Highlights = lazyScreen(() => import('./Highlights'))
 
 type Filter = 'all' | 'epub' | 'pdf' | 'audiobook'
 
@@ -46,7 +46,7 @@ export default function LibraryRoute({ path }: ScreenProps) {
 }
 
 function Library() {
-  const { data, error, reload } = useData(() => Promise.all([readerApi.library(), readerApi.shelves()]))
+  const { data, error, reload } = useData(() => Promise.all([readerApi.library(), readerApi.shelves()]), [], 'library')
   const [filter, setFilter] = useKept<Filter>('filter', 'all')
   const [shelf, setShelf] = useKept('shelf', 0)
   const [shelving, setShelving] = useState<LibraryItem | null>(null)

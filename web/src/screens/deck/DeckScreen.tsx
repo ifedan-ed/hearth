@@ -17,6 +17,7 @@ import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useSeen } from '../../lib/seen'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -32,7 +33,7 @@ type Dialogs = { kind: 'new' } | { kind: 'edit'; board: Board } | { kind: 'impor
 export default function DeckScreen({ path, boot }: ScreenProps) {
   const me = boot.user?.id ?? 0
   const member = boot.user?.kind !== 'guest'
-  const [boards, setBoards] = useState<Board[] | null>(null)
+  const [boards, setBoards] = useSeen<Board[] | null>('boards', null)
   const [error, setError] = useState<unknown>(null)
   const [dialog, setDialog] = useState<Dialogs | null>(null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
