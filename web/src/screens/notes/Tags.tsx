@@ -62,7 +62,7 @@ function Pages({ tag, pageID }: { tag: string; pageID: string }) {
         <h1>#{tag}</h1>
         {!!pages?.length && <IconButton icon="pencil" label="Rename tag" onClick={() => setRenaming(true)} />}
       </div>
-      {(words || pages?.length || page > 1) ? find : null}
+      {(words || pages?.length || page > 1) ? <div className="toolbar">{find}</div> : null}
       <ErrorText error={error} />
       {!pages ? !error && <Loading /> : !pages.length ? <Empty icon="tag" text={words ? 'Nothing found' : 'No pages have this tag'} /> : (
         <ul key={page} className="notes-pages" aria-label={`Pages tagged ${tag}`}>

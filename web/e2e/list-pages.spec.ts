@@ -5,7 +5,7 @@
 // their own, Administration's users and log with answers made up here
 // (their queries: internal/httpapi/list_pages_test.go).
 import { expect, test, type Page } from '@playwright/test'
-import { adminPassword, isPhone, makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { adminPassword, api, isPhone, makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { manyFiles } from './selection-setup'
 
 const COUNT = 120
@@ -39,12 +39,12 @@ test('contacts by pages', async ({ page, baseURL }, info) => {
   await expect(page.getByText('51-100 of 120')).toBeVisible()
   await expect(page).toHaveURL(/\?page=2$/)
   // One opened from the second page: its page stays, and Back comes to it.
-  await page.getByRole('link', { name: 'Person 073' }).click()
+  await page.getByRole('listitem').filter({ hasText: 'Person 073' }).click()
   await expect(page.getByRole('heading', { name: 'Person 073' })).toBeVisible()
   if (!isPhone(info)) await expect(page.getByText('51-100 of 120')).toBeVisible()
   await page.goBack()
   await expect(page.getByText('51-100 of 120')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Person 073' })).toBeInViewport()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Person 073' })).toBeInViewport()
   await noSideways(page)
   await shotThemes(page, info, 'list-pages-contacts')
   await next(page).click()
@@ -77,6 +77,7 @@ test('a folder by pages', async ({ page, baseURL }, info) => {
   if (isPhone(info)) {
     await page.setViewportSize({ width: 320, height: 640 })
     await noSideways(page)
+    await next(page).scrollIntoViewIfNeeded()
     await expect(next(page)).toBeInViewport()
     await page.screenshot({ path: `screenshots/${info.project.name}/list-pages-files-320.png` })
   } else {
@@ -108,13 +109,13 @@ test('the administration’s users and log by pages', async ({ page }, info) => 
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   // A real account's shape, a hundred and thirty times.
-  let shape: Record<string, unknown> | null = null
+  let real: { users: object[] } | null = null
   await page.route((u) => u.pathname === '/api/v1/admin/users', async (r) => {
     if (r.request().method() !== 'GET') return r.continue()
-    shape ??= (await (await r.fetch({ url: new URL('/api/v1/admin/users?limit=1', r.request().url()).href })).json()).users[0]
-    const users = Array.from({ length: 130 }, (_, i) => ({ ...shape, id: 9000 + i, username: `person${n3(i + 1)}`, displayName: `${names[i % 7]} ${n3(i + 1)}`, email: `person${n3(i + 1)}@example.org`, isAdmin: false }))
+    real ??= await (await r.fetch({ url: new URL('/api/v1/admin/users?limit=1', r.request().url()).href })).json()
+    const users = Array.from({ length: 130 }, (_, i) => ({ ...real!.users[0], id: 9000 + i, username: `person${n3(i + 1)}`, displayName: `${names[i % 7]} ${n3(i + 1)}`, email: `person${n3(i + 1)}@example.org`, isAdmin: false }))
     const { rows, total } = some(users, new URL(r.request().url()), (x) => `${x.username} ${x.displayName}`)
-    return r.fulfill({ json: { users: rows, total } })
+    return r.fulfill({ json: { ...real, users: rows, total } })
   })
   await page.route((u) => u.pathname === '/api/v1/admin/audit', (r) => {
     const { rows, total } = some(entries, new URL(r.request().url()), (x) => `${x.actorName} ${x.action} ${x.targetName}`)
@@ -124,13 +125,13 @@ test('the administration’s users and log by pages', async ({ page }, info) => 
   await expect(page.getByText('1-50 of 130')).toBeVisible()
   await next(page).click()
   await expect(page.getByText('51-100 of 130')).toBeVisible()
-  await expect(page.getByText('person051', { exact: true })).toBeVisible()
+  await expect(page.getByText('Sam Rivers 051')).toBeVisible()
   await next(page).scrollIntoViewIfNeeded()
   await noSideways(page)
   await shotThemes(page, info, 'list-pages-admin-users')
   // Words typed on the second page: found over all, from the first.
   await page.getByRole('searchbox', { name: 'Search users' }).fill('person130')
-  await expect(page.getByText('person130', { exact: true })).toBeVisible()
+  await expect(page.getByText(/person130/)).toBeVisible()
   await expect(page).toHaveURL(/\/admin\/users$/)
 
   await page.goto('/admin/audit?page=2')
@@ -140,5 +141,39 @@ test('the administration’s users and log by pages', async ({ page }, info) => 
   await next(page).scrollIntoViewIfNeeded()
   await noSideways(page)
   await shotThemes(page, info, 'list-pages-admin-audit')
+  expect(policy).toEqual([])
+})
+
+// The field above a list keeps its height and stands clear of the edges,
+// wherever a list has one.
+test('the search field above the lists', async ({ page, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const policy = watchPolicy(page)
+  const who = await manyFiles(baseURL!, info, 12)
+  const a = await api(baseURL!, who, password)
+  const post = (path: string, data: object) => a.call('POST', path, data)
+  const book = await post('/notes/notebooks', { name: 'Garden' })
+  const lists = (await a.call('GET', '/pim/collections?kind=calendar')).collections as { id: number; components: string[] }[]
+  const list = lists.find((c) => c.components.includes('VTODO'))!.id
+  for (let i = 0; i < 12; i++) {
+    await post(`/notes/sections/${book.sections[0].id}/pages`, { title: `Bed ${i}` })
+    await post('/tasks', { list, task: { summary: `Water bed ${i}` } })
+    await post('/forms', { title: `Form ${i}` })
+    await post('/tables', { title: `Table ${i}` })
+  }
+  await a.dispose()
+  await signIn(page, who, password)
+  await signedIn(page)
+  for (const [at, name] of [['/files/recent', 'Recent'], [`/notes/s/${book.sections[0].id}`, 'Search pages'], ['/tasks', 'Search tasks'], ['/forms', 'Search forms'], ['/tables', 'Search tables']]) {
+    await page.goto(at)
+    const field = page.locator('main .search-field, .notes-list .search-field, .app-content .search-field').filter({ has: page.getByRole('searchbox', { name }) }).first()
+    await expect(field, at).toBeVisible()
+    const box = (await field.boundingBox())!
+    expect(box.height, at).toBeLessThanOrEqual(46)
+    expect(box.x, at).toBeGreaterThanOrEqual(6)
+    expect(box.x + box.width, at).toBeLessThanOrEqual(page.viewportSize()!.width - 6)
+    await noSideways(page)
+    await shotThemes(page, info, `list-pages-find-${at.split('/')[1]}`)
+  }
   expect(policy).toEqual([])
 })

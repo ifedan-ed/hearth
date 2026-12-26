@@ -75,6 +75,7 @@
 .fgrid-head button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 4px 0; }
 /* The list's gap is in its head row's place: the bar keeps the rows where they were. */
 .files-main > .selbar { margin: 0 8px -4px; }
+.files-main .toolbar { margin: 4px 16px; }
 /* The selection bar and the list's column row stick under the view's
    top row (--files-head, sticky.ts) while the list scrolls, so the
    actions stay at hand after selecting far down. The bar's side margins

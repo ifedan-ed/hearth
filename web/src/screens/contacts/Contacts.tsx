@@ -292,7 +292,7 @@ export default function Contacts({ path }: { path: string }) {
 function ContactList({ items, selected }: { items: Summary[]; selected: string }) {
   const box = useRef<HTMLDivElement>(null)
   // The open contact is in view.
-  useEffect(() => box.current?.querySelector('.crow.active')?.scrollIntoView({ block: 'nearest' }), [selected])
+  useEffect(() => { box.current?.querySelector('.crow.active')?.scrollIntoView({ block: 'nearest' }) }, [selected])
   return (
     <div ref={box} className="clist" role="list" aria-label="Contacts">
       {items.map((c) => {

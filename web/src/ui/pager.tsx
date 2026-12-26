@@ -9,7 +9,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { useData } from '../lib/data'
 import { navigate, useSearch } from '../lib/router'
 import { see, seen } from '../lib/seen'
-import { Icon } from './icons'
 import { Button } from './ui'
 import './pager.css'
 
@@ -41,9 +40,9 @@ export function Pager({ page, size = PAGE, shown, total, more, busy, onPage, une
   if (page === 1 && !next) return null
   return (
     <nav className="pager" aria-label="Pages">
-      <Button kind="ghost" disabled={busy || page === 1} onClick={() => onPage(page - 1)}><Icon name="chevronLeft" size={18} />Previous</Button>
+      <Button kind="ghost" disabled={busy || page === 1} onClick={() => onPage(page - 1)}>Previous</Button>
       <span className="pager-range" aria-live="polite">{uneven ? `Page ${page}` : shown ? rangeOf(page, size, shown, total) : ''}</span>
-      <Button kind="ghost" disabled={busy || !next} onClick={() => onPage(page + 1)}>Next<Icon name="chevron" size={18} /></Button>
+      <Button kind="ghost" disabled={busy || !next} onClick={() => onPage(page + 1)}>Next</Button>
     </nav>
   )
 }

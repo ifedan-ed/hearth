@@ -31,6 +31,7 @@
 .notes-pages li.active a { background: var(--accent-soft); color: var(--accent-soft-text); }
 /* The page's icon at the row's start, where the selection box shows (ui/selection). */
 .np-lead { position: absolute; left: 3px; top: 6px; width: 34px; height: 34px; display: grid; place-items: center; color: var(--muted); z-index: 1; }
+.notes-list > .toolbar { margin: 6px 8px; }
 .notes-list > .selbar:not(.foot) { margin: 6px 6px 0; }
 .np-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
 .np-title > [data-name-link] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

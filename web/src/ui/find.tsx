@@ -93,7 +93,7 @@ export function useRows<T>(all: T[] | null | undefined, text: (row: T) => string
     page, go, rows, found, turnTo,
     /** For useSelection: rows are counted over the whole list, first being the page's own. */
     paged: { first: (page - 1) * size, size, turn: (i: number) => go(Math.floor(i / size) + 1, true) },
-    find: (all?.length ?? 0) > FEW || typed ? <FindField label={label} value={typed} onChange={(v) => { setField({ of, typed: v }); if (page > 1) go(1, true) }} /> : null,
+    find: (all?.length ?? 0) > FEW || typed ? <div className="toolbar"><FindField label={label} value={typed} onChange={(v) => { setField({ of, typed: v }); if (page > 1) go(1, true) }} /></div> : null,
     pager: <>
       {all && needle && found.length === 0 && <p className="muted" role="status">Nothing found</p>}
       <Pager page={page} size={size} shown={all ? rows.length : undefined} total={found.length} onPage={go} />
