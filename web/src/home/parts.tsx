@@ -4,13 +4,14 @@
 // storage meter, dates, the Upload action and a new account's first
 // steps.
 import { mdiArrowRight, mdiCheckCircle, mdiClose, mdiCloudUploadOutline, mdiCircleOutline, mdiFileDocumentOutline, mdiFileExcelOutline, mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline,
-  mdiFilePdfBox, mdiFilePowerpointOutline, mdiFileVideoOutline, mdiFolder, mdiFolderAccount, mdiFolderOutline, mdiLanguageMarkdownOutline, mdiZipBoxOutline } from './glyphs'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+  mdiFilePdfBox, mdiFilePowerpointOutline, mdiFileVideoOutline, mdiFolder, mdiFolderAccount, mdiFolderOutline, mdiLanguageMarkdownOutline, mdiTagOutline, mdiZipBoxOutline } from './glyphs'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Boot, type Schemas } from '../api/client'
 import { captureDrop, pickFolder, type Captured, type DirHandle } from '../screens/files/dropcapture'
 import { useFileDrop } from '../lib/filedrop'
 import { useMoreIcons } from '../ui/icons'
 import { Link } from '../lib/router'
+import { FileRow, useFileMenu, type FileMenu, type FileRef } from '../screens/files/filemenu'
 import { placeOf } from '../screens/files/paths'
 import type { HomeData } from '../shell/modules'
 import type { Placed, Step } from './load'
@@ -156,6 +157,29 @@ export function kindOf(it: { mime?: string; isDir: boolean; name: string; mount?
 const kindGlyph: Record<Kind, string> = {
   folder: mdiFolder, shared: mdiFolderAccount, image: mdiFileImageOutline, video: mdiFileVideoOutline, audio: mdiFileMusicOutline, pdf: mdiFilePdfBox,
   sheet: mdiFileExcelOutline, slides: mdiFilePowerpointOutline, doc: mdiFileDocumentOutline, note: mdiLanguageMarkdownOutline, archive: mdiZipBoxOutline, file: mdiFileOutline,
+}
+
+// Files' own menu on the files Home lists (screens/files/filemenu.tsx): one
+// for the page, which each layout stands around its sections with
+// FileMenus. A section draws a file's row, tile or cell as a MenuRow, and
+// takes its files through useFiles, so that a row is right at once after an
+// action; Home's data is read again behind it.
+const Menu = createContext<FileMenu | null>(null)
+export function FileMenus({ reload, children }: { reload: () => void; children: ReactNode }) {
+  const menu = useFileMenu(reload)
+  return <Menu value={menu}>{children}{menu.element}</Menu>
+}
+export const useFiles = () => useContext(Menu)!.fix
+export function MenuRow({ it, as, className, children }: { it: FileRef; as?: 'td'; className?: string; children: ReactNode }) {
+  return <FileRow menu={useContext(Menu)!} file={it} as={as} className={className}>{children}</FileRow>
+}
+
+// TagLine is a file's tags after its name, in one quiet line cut short
+// where there is little room.
+export function TagLine({ it }: { it: FileItem }) {
+  if (!it.tags.length) return null
+  const names = it.tags.map((t) => t.name).join(', ')
+  return <span className="hm-tags" title={names}><Glyph d={mdiTagOutline} size={14} /><span className="hm-sub">{names}</span></span>
 }
 
 // useShown says whether a preview at src may still be drawn: false once it

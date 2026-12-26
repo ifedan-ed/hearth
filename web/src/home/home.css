@@ -2,12 +2,15 @@
    file marks and covers, list rows, the storage meter and the first
    steps. Only the stylesheet's tokens; the primary colour is an accent
    (links, the chosen chip, a kind's icon), never a ground. */
+/* Each layout's stylesheet builds this one in (@import): one file for the
+   layout a person has, not two (performance.md, "A file's menu"). */
 /* The tooltip that says a file's folder (parts.tsx, WhereLine), built
    into this stylesheet rather than imported from the script: imported
    by two chunks (Home and the design catalogue), the bundler made it a
    file of its own, one request more before Home is usable
    (performance.md, "Home's requests"). */
 @import '../ui/tip.css';
+@import '../ui/filerow.css';
 .hm { --hm-line: var(--border); --hm-pad: 32px; }
 .hm-wrap { max-width: 1240px; margin: 0 auto; padding: 28px var(--hm-pad) 48px; }
 .hm h1 { font-size: var(--font-size-600); font-weight: 600; letter-spacing: -.01em; margin: 0; }
@@ -22,7 +25,10 @@
 .hm-strong { font-weight: 500; color: var(--text); }
 .hm-ok { color: var(--ok); }
 .hm-faint { color: var(--border-max); }
-.hm-fav { color: var(--favourite); margin-left: 6px; vertical-align: -2px; }
+.hm-named { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hm-fav { flex: none; color: var(--favourite); }
+.hm-tags { display: inline-flex; align-items: center; gap: 4px; flex: 0 8 auto; min-width: 40px; color: var(--muted); }
+.hm-tags svg { flex: none; }
 .hm-head { display: flex; align-items: center; gap: 12px; min-height: 34px; margin-bottom: 8px; }
 .hm-head h2 { margin-right: auto; }
 .hm-more { color: var(--accent); font-weight: 600; font-size: var(--font-size-300); padding: 6px 8px; margin: -6px -8px -6px 0; border-radius: var(--radius-sm); white-space: nowrap; }

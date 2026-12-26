@@ -1,0 +1,13 @@
+/* A listed file's … button (screens/files/filemenu.tsx, FileRow), over the
+   row's end: shown with the pointer on the row or the keyboard in it, and
+   always on a touch screen. The list leaves it its room there. Built into
+   each list's stylesheet by @import, as tip.css, never a file of its own:
+   that was one more request before Home is usable. */
+.file-row { position: relative; -webkit-touch-callout: none; }
+.file-more { position: absolute; z-index: 1; right: 0; top: calc(50% - var(--click) / 2); opacity: 0; color: var(--muted); }
+.file-row:hover > .file-more, .file-row > .file-more:focus-visible, .file-row > a:focus-visible ~ .file-more { opacity: 1; }
+.file-more:hover { color: var(--text); background: var(--surface-3); }
+@media (hover: none), (pointer: coarse) {
+  .file-row { -webkit-user-select: none; user-select: none; }
+  .file-row > .file-more { opacity: 1; }
+}

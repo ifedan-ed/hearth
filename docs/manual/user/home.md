@@ -84,6 +84,24 @@ A new account sees its first steps instead of empty sections, such as
 "Upload your first files" and "Share a folder with someone". Each step is
 marked done once you have done it.
 
+## Using a file's menu
+
+Every file and folder on Home has the menu it has in Files: Open, Open in
+new tab, Download, Share, Add to favourites, Tags, Details, Rename, Move,
+Copy, Compress, Delete and the rest. You only see what you may do with
+that file.
+
+- On a computer, right-click the file, or point at it and click its …
+  button. With the keyboard on the file, press the menu key or Shift+F10.
+- On a phone, press and hold the file, or tap its … button.
+
+Tags opens the file's details at its tags, where you add a tag or take one
+off. In the Files first layout, the Recent list shows a file's tags after
+its name.
+
+What you do shows on Home at once. A deleted file goes to the trash, where
+you can restore it.
+
 ## Seeing where a file is
 
 Lists of files on Home show the folder each file is in, such as

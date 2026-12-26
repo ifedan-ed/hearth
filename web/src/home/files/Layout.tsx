@@ -6,8 +6,7 @@
 // column, under the files on a phone.
 import { mdiCloudUploadOutline, mdiTune } from '../glyphs'
 import type { LayoutProps } from '../load'
-import { FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
-import '../home.css'
+import { FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
 import './files.css'
 
 export default function FilesLayout({ boot, data, sections, steps, reload, customize }: LayoutProps) {
@@ -16,6 +15,7 @@ export default function FilesLayout({ boot, data, sections, steps, reload, custo
   const upload = useUpload(reload, true, data.uploadFolder)
   const slot = (name: string) => <Slot name={name} sections={sections} boot={boot} data={data} reload={reload} />
   return (
+    <FileMenus reload={reload}>
     <div className="hm hma" {...upload.area}>
       <div className="hm-wrap">
         <header className="hma-top">
@@ -43,5 +43,6 @@ export default function FilesLayout({ boot, data, sections, steps, reload, custo
         </div>
       </div>
     </div>
+    </FileMenus>
   )
 }

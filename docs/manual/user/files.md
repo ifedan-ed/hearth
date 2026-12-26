@@ -291,11 +291,16 @@ download together as one zip.
 
 Right-click a row, or use its menu button, for:
 
-- Open, Download, Add to favourites, Details, Send to a chat;
+- Open, Open in new tab, Download, Share, Add to favourites, Tags,
+  Details, Send to a chat;
 - Rename, Move, Copy;
 - Compress, and Extract for archives;
 - actions other apps add, such as Repair a copy for office files;
 - Delete, or Leave share for something shared with you.
+
+Files listed in Recent, Favourites, Tags and Shared, on Home and on the
+search page have the same menu. On Home and the search page, press and
+hold a file on a phone to open it.
 
 ## Renaming a file or folder
 
@@ -443,7 +448,8 @@ delete your own comments. Everyone who can see the file sees its comments.
 
 ### Tagging files
 
-Type a tag in Add a tag and click Add tag. Click Tags in the navigation
+Choose Tags in the file's menu. Type a tag in Add a tag and click Add
+tag; click the x on a tag to take it off. Click Tags in the navigation
 to see every file with a tag.
 
 You see the tags you made and the tags on files you can open. Everyone who

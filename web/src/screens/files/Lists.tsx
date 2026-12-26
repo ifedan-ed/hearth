@@ -14,6 +14,7 @@ import { Icon } from '../../ui/icons'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { Feed } from './details/activity'
 import { download, filesApi, urls, type Item } from './fapi'
+import { useFileMenu } from './filemenu'
 import { FileIcon } from './parts'
 import { iconOf, kindOf, parent, placeOf, routeOf, size } from './paths'
 import { signature, usePlace } from './place'
@@ -37,15 +38,21 @@ export function Head({ title, children, onSelect }: { title: string; children?: 
 const folderName = placeOf
 
 // FlatRows lists items from all over, each with the folder it is in.
-// Selected items download together; in Favourites they can also leave
-// the favourites at once. head draws what stands above the rows and is
+// A row has Files' menu (filemenu.tsx), and reload reads the list again
+// after its work. Selected items download together; in Favourites they can
+// also leave the favourites at once. head draws what stands above the rows and is
 // given the list's Select; the views' heads stay while selecting, with
 // the bar under them.
-export function FlatRows({ title, items, empty, reload, head }: {
-  title: string; items: Item[] | null; empty: string; reload?: () => void; head?: (enter?: () => void) => React.ReactNode
+export function FlatRows({ title, items, empty, reload, favourites, head }: {
+  title: string; items: Item[] | null; empty: string; reload: () => void; favourites?: boolean; head?: (enter?: () => void) => React.ReactNode
 }) {
   useUsable(items !== null)
-  const rows = useMemo(() => items ?? [], [items])
+  const menu = useFileMenu(reload, (it) => openRow(it))
+  const { fix } = menu
+  const rows = useMemo(() => {
+    const now = fix(items ?? [])
+    return favourites ? now.filter((it) => it.favourite) : now
+  }, [items, fix, favourites])
   const source = useMemo(() => arraySource(rows, (it) => it.id), [rows])
   // Coming back from an item opened here (Back, an editor's back arrow)
   // puts the list where it was, the item focused (place.ts).
@@ -67,21 +74,22 @@ export function FlatRows({ title, items, empty, reload, head }: {
   const chosen = rows.filter((it) => sel.keys.has(it.id))
   const actions: BarAction[] = [
     { label: 'Download', icon: 'download', run: () => download(chosen.length === 1 && !chosen[0].isDir ? urls.content(chosen[0].path, true) : urls.zip(chosen.map((c) => c.path), title)) },
-    { label: 'Remove from favourites', icon: 'star', hidden: !reload, run: async () => {
+    { label: 'Remove from favourites', icon: 'star', hidden: !favourites, run: async () => {
       await Promise.all(chosen.map((c) => filesApi.favourite(c.path, false)))
       sel.clear()
-      reload?.()
+      reload()
     } },
   ]
   return (
     <div className={`flat-rows${sel.selecting && !barAtFoot ? ' bar-top' : ''}`} onKeyDown={sel.onKeyDown}>
       {head?.(rows.length ? sel.enter : undefined)}
-      {items === null ? <Loading /> : !items.length ? <Empty icon="file" text={empty} /> : (
+      {items === null ? <Loading /> : !rows.length ? <Empty icon="file" text={empty} /> : (
         <>
           <SelectionBar sel={sel} actions={actions} label="Selection" />
           <div className="flist" role="grid" aria-label={title} {...sel.listProps} onKeyDown={undefined}>
             {rows.map((it, i) => (
-              <div key={it.id} role="row" {...sel.rowProps(i)} data-place={it.id} className="frow flat-row" onClick={() => openRow(it)}>
+              <div key={it.id} role="row" {...sel.rowProps(i)} data-place={it.id} className="frow flat-row" onClick={() => openRow(it)}
+                onContextMenu={(e) => { e.preventDefault(); menu.ask({ file: it, at: { x: e.clientX, y: e.clientY }, from: e.currentTarget }) }}>
                 <span className={`ficon sel-slot ${kindOf(it.mime, it.isDir)}`} role="gridcell"><FileIcon item={it} /><SelectBox sel={sel} i={i} label={it.name} /></span>
                 <span className="fname" role="gridcell" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0 }}>
                   <NameLink href={routeOf(it.path)} open={() => openRow(it)}>{it.name}</NameLink>
@@ -90,11 +98,16 @@ export function FlatRows({ title, items, empty, reload, head }: {
                 <span className="fmeta c-size" role="gridcell">{it.isDir ? '' : size(it.size)}</span>
                 <span className="fmeta c-date" role="gridcell" title={when(it.mtime)}>{ago(it.mtime)}</span>
                 <span className="c-fav" role="gridcell">{it.favourite && <Icon name="star" size={18} filled />}</span>
+                <IconButton icon="more" label={`Actions for ${it.name}`} tabIndex={-1} className="icon-btn c-more" onClick={(e) => {
+                  e.stopPropagation()
+                  menu.ask({ file: it, at: { x: e.clientX, y: e.clientY }, from: e.currentTarget.parentElement })
+                }} />
               </div>
             ))}
           </div>
         </>
       )}
+      {menu.element}
     </div>
   )
 }
@@ -102,11 +115,11 @@ export function FlatRows({ title, items, empty, reload, head }: {
 // FlatList is a whole view of such items: its top row with Select, what
 // stands above (Tags' chips), the rows.
 // error is why items never came: said in their place.
-function FlatList({ title, items, empty, reload, above, error }: { title: string; items: Item[] | null; empty: string; reload?: () => void; above?: React.ReactNode; error?: unknown }) {
+function FlatList({ title, items, empty, reload, favourites, above, error }: { title: string; items: Item[] | null; empty: string; reload: () => void; favourites?: boolean; above?: React.ReactNode; error?: unknown }) {
   if (error && !items) return <div className="files-main"><Head title={title} />{above}<ErrorText error={error} /></div>
   return (
     <div className="files-main">
-      <FlatRows title={title} items={items} empty={empty} reload={reload} head={(enter) => <><Head title={title} onSelect={enter} />{above}</>} />
+      <FlatRows title={title} items={items} empty={empty} reload={reload} favourites={favourites} head={(enter) => <><Head title={title} onSelect={enter} />{above}</>} />
     </div>
   )
 }
@@ -114,13 +127,13 @@ function FlatList({ title, items, empty, reload, above, error }: { title: string
 export function Recent() {
   const { data, error, reload } = useData(() => filesApi.recent())
   useRetryOnline(error, reload)
-  return <FlatList title="Recent" error={error} items={data?.items ?? null} empty="No recent files" />
+  return <FlatList title="Recent" error={error} items={data?.items ?? null} empty="No recent files" reload={() => void reload()} />
 }
 
 export function Favourites() {
   const { data, error, reload } = useData(() => filesApi.favourites())
   useRetryOnline(error, reload)
-  return <FlatList title="Favourites" error={error} items={data?.items ?? null} empty="No favourites" reload={() => void reload()} />
+  return <FlatList title="Favourites" error={error} items={data?.items ?? null} empty="No favourites" favourites reload={() => void reload()} />
 }
 
 export function Tags({ id }: { id?: number }) {
@@ -143,7 +156,8 @@ export function Tags({ id }: { id?: number }) {
       )}
     </>
   )
-  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.items ?? null} empty="No files with this tag" />
+  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.items ?? null} empty="No files with this tag"
+    reload={() => { void files.reload(); void tags.reload() }} />
   return <div className="files-main"><Head title="Tags" />{chips}</div>
 }
 

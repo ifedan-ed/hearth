@@ -8,8 +8,8 @@ import { api } from '../../api/client'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { byDay, bytes, clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, Head, kindNames, None, since, StorageBar, storageText, taskHref,
-  touchLine, useUnread, whereOf, folderOf, WhereLine, type RecentFile } from '../parts'
+import { byDay, bytes, clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, Head, kindNames, MenuRow, None, since, StorageBar, storageText, taskHref,
+  TagLine, touchLine, useFiles, useUnread, whereOf, folderOf, WhereLine, type RecentFile } from '../parts'
 
 // The kinds are asked of the server: among the ten files changed last there
 // were often none of them.
@@ -21,7 +21,8 @@ const FILTERS = [['', 'All'], ['document', 'Documents'], ['pdf', 'PDFs'], ['pict
 // row opens its file.
 export function Recent({ boot, data }: SectionProps) {
   const [filter, setFilter] = useState('')
-  const all = data.recentFiles ?? []
+  const fix = useFiles()
+  const all = fix(data.recentFiles ?? [])
   const [kind, setKind] = useState<RecentFile[]>()
   const asked = filter && filter !== 'shared' ? filter : ''
   useEffect(() => {
@@ -32,7 +33,7 @@ export function Recent({ boot, data }: SectionProps) {
   if (!all.length) return null
   const me = boot.user!.username
   // What stood here stays until the answer comes.
-  const rows = asked ? kind ?? all : filter ? all.filter((it) => !!it.foreign || !!it.mountKind) : all
+  const rows = asked ? kind ? fix(kind) : all : filter ? all.filter((it) => !!it.foreign || !!it.mountKind) : all
   return (
     <section className="hm-sec" aria-labelledby="hma-recent">
       <Head id="hma-recent" title="Recent" href="/files/recent" link="All">
@@ -43,16 +44,16 @@ export function Recent({ boot, data }: SectionProps) {
       {rows.length === 0 ? <None text="Nothing of this kind lately" /> : (
         <ul className="hma-rows">
           {rows.map((it) => (
-            <li key={it.id}><Link href={fileHref(it.path)} className="hma-row">
+            <MenuRow key={it.id} it={it}><Link href={fileHref(it.path)} className="hma-row">
               <FileMark it={it} />
               <span className="hm-two">
-                <span className="hm-name">{it.name}{it.favourite && <Glyph d={mdiStar} size={14} className="hm-fav" />}</span>
+                <span className="hm-named"><span className="hm-name">{it.name}</span>{it.favourite && <Glyph d={mdiStar} size={14} className="hm-fav" />}<TagLine it={it} /></span>
                 <span className="hm-sub hma-where">{whereOf(it, me)}</span>
                 <span className="hm-sub hma-touch-m">{whereOf(it, me)} · {touchLine(it, me)}</span>
               </span>
               <span className="hm-sub hma-touch">{touchLine(it, me)}</span>
               <span className="hm-sub hma-size">{bytes(it.size)}</span>
-            </Link></li>
+            </Link></MenuRow>
           ))}
         </ul>
       )}
@@ -60,7 +61,9 @@ export function Recent({ boot, data }: SectionProps) {
   )
 }
 
-// Files: what others share with one, the last changed first.
+// Files: what others share with one, the last changed first. Straight from
+// the answer, not through useFiles: something left is still shared with
+// one, and its tile then opens Shared, where it can be added again.
 export function Shared({ data }: SectionProps) {
   if (!data.shared?.length) return null
   return (
@@ -68,11 +71,11 @@ export function Shared({ data }: SectionProps) {
       <Head id="hma-shared" title="Shared with you" href="/files/shared" link="All" />
       <ul className="hma-tiles two">
         {data.shared.slice(0, 4).map((it) => (
-          <li key={it.id}><Link href={it.path ? fileHref(it.path) : '/files/shared'} data-surface="card" className="hma-tile" data-tip={folderOf(it.path) || undefined}>
+          <MenuRow key={it.id} it={it}><Link href={it.path ? fileHref(it.path) : '/files/shared'} data-surface="card" className="hma-tile" data-tip={folderOf(it.path) || undefined}>
             <FileMark it={it} size={40} />
             <span className="hm-two"><span className="hm-name">{it.name}</span><span className="hm-sub">{it.owner} · {since(it.mtime)}</span><WhereLine path={it.path} /></span>
             <Avatar name={it.owner || '?'} size={24} />
-          </Link></li>
+          </Link></MenuRow>
         ))}
       </ul>
     </section>
@@ -82,16 +85,18 @@ export function Shared({ data }: SectionProps) {
 // Files: one's favourites, folders first; where each is shows as its
 // tooltip on a computer and as its second line on a touch screen.
 export function Favourites({ data }: SectionProps) {
-  if (!data.favourites?.length) return null
+  // One taken out of them in the menu goes at once.
+  const favourites = useFiles()(data.favourites ?? []).filter((it) => it.favourite)
+  if (!favourites.length) return null
   return (
     <section className="hm-sec" aria-labelledby="hma-fav">
       <Head id="hma-fav" title="Favourites" href="/files/favourites" link="All" />
       <ul className="hma-tiles">
-        {data.favourites.slice(0, 8).map((it) => (
-          <li key={it.id}><Link href={fileHref(it.path)} data-surface="card" className="hma-tile small" data-tip={folderOf(it.path)}>
+        {favourites.slice(0, 8).map((it) => (
+          <MenuRow key={it.id} it={it}><Link href={fileHref(it.path)} data-surface="card" className="hma-tile small" data-tip={folderOf(it.path)}>
             <FileMark it={it} size={32} />
             <span className="hm-two"><span className="hm-name">{it.name}</span><WhereLine path={it.path} /></span>
-          </Link></li>
+          </Link></MenuRow>
         ))}
       </ul>
     </section>

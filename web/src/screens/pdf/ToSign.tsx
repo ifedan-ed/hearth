@@ -12,7 +12,7 @@ import { FlatRows, Head } from '../files/Lists'
 import { needsApi } from './needs'
 
 export default function ToSign() {
-  const { data, error } = useData(() => needsApi.toSign())
+  const { data, error, reload } = useData(() => needsApi.toSign())
   useUsable(data !== null || error !== null)
   return (
     <div className="files-main">
@@ -35,7 +35,7 @@ export default function ToSign() {
           ))}
         </div>
       )}
-      {data && ((data.files ?? []).length > 0 || !(data.requests ?? []).length) && <FlatRows title="Needs my signature" items={data.files ?? []} empty="Nothing waits for your signature" />}
+      {data && ((data.files ?? []).length > 0 || !(data.requests ?? []).length) && <FlatRows title="Needs my signature" items={data.files ?? []} empty="Nothing waits for your signature" reload={() => void reload()} />}
     </div>
   )
 }

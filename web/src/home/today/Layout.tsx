@@ -10,8 +10,7 @@ import { mdiTune } from '../glyphs'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import type { LayoutProps } from '../load'
-import { daysOff, dueDate, FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, useUpload } from '../parts'
-import '../home.css'
+import { daysOff, dueDate, FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, useUpload } from '../parts'
 import './today.css'
 
 // The question "Summarise my day" puts to the Copilot.
@@ -32,6 +31,7 @@ export default function TodayLayout({ boot, data, sections, steps, reload, custo
   const now = new Date()
   const slot = (name: string) => <Slot name={name} sections={sections} boot={boot} data={data} reload={reload} />
   return (
+    <FileMenus reload={reload}>
     <div className="hm hmc" {...upload.area}>
       <div className="hm-wrap">
         <header className="hmc-hero">
@@ -53,5 +53,6 @@ export default function TodayLayout({ boot, data, sections, steps, reload, custo
         <div className="hmc-foot">{slot('foot')}</div>
       </div>
     </div>
+    </FileMenus>
   )
 }

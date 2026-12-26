@@ -14,6 +14,7 @@ import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { useFileMenu, useRowMenu, type FileMenu, type FileRef } from './filemenu'
 import { basename, iconOf, kindOf, parent, routeOf } from './paths'
 import { signature, usePlace } from './place'
 
@@ -69,19 +70,26 @@ export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boo
 // on a phone goes under the text instead of squeezing it (files.css).
 // id marks the row for the tab's place (place.ts). href: where the
 // item opens, its name a link there (a new tab opens it too); onOpen
-// runs before a plain click goes there.
-function Row({ id, name, isDir, mime, sub, at, href, onOpen, stack, children }: {
-  id: number; name: string; isDir: boolean; mime: string; sub: string; at: string; href?: string; onOpen?: () => void; stack?: boolean; children?: React.ReactNode
+// runs before a plain click goes there. file: what Files' own menu is
+// about (filemenu.tsx), when the item has a place in one's tree.
+function Row({ id, name, isDir, mime, sub, at, href, onOpen, stack, menu, file, children }: {
+  id: number; name: string; isDir: boolean; mime: string; sub: string; at: string; href?: string; onOpen?: () => void; stack?: boolean; menu: FileMenu; file?: FileRef; children?: React.ReactNode
 }) {
+  const ways = useRowMenu(menu, file ?? { name })
   return (
-    <li className={stack ? 'shared-row shared-row-stack' : 'shared-row'} data-place={id}>
+    <li {...(file && ways.props)} className={stack ? 'shared-row shared-row-stack' : 'shared-row'} data-place={id}>
       <span className={`ficon ${kindOf(mime, isDir)}`}><Icon name={iconOf(mime, isDir)} /></span>
       <span className="shared-text">
         {href ? <Link className="shared-name" href={href} onClick={onOpen}>{name}</Link> : <span className="shared-name">{name}</span>}
         <span className="shared-sub">{sub}</span>
       </span>
       <span className="shared-when" title={when(at)}>{ago(at)}</span>
-      {children && <span className="shared-actions">{children}</span>}
+      {(children || file) && (
+        <span className="shared-actions">
+          {children}
+          {file && <IconButton icon="more" label={`Actions for ${name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); ways.show({ x: b.left, y: b.bottom + 4 }) }} />}
+        </span>
+      )}
     </li>
   )
 }
@@ -99,6 +107,8 @@ function useTabPlace(ids: number[] | null) {
 const hrefAt = (p: string, s: { isDir: boolean; fileId: number }) => (s.isDir ? routeOf(p)
   : `${routeOf(parent(p))}?open=${s.fileId}&name=${encodeURIComponent(basename(p))}`)
 
+const openAt = (it: { path: string; isDir: boolean; id: number }) => navigate(hrefAt(it.path, { isDir: it.isDir, fileId: it.id }))
+
 // WithYou lists what reaches one. Something not in one's files (removed
 // from them, or waiting because one adds shares by hand: Settings, Files)
 // has Add to My files, which puts it
@@ -108,6 +118,7 @@ function WithYou() {
   const { data, error, reload } = useData(() => api<Schemas['IncomingOutputBody']>('GET', '/shares/with-me'))
   useUsable(data !== null || !!error)
   const list: Incoming[] | null = data?.shares ?? null
+  const menu = useFileMenu(() => void reload(), openAt)
   const tabPlace = useTabPlace(useMemo(() => list?.map((s) => s.shareId) ?? null, [list]))
   const place = useAction(async (s: Incoming) => {
     const it = await api<Schemas['FileItem']>('POST', `/shares/${s.shareId}/place`)
@@ -126,11 +137,13 @@ function WithYou() {
         {list.map((s) => (
           <Row key={s.shareId} id={s.shareId} name={s.name} isDir={s.isDir} mime={s.mime} at={s.sharedAt}
             sub={`${s.ownerName} · ${roleName[s.role]}`} stack={!s.path}
+            menu={menu} file={s.path || s.open ? { id: s.fileId, name: s.name, path: s.path || s.open } : undefined}
             href={s.path || s.open ? hrefAt(s.path || s.open!, s) : undefined} onOpen={() => tabPlace.leave(s.shareId)}>
             {!s.path && <Button icon="plus" busy={place.busy} onClick={() => void place.run(s)}>Add to My files</Button>}
           </Row>
         ))}
       </ul>
+      {menu.element}
     </>
   )
 }
@@ -143,6 +156,7 @@ function ByYou({ links }: { links: boolean }) {
   // The tab's rows: links (public and mailed) or shares with people.
   const list = useMemo(() => data?.shares.filter((s) => (s.type === 'link' || s.type === 'email') === links) ?? null, [data, links])
   const tabPlace = useTabPlace(useMemo(() => list?.map((s) => s.id) ?? null, [list]))
+  const menu = useFileMenu(() => void reload(), openAt)
   const remove = useAction(async (s: Share) => {
     const what = s.type === 'link' ? 'Delete this link? It stops working at once.' : `Stop sharing ${s.name} with ${s.withName}?`
     if (!(await ask(what, s.type === 'link' ? 'Delete link' : 'Stop sharing'))) return
@@ -164,7 +178,8 @@ function ByYou({ links }: { links: boolean }) {
       <ErrorText error={remove.error} />
       <ul className="shared-list" aria-label={links ? 'Links' : 'Shared by you'}>
         {list.map((s) => (
-          <Row key={s.id} id={s.id} name={s.name} isDir={s.isDir} mime="" at={s.createdAt} sub={subOf(s)} href={s.path ? hrefAt(s.path, s) : undefined} onOpen={() => tabPlace.leave(s.id)}>
+          <Row key={s.id} id={s.id} name={s.name} isDir={s.isDir} mime="" at={s.createdAt} sub={subOf(s)} href={s.path ? hrefAt(s.path, s) : undefined} onOpen={() => tabPlace.leave(s.id)}
+            menu={menu} file={s.path ? { id: s.fileId, name: s.name, path: s.path } : undefined}>
             {s.url && <IconButton icon="copy" label={`Copy link to ${s.name}`} onClick={() => {
               void navigator.clipboard?.writeText(s.url!).then(() => toast('Link copied'), () => {})
             }} />}
@@ -173,6 +188,7 @@ function ByYou({ links }: { links: boolean }) {
           </Row>
         ))}
       </ul>
+      {menu.element}
     </>
   )
 }

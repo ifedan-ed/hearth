@@ -8,7 +8,7 @@ import { device } from '../../lib/format'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { activityLine, bytes, clock, dayName, daysOff, distinct, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, kindNames, None, shortDate, since, StorageBar, taskHref } from '../parts'
+import { activityLine, bytes, clock, dayName, daysOff, distinct, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, kindNames, MenuRow, None, shortDate, since, StorageBar, taskHref } from '../parts'
 
 // Panel is one section of the overview: a bordered box with its name, an
 // optional note (a count that needs attention) and one link.
@@ -54,6 +54,8 @@ export function Activity({ boot, data }: SectionProps) {
   )
 }
 
+const Shown = ({ s, href }: { s: { name: string; isDir: boolean }; href: string }) => <Link href={href} className="hmb-item"><FileMark it={s} size={24} /><span className="hm-name">{s.name}</span></Link>
+
 // Files: what one shares, with whom, since when.
 export function Sharing({ data }: SectionProps) {
   const list = data.sharing?.newest ?? []
@@ -65,7 +67,8 @@ export function Sharing({ data }: SectionProps) {
           <tbody>
             {list.slice(0, 5).map((s) => (
               <tr key={s.id}>
-                <td><Link href={s.path ? fileHref(s.path) : '/files'} className="hmb-item"><FileMark it={s} size={24} /><span className="hm-name">{s.name}</span></Link></td>
+                {/* What is told of a share is where its item is, not the item: the menu asks for it. */}
+                {s.path ? <MenuRow as="td" it={{ name: s.name, path: s.path }}><Shown s={s} href={fileHref(s.path)} /></MenuRow> : <td><Shown s={s} href="/files" /></td>}
                 <td>{s.type === 'link' ? <span className="hmb-with"><Glyph d={mdiLink} size={16} />Public link</span> : <span className="hmb-with">{s.withName || s.with}</span>}</td>
                 <td className="num hm-muted">{shortDate(new Date(s.createdAt))}</td>
               </tr>

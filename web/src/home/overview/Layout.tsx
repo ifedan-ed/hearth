@@ -11,8 +11,7 @@ import { mdiTune } from '../glyphs'
 import { device } from '../../lib/format'
 import { Link } from '../../lib/router'
 import type { LayoutProps } from '../load'
-import { bytes, FirstSteps, fresh, Glyph, kindNames, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
-import '../home.css'
+import { bytes, FileMenus, FirstSteps, fresh, Glyph, kindNames, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
 import './overview.css'
 
 export default function OverviewLayout({ boot, data, sections, steps, reload, customize, embedded }: LayoutProps) {
@@ -30,6 +29,7 @@ export default function OverviewLayout({ boot, data, sections, steps, reload, cu
     'upcoming-events': !!data.events?.length, tasks: !!data.tasks?.length, teams: !!data.teams?.length }
   const shown = (isNew ? sections.filter((s) => has[s.id] ?? true) : sections).filter((s) => !embedded || s.id !== 'devices')
   return (
+    <FileMenus reload={reload}>
     <div className={`hm hmb${embedded ? ' embedded' : ''}`} {...upload.area}>
       <div className="hm-wrap">
         {!embedded && <>
@@ -56,5 +56,6 @@ export default function OverviewLayout({ boot, data, sections, steps, reload, cu
         <div className="hmb-grid"><Slot name="grid" sections={shown} boot={boot} data={data} reload={reload} /></div>
       </div>
     </div>
+    </FileMenus>
   )
 }

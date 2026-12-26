@@ -2,10 +2,10 @@
 // touch screen, the menu key or Shift+F10, or the row's … button. Its own
 // chunk, fetched when a menu is first opened. What it offers goes by the
 // chat's kind; the same actions are in Chat details.
-import { useRef, type MouseEvent } from 'react'
 import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
-import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { HeldMenu } from '../../ui/heldmenu'
+import type { MenuAction } from '../../ui/rowmenu'
 import { toast } from '../../ui/ui'
 import { deleteChat, deleteForEveryone, leaveChat } from './deletechat'
 import { hide, setFavourite, setMuted } from './panels'
@@ -35,18 +35,5 @@ export default function ListMenu({ room, at, me, open, close }: { room: Room; at
     { label: 'Delete chat', icon: 'trash', danger: true, run: () => void deleteChat(room, open) },
     { label: 'Delete for everyone', icon: 'trash', danger: true, hidden: room.kind !== 'group' || room.role !== 'owner', run: () => void deleteForEveryone(room, open) },
   ]
-  // The menu of a press and hold comes up under the finger. What lifting it
-  // brings to the page behind the menu (a click, Android's own long press)
-  // is no press outside: only one that began there closes it.
-  const pressed = useRef(false)
-  const guard = (e: MouseEvent) => {
-    if (pressed.current || (e.target as Element).className !== 'menu-scrim') return
-    e.preventDefault()
-    e.stopPropagation()
-  }
-  return (
-    <div onPointerDownCapture={() => (pressed.current = true)} onClickCapture={guard} onContextMenuCapture={guard}>
-      <RowMenu at={at} actions={actions} close={close} />
-    </div>
-  )
+  return <HeldMenu at={at} actions={actions} close={close} />
 }

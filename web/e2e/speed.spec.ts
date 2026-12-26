@@ -44,9 +44,9 @@ test('time to a usable screen', async ({ page, baseURL }, info) => {
   expect(cold.usableMs).toBeLessThan(1500)
   // Signed in, Home needs the page (its data comes in the page), its
   // script (with the bundler's runtime) and style, the layout's own chunk
-  // and styles, the layouts' shared chunk and styles, and the small
-  // helpers chunk ("common": Home takes dropped files with its
-  // lib/filedrop.ts): 9 (docs/performance.md, "Home's three layouts").
+  // and styles, the layouts' shared chunk, the small helpers chunk
+  // ("common": Home takes dropped files with its lib/filedrop.ts) and the
+  // ways in to a file's menu: 9 (docs/performance.md, "A file's menu").
   expect(home.requests).toBeLessThanOrEqual(9)
   // After it: the header's menus, fetched at idle, and nothing else: their
   // script and style, and "common" when the screen did not load it

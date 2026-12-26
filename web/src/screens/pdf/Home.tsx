@@ -13,6 +13,7 @@ import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
 import { folderOf, pdfApi, size, type FileNode } from './api'
 import { ConvertDialog, MergeDialog, NewPdf } from './Dialogs'
+import { FileRow, useFileMenu } from '../files/filemenu'
 import { PickFolder } from '../files/PickFolder'
 
 type Tool = 'new' | 'merge' | 'convert' | ''
@@ -46,8 +47,12 @@ function Recent({ tool }: { tool: Tool }) {
   const [recent, setRecent] = useState<FileNode[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [folder, setFolder] = useState('')
-  useEffect(() => { pdfApi.recent().then((r) => setRecent(r.files), setError) }, [])
+  const load = () => void pdfApi.recent().then((r) => setRecent(r.files), setError)
+  useEffect(load, [])
   const open = (id: number) => navigate(pdfHref(id))
+  // Files' own menu on each.
+  const menu = useFileMenu(load, (it) => open(it.id))
+  const files = recent && menu.fix(recent)
   const close = () => { setFolder(''); navigate('/pdf', true) }
   return (
     // On a phone the navigation (and its New PDF) is folded away, so the
@@ -55,16 +60,17 @@ function Recent({ tool }: { tool: Tool }) {
     <Page title="Recent PDFs" action={<span className="only-phone"><Button kind="primary" icon="plus" onClick={() => navigate('/pdf?tool=new')}>New PDF</Button></span>}>
       <div className="pdf-home">
         <ErrorText error={error} />
-        {recent === null ? <Loading /> : recent.length === 0 ? <Empty icon="pdf" text="No PDFs yet" /> : (
+        {files === null ? <Loading /> : files.length === 0 ? <Empty icon="pdf" text="No PDFs yet" /> : (
           <ul className="pdf-recent">
-            {recent.map((f) => (
-              <li key={f.id}><Link href={pdfHref(f.id)}>
+            {files.map((f) => (
+              <FileRow key={f.id} menu={menu} file={f}><Link href={pdfHref(f.id)}>
                 <Icon name="pdf" size={24} /><span className="pdf-recent-name">{f.name}</span>
                 <span className="muted">{folderOf(f.path)}</span><span className="muted">{size(f.size)}</span>
-              </Link></li>
+              </Link></FileRow>
             ))}
           </ul>
         )}
+        {menu.element}
       </div>
       {tool === 'new' && !folder && <PickFolder title="New PDF in" action="Here" onClose={close} onPick={setFolder} />}
       {tool === 'new' && folder && <NewPdf folder={folder} onClose={close} onDone={(it) => open(it.id)} />}

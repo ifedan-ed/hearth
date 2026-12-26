@@ -6,7 +6,7 @@ import type { CSSProperties } from 'react'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileCover, folderOf, Glyph, Head, None, since, taskHref, touchLine, until, useUnread, WhereLine } from '../parts'
+import { clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileCover, folderOf, Glyph, Head, MenuRow, None, since, taskHref, touchLine, until, useFiles, useUnread, WhereLine } from '../parts'
 
 // Calendar: the coming event large, with how long until it starts, then
 // the ones after it.
@@ -109,13 +109,14 @@ export function Notes({ data }: SectionProps) {
 
 // Files: the files one was working on, as pictures.
 export function Files({ boot, data }: SectionProps) {
-  if (!data.recentFiles?.length) return null
+  const files = useFiles()(data.recentFiles ?? [])
+  if (!files.length) return null
   return (
     <section className="hmc-card" data-surface="card" aria-labelledby="hmc-files">
       <Head id="hmc-files" title="Pick up where you left off" href="/files/recent" link="Files" />
       <ul className="hmc-covers">
-        {data.recentFiles.slice(0, 5).map((it) => (
-          <li key={it.id}><Link href={fileHref(it.path)} className="hmc-cover" data-tip={folderOf(it.path)}><FileCover it={it} /><span className="hm-name">{it.name}</span><span className="hm-sub">{touchLine(it, boot.user!.username)}</span><WhereLine path={it.path} /></Link></li>
+        {files.slice(0, 5).map((it) => (
+          <MenuRow key={it.id} it={it}><Link href={fileHref(it.path)} className="hmc-cover" data-tip={folderOf(it.path)}><FileCover it={it} /><span className="hm-name">{it.name}</span><span className="hm-sub">{touchLine(it, boot.user!.username)}</span><WhereLine path={it.path} /></Link></MenuRow>
         ))}
       </ul>
     </section>

@@ -11,39 +11,35 @@ import { useUsable } from '../../lib/usable'
 import { useMedia } from '../../lib/media'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
-import { currentBoot, offered } from '../../lib/boot'
+import { currentBoot } from '../../lib/boot'
 import { whenIdle } from '../../lib/idle'
-import { lazyScreen, type Badge, type NewFileContext, type NewFileEntry, type SelectionAction } from '../../shell/modules'
+import { lazyScreen, type Badge, type NewFileContext, type NewFileEntry } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { useRetryOnline } from '../../lib/online'
 import { NoAccess } from '../../shell/noaccess'
-import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
+import { Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details } from './Details'
-import { viewable } from './viewerKinds'
+import { extractable, opensHere, useItemWork } from './itemWork'
 import { askFolder, forget, keep, rest, seen, unchanged } from './listings'
 import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
 import { seedLinks, wantLinks } from './links'
-import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { FileIcon, FolderPicker, NameDialog, ShareMark, VirusMark } from './parts'
-import { basename, crumbs, folderWords, isArchive, join, kindOf, parent, pathOf, routeOf, size, uniqueName } from './paths'
+import { RowMenu } from '../../ui/rowmenu'
+import { FileIcon, NameDialog, ShareMark, VirusMark } from './parts'
+import { basename, crumbs, folderWords, join, kindOf, parent, pathOf, routeOf, size, uniqueName } from './paths'
 import { carriesFiles } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
 import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './uploads'
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
 import { editPictures, makeOfPictures } from './pictureActions'
-import { mayRequest, maySign, requestHref } from '../signing/request'
+import { mayRequest, requestHref } from '../signing/request'
 import { signature, usePlace } from './place'
 import { choose, isTimeline, loadMarks, saveMarks, settle } from './timelines'
 import { stickyHead } from './sticky'
-import { immichApi, isMedia } from '../immich/api'
 
 // An end-to-end folder has its own view, loaded only when one is opened.
 const E2EEBrowser = lazy(() => import('./E2EEBrowser'))
 const FilesTimeline = lazyScreen(() => import('../photos/FilesTimeline'))
-// Compress and Extract (archives/), loaded when one is chosen.
-const CompressDialog = lazy(() => import('./archives/Compress').then((m) => ({ default: m.CompressDialog })))
-const ExtractDialog = lazy(() => import('./archives/Extract').then((m) => ({ default: m.ExtractDialog })))
 // The path as text in place of the crumbs (Ctrl+L, a press on the bar;
 // computers only): its own chunk, fetched the first time it is opened.
 const PathField = lazy(() => import('./PathField'))
@@ -100,9 +96,6 @@ export function sortItems(items: Item[], key: SortKey, asc: boolean): Item[] {
 const GONE = 'It is no longer here'
 const UNREAD = 'The folder could not be read'
 
-// extractable: an archive Files can extract (not in an end-to-end folder).
-const extractable = (it: Item) => !it.isDir && !it.crypt && isArchive(it.name)
-
 // uploader is the Files frame's (Files.tsx); onReloadable hands it the
 // folder's reload, so files that land are listed.
 export function Browser({ path, setQuota, uploader, onReloadable }: { path: string; setQuota: (q: Quota) => void; uploader: Uploader; onReloadable: (reload: () => void) => void }) {
@@ -150,13 +143,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; item: Item } | null>(null)
   const [viewing, setViewing] = useState<Item | null>(null)
   const registry = useRegistry()
-  // Shared and Details offer Open only for a readable file. The registry
-  // also accepts unknown formats for a download-only screen.
-  const reader = useCallback((it: Item) => {
-    if (it.isDir || it.crypt || it.virus || !can(it, P.read)) return
-    const opener = registry.openWith(it)
-    if (opener?.id !== 'viewer' || viewable(it)) return opener
-  }, [registry])
+  const reader = useCallback((it: Item) => opensHere(registry, it), [registry])
   // Marks other modules put on rows (PDF's "Sign"), asked for once per
   // listing, after it is shown, so the list never waits for them.
   const [badges, setBadges] = useState<Map<number, Badge[]>>(new Map())
@@ -193,13 +180,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // A New menu entry's own dialog (a module's, such as Office's new
   // document), open over the folder.
   const [newDialog, setNewDialog] = useState<NewFileEntry | null>(null)
-  // A selection action's dialog (Pictures' batch actions), with the items
-  // it was started on.
-  const [selAction, setSelAction] = useState<{ action: SelectionAction; items: Item[] } | null>(null)
   // Rename with more than one selected (RenameMany).
   const [renaming, setRenaming] = useState<Item[] | null>(null)
-  // Compress or Extract, with the items it was started on.
-  const [archiving, setArchiving] = useState<{ kind: 'compress' | 'extract'; items: Item[] } | null>(null)
   const [details, setDetails] = useState<Item | null>(null)
   // Match the exact mount as well as the file, so a refresh that removed
   // a grant or replaced a file never hands the opener an old selection.
@@ -222,7 +204,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   }, [viewing])
   // The details' section to open at: Sharing from a row's share button.
   const [detailsAt, setDetailsAt] = useState<string | undefined>(undefined)
-  const [dialog, setDialog] = useState<null | { kind: 'mkdir' } | { kind: 'rename'; item: Item } | { kind: 'move' | 'copy'; items: Item[] }>(null)
+  const [dialog, setDialog] = useState<null | { kind: 'mkdir' }>(null)
   // The organisation's encryption policy for folders made at the top of
   // one's files (O4; the server refuses a plain one under "required"),
   // and New folder's switch, on by default under it.
@@ -576,8 +558,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const source = useMemo(() => arraySource(sorted, (it) => it.id), [sorted])
   const filesKeys = (e: KeyboardEvent, i: number) => {
     const cur = sorted[i]
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedRef.current.length) { void remove(selectedRef.current); return true }
-    if (e.key === 'F2' && cur && can(cur, P.update | P.delete)) { setDialog({ kind: 'rename', item: cur }); return true }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedRef.current.length) { void work.remove(selectedRef.current); return true }
+    if (e.key === 'F2' && cur && can(cur, P.update | P.delete)) { work.rename(cur); return true }
   }
   // The file a link of another screen selected (?select=): while it alone is
   // selected, a phone's Back leads to that screen.
@@ -664,72 +646,19 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sorted, revealTick])
 
-  const remove = async (list: Item[]) => {
-    if (!list.length) return
-    const what = list.length === 1 ? list[0].name : `${list.length} items`
-    if (!(await ask(`Delete ${what}?`, 'Delete'))) return
-    try {
-      list = await now(list)
-    } catch (e) {
-      return toast((e as Error).message)
-    }
-    // Gone from the list at once; anything the server refuses comes back.
-    const ids = new Set(list.map((i) => i.id))
-    setItems((xs) => xs?.filter((x) => !ids.has(x.id)) ?? null)
-    sel.clear()
-    let failed = 0
-    let refusal: ApiError | null = null
-    for (const it of list) {
-      await filesApi.remove(it.path).then(() => forget(it.path), (e) => {
-        failed++
-        if (!refusal && e instanceof ApiError) refusal = e
-      })
-    }
-    // One refused: the server's own words (the top of a space's library
-    // says to delete or leave the space, with a way there).
-    const why = failed === 1 && list.length === 1 ? (refusal as ApiError | null) : null
-    const space = typeof why?.details?.space === 'string' && why.details.space ? why.details.space : ''
-    if (why) toast(why.message, space ? { label: 'Open space', run: () => navigate(`/spaces/${space}`) } : undefined)
-    else toast(failed ? `${failed} could not be deleted` : `${what} moved to the trash`)
-    if (failed) void reload()
-  }
-
-  // patch changes one item on screen.
-  const patch = (id: number, p: Partial<Item>) => setItems((xs) => xs?.map((x) => (x.id === id ? { ...x, ...p } : x)) ?? null)
-
-  // Starred at once; put back if the server refuses.
-  const favourite = async (it: Item) => {
-    try {
-      it = (await now([it]))[0]
-      patch(it.id, { favourite: !it.favourite })
-      await filesApi.favourite(it.path, !it.favourite)
-    } catch (e) {
-      patch(it.id, { favourite: it.favourite })
-      toast(e instanceof ApiError ? e.message : 'Not saved')
-    }
-  }
-
-  const transfer = async (kind: 'move' | 'copy', list: Item[], to: string) => {
-    list = await now(list)
-    // Only copies need an available name. A move keeps its name and the
-    // server refuses a collision, without listing the destination again.
-    const taken = kind === 'copy' ? (to === dir ? shown.current ?? [] : (await filesApi.list(to)).children).map((i) => i.name) : null
-    for (const it of list) {
-      if (taken) {
-        const name = uniqueName(it.name, taken)
-        taken.push(name)
-        await filesApi.copy(it.path, join(to, name))
-      } else if (parent(it.path) !== to) {
-        await filesApi.move(it.path, join(to, it.name))
-        forget(it.path)
-      }
-    }
-    // A folder asked for early may be the one they went to.
-    rest(null)
-    toast(`${list.length === 1 ? list[0].name : `${list.length} items`} ${kind === 'move' ? 'moved' : 'copied'}`)
-    sel.clear()
-    void reload()
-  }
+  // The row menu, its work and its dialogs (itemWork.tsx), on this folder's
+  // rows: each is found again in the folder's answer before it is changed.
+  const work = useItemWork({
+    dir, now, open, reload: () => void reload(), done: sel.clear,
+    names: () => shown.current?.map((i) => i.name),
+    details: (it, section) => {
+      if (section) setDetailsAt(section)
+      setDetails(it)
+    },
+    patch: (id, p) => setItems((xs) => xs?.map((x) => (x.id === id ? { ...x, ...p } : x)) ?? null),
+    drop: (ids) => setItems((xs) => xs?.filter((x) => !ids.has(x.id)) ?? null),
+  })
+  const { pane, starts, withNow } = work
 
   const onDrop = async (e: DragEvent, into = dir) => {
     e.preventDefault()
@@ -742,60 +671,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       // The items the drag began on, not what has their paths now.
       const held = dragged.current.filter((i) => paths.includes(i.path))
       const list = held.length ? held : (items ?? []).filter((i) => paths.includes(i.path))
-      if (into !== dir && !paths.includes(into)) await transfer('move', list, into).catch((err) => toast(err.message))
+      if (into !== dir && !paths.includes(into)) await work.relocate('move', list, into).catch((err) => toast(err.message))
       return
     }
     await send(fromDrop(captureDrop(e.dataTransfer)), into)
-  }
-
-  // withNow opens a dialog over these items as the folder has them now.
-  const withNow = (on: Item[], open: (items: Item[]) => void) => void now(on).then(open, (e: Error) => toast(e.message))
-  // pane opens an item's details, at a section of theirs when named.
-  const pane = (it: Item, section?: string) => withNow([it], ([x]) => {
-    if (section) setDetailsAt(section)
-    setDetails(x)
-  })
-  // starts turns a selection action into a menu or bar entry that opens
-  // its dialog over these items.
-  const starts = (on: Item[]) => (a: SelectionAction) => ({ label: a.label, icon: a.icon, run: () => withNow(on, (items) => setSelAction({ action: a, items })) })
-  const actions = (it: Item): MenuAction[] => [
-    { label: 'Open', icon: it.isDir ? 'folder' : 'file', run: () => open(it) },
-    { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
-    // On a phone the row has no Share button of its own.
-    { label: 'Share', icon: 'userPlus', run: () => pane(it, 'sharing') },
-    { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
-    { label: 'Details', icon: 'info', run: () => pane(it) },
-    // A folder of audio files as one audiobook in the Library: opening
-    // it in the reader adds it (the server says so when it has no audio).
-    // Not in end-to-end folders: the server cannot read them.
-    { label: 'Add to Library', icon: 'book', hidden: !it.isDir || !!it.crypt || !offered('reader'), run: () => navigate('/reader/' + it.id) },
-    // A person's own Immich (Settings, Immich): a picture or video sent
-    // there as a new asset.
-    { label: 'Send to Immich', icon: 'upload', hidden: !immich || it.isDir || !!it.crypt || !isMedia(it.mime), run: () => void sendToImmich(it) },
-    'sep',
-    { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename', item: it }), hidden: !can(it, P.update) && !can(it, P.delete) },
-    { label: 'Move', icon: 'move', run: () => setDialog({ kind: 'move', items: [it] }), hidden: !can(it, P.delete) },
-    { label: 'Copy', icon: 'copy', run: () => setDialog({ kind: 'copy', items: [it] }) },
-    // Not in end-to-end folders: the server cannot read them.
-    { label: 'Compress', icon: 'archive', hidden: !!it.crypt, run: () => withNow([it], (items) => setArchiving({ kind: 'compress', items })) },
-    { label: 'Extract', icon: 'unarchive', hidden: !extractable(it), run: () => withNow([it], (items) => setArchiving({ kind: 'extract', items })) },
-    // A PDF's pages as pictures: the workspace's tool, open at once.
-    { label: 'Make pictures', icon: 'pictures', hidden: !currentBoot()?.pdf || !!it.crypt || it.mime !== 'application/pdf', run: () => navigate(`/pdf/${it.id}?tool=images`) },
-    { label: 'Sign', icon: 'signature', hidden: !maySign(it), run: () => navigate(`/pdf/signing/sign?file=${it.id}`) },
-    { label: 'Request signatures', icon: 'send', hidden: !mayRequest(it), run: () => navigate(requestHref(it.id)) },
-    // Pictures' actions and the modules' on one file (Office's Repair a copy).
-    ...[...editPictures([it]), ...makeOfPictures([it]), ...registry.selectionActions([it])].map(starts([it])),
-    { label: it.mount === 'share' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
-  ]
-
-  const immich = !!currentBoot()?.immichSend
-  const sendToImmich = async (it: Item) => {
-    try {
-      const r = await immichApi.send(it.id)
-      toast(r.already ? 'Already in Immich' : 'Sent to Immich')
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Not sent')
-    }
   }
 
   const rowMenu = (e: MouseEvent, it: Item) => {
@@ -843,14 +722,14 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // four and puts the rest in More, where the danger item goes last
     // (docs/design-system.md, "Menus").
     ...[...editPictures(selected), ...more.filter((a) => a.order < 70)].map(starts(selected)),
-    { label: 'Move', icon: 'move', hidden: !deletable, run: () => setDialog({ kind: 'move', items: selected }) },
-    { label: 'Copy', icon: 'copy', run: () => setDialog({ kind: 'copy', items: selected }) },
-    { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => withNow(selected, (items) => setArchiving({ kind: 'compress', items })) },
-    { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => withNow(selected, (items) => setArchiving({ kind: 'extract', items })) },
+    { label: 'Move', icon: 'move', hidden: !deletable, run: () => work.send('move', selected) },
+    { label: 'Copy', icon: 'copy', run: () => work.send('copy', selected) },
+    { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => work.archive('compress', selected) },
+    { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => work.archive('extract', selected) },
     ...[...makeOfPictures(selected), ...more.filter((a) => a.order >= 70)].map(starts(selected)),
     { label: 'Request signatures', icon: 'send', hidden: selected.length !== 1 || !mayRequest(selected[0]), run: () => navigate(requestHref(selected[0].id)) },
     { label: 'Rename', icon: 'pencil', hidden: selected.length < 2 || !deletable, run: () => withNow(selected, setRenaming) },
-    { label: 'Delete', icon: 'trash', danger: true, hidden: !deletable, run: () => void remove(selected) },
+    { label: 'Delete', icon: 'trash', danger: true, hidden: !deletable, run: () => void work.remove(selected) },
     { label: 'Details', icon: 'info', hidden: selected.length !== 1, run: () => pane(selected[0]) },
   ]
   // Sorting, the list's first row: the selection bar takes its place
@@ -990,7 +869,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
               <span className="fmeta c-date" role="gridcell" title={when(it.mtime)}>{ago(it.mtime)}</span>
               <IconButton icon="userPlus" label={`Share ${it.name}`} tabIndex={-1} className="icon-btn c-share" onClick={(e) => { e.stopPropagation(); pane(it, 'sharing') }} />
               <button className={`fav c-fav${it.favourite ? ' on' : ''}`} tabIndex={-1} aria-label={it.favourite ? `Unfavourite ${it.name}` : `Favourite ${it.name}`} aria-pressed={it.favourite}
-                onClick={(e) => { e.stopPropagation(); void favourite(it) }}><Icon name="star" size={18} filled={it.favourite} /></button>
+                onClick={(e) => { e.stopPropagation(); void work.favourite(it) }}><Icon name="star" size={18} filled={it.favourite} /></button>
               <IconButton icon="more" label={`Actions for ${it.name}`} tabIndex={-1} onClick={(e) => rowMenu(e, it)} />
             </div>
           ) })}
@@ -1017,7 +896,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       {dragging && <DropOverlay text={`Upload to ${folderWords(dropOn ?? dir)}`} />}
       <ErrorText error={error} />
 
-      {menu && <RowMenu at={menu.at} actions={actions(menu.item)} close={() => setMenu(null)} />}
+      {menu && <RowMenu at={menu.at} actions={work.actions(menu.item)} close={() => setMenu(null)} />}
       {toolsMenu && <RowMenu at={toolsMenu} close={() => setToolsMenu(null)} actions={[
         { label: 'Select', icon: 'select', run: sel.enter, hidden: sorted.length === 0 || view === 'timeline' },
         ...views.map((v) => ({ label: v.label, icon: v.icon, run: () => setViewMode(v.id), hidden: !narrowest || v.id === view })),
@@ -1026,10 +905,6 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       {newMenu && <RowMenu at={newMenu} actions={registry.newFile(currentBoot()).map((n) => ({ label: n.label, icon: n.icon, run: () => (n.dialog ? setNewDialog(n) : n.run?.(newContext)) }))} close={() => setNewMenu(null)} />}
       {newDialog?.dialog && <Suspense fallback={null}><newDialog.dialog folder={dir} onDone={(it) => { setNewDialog(null); made(it); open(it) }} onClose={() => setNewDialog(null)} /></Suspense>}
       {renaming && <Suspense fallback={null}><RenameMany items={renaming} dir={dir} names={(items ?? []).map((i) => i.name)} onDone={() => void reload()} onClose={() => { setRenaming(null); sel.clear() }} /></Suspense>}
-      {archiving && <Suspense fallback={null}>{archiving.kind === 'compress'
-        ? <CompressDialog items={archiving.items} onDone={() => {}} onClose={() => { setArchiving(null); sel.clear() }} />
-        : <ExtractDialog items={archiving.items} onDone={() => {}} onClose={() => { setArchiving(null); sel.clear() }} />}</Suspense>}
-      {selAction && <Suspense fallback={null}><selAction.action.dialog items={selAction.items} onDone={() => void reload()} onClose={() => setSelAction(null)} /></Suspense>}
       {viewing && Opener && <Suspense fallback={null}><Opener item={viewing} items={sorted} onOpen={setViewing} onClose={() => closed(viewing)} onDetails={(it) => closed(it, true)} replace={pathOf(location.pathname) === viewing.path} /></Suspense>}
       {details && <Details key={details.id + (detailsAt ?? '')} item={listedDetails ?? details} section={detailsAt}
         opener={listedDetails && reader(listedDetails) ? { button: openButton, run: () => { backToDetails.current = true; open(listedDetails) } } : undefined}
@@ -1050,21 +925,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
           </div>
         )}
       </NameDialog>
-      <NameDialog open={dialog?.kind === 'rename'} title="Rename" action="Rename" initial={dialog?.kind === 'rename' ? dialog.item.name : ''}
-        isFile={dialog?.kind === 'rename' && !dialog.item.isDir}
-        onSave={async (name) => {
-          if (dialog?.kind !== 'rename' || name === dialog.item.name) return
-          const [it] = await now([dialog.item])
-          const to = join(parent(it.path), name)
-          // Keep the original row while the dialog shows progress.
-          // An immediate refresh can cancel a move still on the wire.
-          await filesApi.move(it.path, to)
-          forget(it.path)
-          patch(it.id, { name, path: to })
-        }} onClose={() => setDialog(null)} />
-      <FolderPicker open={dialog?.kind === 'move' || dialog?.kind === 'copy'} start={dir}
-        copy={dialog?.kind === 'copy'}
-        onPick={(to) => transfer(dialog?.kind === 'copy' ? 'copy' : 'move', dialog && 'items' in dialog ? dialog.items : [], to)} onClose={() => setDialog(null)} />
+      {work.elements}
     </div>
   )
 }

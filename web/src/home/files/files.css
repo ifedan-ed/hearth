@@ -1,3 +1,4 @@
+@import '../home.css';
 /* Home, "Files first" (home/files): a main column of files and a side
    column of the day; one column on a phone. */
 .hma-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
@@ -8,8 +9,8 @@
 .hma-side { gap: 28px; }
 
 .hma-rows li + li { border-top: 1px solid var(--hm-line); }
-.hma-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 250px) 72px; align-items: center; gap: 16px; min-height: 56px; padding: 0 8px; margin: 0 -8px; border-radius: var(--radius-sm); }
-.hma-row:hover { background: var(--surface-2); }
+.hma-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 250px) 72px; align-items: center; gap: 16px; min-height: 56px; padding: 0 44px 0 8px; margin: 0 -8px; border-radius: var(--radius-sm); }
+.hma-rows li:hover > .hma-row { background: var(--surface-2); }
 .hma-touch-m { display: none; }
 .hma-size { text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -17,7 +18,16 @@
 .hma-tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hma-tile { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 12px; border: 1px solid var(--hm-line); border-radius: var(--radius); }
 .hma-tile.small { min-height: 52px; gap: 10px; padding-left: 10px; }
-.hma-tile:hover { background: var(--surface-2); }
+.hma-tiles li:hover > .hma-tile { background: var(--surface-2); }
+/* The … button takes the end of the tile: the owner's picture gives way
+   (the owner is named under the item), and a name is cut before it. */
+.hma-tiles .file-more { right: 8px; }
+.hma-tiles li:hover > .hma-tile, .hma-tiles li:focus-within > .hma-tile { padding-right: 48px; }
+.hma-tiles li:hover .avatar, .hma-tiles li:focus-within .avatar { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .hma-tiles .hma-tile { padding-right: 52px; }
+  .hma-tiles .hma-tile .avatar { display: none; }
+}
 .hma-storage .hm-head { margin-bottom: 4px; }
 
 .hma-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 220px; border: 2px dashed var(--border-dark); border-radius: var(--radius); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }

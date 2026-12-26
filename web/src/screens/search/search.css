@@ -1,3 +1,4 @@
+@import '../../ui/filerow.css';
 /* The search page (SearchScreen.tsx): the field, the kinds beside the
    results (above them on a phone, in a row that scrolls sideways by
    itself) and the results as list rows of links. */
@@ -18,6 +19,8 @@
 .search-group { margin-bottom: 20px; }
 .search-list > li { padding: 0; }
 .search-list .list-main { color: var(--text); text-decoration: none; min-height: 56px; padding: 8px; }
+/* A file's row leaves its … button room. */
+.search-list > .file-row > .list-main { padding-right: 48px; }
 /* A passage by itself has room for two lines here. */
 .search-list .found-text > .found-passage { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .search-more { justify-content: center; margin-top: 16px; }

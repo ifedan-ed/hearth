@@ -4,7 +4,7 @@
 // one kind (Files, Mail, ...) lists all of its results a page at a time.
 // The choices are in the address, so back, forward and a reload keep
 // them; the pages loaded are not.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useKept } from '../../lib/kept'
 import { Link, navigate, useSearch } from '../../lib/router'
 import { useRegistry } from '../../shell/registry'
@@ -13,6 +13,8 @@ import { groupHref } from '../../shell/searchAll'
 import { Icon, useMoreIcons } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
+import { FileRow, useFileMenu, type FileMenu } from '../files/filemenu'
+import { placeOf, routeOf } from '../files/paths'
 import { contents, inContents } from './contents'
 import { isSince, keyOf, kindsOf, sinceOf, useFound, whens, type Found } from './found'
 import { recentSearches, remember } from './recent'
@@ -21,6 +23,11 @@ import './search.css'
 
 // PAGE is how many results one Load more brings.
 const PAGE = 20
+
+// A file found has Files' own menu (files/filemenu.tsx). The search is not
+// asked again after its work: the rows follow what was done (follow).
+const Menu = createContext<FileMenu | null>(null)
+const nothing = () => {}
 
 type Asking = { q: string; group?: string; when: string; ctx: SearchContext }
 
@@ -39,7 +46,9 @@ export default function SearchScreen({ boot }: ScreenProps) {
   // Results carry any app's icon.
   useMoreIcons(true)
   const asking = { q, group, when, ctx }
+  const menu = useFileMenu(nothing)
   return (
+    <Menu value={menu}>
     <AppFrame>
       <Page title="Search">
         <Field q={q} group={group} when={when} user={boot.user!.id} />
@@ -60,7 +69,9 @@ export default function SearchScreen({ boot }: ScreenProps) {
           </div>
         )}
       </Page>
+      {menu.element}
     </AppFrame>
+    </Menu>
   )
 }
 
@@ -248,13 +259,30 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
   )
 }
 
+// ALL stands for every answer of the page's searches: what the menu did to
+// a file holds for its row in each of them.
+const ALL = {}
+
+// follow is a file's result as the menu has left the file: under its new
+// name or folder, or gone.
+function follow(menu: FileMenu, r: SearchResult, id: number): SearchResult[] {
+  return menu.fix([{ id, name: r.title, path: '' }], ALL).map((it) => (it.path ? { ...r, title: it.name, href: routeOf(it.path), sub: placeOf(it.path) } : r))
+}
+
+const fileOf = (r: SearchResult) => (r.key?.startsWith('file ') ? Number(r.key.slice(5)) : 0)
+
 // List is rows of links: Tab and Enter reach and open each.
 function List({ items, term, kind, ref }: { items: SearchResult[]; term: string; kind?: (r: SearchResult) => string; ref?: React.Ref<HTMLUListElement> }) {
+  const menu = useContext(Menu)!
   return (
     <ul className="list search-list" ref={ref}>
-      {items.map((r) => (
-        <li key={keyOf(r)}><Link href={r.href} className="list-main"><Result r={r} term={term} kind={kind?.(r)} /></Link></li>
-      ))}
+      {items.flatMap((was) => {
+        const id = fileOf(was)
+        return (id ? follow(menu, was, id) : [was]).map((r) => {
+          const link = <Link href={r.href} className="list-main"><Result r={r} term={term} kind={kind?.(r)} /></Link>
+          return id ? <FileRow key={keyOf(r)} menu={menu} file={{ id, name: r.title }}>{link}</FileRow> : <li key={keyOf(r)}>{link}</li>
+        })
+      })}
     </ul>
   )
 }

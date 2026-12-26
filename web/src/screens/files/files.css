@@ -32,6 +32,8 @@
 .flist { background: var(--surface); }
 .frow { display: grid; grid-template-columns: 36px minmax(0, 1fr) 110px 150px 34px 34px 34px; align-items: center; gap: 8px; padding: 0 12px 0 8px; height: 44px; border-bottom: 1px solid var(--border); cursor: default; user-select: none; box-sizing: border-box; }
 .frow.head { height: 44px; }
+/* A flat list has no Share button: its … stands where a folder's does. */
+.flat-row > .c-more { grid-column: 7; }
 .skeleton-row .skel, .skeleton-row .skel-line { background: var(--surface-2); border-radius: var(--radius-sm); animation: shimmer 1.2s infinite; background-image: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; } /* raw: a loop's period */
 .skeleton-row .skel-line { height: 14px; width: 40%; }
 .frow.head { color: var(--muted); }
@@ -154,6 +156,7 @@
 @media (max-width: 720px) {
   .frow.trash-row { grid-template-columns: 44px minmax(0, 1fr) 34px 34px; }
   .frow.flat-row { grid-template-columns: 44px minmax(0, 1fr) 34px; }
+  .flat-row > .c-more { grid-column: 3; }
   .files-main { padding: 0 0 120px; }
   .files-head { padding: 6px 4px 4px; }
   .crumbs a, .crumbs span { font-size: var(--font-size-400); padding: 4px; }
