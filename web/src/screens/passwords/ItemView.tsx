@@ -8,7 +8,7 @@ import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { ask, Button, Dialog, ErrorText, IconButton, toast, useAction } from '../../ui/ui'
-import { BOOLEAN, CARD_FIELDS, CARD_LABELS, HIDDEN, IDENTITY_FIELDS, IDENTITY_LABELS, TYPE_NAMES, type Item } from './bw/model'
+import { BOOLEAN, CARD_FIELDS, CARD_LABELS, HIDDEN, IDENTITY_FIELDS, IDENTITY_LABELS, OTHER_LABELS, OTHER_SECRET, TYPE_NAMES, type Item } from './bw/model'
 import type { Vault } from './bw/vault'
 import { ItemPicture, TotpRow, ValueRow } from './parts'
 
@@ -99,6 +99,11 @@ export function ItemView({ vault: v, item: it, onEdit, onClose }: { vault: Vault
       {it.identity && (
         <section className="pw-section">
           {IDENTITY_FIELDS.map((k) => <ValueRow key={k} label={IDENTITY_LABELS[k]} value={it.identity![k]} secret={SECRET_IDENTITY.has(k)} />)}
+        </section>
+      )}
+      {it.other && (
+        <section className="pw-section">
+          {Object.entries(OTHER_LABELS[it.type]).map(([k, label]) => <ValueRow key={k} label={label} value={it.other![k]} secret={OTHER_SECRET.has(k)} />)}
         </section>
       )}
       {it.fields.length > 0 && (

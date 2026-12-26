@@ -155,6 +155,15 @@ type Device struct {
 // Hearth is a browser client of its own.
 const deviceUnknownBrowser = "14"
 
+// clientVersion is Bitwarden's client version Hearth signs in as:
+// Vaultwarden 1.38 refuses a sign-in that names none, and one to an account
+// on Bitwarden's second encryption from a version before 2026.10.1, which
+// could not read it. Hearth reads and writes both; this is the version of
+// Bitwarden's own client it is proven against (scripts/test-passwords.sh).
+// It goes with a person's own calls too: a sync leaves out SSH keys for a
+// client that names none.
+const clientVersion = "2026.11.2"
+
 // forwardFor names the person's address on a call Vaultwarden limits per
 // address (sign-ins, registration).
 func forwardFor(h http.Header, d Device) {
@@ -171,7 +180,7 @@ type Token struct {
 
 func (c *Client) token(ctx context.Context, form url.Values, d Device) (Token, error) {
 	var t Token
-	h := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}}
+	h := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}, "Bitwarden-Client-Version": {clientVersion}}
 	forwardFor(h, d)
 	err := c.call(ctx, http.MethodPost, "/identity/connect/token", h, strings.NewReader(form.Encode()), &t)
 	if err == nil && t.AccessToken == "" {
@@ -455,6 +464,7 @@ func (c *Client) Do(ctx context.Context, token, method, pathAndQuery, contentTyp
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Bitwarden-Client-Version", clientVersion)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

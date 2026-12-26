@@ -20,9 +20,9 @@ let violations: string[] = []
 test.beforeEach(({ page }) => { violations = watchPolicy(page) })
 test.afterEach(() => expect(violations, 'policy violations').toEqual([]))
 
-// The book sorts among the JSON files (beside "file 0060.json"), and is the
+// The book sorts among the JSON files (beside "file 0040.json"), and is the
 // oldest change, so the last row of Recent.
-const BOOK = 'file 0060 book.epub'
+const BOOK = 'file 0040 book.epub'
 const COUNT = 90
 
 // rowOf is an item's row (list) or card (grid) in the folder on screen.
@@ -108,11 +108,11 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
   })
 
   await test.step("the viewer's Close", async () => {
-    const text = rowOf(page, 'file 0058.json')
+    const text = rowOf(page, 'file 0038.json')
     await bringIn(page, text)
     const before = await placeOf(page, text)
-    await page.getByRole('link', { name: 'file 0058.json', exact: true }).click()
-    const viewer = page.getByRole('dialog', { name: 'file 0058.json' })
+    await page.getByRole('link', { name: 'file 0038.json', exact: true }).click()
+    const viewer = page.getByRole('dialog', { name: 'file 0038.json' })
     await expect(viewer).toBeVisible()
     await viewer.getByRole('button', { name: 'Close' }).click()
     await expect(viewer).toBeHidden()
@@ -160,7 +160,8 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
   })
 
   await test.step('Recent: Back from a file opened there', async () => {
-    await page.goto('/files/recent')
+    // The first file made is on the second page, and Back comes to that page.
+    await page.goto('/files/recent?page=2')
     const recent = page.getByRole('grid', { name: 'Recent' })
     const book = recent.getByRole('row').filter({ has: page.getByRole('link', { name: BOOK, exact: true }) })
     await bringIn(page, book)
@@ -169,7 +170,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     await book.getByRole('link', { name: BOOK, exact: true }).click()
     await expect(page).toHaveURL(/\/reader\/\d+$/)
     await page.goBack()
-    await expect(page).toHaveURL(/\/files\/recent$/)
+    await expect(page).toHaveURL(/\/files\/recent\?page=2$/)
     await backAt(page, book, before)
     await shot(page, info, 'return-05-recent-back')
   })

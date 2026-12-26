@@ -127,6 +127,11 @@ items in its collections.
 Members see the organisation's items in their vault. Leave organisation
 takes you out of it, and its owner can Delete organisation.
 
+## SSH keys, bank accounts, driving licences and passports
+
+Bitwarden's apps make these. They show in Passwords too, under Types, and
+you can change them here (an SSH private key only in the app).
+
 ## Using Bitwarden's apps
 
 You can use the official Bitwarden apps for phones and computers, and

@@ -21,7 +21,8 @@ Parts of this repository keep their own licences:
   named beside it: internal/notes/importer/testdata/onenote/NOTICE
   (Joplin's files are AGPL-3.0-or-later, onenote.rs' MPL-2.0,
   Microsoft's MIT) and internal/bibfmt/testdata/SOURCES.md (Zotero's
-  test cases are AGPL-3.0). They are read by tests only and are not part
+  test cases are AGPL-3.0); crypt/vectors/bitwarden.json holds test
+  values of Bitwarden's sdk-internal (GPL-3.0). They are read by tests only and are not part
   of the program.
 - Fonts, citation styles (CC BY-SA 3.0), the citation processor
   citeproc-js (used under CPAL-1.0) and models: their licence files sit

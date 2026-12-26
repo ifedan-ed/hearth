@@ -5,7 +5,7 @@
 // encrypts everything here; a replaced password goes into the history.
 import { useState } from 'react'
 import { Button, ErrorText, Field, IconButton, Switch, useAction } from '../../ui/ui'
-import { BOOLEAN, CARD_FIELDS, CARD_LABELS, HIDDEN, IDENTITY_FIELDS, IDENTITY_LABELS, TEXT, TYPE_NAMES, URI_MATCHES, type FieldType, type Item, type UriMatch } from './bw/model'
+import { BOOLEAN, CARD_FIELDS, CARD_LABELS, HIDDEN, IDENTITY_FIELDS, IDENTITY_LABELS, OTHER_LABELS, OTHER_SECRET, TEXT, TYPE_NAMES, URI_MATCHES, type FieldType, type Item, type UriMatch } from './bw/model'
 import { parseTotp } from './bw/totp'
 import type { Vault } from './bw/vault'
 import { GeneratorDialog } from './Generator'
@@ -112,6 +112,19 @@ export function ItemEditor({ vault: v, item: start, onDone }: { vault: Vault; it
           <div className="field-pair">
             {IDENTITY_FIELDS.map((k) => (
               <Field key={k} label={IDENTITY_LABELS[k]} value={it.identity![k]} autoComplete="off" onChange={(e) => set({ identity: { ...it.identity!, [k]: e.target.value } })} />
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      {it.other && (
+        <fieldset className="pw-fieldset">
+          <legend>{TYPE_NAMES[it.type]}</legend>
+          <div className="field-pair">
+            {Object.entries(OTHER_LABELS[it.type]).map(([k, label]) => (
+              // A private key has several lines, which an input would drop.
+              k === 'privateKey' ? null : <Field key={k} label={label} value={it.other![k]} autoComplete="off" type={OTHER_SECRET.has(k) ? 'password' : 'text'}
+                onChange={(e) => set({ other: { ...it.other!, [k]: e.target.value } })} />
             ))}
           </div>
         </fieldset>

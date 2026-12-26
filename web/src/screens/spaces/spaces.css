@@ -78,6 +78,7 @@
 .space-table tr:hover td { background: var(--surface-2); }
 .space-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .space-table-wrap { overflow-x: auto; }
+.toolbar + .space-table-wrap { margin-top: 8px; }
 
 .space-approval { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--border); }
 .space-approval-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

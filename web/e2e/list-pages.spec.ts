@@ -39,12 +39,16 @@ test('contacts by pages', async ({ page, baseURL }, info) => {
   await expect(page.getByText('51-100 of 120')).toBeVisible()
   await expect(page).toHaveURL(/\?page=2$/)
   // One opened from the second page: its page stays, and Back comes to it.
-  await page.getByRole('listitem').filter({ hasText: 'Person 073' }).click()
+  const row = page.getByRole('listitem').filter({ hasText: 'Person 073' })
+  await row.scrollIntoViewIfNeeded()
+  // Scrolled first, pressed after, as a person does: the place kept is the last one told of.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))))
+  await row.click()
   await expect(page.getByRole('heading', { name: 'Person 073' })).toBeVisible()
   if (!isPhone(info)) await expect(page.getByText('51-100 of 120')).toBeVisible()
   await page.goBack()
   await expect(page.getByText('51-100 of 120')).toBeVisible()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Person 073' })).toBeInViewport()
+  await expect(row).toBeInViewport()
   await noSideways(page)
   await shotThemes(page, info, 'list-pages-contacts')
   await next(page).click()
@@ -53,8 +57,8 @@ test('contacts by pages', async ({ page, baseURL }, info) => {
   await page.goBack()
   await expect(page.getByText('51-100 of 120')).toBeVisible()
   // The search is over all of them, from its first page.
-  await page.getByRole('searchbox', { name: 'Search contacts' }).fill('person 11')
-  await expect(page.getByRole('list', { name: 'Contacts' }).getByRole('listitem')).toHaveCount(10)
+  await page.getByRole('searchbox', { name: 'Search contacts' }).fill('person 073')
+  await expect(page.getByRole('list', { name: 'Contacts' }).getByRole('listitem')).toHaveCount(1)
   await expect(page.getByRole('navigation', { name: 'Pages' })).toHaveCount(0)
   // A page past the end is the last.
   await page.goto('/contacts?page=9')

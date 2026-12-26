@@ -46,7 +46,7 @@ type passwordsCreateInput struct {
 		WrappedPrivateKey string `json:"wrappedPrivateKey" maxLength:"8192"`
 		KDF               pwKDF  `json:"kdf"`
 		UnlockWithSignin  bool   `json:"unlockWithSignin"`
-		// The 64-byte user key, only with UnlockWithSignin.
+		// The user key, only with UnlockWithSignin.
 		UserKey []byte `json:"userKey,omitempty" maxLength:"128"`
 	}
 }

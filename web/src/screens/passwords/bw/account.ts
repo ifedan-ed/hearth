@@ -2,7 +2,7 @@
 // the vault password. The values sent to a server are exactly those
 // Bitwarden's registration sends: never the password or a usable key.
 import { b64 } from './bytes'
-import { authHash, BwError, decrypt, encrypt, masterKey, normEmail, rsaGenerate, stretch, symKey, type Argon2, type Kdf, type SymKey } from './crypto'
+import { authHash, BwError, encrypt, masterKey, normEmail, rsaGenerate, stretch, symKey, unwrapKey, wrapKey, type Argon2, type Kdf, type SymKey } from './crypto'
 import type { WireSync } from './model'
 
 // derive is the vault password's two derived values for an account: the
@@ -34,7 +34,7 @@ export async function makeAccount(password: string, email: string, kdf: Kdf, arg
   try {
     return {
       authHash: hash, kdf, userKey,
-      wrappedUserKey: await encrypt(stretched, userKey.raw),
+      wrappedUserKey: await wrapKey(stretched, userKey),
       publicKey: b64(pair.publicKey),
       wrappedPrivateKey: await encrypt(userKey, pair.privateKey),
     }
@@ -56,7 +56,7 @@ export function kdfOf(s: WireSync): Kdf {
 export async function openUserKey(s: WireSync, email: string, password: string, argon2: Argon2): Promise<SymKey> {
   const { stretched } = await derive(password, email, kdfOf(s), argon2)
   try {
-    return await symKey(await decrypt(stretched, s.profile.key))
+    return await unwrapKey(stretched, s.profile.key)
   } catch {
     throw new BwError('Wrong vault password')
   } finally {
