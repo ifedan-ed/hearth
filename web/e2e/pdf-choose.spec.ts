@@ -50,7 +50,7 @@ test('the start page, the picker and a merge, with their pages as pictures', asy
   await open.getByRole('button', { name: 'Contracts' }).click()
   await open.getByRole('option', { name: /Scanned contract\.pdf/ }).click()
   await expect(page).toHaveURL(/\/pdf\/\d+$/)
-  await expect(page.locator('.pdf-pageno, .pdf-tools').first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.pdf-pageno').first()).toContainText('of 3', { timeout: 30_000 })
   await page.goBack()
   // Opened last, so first.
   await expect(cards(page).first()).toContainText('Scanned contract.pdf')

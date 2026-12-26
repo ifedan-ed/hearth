@@ -214,7 +214,9 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
     // (the Typst source) shows the page only its host, and Backspace there
     // once deleted the selected files.
     const t = (e.nativeEvent.composedPath()[0] ?? e.target) as HTMLElement
-    if (t.closest?.(fieldSelector)) return
+    // A dialog the list itself is in (a picker) is not over it.
+    const over = t.closest?.(fieldSelector)
+    if (over && !over.contains(listRef.current)) return
     const o = live.current
     const n = o.source.count
     if (!n) return
