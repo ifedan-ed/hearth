@@ -56,6 +56,35 @@ the chat of that kind opens, and it is made the first time. In the
 chat list both show the person's name; the Standard one has an open
 lock and the Encrypted one a closed lock.
 
+### Chatting with someone on another server
+
+You can chat with someone on another Hearth server.
+
+1. Select New > New chat.
+2. Type their address, `name@server`, for example
+   `ana@cloud.example.org`. If your administrator has connected that
+   server, their name is enough.
+3. Select them, then Start.
+
+They are asked first. Until they accept, the chat shows Not accepted yet.
+You can already write; they see it once they accept.
+
+When someone on another server wants to chat with you, you get a
+notification and they stand above your chats, with their address.
+
+- Accept opens the chat.
+- Decline removes the request, and they are told. To chat with them after
+  all, start a chat with their address.
+
+These chats are Standard chats between two people. Messages, replies,
+threads, reactions, editing, deleting, search and sending later work as
+in any chat. Files, voice messages, stickers, polls, pins, calls and the
+Copilot do not.
+
+If the other server is away, you can still read and search the chat. If
+the chat was started on that server, what you write shows Not sent. Select
+Retry when the server is back.
+
 To narrow the list to the chats that match, type in Search chats above
 it. Messages that match in your Standard chats are listed above the
 chats; select one to open its chat.

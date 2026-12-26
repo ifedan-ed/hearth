@@ -49,7 +49,8 @@ const warmOn = (load: () => Promise<unknown>) => {
 const loadPicker = () => import('./reacting')
 // A chat's pinned bar, and with it the pins' list and their live updates.
 const PinBar = lazy(() => import('./pinbar'))
-// The list search's message matches (Standard chats, on the server).
+// What stands over the chats: the list search's message matches (Standard
+// chats, on the server), or who asks to chat from another server.
 const FoundMessages = lazy(() => import('./found'))
 const EmojiHost = lazy(loadPicker)
 // A chat's menu in the list.
@@ -139,6 +140,12 @@ const loadFormat = () => import('./composing')
 const FormatBar = named(loadFormat, (m) => m.FormatBar)
 // Where the device keeps whether the bar is shown ("1", or nothing).
 const FORMAT = 'hearth.talk.format'
+// Find in chat's field, the message a reply quotes and the chip of a
+// picture being made (bars.tsx).
+const loadBars = () => import('./bars')
+const FindBar = named(loadBars, (m) => m.FindBar)
+const QuoteBar = named(loadBars, (m) => m.QuoteBar)
+const PictureChip = named(loadBars, (m) => m.PictureChip)
 // The smart picker ("/" in an empty composer, or the + menu).
 const SmartPicker = lazy(() => import('./picker'))
 // What says where a dragged file goes: fetched on the first drag, as Home does.
@@ -190,7 +197,7 @@ export default function Talk({ boot, path }: ScreenProps) {
     <AppFrame className={`talk${!failed && (roomId || link || threads) ? ' has-room' : ''}`}>
       <div className="talk-body">
         <section className="talk-list-col" aria-label="Chats">
-          <RoomList rooms={st.rooms} me={user.id} status={st.status} selected={roomId} threads={threads}
+          <RoomList rooms={st.rooms} asking={st.asking.length > 0} me={user.id} status={st.status} selected={roomId} threads={threads}
             onNew={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
               setMenu({ x: r.left, y: r.bottom + 4 })
@@ -199,7 +206,7 @@ export default function Talk({ boot, path }: ScreenProps) {
         <section className="talk-room-col" aria-label={room ? roomName(room) : 'Chat'}>
           {failed ? null : threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={ready} /></Suspense>
             : link ? <Suspense fallback={<Loading />}>{ready ? <JoinLink token={link} /> : <Loading />}</Suspense>
-            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId ? ready ? <NoAccess what="chat" /> : <Loading />
+            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest && !room.far} calls={st.calls && !room.far} /> : roomId ? ready ? <NoAccess what="chat" /> : <Loading />
               : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
         </section>
       </div>
@@ -216,8 +223,8 @@ function unread(n: number, muted = false) {
 }
 
 // RoomList is the person's chats, most recent first, filtered as typed.
-function RoomList({ rooms, me, status, selected, threads, onNew }: {
-  rooms: Room[]; me: number; status: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
+function RoomList({ rooms, asking, me, status, selected, threads, onNew }: {
+  rooms: Room[]; asking: boolean; me: number; status: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
 }) {
   // Replies unread in the threads the person is in, over every room.
   const threadUnread = useMemo(() => rooms.reduce((n, r) => n + r.threadUnread, 0), [rooms])
@@ -250,7 +257,7 @@ function RoomList({ rooms, me, status, selected, threads, onNew }: {
         {unread(threadUnread)}
       </Link>
       {status === 'error' && <div className="talk-list-error"><span role="alert">Could not open Talk</span><Button onClick={() => location.reload()}>Try again</Button></div>}
-      {query && <Suspense fallback={null}><FoundMessages q={query} /></Suspense>}
+      {(query || asking) && <Suspense fallback={null}><FoundMessages q={query} /></Suspense>}
       {(status === 'opening' || status === 'idle') && !rooms.length ? <ListSkeleton /> : shown.length === 0 && status === 'ready' ? (
         <div className="talk-list-empty"><Empty icon="chat" text={q ? 'No chat matches' : 'No chats yet'}>{!q && <Button kind="primary" icon="plus" aria-haspopup="menu" onClick={onNew}>New</Button>}</Empty></div>
       ) : (
@@ -374,6 +381,7 @@ function presenceLine(r: Room): string {
   const p = r.peer?.presence
   if (r.typing.length) return typingLine(r)
   if (r.kind === 'self') return ''
+  if (r.peer?.address) return { asked: 'Not accepted yet · ', refused: 'Does not take messages · ', '': '' }[r.peer.state ?? ''] + r.peer.address
   if (r.kind !== 'direct') return r.members === 1 ? '1 member' : `${r.members} members`
   if (!p || !p.state) return ''
   if (p.state === 'online') return 'Online'
@@ -473,23 +481,15 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
           <IconButton icon="video" label="Video call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
           <IconButton icon="phone" label="Call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
         </span>}
-        <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" onClick={() => setFinding(finding === null ? '' : null)} />
+        <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" {...warmOn(loadBars)} onClick={() => setFinding(finding === null ? '' : null)} />
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
           className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void loadPanels().then((p) => p.setFavourite(room.id, !room.favourite))} />
         <IconButton icon="info" label="Chat details" aria-pressed={details} {...warmOn(loadPanels)} onClick={() => setDetails(!details)} />
       </header>
-      {finding !== null && (
-        <div className="talk-find" data-ring-above>
-          <div className="search-field">
-            <Icon name="search" size={18} />
-            <input type="search" autoFocus placeholder="Find in chat" aria-label="Find in chat" value={finding} onChange={(e) => setFinding(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setFinding(null)} />
-          </div>
-        </div>
-      )}
+      {finding !== null && <Suspense fallback={null}><FindBar value={finding} onChange={setFinding} /></Suspense>}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
-      <Suspense fallback={null}><PinBar room={room.id} pinned={!!room.pinned} onPinned={setPinnedSeqs} /></Suspense>
-      <Messages room={room} me={me} pinned={pinnedSeqs} msgs={msgs.messages} through={thread ? 0 : msgs.maxSeq} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
+      {!room.far && <Suspense fallback={null}><PinBar room={room.id} pinned={!!room.pinned} onPinned={setPinnedSeqs} /></Suspense>}
+      <Messages room={room} me={me} pinned={room.far ? undefined : pinnedSeqs} msgs={msgs.messages} through={thread ? 0 : msgs.maxSeq} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
         onThread={openThreadAt} onQuote={onQuote} find={finding ?? ''}
         onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
@@ -498,14 +498,9 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
           <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
         </button>
       )}
-      {picture && (
-        <button type="button" className="talk-scheduled-bar talk-picture-chip" onClick={() => setPicker('image')}>
-          {picture.state === 'making' ? <span className="talk-chip-spin" aria-hidden /> : <Icon name="sparkles" size={16} />}
-          {picture.state === 'making' ? 'Making picture' : picture.state === 'made' ? 'Picture ready' : 'Picture not made'}
-        </button>
-      )}
-      <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
-        onPlus={setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={() => setPicker(true)} />
+      {picture && <Suspense fallback={null}><PictureChip state={picture.state} onClick={() => setPicker('image')} /></Suspense>}
+      {room.peer?.state !== 'refused' && <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={room.far ? undefined : setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
+        onPlus={setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.far ? undefined : () => setPicker(true)} />}
       {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onOpen={setOpened} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
       {picker && <Suspense fallback={null}><SmartPicker room={room} start={picker === 'image' ? 'image' : undefined} onClose={() => setPicker(false)} onGifs={gifs}
         commandField={room.standard ? composer : undefined} /></Suspense>}
@@ -898,27 +893,15 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
     <>
     {note && <div className="talk-note" role="status">{note}</div>}
     <form className="talk-composer" onSubmit={(e) => (e.preventDefault(), submit())}>
-      {quote && (
-        <div className="talk-quote-bar">
-          <span className="talk-quote"><span className="talk-quote-from">{quote.from}</span><span className="talk-quote-text">{quote.text}</span></span>
-          <IconButton icon="x" label="Cancel reply" type="button" onClick={onQuoteDone} />
-        </div>
-      )}
+      {quote && <Suspense fallback={null}><QuoteBar quote={quote} onCancel={onQuoteDone} /></Suspense>}
       {bar && <Suspense fallback={null}><FormatBar field={ref} /></Suspense>}
       <div className="talk-compose-row">
       {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" {...warmOn(loadPlus)} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
       <div className="talk-compose-box">
       <textarea ref={ref} rows={1} aria-label="Message" placeholder={thread ? 'Reply' : 'Message'} onKeyDown={onKey}
-        onPaste={(e) => {
-          // Files on the clipboard (a screenshot, files copied) are sent.
-          const files = Array.from(e.clipboardData.files)
-          if (!files.length) return
-          e.preventDefault()
-          void loadAttachments().then((a) => a.sendDeviceFiles(room.id, files, thread))
-        }}
         onFocus={(e) => {
-          // The field in use: its shortcuts and its reading of pasted
-          // formatting come now (loadFormat, attach).
+          // The field in use: its shortcuts, and pasting formatting and
+          // files, come now (loadFormat, attach).
           void loadFormat().then((f) => f.attach(e.target, room, thread), () => {})
         }}
         onInput={(e) => {
@@ -940,7 +923,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         <IconButton icon="emoji" label="Emoji" type="button" {...warmOn(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
         {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" {...warmOn(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       </div>
-      {!has && typeof MediaRecorder !== 'undefined' ? (
+      {!has && !room.far && typeof MediaRecorder !== 'undefined' ? (
         <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" {...warmOn(loadVoice)} onClick={() => setRecording(true)} />
       ) : <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-round talk-send" />}
       </div>

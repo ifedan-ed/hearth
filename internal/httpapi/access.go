@@ -20,6 +20,7 @@ import (
 	"hearth/internal/office"
 	"hearth/internal/references"
 	"hearth/internal/reqctx"
+	"hearth/internal/talk"
 )
 
 // Access is who may call an operation. Every operation is registered with
@@ -460,12 +461,12 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		reqCtx = context.WithValue(reqCtx, refKey{}, g)
 	}
 	if a.talkRoom {
-		role, err := s.talkAccess(ctx, p)
+		in, err := s.talkAccess(ctx, p)
 		if err != nil {
 			s.writeErr(ctx, err)
 			return
 		}
-		reqCtx = context.WithValue(reqCtx, talkKey{}, role)
+		reqCtx = context.WithValue(reqCtx, talkKey{}, in)
 	}
 	if a.photo {
 		pctx, err := s.photoAccess(huma.WithContext(ctx, reqCtx), p)
@@ -553,26 +554,46 @@ func deckGrant(ctx context.Context) deck.Grant {
 	return g
 }
 
-// talkKey holds a Talk room operation's member role.
+// talkKey holds a Talk room operation's talk.Membership.
 type talkKey struct{}
 
 // talkAccess decides a Talk room operation: the person is a member of the
-// {room} in the path.
-func (s *Server) talkAccess(ctx huma.Context, p *Principal) (string, error) {
+// {room} in the path, and the operation is one for a room with people of
+// other servers, if this is one.
+func (s *Server) talkAccess(ctx huma.Context, p *Principal) (talk.Membership, error) {
 	if s.talk == nil {
-		return "", fault.NotFound
+		return talk.Membership{}, fault.NotFound
 	}
 	id, err := strconv.ParseInt(ctx.Param("room"), 10, 64)
 	if err != nil || id <= 0 {
-		return "", fault.NotFound
+		return talk.Membership{}, fault.NotFound
 	}
-	return s.talk.Authorize(ctx.Context(), p.User.ID, id)
+	in, err := s.talk.Authorize(ctx.Context(), p.User.ID, id)
+	if err == nil && in.Far && !talkFar[ctx.Operation().OperationID] {
+		err = talk.ErrOnlyHere
+	}
+	return in, err
+}
+
+// talkFar are the operations on a room that work when people of other
+// servers are in it. All others are refused there (talk.ErrOnlyHere).
+var talkFar = map[string]bool{
+	"talk-room": true, "talk-messages": true, "talk-send": true, "talk-read": true, "talk-typing": true, "talk-unread": true,
+	"talk-mute": true, "talk-favourite": true, "talk-hide": true, "talk-delete-chat": true, "talk-remove-messages": true, "talk-removed-messages": true,
+	"talk-thread": true, "talk-thread-read": true, "talk-media-page": true, "talk-pins": true, "talk-calls": true, "talk-link-preview": true,
+	"talk-schedule": true, "talk-scheduled": true, "talk-schedule-edit": true, "talk-schedule-now": true, "talk-schedule-delete": true,
+	"talk-copilot-draft": true, "talk-copilot-ask": true,
 }
 
 // talkRole is the member's role in the room a TalkRoom operation names.
 func talkRole(ctx context.Context) string {
-	r, _ := ctx.Value(talkKey{}).(string)
-	return r
+	return talkIn(ctx).Role
+}
+
+// talkIn is what the person is in the room a TalkRoom operation names.
+func talkIn(ctx context.Context) talk.Membership {
+	a, _ := ctx.Value(talkKey{}).(talk.Membership)
+	return a
 }
 
 // refKey holds a References operation's references.Grant.

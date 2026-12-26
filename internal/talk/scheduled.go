@@ -3,6 +3,7 @@ package talk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
 
@@ -271,6 +272,11 @@ const (
 // Release puts one due message to send later into its room, under a
 // lock of its row, through the same statement as a send. Run by the
 // release job, the sweep and Send now.
+//
+// One for a chat with people of other servers goes as any message there
+// (SendFar), outside the transaction: the server it goes to keeps it once
+// by its client id, whoever sends it. While that server is away it stays,
+// and the sweep tries again.
 func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 	var out Released
 	var due store.TalkScheduledDueRow
@@ -283,6 +289,9 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 		}
 		if err != nil {
 			return err
+		}
+		if due.Far {
+			return nil
 		}
 		// Sent already under its client id (its device sealed it again and
 		// sent it): kept once.
@@ -316,6 +325,23 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 		out.Outcome = ReleasedStale
 		return q.TalkScheduledStale(ctx, id)
 	})
+	if err == nil && due.Far {
+		sent, err := s.SendFar(ctx, Person{ID: due.SenderID}, due.RoomID, due.Body)
+		switch {
+		case err == nil:
+			out = Released{Outcome: ReleasedSent, Sent: sent}
+		case errors.Is(err, ErrNoRoom), errors.Is(err, ErrDeclined), errors.Is(err, ErrNoThread), errors.Is(err, ErrOnlyHere), errors.Is(err, ErrBadMessage):
+			out.Outcome = ReleasedGone
+		default:
+			s.d.Log.WarnContext(ctx, "talk: a message sent later waits for another server", "room", due.RoomID, "err", err)
+			return out, ErrAway
+		}
+		if err := store.New(s.d.Pool).TalkScheduledGone(ctx, id); err != nil {
+			return out, err
+		}
+		s.publish(ctx, []int64{due.SenderID}, event{T: "scheduled", Room: due.RoomID})
+		return out, nil
+	}
 	if err != nil || out.Outcome == ReleasedNone {
 		return out, err
 	}
@@ -355,6 +381,9 @@ func (s *Service) ReleaseDue(ctx context.Context) (int, error) {
 	n := 0
 	for _, id := range ids {
 		r, err := s.Release(ctx, id)
+		if errors.Is(err, ErrAway) {
+			continue // another server's, tried again by the next sweep
+		}
 		if err != nil {
 			return n, err
 		}

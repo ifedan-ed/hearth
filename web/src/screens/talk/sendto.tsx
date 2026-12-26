@@ -14,7 +14,8 @@ import { roomName } from './Talk'
 /** ChatSend asks for a chat and has send put something into it. children: what is said above the chats; only: which of them are offered. */
 export function ChatSend({ title, send, onClose, children, only }: { title: string; send: (r: Room) => Promise<void>; onClose: () => void; children?: ReactNode; only?: (r: Room) => boolean }) {
   const { rooms: all, status } = useTalk()
-  const rooms = only ? all.filter(only) : all
+  // No files to people of other servers, for now.
+  const rooms = all.filter((r) => !r.far && (!only || only(r)))
   useEffect(() => {
     wire()
     void open(currentBoot()?.user?.id ?? 0)

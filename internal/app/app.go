@@ -546,7 +546,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	mailer := mail.New(mail.Config{Host: m.Host, Port: m.Port, Username: m.Username, Password: m.Password, TLS: m.TLS, From: m.From, FromName: m.FromName})
 	a.Mailer = mailer
 	a.OCM = ocm.New(ocm.Config{Pool: a.Pool, Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
-		Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure})
+		Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure, Talk: cfg.Talk.Enabled})
 	sh = shares.New(shares.Deps{Pool: a.Pool, Files: a.Files, Notes: a.notes, Hasher: a.hasher, Tries: thr, Box: box,
 		Mailer: mailer, Guests: a.Users,
 		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
@@ -1136,7 +1136,8 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet,
 			BigBlueButton: a.BigBlueButton, Jitsi: a.Jitsi, Grants: a.Conferences, Conferences: a.ConferenceRooms,
 			Links:  linkfetch.New(cfg.Files.LinkAllowPrivate),
-			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
+			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log,
+			Servers: a.OCM, MayFederate: a.Shares.MayFederate})
 		// Bots reach their addresses through the link fetcher's rules:
 		// the open internet, or any address for a bot an admin allowed
 		// on a private network.
@@ -1622,6 +1623,11 @@ func (a *App) registerTalkJobs() {
 	}})
 	// Calls LiveKit has nobody in any more (a webhook lost, a caller's
 	// page gone before it connected) ended each minute (calls.go).
+	// Chats with other servers: what one of them has not heard yet
+	// (internal/talk servers.go).
+	a.Jobs.Register(jobs.Kind{Name: talk.FarSweepKind, Every: time.Minute, Timeout: 5 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		return a.Talk.FarSweep(ctx)
+	}})
 	a.Jobs.Register(jobs.Kind{Name: talk.CallSweepKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		n, err := a.Talk.SweepCalls(ctx)
 		if n > 0 {

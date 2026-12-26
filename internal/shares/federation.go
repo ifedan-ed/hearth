@@ -228,6 +228,14 @@ func (s *Service) offerAllowed(ctx context.Context, name string) bool {
 	return ok
 }
 
+// OfferAllowed counts a chat offered to somebody here with the shares.
+func (s *Service) OfferAllowed(ctx context.Context, name string) error {
+	if !s.offerAllowed(ctx, name) {
+		return errTooManyOffers
+	}
+	return nil
+}
+
 // Receive records a share another server offers to someone here; they
 // see it once they accept. It returns the name to answer with.
 //

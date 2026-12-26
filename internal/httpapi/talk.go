@@ -177,6 +177,7 @@ func (s *Server) registerTalk() {
 	s.registerTalkMeetings(need)
 	s.registerTalkBreakouts(need)
 	s.registerTalkBots()
+	s.registerTalkFar(need)
 
 	register(s, huma.Operation{OperationID: "talk-rooms", Method: http.MethodGet, Path: "/talk/rooms", Tags: tags,
 		Summary: "The person's Talk state, rooms, the room keys their device lacks and the requests it can answer"}, Browser,
@@ -323,6 +324,10 @@ func (s *Server) registerTalk() {
 		Summary: "Send a sealed message (a resend with the same client id is stored once)"}, TalkRoom,
 		func(ctx context.Context, in *talkSendInput) (*talkSentOutput, error) {
 			p := talkPerson(principal(ctx))
+			if talkIn(ctx).Far {
+				sent, err := s.talk.SendFar(ctx, p, in.Room, in.Body.Body)
+				return &talkSentOutput{Body: sent}, err
+			}
 			sent, err := s.talk.Send(ctx, p, in.Room, in.Body.Body, in.Body.Generation)
 			if err == nil && in.Body.Media != "" {
 				err = s.talk.MarkMedia(ctx, p, in.Room, sent.Seq, in.Body.Media)
@@ -342,6 +347,6 @@ func (s *Server) registerTalk() {
 	register(s, huma.Operation{OperationID: "talk-typing", Method: http.MethodPost, Path: "/talk/rooms/{room}/typing", Tags: tags,
 		Summary: "Tell the room the person is typing"}, TalkRoom,
 		func(ctx context.Context, in *talkRoomPath) (*empty, error) {
-			return nil, s.talk.Typing(ctx, talkPerson(principal(ctx)), in.Room)
+			return nil, s.talk.Typing(ctx, talkPerson(principal(ctx)), in.Room, talkIn(ctx).Far)
 		})
 }

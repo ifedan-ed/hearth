@@ -169,11 +169,14 @@ test('talk: files dropped on the chat or pasted are sent; a folder is not', asyn
   await dropTree(ada.page, '.talk-room', [{ name: 'Folder', files: ['a.txt'], dirs: [] }])
   await expect(ada.page.getByText('Folders cannot be attached')).toBeVisible()
   // Pasted: a file on the clipboard, in the composer.
-  await ada.page.getByRole('textbox', { name: 'Message' }).evaluate((el) => {
+  // The field takes files once its code is there, which its focus fetches.
+  const field = ada.page.getByRole('textbox', { name: 'Message' })
+  await field.focus()
+  await expect.poll(() => field.evaluate((el) => {
     const dt = new DataTransfer()
     dt.items.add(new File(['from the clipboard'], 'pasted.txt', { type: 'text/plain' }))
-    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
-  })
+    return el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+  })).toBe(false)
   await expect(ben.page.getByRole('button', { name: 'Open pasted.txt' })).toBeVisible()
   for (const p of [ada, ben]) await p.ctx.close()
 })

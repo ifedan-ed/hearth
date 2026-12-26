@@ -135,11 +135,13 @@ type State = {
   rooms: Room[]
   // calls: this server has calls (the Call buttons show).
   calls: boolean
+  // asking: people of other servers who ask to chat (far.tsx).
+  asking: Schemas['TalkAsking'][]
   version: number
 }
 
 const listeners = new Set<() => void>()
-export let state: State = { status: 'idle', me: 0, rooms: [], calls: false, version: 0 }
+export let state: State = { status: 'idle', me: 0, rooms: [], calls: false, asking: [], version: 0 }
 export const roomStates = new Map<number, RoomState>()
 // endedCalls: calls known to be over; a later word of one as going on is
 // an older state (applyCall).
@@ -557,7 +559,7 @@ async function take(list: List) {
     }
   })
   if (changedOrder) rooms.sort(recentFirst)
-  setState({ rooms, calls: list.calls })
+  setState({ rooms, calls: list.calls, asking: list.asking ?? [] })
   // A chat the person deleted, back with a new message.
   if (rooms.some((r) => r.cleared)) void import('./cleared').then((m) => m.drop(rooms), () => {})
   // Messages the person removed for themselves while this tab missed it.
@@ -915,15 +917,17 @@ export function replaceList(id: number, thread: number, messages: Msg[]) {
   else setRoom(id, { messages })
 }
 
-// A new seal needs a fresh client id. Replace only the pending row;
-// a second tap or a late acknowledgement must not send another copy.
+// A new seal needs a fresh client id; a Standard chat's message keeps its
+// own, so one that did arrive is not stored twice (an answer lost on the
+// way back from another server). Replace only the pending row; a second
+// tap or a late acknowledgement must not send another copy.
 export function retry(id: number, client: string, thread = 0) {
   const list = messageList(id, thread)
   const old = list.find((m) => m.pending && m.client === client)
   if (!old || (!old.text && !old.rich)) return
   replaceList(id, thread, list.filter((m) => m !== old))
   const { text, rich, bot, title, reply, fwd } = old
-  void send(id, text, { ...rich, bot, title, reply, fwd: fwd ? { from: fwd } : undefined }, undefined, thread)
+  void send(id, text, { ...rich, bot, title, reply, fwd: fwd ? { from: fwd } : undefined }, roomOf(id)?.standard ? client : undefined, thread)
 }
 
 export function fail(id: number, client: string, e: unknown, thread = 0) {

@@ -92,10 +92,12 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
     { label: 'Create a thread', icon: 'comment', hidden: !onThread, run: () => onThread?.() },
     { label: 'Smart picker', icon: 'embed', run: choose('picker') },
   ]
+  // With people of another server only words go, for now.
+  const offered = room.far ? actions.filter((a) => a !== 'sep' && a.label === 'Create a thread') : actions
   const props = { folder, onClose: done }
   return (
     <>
-      {!open && <RowMenu at={aboveButton(anchor, actions)} actions={actions} close={() => setTimeout(() => !choosing.current && onClose())} />}
+      {!open && <RowMenu at={aboveButton(anchor, offered)} actions={offered} close={() => setTimeout(() => !choosing.current && onClose())} />}
       <input ref={input} type="file" multiple hidden aria-label="Upload from device" onChange={(e) => {
         const files = [...(e.target.files ?? [])]
         e.target.value = ''

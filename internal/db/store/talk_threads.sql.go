@@ -241,8 +241,8 @@ func (q *Queries) TalkScheduleNow(ctx context.Context, arg TalkScheduleNowParams
 }
 
 const talkScheduledDue = `-- name: TalkScheduledDue :one
-SELECT id, room_id, sender_id, client_id, ref, gen, body FROM talk_scheduled
-WHERE id = $1 AND send_at <= now() AND NOT stale FOR UPDATE SKIP LOCKED
+SELECT s.id, s.room_id, s.sender_id, s.client_id, s.ref, s.gen, s.body, r.far FROM talk_scheduled s JOIN talk_rooms r ON r.id = s.room_id
+WHERE s.id = $1 AND s.send_at <= now() AND NOT s.stale FOR UPDATE OF s SKIP LOCKED
 `
 
 type TalkScheduledDueRow struct {
@@ -253,6 +253,7 @@ type TalkScheduledDueRow struct {
 	Ref      int64
 	Gen      int32
 	Body     []byte
+	Far      bool
 }
 
 // One message to send later, due now, held for its release (a second
@@ -268,6 +269,7 @@ func (q *Queries) TalkScheduledDue(ctx context.Context, id int64) (TalkScheduled
 		&i.Ref,
 		&i.Gen,
 		&i.Body,
+		&i.Far,
 	)
 	return i, err
 }
@@ -511,6 +513,8 @@ WHERE tm.room_id = $1 AND tm.root_seq = $2
   -- A chat the person muted brings no notification (its replies still
   -- count in the thread).
   AND NOT rm.muted
+  -- Somebody of another server is told there.
+  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = tm.user_id AND u.kind = 'remote')
 RETURNING tm.user_id, t.replies - tm.read_replies AS unread
 `
 

@@ -29,6 +29,13 @@ async function startChat(kind: 'direct' | 'group', members: number[], name = '',
   return r.id
 }
 
+// startFar starts a chat with somebody of another server.
+async function startFar(address: string) {
+  const r = await api<{ id: number }>('POST', '/talk/far', { address })
+  await refresh()
+  return r.id
+}
+
 // sendNotice sends a line about the room (kind 5, docs/talk-format.md)
 // in the room's current generation; nothing when the next message must
 // make a new one first. Here, with the one control that sends it (the
@@ -255,6 +262,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
               <li key={x.user}>
                 <Avatar name={x.displayName || x.username} size={32} />
                 <span className="talk-member-name">{x.displayName || x.username}{x.user === me && ' (you)'}</span>
+                {x.user === room.peer?.user && room.peer.address && <span className="talk-member-note">{room.peer.address}</span>}
                 {x.pending && <span className="talk-member-note">Not set up yet</span>}
                 {x.guest && <span className="talk-member-note">Guest</span>}
                 {x.role === 'owner' && room.kind === 'group' && <span className="talk-member-note">Owner</span>}
@@ -271,7 +279,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </ul>
         )}
         <Suspense fallback={<Loading />}><MediaSections room={room.id} /></Suspense>
-        {room.standard && room.kind !== 'self' && <Suspense fallback={null}><RoomBots room={room} /></Suspense>}
+        {room.standard && !room.far && room.kind !== 'self' && <Suspense fallback={null}><RoomBots room={room} /></Suspense>}
         {room.kind === 'group' && (
           <div className="actions">
             <Button icon="plus" onClick={() => setAdding(true)}>Add people</Button>
@@ -458,22 +466,50 @@ export function JoinLink({ token }: { token: string }) {
 function NewChat({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <PeoplePicker open={open} title="New chat" action="Start" named onClose={onClose}
-      onPick={async (people, name, standard) => {
-        const id = await startChat(people.length === 1 ? 'direct' : 'group', people.map((p) => p.id), name, standard)
+      onPick={async (people, name, standard, far) => {
+        const id = far ? await startFar(far) : await startChat(people.length === 1 ? 'direct' : 'group', people.map((p) => p.id), name, standard)
         onClose()
         navigate(`/talk/r/${id}`)
       }} />
   )
 }
 
-// PeoplePicker finds people by name and collects them.
+// useFarPeople finds people of other servers: those of the connected ones
+// by name, anybody by their address typed in full.
+function useFarPeople(q: string): Far[] {
+  const [found, setFound] = useState<Far[]>([])
+  useEffect(() => {
+    setFound([])
+    if (!q) return
+    let live = true
+    const h = setTimeout(() => {
+      void Promise.all([
+        api<Schemas['PeopleElsewhereOutputBody']>('GET', `/shares/recipients/elsewhere?q=${encodeURIComponent(q)}`).then((r) => r.people, () => []),
+        q.includes('@') ? api<Schemas['Recipients']>('GET', `/shares/recipients?q=${encodeURIComponent(q)}`).then((r) => r.remote, () => '') : '',
+      ]).then(([people, typed]) => {
+        if (live) setFound([...people, ...(typed && !people.some((p) => p.address === typed) ? [{ name: '', address: typed }] : [])])
+      })
+    }, 150)
+    return () => {
+      live = false
+      clearTimeout(h)
+    }
+  }, [q])
+  return found
+}
+
+type Far = { name: string; address: string }
+
+// PeoplePicker finds people by name and collects them. named: a new chat,
+// which may be with one person of another server instead.
 function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: {
   open: boolean; title: string; action: string; named?: boolean; exclude?: Set<number>; onClose: () => void
-  onPick: (people: Person[], name: string, standard?: boolean) => Promise<void>
+  onPick: (people: Person[], name: string, standard?: boolean, far?: string) => Promise<void>
 }) {
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Person[]>([])
   const [picked, setPicked] = useState<Person[]>([])
+  const [far, setFar] = useState<Far | null>(null)
   const [name, setName] = useState('')
   // kind: what the person chose for a new chat; null keeps the default
   // (Encrypted with one person, Standard for a group).
@@ -483,6 +519,7 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
     setQ('')
     setFound([])
     setPicked([])
+    setFar(null)
     setName('')
     setKind(null)
   }, [open])
@@ -501,10 +538,11 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
       clearTimeout(h)
     }
   }, [q])
+  const elsewhere = useFarPeople(named && !picked.length ? q.trim() : '')
   const group = named && picked.length > 1
   const standard = kind ?? !!group
   const act = useAction(async () => {
-    await onPick(picked, name.trim(), named ? standard : undefined)
+    await onPick(picked, name.trim(), named ? standard : undefined, far?.address)
   })
   const shown = found.filter((p) => !picked.some((x) => x.id === p.id) && !exclude?.has(p.id))
   return (
@@ -520,11 +558,19 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
             ))}
           </div>
         )}
-        <div className="search-field">
+        {far && (
+          <div className="talk-chips">
+            <span className="talk-chip">
+              {far.name || far.address}
+              <button type="button" aria-label={`Remove ${far.name || far.address}`} onClick={() => setFar(null)}><Icon name="x" size={16} /></button>
+            </span>
+          </div>
+        )}
+        {!far && <div className="search-field">
           <Icon name="search" size={18} />
-          <input type="search" autoFocus placeholder="Find people" aria-label="Find people" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        {shown.length > 0 && (
+          <input type="search" autoFocus placeholder={named ? 'Name or name@server' : 'Find people'} aria-label="Find people" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>}
+        {shown.length + elsewhere.length > 0 && (
           <ul className="talk-found" role="listbox" aria-label="People">
             {shown.map((p) => (
               <li key={p.id} role="option" aria-selected={false}>
@@ -535,6 +581,15 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
                 </button>
               </li>
             ))}
+            {elsewhere.map((p) => (
+              <li key={p.address} role="option" aria-selected={false}>
+                <button type="button" onClick={() => (setFar(p), setQ(''))}>
+                  <Avatar name={p.name || p.address} size={32} />
+                  <span>{p.name || p.address}</span>
+                  <span className="muted">{p.name ? p.address : 'Other server'}</span>
+                </button>
+              </li>
+            ))}
           </ul>
         )}
         {group && <input className="talk-name-field" aria-label="Group name" placeholder="Group name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
@@ -542,7 +597,7 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
         <ErrorText error={act.error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>
-          <Button kind="primary" type="submit" busy={act.busy} disabled={picked.length === 0 || (group && !name.trim())}>{action}</Button>
+          <Button kind="primary" type="submit" busy={act.busy} disabled={(!picked.length && !far) || (group && !name.trim())}>{action}</Button>
         </div>
       </form>
     </Dialog>

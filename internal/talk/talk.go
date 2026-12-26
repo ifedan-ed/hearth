@@ -19,6 +19,7 @@ package talk
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,6 +33,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/imageops"
 	"hearth/internal/jitsi"
+	"hearth/internal/ocm"
 	"hearth/internal/plugnmeet"
 	"hearth/internal/push"
 	"hearth/internal/secretbox"
@@ -89,6 +91,12 @@ type Deps struct {
 	// Asker is the Copilot answering in Standard rooms (standard.go); nil:
 	// no Copilot on this server.
 	Asker Asker
+	// Servers is this server among the others (internal/ocm), for chats
+	// with their people (far.go, servers.go); nil: none.
+	Servers *ocm.Service
+	// MayFederate refuses who may not deal with other servers, by their
+	// organisation's policy (nil: everybody may).
+	MayFederate func(ctx context.Context, userID int64) error
 	// Origin is the server's public address (https://hearth.example.org),
 	// for meetings' links (meetings.go).
 	Origin string
@@ -141,6 +149,10 @@ type Service struct {
 	// watch hears of members' written messages in Standard rooms (Talk's
 	// outgoing bots, internal/talkbots); nil: nobody listens.
 	watch Watcher
+	// reaching holds the chats being sent to other servers now; true: once
+	// more after that (servers.go).
+	mu       sync.Mutex
+	reaching map[int64]bool
 }
 
 // Watcher hears of each written message a member sends into a Standard
@@ -163,7 +175,7 @@ func (s *Service) Watch(w Watcher) { s.watch = w }
 
 // New makes the Service.
 func New(d Deps) *Service {
-	return &Service{d: d, presence: newPresence(d.KV)}
+	return &Service{d: d, presence: newPresence(d.KV), reaching: map[int64]bool{}}
 }
 
 // Person is who a call is for: the signed-in person and what their

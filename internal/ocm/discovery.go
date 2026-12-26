@@ -21,6 +21,10 @@ const APIVersion = "1.5.1"
 // WebDAVPath is where other servers read what is shared here.
 const WebDAVPath = "/public.php/webdav/"
 
+// TalkType is a chat of Hearth Talk offered to somebody of another server
+// (internal/talk far.go): a resource type of Hearth's own.
+const TalkType = "hearth-talk"
+
 // capSigned is the capability of a server that signs and checks requests.
 const capSigned = "http-sig"
 
@@ -90,6 +94,9 @@ func (s *Service) Document(old bool) Discovery {
 			protocols["webdav-receive"] = map[string]string{"uri": "absolute"}
 		}
 		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: name, ShareTypes: []string{"user"}, Protocols: protocols})
+	}
+	if s.talk && !old {
+		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: TalkType, ShareTypes: []string{"user"}, Protocols: map[string]any{TalkType: "/ocm/talk"}})
 	}
 	return d
 }

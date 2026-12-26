@@ -49,6 +49,8 @@ export function openForward(m: Msg, room: number, mineMsg: boolean) {
 
 function Forward({ m, room, mineMsg, close }: { m: Msg; room: number; mineMsg: boolean; close: () => void }) {
   const { rooms } = useTalk()
+  // To people of other servers go words, links and GIFs.
+  const plain = !m.rich || !!m.rich.gif || !!m.rich.preview
   const [busy, setBusy] = useState(false)
   const go = async (to: number) => {
     setBusy(true)
@@ -60,7 +62,7 @@ function Forward({ m, room, mineMsg, close }: { m: Msg; room: number; mineMsg: b
   }
   return (
     <Dialog open title="Forward to" onClose={close}>
-      <Chats rooms={rooms} busy={busy} onPick={(r) => void go(r.id)} />
+      <Chats rooms={plain ? rooms : rooms.filter((r) => !r.far)} busy={busy} onPick={(r) => void go(r.id)} />
     </Dialog>
   )
 }

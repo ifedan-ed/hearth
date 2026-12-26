@@ -108,6 +108,12 @@ func (s *Service) linkWorks(ctx context.Context, sh store.Share) (bool, error) {
 	return p.LinkWorks(sh.PasswordHash != nil, sh.CreatedAt, sh.ExpiresAt), nil
 }
 
+// MayFederate is policedFederation for what else goes between servers
+// (Talk's chats).
+func (s *Service) MayFederate(ctx context.Context, userID int64) error {
+	return s.policedFederation(ctx, userID)
+}
+
 // policedFederation refuses a share from or to another server for
 // someone whose policy does not allow it.
 func (s *Service) policedFederation(ctx context.Context, userID int64) error {

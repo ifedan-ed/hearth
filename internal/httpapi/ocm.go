@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/ocm"
 	"hearth/internal/shares"
+	"hearth/internal/talk"
 )
 
 // Open Cloud Mesh's own endpoints, at the addresses other servers look for
@@ -34,6 +36,8 @@ func (s *Server) MountOCM(mux Mux) {
 	mux.HandleFunc("POST /ocm/shares", s.ocmShares)
 	mux.HandleFunc("POST /ocm/notifications", s.ocmNotifications)
 	mux.HandleFunc("POST /ocm/people", s.ocmPeople)
+	mux.HandleFunc("POST /ocm/talk/update", s.ocmTalk((*talk.Service).Updated))
+	mux.HandleFunc("POST /ocm/talk/say", s.ocmTalk((*talk.Service).Said))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -48,7 +52,7 @@ func (s *Server) ocmFail(w http.ResponseWriter, r *http.Request, err error) {
 	var f *fault.Error
 	if errors.As(err, &f) {
 		s.log.WarnContext(r.Context(), "OCM request refused", "path", r.URL.Path, "status", f.Status, "reason", f.Message)
-		writeJSON(w, f.Status, map[string]any{"message": f.Message, "validationErrors": []any{}})
+		writeJSON(w, f.Status, map[string]any{"code": f.Code, "message": f.Message, "validationErrors": []any{}})
 		return
 	}
 	s.log.ErrorContext(r.Context(), "OCM request failed", "err", err)
@@ -61,6 +65,19 @@ func (s *Server) ocmShares(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.WarnContext(r.Context(), "OCM share unreadable", "err", err)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "Invalid JSON", "validationErrors": []any{}})
+		return
+	}
+	if in.ResourceType == talk.OfferType && s.talk != nil {
+		name := talk.OfferedTo(from)
+		err := s.shares.OfferAllowed(r.Context(), name)
+		if err == nil {
+			err = s.talk.Offered(r.Context(), from)
+		}
+		if err != nil {
+			s.ocmFail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"recipientDisplayName": name})
 		return
 	}
 	name, err := s.shares.Receive(r.Context(), from, in)
@@ -78,7 +95,12 @@ func (s *Server) ocmNotifications(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "Invalid JSON", "validationErrors": []any{}})
 		return
 	}
-	if err := s.shares.Notified(r.Context(), from, in); err != nil {
+	if in.ResourceType == talk.OfferType && s.talk != nil {
+		err = s.talk.Answered(r.Context(), from)
+	} else {
+		err = s.shares.Notified(r.Context(), from, in)
+	}
+	if err != nil {
 		s.ocmFail(w, r, err)
 		return
 	}
@@ -98,4 +120,23 @@ func (s *Server) ocmPeople(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// ocmTalk answers one of the calls the servers of a chat make to each
+// other (internal/talk servers.go).
+func (s *Server) ocmTalk(answer func(*talk.Service, context.Context, ocm.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var any json.RawMessage
+		from, err := ocm.Read(r, talk.FarBody, &any)
+		if err != nil || s.talk == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid JSON"})
+			return
+		}
+		out, err := answer(s.talk, r.Context(), from)
+		if err != nil {
+			s.ocmFail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
 }

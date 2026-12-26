@@ -16470,6 +16470,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/far": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a chat with somebody of another server by their address, or give the one there is (a chat they asked for is accepted) */
+        post: operations["talk-far-start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/far/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept the chat somebody of another server asks for, and give it */
+        post: operations["talk-far-accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/far/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline the chat somebody of another server asks for */
+        post: operations["talk-far-decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/guest/messages": {
         parameters: {
             query?: never;
@@ -29529,6 +29580,14 @@ export interface components {
             /** @description What the member asked, after "@Copilot" */
             question: string;
         };
+        TalkAsking: {
+            address: string;
+            /** Format: date-time */
+            at: string;
+            displayName: string;
+            /** Format: int64 */
+            id: number;
+        };
         TalkBotRoomsOutputBody: {
             rooms: components["schemas"]["TalkBotsRoom"][];
         };
@@ -29794,6 +29853,10 @@ export interface components {
              */
             seq: number;
         };
+        TalkFarStartInputBody: {
+            /** @description name@server */
+            address: string;
+        };
         TalkFavouriteInputBody: {
             on: boolean;
         };
@@ -29916,6 +29979,7 @@ export interface components {
             title?: string;
         };
         TalkList: {
+            asking: components["schemas"]["TalkAsking"][];
             calls: boolean;
             keys: components["schemas"]["TalkRoomKey"][];
             /** Format: int64 */
@@ -30063,8 +30127,11 @@ export interface components {
             signers: components["schemas"]["TalkSigner"][];
         };
         TalkPeer: {
+            address?: string;
             displayName: string;
             presence?: components["schemas"]["TalkPresenceState"];
+            /** @enum {string} */
+            state?: "asked" | "refused";
             /** Format: int64 */
             user: number;
             username: string;
@@ -30171,6 +30238,7 @@ export interface components {
             cleared?: number;
             copilot: boolean;
             description?: string;
+            far?: boolean;
             favourite: boolean;
             /** Format: int32 */
             gen: number;
@@ -69481,6 +69549,101 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkDialInReply"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-far-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkFarStartInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkCreatedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-far-accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Who asks (List.asking) */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkCreatedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-far-decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Who asks (List.asking) */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

@@ -1,0 +1,5 @@
+/* Who asks to chat from another server (far.tsx), over the chats. */
+.talk-asking { list-style: none; margin: 0 8px 4px; padding: 0 0 4px; border-bottom: 1px solid var(--border); flex: none; max-height: 45%; overflow: auto; }
+.talk-asking li { display: flex; gap: 12px; padding: 8px 12px; }
+.talk-asking-text { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: var(--font-size-300); overflow-wrap: anywhere; }
+.talk-asking-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }

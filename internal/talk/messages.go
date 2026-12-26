@@ -248,6 +248,9 @@ func (s *Service) delivered(ctx context.Context, signer *Signer, h Head, body []
 		}
 	}
 	s.publish(ctx, row.Members, ev)
+	if row.Far {
+		s.reach(h.Room)
+	}
 	if h.Kind == KindMessage && h.Ref == 0 && s.d.Phones != nil {
 		// A written message outside a thread (a thread's replies are told
 		// by threads.go): its notification, from what the send's own
@@ -461,13 +464,17 @@ func (s *Service) MarkRead(ctx context.Context, p Person, room, seq int64) (int6
 		s.d.Phones.ChatRead(p.ID, room)
 	}
 	s.heard(ctx, p, room)
+	if got.Far && got.ReadSeq > 0 {
+		s.tellFar(ctx, p.ID, room, got.ReadSeq)
+	}
 	return got.ReadSeq, nil
 }
 
 // Typing tells the room's other members the person is typing, unless they
 // keep that to themselves. The client says it at most every few seconds
-// while typing; nothing is stored.
-func (s *Service) Typing(ctx context.Context, p Person, room int64) error {
+// while typing; nothing is stored. far: people of other servers are in
+// the room.
+func (s *Service) Typing(ctx context.Context, p Person, room int64, far bool) error {
 	q := store.New(s.d.Pool)
 	sw, err := q.TalkPresenceSwitches(ctx, []int64{p.ID})
 	if err != nil || len(sw) == 0 || !sw[0].ShowTyping {
@@ -484,5 +491,8 @@ func (s *Service) Typing(ctx context.Context, p Person, room int64) error {
 		}
 	}
 	s.publish(ctx, others, event{T: "typing", Room: room, User: p.ID})
+	if far {
+		s.tellFar(ctx, p.ID, room, 0)
+	}
 	return nil
 }

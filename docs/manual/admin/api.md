@@ -534,6 +534,27 @@ when it is locked) and leaves both sections as they were.
 
 Both need the right to add pages to the section, and refuse guests.
 
+## Chatting with people on other servers
+
+`POST /api/v1/talk/far` with `{"address": "ana@cloud.example.org"}` starts
+a chat with somebody on another Hearth server, or gives the one there is:
+`{"id": 41}`. Errors: `talk_not_there` (that server has no Hearth Talk),
+`talk_server_away`, `talk_address_here`, `talk_servers_off`,
+`federation_off` (the caller's policy).
+
+`GET /api/v1/talk/rooms` has `asking`, the people of other servers who
+want to chat: `id`, `address`, `displayName`, `at`.
+`POST /api/v1/talk/far/{id}/accept` accepts and gives the chat's `id`;
+`POST /api/v1/talk/far/{id}/decline` answers 204. The event `room` says
+that the list changed.
+
+A room with somebody on another server has `far: true`, and its `peer` has
+`address` and `state`: `asked` until they accept, `refused` when they take
+no messages, else left out. Calls, files, cards, polls, pins, bots and the
+Copilot answer 409 `talk_only_here` there. Sending answers 409
+`talk_server_away` while the chat's own server cannot be reached; send the
+same body again, with the same client id, and it is stored once.
+
 ## Deleting a chat and marking it unread
 
 `DELETE /api/v1/talk/rooms/{room}?for=me` deletes a chat for the caller:

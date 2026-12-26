@@ -47,6 +47,8 @@ type Config struct {
 	// one machine only, never on a real server (a share to user@10.0.0.5
 	// would otherwise make Hearth call into its own network).
 	AllowInsecure bool
+	// Talk: people here chat with those of other servers (internal/talk).
+	Talk bool
 }
 
 // Service is this server among the others.
@@ -56,6 +58,7 @@ type Service struct {
 	origin   string
 	enabled  bool
 	insecure bool
+	talk     bool
 	http     *http.Client
 	// key signs this server's requests. It is made from the master key,
 	// so it is stored nowhere; kid is its name, which changes with it.
@@ -70,7 +73,7 @@ type Service struct {
 func New(c Config) *Service {
 	m := hmac.New(sha256.New, c.MasterKey)
 	m.Write([]byte("ocm-signature"))
-	s := &Service{pool: c.Pool, log: c.Log, origin: strings.TrimRight(c.Origin, "/"), enabled: c.Enabled, insecure: c.AllowInsecure,
+	s := &Service{pool: c.Pool, log: c.Log, origin: strings.TrimRight(c.Origin, "/"), enabled: c.Enabled, insecure: c.AllowInsecure, talk: c.Talk,
 		http: newClient(c.AllowInsecure), key: ed25519.NewKeyFromSeed(m.Sum(nil)), known: map[string]peer{}}
 	sum := sha256.Sum256(s.key.Public().(ed25519.PublicKey))
 	_, host, _ := strings.Cut(s.origin, "://")

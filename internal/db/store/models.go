@@ -2957,6 +2957,15 @@ type TalkCall struct {
 	Joined     []int64
 }
 
+type TalkContact struct {
+	UserID    int64
+	FarID     int64
+	State     string
+	Room      int64
+	Told      bool
+	CreatedAt time.Time
+}
+
 type TalkDialin struct {
 	RoomID   int64
 	Identity string
@@ -2969,6 +2978,20 @@ type TalkDialinSetting struct {
 	Numbers        []byte
 	TrunkAddresses []string
 	UpdatedAt      time.Time
+}
+
+type TalkFarPerson struct {
+	UserID  int64
+	Server  string
+	Account string
+}
+
+type TalkFollower struct {
+	RoomID  int64
+	Server  string
+	SentSeq int64
+	Tries   int32
+	NextAt  time.Time
 }
 
 type TalkGeneration struct {
@@ -3138,6 +3161,9 @@ type TalkRoom struct {
 	LinkToken   *string
 	PictureAt   *time.Time
 	Standard    bool
+	Host        string
+	HostRoom    int64
+	Far         bool
 }
 
 type TalkRoomCopy struct {

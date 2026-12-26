@@ -25,8 +25,10 @@ import (
 // writer held to the Rust core's bytes by TestTalkVectors.
 
 func talkEnv(t *testing.T) *env {
-	return newEnv(t, func(c *config.Config) { c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true} })
+	return newEnv(t, talkOn)
 }
+
+func talkOn(c *config.Config) { c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true} }
 
 // talker is one signed-in person with Talk keys and the room keys they
 // hold.

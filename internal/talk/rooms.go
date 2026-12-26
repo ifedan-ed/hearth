@@ -20,13 +20,20 @@ const maxMembers = 5000
 
 // Authorize says whether the person is a member of the room: the access
 // rule of every route that names a room (internal/httpapi, TalkRoom). It
-// gives their role.
-func (s *Service) Authorize(ctx context.Context, uid, room int64) (string, error) {
-	role, err := store.New(s.d.Pool).TalkMemberRole(ctx, store.TalkMemberRoleParams{RoomID: room, UserID: uid})
+// gives their role, and whether people of other servers are in the room.
+func (s *Service) Authorize(ctx context.Context, uid, room int64) (Membership, error) {
+	a, err := store.New(s.d.Pool).TalkMemberAccess(ctx, store.TalkMemberAccessParams{RoomID: room, UserID: uid})
 	if db.NotFound(err) {
-		return "", ErrNoRoom
+		return Membership{}, ErrNoRoom
 	}
-	return role, err
+	return Membership(a), err
+}
+
+// Membership is what a member is in a room.
+type Membership struct {
+	Role string
+	// Far: people of other servers are in it (servers.go).
+	Far bool
 }
 
 // NewRoom is a room to make.
@@ -219,7 +226,7 @@ func (s *Service) RoomDetails(ctx context.Context, room int64) (Details, error) 
 	out := Details{Members: make([]Member, len(rows)), Guests: []Guest{}}
 	for i, r := range rows {
 		out.Members[i] = Member{User: r.UserID, Username: r.Username, DisplayName: r.DisplayName, Guest: r.Kind == "guest",
-			Role: r.Role, ReadSeq: r.ReadSeq, Pending: !r.HasKeys}
+			Role: r.Role, ReadSeq: r.ReadSeq, Pending: !r.HasKeys && r.Kind != "remote"}
 	}
 	guests, err := store.New(s.d.Pool).TalkGuests(ctx, store.TalkGuestsParams{RoomID: room, Limit: 500})
 	for _, g := range guests {
@@ -422,6 +429,11 @@ type Peer struct {
 	Username    string         `json:"username"`
 	DisplayName string         `json:"displayName"`
 	Presence    *PresenceState `json:"presence,omitempty"`
+	// Address is a person's of another server (name@server). State is then
+	// "asked" while they have not answered, and "refused" when they do not
+	// take messages; empty once they accepted.
+	Address string `json:"address,omitempty"`
+	State   string `json:"state,omitempty" enum:"asked,refused"`
 }
 
 // RoomView is one room in the list.
@@ -490,6 +502,9 @@ type RoomView struct {
 	// Pinned: the room has pinned messages (pins.go). A chat opened with
 	// none asks for no pins: opening a room stays one request.
 	Pinned bool `json:"pinned,omitempty"`
+	// Far: people of other servers are in the room. Calls, files, cards,
+	// polls, pins, bots and the Copilot are refused there (talk_only_here).
+	Far bool `json:"far,omitempty"`
 }
 
 // RoomKey is one of the person's wraps, with its generation's record.
@@ -524,6 +539,9 @@ type List struct {
 	Requests []KeyRequest `json:"requests"`
 	// Calls: this server has calls (a LiveKit); the Call button shows.
 	Calls bool `json:"calls"`
+	// Asking: people of other servers who ask to chat, for the person to
+	// accept or decline (far.go).
+	Asking []Asking `json:"asking"`
 }
 
 // Rooms gives the person's list. Its statements do not grow with the
@@ -545,13 +563,16 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 	if err != nil {
 		return List{}, err
 	}
+	if out.Asking, err = s.Asked(ctx, p.ID); err != nil {
+		return List{}, err
+	}
 	want := map[[2]int64]bool{}
 	var peers []int64
 	for i, r := range rows {
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
 			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs-r.RemovedUnread), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
-			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned}
+			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned, Far: r.Far}
 		v.Cleared, v.UnreadMark, v.Removed = r.ClearedSeq, r.UnreadMark, r.Removed
 		if r.UnreadMark {
 			v.Unread = max(1, v.Unread)
@@ -573,6 +594,17 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		}
 		if r.PeerID != 0 {
 			v.Peer = &Peer{User: r.PeerID, Username: r.PeerUsername, DisplayName: r.PeerDisplayName}
+			if r.Far {
+				v.Peer.Address = addressIn(r.PeerUsername)
+				if v.Peer.DisplayName == "" {
+					v.Peer.DisplayName = v.Peer.Address
+				}
+				if v.Peer.State = r.FarState; r.FarState == "accepted" {
+					v.Peer.State = ""
+				} else if r.FarState != "asked" {
+					v.Peer.State = "refused"
+				}
+			}
 			peers = append(peers, r.PeerID)
 		}
 		out.Rooms[i] = v

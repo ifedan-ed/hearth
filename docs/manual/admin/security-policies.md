@@ -168,7 +168,8 @@ mail](mailboxes.md).
   it was made. A link without an end gets this one.
 - Guests: turn off to stop sharing with outside addresses and guests.
 - Other servers: turn off to stop sharing with, and accepting shares
-  from, other Hearth or compatible servers.
+  from, other Hearth or compatible servers, and chatting with people on
+  them. Chats there already stay readable, and take no new messages.
 
 Links are judged by the policy of the person who made them, when they are
 made and every time they are opened. The share dialog follows the policy
@@ -182,7 +183,8 @@ needed.
 
 People can always share with someone on another Hearth server by typing
 the whole address, `name@server`. When two servers are connected, people
-on one are also found by name in Share with on the other.
+on one are also found by name in Share with, and in Talk's New chat, on the
+other.
 
 1. Go to Administration > Security, Connected servers.
 2. Click Add server and type the other server's address, for example
@@ -198,7 +200,7 @@ and people whose policy has Other servers turned off, are not found. If
 the other server is away, its people are left out of the results.
 
 To disconnect a server, click Remove beside it. What is already shared
-stays shared.
+stays shared, and chats go on.
 
 > Note: Both servers must be reachable over https on the internet, and
 > [FEDERATION](configuration.md#federation) must be on.

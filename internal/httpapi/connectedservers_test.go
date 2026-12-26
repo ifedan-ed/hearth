@@ -27,17 +27,17 @@ func federated(c *config.Config) {
 // twoServers are two whole Hearths that reach each other, each with an
 // administrator "boss" signed in: databases, Valkey databases and master
 // keys of their own.
-func twoServers(t *testing.T) (here, there *env, admins [2]*client) {
+func twoServers(t *testing.T, tweak ...func(*config.Config)) (here, there *env, admins [2]*client) {
 	t.Helper()
 	pool, url := testenv.FreshDatabase(t)
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)
 	}
-	there = newEnv(t, federated, func(c *config.Config) {
+	there = newEnv(t, append(tweak, federated, func(c *config.Config) {
 		c.DatabaseURL = url
 		c.ValkeyURL = strings.TrimSuffix(os.Getenv("TEST_VALKEY_URL"), "/0") + "/1"
-	})
-	here = newEnv(t, federated)
+	})...)
+	here = newEnv(t, append(tweak, federated)...)
 	for i, e := range []*env{here, there} {
 		e.user("boss", true, "")
 		admins[i] = e.client()
