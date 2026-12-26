@@ -142,7 +142,7 @@ SELECT count(*)::bigint FROM index_feeds WHERE caught_up_at IS NULL;
 -- name: IndexFeedEntries :many
 -- What changed in a storage after a number (the sync feed's own order:
 -- a reader that sees number N sees every change below it).
-SELECT id, is_dir, change_seq, placed_seq, updated_at FROM fs_entries
+SELECT id, path, is_dir, change_seq, placed_seq, updated_at FROM fs_entries
 WHERE storage_key = sqlc.arg(storage_key) AND (change_seq, id) > (sqlc.arg(seq)::bigint, sqlc.arg(last_id)::bigint)
 ORDER BY change_seq, id LIMIT sqlc.arg(lim);
 

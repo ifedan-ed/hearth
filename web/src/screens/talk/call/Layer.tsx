@@ -12,13 +12,6 @@ import './call.css'
 
 const LiveView = lazy(() => import('./LiveView'))
 
-export function mountLayer() {
-  const el = document.createElement('div')
-  el.className = 'call-layer'
-  document.body.appendChild(el)
-  createRoot(el).render(<StrictMode><Layer /></StrictMode>)
-}
-
 function Layer() {
   const st = useSyncExternalStore(subscribe, getState)
   const ringTop = useClearTop(st.ringing.length > 0)
@@ -135,3 +128,8 @@ function tone(): () => void {
     void ctx.close()
   }
 }
+
+const el = document.createElement('div')
+el.className = 'call-layer'
+document.body.appendChild(el)
+createRoot(el).render(<StrictMode><Layer /></StrictMode>)

@@ -22,7 +22,6 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, ErrorText, Loading, toast } from '../../ui/ui'
 import { CollectionTree } from './CollectionTree'
-import { AddDialog } from './AddReferences'
 import { CollectionDialog, CollectionPicker } from './dialogs'
 import { LibraryList } from './LibraryList'
 import { rapi, type Collection, type Library, type LibraryView } from './rapi'
@@ -30,6 +29,7 @@ import './references.css'
 
 // Duplicates (with merging) and PubMed load when first opened: the list
 // is what most visits need.
+const AddDialog = lazy(() => import('./AddReferences').then((m) => ({ default: m.AddDialog })))
 const ExportDialog = lazy(() => import('./ExportDialog'))
 const Duplicates = lazyScreen(async () => ({ default: (await import('./Duplicates')).Duplicates }))
 const PubMedView = lazyScreen(async () => ({ default: (await import('./PubMed')).PubMedView }))
@@ -248,9 +248,11 @@ export default function ReferencesScreen({ path }: ScreenProps) {
               onAdd={() => openAdd()} />}
       </Suspense>
       {dialog?.kind === 'add' && (
-        <AddDialog library={dialog.library} collection={dialog.coll} into={dialog.into} tab={dialog.tab}
-          onClose={() => setDialog(null)} onChanged={libChanged}
-          onOpen={(record) => { setDialog(null); navigate(placePath({ lib: dialog.library.id, coll: dialog.coll, view: dialog.unfiled ? 'unfiled' : 'all', record })) }} />
+        <Suspense fallback={<Loading />}>
+          <AddDialog library={dialog.library} collection={dialog.coll} into={dialog.into} tab={dialog.tab}
+            onClose={() => setDialog(null)} onChanged={libChanged}
+            onOpen={(record) => { setDialog(null); navigate(placePath({ lib: dialog.library.id, coll: dialog.coll, view: dialog.unfiled ? 'unfiled' : 'all', record })) }} />
+        </Suspense>
       )}
       {dialog?.kind === 'collection' && (
         <CollectionDialog lib={lib} parent={dialog.parent} edit={dialog.edit} onClose={() => setDialog(null)}

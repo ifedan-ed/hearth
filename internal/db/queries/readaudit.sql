@@ -21,12 +21,21 @@ WHERE sqlc.arg(everyone)::boolean OR EXISTS (SELECT 1 FROM security_policies p W
 
 -- name: ListReads :many
 -- Reads, newest first, before an id (0: from the newest), optionally of
--- one person (by username) and one kind.
+-- one person (by username) and one kind; or a page of them (off), of
+-- those with q in who, what or from where.
 SELECT * FROM audit_reads
 WHERE (sqlc.arg(before)::bigint = 0 OR id < sqlc.arg(before)::bigint)
   AND (sqlc.arg(username)::text = '' OR username = sqlc.arg(username)::text)
   AND (sqlc.arg(kind)::text = '' OR kind = sqlc.arg(kind)::text)
-ORDER BY id DESC LIMIT sqlc.arg(lim);
+  AND (sqlc.arg(words)::text = '' OR position(lower(sqlc.arg(words)::text) IN lower(username || ' ' || target_name || ' ' || ip)) > 0)
+ORDER BY id DESC LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountReads :one
+-- How many reads ListReads has in all.
+SELECT count(*) FROM audit_reads
+WHERE (sqlc.arg(username)::text = '' OR username = sqlc.arg(username)::text)
+  AND (sqlc.arg(kind)::text = '' OR kind = sqlc.arg(kind)::text)
+  AND (sqlc.arg(words)::text = '' OR position(lower(sqlc.arg(words)::text) IN lower(username || ' ' || target_name || ' ' || ip)) > 0);
 
 -- name: ReadsBetween :many
 -- Reads in [from, to), oldest first, after an id: an export's next page.

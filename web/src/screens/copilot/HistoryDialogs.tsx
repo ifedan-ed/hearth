@@ -2,14 +2,14 @@
 // folder's, naming either, moving a chat to a folder, and a folder's
 // project (its instructions and files). Their own chunk, fetched when one is first
 // opened, so the chat's first use does not carry them.
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { PickFiles } from '../files/pick'
-import { capi, type ChatFolder, type ChatInfo } from './capi'
+import { capi, deleting, type ChatFolder, type ChatInfo } from './capi'
 import './project.css'
 
 // NameDialog asks for one name (a chat's title, a folder's name). It
@@ -139,13 +139,39 @@ type ChatMenuProps = {
   at: At
   onClose: () => void
   onChange: (c: ChatInfo) => void
-  // onGone: the chat was archived. remove: delete it, with Undo.
+  // onGone: the chat was archived or deleted. setGone: the chats the
+  // history leaves out, being deleted.
   onGone?: (id: number) => void
-  remove: (c: ChatInfo) => void
+  setGone: Dispatch<SetStateAction<Set<number>>>
+  reload: () => void
 }
 
+// UNDO_MS is how long Undo is offered (the toast with an action stays 7 s).
+const UNDO_MS = 7000
+
+function deleteNow(id: number, keepalive = false) {
+  clearTimeout(deleting.get(id))
+  deleting.delete(id)
+  return api('DELETE', `/copilot/chats/${id}`, undefined, { keepalive })
+}
+
+// Leaving the page does not cancel a delete the person asked for.
+addEventListener('pagehide', () => { for (const id of [...deleting.keys()]) deleteNow(id, true).catch(() => {}) })
+
 /** ChatMenu is a chat's menu and the dialog an action opens. */
-export function ChatMenu({ chat: c, folders, at, onClose, onChange, onGone, remove }: ChatMenuProps) {
+export function ChatMenu({ chat: c, folders, at, onClose, onChange, onGone, setGone, reload }: ChatMenuProps) {
+  const remove = () => {
+    setGone((g) => new Set(g).add(c.id))
+    onGone?.(c.id)
+    deleting.set(c.id, window.setTimeout(() => void deleteNow(c.id).then(reload, reload), UNDO_MS))
+    toast('Chat deleted', {
+      label: 'Undo', run: () => {
+        clearTimeout(deleting.get(c.id))
+        deleting.delete(c.id)
+        setGone((g) => { const n = new Set(g); n.delete(c.id); return n })
+      },
+    })
+  }
   const { dialog, open, close } = useMenuDialog<'name' | 'move'>(onClose)
   const done = (after: ChatInfo) => { onChange(after); onClose() }
   if (dialog === 'name') return <Rename chat={c} onClose={onClose} onDone={done} />
@@ -165,7 +191,7 @@ export function ChatMenu({ chat: c, folders, at, onClose, onChange, onGone, remo
       { label: c.share ? 'Copy link' : 'Share link', icon: c.share ? 'link' : 'share', run: run(() => shareLink(c)) },
       { label: 'Stop sharing', icon: 'ban', hidden: !c.share, run: run(() => capi.share(c.id, false)) },
       'sep',
-      { label: 'Delete', icon: 'trash', danger: true, run: () => remove(c) },
+      { label: 'Delete', icon: 'trash', danger: true, run: remove },
     ]} />
   )
 }

@@ -102,3 +102,5 @@ export async function streamTurn(path: string, body: unknown, onEvent: (e: TurnE
   }
 }
 
+/** Chats being deleted, waiting out their Undo: id to timer. */
+export const deleting = new Map<number, number>()

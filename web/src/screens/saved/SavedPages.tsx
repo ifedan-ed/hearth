@@ -4,85 +4,53 @@
 // words and the tag are in the address. "Search inside pages" is the
 // archive's own full-text search, slower, and can be cancelled.
 // /files/saved/<id> is one page (PageView.tsx).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useData } from '../../lib/data'
-import { arrival, Link, navigate, useSearch } from '../../lib/router'
+import { Link, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
+import { useSteps } from '../../ui/pager'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, Loading, Page, toast, useAction } from '../../ui/ui'
-import { day, kept, listHref, pageHref, savedApi, type SavedList, type SavedPage } from './api'
+import { day, kept, listHref, pageHref, savedApi, type SavedPage } from './api'
 import { PageView } from './PageView'
 import './saved.css'
 
 export default function SavedPages({ path }: ScreenProps) {
   const id = path.split('/')[3]
-  return id ? <PageView key={id} id={id} back={kept.list ? listHref(kept.list.q, kept.list.tag) : '/files/saved'} /> : <List />
+  return id ? <PageView key={id} id={id} back={kept.list ?? '/files/saved'} /> : <List />
 }
-
-// was is the list as left, when it is of these words and this tag.
-const was = (q: string, tag: string) => (kept.list?.q === q && kept.list.tag === tag ? kept.list : undefined)
 
 function List() {
   const params = new URLSearchParams(useSearch())
   const q = params.get('q') ?? ''
   const tag = params.get('tag') ?? ''
-  const [list, setList] = useState<SavedList | null>(() => (was(q, tag)?.list ?? null))
-  const [error, setError] = useState<unknown>(null)
   const [adding, setAdding] = useState(false)
-  const asked = useRef(0)
+  // Words typed on: the archive need not finish the search before.
   const asking = useRef<AbortController>(undefined)
-  useUsable(list !== null || error !== null)
-
-  const load = async () => {
-    const n = ++asked.current
-    // Words typed on: the archive need not finish the search before.
+  const { rows, data, error, reload, pager } = useSteps<SavedPage>(`saved:${q}:${tag}`, async (cursor) => {
     asking.current?.abort()
     asking.current = new AbortController()
-    try {
-      const l = await savedApi.list(q, tag, '', asking.current.signal)
-      if (n !== asked.current) return
-      setList(l)
-      setError(null)
-    } catch (e) {
-      if (n !== asked.current) return
-      setList(null)
-      setError(e)
-    }
-  }
-  // Another search or tag: the old list stays until the new one is here.
-  useEffect(() => {
-    // Come back to: shown at once, and left as it was.
-    if (was(q, tag) && arrival() !== 'push') setList(was(q, tag)!.list)
-    else void load()
-    return () => { asked.current++; asking.current?.abort() }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, tag])
-  useEffect(() => { if (list) kept.list = { q, tag, list, y: kept.list?.y ?? 0 } }, [q, tag, list])
-  // Back to the list: where it was left. Any other way here starts at the top.
-  useLayoutEffect(() => {
-    if (arrival() !== 'push' && was(q, tag)) window.scrollTo({ top: was(q, tag)!.y, behavior: 'instant' })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  const more = useAction(async () => {
-    const n = asked.current
-    const l = await savedApi.list(q, tag, list!.next)
-    if (n === asked.current) setList((now) => now && { ...now, items: [...now.items, ...l.items], next: l.next })
+    const l = await savedApi.list(q, tag, cursor, asking.current.signal)
+    return { rows: l.items, next: l.next }
   })
+  useUsable(rows !== null || !!error)
+  // What a page opened from here goes back to.
+  const at = location.pathname + location.search
+  useEffect(() => { kept.list = at }, [at])
   const add = <Button icon="plus" onClick={() => setAdding(true)}>Save a link</Button>
   return (
     <Page title="Saved pages" action={add}>
       <Find q={q} tag={tag} />
       <ErrorText error={error} />
-      {error !== null && <div className="saved-again"><Button icon="refresh" onClick={() => void load()}>Try again</Button></div>}
-      {!list && !error && <Loading />}
-      {list && list.items.length === 0 && (
+      {!!error && <div className="saved-again"><Button icon="refresh" onClick={() => void reload()}>Try again</Button></div>}
+      {!rows && !error && <Loading />}
+      {rows?.length === 0 && (
         <Empty icon="archive" text={q || tag ? 'No pages found' : 'No saved pages yet'} />
       )}
-      {list && list.items.length > 0 && <Rows items={list.items} label="Saved pages" />}
-      {list?.next && <div className="actions saved-more"><Button busy={more.busy} onClick={() => void more.run()}>Load more</Button></div>}
-      <ErrorText error={more.error} />
-      {q && list && !list.next && <Inside key={q} q={q} have={list.items} />}
-      {adding && <AddLink onClose={() => setAdding(false)} onSent={() => setTimeout(() => void load(), 6_000)} />}
+      {!!rows?.length && <Rows items={rows} label="Saved pages" />}
+      {pager}
+      {q && rows && !data?.next && <Inside key={q} q={q} have={rows} />}
+      {adding && <AddLink onClose={() => setAdding(false)} onSent={() => setTimeout(() => void reload(), 6_000)} />}
     </Page>
   )
 }
@@ -118,7 +86,7 @@ function Rows({ items, label }: { items: SavedPage[]; label: string }) {
     <ul className="list saved-list" aria-label={label}>
       {items.map((p) => (
         <li key={p.id}>
-          <Link className="list-main" href={pageHref(p.id)} onClick={() => { if (kept.list) kept.list.y = scrollY }}>
+          <Link className="list-main" href={pageHref(p.id)}>
             <span className="list-text">
               <span className="list-title">{p.title}</span>
               <span className="muted saved-sub">{[p.host, day(p.savedAt), ...p.tags].join(' · ')}</span>

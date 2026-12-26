@@ -295,7 +295,7 @@ test('Back to a long folder keeps its place, also when rows came in above', asyn
   await a.call('POST', '/files/folder', { path: '/A/Within' })
   await page.goto('/files/all/A')
   await expect(row(page, 'file 000.txt')).toBeVisible()
-  await page.evaluate(() => scrollTo(0, 2000))
+  await page.evaluate(() => scrollTo(0, 1200))
   await page.waitForTimeout(400)
   const first = () => page.evaluate(() => {
     const el = [...document.querySelectorAll<HTMLElement>('.files-main [data-sel-index]')].find((r) => r.getBoundingClientRect().top > 160)
@@ -313,10 +313,10 @@ test('Back to a long folder keeps its place, also when rows came in above', asyn
   await expect.poll(first).toEqual(before)
 
   // A reload keeps the place too.
-  await page.evaluate(() => scrollTo(0, 1500))
+  await page.evaluate(() => scrollTo(0, 1000))
   await page.waitForTimeout(400)
   await page.reload()
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(1500)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(1000)
   await a.dispose()
 })
 

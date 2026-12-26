@@ -199,8 +199,12 @@ func (s *Source) feedPage(ctx context.Context, key string) (more bool, err error
 			continue
 		}
 		// A folder put here by a move or a restore: what is under it
-		// has a new place (or is back).
-		if r.PlacedSeq == r.ChangeSeq && r.ChangeSeq > 0 {
+		// has a new place (or is back). It may have changed again since
+		// (its encryption turned on), and has only its latest number: that
+		// change stands for the move too, which this storage's cursor may
+		// have passed unseen. An end-to-end folder changes with every file
+		// in it, and nothing under it is ever indexed.
+		if r.PlacedSeq > 0 && (r.PlacedSeq == r.ChangeSeq || !s.files.InEndToEnd(ctx, key, r.Path)) {
 			if err := s.queueUnder(ctx, key, r.ID, prioOf(r.UpdatedAt)); err != nil {
 				return false, err
 			}

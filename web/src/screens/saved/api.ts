@@ -44,7 +44,6 @@ export const listHref = (q: string, tag: string) => {
 const days = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 export const day = (iso: string) => days.format(new Date(iso))
 
-// kept is the list as it was left, with how far down the page was when
-// one was opened, so Back from a page returns to it at once and in place.
+// kept is the address of the list a page was opened from.
 // Connecting another archive, or none, drops it (Settings.tsx).
-export const kept: { list?: { q: string; tag: string; list: SavedList; y: number } } = {}
+export const kept: { list?: string } = {}

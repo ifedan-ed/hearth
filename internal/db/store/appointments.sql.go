@@ -1115,20 +1115,23 @@ JOIN (
      WHERE o.owner_id = $1 AND o.status = 'booked'
        AND o.starts_at < $2::timestamptz AND o.ends_at <= $2::timestamptz
        AND (o.starts_at, o.id) < ($3::timestamptz, $4::bigint)
-     ORDER BY o.starts_at DESC, o.id DESC LIMIT $5::int)
+       AND ($5::text = '' OR position($5::text IN lower(o.name || ' ' || o.email || ' ' || o.title)) > 0)
+     ORDER BY o.starts_at DESC, o.id DESC LIMIT $6::int)
     UNION ALL
     (SELECT e.id FROM appt_bookings e
      WHERE e.owner_id = $1 AND e.status = 'booked' AND e.ends_at > $2::timestamptz
        AND EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = e.meeting AND m.ended_at IS NOT NULL)
        AND (e.starts_at, e.id) < ($3::timestamptz, $4::bigint)
-     ORDER BY e.starts_at DESC, e.id DESC LIMIT $5::int)
+       AND ($5::text = '' OR position($5::text IN lower(e.name || ' ' || e.email || ' ' || e.title)) > 0)
+     ORDER BY e.starts_at DESC, e.id DESC LIMIT $6::int)
     UNION ALL
     (SELECT c.id FROM appt_bookings c
      WHERE c.owner_id = $1 AND c.status = 'cancelled'
        AND (c.starts_at, c.id) < ($3::timestamptz, $4::bigint)
-     ORDER BY c.starts_at DESC, c.id DESC LIMIT $5::int)
+       AND ($5::text = '' OR position($5::text IN lower(c.name || ' ' || c.email || ' ' || c.title)) > 0)
+     ORDER BY c.starts_at DESC, c.id DESC LIMIT $6::int)
 ) seen ON seen.id = b.id
-ORDER BY b.starts_at DESC, b.id DESC LIMIT $5::int
+ORDER BY b.starts_at DESC, b.id DESC LIMIT $6::int
 `
 
 type ApptPastBookingsParams struct {
@@ -1136,6 +1139,7 @@ type ApptPastBookingsParams struct {
 	Now      time.Time
 	Before   time.Time
 	BeforeID int64
+	Words    string
 	N        int32
 }
 
@@ -1150,6 +1154,7 @@ func (q *Queries) ApptPastBookings(ctx context.Context, arg ApptPastBookingsPara
 		arg.Now,
 		arg.Before,
 		arg.BeforeID,
+		arg.Words,
 		arg.N,
 	)
 	if err != nil {

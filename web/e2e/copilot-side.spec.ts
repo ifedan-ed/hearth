@@ -29,13 +29,18 @@ test('copilot side: chats by time, folders in place', async ({ page, baseURL }, 
   await madeUpChats(page, { size: 4 })
   await page.goto(`/copilot/c/${openChat}`)
   const n = await nav(page, 'Chats')
-  // Four chats a page: the rest come as the end of the list is seen.
+  // Four chats a page: the last is reached by Next.
   const last = n.getByRole('link', { name: 'Fixing a dripping kitchen tap' })
+  const next = n.getByRole('button', { name: 'Next', exact: true })
   await expect(async () => {
-    await n.locator('.app-navigation-list').evaluate((e) => e.scrollTo(0, e.scrollHeight))
+    if (!(await last.isVisible())) await next.click({ timeout: 500 })
     await expect(last).toBeVisible({ timeout: 500 })
   }).toPass()
-  await n.locator('.app-navigation-list').evaluate((e) => e.scrollTo(0, 0))
+  await expect(next).toBeDisabled()
+  // From here all of them on one page.
+  await madeUpChats(page)
+  await page.reload()
+  await nav(page, 'Chats')
   await expect(headings(page)).toHaveText(['Pinned', 'Folders', 'Today', 'Yesterday', 'This week', 'October', 'September'])
   // No icons on the chats' rows but the mark of a shared one.
   await expect(n.locator('a.nav-item .icon')).toHaveCount(1)

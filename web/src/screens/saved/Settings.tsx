@@ -7,6 +7,7 @@
 // it, which alone may be on a private network.
 import { useState } from 'react'
 import { useData } from '../../lib/data'
+import { forget } from '../../lib/seen'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
@@ -31,12 +32,14 @@ export function Personal({ boot, setBoot }: ScreenProps) {
     if (!(await ask('Disconnect ArchiveBox?', 'Disconnect'))) return
     await savedApi.disconnect()
     kept.list = undefined
+    forget('saved:')
     setAnswer(null)
     setData({ ...data!, connected: false, moved: false, url: '', keyExpires: undefined, keyState: undefined })
     setBoot({ ...boot, savedPages: false })
   })
   const connected = (st: Status) => {
     kept.list = undefined
+    forget('saved:')
     setData(st)
     setBoot({ ...boot, savedPages: true })
     toast('Connected')

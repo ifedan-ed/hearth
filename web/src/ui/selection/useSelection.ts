@@ -42,6 +42,10 @@ export type SelectionOptions<K> = {
   step?: (i: number, key: ArrowKey) => number
   /** Brings row i into view (a virtualised list draws it then). */
   reveal?: (i: number) => void
+  /** The page on screen, when the list is shown by pages (ui/pager, useRows):
+   *  the source is the whole list, so Select all and Shift go over it all,
+   *  and turn shows the page of row i. */
+  paged?: { first: number; size: number; turn: (i: number) => void }
   /**
    * A picker (choosing files in a dialog): always selecting, and a click
    * toggles. Rows that are not choosable (folders) carry no index.
@@ -73,7 +77,10 @@ function rowOf(target: EventTarget | null, list: HTMLElement | null): { el: HTML
 export function useSelection<K>(opts: SelectionOptions<K>) {
   const { source, version, reset, pick = false } = opts
   const [state, setState] = useState<M.Selection<K>>(() => (pick ? M.enter(M.empty<K>()) : M.empty<K>()))
-  const [focus, setFocus] = useState(0)
+  const [at, setFocus] = useState(0)
+  // On another page than the row last used, Tab enters at the first row.
+  const { paged } = opts
+  const focus = paged && (at < paged.first || at >= paged.first + paged.size) ? paged.first : at
   const listRef = useRef<HTMLElement | null>(null)
   // The latest options, for handlers that must not change identity.
   const live = useRef(opts)
@@ -124,6 +131,7 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
     const k = keyAt(at)
     setFocus(at)
     live.current.reveal?.(at)
+    live.current.paged?.turn(at)
     const put = (tries: number) => {
       const i = k === undefined ? at : live.current.source.indexOf(k)
       if (i !== at) setFocus(i < 0 ? 0 : i)

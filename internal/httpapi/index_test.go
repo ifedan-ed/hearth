@@ -327,6 +327,68 @@ func TestIndexSpaceLibrary(t *testing.T) {
 	}
 }
 
+// A folder that moved, or came back from the trash, and had its encryption
+// turned on before the index read the change: its files are found, and in
+// their new place. A folder encrypted at rest is indexed; one encrypted end
+// to end never is, and what was found at its place before is not found.
+func TestIndexFolderMovedThenEncrypted(t *testing.T) {
+	e, _, _ := indexEnv(t)
+	ctx := context.Background()
+	u := e.user("olive", false, "user")
+	fu := files.User{ID: u.ID, Username: "olive"}
+	c := e.client()
+	must(t, c.signin("olive", pw), 200)
+	must(t, c.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Archive"}), 201)
+	must(t, c.putBytes("/Moved/a.txt", []byte("The movedphrase.")), 200)
+	must(t, c.putBytes("/Back/b.txt", []byte("The backphrase.")), 200)
+	must(t, c.putBytes("/Vault/c.txt", []byte("The vaultphrase.")), 200)
+	settle(t, e)
+	must(t, c.do("DELETE", "/api/v1/files?path="+url.QueryEscape("/Back"), nil), 204)
+	// The index reads what left a storage with the next entry changed there.
+	must(t, c.putBytes("/other.txt", []byte("Something else.")), 200)
+	settle(t, e)
+	var back int
+	if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM index_docs WHERE path LIKE 'Back/%'`).Scan(&back); err != nil || back != 0 {
+		t.Fatalf("index rows of a trashed folder: %d %v", back, err)
+	}
+	items, err := e.app.Files.Trash(ctx, fu)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("the trash: %v %v", items, err)
+	}
+
+	// Everything at once, within the moments the index gathers changes.
+	if _, _, err := e.app.Files.Move(ctx, fu, "/Moved", "/Archive/Moved", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Files.RestoreTrash(ctx, fu, items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/Archive/Moved", "/Back"} {
+		if _, err := e.app.Files.SetEncryption(ctx, fu, p, files.CryptRest, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.app.Files.Delete(ctx, fu, "/Vault", nil); err != nil {
+		t.Fatal(err)
+	}
+	(&copilotEnv{env: e}).endToEndFolder(fu, "/Vault")
+	settle(t, e)
+
+	if p := hitPaths(search(t, c, "movedphrase", "folder="+url.QueryEscape("/Archive"))); len(p) != 1 || p[0] != "/Archive/Moved/a.txt" {
+		t.Errorf("moved, then encrypted, searched in its new place: %v", p)
+	}
+	if p := hitPaths(search(t, c, "backphrase")); len(p) != 1 || p[0] != "/Back/b.txt" {
+		t.Errorf("restored, then encrypted: %v", p)
+	}
+	if p := hitPaths(search(t, c, "vaultphrase")); len(p) != 0 {
+		t.Errorf("found where an end-to-end folder is now: %v", p)
+	}
+	var vault int
+	if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM index_docs WHERE path LIKE 'Vault/%'`).Scan(&vault); err != nil || vault != 0 {
+		t.Errorf("index rows under the end-to-end folder: %d %v", vault, err)
+	}
+}
+
 // A binary upload under a text name must remove the previous revision
 // from search. It must not strand a retrying job or hide other files.
 func TestIndexBinaryReplacement(t *testing.T) {

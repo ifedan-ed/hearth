@@ -45,6 +45,7 @@ type apptBookingsOutput struct {
 
 type apptPastInput struct {
 	After string `query:"after" maxLength:"60" doc:"next of the page before; empty for the newest"`
+	Q     string `query:"q" maxLength:"200" doc:"Only bookings with this in the name, the address or the title"`
 }
 
 type apptPastBookingsOutput struct {
@@ -168,7 +169,7 @@ func (s *Server) registerAppointments() {
 	register(s, huma.Operation{OperationID: "appt-bookings-past", Method: http.MethodGet, Path: "/appointments/bookings/past", Tags: tags,
 		Summary: "Your bookings that are over or cancelled, newest first, a page at a time"}, Member,
 		func(ctx context.Context, in *apptPastInput) (*apptPastBookingsOutput, error) {
-			list, next, err := s.appts.PastBookings(ctx, puser(principal(ctx)), in.After)
+			list, next, err := s.appts.PastBookings(ctx, puser(principal(ctx)), in.Q, in.After)
 			out := &apptPastBookingsOutput{}
 			out.Body.Bookings, out.Body.Next = list, next
 			return out, err

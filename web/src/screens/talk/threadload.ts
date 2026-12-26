@@ -2,8 +2,23 @@
 // and their reactions, then marking it read. Apart from store.ts so that
 // it loads with the panel's lazy chunk rather than with Talk's first
 // screen; the state it fills is store.ts's.
+import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
-import { applyDeletes, fold, mergeThread, openPage, readThread, ready, roomState, setRoom, setThread, viewThread } from './store'
+import { applyDeletes, fold, mergeThread, openPage, ready, refresh, roomState, setRoom, setThread, setThreadInfo, subscribe, threadStates, tkey, viewThread, type ThreadState } from './store'
+
+const noThread: ThreadState = { messages: [], loading: true, more: false, maxSeq: 0, version: -1 }
+
+// useThread is one thread's state.
+export function useThread(id: number, root: number): ThreadState {
+  return useSyncExternalStore(subscribe, () => threadStates.get(tkey(id, root)) ?? noThread)
+}
+
+// readThread marks a thread read: its unread off the root and the room.
+export async function readThread(id: number, root: number) {
+  setThreadInfo(id, root, (t) => ({ ...t, unread: 0 }))
+  await api('PUT', `/talk/rooms/${id}/threads/${root}/read`).catch(() => {})
+  void refresh()
+}
 
 // openThread loads a thread (its root, replies and their reactions) and
 // marks it read; viewing it, replies that come are read too.

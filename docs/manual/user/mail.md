@@ -140,6 +140,9 @@ left out of the navigation, All mailboxes and the sender list.
 Mail arrives by itself, so there is nothing to refresh. The unread count
 also shows in the launcher on every screen.
 
+The list shows 50 conversations at a time. Next and Previous under it go
+through the rest.
+
 Select a conversation to read it. The toolbar above the message has
 Archive, Delete, Junk, Snooze, Mark as unread, Move to and More. More
 holds Print, Save to Files, Block sender, Unsubscribe (when the sender
@@ -404,7 +407,8 @@ reminder with In your tasks or Remind me.
 ## Searching mail
 
 Type in Search mail above the conversation list and press Enter. Hearth
-asks each mailbox's server and shows what matches the words.
+asks each mailbox's server and shows what matches the words. The best
+matches are first, then the others from the newest, 50 on a page.
 
 If your organisation has search by meaning set up and it is on for you,
 messages about the same thing are found even when they use other words.

@@ -703,7 +703,6 @@ export function merge(id: number, msgs: Msg[]) {
 export type ThreadState = { root?: Msg; messages: Msg[]; loading: boolean; more: boolean; maxSeq: number; error?: string; version: number }
 export const threadStates = new Map<string, ThreadState>()
 export const tkey = (id: number, root: number) => `${id}/${root}`
-const noThread: ThreadState = { messages: [], loading: true, more: false, maxSeq: 0, version: -1 }
 // viewingThread: the thread open on screen (its replies are read as they come).
 let viewingThread = ''
 
@@ -715,11 +714,6 @@ export function setThread(id: number, root: number, p: Partial<ThreadState>) {
   const t = threadState(id, root)
   threadStates.set(tkey(id, root), { ...t, ...p, version: t.version + 1 })
   emit()
-}
-
-// useThread is one thread's state.
-export function useThread(id: number, root: number): ThreadState {
-  return useSyncExternalStore(subscribe, () => threadStates.get(tkey(id, root)) ?? noThread)
 }
 
 // mergeThread puts numbered replies in order, replacing the pending one
@@ -745,13 +739,6 @@ export function closeThread(id: number, root: number) {
   if (viewingThread === tkey(id, root)) viewingThread = ''
 }
 
-// readThread marks a thread read: its unread off the root and the room.
-export async function readThread(id: number, root: number) {
-  setThreadInfo(id, root, (t) => ({ ...t, unread: 0 }))
-  await api('PUT', `/talk/rooms/${id}/threads/${root}/read`).catch(() => {})
-  void refresh()
-}
-
 // setThreadInfo changes a loaded root's thread line, in the chat and the
 // thread panel.
 export function setThreadInfo(id: number, root: number, f: (t: Thread) => Thread) {
@@ -773,7 +760,8 @@ function onReply(ev: TalkEvent, m: Msg) {
   const counts = m.sender !== state.me && !looking && !!ev.following?.includes(state.me)
   setThreadInfo(ev.room, root, (t) => ({ replies: ev.replies ?? t.replies + 1, lastAt: m.at, unread: m.sender === state.me ? 0 : t.unread + (counts ? 1 : 0) }))
   if (counts) updateRoom(ev.room, (r) => ({ ...r, threadUnread: r.threadUnread + 1 }))
-  if (looking && m.sender !== state.me) void readThread(ev.room, root)
+  // Its panel is open, so the chunk is here.
+  if (looking && m.sender !== state.me) void import('./threadload').then((l) => l.readThread(ev.room, root))
 }
 
 // ready is Talk opened in this tab (the keys, the list).

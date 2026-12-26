@@ -129,6 +129,8 @@ test('people on a connected server are found', async ({ page, baseURL }, info) =
     const owner = unique(info, 'svp')
     await makeUser(baseURL!, owner)
     await uploadFile(baseURL!, owner, '/Rota.txt', Buffer.from('rota'))
+    // The page is left first: signed out, it would go to sign-in by itself.
+    await page.goto('about:blank')
     await page.context().clearCookies()
     await signIn(page, owner, password)
     await signedIn(page)
@@ -152,6 +154,7 @@ test('people on a connected server are found', async ({ page, baseURL }, info) =
     expect(bad).toEqual([])
 
     // Taken off the list again.
+    await page.goto('about:blank')
     await page.context().clearCookies()
     await signIn(page, 'admin', adminPassword())
     await signedIn(page)

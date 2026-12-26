@@ -16,7 +16,7 @@ vi.mock('./live', () => media)
 vi.mock('../../../lib/events', () => ({ on: vi.fn() }))
 vi.mock('../../../lib/boot', () => ({ currentBoot: () => ({ user: { id: 2 } }) }))
 vi.mock('../../../api/client', () => ({ api: vi.fn() }))
-vi.mock('./Layer', () => ({ mountLayer: vi.fn() }))
+vi.mock('./Layer', () => ({}))
 
 const call = { id: 17, room: 3, startedAt: '2026-12-19T00:00:00Z', startedBy: 1,
   video: true, joined: [1], people: [1], keySeq: 3, startSeq: 3 }

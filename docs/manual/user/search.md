@@ -38,7 +38,7 @@ To see one kind only:
 1. Click it beside the results, for example Files. On a phone, the kinds
    are in a row above the results. In the search box, the kinds are at
    the foot.
-2. Click Load more at the end of the list for the next results.
+2. Click Next under the list for more results.
 3. Click Everything for all kinds again.
 
 To see only what is recent, choose Past week, Past month or Past year in

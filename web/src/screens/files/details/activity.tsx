@@ -1,10 +1,10 @@
 // The activity feed: who did what, newest first. One file's in its
 // details pane (ActivitySection), everyone's reachable files in Files'
 // Activity view (Lists.tsx, all).
-import { useEffect, useState } from 'react'
 import { type Schemas } from '../../../api/client'
 import { ago, when } from '../../../lib/format'
-import { Avatar, Button, Loading } from '../../../ui/ui'
+import { PAGE, useSteps } from '../../../ui/pager'
+import { Avatar, ErrorText, Loading } from '../../../ui/ui'
 import { filesApi, type Item } from '../fapi'
 
 // What each recorded action reads as after the person's name.
@@ -14,9 +14,6 @@ const actionText: Record<string, string> = {
   shared: 'shared', unshared: 'stopped sharing',
 }
 
-// PAGE is the server's page size: a full page means there may be more.
-const PAGE = 50
-
 export function ActivitySection({ item }: { item: Item }) {
   return <Feed path={item.path} />
 }
@@ -24,18 +21,11 @@ export function ActivitySection({ item }: { item: Item }) {
 // Feed lists the activity of one path (path) or of everything (all), a
 // page at a time.
 export function Feed({ path, all }: { path?: string; all?: boolean }) {
-  const [items, setItems] = useState<Schemas['Activity'][] | null>(null)
-  const [more, setMore] = useState(false)
-  const load = async (before: number) => {
-    const r = await filesApi.activity(before, path)
-    setItems((xs) => (before ? [...(xs ?? []), ...r.items] : r.items))
-    setMore(r.items.length === PAGE)
-  }
-  useEffect(() => {
-    setItems(null)
-    void load(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
+  const { rows: items, error, pager } = useSteps<Schemas['Activity']>(`activity:${path ?? ''}`, async (cursor) => {
+    const rows = (await filesApi.activity(Number(cursor), path)).items
+    return { rows, next: rows.length === PAGE ? String(rows[PAGE - 1].id) : '' }
+  }, { own: !all })
+  if (error) return <ErrorText error={error} />
   if (!items) return <Loading />
   if (!items.length) return <p className="muted">No activity</p>
   return (
@@ -56,7 +46,7 @@ export function Feed({ path, all }: { path?: string; all?: boolean }) {
           )
         })}
       </ul>
-      {more && <Button onClick={() => load(items[items.length - 1].id)}>More</Button>}
+      {pager}
     </>
   )
 }

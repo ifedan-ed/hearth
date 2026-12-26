@@ -147,7 +147,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 			st.OCRHeld = why
 		}
 	}
-	rows, err := s.q.IndexProblems(ctx, 50)
+	rows, err := s.q.IndexProblems(ctx, 500)
 	if err != nil {
 		return st, err
 	}

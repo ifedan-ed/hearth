@@ -1,7 +1,7 @@
 // Saved pages (internal/savedpages) against the stand-in ArchiveBox: a
 // person connecting their own with a key, its test, a key refused and
 // disconnecting; the address the administrators offer; the list with its
-// search, tags, Load more and the search inside pages, cancelled too; a
+// search, tags, pages and the search inside pages, cancelled too; a
 // page as clean text, as all its text, as it was saved (sandboxed: a page
 // that tries to run scripts, load from elsewhere and leave does none of
 // it), its picture, PDF and video; words selected into Notes; an address
@@ -48,21 +48,22 @@ test('the list: search, tags, more, and Back where it was', async ({ page, baseU
   await expect(list(page).getByRole('link', { name: GARDEN })).toBeVisible()
   await shotThemes(page, info, 'saved-1-list')
   expect(await within(page)).toBeLessThanOrEqual(0)
-  const first = await rows.count()
-  await page.getByRole('button', { name: 'Load more' }).click()
-  await expect.poll(() => rows.count()).toBeGreaterThan(first)
-  await page.getByRole('button', { name: 'Load more' }).click()
-  await expect.poll(() => rows.count()).toBeGreaterThan(90)
+  const first = await list(page).textContent()
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await next.click()
+  await expect(page).toHaveURL(/page=2/)
+  await expect(list(page)).not.toHaveText(first!)
 
-  // Deep in the list, a page and back: the same rows, the same place.
-  const far = rows.nth(70).getByRole('link')
+  // Down the second page, a page and back: the same rows, the same place.
+  const far = rows.nth(20).getByRole('link')
   const name = (await far.locator('.list-title').textContent())!
   await far.scrollIntoViewIfNeeded()
   await far.click()
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
   await page.getByRole('main').getByRole('button', { name: 'Saved pages' }).click()
-  await expect.poll(() => rows.count()).toBeGreaterThan(90)
-  await expect(rows.nth(70)).toBeInViewport()
+  await expect(page).toHaveURL(/page=2/)
+  await expect(rows.nth(20)).toContainText(name)
+  await expect(rows.nth(20)).toBeInViewport()
 
   // Words, a tag, both; in the address.
   await find(page).fill('smallgard')

@@ -197,8 +197,14 @@ func kinds(without []string) []string { return append([]string{}, without...) }
 // List returns the newest notifications and how many are unread, leaving
 // out the kinds in without: what the asking app does not show.
 func (s *Service) List(ctx context.Context, userID int64, limit int32, without ...string) ([]Notification, int64, error) {
+	return s.Before(ctx, userID, 0, limit, without...)
+}
+
+// Before is List of the notifications older than one, by its id (0: from
+// the newest): the page after the one it ends.
+func (s *Service) Before(ctx context.Context, userID, before int64, limit int32, without ...string) ([]Notification, int64, error) {
 	q := store.New(s.pool)
-	rows, err := q.ListNotifications(ctx, store.ListNotificationsParams{UserID: userID, Without: kinds(without), Lim: limit})
+	rows, err := q.ListNotifications(ctx, store.ListNotificationsParams{UserID: userID, BeforeID: before, Without: kinds(without), Lim: limit})
 	if err != nil {
 		return nil, 0, err
 	}

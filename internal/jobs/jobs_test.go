@@ -104,10 +104,11 @@ func TestRetriesThenFails(t *testing.T) {
 	// flaky: first try now, the retry after the 5-7 s backoff, then failed.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		_, counts, err := r.List(ctx, "", 50)
+		all, err := r.List(ctx, "", "", 0, 50)
 		if err != nil {
 			t.Fatal(err)
 		}
+		counts := all.Counts
 		if counts["failed"] == 2 && tries.Load() == 2 {
 			break
 		}
@@ -116,7 +117,8 @@ func TestRetriesThenFails(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	list, counts, _ := r.List(ctx, "failed", 10)
+	failed, _ := r.List(ctx, "failed", "", 0, 10)
+	list, counts := failed.Jobs, failed.Counts
 	if counts["failed"] != 2 && counts["failed"] != 3 {
 		t.Fatalf("counts %v", counts)
 	}
@@ -124,6 +126,13 @@ func TestRetriesThenFails(t *testing.T) {
 		if j.LastError == "" {
 			t.Errorf("job %s failed without saying why", j.Kind)
 		}
+	}
+	// Found by a word of the kind or the error, a page at a time.
+	if l, err := r.List(ctx, "", "EVER work", 0, 10); err != nil || l.Total != 1 || len(l.Jobs) != 1 || l.Jobs[0].Kind != "test.permanent" {
+		t.Fatalf("by its error: %+v %v", l, err)
+	}
+	if l, err := r.List(ctx, "", "test.", 2, 2); err != nil || l.Total != 3 || len(l.Jobs) != 1 {
+		t.Fatalf("second page: %+v %v", l, err)
 	}
 	if _, err := r.Enqueue(ctx, "test.unknown", "", nil, time.Now()); err == nil {
 		t.Fatal("unknown kind accepted")
@@ -144,8 +153,8 @@ func TestKeyedAndRecurring(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, counts, _ := r.List(ctx, "pending", 10); counts["pending"] != 1 {
-		t.Fatalf("keyed job duplicated: %v", counts)
+	if l, _ := r.List(ctx, "pending", "", 0, 10); l.Counts["pending"] != 1 {
+		t.Fatalf("keyed job duplicated: %v", l.Counts)
 	}
 	_, _ = r.Enqueue(ctx, "test.snooze", "mail-7", nil, time.Now())
 	go r.Run(ctx)
@@ -230,7 +239,7 @@ func TestTakeWaiting(t *testing.T) {
 	if _, ok, err := r.TakeWaiting(ctx, "test.later", "decline:7:uid-1"); err != nil || ok {
 		t.Fatalf("taken twice: %v %v", ok, err)
 	}
-	if _, counts, _ := r.List(ctx, "pending", 10); counts["pending"] != 0 {
-		t.Fatalf("left waiting: %v", counts)
+	if l, _ := r.List(ctx, "pending", "", 0, 10); l.Counts["pending"] != 0 {
+		t.Fatalf("left waiting: %v", l.Counts)
 	}
 }

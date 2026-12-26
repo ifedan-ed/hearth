@@ -4,6 +4,10 @@ You manage accounts, groups and invitations under Administration, which
 you open from the account menu (your picture in the header). Every change
 you make here is recorded in the [audit log](audit.md).
 
+Users lists fifty accounts at a time, with Previous and Next under the
+list. To find someone, type part of their name, username or email address
+in Search users: it looks through every account.
+
 Hearth has four kinds of account:
 
 - Members are the people of your organisation. They have their own

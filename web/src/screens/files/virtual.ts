@@ -1,7 +1,7 @@
-// Windowing for long folders: only the rows near the screen are drawn, so
-// a folder of thousands of files scrolls as smoothly as one of ten. The
-// page itself scrolls (no inner scroll box), and every row has one fixed
-// height, so positions are arithmetic and nothing shifts while loading.
+// Windowing for a long list on the page (the calendar's agenda): only the
+// rows near the screen are drawn. The page itself scrolls (no inner scroll
+// box), and every row has one fixed height, so positions are arithmetic and
+// nothing shifts while loading.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 // OVERSCAN rows are drawn above and below the screen, so a fast scroll
@@ -51,13 +51,7 @@ export function useWindow(ref: RefObject<HTMLElement | null>, count: number, row
     if (top < scrollY + 100) scrollTo0(top - 100)
     else if (top + rowHeight > scrollY + innerHeight) scrollTo0(top + rowHeight - innerHeight + 8)
   }, [ref, rowHeight, perLine])
-  // topOf is where item i's row starts on the page, drawn or not (the
-  // place a list is put back at, place.ts).
-  const topOf = useCallback((i: number) => {
-    const el = ref.current
-    return el ? el.getBoundingClientRect().top + scrollY + Math.floor(i / perLine) * rowHeight : null
-  }, [ref, rowHeight, perLine])
-  return { ...w, scrollTo, topOf }
+  return { ...w, scrollTo }
 }
 
 function scrollTo0(y: number) {

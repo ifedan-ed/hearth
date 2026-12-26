@@ -15,6 +15,7 @@ import type { ScreenProps } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { DropOverlay } from '../../ui/dropzone'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
+import { Pager } from '../../ui/pager'
 import { Button, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import { FileTile } from '../files/FileIcon'
 import { FileRow, useFileMenu } from '../files/filemenu'
@@ -109,13 +110,7 @@ function Recent({ tool }: { tool: Tool }) {
             ))}
           </ul>
         )}
-        {shown && (page > 1 || shown.more) && (
-          <nav className="pdf-pager" aria-label="Pages">
-            <Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
-            <span>Page {page}</span>
-            <Button disabled={!shown.more} onClick={() => setPage(page + 1)}>Next</Button>
-          </nav>
-        )}
+        <Pager page={page} size={24} shown={data?.files.length} more={shown?.more} onPage={setPage} />
         {menu.element}
       </Page>
       {zone.over !== null && <DropOverlay fixed text="Upload PDFs" />}

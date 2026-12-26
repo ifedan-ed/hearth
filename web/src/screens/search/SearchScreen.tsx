@@ -3,15 +3,15 @@
 // each kind's first few (found.ts lays them out, as in the header's box);
 // one kind (Files, Mail, ...) lists all of its results a page at a time.
 // The choices are in the address, so back, forward and a reload keep
-// them; the pages loaded are not.
+// them, and the page of one kind.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { useKept } from '../../lib/kept'
 import { Link, navigate, useSearch } from '../../lib/router'
 import { useRegistry } from '../../shell/registry'
 import type { ScreenProps, SearchContext, SearchPage, SearchResult } from '../../shell/modules'
 import { groupHref } from '../../shell/searchAll'
 import { Icon, useMoreIcons } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
+import { Pager, usePage } from '../../ui/pager'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
 import { FileRow, useFileMenu, type FileMenu } from '../files/filemenu'
 import { placeOf, routeOf } from '../files/paths'
@@ -21,7 +21,7 @@ import { recentSearches, remember } from './recent'
 import { countOf, instead, missing, notesOf, Result } from './Result'
 import './search.css'
 
-// PAGE is how many results one Load more brings.
+// PAGE is how many results a page of one kind has.
 const PAGE = 20
 
 // A file found has Files' own menu (files/filemenu.tsx). The search is not
@@ -180,17 +180,15 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
   const [state, setState] = useState<'busy' | 'more' | 'all'>('busy')
   const [error, setError] = useState<unknown>(null)
   const list = useRef<HTMLUListElement>(null)
-  // The first new result takes the focus after Load more, so a keyboard
-  // goes on reading where the new page starts.
-  const focusAt = useRef(-1)
+  const [page, go] = usePage()
+  // The first result takes the focus on another page, so a keyboard goes
+  // on reading there.
+  const shownPage = useRef(page)
   const had = useRef(new Set(first.map(keyOf)))
-  // Come back to, the list is as long as it was (Load more).
-  const [length, setLength] = useKept('found', 0)
-  const wanted = useRef(length)
-  useEffect(() => { if (state !== 'busy') setLength(items.length) }, [state, items, setLength])
   // Each source gives a page from its cursor; the next one follows where
-  // one ends. An older result than When allows is left out, so a page may
-  // bring nothing and the one after it is fetched, a few times at most.
+  // one ends, until the page shown is full and one more says that another
+  // follows. An older result than When allows is left out, so an answer may
+  // bring nothing: twenty such in a row are the end.
   const at = useRef({ source: 0, cursor: undefined as string | undefined })
   const since = useMemo(() => sinceOf(when), [when])
   const sources = useMemo((): ((cursor?: string) => Promise<SearchPage>)[] => {
@@ -208,19 +206,18 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
     setError(null)
     try {
       let more = true
-      for (let n = 0, brought = 0; more && (had.current.size < wanted.current || (n < 5 && !brought)); n++) {
+      for (let nothing = 0; more && had.current.size <= page * PAGE;) {
         const { source, cursor } = at.current
-        const page = await sources[source](cursor)
+        const got = await sources[source](cursor)
         if (!live()) return
-        at.current = page.next ? { source, cursor: page.next } : { source: source + 1, cursor: undefined }
+        at.current = got.next ? { source, cursor: got.next } : { source: source + 1, cursor: undefined }
         more = at.current.source < sources.length
-        const fresh = page.items.filter((r) => isSince(r, since) && !had.current.has(keyOf(r)) && had.current.add(keyOf(r)))
-        // A short page of names is filled up from the contents.
-        brought = page.next || !more ? fresh.length : 0
-        if (page.note) setNote(page.note)
+        const fresh = got.items.filter((r) => isSince(r, since) && !had.current.has(keyOf(r)) && had.current.add(keyOf(r)))
+        nothing = fresh.length ? 0 : nothing + 1
+        if (nothing === 20) more = false
+        if (got.note) setNote(got.note)
         setItems((was) => [...was, ...fresh])
       }
-      wanted.current = 0
       setState(more ? 'more' : 'all')
     } catch (e) {
       if (!live()) return
@@ -228,33 +225,29 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
       setState('more')
     }
   }
-  // The first page; the view is keyed by its search, so a stale answer
+  // What the page needs; the view is keyed by its search, so a stale answer
   // never lands in another's list.
   useEffect(() => {
     let live = true
-    at.current = { source: 0, cursor: undefined }
-    void load(() => live)
+    if (state !== 'all' && had.current.size <= page * PAGE) void load(() => live)
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [page])
+  const shown = items.slice((page - 1) * PAGE, page * PAGE)
   useEffect(() => {
-    const next = focusAt.current < 0 ? undefined : list.current?.querySelectorAll('a')[focusAt.current]
-    if (!next) return
-    next.focus()
-    focusAt.current = -1
-  }, [items])
+    if (shownPage.current === page || !shown.length) return
+    shownPage.current = page
+    list.current?.querySelector('a')?.focus({ preventScroll: true })
+  }, [page, shown.length])
 
   return (
     <>
       <Bar {...asking} said={state === 'busy' ? 'Still looking' : items.length ? results(items.length, state === 'more') : ''} />
-      {items.length > 0 ? <List items={items} term={q} ref={list} /> : state === 'busy' ? <Loading /> : state === 'all' && <Nothing {...asking} />}
+      {shown.length > 0 ? <List items={shown} term={q} ref={list} /> : state === 'busy' ? <Loading /> : state === 'all' && !items.length && <Nothing {...asking} />}
       {note && <p className="muted search-note" role="status">{note}</p>}
       <ErrorText error={error} />
-      {(state === 'more' || (state === 'busy' && items.length > 0)) && (
-        <div className="actions search-more">
-          <Button busy={state === 'busy'} onClick={() => { focusAt.current = items.length; void load() }}>{error ? 'Try again' : 'Load more'}</Button>
-        </div>
-      )}
+      {!!error && <div className="actions search-more"><Button onClick={() => void load()}>Try again</Button></div>}
+      <Pager uneven page={page} busy={state === 'busy'} shown={state === 'all' ? shown.length : undefined} more={items.length > page * PAGE} onPage={go} />
     </>
   )
 }

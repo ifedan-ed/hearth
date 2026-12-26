@@ -14,6 +14,8 @@
  * - New mail (push or poll, see mail/accounts.ts) is applied in place:
  *   Email/changes updates the cache and the visible list is re-queried
  *   silently, keeping scroll position and selection.
+ * - A list is shown a page of 50 at a time (goPage), and only the page on
+ *   screen is asked for: a folder of thousands costs what a short one does.
  */
 import { LIST_PROPERTIES, READ_PROPERTIES } from './types'
 import type { Email, FilterCondition, Invocation, Mailbox } from './types'
@@ -30,6 +32,7 @@ import {
   state, threadRefOf, threads, type View,
 } from './state'
 
+/** Conversations on a page. */
 export const PAGE = 50
 const PREFETCH_THREADS = 8
 const PREFETCH_MAX_EMAILS = 24
@@ -37,8 +40,12 @@ const PREFETCH_MAX_EMAILS = 24
 const FRESH_MS = 4000
 
 let viewToken = 0
-/** The view to return to when the search box is cleared. */
-let beforeSearch: View | null = null
+/** The view to return to when the search box is cleared, and its page. */
+let beforeSearch: { view: View | null, page: number } | null = null
+/** A search's rows found so far, every page of them, best first. */
+let found: string[] = []
+/** The mailboxes whose own search has more: what they are asked, and from where on. */
+let goOn = new Map<string, { filter: FilterCondition | Record<string, unknown>, at: number }>()
 /**
  * Combined views: each account's loaded rows and total, keyed by
  * "<role>:<account>". The page's preloaded inboxes land under "inbox:".
@@ -270,14 +277,14 @@ export function showPreloaded(view: View) {
     state.list = p?.refs ?? []
     state.total = p?.total ?? null
   } else if (view.kind === 'unified') {
-    state.list = mergedUnified(view.role, view.account).refs
-    state.total = null
+    showUnified(view.role, view.account)
   }
   void prefetchBodies()
 }
 
-export async function openMailbox(acct: string, mailboxId: string) {
+export async function openMailbox(acct: string, mailboxId: string, page = 1) {
   state.view = { kind: 'mailbox', account: acct, mailboxId }
+  state.page = page
   state.selectedThread = null
   // Mail opens on the person's own mail: a group mailbox is never the
   // remembered view, so it is never fetched while the page is made.
@@ -290,8 +297,9 @@ export async function openMailbox(acct: string, mailboxId: string) {
  * or Starred of one mailbox (`acct`): Starred is a search for the star,
  * not a folder, so it has no mailbox view of its own.
  */
-export async function openUnified(role = 'inbox', acct?: string) {
+export async function openUnified(role = 'inbox', acct?: string, page = 1) {
   state.view = acct ? { kind: 'unified', role, account: acct } : { kind: 'unified', role }
+  state.page = page
   state.selectedThread = null
   // Only the combined Inbox is preloaded with the page, so only it is remembered.
   if (role === 'inbox' && !acct) nc.rememberView('all')
@@ -349,39 +357,75 @@ async function loadPart(role: string, acct: string, position: number, limit: num
   const key = partKey(role, acct)
   const before = position === 0 ? [] : (parts.get(key)?.refs ?? [])
   const seen = new Set(before)
-  parts.set(key, { refs: [...before, ...ids.filter((x) => !seen.has(x))], total: r.q.args.total ?? null })
+  const refs = [...before, ...ids.filter((x) => !seen.has(x))]
+  // Nothing new past what is loaded: that is all it has.
+  parts.set(key, { refs, total: position > 0 && refs.length === before.length ? refs.length : r.q.args.total ?? null })
 }
 
-/** Re-run the current list. `silent` keeps the old list on screen (push updates). */
-export async function reloadList(silent: boolean, onlyAccount: string | null = null) {
+/** Load on until the combined list reaches the end of its page `page`. */
+async function fillUnified(role: string, only: string | undefined, page: number) {
+  for (;;) {
+    const { refs, loadNext } = mergedUnified(role, only)
+    if (refs.length >= page * PAGE || loadNext.length === 0) return
+    await Promise.all(loadNext.map((acct) => loadPart(role, acct, parts.get(partKey(role, acct))?.refs.length ?? 0, PAGE)))
+  }
+}
+
+const pageOf = (refs: string[]) => refs.slice((state.page - 1) * PAGE, state.page * PAGE)
+
+/** Put a combined view's page on screen; its total is its mailboxes' together. */
+function showUnified(role: string, only?: string) {
+  state.list = pageOf(mergedUnified(role, only).refs)
+  const totals = unifiedTargets(only).flatMap((a) => parts.get(partKey(role, a.id)) ?? []).map((p) => p.total)
+  state.total = totals.reduce<number | null>((n, t) => (n === null || t === null ? null : n + t), 0)
+}
+
+/** Whether the list ended before the page asked for (its rows were deleted): the last page is shown instead. */
+function pastEnd(): boolean {
+  if (state.list.length > 0 || state.page === 1) return false
+  state.page = Math.min(state.page - 1, Math.max(1, Math.ceil((state.total ?? 0) / PAGE)))
+  return true
+}
+
+/**
+ * Re-run the current list, at its page. `silent` keeps the old list on
+ * screen (push updates), and so does `turn`, for another page of it, which
+ * also takes what a combined view or a search has loaded already as it is.
+ */
+export async function reloadList(silent: boolean, onlyAccount: string | null = null, turn = false): Promise<void> {
   const view = state.view
   if (!view) return
-  if (view.kind === 'search') return view.similar ? showSimilar(view.similar, silent) : runSearch(view.query, silent)
+  if (view.kind === 'search' && !turn) return view.similar ? showSimilar(view.similar, silent) : runSearch(view.query, silent)
   const token = ++viewToken
-  if (!silent) {
-    state.listLoading = true
+  if (!silent) state.listLoading = true
+  if (!silent && !turn) {
     state.list = []
     state.total = null
   }
   state.listError = ''
   try {
-    if (view.kind === 'mailbox') {
-      const limit = Math.max(PAGE, silent ? state.list.length : 0)
-      const r = await listFrom(view.account, { inMailbox: view.mailboxId }, 0, limit)
+    if (view.kind === 'search') {
+      if (!await findUpTo(state.page * PAGE + 1, token)) return
+      showFound()
+    } else if (view.kind === 'mailbox') {
+      const r = await listFrom(view.account, { inMailbox: view.mailboxId }, (state.page - 1) * PAGE, PAGE)
       if (token !== viewToken) return
       absorb(view.account, r)
       state.list = refsOf(view.account, r.q.args.ids)
       state.total = r.q.args.total ?? null
+      if (pastEnd()) return reloadList(silent)
     } else {
       const role = view.role
-      const targets = unifiedTargets(view.account).filter((a) => !onlyAccount || a.id === onlyAccount)
+      const targets = turn ? [] : unifiedTargets(view.account).filter((a) => !onlyAccount || a.id === onlyAccount)
       const results = await Promise.allSettled(targets.map((a) => loadPart(role, a.id, 0, Math.max(PAGE, silent ? parts.get(partKey(role, a.id))?.refs.length ?? 0 : 0))))
       if (token !== viewToken) return
       results.forEach((res, i) => { if (res.status === 'rejected') handleError(res.reason, targets[i].id, true) })
       const failed = results.find((res) => res.status === 'rejected')
       if (failed && failed.status === 'rejected' && !silent) state.listError = errorText(failed.reason)
-      state.list = mergedUnified(role, view.account).refs
-      state.total = null
+      await fillUnified(role, view.account, state.page)
+      if (token !== viewToken) return
+      showUnified(role, view.account)
+      if (pastEnd()) showUnified(role, view.account)
     }
     if (!silent) void prefetchBodies()
   } catch (e) {
@@ -392,48 +436,15 @@ export async function reloadList(silent: boolean, onlyAccount: string | null = n
   }
 }
 
-export async function loadMore() {
-  const view = state.view
-  if (!view || state.listLoading) return
-  const token = viewToken
-  if (view.kind === 'mailbox') {
-    if (state.total !== null && state.list.length >= state.total) return
-    state.listLoading = true
-    try {
-      const r = await listFrom(view.account, { inMailbox: view.mailboxId }, state.list.length, PAGE)
-      if (token !== viewToken) return
-      absorb(view.account, r)
-      const seen = new Set(state.list)
-      state.list = [...state.list, ...refsOf(view.account, r.q.args.ids).filter((id) => !seen.has(id))]
-      state.total = r.q.args.total ?? state.total
-    } catch (e) {
-      handleError(e, view.account)
-    } finally {
-      if (token === viewToken) state.listLoading = false
-    }
-  } else if (view.kind === 'unified') {
-    const role = view.role
-    const next = mergedUnified(role, view.account).loadNext
-    if (next.length === 0) return
-    state.listLoading = true
-    try {
-      await Promise.all(next.map((acct) => loadPart(role, acct, parts.get(partKey(role, acct))?.refs.length ?? 0, PAGE)))
-      if (token !== viewToken) return
-      state.list = mergedUnified(role, view.account).refs
-    } catch (e) {
-      handleError(e)
-    } finally {
-      if (token === viewToken) state.listLoading = false
-    }
-  }
-}
+/** Whether a page follows the one on screen. */
+export const hasNext = () => (state.total === null ? state.more : state.page * PAGE < state.total)
 
-/** Whether the current list can grow by scrolling. */
-export function hasMore(): boolean {
-  const view = state.view
-  if (view?.kind === 'mailbox') return state.total !== null && state.list.length < state.total
-  if (view?.kind === 'unified') return mergedUnified(view.role, view.account).loadNext.length > 0
-  return false
+/** Show another page of the list. */
+export async function goPage(page: number) {
+  const was = state.page
+  state.page = page
+  await reloadList(false, null, true)
+  if (state.listError && state.page === page) state.page = was
 }
 
 // ---------------------------------------------------------------------------
@@ -462,11 +473,11 @@ function usableOf(refs: string[]): string[] {
 }
 
 /**
- * Put fused results on screen: one row per conversation, at the rank of
- * its best hit; rows found only by meaning get the small marker. `skip`
- * leaves a conversation out (the message similar mail is shown for).
+ * Take on fused results: one row per conversation, at the rank of its best
+ * hit; rows found only by meaning get the small marker. `skip` leaves a
+ * conversation out (the message similar mail is shown for).
  */
-function showRanked(lists: RankedList[], info: { meaningError: string | null, meaningUsed: boolean }, skip: string | null = null) {
+function rank(lists: RankedList[], info: { meaningError: string | null, meaningUsed: boolean }, skip: string | null = null) {
   const seenThreads = new Set<string>(skip ? [skip] : [])
   const rows: string[] = []
   const viaMeaning = new Set<string>()
@@ -477,9 +488,64 @@ function showRanked(lists: RankedList[], info: { meaningError: string | null, me
     rows.push(hit.id)
     if (hit.via.meaning && !hit.via.text) viaMeaning.add(hit.id)
   }
-  state.list = rows
-  state.total = rows.length
+  found = rows
   state.search = { meaning: viaMeaning, meaningError: info.meaningError, meaningUsed: info.meaningUsed }
+}
+
+/**
+ * Search on until `n` conversations are found, or there are no more: past
+ * the first, ranked ones, the mail with the words in it by date. False when
+ * another list was asked for meanwhile.
+ */
+async function findUpTo(n: number, token: number): Promise<boolean> {
+  while (found.length < n && goOn.size > 0) {
+    const refs = (await Promise.all([...goOn].map(async ([acct, s]) => {
+      const r = await listFrom(acct, s.filter, s.at, FIND)
+      if (token !== viewToken) return []
+      absorb(acct, r)
+      searched(acct, s.filter, s.at, r)
+      return refsOf(acct, r.q.args.ids)
+    }))).flat()
+    if (token !== viewToken) return false
+    const have = new Set(found.map(threadOf))
+    for (const ref of newestFirst(refs)) {
+      if (have.has(threadOf(ref))) continue
+      have.add(threadOf(ref))
+      found.push(ref)
+    }
+  }
+  return true
+}
+
+/** One more than a page: whether another follows is known with it. */
+const FIND = PAGE + 1
+
+/** Note where a mailbox's search goes on, or that it is at its end. */
+function searched(acct: string, filter: FilterCondition | Record<string, unknown>, from: number, r: Responses) {
+  const at = from + r.q.args.ids.length
+  if (r.q.args.ids.length > 0 && at < (r.q.args.total ?? 0)) goOn.set(acct, { filter, at })
+  else goOn.delete(acct)
+}
+
+const threadOf = (ref: string) => {
+  const e = emails.get(ref)
+  return e ? threadRefOf(e) : ref
+}
+
+const newestFirst = (refs: string[]) => {
+  const at = (ref: string) => Date.parse(emails.get(ref)?.receivedAt ?? '') || 0
+  return refs.sort((x, y) => at(y) - at(x))
+}
+
+/** Put the found rows' page on screen. */
+function showFound() {
+  state.total = goOn.size > 0 ? null : found.length
+  state.list = pageOf(found)
+  if (state.list.length === 0 && state.page > 1) {
+    state.page = Math.max(1, Math.ceil(found.length / PAGE))
+    state.list = pageOf(found)
+  }
+  state.more = found.length > state.page * PAGE
 }
 
 /**
@@ -490,7 +556,8 @@ function showRanked(lists: RankedList[], info: { meaningError: string | null, me
 export async function findSimilar(ref: string) {
   const e = emails.get(ref)
   if (!e) return
-  if (state.view?.kind !== 'search') beforeSearch = state.view
+  if (state.view?.kind !== 'search') beforeSearch = { view: state.view, page: state.page }
+  state.page = 1
   // In a group mailbox, mail like this one in that mailbox; else across the person's own.
   state.view = { kind: 'search', query: '', scope: isGroup(e.acct) ? e.acct : 'all', similar: ref, label: e.subject ?? '' }
   await showSimilar(ref, false)
@@ -541,8 +608,10 @@ async function showSimilar(ref: string, silent: boolean) {
       }
     }
     if (token !== viewToken) return
-    showRanked([{ ids: usableOf(meaning), source: 'meaning', weight: 2 }, { ids: text, source: 'text' }],
+    goOn = new Map()
+    rank([{ ids: usableOf(meaning), source: 'meaning', weight: 2 }, { ids: text, source: 'text' }],
       { meaningError: note, meaningUsed: byMeaning }, threadRefOf(e))
+    showFound()
     if (!silent) void prefetchBodies()
   } catch (err) {
     if (token === viewToken) state.listError = errorText(err)
@@ -566,18 +635,20 @@ export async function runSearch(query: string, silent = false) {
     // the first of the two already went back. (Going home here would
     // leave a group mailbox for the person's own Inbox.)
     if (state.view && state.view.kind !== 'search') return
-    const back = beforeSearch
+    const back = beforeSearch?.view
+    const page = beforeSearch?.page
     beforeSearch = null
-    if (back?.kind === 'mailbox' && account(back.account)?.connected) await openMailbox(back.account, back.mailboxId)
-    else if (back?.kind === 'unified' && (!back.account || account(back.account)?.connected)) await openUnified(back.role, back.account)
+    if (back?.kind === 'mailbox' && account(back.account)?.connected) await openMailbox(back.account, back.mailboxId, page)
+    else if (back?.kind === 'unified' && (!back.account || account(back.account)?.connected)) await openUnified(back.role, back.account, page)
     else await openHome()
     return
   }
-  if (state.view?.kind !== 'search') beforeSearch = state.view
+  if (state.view?.kind !== 'search') beforeSearch = { view: state.view, page: state.page }
   const scope = state.view?.kind === 'search' ? state.view.scope : (viewAccount() ?? 'all')
   state.view = { kind: 'search', query: q, scope }
   const token = ++viewToken
   if (!silent) {
+    state.page = 1
     state.selectedThread = null
     state.listLoading = true
     state.list = []
@@ -597,23 +668,24 @@ export async function runSearch(query: string, silent = false) {
       const filter = exclude.length ? { operator: 'AND', conditions: [{ text: q }, { inMailboxOtherThan: exclude }] } : { text: q }
       const subject = exclude.length ? { operator: 'AND', conditions: [{ subject: q }, { inMailboxOtherThan: exclude }] } : { subject: q }
       const c = client(a.id)
-      const r = await listFrom(a.id, filter, 0, PAGE,
+      const r = await listFrom(a.id, filter, 0, FIND,
         [['Email/query', { accountId: c.accountId, filter: subject, sort: [{ property: 'receivedAt', isAscending: false }], limit: PAGE }, 's']], ['s'])
-      return { acct: a.id, r }
+      return { acct: a.id, filter, r }
     }))
     const sem = await meaning
     if (token !== viewToken) return
+    goOn = new Map()
     const textRefs: string[] = []
     for (const res of text) {
       if (res.status === 'rejected') continue
       absorb(res.value.acct, res.value.r)
+      searched(res.value.acct, res.value.filter, 0, res.value.r)
       textRefs.push(...refsOf(res.value.acct, res.value.r.q.args.ids))
     }
     const failed = text.find((res) => res.status === 'rejected')
     if (failed && failed.status === 'rejected' && textRefs.length === 0) throw failed.reason
     // Each server ranks by date; across accounts, newest first again.
-    const at = (ref: string) => Date.parse(emails.get(ref)?.receivedAt ?? '') || 0
-    if (targets.length > 1) textRefs.sort((x, y) => at(y) - at(x))
+    if (targets.length > 1) newestFirst(textRefs)
 
     // When the words already found mail, only close meaning matches join
     // them; on their own, the best few always show.
@@ -622,14 +694,16 @@ export async function runSearch(query: string, silent = false) {
     if (token !== viewToken) return
     const subjectRefs: string[] = []
     for (const res of text) if (res.status === 'fulfilled') subjectRefs.push(...refsOf(res.value.acct, res.value.r.s.args.ids ?? []))
-    if (targets.length > 1) subjectRefs.sort((x, y) => at(y) - at(x))
+    if (targets.length > 1) newestFirst(subjectRefs)
     // One ranking: the words anywhere, the words in the subject (a strong
     // sign the mail is about them) and the meaning, fused by rank.
-    showRanked([
+    rank([
       { ids: textRefs, source: 'text' },
       { ids: subjectRefs, source: 'text' },
       { ids: usableOf(meaningRefs), source: 'meaning' },
     ], { meaningError: sem.error, meaningUsed: byMeaning })
+    if (!await findUpTo(state.page * PAGE + 1, token)) return
+    showFound()
     if (!silent) void prefetchBodies()
   } catch (e) {
     if (token === viewToken) state.listError = errorText(e)
@@ -768,6 +842,7 @@ export async function moveThreads(threadRefs: string[], toMailboxId: string) {
   removeRows(gone)
   try {
     await setOrThrow(acct, { update })
+    refill()
   } catch (e) {
     for (const old of before) emails.set(refOf(old), old)
     state.list = listBefore
@@ -790,10 +865,16 @@ export async function destroyThreads(threadRefs: string[]) {
   removeRows(new Set(threadRefs))
   try {
     await setOrThrow(acct, { destroy: ids })
+    refill()
   } catch (e) {
     state.list = listBefore
     handleError(e, acct)
   }
+}
+
+/** The whole page was moved or deleted: what follows it comes up at once, not with the server's next event. */
+function refill() {
+  if (state.list.length === 0 && state.total !== 0) void reloadList(true)
 }
 
 /** What a person is told when what they opened was deleted meanwhile. */
@@ -818,6 +899,7 @@ export function forgetEmail(acct: string, id: string) {
   threads.delete(threadRef)
   const before = state.list.length
   state.list = state.list.filter((r) => r !== ref)
+  found = found.filter((r) => r !== ref)
   for (const [key, p] of parts) if (p.refs.includes(ref)) parts.set(key, { refs: p.refs.filter((r) => r !== ref), total: p.total === null ? null : Math.max(0, p.total - 1) })
   if (state.total !== null && state.list.length < before) state.total = Math.max(0, state.total - 1)
 }
@@ -829,7 +911,10 @@ function removeRows(gone: Set<string>) {
     return e ? threadRefOf(e) : ''
   }
   const index = state.list.findIndex((ref) => rowThread(ref) === state.selectedThread)
+  const rows = state.list.length
   state.list = state.list.filter((ref) => !gone.has(rowThread(ref)))
+  if (state.total !== null) state.total = Math.max(0, state.total - rows + state.list.length)
+  found = found.filter((ref) => !gone.has(rowThread(ref)))
   for (const [key, p] of parts) {
     const refs = p.refs.filter((ref) => !gone.has(rowThread(ref)))
     const removed = p.refs.length - refs.length

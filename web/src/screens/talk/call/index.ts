@@ -49,7 +49,8 @@ export function subscribe(l: () => void) {
 }
 
 function setState(p: Partial<State>) {
-  if (p.live || p.ringing?.length) mount()
+  // The call layer puts itself on the page, once, as it loads.
+  if (p.live || p.ringing?.length) void import('./Layer')
   state = { ...state, ...p, version: state.version + 1 }
   for (const l of listeners) l()
 }
@@ -138,14 +139,6 @@ export async function onEvent(ev: TalkEvent) {
   if (!room || talk.hasCallEnded(c.id) || Date.now() >= until || (freshList && !room.call) ||
       (room.call && (room.call.id !== c.id || room.call.people.includes(me())))) return stopRinging(c.id)
   setState({ ringing: [...state.ringing, { room, call: c }] })
-}
-
-// mount puts the call layer on the page once.
-let mounted = false
-function mount() {
-  if (mounted) return
-  mounted = true
-  void import('./Layer').then((m) => m.mountLayer())
 }
 
 on('talk', (ev: TalkEvent) => void onEvent(ev))

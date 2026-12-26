@@ -14,6 +14,7 @@
 .lib-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--font-size-300); overflow-wrap: anywhere; }
 
 .lib-table-wrap { overflow-x: auto; }
+.toolbar + .lib-table-wrap { margin-top: 8px; }
 .lib-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-300); }
 .lib-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--font-size-300); padding: 0 10px; height: 44px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .lib-table td { padding: 0 10px; height: 44px; border-bottom: 1px solid var(--border); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }

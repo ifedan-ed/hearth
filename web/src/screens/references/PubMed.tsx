@@ -19,6 +19,7 @@ import { useMedia } from '../../lib/media'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
+import { Pager } from '../../ui/pager'
 import { Badge, Button, Empty, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { placePath } from './ReferencesScreen'
 import { collectionTree, rapi, type Collection, type Library, type Paper, type PubMedQuery } from './rapi'
@@ -87,7 +88,8 @@ export function PubMedView({ libs, lib, coll, cols, choose, onAdded }: {
     })
   }
 
-  const run = async (q: PubMedQuery, more = false) => {
+  // turn: another page of the same search; what is chosen stays chosen.
+  const run = async (q: PubMedQuery, turn = false) => {
     setLoading(true)
     setError(null)
     setMissing([])
@@ -95,10 +97,11 @@ export function PubMedView({ libs, lib, coll, cols, choose, onAdded }: {
     try {
       const r = await rapi.pubmed(q)
       setTotal(r.total)
-      if (!more) setSuggestion(r.suggestion ?? '')
-      setPapers(more ? [...(papers ?? []), ...r.papers] : r.papers)
+      if (!turn) setSuggestion(r.suggestion ?? '')
+      setPapers(r.papers)
       setAsked(q)
-      if (!more) { setPicked(new Set()); setOpened(new Set()) }
+      if (turn) scrollTo(0, 0)
+      else { setPicked(new Set()); setOpened(new Set()) }
       readAbstracts(r.papers.map((p) => p.pmid))
     } catch (e) {
       setError(e)
@@ -274,8 +277,9 @@ export function PubMedView({ libs, lib, coll, cols, choose, onAdded }: {
           <span className="ref-pm-peek-text">{abstracts[peek.pmid]}</span>
         </div>
       )}
-      {papers && asked && papers.length < total && papers.length < 10000 && (
-        <div className="ref-more"><Button busy={loading} disabled={add.busy} onClick={() => void run({ ...asked, offset: papers.length }, true)}>More results</Button></div>
+      {papers && asked && (
+        <Pager page={(asked.offset ?? 0) / PAGE + 1} size={PAGE} shown={papers.length || undefined} total={Math.min(total, 10000)} busy={loading || add.busy}
+          onPage={(page) => void run({ ...asked, offset: (page - 1) * PAGE }, true)} />
       )}
     </div>
   )

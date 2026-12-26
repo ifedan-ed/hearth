@@ -147,6 +147,10 @@ type markReadInput struct {
 	}
 }
 
+type notificationsInput struct {
+	Before int64 `query:"before" minimum:"0" doc:"Only older ones than this notification (its id): the page after the one it ends. 0 or absent: the newest."`
+}
+
 // clearNotificationsInput is Clear all: Through is the newest
 // notification the asker's list held, so one that arrived since stays.
 type clearNotificationsInput struct {
@@ -384,9 +388,9 @@ func (s *Server) registerSettings() {
 	ntags := []string{"Notifications"}
 	register(s, huma.Operation{OperationID: "notifications", Method: http.MethodGet, Path: "/notifications", Tags: ntags,
 		Summary: "The newest notifications"}, Browser,
-		func(ctx context.Context, _ *empty) (*notificationsOutput, error) {
+		func(ctx context.Context, in *notificationsInput) (*notificationsOutput, error) {
 			p := principal(ctx)
-			items, unread, err := s.notes.List(ctx, p.User.ID, 50, s.hiddenKinds(ctx, p.Session)...)
+			items, unread, err := s.notes.Before(ctx, p.User.ID, in.Before, 50, s.hiddenKinds(ctx, p.Session)...)
 			out := &notificationsOutput{}
 			out.Body.Items, out.Body.Unread = items, unread
 			return out, err

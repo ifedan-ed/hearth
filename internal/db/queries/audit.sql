@@ -2,15 +2,22 @@
 INSERT INTO audit_log (actor_id, actor_name, action, target_type, target_id, target_name, ip, user_agent, details)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
--- Newest first, by keyset (before_id) so paging stays fast however long
--- the log gets.
+-- Newest first: by keyset (before_id), or a page of the log (off), of the
+-- entries with q in who, what, on what or from where.
 -- name: ListAudit :many
 SELECT * FROM audit_log
 WHERE (sqlc.arg(before_id)::bigint = 0 OR id < sqlc.arg(before_id)::bigint)
   AND (sqlc.arg(action_prefix)::text = '' OR action LIKE sqlc.arg(action_prefix)::text || '%')
   AND (sqlc.narg(actor_id)::bigint IS NULL OR actor_id = sqlc.narg(actor_id)::bigint)
+  AND (sqlc.arg(words)::text = '' OR position(lower(sqlc.arg(words)::text) IN lower(actor_name || ' ' || replace(action, '_', ' ') || ' ' || target_name || ' ' || ip)) > 0)
 ORDER BY id DESC
-LIMIT sqlc.arg(lim);
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountAudit :one
+-- How many entries ListAudit has in all.
+SELECT count(*) FROM audit_log
+WHERE (sqlc.arg(action_prefix)::text = '' OR action LIKE sqlc.arg(action_prefix)::text || '%')
+  AND (sqlc.arg(words)::text = '' OR position(lower(sqlc.arg(words)::text) IN lower(actor_name || ' ' || replace(action, '_', ' ') || ' ' || target_name || ' ' || ip)) > 0);
 
 -- The audit log's hash chain (internal/audit chain.go; migration 00115).
 

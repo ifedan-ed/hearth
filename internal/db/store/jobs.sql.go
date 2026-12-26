@@ -197,6 +197,24 @@ func (q *Queries) ClearRunningJobKey(ctx context.Context, arg ClearRunningJobKey
 	return err
 }
 
+const countJobs = `-- name: CountJobs :one
+SELECT count(*) FROM jobs WHERE ($1::text = '' OR state = $1::text) AND (lane = '' OR state <> 'pending')
+  AND ($2::text = '' OR position(lower($2::text) IN lower(kind || ' ' || coalesce(key, '') || ' ' || last_error)) > 0)
+`
+
+type CountJobsParams struct {
+	State string
+	Words string
+}
+
+// How many jobs ListJobs has in all.
+func (q *Queries) CountJobs(ctx context.Context, arg CountJobsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countJobs, arg.State, arg.Words)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteJob = `-- name: DeleteJob :execrows
 DELETE FROM jobs WHERE id = $1 AND state <> 'running'
 `
@@ -653,19 +671,27 @@ func (q *Queries) LanesHeld(ctx context.Context) ([]LanesHeldRow, error) {
 
 const listJobs = `-- name: ListJobs :many
 SELECT id, kind, key, payload, run_at, state, attempts, max_attempts, locked_by, locked_until, last_error, created_at, finished_at, lane, priority FROM jobs WHERE ($1::text = '' OR state = $1::text) AND (lane = '' OR state <> 'pending')
+  AND ($2::text = '' OR position(lower($2::text) IN lower(kind || ' ' || coalesce(key, '') || ' ' || last_error)) > 0)
 ORDER BY CASE WHEN state IN ('pending', 'running') THEN run_at END ASC NULLS LAST, finished_at DESC NULLS LAST, id DESC
-LIMIT $2
+LIMIT $4 OFFSET $3
 `
 
 type ListJobsParams struct {
 	State string
+	Words string
+	Off   int32
 	Lim   int32
 }
 
 // Laned jobs waiting are summed per lane (LaneCounts), not listed: a
 // backlog would bury everything else.
 func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error) {
-	rows, err := q.db.Query(ctx, listJobs, arg.State, arg.Lim)
+	rows, err := q.db.Query(ctx, listJobs,
+		arg.State,
+		arg.Words,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

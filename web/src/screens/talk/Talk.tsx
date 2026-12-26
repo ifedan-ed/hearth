@@ -52,7 +52,6 @@ const PinBar = lazy(() => import('./pinbar'))
 // What stands over the chats: the list search's message matches (Standard
 // chats, on the server), or who asks to chat from another server.
 const FoundMessages = lazy(() => import('./found'))
-const EmojiHost = lazy(loadPicker)
 // A chat's menu in the list.
 const loadMenu = () => import('./listmenu')
 const ListMenu = lazy(loadMenu)
@@ -66,7 +65,6 @@ function named<M, P>(load: () => Promise<M>, pick: (m: M) => React.ComponentType
 // The chat's details and New chat are their own chunk (panels.tsx),
 // warmed when their buttons are pointed at or focused.
 const loadPanels = () => import('./panels')
-const Details = named(loadPanels, (m) => m.Details)
 const JoinLink = named(loadPanels, (m) => m.JoinLink)
 // New's menu and what it opens: one loader for them all.
 const Making = named(loadPanels, (m) => m.Making)
@@ -84,7 +82,6 @@ const CallLine = named(loadLines, (m) => m.CallLine)
 // GIFs, stickers and xkcd: the picker and the drawing of media in
 // messages are chunks of their own (media/), fetched on first use.
 const loadMedia = () => import('./media/Picker')
-const MediaPicker = lazy(loadMedia)
 // The media's chunk is held as a plain component once loaded, not as a
 // lazy one: a lazy component waits once more at each new row even when
 // its chunk is there, and its empty stand-in had no size, so every
@@ -120,15 +117,12 @@ const loadThread = () => import('./thread')
 const ThreadPanel = named(loadThread, (m) => m.ThreadPanel)
 const ThreadsView = named(loadThread, (m) => m.ThreadsView)
 const loadLater = () => import('./later-ui')
-const SendLater = named(loadLater, (m) => m.SendLater)
-const ScheduledPanel = named(loadLater, (m) => m.ScheduledPanel)
 // Recording a voice message (voice.tsx): fetched when the microphone is
 // first pointed at or pressed.
 const loadVoice = () => import('./voice')
 const Recorder = named(loadVoice, (m) => m.Recorder)
 // The composer's + menu (plus.tsx): what can be put into the chat.
 const loadPlus = () => import('./plus')
-const PlusMenu = named(loadPlus, (m) => m.PlusMenu)
 // A message's actions (actions.tsx): fetched when a message is first
 // pointed at, focused or tapped.
 const loadActions = () => import('./actions')
@@ -140,23 +134,24 @@ const loadFormat = () => import('./composing')
 const FormatBar = named(loadFormat, (m) => m.FormatBar)
 // Where the device keeps whether the bar is shown ("1", or nothing).
 const FORMAT = 'hearth.talk.format'
-// Find in chat's field, the message a reply quotes and the chip of a
-// picture being made (bars.tsx).
+// Find in chat's field, the message a reply quotes, the chip of a picture
+// being made and the bar of scheduled messages (bars.tsx).
 const loadBars = () => import('./bars')
 const FindBar = named(loadBars, (m) => m.FindBar)
 const QuoteBar = named(loadBars, (m) => m.QuoteBar)
 const PictureChip = named(loadBars, (m) => m.PictureChip)
-// The smart picker ("/" in an empty composer, or the + menu).
-const SmartPicker = lazy(() => import('./picker'))
+const ScheduledBar = named(loadBars, (m) => m.ScheduledBar)
+// What a chat opens over itself (over.tsx: the + menu, the pickers, the
+// details and the rest), fetched once a chat is open.
+const loadOver = () => import('./over')
+const Over = lazy(loadOver)
 // What says where a dragged file goes: fetched on the first drag, as Home does.
 const DropOverlay = named(() => import('../../ui/dropzone'), (m) => m.DropOverlay)
-// A card's file or a file made in the chat, opened over the chat.
-const Opened = lazy(() => import('./opening'))
 
 // Picking: the picker is open for the composer or for a message's
 // reaction; media: the GIFs, stickers and xkcd picker (with /xkcd's words).
-type Picking = { anchor: DOMRect; seq?: number }
-type Media = { anchor: DOMRect; tab: 'gifs' | 'xkcd'; query?: string }
+export type Picking = { anchor: DOMRect; seq?: number }
+export type Media = { anchor: DOMRect; tab: 'gifs' | 'xkcd'; query?: string }
 
 // roomName is how a room is called in lists and its header.
 export function roomName(r: Pick<Room, 'kind' | 'peer' | 'name'>): string {
@@ -436,7 +431,6 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
   // here, outside every message (openctx.ts says why).
   const [opened, setOpened] = useState<Opening | null>(null)
   const openCard = useCallback((card: Card) => setOpened({ card }), [])
-  const closeOpened = useCallback(() => setOpened(null), [])
   // The + menu and the send button's menu, by where they were opened.
   const [plus, setPlus] = useState<DOMRect | null>(null)
   const [later, setLater] = useState<{ anchor: DOMRect; text: string } | null>(null)
@@ -453,6 +447,7 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
   const onMore = useCallback((seq: number, anchor: DOMRect) => setPicking({ seq, anchor }), [])
   useEffect(() => {
     void openRoom(room.id)
+    warm(loadOver)()
     return () => closeRoom(room.id)
   }, [room.id])
   // Files dropped on the chat or pasted into the composer go as Upload
@@ -494,37 +489,18 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
         onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
-        <button type="button" className="talk-scheduled-bar" {...warmOn(loadLater)} onClick={() => setScheduled(true)}>
-          <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
-        </button>
+        <Suspense fallback={null}><ScheduledBar n={room.scheduled} onClick={() => setScheduled(true)} /></Suspense>
       )}
       {picture && <Suspense fallback={null}><PictureChip state={picture.state} onClick={() => setPicker('image')} /></Suspense>}
       {room.peer?.state !== 'refused' && <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={room.far ? undefined : setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
         onPlus={setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.far ? undefined : () => setPicker(true)} />}
-      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onOpen={setOpened} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
-      {picker && <Suspense fallback={null}><SmartPicker room={room} start={picker === 'image' ? 'image' : undefined} onClose={() => setPicker(false)} onGifs={gifs}
-        commandField={room.standard ? composer : undefined} /></Suspense>}
-      {later && (
-        <Suspense fallback={null}>
-          <SendLater {...later} room={room} onClose={() => setLater(null)}
-            field={composer} onList={() => setScheduled(true)} />
-        </Suspense>
-      )}
-      {scheduled && <Suspense fallback={null}><ScheduledPanel room={room} onClose={() => setScheduled(false)} /></Suspense>}
       {thread && <Suspense fallback={null}><ThreadPanel key={thread} room={room} me={me} root={thread} copilot={copilot} onClose={closeThreadPanel} onOpen={openThreadAt} /></Suspense>}
-      {media && (
-        <Suspense fallback={null}>
-          <MediaPicker room={room.id} {...media} onClose={() => setMedia(null)} />
-        </Suspense>
-      )}
-      {picking && (
-        <Suspense fallback={null}>
-          <EmojiHost {...picking} room={room.id} me={me} reacts={picking.seq ? msgs.reacts.get(picking.seq) : undefined}
-            composer={composer} onClose={() => setPicking(null)} />
-        </Suspense>
-      )}
-      {details && <Suspense fallback={null}><Details room={room} me={me} copilot={copilot} onClose={() => setDetails(false)} /></Suspense>}
-      {opened && <Suspense fallback={null}><Opened what={opened} onClose={closeOpened} /></Suspense>}
+      <Suspense fallback={null}>
+        {(plus || picker || later || scheduled || media || picking || details || opened) && <Over {...{
+          room, me, copilot, composer, gifs, reacts: msgs.reacts, setMaking, plus, setPlus, picker, setPicker, later, setLater,
+          scheduled, setScheduled, media, setMedia, picking, setPicking, details, setDetails, opened, setOpened,
+        }} />}
+      </Suspense>
     </div>
     </OpenCard.Provider>
   )

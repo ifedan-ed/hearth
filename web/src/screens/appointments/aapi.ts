@@ -19,7 +19,7 @@ export const aapi = {
   deletePage: (id: number) => api('DELETE', `/appointments/pages/${id}`),
   bookings: async () => (await api<Schemas['ApptBookingsOutputBody']>('GET', '/appointments/bookings')).bookings ?? [],
   // The past ones, newest first; next asks for the page after ("": none).
-  pastBookings: (after = '') => api<Schemas['ApptPastBookingsOutputBody']>('GET', `/appointments/bookings/past?after=${encodeURIComponent(after)}`),
+  pastBookings: (q: string, after: string) => api<Schemas['ApptPastBookingsOutputBody']>('GET', `/appointments/bookings/past?after=${encodeURIComponent(after)}&q=${encodeURIComponent(q)}`),
   cancelBooking: (id: number) => api<Booking>('POST', `/appointments/bookings/${id}/cancel`),
   // One past booking, or all of them; calendar: their events too.
   deleteBooking: (id: number, calendar: boolean) => api('DELETE', `/appointments/bookings/${id}?calendar=${calendar}`),

@@ -182,6 +182,11 @@ as you left it: the same folder, search, filter and place in the list. A
 page you opened from a link outside Hearth goes back to the folder or
 list it belongs to.
 
+A long list shows fifty items at a time. Under it are Previous and Next,
+and between them which items you see, for example 51-100 of 1,240. The
+search field above a list looks through all of it, not only the items on
+the page.
+
 ## Setting up two-factor authentication
 
 Two-factor authentication adds a second step to signing in, so a stolen

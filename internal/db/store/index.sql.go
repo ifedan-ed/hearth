@@ -567,7 +567,7 @@ func (q *Queries) IndexFeed(ctx context.Context, storageKey string) (IndexFeedRo
 }
 
 const indexFeedEntries = `-- name: IndexFeedEntries :many
-SELECT id, is_dir, change_seq, placed_seq, updated_at FROM fs_entries
+SELECT id, path, is_dir, change_seq, placed_seq, updated_at FROM fs_entries
 WHERE storage_key = $1 AND (change_seq, id) > ($2::bigint, $3::bigint)
 ORDER BY change_seq, id LIMIT $4
 `
@@ -581,6 +581,7 @@ type IndexFeedEntriesParams struct {
 
 type IndexFeedEntriesRow struct {
 	ID        int64
+	Path      string
 	IsDir     bool
 	ChangeSeq int64
 	PlacedSeq int64
@@ -605,6 +606,7 @@ func (q *Queries) IndexFeedEntries(ctx context.Context, arg IndexFeedEntriesPara
 		var i IndexFeedEntriesRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Path,
 			&i.IsDir,
 			&i.ChangeSeq,
 			&i.PlacedSeq,

@@ -159,20 +159,27 @@ func (q *Queries) GetNotificationPrefs(ctx context.Context, userID int64) (bool,
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT id, user_id, kind, subject, link, created_at, read_at FROM notifications WHERE user_id = $1 AND kind <> ALL ($2::text[]) ORDER BY id DESC LIMIT $3
+SELECT id, user_id, kind, subject, link, created_at, read_at FROM notifications WHERE user_id = $1 AND ($2::bigint = 0 OR id < $2::bigint)
+    AND kind <> ALL ($3::text[]) ORDER BY id DESC LIMIT $4
 `
 
 type ListNotificationsParams struct {
-	UserID  int64
-	Without []string
-	Lim     int32
+	UserID   int64
+	BeforeID int64
+	Without  []string
+	Lim      int32
 }
 
 // The newest, leaving out some kinds (Talk's, in the Hearth phone apps of
 // a person with Talk: push.Service.TalkOn). An empty list leaves out none;
 // never NULL.
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]Notification, error) {
-	rows, err := q.db.Query(ctx, listNotifications, arg.UserID, arg.Without, arg.Lim)
+	rows, err := q.db.Query(ctx, listNotifications,
+		arg.UserID,
+		arg.BeforeID,
+		arg.Without,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

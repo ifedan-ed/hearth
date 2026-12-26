@@ -12,12 +12,12 @@ import { kindIcon, kindName, kinds, newId, newQuestion, otherChoice, type Body, 
 import { chosenAs, cleanRules, conditions, namingOf, type Naming } from './draft'
 import { useDraft } from './useDraft'
 import { Attention } from './Attention'
-import { RuleEditor } from './Rules'
 import type { FormProps } from './Forms'
 
-// An open question and the header picture: in the parts' chunk
+// An open question, a section's rule and the header picture: in the parts' chunk
 // (parts.ts), so the first draw of a form stays small.
 const OpenQuestion = lazy(() => import('./parts').then((m) => ({ default: m.OpenQuestion })))
+const RuleEditor = lazy(() => import('./parts').then((m) => ({ default: m.RuleEditor })))
 const HeaderPicture = lazy(() => import('./parts').then((m) => ({ default: m.HeaderPicture })))
 
 const cardOf = (id: string) => document.getElementById(`${id}-card`)
@@ -178,7 +178,7 @@ function SectionCard({ section, index, count, earlier, onChange, onRemove }: {
       <label className="sr-only" htmlFor={`${section.id}-desc`}>Section description</label>
       <textarea id={`${section.id}-desc`} className="forms-desc-input" value={section.description ?? ''} maxLength={2000} rows={1} placeholder="Description"
         onChange={(e) => onChange({ ...section, description: e.target.value })} />
-      <RuleEditor rule={section.showIf} earlier={earlier} label="Show this section only if" onChange={(showIf) => onChange({ ...section, showIf })} />
+      <Suspense fallback={null}><RuleEditor rule={section.showIf} earlier={earlier} label="Show this section only if" onChange={(showIf) => onChange({ ...section, showIf })} /></Suspense>
     </section>
   )
 }

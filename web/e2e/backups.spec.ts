@@ -34,11 +34,13 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await signedIn(page)
   await page.goto('/admin/backups')
   await expect(page.getByRole('heading', { name: 'Backups', level: 1 })).toBeVisible()
+  // Its answer is here once Where is: only then is it known whether backups are off.
+  const where = page.getByRole('region', { name: 'Where' })
+  await expect(where).toBeVisible()
   if (await page.getByText('Backups are off on this server (BACKUP_RESTIC).').isVisible()) {
     test.skip(true, 'restic not fetched (scripts/fetch-restic.sh)')
   }
   // Where: two folders on this server, what earlier projects left removed.
-  const where = page.getByRole('region', { name: 'Where' })
   const placeRow = (name: string) => where.getByRole('listitem', { name, exact: true })
   const places = where.getByRole('listitem')
   await expect(where.getByRole('button', { name: 'Add a place' })).toBeVisible()

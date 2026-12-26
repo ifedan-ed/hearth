@@ -1,10 +1,13 @@
 // Bars of an open chat that are there only when used: the field of Find in
-// chat, under the header; the message a reply quotes, over its words; and the chip of an AI picture being made for
-// the chat, over the composer. Their own chunk.
+// chat, under the header; the message a reply quotes, over its words; the
+// chip of an AI picture being made for the chat and the bar of its
+// scheduled messages, over the composer. Their own chunk.
 import { Icon } from '../../ui/icons'
 import { IconButton } from '../../ui/ui'
 import type { usePicture } from './pictureJobs'
-import type { Quote } from './Talk'
+import { warm, type Quote } from './Talk'
+
+const loadLater = () => import('./later-ui')
 
 export function FindBar({ value, onChange }: { value: string; onChange: (v: string | null) => void }) {
   return (
@@ -15,6 +18,14 @@ export function FindBar({ value, onChange }: { value: string; onChange: (v: stri
           onKeyDown={(e) => e.key === 'Escape' && onChange(null)} />
       </div>
     </div>
+  )
+}
+
+export function ScheduledBar({ n, onClick }: { n: number; onClick: () => void }) {
+  return (
+    <button type="button" className="talk-scheduled-bar" onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={onClick}>
+      <Icon name="scheduled" size={16} />{n === 1 ? '1 scheduled message' : `${n} scheduled messages`}
+    </button>
   )
 }
 

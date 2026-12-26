@@ -4,28 +4,30 @@
 // (GET /talk/rooms/{room}/media), opened on this device: the server lists
 // sealed messages and never knows what is in them. Media shows the first
 // pictures and videos as a grid, Show all media all of them in a dialog.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '../../../ui/icons'
+import { Pager } from '../../../ui/pager'
 import { Button, Dialog, Empty, Loading } from '../../../ui/ui'
 import { mediaPage, type Entry, type Kind } from './pages'
 import { CardView, FileView, SealedPicture } from './Rich'
 import VoicePlayer from './Voice'
 
-// usePages loads a section's messages, newest first, a page at a time.
-function usePages(room: number, kind: Kind, size: number) {
-  const [items, setItems] = useState<Entry[] | null>(null)
-  const [more, setMore] = useState(false)
-  const [before, setBefore] = useState(0)
-  const load = useCallback(async (from: number) => {
-    const page = await mediaPage(room, kind, from, size)
-    setItems((prev) => [...(from ? prev ?? [] : []), ...page.items])
-    setMore(page.more)
-    setBefore(page.before)
+// useMedia loads a section's messages, newest first, a page at a time.
+// What was opened here is not remembered past the section (no useSteps).
+function useMedia(room: number, kind: Kind, size: number) {
+  const [shown, setShown] = useState<{ page: number; items: Entry[]; more: boolean } | null>(null)
+  // Where each page met so far begins.
+  const starts = useRef([0])
+  const load = useCallback(async (page: number) => {
+    const got = await mediaPage(room, kind, starts.current[page - 1], size)
+    starts.current[page] = got.before
+    setShown({ page, items: got.items, more: got.more })
   }, [room, kind, size])
   useEffect(() => {
-    void load(0).catch(() => setItems([]))
+    starts.current = [0]
+    void load(1).catch(() => setShown({ page: 1, items: [], more: false }))
   }, [load])
-  return { items, more, next: () => void load(before) }
+  return { items: shown?.items ?? null, more: shown?.more, pager: shown && <Pager uneven page={shown.page} more={shown.more} onPage={(p) => void load(p)} /> }
 }
 
 // Tile is one picture or video in a grid.
@@ -36,7 +38,7 @@ function Tile({ room, e }: { room: number; e: Entry }) {
 }
 
 function MediaGrid({ room, size, all }: { room: number; size: number; all?: boolean }) {
-  const { items, more, next } = usePages(room, 'media', size)
+  const { items, more, pager } = useMedia(room, 'media', size)
   const [showAll, setShowAll] = useState(false)
   if (items === null) return <Loading />
   if (!items.length) return <Empty icon="image" text="No media" />
@@ -45,7 +47,7 @@ function MediaGrid({ room, size, all }: { room: number; size: number; all?: bool
       <div className={`talk-media-tiles${all ? ' all' : ''}`} role="list" aria-label="Media">
         {items.map((e) => <div key={e.seq} role="listitem" className="talk-media-tile"><Tile room={room} e={e} /></div>)}
       </div>
-      {all ? more && <Button onClick={next}>More</Button> : (items.length >= size || more) && <Button icon="image" onClick={() => setShowAll(true)}>Show all media</Button>}
+      {all ? pager : (items.length >= size || more) && <Button icon="image" onClick={() => setShowAll(true)}>Show all media</Button>}
       {showAll && (
         <Dialog open wide title="Media" onClose={() => setShowAll(false)}>
           <MediaGrid room={room} size={60} all />
@@ -56,7 +58,7 @@ function MediaGrid({ room, size, all }: { room: number; size: number; all?: bool
 }
 
 function FileList({ room }: { room: number }) {
-  const { items, more, next } = usePages(room, 'file', 30)
+  const { items, pager } = useMedia(room, 'file', 30)
   if (items === null) return <Loading />
   if (!items.length) return <Empty icon="file" text="No files" />
   return (
@@ -64,13 +66,13 @@ function FileList({ room }: { room: number }) {
       <ul className="talk-details-list" aria-label="Files">
         {items.map((e) => <li key={e.seq}>{e.rich.card ? <CardView c={e.rich.card} /> : e.rich.file ? <FileView room={room} f={e.rich.file} /> : null}</li>)}
       </ul>
-      {more && <Button onClick={next}>More</Button>}
+      {pager}
     </>
   )
 }
 
 function VoiceList({ room }: { room: number }) {
-  const { items, more, next } = usePages(room, 'voice', 30)
+  const { items, pager } = useMedia(room, 'voice', 30)
   if (items === null) return <Loading />
   if (!items.length) return <Empty icon="mic" text="No voice messages" />
   const when = (iso: string) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -79,7 +81,7 @@ function VoiceList({ room }: { room: number }) {
       <ul className="talk-details-list" aria-label="Voice messages">
         {items.map((e) => e.rich.voice && <li key={e.seq}><span className="talk-details-when">{when(e.at)}</span><VoicePlayer room={room} v={e.rich.voice} /></li>)}
       </ul>
-      {more && <Button onClick={next}>More</Button>}
+      {pager}
     </>
   )
 }

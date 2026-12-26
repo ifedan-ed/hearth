@@ -16,8 +16,9 @@ hash, so a changed or removed entry shows when the log is verified.
 
 ## Reading the audit log
 
-The log lists the newest entries first, a hundred at a time. Select More
-for older ones. Each entry shows what happened and to what, who did it,
+The log lists the newest entries first, fifty at a time. Select Next under
+the list for older ones. To find entries, type a name, an action or a
+network address in the search field: it looks through the whole log. Each entry shows what happened and to what, who did it,
 their network address, their device, and when. Hover over the time for
 the exact date.
 
