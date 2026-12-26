@@ -47,7 +47,7 @@ func (q *Queries) CountActiveAdmins(ctx context.Context) (int64, error) {
 }
 
 const countUsers = `-- name: CountUsers :one
-SELECT count(*) FROM users
+SELECT count(*) FROM users WHERE kind <> 'remote'
 `
 
 func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
@@ -238,9 +238,11 @@ func (q *Queries) FindUserByLogin(ctx context.Context, login string) (User, erro
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE id = $1
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE id = $1 AND kind <> 'remote'
 `
 
+// A person of another server (kind 'remote', migration 00297) is no
+// account: only Talk's own queries know them, and here they are not found.
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 	row := q.db.QueryRow(ctx, getUser, id)
 	var i User
@@ -348,7 +350,7 @@ func (q *Queries) GetUserByWebauthnHandle(ctx context.Context, webauthnHandle []
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE id = $1 FOR UPDATE
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE id = $1 AND kind <> 'remote' FOR UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) {
@@ -419,10 +421,10 @@ func (q *Queries) IdleGuests(ctx context.Context, cut time.Time) ([]IdleGuestsRo
 
 const listUsers = `-- name: ListUsers :many
 SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users
-WHERE $1::text = ''
+WHERE kind <> 'remote' AND ($1::text = ''
    OR lower(username) LIKE '%' || lower($1::text) || '%'
    OR lower(coalesce(email, '')) LIKE '%' || lower($1::text) || '%'
-   OR lower(display_name) LIKE '%' || lower($1::text) || '%'
+   OR lower(display_name) LIKE '%' || lower($1::text) || '%')
 ORDER BY lower(username)
 LIMIT $3 OFFSET $2
 `

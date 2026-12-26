@@ -247,6 +247,34 @@ func TestOtherServers(t *testing.T) {
 	}
 }
 
+// TestKnownServersBounded: servers anyone may name are remembered only so
+// many at a time, the one read longest ago forgotten first, and one that
+// describes itself without end is not read to the end.
+func TestKnownServersBounded(t *testing.T) {
+	here := server(t, "one")
+	start := time.Now()
+	for i := range knownServers + 5 {
+		here.keep("https://s"+jsonNumber(int64(i))+".example.org", peer{at: start.Add(time.Duration(i) * time.Second)})
+	}
+	here.keep("https://s5.example.org", peer{at: start.Add(time.Hour)}) // read again: nobody goes
+	if len(here.known) != knownServers {
+		t.Fatalf("%d servers remembered", len(here.known))
+	}
+	for i, want := range map[int64]bool{0: false, 4: false, 5: true, knownServers + 4: true} {
+		if _, ok := here.known["https://s"+jsonNumber(i)+".example.org"]; ok != want {
+			t.Errorf("server %d remembered: %v", i, ok)
+		}
+	}
+
+	endless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(Discovery{Enabled: true, EndPoint: "http://" + r.Host + "/" + strings.Repeat("x", documentSize)})
+	}))
+	defer endless.Close()
+	if _, err := here.Discover(context.Background(), endless.URL); err == nil {
+		t.Error("a document of more than its size was read")
+	}
+}
+
 func jsonNumber(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)

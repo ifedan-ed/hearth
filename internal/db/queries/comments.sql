@@ -53,4 +53,4 @@ DELETE FROM comments WHERE kind = $1 AND target_id = $2;
 -- @) and names (as shown).
 -- name: MentionedPeople :many
 SELECT id, username, COALESCE(NULLIF(display_name, ''), username)::text AS name
-FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND kind <> 'remote';

@@ -49,7 +49,7 @@ WHERE state = 'running' AND started_at < sqlc.arg(before);
 -- name: BackupHomes :many
 -- Every account with its home, for a backup's manifest (who was who when
 -- the files were copied).
-SELECT id, username::text AS username, display_name FROM users ORDER BY id;
+SELECT id, username::text AS username, display_name FROM users WHERE kind <> 'remote' ORDER BY id;
 
 -- The folders teamfolders/<id> of the file store: libraries kept on a
 -- team folder's storage ("tf:<id>"), named by their space.

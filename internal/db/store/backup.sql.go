@@ -43,7 +43,7 @@ func (q *Queries) BackupEndToEndFolders(ctx context.Context) ([]BackupEndToEndFo
 }
 
 const backupHomes = `-- name: BackupHomes :many
-SELECT id, username::text AS username, display_name FROM users ORDER BY id
+SELECT id, username::text AS username, display_name FROM users WHERE kind <> 'remote' ORDER BY id
 `
 
 type BackupHomesRow struct {

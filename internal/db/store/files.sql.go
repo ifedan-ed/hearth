@@ -2313,7 +2313,7 @@ func (q *Queries) SetShareMount(ctx context.Context, arg SetShareMountParams) er
 }
 
 const setUserQuota = `-- name: SetUserQuota :execrows
-UPDATE users SET quota_bytes = $2 WHERE id = $1
+UPDATE users SET quota_bytes = $2 WHERE id = $1 AND kind <> 'remote'
 `
 
 type SetUserQuotaParams struct {

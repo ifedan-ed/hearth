@@ -3,11 +3,13 @@ INSERT INTO users (username, email, display_name, password_hash, kind, is_admin,
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING *;
 
+-- A person of another server (kind 'remote', migration 00297) is no
+-- account: only Talk's own queries know them, and here they are not found.
 -- name: GetUser :one
-SELECT * FROM users WHERE id = $1;
+SELECT * FROM users WHERE id = $1 AND kind <> 'remote';
 
 -- name: GetUserForUpdate :one
-SELECT * FROM users WHERE id = $1 FOR UPDATE;
+SELECT * FROM users WHERE id = $1 AND kind <> 'remote' FOR UPDATE;
 
 -- Sign-in accepts the username or the email, in any case.
 -- name: FindUserByLogin :one
@@ -21,15 +23,15 @@ SELECT * FROM users WHERE webauthn_handle = $1;
 
 -- name: ListUsers :many
 SELECT * FROM users
-WHERE sqlc.arg(q)::text = ''
+WHERE kind <> 'remote' AND (sqlc.arg(q)::text = ''
    OR lower(username) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
    OR lower(coalesce(email, '')) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
-   OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
+   OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%')
 ORDER BY lower(username)
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- name: CountUsers :one
-SELECT count(*) FROM users;
+SELECT count(*) FROM users WHERE kind <> 'remote';
 
 -- name: CountActiveAdmins :one
 SELECT count(*) FROM users WHERE is_admin AND disabled_at IS NULL;

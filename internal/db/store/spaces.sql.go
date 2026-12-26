@@ -4378,7 +4378,7 @@ func (q *Queries) UpdateView(ctx context.Context, arg UpdateViewParams) error {
 }
 
 const userNames = `-- name: UserNames :many
-SELECT id, COALESCE(NULLIF(display_name, ''), username)::text AS name FROM users WHERE id = ANY($1::bigint[])
+SELECT id, COALESCE(NULLIF(display_name, ''), username)::text AS name FROM users WHERE id = ANY($1::bigint[]) AND kind <> 'remote'
 `
 
 type UserNamesRow struct {

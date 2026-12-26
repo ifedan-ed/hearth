@@ -83,7 +83,7 @@ SELECT u.id, coalesce(array_agg(DISTINCT p.e2ee) FILTER (WHERE p.e2ee IS NOT NUL
 FROM users u
 LEFT JOIN security_policies p ON p.e2ee <> ''
     AND (p.group_id IS NULL OR p.group_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = u.id))
-WHERE u.kind <> 'guest'
+WHERE u.kind = 'user'
   AND ($1::boolean
        OR u.id = ANY($2::bigint[])
        OR u.id IN (SELECT m.user_id FROM group_members m WHERE m.group_id = $3::bigint))
@@ -291,7 +291,7 @@ func (q *Queries) InsertPolicy(ctx context.Context, arg InsertPolicyParams) (Sec
 const linksStopped = `-- name: LinksStopped :one
 WITH covered AS (
     SELECT u.id FROM users u
-    WHERE u.kind <> 'guest'
+    WHERE u.kind = 'user'
       AND ($5::bigint IS NULL OR u.id IN (SELECT m.user_id FROM group_members m WHERE m.group_id = $5))
 ), links AS (
     SELECT s.password_hash IS NOT NULL AS pw, s.created_at, s.expires_at, false AS pub FROM shares s
@@ -440,7 +440,7 @@ const plainTopFolders = `-- name: PlainTopFolders :one
 SELECT count(*) FROM users u
 JOIN fs_entries r ON r.storage_key = 'home:' || u.id AND r.path = ''
 JOIN fs_entries c ON c.parent_id = r.id AND c.is_dir
-WHERE u.kind <> 'guest'
+WHERE u.kind = 'user'
   AND ($1::bigint IS NULL OR u.id IN (SELECT m.user_id FROM group_members m WHERE m.group_id = $1))
   AND NOT EXISTS (SELECT 1 FROM crypt_folders f WHERE f.entry_id = c.id AND f.mode = 'e2ee')
 `

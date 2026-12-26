@@ -548,7 +548,7 @@ SELECT * FROM external_mounts WHERE id = $1;
 SELECT id FROM fs_entries WHERE storage_key = $1 AND path = ANY(sqlc.arg(paths)::text[]);
 
 -- name: SetUserQuota :execrows
-UPDATE users SET quota_bytes = $2 WHERE id = $1;
+UPDATE users SET quota_bytes = $2 WHERE id = $1 AND kind <> 'remote';
 
 -- auto_place: placed in its recipients' files when first seen (shares
 -- from before step S6; internal/shares makes new ones with false).
