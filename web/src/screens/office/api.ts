@@ -18,6 +18,9 @@ export const officeApi = {
   create: (folder: string, kind: Kind, name: string, templateId?: number) =>
     api<Schemas['FileItem']>('POST', '/office/new', { folder, kind, name, ...(templateId ? { templateId } : {}) }),
   templates: () => api<Schemas['OfficeTemplatesOutputBody']>('GET', '/office/templates'),
+  // A picture of the person's, as a data: address the engine puts in the
+  // document.
+  picture: (id: number, signal?: AbortSignal) => api<Schemas['OfficePictureOutputBody']>('GET', `/office/pictures/${id}`, undefined, { signal }),
   repair: (file: number) => api<RepairResult>('POST', '/office/repair', { file }),
 }
 

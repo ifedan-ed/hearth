@@ -10435,6 +10435,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/office/pictures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A picture from your Files, ready to put in an Office document */
+        get: operations["office-picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/office/proofing/check": {
         parameters: {
             query?: never;
@@ -25448,6 +25465,10 @@ export interface components {
             /** @enum {string} */
             theme: "hearth" | "light" | "dark";
             zoteroKey?: string;
+        };
+        OfficePictureOutputBody: {
+            /** @description The picture as a data: address (JPEG, PNG or GIF) */
+            url: string;
         };
         OfficeRepairInputBody: {
             /**
@@ -55330,6 +55351,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfficeSession"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "office-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The picture's file id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficePictureOutputBody"];
                 };
             };
             /** @description Error */

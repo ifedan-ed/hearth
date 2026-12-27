@@ -12,12 +12,15 @@
 // given the open request, and its messages are taken as its own frame's
 // would be. If that frame cannot open the document (it says "failed"),
 // the document opens in a frame of its own as without it.
-import { useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Loading } from '../../ui/ui'
 import type { OfficeSession } from './api'
 import type { Claimed } from './standby'
 import { officeExit, type ExitState } from './closing'
+import type { Asked } from './FromHearth'
+
+const FromHearth = lazy(() => import('./FromHearth').then((m) => ({ default: m.FromHearth })))
 
 export type FrameEvents = {
   // The editor's own close button.
@@ -36,8 +39,8 @@ export type FrameEvents = {
 const LOAD_LIMIT = 30000
 
 // addins: answer the editor's add-ins (References, AI Tools, Spelling
-// and grammar, Speech input) for a signed-in person
-// (bridge.ts); a link's visitor has none.
+// and grammar, Speech input) for a signed-in person (bridge.ts), and its
+// requests for a picture or a file from Hearth; a link's visitor has none.
 export function OfficeFrame({ session, addins, standby, onClose, onShare, onVersions, onRename, onLoadFailed }:
   { session: OfficeSession; addins?: boolean; standby?: Claimed | null } & FrameEvents) {
   const name = 'office-' + useId().replace(/[^a-z0-9]/gi, '')
@@ -48,10 +51,14 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
   const [kept, setKept] = useState(!!standby)
   // The editor's window, whichever frame holds it.
   const editor = () => (kept && standby ? standby.frame : own.current)?.contentWindow
+  const post = (id: string, values: Record<string, unknown> = {}) =>
+    editor()?.postMessage(JSON.stringify({ MessageId: id, SendTime: Date.now(), Values: values }), session.engineOrigin)
   const [loadedIn, setLoadedIn] = useState<number | null>(null)
   const [slow, setSlow] = useState(false)
   const [failed, setFailed] = useState(false)
   const [leaving, setLeaving] = useState<ExitState>(null)
+  // What the editor asked for from the person's Files, while they pick.
+  const [asked, setAsked] = useState<Asked | null>(null)
   const closing = useRef<ReturnType<typeof officeExit> | null>(null)
   // The latest handlers, read by the one message listener.
   const handlers = useRef({ onClose, onShare, onVersions, onRename, onLoadFailed })
@@ -63,10 +70,9 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
     setFailed(false)
     const started = performance.now()
     setLeaving(null)
+    setAsked(null)
     const exit = officeExit(() => kept && standby ? standby.frame : own.current, session.engineOrigin, setLeaving)
     closing.current = exit
-    const post = (id: string) =>
-      editor()?.postMessage(JSON.stringify({ MessageId: id, SendTime: Date.now(), Values: {} }), session.engineOrigin)
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== session.engineOrigin || e.source !== editor() || typeof e.data !== 'string') return
       let m: { MessageId?: string; Values?: Record<string, unknown>; hearthStandby?: string }
@@ -111,6 +117,14 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
         case 'UI_FileVersions':
           h.onVersions?.()
           break
+        // Its picture menus' entry for Hearth. An engine that takes
+        // several pictures at once says so.
+        case 'UI_InsertGraphic':
+          if (addins) setAsked({ what: 'picture', multiple: m.Values?.Multiple as boolean | undefined })
+          break
+        case 'Hearth_RequestFileLink':
+          if (addins) setAsked({ what: 'link' })
+          break
         case 'File_Rename':
           if (typeof m.Values?.NewName === 'string') h.onRename?.(m.Values.NewName)
           break
@@ -146,7 +160,8 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
     form.submit()
     form.remove()
     return stop
-    // editor reads kept and standby, which are in the list.
+    // editor and post read kept and standby, which are in the list; addins
+    // never changes while a document is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, name, kept, standby])
 
@@ -223,6 +238,16 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
           policy") and the menu's Paste fell back to the keyboard dialog. */}
       {!kept && <iframe ref={own} name={name} title={session.name} className="office-frame"
         allow={['clipboard-read', 'clipboard-write', 'microphone', 'fullscreen'].map((f) => `${f} ${session.engineOrigin}`).join('; ')} allowFullScreen />}
+      {asked && (
+        <Suspense fallback={null}>
+          <FromHearth asked={asked} answer={post} onClose={() => {
+            setAsked(null)
+            // The keyboard goes back to the document. An engine that does not
+            // say whether it takes several fails on this in spreadsheets.
+            if (asked.what === 'link' || asked.multiple !== undefined) post('Grab_Focus')
+          }} />
+        </Suspense>
+      )}
     </div>
   )
 }

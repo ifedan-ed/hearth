@@ -3,17 +3,21 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/fault"
+	"hearth/internal/files"
 	"hearth/internal/office"
 	"hearth/internal/proofing"
+	"hearth/internal/readaudit"
 )
 
 // Office (internal/office): opening documents, new documents and
@@ -29,6 +33,20 @@ type officeStandbyInput struct{ Body office.StandbyRequest }
 type officeStandbyOutput struct{ Body office.Standby }
 
 type officeCapsOutput struct{ Body office.Capabilities }
+
+type officePictureInput struct {
+	FileID int64 `path:"id" doc:"The picture's file id"`
+}
+
+type officePictureOutput struct {
+	Body struct {
+		URL string `json:"url" doc:"The picture as a data: address (JPEG, PNG or GIF)"`
+	}
+}
+
+// errViewOnlyPicture refuses a picture that is shown to this person with a
+// watermark only: in a document it would leave without one.
+var errViewOnlyPicture = fault.New(403, "view_only", "This picture is shared with you to view only, so it cannot be put in a document")
 
 type officeAdminOutput struct{ Body office.AdminView }
 
@@ -227,6 +245,35 @@ func (s *Server) registerOffice() {
 		func(ctx context.Context, in *officeStandbyInput) (*officeStandbyOutput, error) {
 			out, err := s.office.StandbyFor(ctx, principal(ctx).User, in.Body)
 			return &officeStandbyOutput{Body: out}, err
+		})
+
+	// "From Hearth" in the editor's picture menus: the page asks with the
+	// person's own session and hands the engine the bytes, so the engine
+	// needs neither a token nor an address of the file.
+	register(s, huma.Operation{OperationID: "office-picture", Method: http.MethodGet, Path: "/office/pictures/{id}", Tags: tags,
+		Summary: "A picture from your Files, ready to put in an Office document"}, Browser,
+		func(ctx context.Context, in *officePictureInput) (*officePictureOutput, error) {
+			p := principal(ctx)
+			u := fuser(p)
+			nodes, err := s.files.ByIDs(ctx, u, []int64{in.FileID})
+			if err != nil {
+				return nil, err
+			}
+			if len(nodes) == 0 {
+				return nil, files.ErrNotFound
+			}
+			n := nodes[0]
+			if markOfViewer(p, n, time.Now()) != nil {
+				return nil, errViewOnlyPicture
+			}
+			b, mime, err := s.pictures.ForDocument(ctx, u, n)
+			if err != nil {
+				return nil, err
+			}
+			s.reads.File(ctx, u.ID, n.ID, n.Name, readaudit.Downloaded)
+			out := &officePictureOutput{}
+			out.Body.URL = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b)
+			return out, nil
 		})
 
 	register(s, huma.Operation{OperationID: "office-new", Method: http.MethodPost, Path: "/office/new", Tags: tags, DefaultStatus: 201,

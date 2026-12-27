@@ -55,6 +55,17 @@ before leaving. Always save before closing the browser tab.
 New files use the format your administrator chose: Office Open XML
 (.docx, .xlsx, .pptx) or OpenDocument (.odt, .ods, .odp).
 
+## Adding a picture from Hearth
+
+To put a picture from your Files in a document, spreadsheet or
+presentation:
+
+1. On the Insert tab, click Image, then Image from storage.
+2. Find the picture, in Folders or with the search, and click it.
+
+iPhone photos (HEIC) and other kinds that office programs do not show
+are converted as they go in.
+
 ## Editing together
 
 Everyone who can change a file can open and edit it at the same time.

@@ -52,6 +52,8 @@ scan (`FILES_SCAN_MINUTES`).
   editing, OCR and signing. The browser draws pages with pdf.js.
 - The office engine edits documents through WOPI and converts office
   files to PDF.
+  A picture somebody puts in from their Files is read by Hearth's page
+  (`GET /office/pictures/{id}`) and handed to the engine as bytes.
 - The encryption core (Rust) runs as WebAssembly in the browser for
   end-to-end encrypted folders and Talk.
 - ClamAV scans uploads when the virus scan is turned on.

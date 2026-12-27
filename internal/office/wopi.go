@@ -84,6 +84,11 @@ func shownTime(a *Access) time.Time {
 	return a.Node.MTime
 }
 
+// canPick says whether this person may put pictures and links from their
+// own Files in the document: they edit it, and are neither a link's
+// visitor nor a guest.
+func canPick(a *Access) bool { return a.CanWrite && a.Person != nil && a.Person.Kind != "guest" }
+
 // folderName is the folder a file is in, as the editor names it; none for
 // the top of a library reached outside one's Files (files.SpaceRoot),
 // whose place is a number.
@@ -137,8 +142,13 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		// visitors, who can neither share nor see versions.
 		"FileSharingPostMessage": a.Link == nil && n.Perm.Has(files.PermShare),
 		"FileVersionPostMessage": a.Link == nil && !a.Grant.Approved,
-		"BreadcrumbBrandName":    brand,
-		"BreadcrumbFolderName":   folderName(n.Path),
+		// "From Hearth" in the picture menus, and the button for a link to
+		// a file: Hearth's page opens its own picker for them. Only for
+		// people with Files of their own to pick from.
+		"EnableInsertRemoteImage":   canPick(a),
+		"HearthFileLinkPostMessage": canPick(a),
+		"BreadcrumbBrandName":       brand,
+		"BreadcrumbFolderName":      folderName(n.Path),
 	}
 	if secure, _ := s.secureView(ctx, a); secure {
 		// Secure view: nothing leaves the editor (the watermark itself
