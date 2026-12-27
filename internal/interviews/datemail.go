@@ -144,7 +144,8 @@ func (s *Service) dateEntry(r store.InterviewListedByLinkRow, m dateMail, organi
 	raw(ev, ical.PropDateTimeStamp, s.d.Now().UTC().Format("20060102T150405Z"))
 	raw(ev, ical.PropDateTimeStart, day.Format("20060102")).Params.Set(ical.ParamValue, "DATE")
 	raw(ev, ical.PropDateTimeEnd, day.AddDate(0, 0, 1).Format("20060102")).Params.Set(ical.ParamValue, "DATE")
-	raw(ev, ical.PropSequence, strconv.Itoa(int(m.Rev)))
+	// Their first date is revision 1; a calendar calls anything past 0 updated.
+	raw(ev, ical.PropSequence, strconv.Itoa(max(0, int(m.Rev)-1)))
 	raw(ev, ical.PropStatus, status)
 	raw(ev, ical.PropURL, s.datesLink(a))
 	ev.Props.SetText(ical.PropSummary, "Interviews: "+r.InterviewSeason.Title)

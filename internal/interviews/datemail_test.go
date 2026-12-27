@@ -111,7 +111,7 @@ func TestDateMails(t *testing.T) {
 	check()
 	msgs, got = mailed()
 	is(got, "amara@example.org: Your interview date: Wednesday 14 January 2032")
-	entry(msgs[0], "REQUEST", "20320114", "1")
+	entry(msgs[0], "REQUEST", "20320114", "0")
 	if strings.Contains(msgs[0].Text, "Internal name") {
 		t.Fatalf("the day's own name: %s", msgs[0].Text)
 	}
@@ -122,7 +122,7 @@ func TestDateMails(t *testing.T) {
 	}
 	msgs, got = mailed()
 	is(got, "amara@example.org: Your new interview date: Wednesday 21 January 2032")
-	entry(msgs[0], "REQUEST", "20320121", "4")
+	entry(msgs[0], "REQUEST", "20320121", "3")
 
 	// Lucas waits for the day Amara has, which the organiser then takes from
 	// Amara; the organiser moves the day too.
@@ -133,7 +133,7 @@ func TestDateMails(t *testing.T) {
 	check()
 	msgs, got = mailed()
 	is(got, "amara@example.org: Interview date cancelled: Wednesday 21 January 2032\nlucas@example.org: You have a place: Wednesday 21 January 2032")
-	entry(msgs[0], "CANCEL", "20320121", "5")
+	entry(msgs[0], "CANCEL", "20320121", "4")
 	d, err := s.Get(ctx, me, days["2032-01-21"])
 	check()
 	_, err = s.Save(ctx, me, d.ID, Settings{NewDay: NewDay{Title: d.Title, Day: "2032-01-22", Zone: d.Zone}, Starts: d.Starts, Length: d.Length, Gap: d.Gap, Each: d.Each})

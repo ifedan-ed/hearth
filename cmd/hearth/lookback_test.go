@@ -442,7 +442,7 @@ func TestLookBack(t *testing.T) {
 	// links, engines, devices, directories, providers. A screen's own read
 	// here is a fault (its handler wrote something: lookback.Refused).
 	for _, p := range refusedReads {
-		if !slices.ContainsFunc([]string{"/admin/forward-auth", "/apps/native", "/auth/saml/", "/auth/sso/", "/elink/", "/interview/", "/mail-console/", "/native/dav-profile/",
+		if !slices.ContainsFunc([]string{"/admin/forward-auth", "/apps/native", "/auth/saml/", "/auth/sso/", "/elink/", "/interview/", "/interview-dates/", "/mail-console/", "/native/dav-profile/",
 			"/public/", "/scim/", "/server-invites/open/", "/sign/", "/signing/ca.", "/sync/", "/talk/guest/", "/talk/meet/", "/typst/packages/", "/wopi/",
 			// Hearth's signing authority is made the first time it is needed.
 			"/signing/certificates"}, func(pre string) bool { return strings.HasPrefix(p, pre) }) {

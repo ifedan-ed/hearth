@@ -236,6 +236,38 @@ test('a score list in an order of one’s own', async ({ page, baseURL }, info) 
   await page.mouse.up()
   await expect.poll(order).toEqual(want)
   await expect.poll(saved).toEqual(want)
+  // With a finger, on Chromium's phones: the third to the fifth and back,
+  // the page staying where it is.
+  if (info.project.use.hasTouch && page.context().browser()!.browserType().name() === 'chromium') {
+    const finger = async (name: string, over: string) => {
+      const a = (await handle(name).boundingBox())!
+      const b = (await handle(over).boundingBox())!
+      const cdp = await page.context().newCDPSession(page)
+      const x = a.x + a.width / 2, y0 = a.y + a.height / 2, y1 = b.y + b.height / 2
+      const at = (y: number) => [{ x, y, id: 1, radiusX: 8, radiusY: 8, force: 1 }]
+      const scroll = () => page.evaluate(() => [scrollY, ...[...document.querySelectorAll('*')].map((e) => e.scrollTop)].join())
+      const before = await scroll()
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(y0) })
+      for (let i = 1; i <= 12; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(y0 + ((y1 - y0) * i) / 12) })
+        await page.waitForTimeout(16)
+      }
+      await expect(scores.locator('.iv-held')).toContainText(name)
+      expect(await scroll()).toBe(before)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.detach()
+      await expect(scores.locator('.iv-held')).toHaveCount(0)
+    }
+    const third = want[2]
+    await finger(third, want[4])
+    want = put(want, 2, 4)
+    await expect.poll(order).toEqual(want)
+    await expect.poll(saved).toEqual(want)
+    await finger(third, want[2])
+    want = put(want, 4, 2)
+    await expect.poll(order).toEqual(want)
+    await expect.poll(saved).toEqual(want)
+  }
   // By the keys: that one two down, the handle keeping the focus.
   await handle(people[3]).focus()
   await page.keyboard.press('ArrowDown')
@@ -277,5 +309,7 @@ test('a score list in an order of one’s own', async ({ page, baseURL }, info) 
   await expect.poll(order).toEqual(want)
   const [file] = await Promise.all([page.waitForEvent('download'), scores.getByRole('link', { name: 'Export to Excel' }).click()])
   expect(file.suggestedFilename()).toBe('Scores.xlsx')
+  await file.saveAs(info.outputPath('Scores.xlsx'))
+  await info.attach('scores', { path: info.outputPath('Scores.xlsx') })
   await a.dispose()
 })
