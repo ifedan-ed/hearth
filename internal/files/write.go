@@ -407,8 +407,17 @@ func (w *writing) early(ctx context.Context) (*store.FsEntry, error) {
 	if l.user == "/" {
 		name = storage.Name(l.inner)
 	}
-	if l.inner == "" || !ValidName(name) {
+	if !ValidName(name) {
 		return nil, ErrInvalid
+	}
+	if l.inner == "" {
+		// A mount's root is written only when it is a file: one that a
+		// person of another server shared.
+		if e, err := s.ensure(ctx, l.m.key, l.m.backend, ""); err != nil {
+			return nil, err
+		} else if e.IsDir {
+			return nil, ErrInvalid
+		}
 	}
 	var err error
 	if w.inE2EE, err = s.checkE2EEName(ctx, l); err != nil {
@@ -575,6 +584,13 @@ func (w *writing) finish(ctx context.Context) (Done, error) {
 // that folder's old path.
 func (w *writing) judged(ctx context.Context, h *held) (store.FsEntry, *store.FsEntry, error) {
 	l := w.l
+	if l.inner == "" { // a mount that is one file (early): no folder above
+		old, err := w.present(ctx, h)
+		if err == nil {
+			err = w.judge(old, true)
+		}
+		return store.FsEntry{}, old, err
+	}
 	pe, err := h.adopt(ctx, l.m.key, l.m.backend, storage.Parent(l.inner))
 	if w.opt.parentID != 0 && (errors.Is(err, ErrNotFound) || err == nil && pe.ID != w.opt.parentID) {
 		return pe, nil, errElsewhere
@@ -815,9 +831,13 @@ func (o *writeOp) record(ctx context.Context, h *held, tx rows, t *numbers, inte
 	if err != nil {
 		return err
 	}
-	parent, err := tx.adopt(ctx, o.at.Key, b, storage.Parent(o.at.Path))
-	if err != nil {
-		return err
+	var parent *int64
+	if o.at.Path != "" {
+		pe, err := tx.adopt(ctx, o.at.Key, b, storage.Parent(o.at.Path))
+		if err != nil {
+			return err
+		}
+		parent = &pe.ID
 	}
 	// The lock order (feed.go): the folders above first, then the file's
 	// own row, then what hangs on it, the head last (PutFile).
@@ -844,7 +864,7 @@ func (o *writeOp) record(ctx context.Context, h *held, tx rows, t *numbers, inte
 		}
 	}
 	name := storage.Name(o.at.Path)
-	o.row, err = tx.q.PutFile(ctx, store.PutFileParams{StorageKey: o.at.Key, Path: o.at.Path, ParentID: &parent.ID, Name: name,
+	o.row, err = tx.q.PutFile(ctx, store.PutFileParams{StorageKey: o.at.Key, Path: o.at.Path, ParentID: parent, Name: name,
 		Size: info.Size, Mtime: mtimeOf(info), Etag: o.ETag, Mime: mimeOf(name, false), ContentHash: hash, Exec: o.Exec})
 	if err != nil {
 		return err

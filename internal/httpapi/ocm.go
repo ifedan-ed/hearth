@@ -36,8 +36,9 @@ func (s *Server) MountOCM(mux Mux) {
 	mux.HandleFunc("POST /ocm/shares", s.ocmShares)
 	mux.HandleFunc("POST /ocm/notifications", s.ocmNotifications)
 	mux.HandleFunc("POST /ocm/people", s.ocmPeople)
-	mux.HandleFunc("POST /ocm/talk/update", s.ocmTalk((*talk.Service).Updated))
-	mux.HandleFunc("POST /ocm/talk/say", s.ocmTalk((*talk.Service).Said))
+	mux.HandleFunc("POST /ocm/invite-accepted", s.ocmTalk(s.invites, (*talk.Service).InviteAccepted))
+	mux.HandleFunc("POST /ocm/talk/update", s.ocmTalk(s.talk, (*talk.Service).Updated))
+	mux.HandleFunc("POST /ocm/talk/say", s.ocmTalk(s.talk, (*talk.Service).Said))
 	mux.HandleFunc("POST /ocm/talk/file", s.ocmTalkFile)
 	mux.HandleFunc("POST /ocm/talk/attach", s.ocmTalkAttach)
 }
@@ -126,15 +127,15 @@ func (s *Server) ocmPeople(w http.ResponseWriter, r *http.Request) {
 
 // ocmTalk answers one of the calls the servers of a chat make to each
 // other (internal/talk servers.go).
-func (s *Server) ocmTalk(answer func(*talk.Service, context.Context, ocm.Request) (any, error)) http.HandlerFunc {
+func (s *Server) ocmTalk(service *talk.Service, answer func(*talk.Service, context.Context, ocm.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var any json.RawMessage
 		from, err := ocm.Read(r, talk.FarBody, &any)
-		if err != nil || s.talk == nil {
+		if err != nil || service == nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid JSON"})
 			return
 		}
-		out, err := answer(s.talk, r.Context(), from)
+		out, err := answer(service, r.Context(), from)
 		if err != nil {
 			s.ocmFail(w, r, err)
 			return

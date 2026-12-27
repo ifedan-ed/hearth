@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -169,13 +170,13 @@ func (s *Service) notifyRemoteUnshare(ctx context.Context, row store.Share) {
 		return
 	}
 	item, _ := store.New(s.pool).GetEntryByID(ctx, row.FileID)
-	s.tellServer(ctx, id.BaseURL(), "SHARE_UNSHARED", strconv.FormatInt(row.ID, 10), *row.Token,
+	s.tellServer(ctx, id.BaseURL(), "SHARE_UNSHARED", strconv.FormatInt(row.ID, 10), *row.Token, id.User,
 		func(to ocm.Discovery) string { return resourceType(to, item.IsDir) })
 }
 
 // tellServer sends another server a notification about a share, in the
 // background: nobody waits for a server that is away.
-func (s *Service) tellServer(ctx context.Context, server, kind, id, secret string, resource func(ocm.Discovery) string) {
+func (s *Service) tellServer(ctx context.Context, server, kind, id, secret, grantee string, resource func(ocm.Discovery) string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
@@ -187,7 +188,7 @@ func (s *Service) tellServer(ctx context.Context, server, kind, id, secret strin
 		// version's; today's names the share in "file".
 		status, _, err := s.ocm.Post(ctx, server, "/notifications", ocmNotification{NotificationType: kind, SenderDomain: s.ocm.Host(),
 			ResourceType: resource(doc), ProviderID: FlexString(id),
-			Notification: NotificationDetails{Message: kind, SharedSecret: secret, File: NotificationFile{ProviderID: FlexString(id)}}})
+			Notification: NotificationDetails{Message: kind, SharedSecret: secret, Grantee: grantee, File: NotificationFile{ProviderID: FlexString(id)}}})
 		if err != nil {
 			s.log.WarnContext(ctx, "OCM notification not delivered", "kind", kind, "err", err)
 		} else if status >= 300 {
@@ -307,6 +308,10 @@ func (s *Service) Receive(ctx context.Context, from ocm.Request, in IncomingShar
 	}
 	q := store.New(s.pool)
 	u, err := q.GetUserByUsername(ctx, to.User)
+	// ownCloud Infinite Scale names the server twice: ana@here@here.
+	if again, bad := ocm.ParseCloudID(to.User); db.NotFound(err) && bad == nil && ocm.SameServer(again.Server, s.ocm.Host()) {
+		u, err = q.GetUserByUsername(ctx, again.User)
+	}
 	if err != nil && !db.NotFound(err) {
 		return "", err
 	}
@@ -351,9 +356,12 @@ type ocmNotification struct {
 // NotificationDetails says which share: in File, and before that by its
 // secret.
 type NotificationDetails struct {
-	Message      string           `json:"message,omitempty"`
-	SharedSecret string           `json:"sharedSecret,omitempty"`
-	File         NotificationFile `json:"file"`
+	Message      string `json:"message,omitempty"`
+	SharedSecret string `json:"sharedSecret,omitempty"`
+	// Grantee is whom the share was made with, as their server names them:
+	// OpenCloud and ownCloud Infinite Scale find the share by it.
+	Grantee string           `json:"grantee,omitempty"`
+	File    NotificationFile `json:"file"`
 }
 
 // NotificationFile names a share by the id its server gave it.
@@ -406,7 +414,11 @@ func (s *Service) Notified(ctx context.Context, from ocm.Request, n IncomingNoti
 		}
 		return q.SetShareRemoteID(ctx, store.SetShareRemoteIDParams{ID: row.ID, RemoteID: "accepted"})
 	case "SHARE_UNSHARED", "SHARE_CHANGE_PERMISSION", "RESHARE_CHANGE_PERMISSION":
-		if secret == "" && n.SenderDomain == "" {
+		// OpenCloud and ownCloud Infinite Scale say it with no signature and
+		// no secret. Such a withdrawal is only a hint: the share's own server
+		// is asked for the share.
+		hint := secret == "" && n.SenderDomain == ""
+		if hint && n.NotificationType != "SHARE_UNSHARED" {
 			return ocmError(400, "Missing arguments")
 		}
 		rows, err := q.RemoteSharesByProvider(ctx, providerID)
@@ -419,7 +431,7 @@ func (s *Service) Notified(ctx context.Context, from ocm.Request, n IncomingNoti
 				continue
 			}
 			plain, err := s.box.Open(r.SecretEnc, remoteSecretContext(r.UserID))
-			if err != nil || !theirs(r.RemoteUrl, string(plain)) {
+			if err != nil || hint && !s.withdrawn(ctx, r, string(plain)) || !hint && !theirs(r.RemoteUrl, string(plain)) {
 				continue
 			}
 			found = true
@@ -554,7 +566,31 @@ func (s *Service) tellRemote(ctx context.Context, r store.RemoteShare, kind stri
 	if err != nil {
 		return
 	}
-	s.tellServer(ctx, r.RemoteUrl, kind, r.RemoteShareID, string(secret), func(ocm.Discovery) string { return r.ResourceType })
+	s.tellServer(ctx, r.RemoteUrl, kind, r.RemoteShareID, string(secret), "", func(ocm.Discovery) string { return r.ResourceType })
+}
+
+// remoteRoot is where a share of another server is read, and the
+// Authorization to read it with.
+func (s *Service) remoteRoot(ctx context.Context, r store.RemoteShare, secret string) (root, auth string) {
+	root, auth = r.Uri, "Bearer "+secret
+	if !strings.Contains(root, "://") {
+		// Under the path the server names for such shares; it describes
+		// nothing while it is away, and then the usual one is tried.
+		doc, _ := s.ocm.Discover(ctx, r.RemoteUrl)
+		root = strings.TrimRight(r.RemoteUrl, "/") + "/" + strings.Trim(doc.WebDAV(r.ResourceType), "/") + "/" + strings.TrimLeft(r.Uri, "/")
+	}
+	if r.Uri == "" { // the protocol's first version
+		auth = "Basic " + base64.StdEncoding.EncodeToString([]byte(secret+":"))
+	}
+	return root, auth
+}
+
+// withdrawn says whether a share's own server no longer gives it. It
+// answers 404 or 401 for one it does not know; OpenCloud answers 500.
+func (s *Service) withdrawn(ctx context.Context, r store.RemoteShare, secret string) bool {
+	root, auth := s.remoteRoot(ctx, r, secret)
+	_, _, err := probeRoot(ctx, s.ocm.HTTP(), root, auth)
+	return errors.Is(err, storage.ErrNotFound) || errors.Is(err, errNotGiven)
 }
 
 // OpenRemote is the files core's RemoteOpener: an accepted remote share as
@@ -572,16 +608,7 @@ func (s *Service) OpenRemote(ctx context.Context, id int64) (storage.Backend, er
 	if err != nil {
 		return nil, err
 	}
-	root, auth := r.Uri, "Bearer "+string(secret)
-	if !strings.Contains(root, "://") {
-		// Under the path the server names for such shares; it describes
-		// nothing while it is away, and then the usual one is tried.
-		doc, _ := s.ocm.Discover(ctx, r.RemoteUrl)
-		root = strings.TrimRight(r.RemoteUrl, "/") + "/" + strings.Trim(doc.WebDAV(r.ResourceType), "/") + "/" + strings.TrimLeft(r.Uri, "/")
-	}
-	if r.Uri == "" { // the protocol's first version
-		auth = "Basic " + base64.StdEncoding.EncodeToString([]byte(string(secret)+":"))
-	}
+	root, auth := s.remoteRoot(ctx, r, string(secret))
 	// A shared file is itself the WebDAV root: then a one-file backend.
 	if _, isFile, err := probeRoot(ctx, s.ocm.HTTP(), root, auth); err != nil {
 		return nil, err

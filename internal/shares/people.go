@@ -55,8 +55,9 @@ type RemotePerson struct {
 	Address string `json:"address"`
 }
 
-// PeopleElsewhere finds people by name on the connected servers, asked
-// all at once. A server that is away, or that does not list this one,
+// PeopleElsewhere finds people of other servers by name: those actor is in
+// touch with (internal/talk invites.go), then those on the connected
+// servers, asked all at once. A server that is away, or that does not list this one,
 // adds nobody; so does a policy that keeps actor from sharing with other
 // servers.
 func (s *Service) PeopleElsewhere(ctx context.Context, actor files.User, query string) ([]RemotePerson, error) {
@@ -68,6 +69,16 @@ func (s *Service) PeopleElsewhere(ctx context.Context, actor files.User, query s
 	sh, err := s.sharingOf(ctx, actor.ID)
 	if err != nil || sh.NoFederation {
 		return out, err
+	}
+	contacts, err := store.New(s.pool).ServerContacts(ctx, store.ServerContactsParams{UserID: actor.ID, Q: query, Lim: peopleLimit})
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	for _, c := range contacts {
+		address := strings.TrimPrefix(c.Username, "@")
+		known[address] = true
+		out = append(out, RemotePerson{Name: displayOr(c.DisplayName, address), Address: address})
 	}
 	servers, err := s.ocm.Servers(ctx)
 	if err != nil {
@@ -87,7 +98,11 @@ func (s *Service) PeopleElsewhere(ctx context.Context, actor files.User, query s
 	}
 	wg.Wait()
 	for _, f := range found {
-		out = append(out, f...)
+		for _, p := range f {
+			if !known[strings.ToLower(p.Address)] {
+				out = append(out, p)
+			}
+		}
 	}
 	return out, nil
 }

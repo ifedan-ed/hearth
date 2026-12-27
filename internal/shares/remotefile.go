@@ -3,6 +3,7 @@ package shares
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +30,9 @@ func probeRoot(ctx context.Context, client *http.Client, url, auth string) (stor
 	info, collection, err := f.propfind(ctx)
 	return info, !collection, err
 }
+
+// errNotGiven: the server is there and does not give the share.
+var errNotGiven = errors.New("remote share: not given")
 
 func (f *remoteFile) request(ctx context.Context, method string, body io.Reader, size int64, hdr map[string]string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, f.url, body)
@@ -69,8 +73,12 @@ func (f *remoteFile) propfind(ctx context.Context) (storage.Info, bool, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return storage.Info{}, false, storage.ErrNotFound
 	}
-	if resp.StatusCode != http.StatusMultiStatus {
+	switch resp.StatusCode {
+	case http.StatusMultiStatus:
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout, http.StatusTooManyRequests:
 		return storage.Info{}, false, fmt.Errorf("remote share: PROPFIND %d", resp.StatusCode)
+	default:
+		return storage.Info{}, false, fmt.Errorf("%w: PROPFIND %d", errNotGiven, resp.StatusCode)
 	}
 	var ms davProps
 	if err := xml.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&ms); err != nil || len(ms.Responses) == 0 {

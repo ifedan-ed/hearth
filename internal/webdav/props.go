@@ -111,7 +111,9 @@ func readPropfind(r io.Reader) (propfindBody, error) {
 					return out, errBadXML
 				}
 				sawRoot = true
-			case depth == 2 && t.Name.Space == nsDAV && t.Name.Local == "allprop":
+			// Without a namespace too: OpenCloud and ownCloud Infinite Scale
+			// write it so (gowebdav).
+			case depth == 2 && (t.Name.Space == nsDAV || t.Name.Space == "") && t.Name.Local == "allprop":
 				out.all, sawChild = true, true
 			case depth == 2 && t.Name.Space == nsDAV && t.Name.Local == "propname":
 				out.names, sawChild = true, true

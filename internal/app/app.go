@@ -325,7 +325,10 @@ type App struct {
 	Passwords *passwords.Service
 	// Talk is Hearth's chat; nil with TALK off. TalkBots is its bots
 	// (webhooks, outgoing bots, commands), nil with Talk.
-	Talk     *talk.Service
+	Talk *talk.Service
+	// Invites is Talk, or without it a service for the invitations between
+	// servers alone, which are for sharing files too.
+	Invites  *talk.Service
 	TalkBots *talkbots.Service
 	// PlugNmeet is independent of Talk and absent without its own configuration.
 	PlugNmeet *plugnmeet.Service
@@ -1145,6 +1148,10 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 			Fetch: linkfetch.New(cfg.Files.LinkAllowPrivate), Private: linkfetch.New(true), Log: a.Log})
 		a.registerTalkJobs()
 	}
+	if a.Invites = a.Talk; a.Invites == nil {
+		a.Invites = talk.New(talk.Deps{Pool: a.Pool, Notify: a.notes, Origin: cfg.Origin(), Log: a.Log,
+			Servers: a.OCM, MayFederate: a.Shares.MayFederate})
+	}
 	// Keep cancellations and native Calendar updates working while
 	// Talk is switched off. New times for external booking meetings
 	// require their original provider. The calendar-only service has no
@@ -1359,7 +1366,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	}
 	api := httpapi.New(mux, httpapi.Deps{Apps: a.Apps, Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, SavedPages: a.SavedPages, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, OCM: a.OCM, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, Interviews: a.Interviews, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
-		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
+		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, Invites: a.Invites, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
 		// One install asks for three things; a link is for a few people.
 		InstallLimit:  publink.NewLimiterOf(a.KV, "applink", 60, publink.Window),

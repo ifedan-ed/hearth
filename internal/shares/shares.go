@@ -833,8 +833,10 @@ func (s *Service) view(actor files.User, r store.SharesByOwnerRow) Share {
 		if r.WithTeamID != nil {
 			sh.WithID = *r.WithTeamID
 		}
-	case TypeEmail, TypeRemote:
+	case TypeEmail:
 		sh.With, sh.WithName = r.WithText, r.WithText
+	case TypeRemote:
+		sh.With, sh.WithName = r.WithText, r.WithUserDisplay
 	}
 	if sh.WithName == "" {
 		sh.WithName = sh.With

@@ -40,7 +40,7 @@ const OfferType = ocm.TalkType
 
 var (
 	// ErrFarOff: this server talks to no others.
-	ErrFarOff = fault.New(403, "talk_servers_off", "Chats with other servers are off here")
+	ErrFarOff = fault.New(403, "talk_servers_off", "Connections to other servers are off here")
 	// ErrHere: the address is of this server.
 	ErrHere = fault.Invalid("talk_address_here", "That is somebody on this server: choose them by name")
 	// ErrNoTalkThere: the other server is no Hearth with Talk.
@@ -229,6 +229,7 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 	var room int64
 	var made bool
 	var c store.TalkContact
+	var before string // how the two stood
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		if _, err := q.TalkAddContact(ctx, store.TalkAddContactParams{UserID: p.ID, FarID: far.ID, State: "asked"}); err != nil {
 			return err
@@ -239,7 +240,8 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 		if c.State == "waiting" || c.State == "declined" {
 			return nil // they asked: accepted below
 		}
-		if c.State == "refused" {
+		before = c.State
+		if c.State == "refused" || c.State == "known" {
 			c.State = "asked"
 			if err := q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: p.ID, FarID: far.ID, State: "asked", Told: true}); err != nil {
 				return err
@@ -266,7 +268,7 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 	if c.State == "asked" {
 		if err := s.offerChat(ctx, p.ID, id, room, "Chat", 0); err != nil {
 			if made {
-				if derr := s.dropAsked(ctx, p.ID, far.ID, room); derr != nil {
+				if derr := s.dropAsked(ctx, p.ID, far.ID, room, before == "known"); derr != nil {
 					s.d.Log.WarnContext(ctx, "talk: a chat not offered is still there", "room", room, "err", derr)
 				}
 			}
@@ -278,8 +280,9 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 }
 
 // dropAsked takes back a chat that could not be offered, unless the other
-// person's own offer came in meanwhile and settled it.
-func (s *Service) dropAsked(ctx context.Context, user, far, room int64) error {
+// person's own offer came in meanwhile and settled it. known: the two know
+// each other by an invitation, and go on doing so.
+func (s *Service) dropAsked(ctx context.Context, user, far, room int64, known bool) error {
 	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		c, err := q.TalkContactForUpdate(ctx, store.TalkContactForUpdateParams{UserID: user, FarID: far})
 		if err != nil || c.State != "asked" {
@@ -287,6 +290,9 @@ func (s *Service) dropAsked(ctx context.Context, user, far, room int64) error {
 		}
 		if err := q.TalkDropDirect(ctx, room); err != nil {
 			return err
+		}
+		if known {
+			return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: user, FarID: far, State: "known", Told: true})
 		}
 		return q.TalkDeleteContact(ctx, store.TalkDeleteContactParams{UserID: user, FarID: far})
 	})
@@ -410,7 +416,7 @@ func (s *Service) Offered(ctx context.Context, from ocm.Request) error {
 		if c.State == "asked" && strings.ToLower(s.addressHere(u.Username)) < strings.ToLower(owner.User)+"@"+serverName(owner.Server) {
 			return nil
 		}
-		both = c.State == "asked" || c.State == "refused"
+		both = c.State == "asked" || c.State == "refused" || c.State == "known"
 		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: u.ID, FarID: far.ID, State: c.State, Room: room, Told: true})
 	})
 	switch {

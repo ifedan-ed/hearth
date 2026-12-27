@@ -274,7 +274,8 @@ func (h *Handler) keptTime(req *request, p string, n files.Node, asked time.Time
 }
 
 func (h *Handler) put(req *request, tokens []string) error {
-	if strings.HasSuffix(req.r.URL.Path, "/") {
+	// (A link's one file is its "/": Nextcloud writes it there.)
+	if oneFile := req.visit != nil && !req.visit.link.Root.IsDir; strings.HasSuffix(req.r.URL.Path, "/") && !oneFile {
 		return fault.New(405, "is_folder", "Cannot write to a folder")
 	}
 	if req.r.Header.Get("Content-Range") != "" {

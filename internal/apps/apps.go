@@ -228,7 +228,7 @@ var Core = []string{
 	"/me/security", "/me/sessions", "/me/share-settings", "/me/theming", "/me/timezone", "/me/totp", "/me/upload-folder", "/me/wipe",
 	"/activity", "/admin", "/apps", "/auth", "/client-errors", "/crypt", "/dictate", "/documents", "/elink", "/events", "/files", "/home", "/immich",
 	"/index", "/invite", "/mail-console", "/meeting-connections", "/mounts", "/native", "/notifications", "/people", "/pictures",
-	"/pim/attendees", "/pim/collections", "/public", "/push", "/scim", "/search", "/security", "/shares", "/sync", "/tags", "/theming",
+	"/pim/attendees", "/pim/collections", "/public", "/push", "/scim", "/search", "/security", "/server-contacts", "/server-invites", "/shares", "/sync", "/tags", "/theming",
 	"/trash", "/typst", "/wopi",
 }
 

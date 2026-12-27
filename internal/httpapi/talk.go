@@ -178,6 +178,7 @@ func (s *Server) registerTalk() {
 	s.registerTalkBreakouts(need)
 	s.registerTalkBots()
 	s.registerTalkFar(need)
+	s.registerServerInvites()
 
 	register(s, huma.Operation{OperationID: "talk-rooms", Method: http.MethodGet, Path: "/talk/rooms", Tags: tags,
 		Summary: "The person's Talk state, rooms, the room keys their device lacks and the requests it can answer"}, Browser,

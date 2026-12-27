@@ -72,6 +72,35 @@ If your administrator has connected the other server, you can type the
 person's name instead. People there are listed with their address, for
 example "Ana Sousa, ana@cloud.example.org".
 
+### Inviting someone on another server
+
+An invitation puts you in each other's contacts. After that you find each
+other by name in Share with, and in Talk's New chat, and a chat between you
+is not asked for first. People on OpenCloud and ownCloud Infinite Scale can
+share with you, and you with them, only after an invitation.
+
+1. Go to Settings > Other servers and select Invite.
+2. Copy the link and send it to the person, for example by mail.
+3. They open it, type their own server's address and select Continue. Their
+   server opens, where they accept.
+
+You get a notification when they have accepted. A link is good for one
+person and 30 days. To take it back, select Delete invitation beside it.
+
+If their server has no page for invitations, a Code appears. They paste it
+where their server asks for an invitation.
+
+If someone sends you an invitation:
+
+- A link: open it, type your Hearth server's address, and select Accept on
+  the page that opens.
+- A code, or a link that asks for nothing: go to Settings > Other servers,
+  select Accept, paste it, then select Accept.
+
+To remove someone from your contacts, select Remove beside their name
+under People. Someone you chat with stays there. What you share with each
+other stays shared.
+
 ### Accepting what another server offers
 
 When someone on another server shares with you, you get a notification.

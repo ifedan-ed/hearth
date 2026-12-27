@@ -14,7 +14,6 @@ import './lib/kept'
 import { followInApp } from './lib/mailtoLinks'
 import { navigate, usePath } from './lib/router'
 import { registry } from './modules'
-import { setMailRoute, setScheduleRoute } from './people/routes'
 import { closeNotifications, setUnreadTitle, startMailNotifications } from './shell/mailNotify'
 import { Guard } from './shell/Guard'
 import { Header } from './shell/Header'
@@ -24,12 +23,6 @@ import { ScannerBanner } from './shell/ScannerBanner'
 import { useBackCloses } from './lib/viewport'
 import { inApp } from './lib/inApp'
 import { Asker, Loading, Toasts } from './ui/ui'
-
-// A person card's "Schedule a meeting" opens the calendar's new event
-// with them invited (screens/calendar/Calendar.tsx reads the address).
-setScheduleRoute((email) => `/calendar/new?attendee=${encodeURIComponent(email)}`)
-// Its "Send mail" opens Hearth's own composer to them.
-setMailRoute((email) => `/mail/compose?to=${encodeURIComponent(email)}`)
 
 export type ShellProps = { boot: Boot; setBoot: (b: Boot) => void }
 

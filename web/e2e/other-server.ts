@@ -26,6 +26,7 @@ export async function otherServer(more: Record<string, (body: string, bytes: Buf
       if (more[path]) {
         const answer = more[path](body, bytes)
         if (Buffer.isBuffer(answer)) res.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(answer)
+        else if (typeof answer === 'string') res.writeHead(200, { 'Content-Type': 'text/html' }).end(answer)
         else if (answer !== false) say(200, answer)
       } else say(path === '/ocm/shares' || path === '/ocm/notifications' ? 201 : 404, {})
     })
@@ -63,9 +64,14 @@ export async function talkServer(hearth: string) {
       const { after, messages = [], group } = JSON.parse(body) as { after: number; messages?: FarMessage[]; group?: { rev: number } }
       return { seq: messages.at(-1)?.seq ?? after, rev: group?.rev }
     },
+    '/ocm/invite-accepted': (body) => {
+      if ((JSON.parse(body) as { token: string }).token !== 'from-ana') return { userID: 'bo', email: 'bo@example.org', name: 'Bo Lindqvist' }
+      return { userID: 'ana', email: 'ana@example.org', name: 'Ana Sousa' }
+    },
+    '/accept': () => '<!doctype html><title>Accept</title><p>Accept',
     '/ocm/talk/attach': (_, bytes) => ({ id: t.files.push(bytes) }),
     '/ocm/talk/file': (body) => t.files[(JSON.parse(body) as { file: number }).file - 1],
-  }, (address) => ({ capabilities: ['http-sig', 'notifications', 'protocol-object'], jwksUri: `${address}/ocm/jwks`,
+  }, (address) => ({ capabilities: ['http-sig', 'notifications', 'protocol-object', 'invites'], inviteAcceptDialog: '/accept', jwksUri: `${address}/ocm/jwks`,
     resourceTypes: [{ name: 'hearth-talk', shareTypes: ['user'], protocols: { 'hearth-talk': '/ocm/talk' } }] }))
   const ana = `ana@${other.address}`
   // post sends Hearth something, signed as Open Cloud Mesh says (RFC 9421).
@@ -77,13 +83,17 @@ export async function talkServer(hearth: string) {
     const base = `"@method": POST\n"@target-uri": ${url}\n"content-digest": ${digest}\n"content-length": ${Buffer.byteLength(body)}\n"@signature-params": ${params}`
     const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'Content-Digest': digest,
       'Signature-Input': `ocm=${params}`, Signature: `ocm=:${sign(null, Buffer.from(base), privateKey).toString('base64')}:` } })
-    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`)
+    const said = await res.text()
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${said}`)
+    return said
   }
   return {
     ...other, ana, state: t,
     // ask has Ana ask somebody here to chat.
     ask: (to: string, name = 'Ana Sousa', from = ana) => post('/shares', { shareWith: `${to}@${hearth}`, name: 'Chat', providerId: String(t.room), owner: from, ownerDisplayName: name,
       sender: from, senderDisplayName: name, shareType: 'user', resourceType: 'hearth-talk', protocol: { name: 'hearth-talk', 'hearth-talk': { account: from } } }),
+    // accepted has Ana accept an invitation made here; what it answers.
+    accepted: (token: string) => post('/invite-accepted', { recipientProvider: other.address, token, userID: 'ana', email: 'ana@example.org', name: 'Ana Sousa' }),
     // group has Ana add somebody here to a group of her server, with her
     // friend Bo in it.
     group: async (to: string, name: string, description: string) => {

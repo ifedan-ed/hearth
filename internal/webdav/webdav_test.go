@@ -172,6 +172,10 @@ func TestMethods(t *testing.T) {
 	}
 	want(t, d("PROPFIND", "/", "", map[string]string{"Depth": "infinity"}), 403)
 	want(t, d("PROPFIND", "/", "<not xml", map[string]string{"Depth": "0"}), 400)
+	// As OpenCloud and ownCloud Infinite Scale ask for all of them.
+	if all := want(t, d("PROPFIND", "/Docs/a.txt", `<d:propfind xmlns:d='DAV:'><allprop/></d:propfind>`, map[string]string{"Depth": "0"}), 207); !strings.Contains(all.body, "getetag") {
+		t.Errorf("all properties: %s", all.body)
+	}
 	// Dead properties and the favourite flag.
 	pp := want(t, d("PROPPATCH", "/Docs/a.txt", `<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:z="urn:z"><d:set><d:prop><z:colour>blue <z:shade>dark</z:shade></z:colour><oc:favorite>1</oc:favorite></d:prop></d:set></d:propertyupdate>`, nil), 207)
 	if !strings.Contains(pp.body, "200 OK") {

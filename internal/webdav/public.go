@@ -103,6 +103,11 @@ func (h *Handler) Public(links LinkOpener) http.Handler {
 		u := l.User
 		// The path inside the share, as route gives it for one's own tree.
 		inner := strings.TrimPrefix(strings.TrimPrefix(p, base), "/")
+		// A shared file is "/" itself; OpenCloud and ownCloud Infinite Scale
+		// ask for it by its name.
+		if !l.Root.IsDir && inner == l.Root.Name {
+			inner = ""
+		}
 		h.serveFiles(&request{w: w, r: r, u: u, ctx: mountCtx(r), kind: "files", base: base, path: "/" + inner, visit: &visit{links: links, link: l}})
 	})
 }

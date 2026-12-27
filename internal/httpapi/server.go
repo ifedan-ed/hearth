@@ -146,6 +146,7 @@ type Server struct {
 	// talk is Hearth's chat; nil with TALK off. talkbots is its bots
 	// (nil with Talk).
 	talk     *talk.Service
+	invites  *talk.Service
 	talkbots *talkbots.Service
 	// plugnmeet receives signed notifications only when configured.
 	plugnmeet *plugnmeet.Service
@@ -319,6 +320,7 @@ type Deps struct {
 	PersonalBackup *personal.Service
 	Passwords      *passwords.Service
 	Talk           *talk.Service
+	Invites        *talk.Service
 	TalkBots       *talkbots.Service
 	PlugNmeet      *plugnmeet.Service
 	Conferences    *conferenceauth.Service
@@ -400,7 +402,7 @@ type Mux interface {
 
 // New builds the API on mux.
 func New(mux Mux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, kerberos: d.Kerberos, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, savedPages: d.SavedPages, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, ocm: d.OCM, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, starter: d.StarterFolders, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, interviews: d.Interviews, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, kerberos: d.Kerberos, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, invites: d.Invites, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, savedPages: d.SavedPages, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, ocm: d.OCM, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, starter: d.StarterFolders, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, interviews: d.Interviews, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.mailConsole, s.lookBack = d.MailConsole, d.LookBack

@@ -332,4 +332,17 @@ func TestPublicWebDAV(t *testing.T) {
 	if res, _ := v.raw("PROPFIND", "/public.php/webdav/", nil, nil); res.StatusCode != 404 {
 		t.Fatalf("unknown token: %d", res.StatusCode)
 	}
+	// One file, at the root and by its name; nothing beside it.
+	one := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Dav/x.txt", "type": "link", "permissions": 3}), 201).body["token"].(string)
+	v.basic = []string{one, ""}
+	for _, path := range []string{"", "x.txt"} {
+		if res, _ := v.raw("PUT", "/public.php/webdav/"+path, strings.NewReader("by name"), nil); res.StatusCode != 204 {
+			t.Errorf("one file, written at %q: %d", path, res.StatusCode)
+		}
+	}
+	for path, want := range map[string]string{"": "by name", "x.txt": "by name", "new.txt": ""} {
+		if res, b := v.raw("GET", "/public.php/webdav/"+path, nil, nil); want != "" && string(b) != want || want == "" && res.StatusCode == 200 {
+			t.Errorf("one file, %q: %d %s", path, res.StatusCode, b)
+		}
+	}
 }

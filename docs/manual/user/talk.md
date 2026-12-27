@@ -60,6 +60,9 @@ lock and the Encrypted one a closed lock.
 
 You can chat with someone on another Hearth server.
 
+If one of you has [invited the other](sharing.md#inviting-someone-on-another-server),
+their name is enough and they are not asked first. Otherwise:
+
 1. Select New > New chat.
 2. Type their address, `name@server`, for example
    `ana@cloud.example.org`. If your administrator has connected that

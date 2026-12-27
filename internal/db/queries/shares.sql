@@ -5,6 +5,8 @@ SELECT * FROM shares WHERE id = $1;
 SELECT * FROM shares WHERE token = $1;
 
 -- Shares with the names of who they are with and of the item, for lists.
+-- Somebody of another server has a name here when the sharer or anyone else
+-- is in touch with them (internal/talk invites.go).
 -- name: SharesOfFile :many
 SELECT s.*, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
        coalesce(wu.username, '') AS with_username, coalesce(wu.display_name, '') AS with_user_display, coalesce(wu.kind, '') AS with_user_kind,
@@ -13,7 +15,7 @@ SELECT s.*, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
 FROM shares s
 JOIN fs_entries e ON e.id = s.file_id
 JOIN users o ON o.id = s.owner_id
-LEFT JOIN users wu ON wu.id = s.with_user_id
+LEFT JOIN users wu ON wu.id = coalesce(s.with_user_id, (SELECT f.id FROM users f WHERE s.share_type = 'remote' AND lower(f.username) = lower('@' || s.with_text)))
 LEFT JOIN groups g ON g.id = s.with_group_id
 LEFT JOIN teams t ON t.id = s.with_team_id
 WHERE s.file_id = $1
@@ -27,7 +29,7 @@ SELECT s.*, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
 FROM shares s
 JOIN fs_entries e ON e.id = s.file_id
 JOIN users o ON o.id = s.owner_id
-LEFT JOIN users wu ON wu.id = s.with_user_id
+LEFT JOIN users wu ON wu.id = coalesce(s.with_user_id, (SELECT f.id FROM users f WHERE s.share_type = 'remote' AND lower(f.username) = lower('@' || s.with_text)))
 LEFT JOIN groups g ON g.id = s.with_group_id
 LEFT JOIN teams t ON t.id = s.with_team_id
 WHERE s.owner_id = $1
@@ -147,7 +149,7 @@ SELECT s.*, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
 FROM fs_entries e
 JOIN shares s ON s.file_id = e.id
 JOIN users o ON o.id = s.owner_id
-LEFT JOIN users wu ON wu.id = s.with_user_id
+LEFT JOIN users wu ON wu.id = coalesce(s.with_user_id, (SELECT f.id FROM users f WHERE s.share_type = 'remote' AND lower(f.username) = lower('@' || s.with_text)))
 LEFT JOIN groups g ON g.id = s.with_group_id
 LEFT JOIN teams t ON t.id = s.with_team_id
 WHERE e.storage_key = sqlc.arg(storage_key)::text AND e.path = ANY(sqlc.arg(paths)::text[])

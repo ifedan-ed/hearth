@@ -205,6 +205,79 @@ stays shared, and chats go on.
 > Note: Both servers must be reachable over https on the internet, and
 > [FEDERATION](configuration.md#federation) must be on.
 
+## Sharing with OpenCloud, ownCloud Infinite Scale and Nextcloud
+
+Hearth shares files with these by Open Cloud Mesh. Nothing needs setting in
+Hearth. Chats are between Hearth servers only.
+
+### OpenCloud and ownCloud Infinite Scale
+
+Their administrator has to turn on Open Cloud Mesh and name your server.
+People then have to accept an
+[invitation](../user/sharing.md#inviting-someone-on-another-server) before
+they can share with each other.
+
+1. On the other server, set `OC_ENABLE_OCM=true` and
+   `OC_ADD_RUN_SERVICES=ocm` for OpenCloud, or `OCIS_ENABLE_OCM=true` and
+   `OCIS_ADD_RUN_SERVICES=ocm` for Infinite Scale.
+2. Put a file `ocmproviders.json` where the other server can read it, with
+   your address in place of `cloud.example.org`:
+
+```json
+[
+  {
+    "name": "Hearth",
+    "full_name": "Hearth",
+    "organization": "Example",
+    "domain": "cloud.example.org",
+    "homepage": "https://cloud.example.org",
+    "services": [
+      {
+        "endpoint": {
+          "type": { "name": "OCM", "description": "Open Cloud Mesh" },
+          "name": "Hearth",
+          "path": "https://cloud.example.org/ocm/",
+          "is_monitored": false
+        },
+        "api_version": "0.0.1",
+        "host": "https://cloud.example.org"
+      },
+      {
+        "endpoint": {
+          "type": { "name": "Webdav", "description": "WebDAV" },
+          "name": "Hearth",
+          "path": "https://cloud.example.org/public.php/webdav/",
+          "is_monitored": false
+        },
+        "api_version": "0.0.1",
+        "host": "https://cloud.example.org"
+      }
+    ]
+  }
+]
+```
+
+3. Set `OCM_OCM_PROVIDER_AUTHORIZER_PROVIDERS_FILE` to the file's path, and
+   restart the other server.
+
+These servers do not sign their requests, so Hearth takes them unsigned.
+
+Known limits, tried with OpenCloud 9.3 and Infinite Scale 9.0:
+
+- Their people cannot delete anything in a folder shared from Hearth. They
+  can read, change and add.
+- In Infinite Scale, a folder shared with Can edit can be read in Hearth but
+  not changed. Choose Can edit with trashbin for that.
+
+### Nextcloud
+
+People share by address, `name@server`, both ways. No invitation is needed.
+
+> Note: Invitations do not work with Nextcloud 35. Its Contacts app sends
+> an accepted invitation without the signature that Nextcloud announces,
+> which Hearth refuses, and Nextcloud refuses the signed one that Hearth
+> sends.
+
 ## Adding watermarks
 
 - Watermark links: PDFs and pictures seen through the covered people's

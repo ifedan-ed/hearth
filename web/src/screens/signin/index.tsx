@@ -14,6 +14,7 @@ import { readSigninLink, useGuestCode, useKerberos, useReset, useSecondStep, use
 import { CodeForm, ForgotForm, GuestForm, LinkForm, SecondForm, SignInForm, type Frame, type Ways } from './parts'
 import { ConfirmForm, ResetForm, SignupForm } from './account'
 import { InviteForm } from './invite'
+import { ServerForm } from './server'
 import { LinkAccountForm } from './link'
 import { PhotoFrame } from './photo'
 import { SetupForm } from './setup'
@@ -134,11 +135,13 @@ const openedAt = location.pathname
 // Invitation is the page of a mailed link that makes or opens an account
 // whether or not someone is signed in here (App.tsx): an invitation's
 // (/invite#<token>), a reset link's (/invite/reset#<token>), or the link that
-// confirms a new account's address (/invite/confirm#<token>).
+// confirms a new account's address (/invite/confirm#<token>). So is the
+// link that invites somebody of another server (/invite/server?token=).
 export function Invitation({ setBoot }: { setBoot: (b: Boot) => void }) {
   const Frame = designs[theming().signinDesign].Frame
   if (openedAt === '/invite/reset') return <ResetForm Frame={Frame} setBoot={setBoot} />
   if (openedAt === '/invite/confirm') return <ConfirmForm Frame={Frame} setBoot={setBoot} />
+  if (openedAt === '/invite/server') return <ServerForm Frame={Frame} />
   return <InviteForm Frame={Frame} setBoot={setBoot} />
 }
 

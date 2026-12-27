@@ -164,6 +164,21 @@ func TestConnectedServers(t *testing.T) {
 	}
 	eventually(t, "the sharer told of the leaving", 10*time.Second, func() bool { return shared() == 0 })
 
+	// One file that she may change: saved here, changed there.
+	must(t, dan.do("POST", "/api/v1/shares", map[string]any{"path": "/Trip/plan.txt", "type": "remote", "with": address, "permissions": 3}), 201)
+	answer(offers()[0], "accept")
+	for _, text := range []string{"by boat", "by bicycle"} {
+		must(t, ana.put("/plan.txt", text), 200)
+		if res, b := dan.raw("GET", "/api/v1/files/content?path="+q("/Trip/plan.txt"), nil, nil); res.StatusCode != 200 || string(b) != text {
+			t.Fatalf("one file, saved from there: %d %s", res.StatusCode, b)
+		}
+		if res, b := ana.raw("GET", "/api/v1/files/content?path="+q("/plan.txt"), nil, nil); res.StatusCode != 200 || string(b) != text {
+			t.Fatalf("one file, read again there: %d %s", res.StatusCode, b)
+		}
+	}
+	must(t, ana.do("DELETE", "/api/v1/files?path="+q("/plan.txt"), nil), 204)
+	eventually(t, "the sharer told of leaving the file", 10*time.Second, func() bool { return shared() == 0 })
+
 	// Withdrawn by the sharer: gone there.
 	share("/Trip")
 	answer(offers()[0], "accept")

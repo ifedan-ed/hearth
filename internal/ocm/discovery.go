@@ -46,6 +46,9 @@ type Discovery struct {
 	ResourceTypes []ResourceType `json:"resourceTypes"`
 	Capabilities  []string       `json:"capabilities"`
 	JWKSURI       string         `json:"jwksUri,omitempty"`
+	// InviteAcceptDialog is the page where somebody there accepts an
+	// invitation (internal/talk invites.go).
+	InviteAcceptDialog string `json:"inviteAcceptDialog,omitempty"`
 }
 
 // ResourceType is one kind of thing that can be shared. Protocols holds
@@ -83,7 +86,8 @@ func (d Discovery) WebDAV(resourceType string) string {
 // they want the first version's name and plain addresses for protocols.
 func (s *Service) Document(old bool) Discovery {
 	d := Discovery{Enabled: s.enabled, APIVersion: APIVersion, EndPoint: s.origin + "/ocm", Provider: "Hearth",
-		Capabilities: []string{capSigned, "notifications", "protocol-object"}, JWKSURI: s.origin + "/ocm/jwks"}
+		Capabilities: []string{capSigned, "notifications", "protocol-object", "invites", "invite-wayf"}, JWKSURI: s.origin + "/ocm/jwks",
+		InviteAcceptDialog: s.origin + "/settings/servers"}
 	names := []string{"file", "folder"}
 	if old {
 		d.APIVersion, d.Version, names = "1.0-proposal1", APIVersion, names[:1]

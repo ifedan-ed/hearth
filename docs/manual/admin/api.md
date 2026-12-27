@@ -534,6 +534,30 @@ when it is locked) and leaves both sections as they were.
 
 Both need the right to add pages to the section, and refuse guests.
 
+## Inviting people on other servers
+
+- `GET /api/v1/server-contacts` lists the people of other servers the
+  caller is in touch with, by chat or by invitation: `people` (`id`, `name`,
+  `address`, `chat`) and `total`. Optional: `q` (part of a name or
+  address), `limit`, `offset`.
+- `DELETE /api/v1/server-contacts/{id}` removes one without a chat (204).
+- `POST /api/v1/server-invites` makes an invitation: `id`, `link`,
+  `expiresAt`. It is good for one person and 30 days.
+  `GET /api/v1/server-invites` lists those nobody has accepted, and
+  `DELETE /api/v1/server-invites/{id}` takes one back (204).
+- `POST /api/v1/server-invites/accept` with `{"invitation": "..."}`, a link
+  or code from another server, accepts it and gives the person (`id`,
+  `name`, `address`).
+
+Errors: `server_invite` (not an invitation), `server_invite_gone` (used, too
+old or taken back), `server_invite_refused` (the other server does not
+accept this one), `talk_address_here`, `talk_server_away`,
+`talk_servers_off`, `federation_off`.
+
+`GET /api/v1/shares/recipients/elsewhere` finds these people too. They are
+given an `address` like any other; it can hold more than one `@`. Start a
+chat with `POST /api/v1/talk/far`: it is accepted at once.
+
 ## Chatting with people on other servers
 
 `POST /api/v1/talk/far` with `{"address": "ana@cloud.example.org"}` starts

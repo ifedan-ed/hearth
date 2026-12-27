@@ -2278,6 +2278,15 @@ type SecuritySetting struct {
 	Methods []string
 }
 
+type ServerInvite struct {
+	ID         int64
+	Token      string
+	UserID     int64
+	AcceptedBy *int64
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+}
+
 type Share struct {
 	ID            int64
 	OwnerID       int64
