@@ -87,12 +87,13 @@ jobs:
           PKGS: ${{ inputs.go_packages }}
         run: |
           if [ "$RUN_GO" != true ]; then echo 'shards=[]' >> "$GITHUB_OUTPUT"; exit 0; fi
-          # Six shards of about 15 minutes, from the packages' measured
-          # times (scripts/ci/go-times.json; 82 minutes in all on
-          # 2026-11-30); internal/httpapi, internal/notes/doc and
+          # Ten shards, from the packages' measured times
+          # (scripts/ci/go-times.json, of 2026-11-30: 82 minutes in all. On
+          # 2026-12-27 it was over 200, and one of six shards met its
+          # 45-minute limit); internal/httpapi, internal/notes/doc and
           # internal/files, the long poles, are split by test function.
           read -ra pk <<< "$PKGS"
-          echo "shards=$(scripts/ci/go-plan.py --shards 6 --out .work/go-plan "${pk[@]}")" >> "$GITHUB_OUTPUT"
+          echo "shards=$(scripts/ci/go-plan.py --shards 10 --out .work/go-plan "${pk[@]}")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.go.outputs.shards != '[]'
         with:
@@ -110,8 +111,8 @@ jobs:
           # GitHub (run 46353554997, the tests alone, without the 2 to 3
           # minutes each job spends on setup): desktop 68 minutes, phone 51,
           # the iPhone 40, the other lanes 38. About 13 minutes of tests a
-          # shard, so with the six Go shards a run is one wave of about 16
-          # minute jobs within GitHub's 20 at once for a free account; tune
+          # shard, so with the Go shards a run is little more than one wave
+          # within GitHub's 20 at once for a free account; tune
           # both from a newer run's job times. Fewer shards when only some
           # specs run: their start-up (services, browsers) would outweigh
           # the tests.

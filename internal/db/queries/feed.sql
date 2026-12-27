@@ -241,11 +241,12 @@ FROM unnest(ARRAY[
     pg_get_serial_sequence('talk_calls', 'id')
 ]::text[]) AS s;
 
--- The same for what chats numbered here gave out to other servers: message
--- numbers and a group's changes. A server that has some of the lost ones
--- would pass new ones under the same numbers over, without a word.
--- name: MoveFarNumbers :exec
-UPDATE talk_rooms SET last_seq = last_seq + 1000000, rev = rev + 1000000 WHERE far AND host = '';
+-- The same for what chats numbered here gave out: message numbers, and a
+-- group's changes to other servers. A phone, an open page or a server that
+-- has some of the lost ones would pass new ones under the same numbers
+-- over, without a word.
+-- name: MoveTalkNumbers :exec
+UPDATE talk_rooms SET last_seq = last_seq + 1000000, rev = rev + 1000000 WHERE host = '';
 
 -- name: RecordNewEpochs :exec
 INSERT INTO sync_new_epochs (reason) VALUES (sqlc.arg(reason));

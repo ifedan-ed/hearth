@@ -219,7 +219,7 @@ func (f *Feed) newEpochs(ctx context.Context, reason string) error {
 		if err := q.MoveIDSequences(ctx); err != nil {
 			return err
 		}
-		if err := q.MoveFarNumbers(ctx); err != nil {
+		if err := q.MoveTalkNumbers(ctx); err != nil {
 			return err
 		}
 		return q.RecordNewEpochs(ctx, reason)

@@ -52,6 +52,40 @@ func TestTalkHostRestored(t *testing.T) {
 	}
 }
 
+// TestTalkRestoredHere: in a chat of one server too, a message written after
+// a restore has a number no lost one had: a phone keeps one message for
+// each, and would never show the new one. It is unread as any other.
+func TestTalkRestoredHere(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, talkOn)
+	dan, ana := newTalker(t, e, "dan"), newTalker(t, e, "ana")
+	r := must(t, dan.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Rota", "members": []int64{ana.p.User}, "standard": true}), 200)
+	room := int64(r.body["id"].(float64))
+	dan.say(t, room, "Before")
+	var lost int64
+	if err := e.app.Pool.QueryRow(ctx, "SELECT last_seq FROM talk_rooms WHERE id = $1", room).Scan(&lost); err != nil {
+		t.Fatal(err)
+	}
+	must(t, ana.do("PUT", roomPath(room, "/read"), map[string]any{"seq": lost}), 200)
+	if err := e.app.Feed.NewEpoch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dan.say(t, room, "After")
+	var seq int64
+	if err := e.app.Pool.QueryRow(ctx, "SELECT max(seq) FROM talk_messages WHERE room_id = $1", room).Scan(&seq); err != nil {
+		t.Fatal(err)
+	}
+	if seq <= lost+1000 {
+		t.Errorf("the message has the number %d, after %d", seq, lost)
+	}
+	if v := farRoom(t, ana.client, room); v["unread"] != 1.0 {
+		t.Errorf("unread: %v", v["unread"])
+	}
+	if got := chatOf(t, e, room); !strings.Contains(got, "Before") || !strings.Contains(got, "After") {
+		t.Errorf("the chat:\n%s", got)
+	}
+}
+
 // TestShareWordsArrive: that a share was taken back is said again by a job
 // when the other server is away.
 func TestShareWordsArrive(t *testing.T) {

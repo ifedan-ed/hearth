@@ -561,18 +561,6 @@ func (q *Queries) LastNewEpochs(ctx context.Context) (SyncNewEpoch, error) {
 	return i, err
 }
 
-const moveFarNumbers = `-- name: MoveFarNumbers :exec
-UPDATE talk_rooms SET last_seq = last_seq + 1000000, rev = rev + 1000000 WHERE far AND host = ''
-`
-
-// The same for what chats numbered here gave out to other servers: message
-// numbers and a group's changes. A server that has some of the lost ones
-// would pass new ones under the same numbers over, without a word.
-func (q *Queries) MoveFarNumbers(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, moveFarNumbers)
-	return err
-}
-
 const moveIDSequences = `-- name: MoveIDSequences :exec
 SELECT setval(s, nextval(s) + 4294967296)
 FROM unnest(ARRAY[
@@ -597,6 +585,19 @@ FROM unnest(ARRAY[
 // even when no row holds it (a rolled-back insert took it).
 func (q *Queries) MoveIDSequences(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, moveIDSequences)
+	return err
+}
+
+const moveTalkNumbers = `-- name: MoveTalkNumbers :exec
+UPDATE talk_rooms SET last_seq = last_seq + 1000000, rev = rev + 1000000 WHERE host = ''
+`
+
+// The same for what chats numbered here gave out: message numbers, and a
+// group's changes to other servers. A phone, an open page or a server that
+// has some of the lost ones would pass new ones under the same numbers
+// over, without a word.
+func (q *Queries) MoveTalkNumbers(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, moveTalkNumbers)
 	return err
 }
 
