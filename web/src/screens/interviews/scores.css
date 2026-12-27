@@ -62,6 +62,15 @@
 .iv-average { font-size: var(--font-size-500); font-variant-numeric: tabular-nums; }
 .iv-card > .iv-others { padding: 8px 16px 16px; background: var(--surface-2); }
 
+/* A season's score list (Ranking.tsx). */
+.iv-by-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
+.iv-by-row .toolbar { flex: 1 1 240px; }
+.iv-ranking > li { gap: 8px; padding-left: 4px; }
+.iv-handle, .iv-place { flex: none; min-width: max(36px, var(--click)); height: max(36px, var(--click)); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.iv-handle { display: grid; place-items: center; color: var(--muted); cursor: grab; touch-action: none; }
+.iv-handle:hover, .iv-place:hover { background: var(--surface-2); }
+.iv-ranking > .iv-held { background: var(--accent-soft); }
+
 @media (max-width: 720px) {
   /* Over the call, as its chat is (call/chat.css). */
   .iv-panel { inset: var(--vv-top) 0 var(--kb); width: auto; border-radius: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }

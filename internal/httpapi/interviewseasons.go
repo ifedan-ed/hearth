@@ -88,6 +88,31 @@ func (s *Server) registerInterviewSeasons(op func(id, method, path, summary stri
 			return out(s.interviews.PutInSeason(ctx, me(ctx), in.ID, in.Body.Season))
 		})
 
+	// The season's score list (internal/interviews, ranking.go).
+	register(s, op("interview-ranking", http.MethodGet, "/interview-seasons/{id}/scores", "A season's applicants with their average, in your order; without names while they are hidden on one of its days"), Member,
+		func(ctx context.Context, in *interviewID) (*body[interviews.Ranking], error) {
+			return out(s.interviews.Ranking(ctx, me(ctx), in.ID))
+		})
+	register(s, op("interview-rank", http.MethodPut, "/interview-seasons/{id}/scores/order", "Put an applicant at a place in that order"), Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body struct {
+				Key   int64 `json:"key"`
+				To    int   `json:"to" minimum:"1" maximum:"500"`
+				Blind bool  `json:"blind" doc:"Whether the names were hidden in the list the key is from"`
+			}
+		}) (*body[interviews.Ranking], error) {
+			return out(s.interviews.Rank(ctx, me(ctx), in.ID, in.Body.Key, in.Body.To, in.Body.Blind))
+		})
+	register(s, op("interview-ranking-names", http.MethodDelete, "/interview-seasons/{id}/scores/blind", "Show the names on the list and on every day of the season"), Member,
+		func(ctx context.Context, in *interviewID) (*body[interviews.Ranking], error) {
+			return out(s.interviews.ShowNames(ctx, me(ctx), principal(ctx).User.Username, in.ID))
+		})
+	register(s, withBytes("The scores", []string{scoresType}, op("interview-ranking-file", http.MethodGet, "/interview-seasons/{id}/scores.xlsx", "The list as an Excel file, as it is shown")), Member,
+		func(ctx context.Context, in *interviewID) (*huma.StreamResponse, error) {
+			return scoresFile(ctx, s.interviews.RankingFile, me(ctx), in.ID)
+		})
+
 	// Applicants choosing their date (internal/interviews, dates.go).
 	register(s, op("interview-season-places", http.MethodPut, "/interview-seasons/{id}/days/{day}", "Open a day to applicants with a number of places; 0 closes it"), Member,
 		func(ctx context.Context, in *struct {

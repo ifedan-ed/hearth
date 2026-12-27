@@ -168,7 +168,7 @@ test('applicants choose their date', async ({ page, browser, baseURL }, info) =>
   await a.call('POST', `/interviews/${first}/timetable`)
   await amara.getByRole('button', { name: 'Cancel interviews' }).click()
   await amara.getByRole('button', { name: 'Cancel interviews' }).last().click()
-  await expect(amara.getByRole('heading', { name: 'You do not come to the interviews' })).toBeVisible()
+  await expect(amara.getByRole('heading', { name: 'You’re not coming to the interviews' })).toBeVisible()
   await lucas.reload()
   await expect(date(lucas)).toContainText('Wednesday, January 14, 2032')
   await page.reload()
@@ -184,4 +184,98 @@ test('applicants choose their date', async ({ page, browser, baseURL }, info) =>
   await a.dispose()
   await amara.context().close()
   await lucas.context().close()
+})
+
+// The season's score list (internal/interviews ranking.go): by average until
+// the organiser moves somebody, by the handle, the keys or a typed place.
+test('a score list in an order of one’s own', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const who = unique(info, 'ivr')
+  await makeUser(baseURL!, who, { displayName: 'Alex Morgan' })
+  const a = await api(baseURL!, who, password)
+  const season = await a.call('POST', '/interview-seasons', { title: 'Pediatrics 2031-32' })
+  const people = names.slice(0, 12)
+  type Someone = { id: number; name: string; link: string }
+  const token = (p: Someone) => new URL(p.link).pathname.split('/').at(-1)
+  let last = 0
+  for (const [n, on] of ['2032-01-14', '2032-01-21'].entries()) {
+    const at = `/interviews/${(last = (await a.call('POST', '/interviews', { title: `Interviews ${n + 1}`, day: on, zone: 'America/New_York', season: season.id })).id)}`
+    for (const [i, name] of ['Dr. Priya Nair', 'Dr. Sam Okafor'].entries()) await a.call('POST', `${at}/rooms`, { name: `Room ${i + 1}`, people: [{ name }] })
+    await a.call('POST', `${at}/applicants`, { people: people.slice(n * 6, n * 6 + 6).map((name) => ({ name, email: address(name) })) })
+    const day = await a.call('POST', `${at}/timetable`) as { rooms: { people: Someone[] }[]; applicants: Someone[] }
+    // The later in the list, the lower the marks; the last has none yet.
+    for (const x of day.applicants) {
+      const place = people.indexOf(x.name)
+      if (place === 11) continue
+      for (const [i, r] of day.rooms.entries()) {
+        const marks = Object.fromEntries([1, 2, 3, 4].map((c) => [c, 5 - Math.floor((place + i + c) / 4)]).map(([c, m]) => [c, Math.max(1, m)]))
+        const got = await page.request.put(`/api/v1/interview/${token(r.people[0])}/applicants/${x.id}/sheet`, { headers: { Origin: new URL(baseURL!).origin }, data: { marks, notes: '', done: true } })
+        expect(got.status(), await got.text()).toBe(200)
+      }
+    }
+  }
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto(`/meetings/interviews/season/${season.id}/scores`)
+  const scores = page.getByRole('region', { name: 'Scores' })
+  const order = () => scores.locator('.iv-ranking b:not(.iv-average)').allTextContents()
+  await expect.poll(order).toEqual(people)
+  // saved is the order the server has.
+  const saved = async () => ((await a.call('GET', `/interview-seasons/${season.id}/scores`)).rows as { name: string }[]).map((r) => r.name)
+  const put = (of: string[], from: number, to: number) => { const x = [...of]; x.splice(to, 0, ...x.splice(from, 1)); return x }
+
+  // Dragged: the fourth to the second place.
+  let want = put(people, 3, 1)
+  const handle = (name: string) => scores.getByRole('button', { name: new RegExp(`^Move ${name},`) })
+  await handle(people[3]).scrollIntoViewIfNeeded()
+  const from = (await handle(people[3]).boundingBox())!
+  const to = (await handle(people[1]).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(order).toEqual(want)
+  await expect.poll(saved).toEqual(want)
+  // By the keys: that one two down, the handle keeping the focus.
+  await handle(people[3]).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(handle(people[3])).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  want = put(want, 1, 3)
+  await expect.poll(order).toEqual(want)
+  await expect.poll(saved).toEqual(want)
+  await expect(handle(people[3])).toBeFocused()
+  // By its place, typed: the ninth is first.
+  await scores.getByRole('button', { name: `Place of ${people[8]}: 9` }).click()
+  const place = page.getByRole('dialog', { name: people[8] })
+  await place.getByLabel('Place (1 to 12)').fill('1')
+  await place.getByRole('button', { name: 'Move' }).last().click()
+  want = put(want, 8, 0)
+  await expect.poll(order).toEqual(want)
+  await expect.poll(saved).toEqual(want)
+  await shot(page, info, 'interviews-season-scores')
+  await tidy(page, info)
+
+  // Sorted by the average they were given, and searched.
+  await scores.getByLabel('Sort by').selectOption('average')
+  await expect.poll(order).toEqual(people)
+  await expect(scores.getByRole('button', { name: /^Move / })).toHaveCount(0)
+  await scores.getByLabel('Sort by').selectOption('place')
+  await page.getByRole('searchbox', { name: 'Search applicants' }).fill('lucas')
+  await expect.poll(async () => (await order()).length).toBe(3)
+  await page.getByRole('searchbox', { name: 'Search applicants' }).fill('')
+
+  // Hidden on one day, there are numbers on the whole list until shown.
+  await a.call('PATCH', `/interviews/${last}/scores`, { blind: true })
+  await page.reload()
+  await expect(scores.getByRole('button', { name: 'Show names' })).toBeVisible()
+  expect((await order()).every((x) => /^Applicant \d+$/.test(x))).toBe(true)
+  await shot(page, info, 'interviews-season-scores-blind')
+  await tidy(page, info)
+  await scores.getByRole('button', { name: 'Show names' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Show names' }).click()
+  await expect.poll(order).toEqual(want)
+  const [file] = await Promise.all([page.waitForEvent('download'), scores.getByRole('link', { name: 'Export to Excel' }).click()])
+  expect(file.suggestedFilename()).toBe('Scores.xlsx')
+  await a.dispose()
 })

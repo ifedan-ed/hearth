@@ -133,3 +133,40 @@ SELECT m.token FROM talk_meetings m JOIN interview_places p ON p.meeting_id = m.
 
 -- name: InterviewFileUsed :one
 SELECT EXISTS (SELECT FROM interview_people WHERE file_id = $1)::boolean;
+
+-- The sheets on a season's applicants, those still to come among them: one for
+-- each interviewer the timetable brings them together with, or who has begun
+-- one. Of somebody no longer on a day, only what was sent.
+-- name: InterviewSeasonSheets :many
+SELECT p.applicant_id::bigint AS applicant, coalesce(s.marks, '{}')::jsonb AS marks, coalesce(s.done, false)::boolean AS done
+FROM (SELECT x.applicant_id AS person, i.id AS interviewer FROM interview_places x JOIN interview_people i ON i.room_id = x.room_id WHERE x.applicant_id IS NOT NULL
+    UNION SELECT y.applicant_id, y.interviewer_id FROM interview_sheets y) m
+JOIN interview_people p ON p.id = m.person JOIN interview_applicants a ON a.id = p.applicant_id
+LEFT JOIN interview_sheets s ON s.applicant_id = m.person AND s.interviewer_id = m.interviewer
+WHERE a.season_id = $1 AND (NOT p.out OR s.done);
+
+-- The organiser's order, from the first; whoever is not in it has no place.
+-- name: InterviewRank :exec
+UPDATE interview_applicants SET place = array_position(@applicants::bigint[], id) WHERE season_id = @season_id;
+
+-- The same by the numbers people have while the names are hidden.
+-- name: InterviewRankBlind :exec
+UPDATE interview_applicants SET blind_place = array_position(@numbers::bigint[], blind_no::bigint) WHERE season_id = @season_id;
+
+-- name: InterviewRankForget :exec
+UPDATE interview_applicants SET blind_no = NULL, blind_place = NULL WHERE season_id = $1;
+
+-- Whoever has no number gets one, at random, after those given.
+-- name: InterviewRankNumbers :exec
+UPDATE interview_applicants a SET blind_no = n.no
+FROM (SELECT x.id, (row_number() OVER (ORDER BY random()) + (SELECT coalesce(max(y.blind_no), 0) FROM interview_applicants y WHERE y.season_id = @season_id))::int AS no
+    FROM interview_applicants x WHERE x.season_id = @season_id AND x.blind_no IS NULL) n
+WHERE a.id = n.id;
+
+-- With the names shown, an order made without them is the order.
+-- name: InterviewRankShown :exec
+UPDATE interview_applicants a SET place = a.blind_place, blind_no = NULL, blind_place = NULL
+WHERE a.season_id = $1 AND EXISTS (SELECT FROM interview_applicants b WHERE b.season_id = $1 AND b.blind_place IS NOT NULL);
+
+-- name: InterviewSeasonShown :many
+UPDATE interview_days SET blind = false WHERE season_id = $1 AND blind RETURNING id;

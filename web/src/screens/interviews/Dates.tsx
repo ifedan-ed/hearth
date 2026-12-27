@@ -51,7 +51,7 @@ export default function Dates({ token }: { token: string }) {
     await act.run(() => api<Page>('PUT', base, { day: d.id, wait: true }))
   }
   const cancel = async () => {
-    if (!(await ask(own ? `Cancel your interviews on ${dayOf(own)}?` : 'You do not come to the interviews?', own ? 'Cancel interviews' : 'I do not come'))) return
+    if (!(await ask(own ? `Cancel your interviews on ${dayOf(own)}?` : 'You’re not coming to the interviews?', own ? 'Cancel interviews' : 'I’m not coming'))) return
     await act.run(() => api<Page>('DELETE', base))
   }
   return (
@@ -70,8 +70,8 @@ export default function Dates({ token }: { token: string }) {
               <p>{timeOf(own)}</p>
               <p className="muted">{own.open ? `Can be changed until ${until(own)}` : 'Can no longer be changed'}</p>
             </>
-          ) : <h2 className="iv-over">{page.out ? 'You do not come to the interviews' : page.wait ? 'You are on a waiting list' : others.length ? 'Choose your interview date' : 'No date can be chosen now'}</h2>}
-          {!page.out && (!own || own.open) && <div className="iv-link"><Button kind="ghost" busy={act.busy} onClick={() => void cancel()}>{own ? 'Cancel interviews' : 'I do not come'}</Button></div>}
+          ) : <h2 className="iv-over">{page.out ? 'You’re not coming to the interviews' : page.wait ? 'You are on a waiting list' : others.length ? 'Choose your interview date' : 'No date can be chosen now'}</h2>}
+          {!page.out && (!own || own.open) && <div className="iv-link"><Button kind="ghost" busy={act.busy} onClick={() => void cancel()}>{own ? 'Cancel interviews' : 'I’m not coming'}</Button></div>}
         </section>
         {others.length > 0 && (
           <section aria-label="Days">

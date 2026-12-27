@@ -3,10 +3,11 @@
 // change answers with the whole season, which is then what is shown. A day
 // with a number of places is open: applicants choose it by a link of their own
 // (Dates.tsx).
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { lazyScreen } from '../../shell/modules'
 import { NoAccess } from '../../shell/noaccess'
 import { BackButton } from '../../ui/BackButton'
 import { useRows } from '../../ui/find'
@@ -26,9 +27,11 @@ export default function SeasonPage({ id, tab }: { id: number; tab: string }) {
   return <Shown season={data} set={setData} tab={tab} />
 }
 
+const Ranking = lazyScreen(() => import('./Ranking'))
+
 const Back = () => <BackButton parent="/meetings/interviews" />
 
-const TABS = [['', 'Applicants'], ['days', 'Days']] as const
+const TABS = [['', 'Applicants'], ['days', 'Days'], ['scores', 'Scores']] as const
 
 type Edit = { season: Season; set: (s: Season) => void }
 
@@ -54,7 +57,7 @@ function Shown({ season, set, tab }: Edit & { tab: string }) {
         {TABS.map(([to, name]) => <Link key={to} href={`/meetings/interviews/season/${season.id}${to && `/${to}`}`} className={tab === to ? 'active' : undefined} aria-current={tab === to ? 'page' : undefined}>{name}</Link>)}
       </nav>
       <ErrorText error={invite.error} />
-      {tab === 'days' ? <Days season={season} set={set} /> : <Applicants season={season} set={set} />}
+      {tab === 'scores' ? <Suspense fallback={<Loading />}><Ranking season={season.id} /></Suspense> : tab === 'days' ? <Days season={season} set={set} /> : <Applicants season={season} set={set} />}
       <div className="iv-foot">
         <Button kind="ghost" icon="pencil" onClick={() => setEditing(true)}>Name and last day to change</Button>
         <Button kind="ghost" icon="trash" onClick={() => void remove.run()}>Delete season</Button>

@@ -21,6 +21,8 @@ export type Whereabouts = Schemas['InterviewWhereabouts']
 export type MyItem = Schemas['InterviewPageItem']
 export type Season = Schemas['InterviewSeason']
 export type SeasonBrief = Schemas['InterviewSeasonBrief']
+export type Ranking = Schemas['InterviewRanking']
+export type Ranked = Schemas['InterviewRankedRow']
 export type Listed = Schemas['InterviewListed']
 
 const at = (id: number) => `/interviews/${id}`
@@ -69,6 +71,10 @@ export const iapi = {
   invite: (id: number, applicant = 0) => api<Schemas['InterviewInviteSent']>('POST', `${of(id)}/invite`, { applicant }),
   newDatesLink: (id: number, applicant: number) => api<Season>('POST', `${of(id)}/applicants/${applicant}/link`),
   seenChanges: (day: number) => api<Day>('DELETE', `${at(day)}/changes`),
+  ranking: (id: number) => api<Ranking>('GET', `${of(id)}/scores`),
+  // blind: how the list was that key is from.
+  rank: (id: number, body: { key: number; to: number; blind: boolean }) => api<Ranking>('PUT', `${of(id)}/scores/order`, body),
+  showNames: (id: number) => api<Ranking>('DELETE', `${of(id)}/scores/blind`),
   // season 0: out of the one it is in.
   putInSeason: (day: number, season: number) => api<Day>('PUT', `${at(day)}/season`, { season }),
   read: (file: File) => api<{ people: Named[] }>('POST', '/interviews/read', undefined, { raw: file, type: 'application/octet-stream' }).then((r) => r.people),

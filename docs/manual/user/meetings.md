@@ -314,6 +314,37 @@ clears the list.
 
 ![A day whose timetable was worked out before two applicants changed their date.](../images/interviews-day-changes.png)
 
+### Comparing the applicants of a season
+
+Open the season's Scores for every applicant with their average, over all its
+days. The average is that of the sheets sent on them, and beside each name is
+how many of them there are.
+
+![A season's score list in an order of its own.](../images/interviews-season-scores.png)
+
+The list begins with the highest average. To put it in your own order:
+
+- Drag an applicant by the handle in front of them.
+- Or go to the handle with Tab and press the up or down arrow.
+- Or select the number in front of them and type the place they go to, which
+  also works across pages.
+
+Whoever comes after the last one you moved still follows the averages. Sort by
+shows the same list by average, name or number of sheets, and My order brings
+yours back.
+
+Days can be scored by different criteria. The season's list therefore has the
+averages alone, each from its own day's criteria; the criteria are on the day's
+Scores.
+
+If Blind scores is on for one of the days, the whole list is without names.
+Each applicant has a number, another than on their day, and you can put them in
+order by it. Show names shows the names on the list and on all days, and keeps
+that order. An order you made with names is not shown while they are hidden.
+
+Export to Excel saves the list as it is, in your order, without names while
+they are hidden. Applicants and interviewers never see it.
+
 ### Taking a season apart
 
 To take a day out of its season, open the day and select Take out of the

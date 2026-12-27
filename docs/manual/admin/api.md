@@ -417,6 +417,11 @@ the whole day.
   before a day it can last be changed. `POST /invite` mails the links to choose
   a date, to one `applicant` or to all who have neither, and `POST
   /applicants/{applicant}/link` makes a new link.
+- `GET /api/v1/interview-seasons/{id}/scores`: the applicants with their average,
+  in the organiser's order; `blind` when the names are hidden on one of the
+  days, and `key` is then a number. `PUT /scores/order` with `key`, `to` and
+  `blind` moves one, `DELETE /scores/blind` shows the names on all days, and
+  `GET /scores.xlsx` is the list as an Excel file.
 - `GET /api/v1/interview-dates/{token}`: an applicant's own page, without an
   account. `PUT` with `day` chooses a day (`wait`: waits for it when it is
   full), `DELETE /wait` stops waiting, and `DELETE` says that they do not come.

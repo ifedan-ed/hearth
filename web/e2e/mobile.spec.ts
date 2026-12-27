@@ -857,6 +857,8 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   await a.call('POST', `/interviews/${iv}/timetable`)
   const ivSeason = (await a.call('POST', '/interview-seasons', { title: 'Family medicine residency 2027-28, categorical track' })).id as number
   await a.call('PUT', `/interviews/${iv}/season`, { season: ivSeason })
+  const ivOpen = (await a.call('PUT', `/interview-seasons/${ivSeason}/days/${iv}`, { places: 1 })) as { applicants: { link: string }[] }
+  const ivDates = new URL(ivOpen.applicants[0].link).pathname
   await a.dispose()
   for (const [path, name] of [['/appointments', 'appointments'], ['/appointments/bookings', 'appointments-bookings'], ['/appointments/bookings/past', 'appointments-bookings-past'], ['/appointments/polls', 'appointments-polls'],
     [`/appointments/pages/${pg.id}`, 'appointments-editor'], ['/appointments/polls/new', 'appointments-poll-new'], [`/appointments/polls/${poll.id}`, 'appointments-poll']]) {
@@ -899,6 +901,12 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
     await page.goto(`/meetings/interviews/season/${ivSeason}`)
     await expect(page.getByRole('button', { name: /^Maximiliana/ })).toBeVisible()
     await w.step('interviews-season')
+    await page.goto(`/meetings/interviews/season/${ivSeason}/scores`)
+    await expect(page.getByRole('button', { name: /^Move Maximiliana/ })).toBeVisible()
+    await w.step('interviews-season-scores')
+    await page.goto(ivDates)
+    await expect(page.getByRole('region', { name: 'Your date' })).toBeVisible()
+    await w.step('interviews-dates')
     await page.goto(`/meetings/interviews/${iv}`)
     await expect(page.getByText('No clashes')).toBeVisible()
     await w.step('interviews-day')

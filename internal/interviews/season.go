@@ -106,7 +106,9 @@ type held struct {
 	byThem int64
 	// timed are the days that had a timetable then.
 	timed map[int64]bool
-	mails []dateMail
+	// wasBlind: names were hidden in the scores then (ranking.go).
+	wasBlind bool
+	mails    []dateMail
 }
 
 func (s *Service) hold(ctx context.Context, q *store.Queries, owner, id int64) (*held, error) {
@@ -124,6 +126,7 @@ func (s *Service) hold(ctx context.Context, q *store.Queries, owner, id int64) (
 	for _, d := range h.days {
 		h.timed[d.InterviewDay.ID] = d.Timed
 	}
+	h.wasBlind = h.blind()
 	for i := range h.listed {
 		l := &h.listed[i]
 		h.before[l.InterviewApplicant.ID], _ = find(h.days, func(d store.InterviewSeasonDaysRow) bool { return l.DayID != 0 && d.InterviewDay.ID == l.DayID })

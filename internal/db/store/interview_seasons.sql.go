@@ -507,6 +507,69 @@ func (q *Queries) InterviewPersonOut(ctx context.Context, arg InterviewPersonOut
 	return err
 }
 
+const interviewRank = `-- name: InterviewRank :exec
+UPDATE interview_applicants SET place = array_position($1::bigint[], id) WHERE season_id = $2
+`
+
+type InterviewRankParams struct {
+	Applicants []int64
+	SeasonID   int64
+}
+
+// The organiser's order, from the first; whoever is not in it has no place.
+func (q *Queries) InterviewRank(ctx context.Context, arg InterviewRankParams) error {
+	_, err := q.db.Exec(ctx, interviewRank, arg.Applicants, arg.SeasonID)
+	return err
+}
+
+const interviewRankBlind = `-- name: InterviewRankBlind :exec
+UPDATE interview_applicants SET blind_place = array_position($1::bigint[], blind_no::bigint) WHERE season_id = $2
+`
+
+type InterviewRankBlindParams struct {
+	Numbers  []int64
+	SeasonID int64
+}
+
+// The same by the numbers people have while the names are hidden.
+func (q *Queries) InterviewRankBlind(ctx context.Context, arg InterviewRankBlindParams) error {
+	_, err := q.db.Exec(ctx, interviewRankBlind, arg.Numbers, arg.SeasonID)
+	return err
+}
+
+const interviewRankForget = `-- name: InterviewRankForget :exec
+UPDATE interview_applicants SET blind_no = NULL, blind_place = NULL WHERE season_id = $1
+`
+
+func (q *Queries) InterviewRankForget(ctx context.Context, seasonID int64) error {
+	_, err := q.db.Exec(ctx, interviewRankForget, seasonID)
+	return err
+}
+
+const interviewRankNumbers = `-- name: InterviewRankNumbers :exec
+UPDATE interview_applicants a SET blind_no = n.no
+FROM (SELECT x.id, (row_number() OVER (ORDER BY random()) + (SELECT coalesce(max(y.blind_no), 0) FROM interview_applicants y WHERE y.season_id = $1))::int AS no
+    FROM interview_applicants x WHERE x.season_id = $1 AND x.blind_no IS NULL) n
+WHERE a.id = n.id
+`
+
+// Whoever has no number gets one, at random, after those given.
+func (q *Queries) InterviewRankNumbers(ctx context.Context, seasonID int64) error {
+	_, err := q.db.Exec(ctx, interviewRankNumbers, seasonID)
+	return err
+}
+
+const interviewRankShown = `-- name: InterviewRankShown :exec
+UPDATE interview_applicants a SET place = a.blind_place, blind_no = NULL, blind_place = NULL
+WHERE a.season_id = $1 AND EXISTS (SELECT FROM interview_applicants b WHERE b.season_id = $1 AND b.blind_place IS NOT NULL)
+`
+
+// With the names shown, an order made without them is the order.
+func (q *Queries) InterviewRankShown(ctx context.Context, seasonID int64) error {
+	_, err := q.db.Exec(ctx, interviewRankShown, seasonID)
+	return err
+}
+
 const interviewSeason = `-- name: InterviewSeason :one
 SELECT id, owner_id, title, created_at, notice FROM interview_seasons WHERE id = $1 AND owner_id = $2
 `
@@ -662,6 +725,68 @@ type InterviewSeasonSaveParams struct {
 func (q *Queries) InterviewSeasonSave(ctx context.Context, arg InterviewSeasonSaveParams) error {
 	_, err := q.db.Exec(ctx, interviewSeasonSave, arg.Title, arg.Notice, arg.ID)
 	return err
+}
+
+const interviewSeasonSheets = `-- name: InterviewSeasonSheets :many
+SELECT p.applicant_id::bigint AS applicant, coalesce(s.marks, '{}')::jsonb AS marks, coalesce(s.done, false)::boolean AS done
+FROM (SELECT x.applicant_id AS person, i.id AS interviewer FROM interview_places x JOIN interview_people i ON i.room_id = x.room_id WHERE x.applicant_id IS NOT NULL
+    UNION SELECT y.applicant_id, y.interviewer_id FROM interview_sheets y) m
+JOIN interview_people p ON p.id = m.person JOIN interview_applicants a ON a.id = p.applicant_id
+LEFT JOIN interview_sheets s ON s.applicant_id = m.person AND s.interviewer_id = m.interviewer
+WHERE a.season_id = $1 AND (NOT p.out OR s.done)
+`
+
+type InterviewSeasonSheetsRow struct {
+	Applicant int64
+	Marks     []byte
+	Done      bool
+}
+
+// The sheets on a season's applicants, those still to come among them: one for
+// each interviewer the timetable brings them together with, or who has begun
+// one. Of somebody no longer on a day, only what was sent.
+func (q *Queries) InterviewSeasonSheets(ctx context.Context, seasonID int64) ([]InterviewSeasonSheetsRow, error) {
+	rows, err := q.db.Query(ctx, interviewSeasonSheets, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InterviewSeasonSheetsRow{}
+	for rows.Next() {
+		var i InterviewSeasonSheetsRow
+		if err := rows.Scan(&i.Applicant, &i.Marks, &i.Done); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const interviewSeasonShown = `-- name: InterviewSeasonShown :many
+UPDATE interview_days SET blind = false WHERE season_id = $1 AND blind RETURNING id
+`
+
+func (q *Queries) InterviewSeasonShown(ctx context.Context, seasonID *int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, interviewSeasonShown, seasonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const interviewSeasonsOf = `-- name: InterviewSeasonsOf :many

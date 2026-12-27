@@ -7482,6 +7482,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview-seasons/{id}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A season's applicants with their average, in your order; without names while they are hidden on one of its days */
+        get: operations["interview-ranking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/scores.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The list as an Excel file, as it is shown */
+        get: operations["interview-ranking-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/scores/blind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Show the names on the list and on every day of the season */
+        delete: operations["interview-ranking-names"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/scores/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put an applicant at a place in that order */
+        put: operations["interview-rank"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interview/{token}": {
         parameters: {
             query?: never;
@@ -23421,6 +23489,14 @@ export interface components {
             /** Format: int64 */
             applicant: number;
         };
+        "Interview-rankRequest": {
+            /** @description Whether the names were hidden in the list the key is from */
+            blind: boolean;
+            /** Format: int64 */
+            key: number;
+            /** Format: int64 */
+            to: number;
+        };
         "Interview-season-addRequest": {
             people: components["schemas"]["InterviewNamed"][];
         };
@@ -23787,6 +23863,37 @@ export interface components {
             room: number;
             /** Format: int64 */
             round: number;
+        };
+        InterviewRankedRow: {
+            /**
+             * Format: double
+             * @description The mean of the sheets' averages
+             */
+            average?: number;
+            /**
+             * Format: int64
+             * @description Names them to the server: their number while the names are hidden
+             */
+            key: number;
+            /** @description Applicant 1, 2, 3 while the names are hidden */
+            name: string;
+            /** @description The organiser has set their place; the others follow by their average */
+            placed: boolean;
+            /**
+             * Format: int64
+             * @description How many sheets are sent
+             */
+            sheets: number;
+            /**
+             * Format: int64
+             * @description How many there will be
+             */
+            wanted: number;
+        };
+        InterviewRanking: {
+            /** @description The names are hidden on one of the season's days */
+            blind: boolean;
+            rows: components["schemas"]["InterviewRankedRow"][];
         };
         InterviewRoom: {
             /** Format: int64 */
@@ -49150,6 +49257,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InterviewInviteSent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-ranking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewRanking"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-ranking-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scores */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-ranking-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewRanking"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-rank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-rankRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewRanking"];
                 };
             };
             /** @description Error */

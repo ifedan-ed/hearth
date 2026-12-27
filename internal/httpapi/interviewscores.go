@@ -26,6 +26,26 @@ type interviewFileUpload struct {
 	streamBody
 }
 
+const scoresType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+// scoresFile answers with the workbook that of writes, of a day or a season.
+func scoresFile(ctx context.Context, of func(ctx context.Context, owner, id int64) (func(io.Writer) error, error), owner, id int64) (*huma.StreamResponse, error) {
+	write, err := of(ctx, owner, id)
+	if err != nil {
+		return nil, err
+	}
+	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+		hctx.SetHeader("Content-Type", scoresType)
+		// Not the day's name, which can be an applicant's.
+		hctx.SetHeader("Content-Disposition", contentDisposition("attachment", "Scores.xlsx"))
+		hctx.SetHeader("Cache-Control", "no-store")
+		hctx.SetStatus(http.StatusOK)
+		if err := write(hctx.BodyWriter()); err != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "interview scores cut short", "id", id, "err", err)
+		}
+	}}, nil
+}
+
 func (s *Server) registerInterviewScores(op func(id, method, path, summary string) huma.Operation) {
 	me := func(ctx context.Context) int64 { return principal(ctx).User.ID }
 
@@ -40,23 +60,9 @@ func (s *Server) registerInterviewScores(op func(id, method, path, summary strin
 		}) (*body[interviews.Scores], error) {
 			return out(s.interviews.SaveScoring(ctx, me(ctx), principal(ctx).User.Username, in.ID, in.Body))
 		})
-	const workbook = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	register(s, withBytes("The scores", []string{workbook}, op("interview-scores-file", http.MethodGet, "/interviews/{id}/scores.xlsx", "The scores as an Excel file, as the table shows them")), Member,
+	register(s, withBytes("The scores", []string{scoresType}, op("interview-scores-file", http.MethodGet, "/interviews/{id}/scores.xlsx", "The scores as an Excel file, as the table shows them")), Member,
 		func(ctx context.Context, in *interviewID) (*huma.StreamResponse, error) {
-			write, err := s.interviews.ScoreFile(ctx, me(ctx), in.ID)
-			if err != nil {
-				return nil, err
-			}
-			return &huma.StreamResponse{Body: func(hctx huma.Context) {
-				hctx.SetHeader("Content-Type", workbook)
-				// Not the day's name, which can be an applicant's.
-				hctx.SetHeader("Content-Disposition", contentDisposition("attachment", "Scores.xlsx"))
-				hctx.SetHeader("Cache-Control", "no-store")
-				hctx.SetStatus(http.StatusOK)
-				if err := write(hctx.BodyWriter()); err != nil && ctx.Err() == nil {
-					slog.ErrorContext(ctx, "interview scores cut short", "day", in.ID, "err", err)
-				}
-			}}, nil
+			return scoresFile(ctx, s.interviews.ScoreFile, me(ctx), in.ID)
 		})
 	register(s, op("interview-application-set", http.MethodPut, "/interviews/{id}/applicants/{person}/application", "Give an applicant their application, a PDF kept in your Files"), Member,
 		func(ctx context.Context, in *interviewFileUpload) (*body[interviews.Day], error) {

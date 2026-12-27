@@ -84,6 +84,9 @@ func (h *held) settle(ctx context.Context, q *store.Queries) error {
 	if err := h.read(ctx, q); err != nil {
 		return err
 	}
+	if err := h.numbers(ctx, q); err != nil {
+		return err
+	}
 	placed, err := h.fill(ctx, q)
 	if err != nil {
 		return err
