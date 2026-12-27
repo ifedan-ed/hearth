@@ -548,12 +548,32 @@ want to chat: `id`, `address`, `displayName`, `at`.
 `POST /api/v1/talk/far/{id}/decline` answers 204. The event `room` says
 that the list changed.
 
-A room with somebody on another server has `far: true`, and its `peer` has
-`address` and `state`: `asked` until they accept, `refused` when they take
-no messages, else left out. Calls, files, cards, polls, pins, bots and the
-Copilot answer 409 `talk_only_here` there. Sending answers 409
-`talk_server_away` while the chat's own server cannot be reached; send the
-same body again, with the same client id, and it is stored once.
+A room with somebody on another server has `far: true`. In a direct chat its
+`peer` has `address` and `state`: `asked` until they accept, `refused` when
+they take no messages, else left out. Calls, polls, pins, bots, the Copilot
+and stickers named by a pack's number answer 409 `talk_only_here` there.
+Sending a message or an attachment answers 409 `talk_server_away` while the
+chat's own server cannot be reached; send the same body again, with the same
+client id, and it is stored once.
+
+A Standard group takes people of other servers whom the caller has a direct
+chat with: give their `user` to `POST /api/v1/talk/rooms/{room}/members` as
+for anybody. Errors: `talk_standard_only` (the group is Encrypted),
+`talk_server_away` (nobody was added), `talk_call_going`. Their `username` is
+their address with an `@` before it.
+
+A group that was made on another server has `elsewhere: true`. Its name,
+picture and members are changed there; here those calls answer 409
+`talk_only_here`, but for leaving.
+
+To send a file of Files in a chat with `far: true`, share it with every
+member first. For a `username` that begins with `@`, that is
+`POST /api/v1/shares` with `"type": "remote"` and the address as `with`. Put
+the shares' ids in the card as `shares`, by address:
+`{"ana@cloud.example.org": "71"}`. A card without them answers 409
+`talk_only_here`. A card that came from another server has `home` with the
+owner's address (`by`); the caller's own copy of the file is the one in
+`GET /api/v1/shares/remote` with that `owner` and a `remoteId` from `shares`.
 
 ## Deleting a chat and marking it unread
 

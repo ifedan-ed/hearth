@@ -1137,7 +1137,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 			BigBlueButton: a.BigBlueButton, Jitsi: a.Jitsi, Grants: a.Conferences, Conferences: a.ConferenceRooms,
 			Links:  linkfetch.New(cfg.Files.LinkAllowPrivate),
 			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log,
-			Servers: a.OCM, MayFederate: a.Shares.MayFederate})
+			Servers: a.OCM, MayFederate: a.Shares.MayFederate, AcceptShare: a.Shares.AcceptFrom})
 		// Bots reach their addresses through the link fetcher's rules:
 		// the open internet, or any address for a bot an admin allowed
 		// on a private network.

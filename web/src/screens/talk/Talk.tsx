@@ -492,7 +492,7 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
         <Suspense fallback={null}><ScheduledBar n={room.scheduled} onClick={() => setScheduled(true)} /></Suspense>
       )}
       {picture && <Suspense fallback={null}><PictureChip state={picture.state} onClick={() => setPicker('image')} /></Suspense>}
-      {room.peer?.state !== 'refused' && <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={room.far ? undefined : setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
+      {room.peer?.state !== 'refused' && <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
         onPlus={setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.far ? undefined : () => setPicker(true)} />}
       {thread && <Suspense fallback={null}><ThreadPanel key={thread} room={room} me={me} root={thread} copilot={copilot} onClose={closeThreadPanel} onOpen={openThreadAt} /></Suspense>}
       <Suspense fallback={null}>
@@ -899,7 +899,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         <IconButton icon="emoji" label="Emoji" type="button" {...warmOn(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
         {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" {...warmOn(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       </div>
-      {!has && !room.far && typeof MediaRecorder !== 'undefined' ? (
+      {!has && typeof MediaRecorder !== 'undefined' ? (
         <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" {...warmOn(loadVoice)} onClick={() => setRecording(true)} />
       ) : <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-round talk-send" />}
       </div>

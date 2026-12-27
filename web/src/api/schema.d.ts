@@ -27541,6 +27541,8 @@ export interface components {
             name: string;
             owner: string;
             path?: string;
+            /** @description The share's number on the server it comes from */
+            remoteId: string;
             sender: string;
             server: string;
         };
@@ -30244,6 +30246,7 @@ export interface components {
             cleared?: number;
             copilot: boolean;
             description?: string;
+            elsewhere?: boolean;
             far?: boolean;
             favourite: boolean;
             /** Format: int32 */

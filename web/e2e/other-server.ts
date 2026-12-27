@@ -10,20 +10,23 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-export async function otherServer(more: Record<string, (body: string) => unknown> = {}, described: (address: string) => object = () => ({})) {
+export async function otherServer(more: Record<string, (body: string, bytes: Buffer) => unknown> = {}, described: (address: string) => object = () => ({})) {
   let address = ''
   const got: { path: string; body: string }[] = []
   const server = createServer((req, res) => {
-    let body = ''
-    req.on('data', (b) => { body += b })
+    const parts: Buffer[] = []
+    req.on('data', (b: Buffer) => parts.push(b))
     req.on('end', () => {
+      const bytes = Buffer.concat(parts)
+      const body = bytes.toString()
       const say = (status: number, v: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(v)) }
-      const path = req.url ?? ''
+      const path = (req.url ?? '').split('?')[0]
       if (path === '/.well-known/ocm') return say(200, { enabled: true, apiVersion: '1.0-proposal1', endPoint: `${address}/ocm`, resourceTypes: [], ...described(address) })
       got.push({ path, body })
       if (more[path]) {
-        const answer = more[path](body)
-        if (answer !== false) say(200, answer)
+        const answer = more[path](body, bytes)
+        if (Buffer.isBuffer(answer)) res.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(answer)
+        else if (answer !== false) say(200, answer)
       } else say(path === '/ocm/shares' || path === '/ocm/notifications' ? 201 : 404, {})
     })
   })
@@ -36,18 +39,20 @@ type FarMessage = { seq: number; num: number; at: string; from: string; kind: nu
 
 // talkServer answers what a chat's servers ask each other (internal/talk
 // servers.go). As the chat's own server it keeps messages, each numbered as
-// it comes, and stores one sent twice once; away: it answers nothing.
+// it comes, and stores one sent twice once, and its files, numbered from 1;
+// away: it answers nothing.
 export async function talkServer(hearth: string) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  const t = { away: false, messages: [] as FarMessage[], room: Math.floor(Math.random() * 1e9) + 1 }
-  const wire = (from: string, text: string): FarMessage => ({ seq: t.messages.length + 1, num: t.messages.length + 1, at: new Date().toISOString(), from, kind: 1,
-    client: Buffer.from(createHash('sha256').update(text + Math.random()).digest().subarray(0, 16)).toString('base64'), payload: Buffer.from(JSON.stringify({ v: 1, text })).toString('base64') })
+  const t = { away: false, messages: [] as FarMessage[], files: [] as Buffer[], room: Math.floor(Math.random() * 1e9) + 1 }
+  const wire = (from: string, payload: object): FarMessage => ({ seq: t.messages.length + 1, num: t.messages.length + 1, at: new Date().toISOString(), from, kind: 1,
+    client: Buffer.from(createHash('sha256').update(String(Math.random())).digest().subarray(0, 16)).toString('base64'), payload: Buffer.from(JSON.stringify({ v: 1, ...payload })).toString('base64') })
   const update = (after: number) => ({ server: other.address, room: t.room, after, messages: t.messages.slice(after) })
   const other = await otherServer({
     '/ocm/jwks': () => ({ keys: [{ ...publicKey.export({ format: 'jwk' }), alg: 'Ed25519', kid: 'test', use: 'sig' }] }),
     '/ocm/talk/say': (body) => {
       if (t.away) return false
-      const { from, after, message } = JSON.parse(body) as { from: string; after: number; message?: Omit<FarMessage, 'seq' | 'num' | 'at' | 'from'> }
+      const { room, from, after, message } = JSON.parse(body) as { room: number; from: string; after: number; message?: Omit<FarMessage, 'seq' | 'num' | 'at' | 'from'> }
+      if (room !== t.room) return {} // the group's: nothing new
       if (!message) return { update: update(after) }
       let m = t.messages.find((x) => x.client === message.client)
       const again = !!m
@@ -55,9 +60,11 @@ export async function talkServer(hearth: string) {
       return { sent: { seq: m.seq, at: m.at, again }, update: update(after) }
     },
     '/ocm/talk/update': (body) => {
-      const { after, messages = [] } = JSON.parse(body) as { after: number; messages?: FarMessage[] }
-      return { seq: messages.at(-1)?.seq ?? after }
+      const { after, messages = [], group } = JSON.parse(body) as { after: number; messages?: FarMessage[]; group?: { rev: number } }
+      return { seq: messages.at(-1)?.seq ?? after, rev: group?.rev }
     },
+    '/ocm/talk/attach': (_, bytes) => ({ id: t.files.push(bytes) }),
+    '/ocm/talk/file': (body) => t.files[(JSON.parse(body) as { file: number }).file - 1],
   }, (address) => ({ capabilities: ['http-sig', 'notifications', 'protocol-object'], jwksUri: `${address}/ocm/jwks`,
     resourceTypes: [{ name: 'hearth-talk', shareTypes: ['user'], protocols: { 'hearth-talk': '/ocm/talk' } }] }))
   const ana = `ana@${other.address}`
@@ -77,10 +84,26 @@ export async function talkServer(hearth: string) {
     // ask has Ana ask somebody here to chat.
     ask: (to: string, name = 'Ana Sousa', from = ana) => post('/shares', { shareWith: `${to}@${hearth}`, name: 'Chat', providerId: String(t.room), owner: from, ownerDisplayName: name,
       sender: from, senderDisplayName: name, shareType: 'user', resourceType: 'hearth-talk', protocol: { name: 'hearth-talk', 'hearth-talk': { account: from } } }),
-    // say has Ana write in the chat her server keeps.
-    say: async (text: string) => {
+    // group has Ana add somebody here to a group of her server, with her
+    // friend Bo in it.
+    group: async (to: string, name: string, description: string) => {
+      const room = t.room + 1
+      await post('/shares', { shareWith: `${to}@${hearth}`, name, providerId: String(room), owner: ana, ownerDisplayName: 'Ana Sousa',
+        sender: ana, senderDisplayName: 'Ana Sousa', shareType: 'user', resourceType: 'hearth-talk', protocol: { name: 'hearth-talk', 'hearth-talk': { account: ana, group: true, rev: 1 } } })
+      await post('/talk/update', { server: other.address, room, after: 0, group: { rev: 2, name, description }, messages: [{ ...wire(ana, { text: 'Welcome' }), seq: 1, num: 1 }],
+        members: [{ address: ana, displayName: 'Ana Sousa', read: 1, role: 'owner' }, { address: `bo@${other.address}`, displayName: 'Bo Lindqvist', read: 0, role: 'member' },
+          { address: `${to}@${hearth}`, displayName: '', read: 0, role: 'member' }] })
+    },
+    // share has Ana share a file with somebody here (what a link of this
+    // server opens stands in for it): the share's number there is id.
+    share: (to: string, id: string, name: string, token: string) => post('/shares', { shareWith: `${to}@${hearth}`, name, providerId: id, owner: ana, ownerDisplayName: 'Ana Sousa',
+      sender: ana, senderDisplayName: 'Ana Sousa', shareType: 'user', resourceType: 'file',
+      protocol: { name: 'webdav', webdav: { uri: `${hearth}/public.php/webdav/`, sharedSecret: token, permissions: ['read'] } } }),
+    // say has Ana write in the chat her server keeps, or send what else a
+    // message can be.
+    say: async (what: string | object) => {
       const after = t.messages.length
-      t.messages.push(wire(ana, text))
+      t.messages.push(wire(ana, typeof what === 'string' ? { text: what } : what))
       await post('/talk/update', update(after))
     },
     // answer has Ana accept or decline a chat asked for from here.
@@ -88,7 +111,7 @@ export async function talkServer(hearth: string) {
       notification: { message: how, file: { providerId: String(room) }, user: ana, displayName: 'Ana Sousa', account: ana } }),
     // written has Ana write in a chat numbered here.
     written: (room: number, text: string) => {
-      const { kind, client, payload } = wire(ana, text)
+      const { kind, client, payload } = wire(ana, { text })
       return post('/talk/say', { room, from: ana, after: 0, message: { kind, client, payload } })
     },
   }

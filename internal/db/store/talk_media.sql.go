@@ -56,7 +56,7 @@ func (q *Queries) TalkAddSticker(ctx context.Context, arg TalkAddStickerParams) 
 }
 
 const talkAttachment = `-- name: TalkAttachment :one
-SELECT data FROM talk_attachments WHERE id = $1 AND room_id = $2
+SELECT data, host_id FROM talk_attachments WHERE id = $1 AND room_id = $2
 `
 
 type TalkAttachmentParams struct {
@@ -64,11 +64,16 @@ type TalkAttachmentParams struct {
 	RoomID int64
 }
 
-func (q *Queries) TalkAttachment(ctx context.Context, arg TalkAttachmentParams) ([]byte, error) {
+type TalkAttachmentRow struct {
+	Data   []byte
+	HostID int64
+}
+
+func (q *Queries) TalkAttachment(ctx context.Context, arg TalkAttachmentParams) (TalkAttachmentRow, error) {
 	row := q.db.QueryRow(ctx, talkAttachment, arg.ID, arg.RoomID)
-	var data []byte
-	err := row.Scan(&data)
-	return data, err
+	var i TalkAttachmentRow
+	err := row.Scan(&i.Data, &i.HostID)
+	return i, err
 }
 
 const talkDeletePack = `-- name: TalkDeletePack :execrows
@@ -186,17 +191,23 @@ func (q *Queries) TalkMediaMessages(ctx context.Context, arg TalkMediaMessagesPa
 }
 
 const talkPutAttachment = `-- name: TalkPutAttachment :one
-INSERT INTO talk_attachments (room_id, uploader_id, data) VALUES ($1, $2, $3) RETURNING id
+INSERT INTO talk_attachments (room_id, uploader_id, data, host_id) VALUES ($1, $2, $3, $4) RETURNING id
 `
 
 type TalkPutAttachmentParams struct {
 	RoomID     int64
 	UploaderID *int64
 	Data       []byte
+	HostID     int64
 }
 
 func (q *Queries) TalkPutAttachment(ctx context.Context, arg TalkPutAttachmentParams) (int64, error) {
-	row := q.db.QueryRow(ctx, talkPutAttachment, arg.RoomID, arg.UploaderID, arg.Data)
+	row := q.db.QueryRow(ctx, talkPutAttachment,
+		arg.RoomID,
+		arg.UploaderID,
+		arg.Data,
+		arg.HostID,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err

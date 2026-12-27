@@ -8,6 +8,7 @@
 // chunk, fetched when something is first opened.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { api, type Schemas } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useRegistry } from '../../shell/registry'
 import { toast } from '../../ui/ui'
@@ -31,6 +32,16 @@ export default function Opened({ what, onClose }: { what: Opening; onClose: () =
   return <OpenFile what={what} onClose={onClose} />
 }
 
+// shared finds a file of another server where the person has it: among the
+// shares they were given.
+async function shared(c: Card): Promise<Item> {
+  const { shares } = await api<{ shares: Schemas['RemoteShare'][] }>('GET', '/shares/remote')
+  const mine = Object.values(c.shares ?? {})
+  const s = shares.find((x) => x.accepted && x.path && x.owner.toLowerCase() === c.home?.by.toLowerCase() && mine.includes(x.remoteId))
+  if (!s) throw new Error()
+  return filesApi.stat(s.path!)
+}
+
 // OpenFile opens a card's file or a file in hand.
 function OpenFile({ what, onClose }: { what: { card: Card } | { item: Item }; onClose: () => void }) {
   const registry = useRegistry()
@@ -41,13 +52,13 @@ function OpenFile({ what, onClose }: { what: { card: Card } | { item: Item }; on
   useEffect(() => {
     if ('item' in what) return setItem(what.item)
     const c = what.card
-    if (!c.file) {
+    if (!c.file && !c.home) {
       onClose()
       if (/^\/(?!\/)/.test(c.url)) navigate(c.url)
       return
     }
     let live = true
-    filesApi.byId(c.file).then((it) => live && setItem(it), () => {
+    ;(c.file ? filesApi.byId(c.file) : shared(c)).then((it) => live && setItem(it), () => {
       if (!live) return
       toast('Not shared with you')
       onClose()

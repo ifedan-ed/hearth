@@ -93,6 +93,7 @@ func (s *Service) ClearRoom(ctx context.Context, p Person, room int64) error {
 // wrote in it is under a legal hold.
 func (s *Service) DeleteRoom(ctx context.Context, role string, room int64) error {
 	var members []int64
+	far := false
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		r, err := q.TalkRoomForUpdate(ctx, room)
 		if err != nil {
@@ -112,6 +113,7 @@ func (s *Service) DeleteRoom(ctx context.Context, role string, room int64) error
 		if members, err = q.TalkMemberIDs(ctx, room); err != nil {
 			return err
 		}
+		far = r.Far
 		n, err := q.TalkDeleteRoom(ctx, room)
 		if err != nil || n == 0 {
 			return orNoRoom(err)
@@ -123,6 +125,9 @@ func (s *Service) DeleteRoom(ctx context.Context, role string, room int64) error
 	}
 	s.d.Log.InfoContext(ctx, "talk: a group deleted for everyone", "room", room, "members", len(members))
 	s.roomGone(ctx, members, room)
+	if far {
+		s.background(ctx, "a deleted group", s.tellGone)
+	}
 	return nil
 }
 

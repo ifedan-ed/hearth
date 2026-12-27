@@ -41,7 +41,7 @@ JOIN talk_identities i ON i.user_id = a.user_id AND i.pgen = a.pgen
 WHERE a.user_id = $1;
 
 -- name: TalkMemberAccess :one
-SELECT m.role, r.far FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.room_id = $1 AND m.user_id = $2;
+SELECT m.role, r.far, (r.host <> '')::boolean AS elsewhere FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.room_id = $1 AND m.user_id = $2;
 
 -- name: TalkMemberRole :one
 SELECT role FROM talk_members WHERE room_id = $1 AND user_id = $2;
@@ -64,8 +64,9 @@ WHERE kind = 'direct' AND split_part(direct_key, ':', 1) = @low::text AND split_
 -- name: TalkAddMember :exec
 INSERT INTO talk_members (room_id, user_id, role, read_seq) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
 
+-- After every change of who is in it (rev: servers.go).
 -- name: TalkCountMembers :exec
-UPDATE talk_rooms SET members = (SELECT count(*) FROM talk_members WHERE room_id = $1) WHERE id = $1;
+UPDATE talk_rooms SET members = (SELECT count(*) FROM talk_members WHERE room_id = $1), rev = rev + (host = '')::int WHERE id = $1;
 
 -- name: TalkRemoveMember :execrows
 DELETE FROM talk_members WHERE room_id = $1 AND user_id = $2;
@@ -192,7 +193,8 @@ WITH r AS (
 ), tw AS (
     INSERT INTO talk_thread_members AS w (room_id, root_seq, user_id, read_replies, notified_replies)
     SELECT @room_id, @ref::bigint, @sender_id, th.replies, th.replies FROM th
-    WHERE NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @sender_id AND g.room_id = @room_id AND g.seq = @ref::bigint)
+    -- Somebody without an account here (0) follows no thread.
+    WHERE @sender_id::bigint > 0 AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @sender_id AND g.room_id = @room_id AND g.seq = @ref::bigint)
     ON CONFLICT (room_id, root_seq, user_id) DO UPDATE SET read_replies = EXCLUDED.read_replies, notified_replies = EXCLUDED.notified_replies
 ), ta AS (
     INSERT INTO talk_thread_members (room_id, root_seq, user_id)
@@ -293,7 +295,7 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       r.far, coalesce(fc.state, '')::text AS far_state,
+       r.far, (r.host <> '')::boolean AS elsewhere, coalesce(fc.state, '')::text AS far_state,
        coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted, m.cleared_seq, m.unread_mark,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
        (SELECT coalesce(sum(t.replies - tw.read_replies), 0) FROM talk_thread_members tw
@@ -412,7 +414,7 @@ INSERT INTO talk_rooms (kind, direct_key, created_by, members) VALUES ('self', $
 ON CONFLICT (direct_key) DO NOTHING RETURNING id;
 
 -- name: TalkSetAbout :exec
-UPDATE talk_rooms SET name = $2, description = $3 WHERE id = $1;
+UPDATE talk_rooms SET name = $2, description = $3, rev = rev + (host = '')::int WHERE id = $1;
 
 -- Who can find a group and its link. Not joinable any more: its sealed
 -- copies go in the same statement; and so do the guests who came by a
@@ -485,11 +487,11 @@ WITH p AS (
     INSERT INTO talk_room_pictures (room_id, mime, data) VALUES ($1, $2, $3)
     ON CONFLICT (room_id) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data
 )
-UPDATE talk_rooms SET picture_at = now() WHERE id = $1;
+UPDATE talk_rooms SET picture_at = now(), rev = rev + (host = '')::int WHERE id = $1;
 
 -- name: TalkDeletePicture :exec
 WITH p AS (DELETE FROM talk_room_pictures WHERE room_id = $1)
-UPDATE talk_rooms SET picture_at = NULL WHERE id = $1;
+UPDATE talk_rooms SET picture_at = NULL, rev = rev + (host = '')::int WHERE id = $1;
 
 -- name: TalkPicture :one
 SELECT mime, data FROM talk_room_pictures WHERE room_id = $1;

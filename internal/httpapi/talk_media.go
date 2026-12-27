@@ -210,7 +210,11 @@ func (s *Server) registerTalkMedia() {
 			if err != nil {
 				return nil, err
 			}
-			id, err := s.talk.PutAttachment(ctx, talkPerson(principal(ctx)), in.Room, data)
+			put := s.talk.PutAttachment
+			if talkIn(ctx).Elsewhere {
+				put = s.talk.PutFar
+			}
+			id, err := put(ctx, talkPerson(principal(ctx)), in.Room, data)
 			out := &talkIDOutput{}
 			out.Body.ID = id
 			return out, err

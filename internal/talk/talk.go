@@ -97,6 +97,10 @@ type Deps struct {
 	// MayFederate refuses who may not deal with other servers, by their
 	// organisation's policy (nil: everybody may).
 	MayFederate func(ctx context.Context, userID int64) error
+	// AcceptShare accepts a file somebody of another server shared with a
+	// person here in a chat (farfiles.go): whose it is, by address, and the
+	// share's number there.
+	AcceptShare func(ctx context.Context, userID int64, owner, share string) error
 	// Origin is the server's public address (https://hearth.example.org),
 	// for meetings' links (meetings.go).
 	Origin string

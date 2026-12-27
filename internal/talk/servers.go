@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,14 +31,16 @@ import (
 // The host keeps how far each follower has the chat (talk_followers) and
 // sends all after that: at once, and again each minute while a server has
 // not all of it (FarSweep). A message a follower has already is passed
-// over, so sending twice does no harm.
+// over, so sending twice does no harm. Groups are in groups.go, what a
+// message carries besides words in farfiles.go.
 
 const (
 	// farBatch and farBytes bound the messages of one update.
 	farBatch = 100
 	farBytes = 512 << 10
-	// FarBody is the largest body of the two calls.
-	FarBody = 1 << 20
+	// FarBody is the largest body of the two calls: a group's 5,000 members
+	// and its picture are the most.
+	FarBody = 2 << 20
 	// FarSweepKind is the job of FarSweep.
 	FarSweepKind = "talk.servers"
 )
@@ -60,6 +64,7 @@ type farMember struct {
 	Address     string `json:"address"`
 	DisplayName string `json:"displayName"`
 	Read        int64  `json:"read"`
+	Role        string `json:"role,omitempty"`
 }
 
 // farUpdate is what is new in a chat: the messages after one the follower
@@ -70,14 +75,20 @@ type farUpdate struct {
 	Room     int64        `json:"room"`
 	After    int64        `json:"after"`
 	Messages []farMessage `json:"messages,omitempty"`
-	Members  []farMember  `json:"members,omitempty"`
+	// Members are all of them in a direct chat and beside Group, else those
+	// there is something to say of.
+	Members []farMember `json:"members,omitempty"`
+	// Group is there when it changed (groups.go).
+	Group *farGroup `json:"group,omitempty"`
 	// Typing is somebody writing now.
 	Typing string `json:"typing,omitempty"`
 }
 
-// farHas is a follower's answer: the last message it has.
+// farHas is a follower's answer: the last message it has, and the last
+// change of the group.
 type farHas struct {
 	Seq int64 `json:"seq"`
+	Rev int64 `json:"rev,omitempty"`
 }
 
 // farSay is what somebody of a follower does in the chat: any of a
@@ -99,23 +110,6 @@ type farSaid struct {
 	Update farUpdate `json:"update"`
 }
 
-// onlyHere says whether a message holds something of this server alone,
-// which nobody elsewhere could open: a file kept with the chat, a card of
-// something in Hearth, a poll, a notice about the room.
-func onlyHere(kind int16, payload []byte) bool {
-	if kind == KindNotice {
-		return true
-	}
-	var top map[string]json.RawMessage
-	_ = json.Unmarshal(payload, &top)
-	for _, k := range []string{"file", "voice", "pic", "card", "poll"} {
-		if _, ok := top[k]; ok {
-			return true
-		}
-	}
-	return false
-}
-
 // SendFar is Send for a chat with people of other servers. Where another
 // server numbers it, the message goes there and comes back with its
 // number; when that server is away, nothing is sent (ErrAway) and the
@@ -131,7 +125,8 @@ func (s *Service) SendFar(ctx context.Context, p Person, room int64, body []byte
 	if err := s.canFar(ctx, p.ID); err != nil {
 		return Sent{}, err
 	}
-	f, err := store.New(s.d.Pool).TalkFarDirect(ctx, store.TalkFarDirectParams{UserID: p.ID, RoomID: room})
+	q := store.New(s.d.Pool)
+	f, err := q.TalkFarChat(ctx, store.TalkFarChatParams{UserID: p.ID, RoomID: room})
 	if err != nil {
 		return Sent{}, orNoRoomIfMissing(err)
 	}
@@ -144,14 +139,19 @@ func (s *Service) SendFar(ctx context.Context, p Person, room int64, body []byte
 	if err := s.notHeld(ctx, p.ID, pl.Head.Kind); err != nil {
 		return Sent{}, err
 	}
-	if !f.Told {
-		// The host does not know yet that the chat was accepted.
-		if err := s.tellAccepted(ctx, p.ID, f.FarID); err != nil {
-			return Sent{}, err
-		}
+	if err := s.toldFar(ctx, p.ID, f); err != nil {
+		return Sent{}, err
+	}
+	u, err := q.GetUser(ctx, p.ID)
+	if err != nil {
+		return Sent{}, err
+	}
+	payload, err := hostFiles(ctx, q, room, farOut(pl.Payload, s.addressHere(u.Username)))
+	if err != nil {
+		return Sent{}, err
 	}
 	h := pl.Head
-	said, err := s.say(ctx, p.ID, room, f, farSay{Message: &farMessage{Kind: h.Kind, Ref: h.Ref, Client: h.Client, Payload: pl.Payload}}, false)
+	said, err := s.say(ctx, p.ID, room, f, farSay{Message: &farMessage{Kind: h.Kind, Ref: h.Ref, Client: h.Client, Payload: payload}}, false)
 	if err != nil {
 		return Sent{}, err
 	}
@@ -159,6 +159,14 @@ func (s *Service) SendFar(ctx context.Context, p Person, room int64, body []byte
 		return Sent{}, ErrAway
 	}
 	return *said.Sent, nil
+}
+
+// toldFar makes sure the host knows that the chat was accepted.
+func (s *Service) toldFar(ctx context.Context, user int64, f store.TalkFarChatRow) error {
+	if f.Told {
+		return nil
+	}
+	return s.tellAccepted(ctx, user, f.FarID)
 }
 
 // farRefusals are the host's refusals handed on to the sender as they are.
@@ -172,7 +180,7 @@ func init() {
 
 // say does something in a chat on its host, for user, and takes what is
 // new in it from the answer.
-func (s *Service) say(ctx context.Context, user, room int64, f store.TalkFarDirectRow, in farSay, quiet bool) (farSaid, error) {
+func (s *Service) say(ctx context.Context, user, room int64, f store.TalkFarChatRow, in farSay, quiet bool) (farSaid, error) {
 	u, err := store.New(s.d.Pool).GetUser(ctx, user)
 	if err != nil {
 		return farSaid{}, err
@@ -226,14 +234,14 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 		return nil, ocm.ErrNotProven
 	}
 	q := store.New(s.d.Pool)
-	local, far, err := s.hostedPair(ctx, q, in.Room, id)
+	far, _, locals, err := s.hosted(ctx, q, in.Room, id)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := q.TalkFollower(ctx, store.TalkFollowerParams{RoomID: in.Room, Server: far.Server}); err != nil {
 		return nil, orNoRoomIfMissing(err)
 	}
-	if err := s.canFar(ctx, local); err != nil {
+	if err := s.mayAny(ctx, locals); err != nil {
 		return nil, err
 	}
 	out := farSaid{}
@@ -241,16 +249,24 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 		if len(m.Client) != 16 {
 			return nil, ErrBadMessage
 		}
-		body := PlainMessage(Head{Kind: m.Kind, Room: in.Room, Sender: far.ID, Ref: m.Ref, Client: m.Client}, m.Payload)
+		if onlyHere(m.Kind, m.Payload) {
+			return nil, ErrOnlyHere
+		}
+		body := PlainMessage(Head{Kind: m.Kind, Room: in.Room, Sender: far.ID, Ref: m.Ref, Client: m.Client}, s.farIn(m.Payload, addressIn(farName(id))))
 		pl, err := checkPlain(Person{ID: far.ID}, in.Room, body)
 		if err != nil {
 			return nil, err
 		}
-		if onlyHere(m.Kind, m.Payload) {
-			return nil, ErrOnlyHere
+		who, err := s.people(ctx, in.Room)
+		if err != nil {
+			return nil, err
 		}
+		s.takeShares(ctx, pl.Payload, who)
 		sent, err := s.sendPlain(ctx, far.ID, false, pl, body)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.farPart(ctx, pl.Head, sent.Seq, pl.Payload); err != nil {
 			return nil, err
 		}
 		out.Sent = &sent
@@ -261,51 +277,90 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 		}
 	}
 	if in.Typing {
-		s.publish(ctx, []int64{local}, event{T: "typing", Room: in.Room, User: far.ID})
+		s.publish(ctx, locals, event{T: "typing", Room: in.Room, User: far.ID})
 	}
-	out.Update, _, err = s.updateFor(ctx, in.Room, max(0, in.After))
+	if in.Read > 0 || in.Typing {
+		s.background(ctx, "a read point or writing", func(ctx context.Context) error {
+			return s.tellFollowers(ctx, in.Room, far.Server, farMember{Address: addressIn(far.Username), DisplayName: far.DisplayName, Read: in.Read})
+		})
+	}
+	out.Update, _, err = s.updateFor(ctx, in.Room, max(0, in.After), math.MaxInt64)
 	return out, err
 }
 
-// updateFor is what is new in a chat numbered here after a message, and
-// the chat's last number.
-func (s *Service) updateFor(ctx context.Context, room, after int64) (farUpdate, int64, error) {
+// updateFor is what is new in a chat numbered here after a message and,
+// for a group, a change (rev), and the chat as it is. A group that changed
+// goes without messages: they follow.
+func (s *Service) updateFor(ctx context.Context, room, after, rev int64) (farUpdate, store.TalkRoom, error) {
 	q := store.New(s.d.Pool)
 	out := farUpdate{Server: s.d.Servers.Host(), Room: room, After: after}
 	r, err := q.TalkRoom(ctx, room)
 	if err != nil {
-		return out, 0, orNoRoomIfMissing(err)
+		return out, r, orNoRoomIfMissing(err)
 	}
-	members, err := q.TalkFarMembers(ctx, room)
-	if err != nil {
-		return out, 0, err
-	}
-	address := map[int64]string{}
-	for _, m := range members {
-		a := addressIn(m.Username)
-		if a == "" {
-			a = s.addressHere(m.Username)
+	changed := r.Kind == "group" && rev < r.Rev
+	if changed || r.Kind == "direct" {
+		members, err := q.TalkFarMembers(ctx, room)
+		if err != nil {
+			return out, r, err
 		}
-		address[m.UserID] = a
-		out.Members = append(out.Members, farMember{Address: a, DisplayName: displayName(m.DisplayName, strings.TrimPrefix(m.Username, "@")), Read: m.ReadSeq})
+		for _, m := range members {
+			out.Members = append(out.Members, farMember{Address: s.address(m.Username), DisplayName: displayName(m.DisplayName, strings.TrimPrefix(m.Username, "@")), Read: m.ReadSeq, Role: m.Role})
+		}
+	}
+	if changed {
+		pic, err := q.TalkPicture(ctx, room)
+		if err != nil && !db.NotFound(err) {
+			return out, r, err
+		}
+		out.Group = &farGroup{Rev: r.Rev, Name: r.Name, Description: r.Description, PictureType: pic.Mime, Picture: pic.Data}
+		return out, r, nil
 	}
 	rows, err := q.TalkMessagesFor(ctx, store.TalkMessagesForParams{RoomID: room, Seq: after, Limit: farBatch})
 	if err != nil {
-		return out, 0, err
+		return out, r, err
+	}
+	var ids []int64
+	for _, m := range rows {
+		if m.SenderID > 0 && !slices.Contains(ids, m.SenderID) {
+			ids = append(ids, m.SenderID)
+		}
+	}
+	writers, err := q.TalkFarWriters(ctx, store.TalkFarWritersParams{RoomID: room, Ids: ids})
+	if err != nil {
+		return out, r, err
+	}
+	address := map[int64]string{}
+	for _, w := range writers {
+		a := s.address(w.Username)
+		if _, err := ocm.ParseCloudID(a); err != nil {
+			continue // somebody whose address is another's now
+		}
+		address[w.UserID] = a
+		if w.Member && r.Kind == "group" {
+			out.Members = append(out.Members, farMember{Address: a, DisplayName: displayName(w.DisplayName, strings.TrimPrefix(w.Username, "@")), Read: w.ReadSeq})
+		}
 	}
 	size := 0
 	for _, m := range rows {
 		pl, ok := ParsePlain(m.Body)
 		if !ok {
-			return out, 0, fmt.Errorf("message %d is not one of a Standard chat", m.Seq)
+			return out, r, fmt.Errorf("message %d is not one of a Standard chat", m.Seq)
 		}
-		if size += len(pl.Payload); size > farBytes && len(out.Messages) > 0 {
+		from := address[m.SenderID]
+		payload := farOut(pl.Payload, from)
+		if m.SenderID > 0 && from == "" {
+			top := object(payload)
+			top["from"] = raw("Deleted account")
+			payload = raw(top)
+		}
+		if size += len(payload); size > farBytes && len(out.Messages) > 0 {
 			break
 		}
-		out.Messages = append(out.Messages, farMessage{Seq: m.Seq, Num: m.Num, At: m.CreatedAt, From: address[m.SenderID], Kind: m.Kind, Ref: m.Ref,
-			Client: m.ClientID, Payload: pl.Payload})
+		out.Messages = append(out.Messages, farMessage{Seq: m.Seq, Num: m.Num, At: m.CreatedAt, From: from, Kind: m.Kind, Ref: m.Ref,
+			Client: m.ClientID, Payload: payload})
 	}
-	return out, r.LastSeq, nil
+	return out, r, nil
 }
 
 // Updated takes what is new in a chat another server numbers.
@@ -329,85 +384,118 @@ func (s *Service) Updated(ctx context.Context, from ocm.Request) (any, error) {
 	if err != nil {
 		return nil, orNoRoomIfMissing(err)
 	}
-	members, err := q.TalkFarMembers(ctx, r.ID)
+	who, err := s.people(ctx, r.ID)
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range members {
-		if m.Kind != "remote" {
-			if err := s.canFar(ctx, m.UserID); err != nil {
-				return nil, err
-			}
+	if err := s.mayAny(ctx, who.locals()); err != nil {
+		return nil, err
+	}
+	if u.Group != nil && r.Kind == "group" {
+		if err := s.takeGroup(ctx, r, u); err != nil {
+			return nil, err
+		}
+		if who, err = s.people(ctx, r.ID); err != nil {
+			return nil, err
+		}
+		if len(who.locals()) == 0 {
+			return nil, errors.Join(ErrNoRoom, s.dropCopy(ctx, r.ID))
 		}
 	}
-	seq, err := s.take(ctx, r.ID, u, false)
-	return farHas{Seq: seq}, err
+	return s.take(ctx, r.ID, u, false)
 }
 
-// take keeps what is new in a chat another server numbers, and gives the
-// last message there is here now. The messages must go on from one that
-// is here, else none is taken and the host sends from there. quiet: what
-// was written before the person accepted the chat, which rings nothing.
-func (s *Service) take(ctx context.Context, room int64, u farUpdate, quiet bool) (int64, error) {
-	members, err := store.New(s.d.Pool).TalkFarMembers(ctx, room)
+// take keeps what is new in a chat another server numbers, and gives what
+// there is of it here now. The messages must go on from one that is here,
+// else none is taken and the host sends from there. quiet: what was
+// written before the person accepted the chat, which rings nothing.
+func (s *Service) take(ctx context.Context, room int64, u farUpdate, quiet bool) (farHas, error) {
+	who, err := s.people(ctx, room)
 	if err != nil {
-		return 0, err
+		return farHas{}, err
 	}
-	who := map[string]store.TalkFarMembersRow{}
-	ids := make([]int64, 0, len(members))
-	for _, m := range members {
-		a := addressIn(m.Username)
-		if a == "" {
-			a = s.addressHere(m.Username)
-		}
-		who[strings.ToLower(a)] = m
-		ids = append(ids, m.UserID)
+	r, err := store.New(s.d.Pool).TalkRoom(ctx, room)
+	if err != nil {
+		return farHas{}, orNoRoomIfMissing(err)
 	}
-	find := func(address string) (store.TalkFarMembersRow, bool) {
-		id, err := ocm.ParseCloudID(address)
-		if err != nil {
-			return store.TalkFarMembersRow{}, false
+	// writer is whom a message is from: a member, or somebody of another
+	// server who has left the group. Somebody of this one who is not in it
+	// is named in words (0).
+	writer := func(m farMessage) (int64, []byte, bool) {
+		if m.From == "" {
+			return 0, m.Payload, true
 		}
-		m, ok := who[strings.ToLower(id.User)+"@"+serverName(id.Server)]
-		return m, ok
+		if !fromMember(m.Payload) {
+			return 0, nil, false
+		}
+		if p, ok := who.find(m.From); ok {
+			return p.UserID, m.Payload, true
+		}
+		id, err := ocm.ParseCloudID(m.From)
+		if err != nil || r.Kind != "group" {
+			return 0, nil, false
+		}
+		if ocm.SameServer(id.Server, s.d.Servers.Host()) {
+			top := object(m.Payload)
+			top["from"] = raw(id.User)
+			return 0, raw(top), true
+		}
+		far, err := s.farPerson(ctx, id, "", "")
+		return far.ID, m.Payload, err == nil
 	}
 	type kept struct {
-		h    Head
+		pl   Plain
 		body []byte
 		row  store.TalkSendRow
 	}
+	type from struct {
+		id      int64
+		payload []byte
+		ok      bool
+	}
+	writers := make([]from, len(u.Messages))
+	for i, m := range u.Messages {
+		if m.Seq > r.LastSeq {
+			writers[i].id, writers[i].payload, writers[i].ok = writer(m)
+		}
+	}
 	var news []kept
-	var last int64
+	var has farHas
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		news = nil
 		r, err := q.TalkRoomForUpdate(ctx, room)
 		if err != nil {
 			return orNoRoomIfMissing(err)
 		}
-		if last = r.LastSeq; r.Host == "" || u.After > last {
+		if has = (farHas{Seq: r.LastSeq, Rev: r.Rev}); r.Host == "" || u.After > r.LastSeq {
 			return nil
 		}
-		for _, m := range u.Messages {
-			if m.Seq <= last {
+		for i, m := range u.Messages {
+			if m.Seq <= has.Seq {
 				continue
 			}
-			last = m.Seq
-			var sender int64
-			from, known := find(m.From)
-			if known {
-				sender = from.UserID
+			has.Seq = m.Seq
+			w := writers[i]
+			ok := w.ok && len(m.Client) == 16 && m.Kind != KindNotice
+			var pl Plain
+			var body []byte
+			if ok {
+				payload, err := localFiles(ctx, q, room, s.farIn(w.payload, m.From))
+				if err != nil {
+					return err
+				}
+				body = PlainMessage(Head{Kind: m.Kind, Room: room, Sender: w.id, Ref: m.Ref, Client: m.Client}, payload)
+				pl, ok = ParsePlain(body)
 			}
-			body := PlainMessage(Head{Kind: m.Kind, Room: room, Sender: sender, Ref: m.Ref, Client: m.Client}, m.Payload)
-			pl, ok := ParsePlain(body)
-			if ok = ok && len(m.Client) == 16 && (m.From == "" || known && fromMember(m.Payload)); ok {
+			if ok {
 				at := m.At
-				row, err := q.TalkSend(ctx, store.TalkSendParams{RoomID: room, SenderID: sender, ClientID: m.Client, Kind: m.Kind, Ref: m.Ref, Body: body,
-					Standard: true, System: sender == 0, Words: Words(m.Kind, m.Payload), AtSeq: m.Seq, AtNum: m.Num, At: &at})
+				row, err := q.TalkSend(ctx, store.TalkSendParams{RoomID: room, SenderID: w.id, ClientID: m.Client, Kind: m.Kind, Ref: m.Ref, Body: body,
+					Standard: true, System: w.id == 0 || r.Kind == "group", Words: Words(m.Kind, pl.Payload), AtSeq: m.Seq, AtNum: m.Num, At: &at})
 				if err != nil && !db.NotFound(err) {
 					return err
 				}
 				if ok = err == nil; ok {
-					news = append(news, kept{pl.Head, body, row})
+					news = append(news, kept{pl, body, row})
 				}
 				if ok && (m.Kind == KindEdit || m.Kind == KindDelete) {
 					if err := q.TalkClearWords(ctx, store.TalkClearWordsParams{RoomID: room, Ref: m.Ref, Seq: m.Seq}); err != nil {
@@ -424,41 +512,49 @@ func (s *Service) take(ctx context.Context, room int64, u farUpdate, quiet bool)
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return farHas{}, err
 	}
 	for _, k := range news {
-		if quiet {
+		// What was written before the group came here rings nothing either.
+		if quiet || k.row.CreatedAt.Before(r.CreatedAt) {
 			k.row.Notified = nil
 		}
-		s.delivered(ctx, nil, k.h, k.body, k.row)
+		s.takeShares(ctx, k.pl.Payload, who)
+		if err := s.farPart(ctx, k.pl.Head, k.row.Seq, k.pl.Payload); err != nil {
+			return has, err
+		}
+		s.delivered(ctx, nil, k.pl.Head, k.body, k.row)
 	}
 	renamed := false
 	for _, m := range u.Members {
-		p, ok := find(m.Address)
+		p, ok := who.find(m.Address)
 		if !ok || p.Kind != "remote" {
 			continue
 		}
-		if m.DisplayName != "" && m.DisplayName != p.DisplayName {
+		// A server names its own people; another's only while they have no
+		// name here.
+		id, _ := ocm.ParseCloudID(m.Address)
+		if m.DisplayName != "" && m.DisplayName != p.DisplayName && (serverName(id.Server) == r.Host || p.DisplayName == "") {
 			if err := store.New(s.d.Pool).TalkNameFarPerson(ctx, store.TalkNameFarPersonParams{ID: p.UserID, DisplayName: m.DisplayName}); err != nil {
-				return last, err
+				return has, err
 			}
 			renamed = true
 		}
 		if m.Read > p.ReadSeq {
 			if err := s.farRead(ctx, room, p.UserID, m.Read); err != nil {
-				return last, err
+				return has, err
 			}
 		}
 	}
 	if renamed {
-		s.publish(ctx, ids, event{T: "room", Room: room})
+		s.publish(ctx, who.ids(), event{T: "room", Room: room})
 	}
 	if u.Typing != "" {
-		if p, ok := find(u.Typing); ok && p.Kind == "remote" {
-			s.publish(ctx, ids, event{T: "typing", Room: room, User: p.UserID})
+		if p, ok := who.find(u.Typing); ok && p.Kind == "remote" {
+			s.publish(ctx, who.ids(), event{T: "typing", Room: room, User: p.UserID})
 		}
 	}
-	return last, nil
+	return has, nil
 }
 
 // farRead moves the read point of somebody of another server.
@@ -476,7 +572,7 @@ func (s *Service) farRead(ctx context.Context, room, user, seq int64) error {
 	return nil
 }
 
-// tellFar tells the other server how far somebody here read, or that they
+// tellFar tells the other servers how far somebody here read, or that they
 // are writing (read 0). A read point that gets lost comes with the next
 // message.
 func (s *Service) tellFar(ctx context.Context, user, room, read int64) {
@@ -485,7 +581,7 @@ func (s *Service) tellFar(ctx context.Context, user, room, read int64) {
 			return nil
 		}
 		q := store.New(s.d.Pool)
-		f, err := q.TalkFarDirect(ctx, store.TalkFarDirectParams{UserID: user, RoomID: room})
+		f, err := q.TalkFarChat(ctx, store.TalkFarChatParams{UserID: user, RoomID: room})
 		if err != nil || f.State != "accepted" || !f.Told {
 			return err
 		}
@@ -497,23 +593,27 @@ func (s *Service) tellFar(ctx context.Context, user, room, read int64) {
 		if err != nil {
 			return err
 		}
-		up := farUpdate{Server: s.d.Servers.Host(), Room: room}
-		if me := s.addressHere(u.Username); read > 0 {
-			up.Members = []farMember{{Address: me, DisplayName: displayName(u.DisplayName, u.Username), Read: read}}
-		} else {
-			up.Typing = me
-		}
-		followers, err := q.TalkFollowers(ctx, room)
-		if err != nil {
-			return err
-		}
-		for _, to := range followers {
-			if _, _, perr := s.d.Servers.Post(ctx, ocm.CloudID{Server: to.Server}.BaseURL(), "/talk/update", up); perr != nil {
-				err = perr
-			}
-		}
-		return err
+		return s.tellFollowers(ctx, room, "", farMember{Address: s.addressHere(u.Username), DisplayName: displayName(u.DisplayName, u.Username), Read: read})
 	})
+}
+
+// tellFollowers tells the servers of a chat numbered here, but for one,
+// that somebody read up to m.Read, or is writing (0).
+func (s *Service) tellFollowers(ctx context.Context, room int64, but string, m farMember) error {
+	up := farUpdate{Server: s.d.Servers.Host(), Room: room}
+	if m.Read > 0 {
+		up.Members = []farMember{m}
+	} else {
+		up.Typing = m.Address
+	}
+	followers, err := store.New(s.d.Pool).TalkFollowers(ctx, room)
+	for _, to := range followers {
+		if to.Server != but {
+			_, _, perr := s.d.Servers.Post(ctx, ocm.CloudID{Server: to.Server}.BaseURL(), "/talk/update", up)
+			err = errors.Join(err, perr)
+		}
+	}
+	return err
 }
 
 // reach sends a chat numbered here to its other servers, in the
@@ -556,13 +656,13 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 		if err != nil {
 			return err
 		}
-		u, last, err := s.updateFor(ctx, room, f.SentSeq)
-		if err != nil || last <= f.SentSeq {
+		u, r, err := s.updateFor(ctx, room, f.SentSeq, f.SentRev)
+		if err != nil || r.LastSeq <= f.SentSeq && u.Group == nil {
 			return err
 		}
-		if len(u.Messages) == 0 {
+		if len(u.Messages) == 0 && u.Group == nil {
 			// Numbers nobody has a message of any more.
-			return q.TalkFollowerHas(ctx, store.TalkFollowerHasParams{RoomID: room, Server: server, Seq: last})
+			return q.TalkFollowerHas(ctx, store.TalkFollowerHasParams{RoomID: room, Server: server, Seq: r.LastSeq, Rev: f.SentRev})
 		}
 		status, data, err := s.d.Servers.Post(ctx, ocm.CloudID{Server: server}.BaseURL(), "/talk/update", u)
 		var has farHas
@@ -572,7 +672,7 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 		case err == nil && status != http.StatusOK:
 			err = fmt.Errorf("answered %d", status)
 		case err == nil:
-			if err = json.Unmarshal(data, &has); err == nil && has.Seq == f.SentSeq {
+			if err = json.Unmarshal(data, &has); err == nil && has.Seq == f.SentSeq && has.Rev == f.SentRev {
 				err = errors.New("took nothing")
 			}
 		}
@@ -581,40 +681,14 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 		}
 		// A server put back from a copy says it has less than it had, and
 		// is sent the rest again.
-		if err := q.TalkFollowerHas(ctx, store.TalkFollowerHasParams{RoomID: room, Server: server, Seq: has.Seq}); err != nil {
+		if err := q.TalkFollowerHas(ctx, store.TalkFollowerHasParams{RoomID: room, Server: server, Seq: has.Seq, Rev: has.Rev}); err != nil {
 			return err
 		}
 	}
 }
 
-// leftFar: a server says it does not have the chat any more, so the
-// person there is gone. What was said stays here.
-func (s *Service) leftFar(ctx context.Context, room int64, server string) error {
-	q := store.New(s.d.Pool)
-	if err := q.TalkDropFollower(ctx, store.TalkDropFollowerParams{RoomID: room, Server: server}); err != nil {
-		return err
-	}
-	members, err := q.TalkFarMembers(ctx, room)
-	if err != nil {
-		return err
-	}
-	var here, there int64
-	for _, m := range members {
-		if m.Kind == "remote" {
-			there = m.UserID
-		} else {
-			here = m.UserID
-		}
-	}
-	if err := q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: here, FarID: there, State: "refused", Told: true}); err != nil {
-		return err
-	}
-	s.publish(ctx, []int64{here}, event{T: "room", Room: room})
-	return nil
-}
-
 // FarSweep tells other servers what they have not heard yet: that a chat
-// was accepted, and the messages one that was away lacks.
+// was accepted, that one was deleted, and what one that was away lacks.
 func (s *Service) FarSweep(ctx context.Context) error {
 	if s.d.Servers == nil || !s.d.Servers.Enabled() {
 		return nil
@@ -628,6 +702,9 @@ func (s *Service) FarSweep(ctx context.Context) error {
 		if err := s.tellAccepted(ctx, c.UserID, c.FarID); err != nil {
 			s.d.Log.WarnContext(ctx, "talk: another server not told that a chat was accepted", "err", err)
 		}
+	}
+	if err := s.tellGone(ctx); err != nil {
+		return err
 	}
 	behind, err := q.TalkFollowersBehind(ctx)
 	if err != nil {

@@ -248,9 +248,10 @@ func (q *Queries) TalkCopies(ctx context.Context, roomID int64) ([]TalkCopiesRow
 }
 
 const talkCountMembers = `-- name: TalkCountMembers :exec
-UPDATE talk_rooms SET members = (SELECT count(*) FROM talk_members WHERE room_id = $1) WHERE id = $1
+UPDATE talk_rooms SET members = (SELECT count(*) FROM talk_members WHERE room_id = $1), rev = rev + (host = '')::int WHERE id = $1
 `
 
+// After every change of who is in it (rev: servers.go).
 func (q *Queries) TalkCountMembers(ctx context.Context, roomID int64) error {
 	_, err := q.db.Exec(ctx, talkCountMembers, roomID)
 	return err
@@ -291,7 +292,7 @@ func (q *Queries) TalkCreateGroup(ctx context.Context, arg TalkCreateGroupParams
 }
 
 const talkCreateRoom = `-- name: TalkCreateRoom :one
-INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, $6, NOT $6::boolean) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far
+INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, $6, NOT $6::boolean) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev
 `
 
 type TalkCreateRoomParams struct {
@@ -338,6 +339,7 @@ func (q *Queries) TalkCreateRoom(ctx context.Context, arg TalkCreateRoomParams) 
 		&i.Host,
 		&i.HostRoom,
 		&i.Far,
+		&i.Rev,
 	)
 	return i, err
 }
@@ -362,7 +364,7 @@ func (q *Queries) TalkCreateSelf(ctx context.Context, arg TalkCreateSelfParams) 
 
 const talkDeletePicture = `-- name: TalkDeletePicture :exec
 WITH p AS (DELETE FROM talk_room_pictures WHERE room_id = $1)
-UPDATE talk_rooms SET picture_at = NULL WHERE id = $1
+UPDATE talk_rooms SET picture_at = NULL, rev = rev + (host = '')::int WHERE id = $1
 `
 
 func (q *Queries) TalkDeletePicture(ctx context.Context, id int64) error {
@@ -800,7 +802,7 @@ func (q *Queries) TalkMarkUnread(ctx context.Context, arg TalkMarkUnreadParams) 
 }
 
 const talkMemberAccess = `-- name: TalkMemberAccess :one
-SELECT m.role, r.far FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.room_id = $1 AND m.user_id = $2
+SELECT m.role, r.far, (r.host <> '')::boolean AS elsewhere FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.room_id = $1 AND m.user_id = $2
 `
 
 type TalkMemberAccessParams struct {
@@ -809,14 +811,15 @@ type TalkMemberAccessParams struct {
 }
 
 type TalkMemberAccessRow struct {
-	Role string
-	Far  bool
+	Role      string
+	Far       bool
+	Elsewhere bool
 }
 
 func (q *Queries) TalkMemberAccess(ctx context.Context, arg TalkMemberAccessParams) (TalkMemberAccessRow, error) {
 	row := q.db.QueryRow(ctx, talkMemberAccess, arg.RoomID, arg.UserID)
 	var i TalkMemberAccessRow
-	err := row.Scan(&i.Role, &i.Far)
+	err := row.Scan(&i.Role, &i.Far, &i.Elsewhere)
 	return i, err
 }
 
@@ -1495,7 +1498,7 @@ WITH p AS (
     INSERT INTO talk_room_pictures (room_id, mime, data) VALUES ($1, $2, $3)
     ON CONFLICT (room_id) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data
 )
-UPDATE talk_rooms SET picture_at = now() WHERE id = $1
+UPDATE talk_rooms SET picture_at = now(), rev = rev + (host = '')::int WHERE id = $1
 `
 
 type TalkPutPictureParams struct {
@@ -1602,7 +1605,7 @@ func (q *Queries) TalkRequestKeys(ctx context.Context, userID int64) ([]int64, e
 }
 
 const talkRoom = `-- name: TalkRoom :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far FROM talk_rooms WHERE id = $1
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev FROM talk_rooms WHERE id = $1
 `
 
 func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1632,6 +1635,7 @@ func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
 		&i.Host,
 		&i.HostRoom,
 		&i.Far,
+		&i.Rev,
 	)
 	return i, err
 }
@@ -1659,7 +1663,7 @@ func (q *Queries) TalkRoomCopilot(ctx context.Context, id int64) (bool, error) {
 }
 
 const talkRoomForUpdate = `-- name: TalkRoomForUpdate :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far FROM talk_rooms WHERE id = $1 FOR UPDATE
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev FROM talk_rooms WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1689,6 +1693,7 @@ func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, er
 		&i.Host,
 		&i.HostRoom,
 		&i.Far,
+		&i.Rev,
 	)
 	return i, err
 }
@@ -1765,7 +1770,7 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       r.far, coalesce(fc.state, '')::text AS far_state,
+       r.far, (r.host <> '')::boolean AS elsewhere, coalesce(fc.state, '')::text AS far_state,
        coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted, m.cleared_seq, m.unread_mark,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
        (SELECT coalesce(sum(t.replies - tw.read_replies), 0) FROM talk_thread_members tw
@@ -1822,6 +1827,7 @@ type TalkRoomListRow struct {
 	PeerID          int64
 	PeerUsername    string
 	Far             bool
+	Elsewhere       bool
 	FarState        string
 	PeerDisplayName string
 	PeerRead        int64
@@ -1881,6 +1887,7 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.PeerID,
 			&i.PeerUsername,
 			&i.Far,
+			&i.Elsewhere,
 			&i.FarState,
 			&i.PeerDisplayName,
 			&i.PeerRead,
@@ -1965,7 +1972,8 @@ WITH r AS (
 ), tw AS (
     INSERT INTO talk_thread_members AS w (room_id, root_seq, user_id, read_replies, notified_replies)
     SELECT $4, $2::bigint, $3, th.replies, th.replies FROM th
-    WHERE NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $3 AND g.room_id = $4 AND g.seq = $2::bigint)
+    -- Somebody without an account here (0) follows no thread.
+    WHERE $3::bigint > 0 AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $3 AND g.room_id = $4 AND g.seq = $2::bigint)
     ON CONFLICT (room_id, root_seq, user_id) DO UPDATE SET read_replies = EXCLUDED.read_replies, notified_replies = EXCLUDED.notified_replies
 ), ta AS (
     INSERT INTO talk_thread_members (room_id, root_seq, user_id)
@@ -2111,7 +2119,7 @@ func (q *Queries) TalkSenderKey(ctx context.Context, userID int64) (TalkSenderKe
 }
 
 const talkSetAbout = `-- name: TalkSetAbout :exec
-UPDATE talk_rooms SET name = $2, description = $3 WHERE id = $1
+UPDATE talk_rooms SET name = $2, description = $3, rev = rev + (host = '')::int WHERE id = $1
 `
 
 type TalkSetAboutParams struct {

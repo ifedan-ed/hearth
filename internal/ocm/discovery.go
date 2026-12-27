@@ -199,11 +199,23 @@ func (s *Service) get(ctx context.Context, address string, into any) error {
 // signed when that server announces that it checks signatures; an older
 // one could take a signature for something else.
 func (s *Service) Post(ctx context.Context, server, path string, body any) (status int, answer []byte, err error) {
-	doc, err := s.Discover(ctx, server)
+	raw, err := json.Marshal(body)
 	if err != nil {
 		return 0, nil, err
 	}
-	raw, err := json.Marshal(body)
+	return s.post(ctx, s.http, server, path, "application/json", raw, 1<<20)
+}
+
+// PostBytes is Post for a file, sent or answered: it takes up to five
+// minutes, and reads at most limit bytes of the answer.
+func (s *Service) PostBytes(ctx context.Context, server, path, contentType string, body []byte, limit int64) (status int, answer []byte, err error) {
+	c := *s.http
+	c.Timeout = 5 * time.Minute
+	return s.post(ctx, &c, server, path, contentType, body, limit)
+}
+
+func (s *Service) post(ctx context.Context, c *http.Client, server, path, contentType string, raw []byte, limit int64) (status int, answer []byte, err error) {
+	doc, err := s.Discover(ctx, server)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -211,18 +223,18 @@ func (s *Service) Post(ctx context.Context, server, path string, body any) (stat
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", "application/json")
 	if doc.Signs() {
 		s.sign(req, raw, time.Now())
 	}
-	resp, err := s.http.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	answer, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return resp.StatusCode, answer, nil
+	answer, err = io.ReadAll(io.LimitReader(resp.Body, limit))
+	return resp.StatusCode, answer, err
 }
 
 // Proven checks that a request comes from server. A signature must be

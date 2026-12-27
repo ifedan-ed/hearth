@@ -187,7 +187,11 @@ func (s *Service) tellMembers(ctx context.Context, room int64) error {
 		return err
 	}
 	s.publish(ctx, members, event{T: "room", Room: room})
-	return nil
+	r, err := store.New(s.d.Pool).TalkRoom(ctx, room)
+	if err == nil && r.Far && r.Host == "" {
+		s.reach(room)
+	}
+	return err
 }
 
 // Access is who may join a group by themselves: its openness and its
@@ -371,7 +375,7 @@ func copyContext(room int64, gen int32) string {
 func (s *Service) Join(ctx context.Context, p Person, guest bool, room int64, token string) (Joined, error) {
 	out := Joined{Keys: []CopyKey{}, Signers: []Signer{}}
 	var tell []int64
-	asked := false
+	asked, reach := false, false
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		r, err := s.joinable(ctx, q, p, guest, room, token)
 		if err != nil {
@@ -385,6 +389,12 @@ func (s *Service) Join(ctx context.Context, p Person, guest bool, room int64, to
 			return err
 		}
 		if !r.Member {
+			if locked.Far {
+				if err := s.canFar(ctx, p.ID); err != nil {
+					return err
+				}
+				reach = true
+			}
 			if err := q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: r.ID, UserID: p.ID, Role: "member"}); err != nil {
 				return err
 			}
@@ -441,6 +451,9 @@ func (s *Service) Join(ctx context.Context, p Person, guest bool, room int64, to
 		}
 	}
 	s.publish(ctx, tell, event{T: "room", Room: out.Room})
+	if reach {
+		s.reach(out.Room)
+	}
 	if asked {
 		s.askForKeys(ctx, p.ID, []int64{out.Room})
 	}

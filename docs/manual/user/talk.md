@@ -76,10 +76,26 @@ notification and they stand above your chats, with their address.
 - Decline removes the request, and they are told. To chat with them after
   all, start a chat with their address.
 
-These chats are Standard chats between two people. Messages, replies,
-threads, reactions, editing, deleting, search and sending later work as
-in any chat. Files, voice messages, stickers, polls, pins, calls and the
-Copilot do not.
+These chats are Standard chats. Messages, replies, threads, reactions,
+files, voice messages, GIFs, stickers, search and sending later work as in
+any chat. Polls, pins, calls and the Copilot do not.
+
+A file you share from Files is shared with everyone in the chat. On the
+other server it is among their files, under Shared.
+
+#### Groups with people on other servers
+
+Once someone has accepted a chat with you, you can add them to a Standard
+group:
+
+1. Open the group and select Chat details > Add people.
+2. Type their name or address, and select them.
+3. Select Add.
+
+You can also pick them with others in New > New chat.
+
+The group's name, picture and members are changed by its members on the
+server where it was made. Everyone can leave it.
 
 If the other server is away, you can still read and search the chat. If
 the chat was started on that server, what you write shows Not sent. Select

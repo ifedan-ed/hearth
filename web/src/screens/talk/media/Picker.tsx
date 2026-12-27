@@ -89,8 +89,8 @@ async function sealPicture(room: number, blob: Blob, name: string) {
   return { id, key, mime: blob.type, w, h, name }
 }
 
-export default function MediaPicker({ room, anchor, tab: first, query, onClose }: {
-  room: number; anchor: DOMRect; tab: Tab; query?: string; onClose: () => void
+export default function MediaPicker({ room, far, anchor, tab: first, query, onClose }: {
+  room: number; far?: boolean; anchor: DOMRect; tab: Tab; query?: string; onClose: () => void
 }) {
   const [m, setM] = useState<Media | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -136,6 +136,12 @@ export default function MediaPicker({ room, anchor, tab: first, query, onClose }
       setBusy(false)
     }
   }
+  // sticker is a pack's sticker sealed into the chat as a picture.
+  const sticker = async (at: string, name: string): Promise<Rich> => {
+    const res = await fetch(`/api/v1/talk/${at}`, { credentials: 'same-origin' })
+    if (!res.ok) throw new Error('The sticker is not there')
+    return { pic: await sealPicture(room, await res.blob(), name), sticker: true }
+  }
   const style = sheet ? undefined : pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' as const }
   return (
     <>
@@ -156,7 +162,11 @@ export default function MediaPicker({ room, anchor, tab: first, query, onClose }
             return { pic: await sealPicture(room, await res.blob(), c.title), xkcd: { num: c.num, title: c.title, alt: c.alt } }
           })} /> : (
             <>
-              {shownTab === 'stickers' && <Suspense fallback={null}><PackStickers q={q} busy={busy} onPick={(rich) => void send(async () => rich)} /></Suspense>}
+              {shownTab === 'stickers' && <Suspense fallback={null}><PackStickers q={q} busy={busy} onPick={(rich) => void send(async () => {
+                // Another server does not have the pack: its people get the picture.
+                if (!far || typeof rich.sticker !== 'object') return rich
+                return sticker(`sticker-sets/stickers/${rich.sticker.id}`, rich.pic!.name)
+              })} /></Suspense>}
               {shownTab === 'stickers' && m.packs.map((p) => {
                 const hits = p.stickers.filter((s) => !q.trim() || s.name.toLowerCase().includes(q.trim().toLowerCase()) || p.name.toLowerCase().includes(q.trim().toLowerCase()))
                 return hits.length ? (
@@ -164,11 +174,7 @@ export default function MediaPicker({ room, anchor, tab: first, query, onClose }
                     <h3>{p.name}</h3>
                     <div className="talk-media-grid stickers">
                       {hits.map((s) => (
-                        <button key={s.id} type="button" disabled={busy} aria-label={s.name} title={s.name} onClick={() => void send(async () => {
-                          const res = await fetch(`/api/v1/talk/stickers/${s.id}`, { credentials: 'same-origin' })
-                          if (!res.ok) throw new Error('The sticker is not there')
-                          return { pic: await sealPicture(room, await res.blob(), s.name), sticker: true }
-                        })}>
+                        <button key={s.id} type="button" disabled={busy} aria-label={s.name} title={s.name} onClick={() => void send(() => sticker(`stickers/${s.id}`, s.name))}>
                           <img src={`/api/v1/talk/stickers/${s.id}`} alt="" loading="lazy" />
                         </button>
                       ))}

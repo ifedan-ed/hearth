@@ -246,7 +246,6 @@ func TestTalkBetweenServers(t *testing.T) {
 
 	// What works between people of one server only.
 	for what, r := range map[string]resp{
-		"a file":            dan.do("POST", roomPath(at, "/attachments"), []byte("x")),
 		"a pin":             dan.do("PUT", roomPath(at, "/pins/1"), nil),
 		"a call":            dan.do("POST", roomPath(at, "/calls"), map[string]any{"seq": 1}),
 		"the Copilot":       dan.do("PUT", roomPath(at, "/copilot"), map[string]any{"on": true}),

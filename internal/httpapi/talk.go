@@ -324,11 +324,13 @@ func (s *Server) registerTalk() {
 		Summary: "Send a sealed message (a resend with the same client id is stored once)"}, TalkRoom,
 		func(ctx context.Context, in *talkSendInput) (*talkSentOutput, error) {
 			p := talkPerson(principal(ctx))
+			var sent talk.Sent
+			var err error
 			if talkIn(ctx).Far {
-				sent, err := s.talk.SendFar(ctx, p, in.Room, in.Body.Body)
-				return &talkSentOutput{Body: sent}, err
+				sent, err = s.talk.SendFar(ctx, p, in.Room, in.Body.Body)
+			} else {
+				sent, err = s.talk.Send(ctx, p, in.Room, in.Body.Body, in.Body.Generation)
 			}
-			sent, err := s.talk.Send(ctx, p, in.Room, in.Body.Body, in.Body.Generation)
 			if err == nil && in.Body.Media != "" {
 				err = s.talk.MarkMedia(ctx, p, in.Room, sent.Seq, in.Body.Media)
 			}

@@ -109,11 +109,17 @@ type Request struct {
 
 // Read reads a request's body, at most limit bytes of JSON, into into.
 func Read(r *http.Request, limit int64, into any) (Request, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
+	q, err := ReadBytes(r, limit)
 	if err != nil {
 		return Request{}, err
 	}
-	return Request{Method: r.Method, Target: r.URL.RequestURI(), Header: r.Header, Body: body}, json.Unmarshal(body, into)
+	return q, json.Unmarshal(q.Body, into)
+}
+
+// ReadBytes is Read for a body that is not JSON.
+func ReadBytes(r *http.Request, limit int64) (Request, error) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
+	return Request{Method: r.Method, Target: r.URL.RequestURI(), Header: r.Header, Body: body}, err
 }
 
 // signature is the one of a request that is Open Cloud Mesh's.

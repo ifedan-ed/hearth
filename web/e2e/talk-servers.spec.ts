@@ -4,13 +4,16 @@
 // written and goes on as any Standard chat, the other person's address
 // under their name. While its server is away a message is Not sent, and
 // Retry sends it once. A chat is started from here by an address, says so
-// until it is accepted, and takes nothing more once declined. The other
+// until it is accepted, and takes nothing more once declined. Files go both
+// ways; a group is made with somebody elsewhere, and one of the other
+// server is shown with nothing of it to change. The other
 // server is a small stand-in that signs (other-server.ts); two whole
 // servers are TestTalkBetweenServers and TestTalkFarAnswers
 // (internal/httpapi). Runs at desktop and phone width and on the iPhone.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { isPhone, makeUser, password, shot, signedIn, signIn, unique, watchPolicy } from './helpers'
+import { api, isPhone, makeUser, password, shot, signedIn, signIn, unique, uploadFile, watchPolicy } from './helpers'
 import { talkServer } from './other-server'
+import { makePng } from './png'
 
 const room = (page: Page) => page.locator('.talk-room')
 
@@ -26,6 +29,14 @@ const message = (page: Page, text: string) => room(page).locator('.talk-msg').fi
 test('a chat asked for from another server', async ({ page, baseURL }, info) => {
   const ben = unique(info, 'tsb')
   await makeUser(baseURL!, ben, { displayName: 'Ben Okafor' })
+  await uploadFile(baseURL!, ben, '/Packing list.txt', Buffer.from('boots, a map'))
+  // What Ana shares: a file of somebody else here, by its link.
+  const owner = unique(info, 'tso')
+  await makeUser(baseURL!, owner)
+  await uploadFile(baseURL!, owner, '/Tides.txt', Buffer.from('high at six'))
+  const o = await api(baseURL!, owner, password)
+  const link = (await o.call('POST', '/shares', { path: '/Tides.txt', type: 'link', permissions: 1 })).token as string
+  await o.dispose()
   const there = await talkServer(baseURL!)
   try {
     there.state.messages.push({ seq: 1, num: 1, at: new Date().toISOString(), from: there.ana, kind: 1, client: Buffer.alloc(16, 7).toString('base64'),
@@ -58,10 +69,60 @@ test('a chat asked for from another server', async ({ page, baseURL }, info) => 
     await expect(message(page, 'See you at the station')).toBeVisible()
 
     // What works on one server only is not offered.
-    for (const name of ['Call', 'Video call', 'GIFs and stickers', 'Record voice message']) await expect(room(page).getByRole('button', { name, exact: true })).toHaveCount(0)
+    for (const name of ['Call', 'Video call']) await expect(room(page).getByRole('button', { name, exact: true })).toHaveCount(0)
     await room(page).getByRole('button', { name: 'Add', exact: true }).click()
-    await expect(page.getByRole('menuitem')).toHaveText(['Create a thread'])
-    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menuitem', { name: 'Create a thread' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Smart picker' })).toHaveCount(0)
+
+    // A picture sent, which her server keeps; one of hers, fetched from it.
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('menuitem', { name: 'Upload from device' }).click()
+    await (await chooser).setFiles([{ name: 'station.png', mimeType: 'image/png', buffer: makePng(320, 200) }])
+    const drawn = (n: number) => expect.poll(() => room(page).locator('.talk-msg img').evaluateAll((all) =>
+      (all as HTMLImageElement[]).filter((i) => i.naturalWidth === 320).length), { timeout: 30_000 }).toBe(n)
+    await drawn(1)
+    await expect.poll(() => there.state.messages.length).toBe(4)
+    const sent = JSON.parse(Buffer.from(there.state.messages[3].payload, 'base64').toString()) as Record<string, { id: number }>
+    const kind = Object.keys(sent).find((k) => sent[k]?.id === 1)!
+    const again = there.state.files.push(there.state.files[0])
+    await there.say({ ...sent, [kind]: { ...sent[kind], id: again } })
+    await drawn(2)
+    expect(there.got.some((g) => g.path === '/ocm/talk/file' && g.body.includes(`"file":${again}`))).toBe(true)
+
+    // A file of Files: shared with her, and one she shares opens here.
+    await room(page).getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Share from Files' }).click()
+    const pick = page.getByRole('dialog', { name: 'Share from Files' })
+    await pick.getByRole('option', { name: /Packing list/ }).click()
+    await pick.getByRole('button', { name: 'Share' }).click()
+    await expect.poll(() => there.state.messages.length).toBe(6)
+    const card = (JSON.parse(Buffer.from(there.state.messages[5].payload, 'base64').toString()) as { card: { title: string; shares: Record<string, string>; home: { by: string } } }).card
+    const offer = there.got.filter((g) => g.path === '/ocm/shares').map((g) => JSON.parse(g.body) as { name: string; providerId: string }).at(-1)!
+    expect(offer.name).toBe('Packing list.txt')
+    expect(card).toMatchObject({ title: 'Packing list.txt', shares: { [there.ana]: offer.providerId }, home: { by: `${ben}@${baseURL}` } })
+    const number = unique(info, 'tides')
+    await there.share(ben, number, 'Tides.txt', link)
+    await there.say({ card: { kind: 'file', title: 'Tides.txt', mime: 'text/plain', url: '/files/shared', shares: { [`${ben}@${baseURL}`]: number }, home: { by: there.ana, file: 9 } } })
+    await room(page).locator('.talk-card').filter({ hasText: 'Tides.txt' }).click()
+    const tides = page.getByRole('dialog', { name: 'Tides.txt' })
+    await expect(tides.getByText('high at six')).toBeVisible()
+    await tides.getByRole('button', { name: 'Close' }).click()
+
+    // A group of her server: seen whole, changed there, and left from here.
+    await there.group(ben, 'Summer fair', 'Every Thursday')
+    await page.goto('/talk')
+    await page.getByRole('list', { name: 'Chats' }).getByText('Summer fair').click()
+    await expect(message(page, 'Welcome')).toBeVisible()
+    await room(page).getByRole('button', { name: 'Chat details' }).click()
+    const details = page.getByRole('complementary').filter({ hasText: 'Bo Lindqvist' })
+    await expect(details.getByText(`bo@${there.address}`)).toBeVisible()
+    await expect(details.getByText('Every Thursday')).toBeVisible()
+    await expect(message(page, 'Yes, by train')).toHaveCount(0)
+    for (const name of ['Add people', 'Add picture']) await expect(details.getByRole('button', { name })).toHaveCount(0)
+    await expect(details.getByRole('button', { name: /^Leave/ })).toBeVisible()
+    await shot(page, info, 'far6-group-elsewhere')
+    await page.goto('/talk')
+    await page.getByRole('list', { name: 'Chats' }).getByText('Ana Sousa').first().click()
 
     // Its server away: not sent, and sent once with Retry.
     there.state.away = true
@@ -72,10 +133,10 @@ test('a chat asked for from another server', async ({ page, baseURL }, info) => 
     there.state.away = false
     await message(page, 'Which platform?').getByRole('button', { name: 'Retry' }).click()
     await expect(message(page, 'Which platform?').getByRole('img', { name: 'Sent' })).toBeVisible()
-    expect(there.state.messages.map((m) => (JSON.parse(Buffer.from(m.payload, 'base64').toString()) as { text: string }).text))
+    expect(there.state.messages.map((m) => (JSON.parse(Buffer.from(m.payload, 'base64').toString()) as { text?: string }).text).filter(Boolean))
       .toEqual(['Are you coming on Thursday?', 'Yes, by train', 'See you at the station', 'Which platform?'])
     const said = there.got.filter((g) => g.path === '/ocm/notifications').map((g) => (JSON.parse(g.body) as { notificationType: string }).notificationType)
-    expect(said.sort()).toEqual(['SHARE_ACCEPTED', 'SHARE_DECLINED'])
+    expect(said.sort()).toEqual(['SHARE_ACCEPTED', 'SHARE_ACCEPTED', 'SHARE_DECLINED'])
     expect(bad).toEqual([])
   } finally {
     there.close()
@@ -84,7 +145,9 @@ test('a chat asked for from another server', async ({ page, baseURL }, info) => 
 
 test('a chat started by address', async ({ page, baseURL }, info) => {
   const cy = unique(info, 'tsc')
+  const dee = unique(info, 'tsd')
   await makeUser(baseURL!, cy, { displayName: 'Cy Okafor' })
+  await makeUser(baseURL!, dee, { displayName: 'Dee Marsh' })
   const there = await talkServer(baseURL!)
   try {
     const bad = watchPolicy(page)
@@ -115,6 +178,26 @@ test('a chat started by address', async ({ page, baseURL }, info) => {
     await there.written(number, 'Hello Cy')
     await expect(message(page, 'Hello Cy')).toBeVisible()
     await expect.poll(() => there.got.some((g) => g.path === '/ocm/talk/update' && g.body.includes(Buffer.from('{"v":1,"text":"Hello Ana').toString('base64').slice(0, 24)))).toBe(true)
+
+    // A group with her and somebody here.
+    await page.goto('/talk')
+    await page.getByRole('button', { name: 'New', exact: true }).first().click()
+    await page.getByRole('menuitem', { name: 'New chat' }).click()
+    for (const who of [dee, there.ana]) {
+      await dialog.getByLabel('Find people').fill(who)
+      await dialog.getByRole('option').getByRole('button').first().click()
+    }
+    await dialog.getByLabel('Group name').fill('Garden club')
+    await expect(dialog.getByText('Encrypted')).toHaveCount(0)
+    await shot(page, info, 'far7-new-group')
+    await dialog.getByRole('button', { name: 'Start' }).click()
+    await expect(room(page).getByRole('heading', { name: 'Garden club', level: 1 })).toBeVisible()
+    await write(page, info, 'Seeds are here')
+    await expect(message(page, 'Seeds are here').getByRole('img', { name: 'Sent' })).toBeVisible()
+    await expect.poll(() => there.got.some((g) => g.path === '/ocm/talk/update' && g.body.includes('"name":"Garden club"') && g.body.includes(dee))).toBe(true)
+    await room(page).getByRole('button', { name: 'Chat details' }).click()
+    await expect(page.getByRole('complementary').getByText(there.ana)).toBeVisible()
+    await shot(page, info, 'far8-group')
 
     // Somebody who declines takes nothing.
     const other = await talkServer(baseURL!)

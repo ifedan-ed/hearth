@@ -38,7 +38,9 @@ export type Voice = { id: number; key: string; mime: string; dur: number; wave: 
 // member opens the file by its id, which finds its place in their own
 // Files (opening.tsx); a whiteboard opens in its editor for anyone who may
 // change it.
-export type Card = { kind: CardKind; title: string; sub?: string; url: string; file?: number; mime?: string; path?: string; by?: number }
+// shares: in a chat with people of other servers, the share each of them was
+// given, by address; home: whose file it is, on a card from another server.
+export type Card = { kind: CardKind; title: string; sub?: string; url: string; file?: number; mime?: string; path?: string; by?: number; shares?: Record<string, string>; home?: { by: string; file: number } }
 export type CardKind = 'file' | 'document' | 'sketch' | 'note' | 'task' | 'event' | 'deck' | 'talk' | 'link'
 
 // Rich is a message's media: one of them. sticker: true marks a pic as a

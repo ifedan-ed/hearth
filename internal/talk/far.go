@@ -51,6 +51,8 @@ var (
 	ErrAway = fault.New(409, "talk_server_away", "The other server could not be reached")
 	// ErrOnlyHere: it works between people of one server only.
 	ErrOnlyHere = fault.New(409, "talk_only_here", "That does not work in a chat with another server")
+	// ErrStandardOnly: only a Standard group takes people of other servers.
+	ErrStandardOnly = fault.New(409, "talk_standard_only", "People of other servers can be added to Standard groups only")
 	// ErrDeclined: the other person said no, or is there no more.
 	ErrDeclined = fault.New(403, "talk_declined", "They do not take messages from you")
 )
@@ -91,7 +93,9 @@ func (s *Service) Asked(ctx context.Context, user int64) ([]Asking, error) {
 // farName is the username of a person of another server; addressIn is
 // the address in one ("" in any other username). In lower case, however it
 // was typed: a Hearth's names do not go by case.
-func farName(id ocm.CloudID) string { return "@" + strings.ToLower(id.User) + "@" + serverName(id.Server) }
+func farName(id ocm.CloudID) string {
+	return "@" + strings.ToLower(id.User) + "@" + serverName(id.Server)
+}
 
 func addressIn(username string) string {
 	a, ok := strings.CutPrefix(username, "@")
@@ -169,13 +173,20 @@ type offerProtocol struct {
 	Name string `json:"name"`
 	Talk struct {
 		Account string `json:"account"`
+		// Group: the chat is a group and Name its name; Rev is its last
+		// change (groups.go).
+		Group bool  `json:"group,omitempty"`
+		Rev   int64 `json:"rev,omitempty"`
 	} `json:"hearth-talk"`
 }
 
 // answer is a notification about a chat offered: SHARE_ACCEPTED or
-// SHARE_DECLINED, from the person it was offered to.
+// SHARE_DECLINED, from the person it was offered to (who leaves a group with
+// the second); or SHARE_UNSHARED, from the server SenderDomain, on which it
+// was deleted.
 type answer struct {
 	NotificationType string `json:"notificationType"`
+	SenderDomain     string `json:"senderDomain,omitempty"`
 	ResourceType     string `json:"resourceType"`
 	ProviderID       string `json:"providerId"`
 	Notification     struct {
@@ -253,7 +264,7 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 		}
 	}
 	if c.State == "asked" {
-		if err := s.offerChat(ctx, p.ID, id, room); err != nil {
+		if err := s.offerChat(ctx, p.ID, id, room, "Chat", 0); err != nil {
 			if made {
 				if derr := s.dropAsked(ctx, p.ID, far.ID, room); derr != nil {
 					s.d.Log.WarnContext(ctx, "talk: a chat not offered is still there", "room", room, "err", derr)
@@ -310,16 +321,18 @@ func makeFarDirect(ctx context.Context, q *store.Queries, user, far int64, host 
 	return room, q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: room, UserID: other, Role: "member"})
 }
 
-// offerChat offers a chat of somebody here to a person of another server.
-func (s *Service) offerChat(ctx context.Context, user int64, to ocm.CloudID, room int64) error {
+// offerChat offers a chat of somebody here to a person of another server;
+// rev is not 0 for a group.
+func (s *Service) offerChat(ctx context.Context, user int64, to ocm.CloudID, room int64, title string, rev int64) error {
 	u, err := store.New(s.d.Pool).GetUser(ctx, user)
 	if err != nil {
 		return err
 	}
 	me, name := s.addressHere(u.Username), displayName(u.DisplayName, u.Username)
-	o := offer{ShareWith: to.String(), Name: "Chat", ProviderID: itoa(room), Owner: me, OwnerDisplayName: name, Sender: me, SenderDisplayName: name,
+	o := offer{ShareWith: to.String(), Name: title, ProviderID: itoa(room), Owner: me, OwnerDisplayName: name, Sender: me, SenderDisplayName: name,
 		ShareType: "user", ResourceType: OfferType}
 	o.Protocol.Name, o.Protocol.Talk.Account = OfferType, account(u)
+	o.Protocol.Talk.Group, o.Protocol.Talk.Rev = rev > 0, rev
 	status, _, err := s.d.Servers.Post(ctx, to.BaseURL(), "/shares", o)
 	if err != nil || status >= 300 {
 		s.d.Log.WarnContext(ctx, "talk: a chat not offered", "room", room, "status", status, "err", err)
@@ -376,6 +389,9 @@ func (s *Service) Offered(ctx context.Context, from ocm.Request) error {
 	far, err := s.farPerson(ctx, owner, acct, o.OwnerDisplayName)
 	if err != nil {
 		return err
+	}
+	if o.Protocol.Talk.Group {
+		return s.invited(ctx, u.ID, far, room, o)
 	}
 	fresh, both := false, false
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
@@ -530,7 +546,7 @@ func (s *Service) tellAccepted(ctx context.Context, user, far int64) error {
 	if err != nil || room == 0 {
 		return err
 	}
-	f, err := q.TalkFarDirect(ctx, store.TalkFarDirectParams{UserID: user, RoomID: room})
+	f, err := q.TalkFarChat(ctx, store.TalkFarChatParams{UserID: user, RoomID: room})
 	if err != nil {
 		return err
 	}
@@ -599,6 +615,9 @@ func (s *Service) Answered(ctx context.Context, from ocm.Request) error {
 	if err := json.Unmarshal(from.Body, &a); err != nil {
 		return errOffer
 	}
+	if a.NotificationType == "SHARE_UNSHARED" {
+		return s.goneFar(ctx, from, a)
+	}
 	n := a.Notification
 	id, err := ocm.ParseCloudID(n.User)
 	room, rerr := strconv.ParseInt(a.ProviderID, 10, 64)
@@ -609,10 +628,17 @@ func (s *Service) Answered(ctx context.Context, from ocm.Request) error {
 		return ocm.ErrNotProven
 	}
 	q := store.New(s.d.Pool)
-	local, far, err := s.hostedPair(ctx, q, room, id)
+	far, r, locals, err := s.hosted(ctx, q, room, id)
 	if err != nil {
 		return err
 	}
+	if r.Kind == "group" {
+		if a.NotificationType == "SHARE_DECLINED" {
+			return s.RemoveMember(ctx, Person{ID: far.ID}, "member", room, far.ID)
+		}
+		return nil // whoever was added is in it already
+	}
+	local := locals[0]
 	switch a.NotificationType {
 	case "SHARE_ACCEPTED":
 		if n.Account == "" || len(n.Account) > 128 || far.Account != "" && far.Account != n.Account {
@@ -643,30 +669,46 @@ func (s *Service) Answered(ctx context.Context, from ocm.Request) error {
 	return nil
 }
 
-// hostedPair is the two people of a direct chat numbered here, of whom one
-// is id.
-func (s *Service) hostedPair(ctx context.Context, q *store.Queries, room int64, id ocm.CloudID) (int64, store.TalkFarPersonRow, error) {
-	far, err := q.TalkFarPerson(ctx, farName(id))
-	if err != nil {
-		return 0, far, orNoRoomIfMissing(err)
+// hosted is a chat numbered here that id, somebody of another server, is
+// in: who they are, and the people here who are in it.
+func (s *Service) hosted(ctx context.Context, q *store.Queries, room int64, id ocm.CloudID) (far store.TalkFarPersonRow, r store.TalkRoom, locals []int64, err error) {
+	if far, err = q.TalkFarPerson(ctx, farName(id)); err != nil {
+		return far, r, nil, orNoRoomIfMissing(err)
 	}
-	r, err := q.TalkRoom(ctx, room)
-	if err != nil {
-		return 0, far, orNoRoomIfMissing(err)
+	if r, err = q.TalkRoom(ctx, room); err != nil {
+		return far, r, nil, orNoRoomIfMissing(err)
 	}
-	members, err := q.TalkMemberIDs(ctx, room)
-	if err != nil {
-		return 0, far, err
+	members, err := q.TalkFarMembers(ctx, room)
+	in := false
+	for _, m := range members {
+		if m.Kind != "remote" {
+			locals = append(locals, m.UserID)
+		}
+		in = in || m.UserID == far.ID
 	}
-	i := slices.Index(members, far.ID)
-	if !r.Far || r.Host != "" || r.Kind != "direct" || i < 0 || len(members) != 2 {
-		return 0, far, ErrNoRoom
+	if err == nil && (!r.Far || r.Host != "" || !in || len(locals) == 0) {
+		err = ErrNoRoom
 	}
-	return members[1-i], far, nil
+	return far, r, locals, err
+}
+
+// mayAny refuses a chat none of whose people here may chat with other
+// servers now.
+func (s *Service) mayAny(ctx context.Context, locals []int64) error {
+	err := error(ErrNoRoom)
+	for _, u := range locals {
+		if err = s.canFar(ctx, u); err == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 // background does what nobody waits for: a word to another server.
 func (s *Service) background(ctx context.Context, what string, f func(context.Context) error) {
+	if s.d.Servers == nil || !s.d.Servers.Enabled() {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	go func() {
 		defer cancel()

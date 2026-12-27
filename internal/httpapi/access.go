@@ -569,7 +569,7 @@ func (s *Server) talkAccess(ctx huma.Context, p *Principal) (talk.Membership, er
 		return talk.Membership{}, fault.NotFound
 	}
 	in, err := s.talk.Authorize(ctx.Context(), p.User.ID, id)
-	if err == nil && in.Far && !talkFar[ctx.Operation().OperationID] {
+	if op := ctx.Operation().OperationID; err == nil && in.Far && !talkFar[op] && (in.Elsewhere || !talkFarOwn[op]) {
 		err = talk.ErrOnlyHere
 	}
 	return in, err
@@ -582,7 +582,15 @@ var talkFar = map[string]bool{
 	"talk-mute": true, "talk-favourite": true, "talk-hide": true, "talk-delete-chat": true, "talk-remove-messages": true, "talk-removed-messages": true,
 	"talk-thread": true, "talk-thread-read": true, "talk-media-page": true, "talk-pins": true, "talk-calls": true, "talk-link-preview": true,
 	"talk-schedule": true, "talk-scheduled": true, "talk-schedule-edit": true, "talk-schedule-now": true, "talk-schedule-delete": true,
-	"talk-copilot-draft": true, "talk-copilot-ask": true,
+	"talk-copilot-draft": true, "talk-copilot-ask": true, "talk-put-attachment": true, "talk-attachment": true, "talk-remove-member": true,
+}
+
+// talkFarOwn are those that work besides on the server the chat was
+// started on: who is in a group and what it is called, and taking away
+// what was there before people of other servers were.
+var talkFarOwn = map[string]bool{
+	"talk-about": true, "talk-put-picture": true, "talk-delete-picture": true, "talk-add-members": true, "talk-access": true, "talk-remove-guest": true,
+	"talk-room-bots": true, "talk-room-delete-hook": true, "talk-room-remove-bot": true, "talk-unpin": true,
 }
 
 // talkRole is the member's role in the room a TalkRoom operation names.

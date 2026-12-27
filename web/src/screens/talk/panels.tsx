@@ -214,9 +214,15 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           <>
             <div className="talk-details-picture">
               <RoomAvatar r={room} size={64} />
-              <PicturePick label={room.picture ? 'Change picture' : 'Add picture'} onPick={(f) => void doPicture.run(f)} />
-              {!!room.picture && <Button type="button" onClick={() => void doPicture.run(null)}>Remove</Button>}
+              {!room.elsewhere && <PicturePick label={room.picture ? 'Change picture' : 'Add picture'} onPick={(f) => void doPicture.run(f)} />}
+              {!!room.picture && !room.elsewhere && <Button type="button" onClick={() => void doPicture.run(null)}>Remove</Button>}
             </div>
+          </>
+        )}
+        {/* A group of another server is looked after there. */}
+        {room.elsewhere && room.description && <p className="talk-join-desc">{room.description}</p>}
+        {room.kind === 'group' && !room.elsewhere && (
+          <>
             <ErrorText error={doPicture.error} />
             <form className="stack" onSubmit={(e) => (e.preventDefault(), void doAbout.run())}>
               <input className="talk-name-field" aria-label="Chat name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
@@ -262,7 +268,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
               <li key={x.user}>
                 <Avatar name={x.displayName || x.username} size={32} />
                 <span className="talk-member-name">{x.displayName || x.username}{x.user === me && ' (you)'}</span>
-                {x.user === room.peer?.user && room.peer.address && <span className="talk-member-note">{room.peer.address}</span>}
+                {x.username.startsWith('@') && x.displayName !== x.username.slice(1) && <span className="talk-member-note">{x.username.slice(1)}</span>}
                 {x.pending && <span className="talk-member-note">Not set up yet</span>}
                 {x.guest && <span className="talk-member-note">Guest</span>}
                 {x.role === 'owner' && room.kind === 'group' && <span className="talk-member-note">Owner</span>}
@@ -282,7 +288,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
         {room.standard && !room.far && room.kind !== 'self' && <Suspense fallback={null}><RoomBots room={room} /></Suspense>}
         {room.kind === 'group' && (
           <div className="actions">
-            <Button icon="plus" onClick={() => setAdding(true)}>Add people</Button>
+            {!room.elsewhere && <Button icon="plus" onClick={() => setAdding(true)}>Add people</Button>}
             <Button onClick={() => void leaveChat(room, me, true)}>Leave</Button>
             <Button onClick={() => void deleteChat(room, true)}>Delete chat</Button>
           </div>
@@ -294,7 +300,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </div>
         )}
       </div>
-      <PeoplePicker open={adding} title="Add people" action="Add" exclude={new Set(d?.members.map((x) => x.user))} onClose={() => setAdding(false)}
+      <PeoplePicker open={adding} title="Add people" action="Add" far={room.standard} exclude={new Set(d?.members.map((x) => x.user))} onClose={() => setAdding(false)}
         onPick={async (people) => {
           await addMembers(room, people.map((p) => p.id))
           setAdding(false)
@@ -462,12 +468,16 @@ export function JoinLink({ token }: { token: string }) {
   )
 }
 
-// NewChat starts a chat: one person is a direct chat, more a group.
+// NewChat starts a chat: one person is a direct chat, more a group. People
+// of other servers are added to a group once it is there.
 function NewChat({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <PeoplePicker open={open} title="New chat" action="Start" named onClose={onClose}
       onPick={async (people, name, standard, far) => {
-        const id = far ? await startFar(far) : await startChat(people.length === 1 ? 'direct' : 'group', people.map((p) => p.id), name, standard)
+        const away = people.filter((p) => p.far)
+        const direct = far ?? (people.length === 1 ? away[0]?.username : undefined)
+        const id = direct ? await startFar(direct) : await startChat(people.length === 1 ? 'direct' : 'group', people.filter((p) => !p.far).map((p) => p.id), name, standard || !!away.length)
+        if (!direct && away.length) await addMembers({ id, gen: 0 } as Room, away.map((p) => p.id)).catch((e: Error) => toast(e.message))
         onClose()
         navigate(`/talk/r/${id}`)
       }} />
@@ -500,15 +510,27 @@ function useFarPeople(q: string): Far[] {
 
 type Far = { name: string; address: string }
 
-// PeoplePicker finds people by name and collects them. named: a new chat,
-// which may be with one person of another server instead.
-function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: {
-  open: boolean; title: string; action: string; named?: boolean; exclude?: Set<number>; onClose: () => void
-  onPick: (people: Person[], name: string, standard?: boolean, far?: string) => Promise<void>
+// Pick is a person to choose; far: of another server, whom one chats with,
+// their username being the address.
+type Pick = Person & { far?: boolean }
+
+// farContacts are those of them the words typed fit.
+const farContacts = (words: string): Pick[] => state.rooms.flatMap((r) => {
+  const p = r.peer
+  return r.far && p?.address && !p.state && `${p.displayName} ${p.address}`.toLowerCase().includes(words.toLowerCase())
+    ? [{ id: p.user, username: p.address, displayName: p.displayName === p.address ? '' : p.displayName, far: true }] : []
+})
+
+// PeoplePicker finds people by name and collects them, with far also those
+// of other servers one chats with. named: a new chat, which may be with one
+// person of another server not asked yet instead.
+function PeoplePicker({ open, title, action, named, far: others = named, exclude, onClose, onPick }: {
+  open: boolean; title: string; action: string; named?: boolean; far?: boolean; exclude?: Set<number>; onClose: () => void
+  onPick: (people: Pick[], name: string, standard?: boolean, far?: string) => Promise<void>
 }) {
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Person[]>([])
-  const [picked, setPicked] = useState<Person[]>([])
+  const [picked, setPicked] = useState<Pick[]>([])
   const [far, setFar] = useState<Far | null>(null)
   const [name, setName] = useState('')
   // kind: what the person chose for a new chat; null keeps the default
@@ -538,13 +560,15 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
       clearTimeout(h)
     }
   }, [q])
-  const elsewhere = useFarPeople(named && !picked.length ? q.trim() : '')
+  const contacts = others && q.trim() ? farContacts(q.trim()) : []
+  const elsewhere = useFarPeople(named && !picked.length ? q.trim() : '').filter((p) => !contacts.some((c) => c.username === p.address.toLowerCase()))
+  const away = picked.some((p) => p.far)
   const group = named && picked.length > 1
-  const standard = kind ?? !!group
+  const standard = away || (kind ?? !!group)
   const act = useAction(async () => {
     await onPick(picked, name.trim(), named ? standard : undefined, far?.address)
   })
-  const shown = found.filter((p) => !picked.some((x) => x.id === p.id) && !exclude?.has(p.id))
+  const shown = [...found, ...contacts].filter((p) => !picked.some((x) => x.id === p.id) && !exclude?.has(p.id))
   return (
     <Dialog open={open} title={title} onClose={onClose}>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), void act.run())}>
@@ -593,7 +617,7 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
           </ul>
         )}
         {group && <input className="talk-name-field" aria-label="Group name" placeholder="Group name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
-        {named && picked.length > 0 && <KindPick standard={standard} onChange={setKind} />}
+        {named && picked.length > 0 && !away && <KindPick standard={standard} onChange={setKind} />}
         <ErrorText error={act.error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>

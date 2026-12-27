@@ -49,7 +49,8 @@ export function openForward(m: Msg, room: number, mineMsg: boolean) {
 
 function Forward({ m, room, mineMsg, close }: { m: Msg; room: number; mineMsg: boolean; close: () => void }) {
   const { rooms } = useTalk()
-  // To people of other servers go words, links and GIFs.
+  // To people of other servers go words, links and GIFs: a card and a pack's
+  // sticker name what only this server has.
   const plain = !m.rich || !!m.rich.gif || !!m.rich.preview
   const [busy, setBusy] = useState(false)
   const go = async (to: number) => {

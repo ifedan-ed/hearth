@@ -2903,6 +2903,7 @@ type TalkAttachment struct {
 	UploaderID *int64
 	Data       []byte
 	CreatedAt  time.Time
+	HostID     int64
 }
 
 type TalkBot struct {
@@ -2992,6 +2993,7 @@ type TalkFollower struct {
 	SentSeq int64
 	Tries   int32
 	NextAt  time.Time
+	SentRev int64
 }
 
 type TalkGeneration struct {
@@ -3002,6 +3004,13 @@ type TalkGeneration struct {
 	Commitment  []byte
 	Signature   []byte
 	CreatedAt   time.Time
+}
+
+type TalkGone struct {
+	Server string
+	Room   int64
+	Tries  int32
+	NextAt time.Time
 }
 
 type TalkGuest struct {
@@ -3164,6 +3173,7 @@ type TalkRoom struct {
 	Host        string
 	HostRoom    int64
 	Far         bool
+	Rev         int64
 }
 
 type TalkRoomCopy struct {

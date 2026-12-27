@@ -45,7 +45,7 @@ export default function Over({ room, me, copilot, composer, gifs, reacts, setMak
         commandField={room.standard ? composer : undefined} /></Suspense>}
       {later && <Suspense fallback={null}><SendLater {...later} room={room} onClose={() => setLater(null)} field={composer} onList={() => setScheduled(true)} /></Suspense>}
       {scheduled && <Suspense fallback={null}><ScheduledPanel room={room} onClose={() => setScheduled(false)} /></Suspense>}
-      {media && <Suspense fallback={null}><MediaPicker room={room.id} {...media} onClose={() => setMedia(null)} /></Suspense>}
+      {media && <Suspense fallback={null}><MediaPicker room={room.id} far={room.far} {...media} onClose={() => setMedia(null)} /></Suspense>}
       {picking && <Suspense fallback={null}><EmojiHost {...picking} room={room.id} me={me} reacts={picking.seq ? reacts.get(picking.seq) : undefined}
         composer={composer} onClose={() => setPicking(null)} /></Suspense>}
       {details && <Suspense fallback={null}><Details room={room} me={me} copilot={copilot} onClose={() => setDetails(false)} /></Suspense>}

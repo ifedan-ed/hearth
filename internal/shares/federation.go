@@ -446,6 +446,7 @@ func (s *Service) Notified(ctx context.Context, from ocm.Request, n IncomingNoti
 // RemoteShare is a share offered to someone here from another server.
 type RemoteShare struct {
 	ID        int64     `json:"id"`
+	RemoteID  string    `json:"remoteId" doc:"The share's number on the server it comes from"`
 	Name      string    `json:"name"`
 	Owner     string    `json:"owner"`
 	Sender    string    `json:"sender"`
@@ -463,7 +464,7 @@ func (s *Service) RemoteShares(ctx context.Context, actor files.User) ([]RemoteS
 	}
 	out := make([]RemoteShare, len(rows))
 	for i, r := range rows {
-		out[i] = RemoteShare{ID: r.ID, Name: r.Name, Owner: r.Owner, Sender: r.Sender, Server: r.RemoteUrl, Accepted: r.Accepted, CreatedAt: r.CreatedAt}
+		out[i] = RemoteShare{ID: r.ID, RemoteID: r.RemoteShareID, Name: r.Name, Owner: r.Owner, Sender: r.Sender, Server: r.RemoteUrl, Accepted: r.Accepted, CreatedAt: r.CreatedAt}
 		if r.Accepted {
 			out[i].Path = "/" + strings.Trim(r.MountPath, "/")
 		}
@@ -507,6 +508,28 @@ func (s *Service) AnswerRemote(ctx context.Context, actor files.User, id int64, 
 		return err
 	}
 	s.tellRemote(ctx, r, kind)
+	return nil
+}
+
+// AcceptFrom accepts for somebody the share that owner, of another server,
+// made with them in a chat (internal/talk farfiles.go). One that is not
+// there, or accepted already, is left at that.
+func (s *Service) AcceptFrom(ctx context.Context, userID int64, owner, remoteID string) error {
+	q := store.New(s.pool)
+	rows, err := q.RemoteSharesByProvider(ctx, remoteID)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if r.UserID != userID || r.Accepted || !strings.EqualFold(r.Owner, owner) {
+			continue
+		}
+		u, err := q.GetUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+		return s.AnswerRemote(ctx, files.User{ID: u.ID, Username: u.Username, Guest: u.Kind == "guest"}, r.ID, true)
+	}
 	return nil
 }
 

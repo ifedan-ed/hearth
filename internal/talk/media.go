@@ -174,27 +174,39 @@ func (s *Service) StickerBytes(ctx context.Context, id int64) (string, []byte, e
 	return r.Mime, r.Data, err
 }
 
-// PutAttachment keeps a sealed attachment for a room (the access step has
-// checked the person is a member). Only its layout's first bytes are
-// checked: a sealed stream's header with no key block (the key is in the
-// message); the rest is sealed.
-func (s *Service) PutAttachment(ctx context.Context, p Person, room int64, data []byte) (int64, error) {
-	if len(data) > MaxAttachment {
-		return 0, ErrBadUpload
+// checkAttachment checks only an attachment's first bytes: a sealed
+// stream's header with no key block (the key is in the message); the rest
+// is sealed.
+func checkAttachment(data []byte) error {
+	if len(data) > MaxAttachment || len(data) < sealstream.HeaderLen+sealstream.TagLen {
+		return ErrBadUpload
 	}
-	if _, keyed, err := sealstream.ParseFixed(data); err != nil || keyed || len(data) < sealstream.HeaderLen+sealstream.TagLen {
-		return 0, ErrBadUpload
+	if _, keyed, err := sealstream.ParseFixed(data); err != nil || keyed {
+		return ErrBadUpload
+	}
+	return nil
+}
+
+// PutAttachment keeps a sealed attachment for a room (the access step has
+// checked the person is a member).
+func (s *Service) PutAttachment(ctx context.Context, p Person, room int64, data []byte) (int64, error) {
+	if err := checkAttachment(data); err != nil {
+		return 0, err
 	}
 	return store.New(s.d.Pool).TalkPutAttachment(ctx, store.TalkPutAttachmentParams{RoomID: room, UploaderID: &p.ID, Data: data})
 }
 
-// Attachment gives a room's sealed attachment.
+// Attachment gives a room's sealed attachment. One of a chat another
+// server numbers is fetched from there the first time (farfiles.go).
 func (s *Service) Attachment(ctx context.Context, room, id int64) ([]byte, error) {
-	b, err := store.New(s.d.Pool).TalkAttachment(ctx, store.TalkAttachmentParams{ID: id, RoomID: room})
+	a, err := store.New(s.d.Pool).TalkAttachment(ctx, store.TalkAttachmentParams{ID: id, RoomID: room})
 	if db.NotFound(err) {
 		return nil, ErrNoUpload
 	}
-	return b, err
+	if err == nil && len(a.Data) == 0 {
+		return s.fetchFar(ctx, room, id, a.HostID)
+	}
+	return a.Data, err
 }
 
 // MediaKinds are the chat details' sections a message can be listed in

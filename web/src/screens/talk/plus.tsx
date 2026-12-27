@@ -92,8 +92,8 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
     { label: 'Create a thread', icon: 'comment', hidden: !onThread, run: () => onThread?.() },
     { label: 'Smart picker', icon: 'embed', run: choose('picker') },
   ]
-  // With people of another server only words go, for now.
-  const offered = room.far ? actions.filter((a) => a !== 'sep' && a.label === 'Create a thread') : actions
+  // What the smart picker finds is this server's own, for its people.
+  const offered = room.far ? actions.slice(0, -1) : actions
   const props = { folder, onClose: done }
   return (
     <>

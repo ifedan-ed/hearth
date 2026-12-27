@@ -38,6 +38,8 @@ func (s *Server) MountOCM(mux Mux) {
 	mux.HandleFunc("POST /ocm/people", s.ocmPeople)
 	mux.HandleFunc("POST /ocm/talk/update", s.ocmTalk((*talk.Service).Updated))
 	mux.HandleFunc("POST /ocm/talk/say", s.ocmTalk((*talk.Service).Said))
+	mux.HandleFunc("POST /ocm/talk/file", s.ocmTalkFile)
+	mux.HandleFunc("POST /ocm/talk/attach", s.ocmTalkAttach)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -139,4 +141,36 @@ func (s *Server) ocmTalk(answer func(*talk.Service, context.Context, ocm.Request
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
+}
+
+// ocmTalkFile gives another server an attachment of a chat it has a copy of.
+func (s *Server) ocmTalkFile(w http.ResponseWriter, r *http.Request) {
+	from, err := ocm.ReadBytes(r, 16<<10)
+	if err != nil || s.talk == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid JSON"})
+		return
+	}
+	data, err := s.talk.Fetched(r.Context(), from)
+	if err != nil {
+		s.ocmFail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+// ocmTalkAttach keeps an attachment somebody of another server puts in a
+// chat numbered here.
+func (s *Server) ocmTalkAttach(w http.ResponseWriter, r *http.Request) {
+	if s.talk == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "No Talk"})
+		return
+	}
+	id, err := s.talk.Attach(r.Context(), r.URL.Query(), func(limit int64) (ocm.Request, error) { return ocm.ReadBytes(r, limit) })
+	if err != nil {
+		s.ocmFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"id": id})
 }

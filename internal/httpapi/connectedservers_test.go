@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,14 +30,7 @@ func federated(c *config.Config) {
 // keys of their own.
 func twoServers(t *testing.T, tweak ...func(*config.Config)) (here, there *env, admins [2]*client) {
 	t.Helper()
-	pool, url := testenv.FreshDatabase(t)
-	if err := db.Migrate(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
-	there = newEnv(t, append(tweak, federated, func(c *config.Config) {
-		c.DatabaseURL = url
-		c.ValkeyURL = strings.TrimSuffix(os.Getenv("TEST_VALKEY_URL"), "/0") + "/1"
-	})...)
+	there = anotherServer(t, 1, tweak...)
 	here = newEnv(t, append(tweak, federated)...)
 	for i, e := range []*env{here, there} {
 		e.user("boss", true, "")
@@ -44,6 +38,20 @@ func twoServers(t *testing.T, tweak ...func(*config.Config)) (here, there *env, 
 		must(t, admins[i].signin("boss", pw), 200)
 	}
 	return here, there, admins
+}
+
+// anotherServer is one with a database and a cache (kv, its number) of its
+// own.
+func anotherServer(t *testing.T, kv int, tweak ...func(*config.Config)) *env {
+	t.Helper()
+	pool, url := testenv.FreshDatabase(t)
+	if err := db.Migrate(context.Background(), pool); err != nil {
+		t.Fatal(err)
+	}
+	return newEnv(t, append(tweak, federated, func(c *config.Config) {
+		c.DatabaseURL = url
+		c.ValkeyURL = strings.TrimSuffix(os.Getenv("TEST_VALKEY_URL"), "/0") + "/" + strconv.Itoa(kv)
+	})...)
 }
 
 // connect has an administrator add a server, and answers its id.

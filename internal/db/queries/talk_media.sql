@@ -31,10 +31,10 @@ DELETE FROM talk_stickers WHERE id = $1;
 SELECT mime, data FROM talk_stickers WHERE id = $1;
 
 -- name: TalkPutAttachment :one
-INSERT INTO talk_attachments (room_id, uploader_id, data) VALUES ($1, $2, $3) RETURNING id;
+INSERT INTO talk_attachments (room_id, uploader_id, data, host_id) VALUES ($1, $2, $3, $4) RETURNING id;
 
 -- name: TalkAttachment :one
-SELECT data FROM talk_attachments WHERE id = $1 AND room_id = $2;
+SELECT data, host_id FROM talk_attachments WHERE id = $1 AND room_id = $2;
 
 -- name: XkcdLatest :one
 SELECT coalesce(max(num), 0)::integer FROM xkcd_comics;

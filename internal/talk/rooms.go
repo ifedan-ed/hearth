@@ -32,8 +32,9 @@ func (s *Service) Authorize(ctx context.Context, uid, room int64) (Membership, e
 // Membership is what a member is in a room.
 type Membership struct {
 	Role string
-	// Far: people of other servers are in it (servers.go).
-	Far bool
+	// Far: people of other servers are in it (servers.go); Elsewhere: one of
+	// those servers numbers it.
+	Far, Elsewhere bool
 }
 
 // NewRoom is a room to make.
@@ -225,6 +226,9 @@ func (s *Service) RoomDetails(ctx context.Context, room int64) (Details, error) 
 	}
 	out := Details{Members: make([]Member, len(rows)), Guests: []Guest{}}
 	for i, r := range rows {
+		if r.DisplayName == "" {
+			r.DisplayName = addressIn(r.Username)
+		}
 		out.Members[i] = Member{User: r.UserID, Username: r.Username, DisplayName: r.DisplayName, Guest: r.Kind == "guest",
 			Role: r.Role, ReadSeq: r.ReadSeq, Pending: !r.HasKeys && r.Kind != "remote"}
 	}
@@ -276,6 +280,22 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 		ids[i] = j.User
 	}
 	q := store.New(s.d.Pool)
+	far, err := q.TalkFarContacts(ctx, store.TalkFarContactsParams{UserID: p.ID, Ids: ids})
+	if err != nil {
+		return err
+	}
+	if len(far) > 0 {
+		if err := s.addFar(ctx, p, room, far); err != nil {
+			return err
+		}
+		of := func(id int64) bool {
+			return slices.ContainsFunc(far, func(f store.TalkFarContactsRow) bool { return f.ID == id })
+		}
+		joiners = slices.DeleteFunc(slices.Clone(joiners), func(j Joiner) bool { return of(j.User) })
+		if ids = slices.DeleteFunc(ids, of); len(ids) == 0 {
+			return nil
+		}
+	}
 	people, err := q.TalkPeople(ctx, ids)
 	if err != nil {
 		return err
@@ -292,6 +312,7 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 		fp[k.UserID] = k.Fingerprint
 	}
 	var everyone []int64
+	reach := false
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		r, err := q.TalkRoomForUpdate(ctx, room)
 		if err != nil {
@@ -299,6 +320,13 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 		}
 		if r.Kind != "group" {
 			return ErrNotAllowed
+		}
+		if reach = r.Far; reach {
+			for _, id := range ids {
+				if err := s.canFar(ctx, id); err != nil {
+					return err
+				}
+			}
 		}
 		for _, j := range joiners {
 			f, keyed := fp[j.User]
@@ -328,6 +356,9 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 		return err
 	}
 	s.publish(ctx, everyone, event{T: "room", Room: room})
+	if reach {
+		s.reach(room)
+	}
 	return nil
 }
 
@@ -340,9 +371,10 @@ func (s *Service) RemoveMember(ctx context.Context, p Person, role string, room,
 		return ErrNotAllowed
 	}
 	var everyone []int64
+	var r store.TalkRoom
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		r, err := q.TalkRoomForUpdate(ctx, room)
-		if err != nil {
+		var err error
+		if r, err = q.TalkRoomForUpdate(ctx, room); err != nil {
 			return orNoRoomIfMissing(err)
 		}
 		// Nobody leaves a direct chat or a Note to self.
@@ -370,6 +402,13 @@ func (s *Service) RemoveMember(ctx context.Context, p Person, role string, room,
 	}
 	s.publish(ctx, append(everyone, uid), event{T: "room", Room: room})
 	s.leftRoom(ctx, room, uid)
+	switch {
+	case r.Host != "":
+		s.sayLeft(ctx, r, s.addressHere(p.Username))
+		return s.dropCopy(ctx, room)
+	case r.Far:
+		s.reach(room)
+	}
 	return nil
 }
 
@@ -502,8 +541,12 @@ type RoomView struct {
 	// Pinned: the room has pinned messages (pins.go). A chat opened with
 	// none asks for no pins: opening a room stays one request.
 	Pinned bool `json:"pinned,omitempty"`
-	// Far: people of other servers are in the room. Calls, files, cards,
-	// polls, pins, bots and the Copilot are refused there (talk_only_here).
+	// Elsewhere: one of those servers is the chat's own (servers.go), where
+	// a group is named and its people are added and taken out.
+	Elsewhere bool `json:"elsewhere,omitempty"`
+	// Far: people of other servers are in the room. Calls, polls, pins, bots,
+	// the Copilot and cards of anything but a file shared with everybody in
+	// it are refused there (talk_only_here).
 	Far bool `json:"far,omitempty"`
 }
 
@@ -572,7 +615,7 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
 			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs-r.RemovedUnread), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
-			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned, Far: r.Far}
+			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned, Far: r.Far, Elsewhere: r.Elsewhere}
 		v.Cleared, v.UnreadMark, v.Removed = r.ClearedSeq, r.UnreadMark, r.Removed
 		if r.UnreadMark {
 			v.Unread = max(1, v.Unread)

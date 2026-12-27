@@ -75,6 +75,20 @@ func (q *Queries) TalkAddFollower(ctx context.Context, arg TalkAddFollowerParams
 	return err
 }
 
+const talkAddGone = `-- name: TalkAddGone :exec
+INSERT INTO talk_gone (server, room) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type TalkAddGoneParams struct {
+	Server string
+	Room   int64
+}
+
+func (q *Queries) TalkAddGone(ctx context.Context, arg TalkAddGoneParams) error {
+	_, err := q.db.Exec(ctx, talkAddGone, arg.Server, arg.Room)
+	return err
+}
+
 const talkAsking = `-- name: TalkAsking :many
 SELECT c.far_id, u.username, u.display_name, c.created_at FROM talk_contacts c JOIN users u ON u.id = c.far_id
 WHERE c.user_id = $1 AND c.state = 'waiting' ORDER BY c.created_at DESC LIMIT 100
@@ -111,6 +125,22 @@ func (q *Queries) TalkAsking(ctx context.Context, userID int64) ([]TalkAskingRow
 		return nil, err
 	}
 	return items, nil
+}
+
+const talkAttachmentHost = `-- name: TalkAttachmentHost :one
+SELECT host_id FROM talk_attachments WHERE id = $1 AND room_id = $2
+`
+
+type TalkAttachmentHostParams struct {
+	ID     int64
+	RoomID int64
+}
+
+func (q *Queries) TalkAttachmentHost(ctx context.Context, arg TalkAttachmentHostParams) (int64, error) {
+	row := q.db.QueryRow(ctx, talkAttachmentHost, arg.ID, arg.RoomID)
+	var host_id int64
+	err := row.Scan(&host_id)
+	return host_id, err
 }
 
 const talkContact = `-- name: TalkContact :one
@@ -199,6 +229,25 @@ func (q *Queries) TalkCreateFarDirect(ctx context.Context, arg TalkCreateFarDire
 	return id, err
 }
 
+const talkCreateFarGroup = `-- name: TalkCreateFarGroup :one
+INSERT INTO talk_rooms (kind, name, members, standard, rotate, far, host, host_room)
+VALUES ('group', $1, 0, true, false, true, $2, $3) RETURNING id
+`
+
+type TalkCreateFarGroupParams struct {
+	Name     string
+	Host     string
+	HostRoom int64
+}
+
+// A group another server numbers.
+func (q *Queries) TalkCreateFarGroup(ctx context.Context, arg TalkCreateFarGroupParams) (int64, error) {
+	row := q.db.QueryRow(ctx, talkCreateFarGroup, arg.Name, arg.Host, arg.HostRoom)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const talkDeleteContact = `-- name: TalkDeleteContact :exec
 DELETE FROM talk_contacts WHERE user_id = $1 AND far_id = $2
 `
@@ -238,52 +287,126 @@ func (q *Queries) TalkDropFollower(ctx context.Context, arg TalkDropFollowerPara
 	return err
 }
 
-const talkFarDirect = `-- name: TalkFarDirect :one
-SELECT r.host, r.host_room, r.last_seq, u.id AS far_id, u.username, coalesce(c.state, '')::text AS state, coalesce(c.told, true)::boolean AS told
-FROM talk_rooms r JOIN talk_members o ON o.room_id = r.id AND o.user_id <> $1
-JOIN users u ON u.id = o.user_id
-LEFT JOIN talk_contacts c ON c.user_id = $1 AND c.far_id = u.id
-WHERE r.id = $2 AND r.kind = 'direct' AND r.far
+const talkDropGone = `-- name: TalkDropGone :exec
+DELETE FROM talk_gone WHERE server = $1 AND room = $2
 `
 
-type TalkFarDirectParams struct {
+type TalkDropGoneParams struct {
+	Server string
+	Room   int64
+}
+
+func (q *Queries) TalkDropGone(ctx context.Context, arg TalkDropGoneParams) error {
+	_, err := q.db.Exec(ctx, talkDropGone, arg.Server, arg.Room)
+	return err
+}
+
+const talkFarAttachment = `-- name: TalkFarAttachment :one
+INSERT INTO talk_attachments (room_id, host_id, data) VALUES ($1, $2, '')
+ON CONFLICT (room_id, host_id) WHERE host_id <> 0 DO UPDATE SET host_id = EXCLUDED.host_id RETURNING id
+`
+
+type TalkFarAttachmentParams struct {
+	RoomID int64
+	HostID int64
+}
+
+// An attachment of a chat another server numbers, by its number there.
+func (q *Queries) TalkFarAttachment(ctx context.Context, arg TalkFarAttachmentParams) (int64, error) {
+	row := q.db.QueryRow(ctx, talkFarAttachment, arg.RoomID, arg.HostID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const talkFarChat = `-- name: TalkFarChat :one
+SELECT r.kind, r.host, r.host_room, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
+       (CASE WHEN r.kind = 'group' THEN 'accepted' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
+FROM talk_rooms r JOIN talk_members me ON me.room_id = r.id AND me.user_id = $1
+LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> $1
+LEFT JOIN users u ON u.id = o.user_id
+LEFT JOIN talk_contacts c ON c.user_id = $1 AND c.far_id = u.id
+WHERE r.id = $2 AND r.kind IN ('direct', 'group') AND r.far
+`
+
+type TalkFarChatParams struct {
 	UserID int64
 	RoomID int64
 }
 
-type TalkFarDirectRow struct {
+type TalkFarChatRow struct {
+	Kind     string
 	Host     string
 	HostRoom int64
 	LastSeq  int64
 	FarID    int64
-	Username string
 	State    string
 	Told     bool
 }
 
-// A direct chat with somebody of another server, as the person's send
-// needs it: where it is numbered, how far it goes, and the other person.
-func (q *Queries) TalkFarDirect(ctx context.Context, arg TalkFarDirectParams) (TalkFarDirectRow, error) {
-	row := q.db.QueryRow(ctx, talkFarDirect, arg.UserID, arg.RoomID)
-	var i TalkFarDirectRow
+// A chat with people of other servers, as a person's send needs it: where
+// it is numbered and how far it goes; for a direct one, the other person
+// and how the two stand (a group's people were all asked before).
+func (q *Queries) TalkFarChat(ctx context.Context, arg TalkFarChatParams) (TalkFarChatRow, error) {
+	row := q.db.QueryRow(ctx, talkFarChat, arg.UserID, arg.RoomID)
+	var i TalkFarChatRow
 	err := row.Scan(
+		&i.Kind,
 		&i.Host,
 		&i.HostRoom,
 		&i.LastSeq,
 		&i.FarID,
-		&i.Username,
 		&i.State,
 		&i.Told,
 	)
 	return i, err
 }
 
+const talkFarContacts = `-- name: TalkFarContacts :many
+SELECT u.id, u.username, p.server FROM talk_contacts c JOIN users u ON u.id = c.far_id JOIN talk_far_people p ON p.user_id = u.id
+WHERE c.user_id = $1 AND c.state = 'accepted' AND c.far_id = ANY($2::bigint[])
+`
+
+type TalkFarContactsParams struct {
+	UserID int64
+	Ids    []int64
+}
+
+type TalkFarContactsRow struct {
+	ID       int64
+	Username string
+	Server   string
+}
+
+// Those of the given people who are of other servers and chat with the
+// person: whom they may put in a group.
+func (q *Queries) TalkFarContacts(ctx context.Context, arg TalkFarContactsParams) ([]TalkFarContactsRow, error) {
+	rows, err := q.db.Query(ctx, talkFarContacts, arg.UserID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkFarContactsRow{}
+	for rows.Next() {
+		var i TalkFarContactsRow
+		if err := rows.Scan(&i.ID, &i.Username, &i.Server); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkFarMembers = `-- name: TalkFarMembers :many
-SELECT m.user_id, m.read_seq, u.username, u.display_name, u.kind FROM talk_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = $1
+SELECT m.user_id, m.role, m.read_seq, u.username, u.display_name, u.kind FROM talk_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = $1
 `
 
 type TalkFarMembersRow struct {
 	UserID      int64
+	Role        string
 	ReadSeq     int64
 	Username    string
 	DisplayName string
@@ -302,6 +425,7 @@ func (q *Queries) TalkFarMembers(ctx context.Context, roomID int64) ([]TalkFarMe
 		var i TalkFarMembersRow
 		if err := rows.Scan(
 			&i.UserID,
+			&i.Role,
 			&i.ReadSeq,
 			&i.Username,
 			&i.DisplayName,
@@ -310,6 +434,36 @@ func (q *Queries) TalkFarMembers(ctx context.Context, roomID int64) ([]TalkFarMe
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkFarMembersOf = `-- name: TalkFarMembersOf :many
+SELECT m.user_id FROM talk_members m JOIN talk_far_people p ON p.user_id = m.user_id WHERE m.room_id = $1 AND p.server = $2
+`
+
+type TalkFarMembersOfParams struct {
+	RoomID int64
+	Server string
+}
+
+// The people of a server in a chat.
+func (q *Queries) TalkFarMembersOf(ctx context.Context, arg TalkFarMembersOfParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkFarMembersOf, arg.RoomID, arg.Server)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -373,8 +527,69 @@ func (q *Queries) TalkFarPersonByID(ctx context.Context, id int64) (TalkFarPerso
 	return i, err
 }
 
+const talkFarWriters = `-- name: TalkFarWriters :many
+SELECT u.id AS user_id, u.username, u.display_name, u.kind, coalesce(m.read_seq, 0)::bigint AS read_seq, (m.user_id IS NOT NULL)::boolean AS member
+FROM users u LEFT JOIN talk_members m ON m.room_id = $1 AND m.user_id = u.id WHERE u.id = ANY($2::bigint[])
+`
+
+type TalkFarWritersParams struct {
+	RoomID int64
+	Ids    []int64
+}
+
+type TalkFarWritersRow struct {
+	UserID      int64
+	Username    string
+	DisplayName string
+	Kind        string
+	ReadSeq     int64
+	Member      bool
+}
+
+// The same for people who wrote in a chat, in it (member) or not any more.
+func (q *Queries) TalkFarWriters(ctx context.Context, arg TalkFarWritersParams) ([]TalkFarWritersRow, error) {
+	rows, err := q.db.Query(ctx, talkFarWriters, arg.RoomID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkFarWritersRow{}
+	for rows.Next() {
+		var i TalkFarWritersRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Kind,
+			&i.ReadSeq,
+			&i.Member,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkFillAttachment = `-- name: TalkFillAttachment :exec
+UPDATE talk_attachments SET data = $1 WHERE id = $2 AND data = ''
+`
+
+type TalkFillAttachmentParams struct {
+	Data []byte
+	ID   int64
+}
+
+func (q *Queries) TalkFillAttachment(ctx context.Context, arg TalkFillAttachmentParams) error {
+	_, err := q.db.Exec(ctx, talkFillAttachment, arg.Data, arg.ID)
+	return err
+}
+
 const talkFollower = `-- name: TalkFollower :one
-SELECT room_id, server, sent_seq, tries, next_at FROM talk_followers WHERE room_id = $1 AND server = $2
+SELECT room_id, server, sent_seq, tries, next_at, sent_rev FROM talk_followers WHERE room_id = $1 AND server = $2
 `
 
 type TalkFollowerParams struct {
@@ -391,6 +606,7 @@ func (q *Queries) TalkFollower(ctx context.Context, arg TalkFollowerParams) (Tal
 		&i.SentSeq,
 		&i.Tries,
 		&i.NextAt,
+		&i.SentRev,
 	)
 	return i, err
 }
@@ -412,11 +628,12 @@ func (q *Queries) TalkFollowerAway(ctx context.Context, arg TalkFollowerAwayPara
 }
 
 const talkFollowerHas = `-- name: TalkFollowerHas :exec
-UPDATE talk_followers SET sent_seq = $1, tries = 0, next_at = now() WHERE room_id = $2 AND server = $3
+UPDATE talk_followers SET sent_seq = $1, sent_rev = $2, tries = 0, next_at = now() WHERE room_id = $3 AND server = $4
 `
 
 type TalkFollowerHasParams struct {
 	Seq    int64
+	Rev    int64
 	RoomID int64
 	Server string
 }
@@ -424,12 +641,17 @@ type TalkFollowerHasParams struct {
 // How far a server says it has the chat; it answered, so nothing is
 // waited for.
 func (q *Queries) TalkFollowerHas(ctx context.Context, arg TalkFollowerHasParams) error {
-	_, err := q.db.Exec(ctx, talkFollowerHas, arg.Seq, arg.RoomID, arg.Server)
+	_, err := q.db.Exec(ctx, talkFollowerHas,
+		arg.Seq,
+		arg.Rev,
+		arg.RoomID,
+		arg.Server,
+	)
 	return err
 }
 
 const talkFollowers = `-- name: TalkFollowers :many
-SELECT room_id, server, sent_seq, tries, next_at FROM talk_followers WHERE room_id = $1
+SELECT room_id, server, sent_seq, tries, next_at, sent_rev FROM talk_followers WHERE room_id = $1
 `
 
 func (q *Queries) TalkFollowers(ctx context.Context, roomID int64) ([]TalkFollower, error) {
@@ -447,6 +669,7 @@ func (q *Queries) TalkFollowers(ctx context.Context, roomID int64) ([]TalkFollow
 			&i.SentSeq,
 			&i.Tries,
 			&i.NextAt,
+			&i.SentRev,
 		); err != nil {
 			return nil, err
 		}
@@ -460,7 +683,7 @@ func (q *Queries) TalkFollowers(ctx context.Context, roomID int64) ([]TalkFollow
 
 const talkFollowersBehind = `-- name: TalkFollowersBehind :many
 SELECT f.room_id, f.server FROM talk_followers f JOIN talk_rooms r ON r.id = f.room_id
-WHERE f.next_at <= now() AND f.sent_seq < r.last_seq ORDER BY f.server, f.next_at LIMIT 500
+WHERE f.next_at <= now() AND (f.sent_seq < r.last_seq OR r.kind = 'group' AND f.sent_rev < r.rev) ORDER BY f.server, f.next_at LIMIT 500
 `
 
 type TalkFollowersBehindRow struct {
@@ -489,6 +712,64 @@ func (q *Queries) TalkFollowersBehind(ctx context.Context) ([]TalkFollowersBehin
 	return items, nil
 }
 
+const talkGone = `-- name: TalkGone :many
+SELECT server, room FROM talk_gone WHERE next_at <= now() ORDER BY server, next_at LIMIT 500
+`
+
+type TalkGoneRow struct {
+	Server string
+	Room   int64
+}
+
+func (q *Queries) TalkGone(ctx context.Context) ([]TalkGoneRow, error) {
+	rows, err := q.db.Query(ctx, talkGone)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkGoneRow{}
+	for rows.Next() {
+		var i TalkGoneRow
+		if err := rows.Scan(&i.Server, &i.Room); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkGoneAway = `-- name: TalkGoneAway :exec
+UPDATE talk_gone SET tries = tries + 1, next_at = now() + make_interval(secs => least(900, 10 * power(2, least(tries, 7))))
+WHERE server = $1 AND room = $2
+`
+
+type TalkGoneAwayParams struct {
+	Server string
+	Room   int64
+}
+
+func (q *Queries) TalkGoneAway(ctx context.Context, arg TalkGoneAwayParams) error {
+	_, err := q.db.Exec(ctx, talkGoneAway, arg.Server, arg.Room)
+	return err
+}
+
+const talkHasRev = `-- name: TalkHasRev :exec
+UPDATE talk_rooms SET rev = greatest(rev, $1) WHERE id = $2 AND host <> ''
+`
+
+type TalkHasRevParams struct {
+	Rev int64
+	ID  int64
+}
+
+func (q *Queries) TalkHasRev(ctx context.Context, arg TalkHasRevParams) error {
+	_, err := q.db.Exec(ctx, talkHasRev, arg.Rev, arg.ID)
+	return err
+}
+
 const talkKnowFarPerson = `-- name: TalkKnowFarPerson :exec
 WITH u AS (UPDATE users SET display_name = left($3::text, 128), updated_at = now() WHERE id = $2 AND kind = 'remote' AND display_name <> left($3::text, 128))
 UPDATE talk_far_people SET account = $1 WHERE user_id = $2 AND account <> $1
@@ -503,6 +784,21 @@ type TalkKnowFarPersonParams struct {
 // What their server says of them: the name shown, and the account.
 func (q *Queries) TalkKnowFarPerson(ctx context.Context, arg TalkKnowFarPersonParams) error {
 	_, err := q.db.Exec(ctx, talkKnowFarPerson, arg.Account, arg.ID, arg.DisplayName)
+	return err
+}
+
+const talkMemberRoleSet = `-- name: TalkMemberRoleSet :exec
+UPDATE talk_members SET role = $1 WHERE room_id = $2 AND user_id = $3 AND role <> $1
+`
+
+type TalkMemberRoleSetParams struct {
+	Role   string
+	RoomID int64
+	UserID int64
+}
+
+func (q *Queries) TalkMemberRoleSet(ctx context.Context, arg TalkMemberRoleSetParams) error {
+	_, err := q.db.Exec(ctx, talkMemberRoleSet, arg.Role, arg.RoomID, arg.UserID)
 	return err
 }
 
@@ -571,6 +867,28 @@ func (q *Queries) TalkNameFarPerson(ctx context.Context, arg TalkNameFarPersonPa
 	return err
 }
 
+const talkNextRev = `-- name: TalkNextRev :one
+UPDATE talk_rooms SET rev = rev + 1 WHERE id = $1 RETURNING rev
+`
+
+// The next change of a group, said to a server before it is made.
+func (q *Queries) TalkNextRev(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, talkNextRev, id)
+	var rev int64
+	err := row.Scan(&rev)
+	return rev, err
+}
+
+const talkNotFar = `-- name: TalkNotFar :exec
+UPDATE talk_rooms r SET far = false WHERE r.id = $1 AND r.kind = 'group' AND r.host = '' AND NOT EXISTS (SELECT 1 FROM talk_followers f WHERE f.room_id = r.id)
+`
+
+// Nobody of another server is left in a group numbered here.
+func (q *Queries) TalkNotFar(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, talkNotFar, id)
+	return err
+}
+
 const talkOwnWritten = `-- name: TalkOwnWritten :many
 SELECT m.client_id, m.body FROM talk_messages m WHERE m.room_id = $1 AND m.sender_id = $2 AND m.kind = 1 AND m.ref = 0
   AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = m.room_id AND d.ref = m.seq AND d.kind = 3) ORDER BY m.seq
@@ -629,19 +947,24 @@ WITH f AS (
     WHERE m.user_id = $1 AND r.id = m.room_id AND r.kind = 'direct' AND f.room_id = r.id
 ), c AS (
     DELETE FROM talk_contacts WHERE far_id = $1
+), g AS (
+    DELETE FROM talk_members m USING talk_rooms r WHERE m.user_id = $1 AND r.id = m.room_id AND r.kind = 'group' RETURNING m.room_id
+), n AS (
+    UPDATE talk_rooms r SET members = r.members - 1, rev = r.rev + (r.host = '')::int FROM g WHERE r.id = g.room_id
 )
 UPDATE users u SET username = u.username || '#' || u.id::text WHERE u.id = $1 AND u.kind = 'remote'
 `
 
 // The address is somebody else's now: the person it was keeps their row,
-// for what they wrote, under a name no address is, and is nobody's contact.
+// for what they wrote, under a name no address is, is nobody's contact and
+// in no group.
 func (q *Queries) TalkRetireFarPerson(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, talkRetireFarPerson, id)
 	return err
 }
 
 const talkRoomByHost = `-- name: TalkRoomByHost :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far FROM talk_rooms WHERE host = $1 AND host_room = $2
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev FROM talk_rooms WHERE host = $1 AND host_room = $2
 `
 
 type TalkRoomByHostParams struct {
@@ -677,6 +1000,7 @@ func (q *Queries) TalkRoomByHost(ctx context.Context, arg TalkRoomByHostParams) 
 		&i.Host,
 		&i.HostRoom,
 		&i.Far,
+		&i.Rev,
 	)
 	return i, err
 }
@@ -701,6 +1025,15 @@ func (q *Queries) TalkSetContact(ctx context.Context, arg TalkSetContactParams) 
 		arg.UserID,
 		arg.FarID,
 	)
+	return err
+}
+
+const talkSetFar = `-- name: TalkSetFar :exec
+UPDATE talk_rooms SET far = true WHERE id = $1
+`
+
+func (q *Queries) TalkSetFar(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, talkSetFar, id)
 	return err
 }
 

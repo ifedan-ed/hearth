@@ -152,7 +152,8 @@ export const CAN_VIEW = 1
 export const CAN_EDIT = 1 | 2
 
 // shareWithMembers shares a file of the person's with every member of the
-// chat but them. On retry, keep existing grants without widening them.
+// chat but them, and gives the share of each of another server, by address.
+// On retry, keep existing grants without widening them.
 export async function shareWithMembers(room: number, item: FileItem, permissions = CAN_VIEW) {
   // The server checks the selection before granting access. A response
   // check alone would leave a different file shared at the old path.
@@ -160,22 +161,34 @@ export async function shareWithMembers(room: number, item: FileItem, permissions
   if (!Number.isSafeInteger(expectedFileId) || expectedFileId <= 0) throw new Error('Message not sent. Choose the file again.')
   const d = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`)
   const others = d.members.filter((m) => m.user !== me())
+  // Somebody of another server is named by their address, an @ before it.
+  const address = (m: (typeof others)[number]) => (m.username.startsWith('@') ? m.username.slice(1) : '')
+  const shares: Record<string, string> = {}
   const grants = await Promise.allSettled(others.map((m) =>
-    api<Schemas['Share']>('POST', '/shares', { path, expectedFileId, type: 'user', withId: m.user, permissions })))
+    api<Schemas['Share']>('POST', '/shares', { path, expectedFileId, permissions, ...(address(m) ? { type: 'remote', with: address(m) } : { type: 'user', withId: m.user }) })))
   const covers = (s: Schemas['Share']) => s.fileId === item.id && (s.permissions & permissions) === permissions &&
     (!s.expiresAt || Date.parse(s.expiresAt) > Date.now())
   let existing: Schemas['Share'][] | undefined
   for (const [i, grant] of grants.entries()) {
-    if (grant.status === 'fulfilled' && covers(grant.value)) continue
+    const far = address(others[i])
+    if (grant.status === 'fulfilled' && covers(grant.value)) {
+      if (far) shares[far] = String(grant.value.id)
+      continue
+    }
     if (grant.status === 'rejected' && grant.reason instanceof ApiError && grant.reason.code === 'share_file_changed') {
       throw new Error('Message not sent. A different file is at that location. Choose the file again.')
     }
     if (grant.status === 'rejected' && grant.reason instanceof ApiError && grant.reason.code === 'share_exists') {
       existing ??= (await api<Schemas['SharesOutputBody']>('GET', `/shares?path=${encodeURIComponent(path)}`)).shares
-      if (existing.some((s) => s.type === 'user' && s.withId === others[i].user && covers(s))) continue
+      const had = existing.find((s) => (far ? s.type === 'remote' && s.with.toLowerCase() === far : s.type === 'user' && s.withId === others[i].user) && covers(s))
+      if (had) {
+        if (far) shares[far] = String(had.id)
+        continue
+      }
     }
     throw new Error('Message not sent. Could not share with everyone. Some people may already have access.')
   }
+  return shares
 }
 
 // kindOf is how a card of this file opens.
@@ -188,8 +201,8 @@ function cardKind(item: FileItem): Card['kind'] {
 // shareIntoChat shares a file with the chat's members and sends its card.
 // permissions: CAN_EDIT for a file made for the chat.
 export async function shareIntoChat(room: number, item: FileItem, thread = 0, permissions = CAN_VIEW) {
-  await shareWithMembers(room, item, permissions)
-  const card: Card = { kind: cardKind(item), title: item.name, sub: fileSize(item.size), url: `/files/id/${item.id}`, file: item.id, mime: item.mime, path: item.path, by: me() }
+  const shares = await shareWithMembers(room, item, permissions)
+  const card: Card = { kind: cardKind(item), title: item.name, sub: fileSize(item.size), url: `/files/id/${item.id}`, file: item.id, mime: item.mime, path: item.path, by: me(), ...(Object.keys(shares).length ? { shares } : {}) }
   await send(room, '', { card }, undefined, thread)
 }
 
