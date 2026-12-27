@@ -50,7 +50,7 @@ Across the top of the workspace are:
 - Back, which names where it leads (Back to Files, Back to Talk): to where
   you opened the PDF, as you left it. Then the file's name, and on the right
   Read (opens the PDF in the [Reader](reader.md)), Sign, Save, Print and
-  Download.
+  Download. The arrow next to Save has Save as a copy.
 - The toolbar. Its first group sets what a click on a page does: Select
   and fill in, Highlight, Draw, Text box, Stamp, Comment and Tick or cross.
   The second group opens a panel on the right with Pages, Search, Edit text and
@@ -60,8 +60,8 @@ Across the top of the workspace are:
 
 On a phone the tools fit in one row: Select and fill in, Edit text and
 pictures, Annotate (Highlight, Draw, Text box, Stamp, Comment and Tick or cross), Sign,
-Pages, More and Save. More holds the other panels, Undo and Redo, the
-page number and zoom, Read, Print and Download. The page you are on and the
+Pages, More and Save. More holds the other panels, Undo and Redo, Save
+as a copy, the page number and zoom, Read, Print and Download. The page you are on and the
 page count show in the corner of the pages. Panels open as sheets from
 the bottom of the screen. In the Hearth app, the app's own bar shows the
 file's name.
@@ -136,6 +136,25 @@ prepare: the dialog counts the pages, and Cancel stops it.
 
 Print is also in Files' viewer, in [Read](reader.md) under More, and
 where Hearth opens a PDF from a message, a card or a public link.
+
+## Saving a copy
+
+Save writes your changes into the file, and the earlier one stays under
+Versions. To leave the file as it is and put the changes in a new one:
+
+1. Click the arrow next to Save, then Save as a copy. On a phone, open
+   More, then Save as a copy.
+2. Hearth saves everything you have not saved yet to "name (copy).pdf" in
+   the same folder, and opens it. What you do next goes into the copy.
+
+What you already saved before is in the original too.
+
+On a form you may only read, you can still type your answers, and Save as
+a copy stands in place of Save. It is there where you may add files to
+the folder and change them. With one PDF shared with you as a guest, you can only save into
+the file itself.
+
+![Save as a copy, under the arrow next to Save.](../images/pdf-save-copy.png)
 
 ## Adding comments and markup
 
@@ -565,13 +584,18 @@ Going back with unsaved edits asks whether to discard them.
 4. Under 3. Certificate, choose My own certificate, My certificate from
    Hearth, or None: the picture only. With a certificate you can add a
    reason.
-5. Tick Save as a copy to keep the original as it is. If you cannot
-   change the original, Hearth selects this option for you. Otherwise
-   leaving it unticked replaces the file and keeps the original as a version.
-6. Click Sign. Hearth opens the saved PDF at the page you signed. If
-   you chose a copy, the file name at the top shows the new copy.
+5. Save as a copy is ticked: the signed PDF is saved next to the
+   original as "name (signed).pdf", and the original stays as it is.
+   Untick it to sign the file itself. The unsigned one then stays under
+   Versions.
+6. Click Sign. Hearth opens the signed PDF at the page you signed. For a
+   copy, the file name at the top shows the new name.
 
-Saving a copy requires permission to create files in the same folder.
+If you may not change the original, only a copy can be saved. If you may
+change it but not add files to its folder, as when only that one file is
+shared with you as a guest, you sign the file itself and there is no
+Save as a copy. If you may do neither, Sign is not available.
+
 If saving fails, your signature stays in place while you resolve the
 problem and try again.
 

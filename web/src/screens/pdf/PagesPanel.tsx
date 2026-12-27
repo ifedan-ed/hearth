@@ -149,12 +149,13 @@ export default function PagesPanel(props: PanelProps) {
           {tool === 'fit' && <FitForm {...props} picked={sel} onDone={() => setTool(null)} />}
         </Suspense>
       )}
-      <div className="pdf-row wrap">
-        <Button icon="copy" disabled={!info.canCreate} onClick={async () => {
+      {/* What makes a new file is for a folder that takes one. */}
+      {info.canCreate && <div className="pdf-row wrap">
+        <Button icon="copy" onClick={async () => {
           try { if (await props.saved()) made((await pdfApi.extract(info.id, target)).files, 'Made') } catch (e) { setError(e) }
         }}>Copy to new PDF</Button>
-        <Button icon="split" disabled={!info.canCreate || n < 2} onClick={() => setSplitting(true)}>Split…</Button>
-      </div>
+        <Button icon="split" disabled={n < 2} onClick={() => setSplitting(true)}>Split…</Button>
+      </div>}
       <ErrorText error={error} />
       <div className="pdf-thumbs-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Insert after page ${zone.over || Math.max(...target)}`} />}

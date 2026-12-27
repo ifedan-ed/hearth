@@ -41,6 +41,8 @@ export const pdfApi = {
   save: (id: number, etag: string, data: Uint8Array, appendAt = 0) =>
     api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}${appendAt ? `&append=${appendAt}` : ''}`, undefined,
       { raw: data as BodyInit, type: appendAt ? 'application/octet-stream' : 'application/pdf' }),
+  // copy makes "name (copy).pdf" next to the version etag names.
+  copy: (id: number, etag: string) => api<PDFDoc>('POST', `/pdf/${id}/copy`, { etag }),
   edit: (id: number, etag: string, ops: PDFOp[], agreed?: Agreed) =>
     api<PDFDoc>('POST', `/pdf/${id}/edit`, { etag, ops: withAgreed(ops, agreed), breakSignatures: agreed?.breakSignatures }),
   undo: (id: number, etag: string, undo: PDFUndo) => api<PDFDoc>('POST', `/pdf/${id}/undo`, { etag, undo }),

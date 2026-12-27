@@ -31,6 +31,7 @@ import type { BlockSave } from './textedit/TextLayer'
 import type { TextBlock } from './textedit/model'
 import { reveal, useEditMode, type EditMode } from './EditMode'
 import { PhoneTools, type PhoneItem } from './PhoneTools'
+import { RowMenu } from '../../ui/rowmenu'
 import { holdFields, mark, review, ruleSet, watch, type RuleSet } from './fill'
 import { onFormField } from './widgets'
 import { useMedia, usePhone } from '../../lib/media'
@@ -140,9 +141,17 @@ const modeKind: Partial<Record<Mode, Kind>> = {
 // And each panel that is for changing the file (the others also read).
 const panelKind: Partial<Record<Panel, Kind>> = { edit: 'edit', forms: 'form', redact: 'content' }
 
-export default function Workspace({ path }: ScreenProps) {
-  const id = Number(path.split('/')[2])
+// moved tells the screen (Screen.tsx) that this workspace goes on at
+// another address: Save as a copy.
+export default function Workspace({ path, moved }: ScreenProps & { moved: (to: string) => void }) {
   const [info, setInfo] = useState<PDFInfo | null>(null)
+  // The PDF on screen: the address's, or the copy it went on in.
+  const id = info?.id ?? Number(path.split('/')[2])
+  // file is the one changes are written to now, for what runs across
+  // renders: a Save as a copy turns to the copy with its first write.
+  const file = useRef(id)
+  // copying: a Save as a copy under way, with the copy once it is made.
+  const copying = useRef<{ made?: PDFDoc } | null>(null)
   const [error, setError] = useState<unknown>(null)
   const box = useRef<HTMLDivElement>(null)
   const [surface, setSurface] = useState<Surface | null>(null)
@@ -388,7 +397,7 @@ export default function Workspace({ path }: ScreenProps) {
       setError(e)
     }
   }, [id])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [])
   useTitle(info?.name)
 
   // Where the document's bytes are: first from the file's own entry, asked
@@ -401,13 +410,15 @@ export default function Workspace({ path }: ScreenProps) {
     let gone = false
     filesApi.byId(id).then((it) => { if (!gone) setSrc((cur) => cur ?? { path: it.path, etag: it.etag }) }, () => {})
     return () => { gone = true }
-  }, [id])
-  useEffect(() => {
-    if (info && !info.locked) setSrc((cur) => (cur?.path === info.path && cur.etag === info.etag ? cur : { path: info.path, etag: info.etag }))
-  }, [info?.path, info?.etag, info?.locked])
+  }, [])
   // The version the document on screen was opened at (what a Save of it
   // is made from).
   const docETag = useRef<string | null>(null)
+  useEffect(() => {
+    // (A copy just made is what is on screen already: drawn anew, what is
+    // not saved yet would be gone.)
+    if (info && !info.locked && info.etag !== docETag.current) setSrc((cur) => (cur?.path === info.path && cur.etag === info.etag ? cur : { path: info.path, etag: info.etag }))
+  }, [info?.path, info?.etag, info?.locked])
 
   // The document, opened again whenever its version changes.
   const locked = !!info?.locked
@@ -620,6 +631,33 @@ export default function Workspace({ path }: ScreenProps) {
   const latest = useRef<string | undefined>(undefined)
   if (info && latest.current === undefined) latest.current = info.etag
   useEffect(() => { if (info?.etag) latest.current = info.etag }, [info?.etag])
+  // target makes the copy a Save as a copy goes on in, just before its
+  // first write: byte for byte the version on screen, so every way of
+  // saving then works on it as on the PDF itself. Nothing to do otherwise.
+  const target = async () => {
+    const c = copying.current
+    if (!c || c.made) return
+    // What pdf.js holds belongs to the version on screen; a change made a
+    // moment ago may not be drawn yet.
+    const from = (dirtyNow.current && docETag.current) || latest.current || ''
+    let d: PDFDoc
+    try {
+      d = await pdfApi.copy(file.current, from)
+    } catch (e) {
+      // Somebody saved the PDF since: the copy is made of theirs, and given
+      // the version on screen, which the changes belong to.
+      if (!(e instanceof ApiError) || e.code !== 'precondition' || !docNow.current) throw e
+      const theirs = await pdfApi.copy(file.current, (await pdfApi.open(file.current)).etag)
+      d = { ...theirs, ...await pdfApi.save(theirs.id, theirs.etag, await docNow.current.getData()) }
+    }
+    c.made = d
+    file.current = d.id
+    latest.current = d.etag
+    if (docETag.current === from) docETag.current = d.etag
+    // The changes before it are the original's to undo.
+    setUndos(() => [])
+    setRedos(() => [])
+  }
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const changes = useRef(0)
   //
@@ -650,13 +688,14 @@ export default function Workspace({ path }: ScreenProps) {
       if (!fresh && dirtyNow.current && !(await saveNow.current({ quiet: true, ask: false }))) return false
       setBusy(true)
       try {
+        await target()
         const d = await fn(latest.current, agreed)
         latest.current = d.etag
         const n = ++changes.current
         keepView()
         setInfo((cur) => (cur ? { ...cur, ...d } : cur))
         // The full description, unless another change came first.
-        void pdfApi.open(id).then((fresh) => { if (n === changes.current) setInfo(fresh) }, () => {})
+        void pdfApi.open(file.current).then((fresh) => { if (n === changes.current) setInfo(fresh) }, () => {})
         return true
       } catch (e) {
         if (e instanceof ApiError && refuse?.(e)) return false
@@ -695,7 +734,7 @@ export default function Workspace({ path }: ScreenProps) {
   const change = async (ops: PDFOp[], o: { redo?: boolean; agreed?: Agreed; refuse?: (e: ApiError) => boolean } = {}): Promise<boolean> => {
     let made: { d: PDFDoc; agreed: Agreed; before: string } | null = null
     const ok = await apply(async (etag, agreed) => {
-      const d = await pdfApi.edit(id, etag, ops, agreed)
+      const d = await pdfApi.edit(file.current, etag, ops, agreed)
       made = { d, agreed, before: etag }
       return d
     }, o.refuse, o.agreed)
@@ -736,7 +775,7 @@ export default function Workspace({ path }: ScreenProps) {
     if (!s || latest.current !== s.after) return
     editMode.clear()
     let back = ''
-    if (await apply(async (etag) => { const d = await pdfApi.undo(id, etag, s.undo); back = d.etag; return d })) {
+    if (await apply(async (etag) => { const d = await pdfApi.undo(file.current, etag, s.undo); back = d.etag; return d })) {
       // The file is now byte for byte the version the step before made,
       // under a new version tag: that step's undo applies to it (a second
       // Undo was refused before, as the tags differed).
@@ -762,13 +801,13 @@ export default function Workspace({ path }: ScreenProps) {
     // block is open to say it at).
     if (!done) {
       setRedos((r) => [...r, s])
-      if (refused) setError(new Error(refused))
+      if (refused) setError(new ApiError(0, 'refused', refused))
     }
   }
   // resave adds a Save's bytes again (its redo), as an undoable step.
   const resave = async (a: Appended): Promise<boolean> => {
     let made: PDFDoc | null = null
-    const ok = await apply(async (etag) => (made = await pdfApi.save(id, etag, a.tail, a.at)))
+    const ok = await apply(async (etag) => (made = await pdfApi.save(file.current, etag, a.tail, a.at)))
     const d = made as PDFDoc | null
     if (ok && d?.undo) setUndos((u) => [...u, { undo: d.undo!, redo: a, agreed: {}, after: d.etag }])
     return ok
@@ -834,12 +873,13 @@ export default function Workspace({ path }: ScreenProps) {
       await leaveEditing()
       const data = await doc.saveDocument()
       keepView()
+      await target()
       // The version on screen (the one pdf.js's bytes are of): a file
       // changed meanwhile is refused, never overwritten.
       const at = docETag.current ?? info.etag
       const original = await doc.getData()
       const tail = appended(original, data)
-      const d = tail ? await pdfApi.save(id, at, tail, original.length) : await pdfApi.save(id, at, data)
+      const d = tail ? await pdfApi.save(file.current, at, tail, original.length) : await pdfApi.save(file.current, at, data)
       latest.current = d.etag
       // What the editors held is in the file now (and its step is the
       // server's to undo).
@@ -850,7 +890,8 @@ export default function Workspace({ path }: ScreenProps) {
       else setUndos(() => [])
       setRedos(() => [])
       setInfo({ ...info, ...d })
-      if (!o.quiet) toast('Saved')
+      if (!o.quiet && !copying.current) toast('Saved')
+      setError(null)
       return true
     } catch (e) {
       // pdf.js counts its changes as saved once it has written them; they
@@ -1082,6 +1123,38 @@ export default function Workspace({ path }: ScreenProps) {
     }
     setContinuing(false)
   }
+  // Save as a copy saves everything Save does into a new file next to this
+  // one and goes on in it; the original and its versions stay as they are.
+  // What is refused once the copy is there (a question answered no) stays
+  // on screen, unsaved, over the copy.
+  const [saveMenu, setSaveMenu] = useState<{ x: number; y: number } | null>(null)
+  const saveCopy = async () => {
+    if (working || !doc) return
+    const c: { made?: PDFDoc } = copying.current = {}
+    setError(null)
+    setContinuing(true)
+    let all = false
+    try {
+      all = !(pending || dirtyNow.current) || await saveAll()
+      // Nothing was waiting: the copy alone.
+      if (all) await target()
+    } catch (e) {
+      all = false
+      setError(e)
+    }
+    copying.current = null
+    if (!box.current) return
+    const d = c.made
+    if (d) {
+      setInfo((cur) => (cur && cur.id !== d.id ? { ...cur, ...d } : cur))
+      setRecognising(false)
+      const to = `/pdf/${d.id}`
+      moved(to)
+      navigate(to, true, true)
+      if (all) toast(`Saved as ${d.name}`)
+    }
+    setContinuing(false)
+  }
   // Print opens the dialog (print/Print.tsx). What pdf.js holds and is not
   // saved (a highlight, a typed value) is printed as it is on screen,
   // unsaved, so a form one can only read is filled in and printed. What
@@ -1171,7 +1244,8 @@ export default function Workspace({ path }: ScreenProps) {
     { id: 'search', icon: 'search', label: 'Search' },
     { id: 'edit', icon: 'editText', label: 'Edit text and pictures', edit: true },
     { id: 'forms', icon: 'formField', label: 'Prepare form', edit: true },
-    { id: 'redact', icon: 'redact', label: 'Redact' },
+    // (A redacted PDF is a new file.)
+    ...(!info || info.canCreate ? [{ id: 'redact' as Panel, icon: 'redact' as IconName, label: 'Redact' }] : []),
     { id: 'document', icon: 'info', label: 'Document' },
     { id: 'tools', icon: 'more', label: 'More tools' },
   ]
@@ -1189,6 +1263,17 @@ export default function Workspace({ path }: ScreenProps) {
   const saveButton = info && canEdit && (narrow && (tiny || (!roomy && outline.length > 0))
     ? <button type="button" className="pdf-tool pdf-save-icon" aria-label="Save" title="Save" aria-busy={saving || busy} disabled={!pending || working} onClick={saveAll}><Icon name="save" size={20} /></button>
     : <Button kind="primary" icon="save" className="pdf-save" busy={saving || (narrow && busy)} disabled={!pending || working} aria-label="Save" onClick={saveAll}>Save</Button>
+  )
+  // Save as a copy, where a file can be made and changed next to this one: beside Save
+  // (under More on a phone), or in its place on a form one may only read,
+  // whose answers can be typed but not saved into it.
+  const readForm = !canEdit && !!info?.fields && !noFill
+  const canCopy = !!info?.canCopy && info.editable && !info.locked && (canEdit || readForm)
+  const copyOff = !doc || working || (readForm && !pending)
+  const copyButton = canCopy && (readForm
+    ? <Button kind="primary" icon="save" className="pdf-save" disabled={copyOff} onClick={() => void saveCopy()}>Save as a copy</Button>
+    : <IconButton icon="chevronDown" label="Save options" aria-haspopup="menu" aria-expanded={!!saveMenu} disabled={copyOff}
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSaveMenu({ x: r.left, y: r.bottom + 4 }) }} />
   )
   const badges = (
     <>
@@ -1224,9 +1309,11 @@ export default function Workspace({ path }: ScreenProps) {
   // for it and goes under More.
   const requesting = requestHref(id)
   const sign: PhoneItem = { label: 'Sign', icon: 'signature', run: () => void openNext(`/pdf/signing/sign?file=${id}`) }
-  const signInMore = cramped && canEdit && outline.length > 0
+  // Signing writes the file or a copy next to it: one of the two.
+  const maySign = !info || info.canEdit || info.canCreate
+  const signInMore = maySign && cramped && canEdit && outline.length > 0
   const phoneAfter: PhoneItem[] = [
-    ...(signInMore ? [] : [sign]),
+    ...(signInMore || !maySign ? [] : [sign]),
     ...(outline.length ? [panelItem('contents')] : []),
     panelItem('pages'),
   ]
@@ -1235,6 +1322,7 @@ export default function Workspace({ path }: ScreenProps) {
       { label: 'Undo', icon: 'undo' as IconName, disabled: !canUndo, run: () => void undo() },
       { label: 'Redo', icon: 'redo' as IconName, disabled: !canRedo, run: () => void redo() },
     ] : []),
+    ...(canCopy ? [{ label: 'Save as a copy', icon: 'copy' as IconName, disabled: copyOff, run: () => void saveCopy() }] : []),
     ...(signInMore ? [sign] : []),
     ...(info?.canShare ? [{ label: 'Request signatures', icon: 'send' as IconName, run: () => void openNext(requesting) }] : []),
     ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
@@ -1278,9 +1366,10 @@ export default function Workspace({ path }: ScreenProps) {
             {!narrow && badges}
             <span className="pdf-spacer" />
             {!narrow && info && offered('reader') && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`}><Icon name="read" size={20} /><span>Read</span></Link>}
-            {!narrow && info && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`}><Icon name="signature" size={20} /><span>Sign</span></Link>}
+            {!narrow && info && maySign && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`}><Icon name="signature" size={20} /><span>Sign</span></Link>}
             {!narrow && info?.canShare && <Link onClick={follow} className="btn btn-ghost pdf-link pdf-request" aria-label="Request signatures" title="Request signatures" href={requesting}><Icon name="send" size={20} /><span>Request signatures</span></Link>}
             {!narrow && saveButton}
+            {!narrow && copyButton}
             {!narrow && info && !inApp && <IconButton icon="print" label="Print" disabled={!doc} onClick={() => void print()} {...off(noPrint)} />}
             {!narrow && info && <IconButton icon="download" label="Download" onClick={() => void downloadFile()} />}
           </div>
@@ -1318,16 +1407,17 @@ export default function Workspace({ path }: ScreenProps) {
           </div>
         )}
         {stamp.ui}
+        {saveMenu && <RowMenu at={saveMenu} close={() => setSaveMenu(null)} actions={[{ label: 'Save as a copy', icon: 'copy', run: () => void saveCopy() }]} />}
         {/* (Not while preparing a form: its fields are being made.) */}
         {surface && panel !== 'forms' && (filling || (needs && (needs.counts.fill > 0 || needs.counts.sign > 0))) && (
           <Suspense fallback={null}>
             <FillSign key={filling ? mode : 'notice'} needs={needs ?? noFields} active={filling} manual={mode === 'marks'}
               finisher={finishFill} start={() => void setMode('fill')} leave={(saved) => void setMode('select', saved)}
               surface={surface} canEdit={canEdit} restricted={info?.restricted} dirty={dirty} save={() => save({ quiet: true })} setShapes={setFillShapes}
-              edit={(ops) => edit(ops)} onDone={() => toast('Saved')} />
+              edit={(ops) => edit(ops)} onDone={() => { if (!copying.current) toast('Saved') }} />
           </Suspense>
         )}
-        <ErrorText error={error} />
+        <ErrorText error={plain(error, pending, canCopy)} />
         {/* The in-place editor's notes and questions (TextLayer), beside
             the pages rather than over their text. */}
         <div className="pdf-te-strip">
@@ -1417,7 +1507,7 @@ async function carry(id: number, from: Doc, d: PDFDoc): Promise<PDFDoc> {
   try {
     const to = await task.promise
     const base = await to.getData()
-    if (!appended(await from.getData(), base)) throw new Error('This PDF has a new version. Your unsaved changes are only on this screen.')
+    if (!appended(await from.getData(), base)) throw new ApiError(0, 'file_changed', 'This PDF has a new version. Your unsaved changes are only on this screen.')
     const held = (from.annotationStorage.serializable as unknown as { map?: Map<string, object> }).map
     for (const [k, v] of held ?? []) to.annotationStorage.setValue(k, v)
     const data = await to.saveDocument()
@@ -1463,6 +1553,17 @@ type SaveOptions = { quiet?: boolean; ask?: boolean }
 // Question is what the server asked before a change, and the answer's
 // callback.
 type Question = { title: string; message: string; yes: string; no: string; agree: Agreed; answer: (yes: boolean) => void }
+
+// plain says why the PDF on screen could not be saved when it is no longer
+// this person's to change, or is another's version by now.
+function plain(e: unknown, pending: boolean, copy: boolean): unknown {
+  if (!(e instanceof ApiError)) return e
+  const why = e.status === 403 ? e.message.replace(/\.?$/, '.') : { not_found: 'You no longer have access to this PDF.',
+    precondition: 'This PDF was changed since you opened it.', file_changed: 'This PDF was changed since you opened it.' }[e.code]
+  if (!why) return e
+  const kept = copy && (e.status === 409 || e.status === 412) ? ' Save as a copy keeps them.' : ''
+  return new ApiError(e.status, e.code, why + (pending ? ` Your changes are not saved.${kept}` : ''))
+}
 
 // questions are the server's answers that are questions, by code: the
 // words of the two choices and what a yes agrees to.

@@ -532,6 +532,11 @@ test('PDF, signing and the reader', async ({ page, baseURL }) => {
     await expect(page.locator('.pdf-pageno')).toBeVisible({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Prepare form' }).first().click()
   })
+  await shot(page, 'pdf-save-copy', async () => {
+    await page.goto(`/pdf/${s.ids.lease}`)
+    await expect(page.locator('.pdf-pageno')).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Save options' }).click()
+  })
   await shot(page, 'pdf-sign-yourself', async () => {
     await page.goto(`/pdf/signing/sign?file=${s.ids.lease}`)
     await page.waitForTimeout(4000)

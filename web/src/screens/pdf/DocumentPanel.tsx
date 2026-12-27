@@ -92,10 +92,10 @@ export default function DocumentPanel({ info, page, edit, onClose }: PanelProps)
               <li key={a.index}>
                 <span title={a.description}>{a.name}<small className="muted"> · {size(a.size)}</small></span>
                 <span className="pdf-row">
-                  <IconButton icon="download" label={`Save ${a.name} to Files`} disabled={!info.canCreate || busy !== ''} onClick={async () => {
+                  {info.canCreate && <IconButton icon="download" label={`Save ${a.name} to Files`} disabled={busy !== ''} onClick={async () => {
                     setBusy('save')
                     try { toast(`Saved ${(await pdfApi.saveAttachments(info.id, [a.index])).files.map((f) => f.name).join(', ')}`) } catch (e) { setError(e) } finally { setBusy('') }
-                  }} />
+                  }} />}
                   {canChange && !a.comment && <IconButton icon="trash" label={`Delete ${a.name}`} disabled={busy !== ''} onClick={() => void send('detach', [{ op: 'detach', name: a.name }])} />}
                 </span>
               </li>

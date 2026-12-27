@@ -126,7 +126,7 @@ test('a form filled and flattened; only the fields change', async ({ page, baseU
   await keep(page, 1, 'before')
   const field = page.locator('.page[data-page-number="1"] .annotationLayer input[type="text"]').first()
   await field.fill('Ada Lovelace')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => s.versions('/fw9.pdf'), { timeout: 30_000 }).toBeGreaterThan(0)
   await expect(page.locator('.page[data-page-number="1"] .annotationLayer input[type="text"]').first()).toHaveValue('Ada Lovelace', { timeout: 30_000 })
   // pdf.js draws fields above the page: the page itself is unchanged.

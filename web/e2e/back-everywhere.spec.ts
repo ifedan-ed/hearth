@@ -194,7 +194,7 @@ test("signed from a folder's menu, and over the PDF", async ({ page, baseURL }, 
     await page.mouse.click(b.x + b.width * 0.6, b.y + Math.min(b.height * 0.5, 250))
     await expect(page.getByRole('img', { name: 'Your signature here' })).toBeVisible()
     await (phone ? bar : steps).getByRole('button', { name: 'Sign', exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(`/pdf/${lease}$`), { timeout: 60_000 })
+    await expect(page).toHaveURL(new RegExp(`/pdf/(?!${lease}$)\\d+$`), { timeout: 60_000 })
     await expect(page.locator('.pdf-name').or(page.locator('.pdf-tools')).first()).toBeVisible()
   }
 
@@ -219,13 +219,16 @@ test("signed from a folder's menu, and over the PDF", async ({ page, baseURL }, 
   await arrow(page)()
   await expect(page).toHaveURL(/\/files\/all\/Deep$/)
 
-  // Again, over the PDF: the signature is there, and Back is the PDF once.
+  // Again, over the PDF: the signature is there, and Back from the signed
+  // copy is the PDF it was made from, once.
   expect((await a.call('GET', '/signing/marks')).marks).toHaveLength(1)
   await page.getByRole('link', { name: 'lease.pdf', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/pdf/${lease}$`))
   if (isPhone(info)) await tool(page, 'Sign')
   else await page.getByRole('link', { name: 'Sign', exact: true }).click()
   await place()
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/pdf/${lease}$`))
   await page.goBack()
   await expect(page).toHaveURL(/\/files\/all\/Deep$/)
 })

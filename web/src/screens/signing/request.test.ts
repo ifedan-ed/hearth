@@ -16,8 +16,15 @@ describe('Request signatures', () => {
     expect(mayRequest(file())).toBe(true)
     expect(mayRequest(file({ permissions: 1 | 16 }))).toBe(true)
     expect(mayRequest(file({ permissions: 1 }))).toBe(false)
-    // One may sign it, as a copy.
+    // One may sign it, as a copy, where a copy can be made.
     expect(maySign(file({ permissions: 1 }))).toBe(true)
+    expect(maySign(file({ permissions: 1, foreign: true, mount: 'share' }))).toBe(true)
+    expect(maySign(file({ permissions: 1, foreign: true }))).toBe(false)
+    expect(maySign(file({ permissions: 3, foreign: true }))).toBe(true)
+    setCurrentBoot(boot('guest', true))
+    expect(maySign(file({ permissions: 1, foreign: true, mount: 'share' }))).toBe(false)
+    expect(maySign(file({ permissions: 3, foreign: true, mount: 'share' }))).toBe(true)
+    setCurrentBoot(boot('user', true))
     expect(mayRequest(file({ permissions: 15 }))).toBe(false)
     expect(mayRequest(file({ name: 'Lease.docx', mime: '' }))).toBe(false)
     expect(mayRequest(file({ name: 'Folder.pdf', isDir: true }))).toBe(false)

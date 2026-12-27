@@ -217,6 +217,13 @@ type pdfRepairInput struct {
 	}
 }
 
+type pdfCopyInput struct {
+	FileID int64 `path:"id" doc:"The PDF's file id"`
+	Body   struct {
+		ETag string `json:"etag" minLength:"1" maxLength:"200"`
+	}
+}
+
 type pdfRepairOutput struct{ Body pdfops.PDFRepaired }
 
 type pdfLayoutInput struct {
@@ -290,6 +297,11 @@ func (s *Server) registerPDF() {
 	register(s, op("pdf-save", http.MethodPut, "/pdf/{id}/content", "Save the PDF the browser wrote (comments, drawings, form values) as a new version"), Browser,
 		func(ctx context.Context, in *pdfSaveInput) (*pdfDocOutput, error) {
 			d, err := t.Save(ctx, fuser(principal(ctx)), in.FileID, in.ETag, in.Append, in.body)
+			return &pdfDocOutput{Body: d}, err
+		})
+	register(s, op("pdf-copy", http.MethodPost, "/pdf/{id}/copy", "Copy the PDF as it was loaded to a new file next to it, to go on in"), Browser,
+		func(ctx context.Context, in *pdfCopyInput) (*pdfDocOutput, error) {
+			d, err := t.Copy(ctx, fuser(principal(ctx)), in.FileID, in.Body.ETag)
 			return &pdfDocOutput{Body: d}, err
 		})
 	register(s, op("pdf-edit", http.MethodPost, "/pdf/{id}/edit", "Change pages, text, pictures or form fields, as one new version"), Browser,

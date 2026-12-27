@@ -252,18 +252,22 @@ type FileRef struct {
 	Name string `json:"name"`
 	// CanUpdate: signing may replace the file (otherwise only a copy).
 	CanUpdate bool `json:"canUpdate"`
+	// CanCreate: a signed copy may be made next to it.
+	CanCreate bool `json:"canCreate"`
 	// CanShare: others may be asked to sign it.
 	CanShare bool `json:"canShare"`
 }
 
 // File finds a PDF of u's by id (the workspace and Files link by id).
 func (s *Service) File(ctx context.Context, u User, id int64) (FileRef, error) {
-	n, err := s.fileByID(ctx, u.files(), id)
+	fu := u.files()
+	n, err := s.fileByID(ctx, fu, id)
 	if err != nil {
 		return FileRef{}, err
 	}
 	if n.IsDir || !strings.HasSuffix(strings.ToLower(n.Name), ".pdf") {
 		return FileRef{}, ErrNotPDF
 	}
-	return FileRef{ID: n.ID, Path: n.Path, Name: n.Name, CanUpdate: n.Perm.Has(files.PermUpdate), CanShare: !u.Guest && n.Perm.Has(files.PermShare)}, nil
+	return FileRef{ID: n.ID, Path: n.Path, Name: n.Name, CanUpdate: s.d.Files.Changeable(ctx, fu, n) == nil,
+		CanCreate: s.d.Files.CanAddBeside(ctx, fu, n), CanShare: !u.Guest && n.Perm.Has(files.PermShare)}, nil
 }

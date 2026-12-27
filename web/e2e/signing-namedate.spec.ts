@@ -9,7 +9,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { watchPolicy } from './helpers'
 import { open, person } from './pdfpage'
-import { verifySigned } from './signing-helpers'
+import { intoFile, verifySigned } from './signing-helpers'
 
 test.setTimeout(180_000)
 
@@ -55,6 +55,7 @@ async function signOnce(page: Page, info: TestInfo, id: number, expectOn: boolea
   await expect(sw).toBeHidden()
   await steps.getByRole('radio', { name: 'My certificate from Hearth' }).check()
   await sw.setChecked(setOn)
+  await intoFile(page)
   await page.screenshot({ path: `${shots}/${info.project.name}-${name}-1-choice.png` })
   if (phone) {
     await steps.getByRole('button', { name: 'Close' }).tap()

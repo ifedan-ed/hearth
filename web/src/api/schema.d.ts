@@ -11020,6 +11020,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pdf/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy the PDF as it was loaded to a new file next to it, to go on in */
+        post: operations["pdf-copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pdf/{id}/edit": {
         parameters: {
             query?: never;
@@ -21984,6 +22001,7 @@ export interface components {
             virus?: components["schemas"]["VirusMark"];
         };
         FileRef: {
+            canCreate: boolean;
             canShare: boolean;
             canUpdate: boolean;
             /** Format: int64 */
@@ -25891,6 +25909,7 @@ export interface components {
             saved: boolean;
         };
         PDFDoc: {
+            canCopy: boolean;
             canCreate: boolean;
             canEdit: boolean;
             canShare: boolean;
@@ -25933,6 +25952,7 @@ export interface components {
             pages?: number[];
         };
         PDFInfo: {
+            canCopy: boolean;
             canCreate: boolean;
             canEdit: boolean;
             canShare: boolean;
@@ -26397,6 +26417,9 @@ export interface components {
              * @description The office file's id
              */
             file: number;
+        };
+        PdfCopyInputBody: {
+            etag: string;
         };
         PdfEditInputBody: {
             breakSignatures?: boolean;
@@ -56864,6 +56887,42 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PDFDoc"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "pdf-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The PDF's file id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfCopyInputBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

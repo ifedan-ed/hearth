@@ -44,6 +44,8 @@ test('the title is of what is on screen', async ({ page, baseURL }, info) => {
   await titled(page, 'Trips')
   await file(page, 'Beach.png').click()
   await titled(page, 'Beach.png')
+  // The title is there before the picture's viewer, which takes the keys.
+  await page.getByRole('dialog').locator('img.pic').waitFor()
   await page.keyboard.press('ArrowRight')
   await titled(page, 'Castle.png')
   await close(page)

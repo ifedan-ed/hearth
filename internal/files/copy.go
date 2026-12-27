@@ -36,6 +36,8 @@ type CopyOptions struct {
 	IfHash []byte
 	// EntryID, when not 0: the source must be this entry.
 	EntryID int64
+	// IfETag, for a file: copy only if the source is still this version.
+	IfETag string
 	// MTime and Exec set the copy's; nil keeps the source's.
 	MTime *time.Time
 	Exec  *bool
@@ -160,7 +162,7 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 // new file at dst. replace takes away what an overwriting copy replaces,
 // once the source is open and judged.
 func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOptions, replace func() error) (Done, error) {
-	r, se, err := s.openHeld(ctx, src, opt.EntryID, "", 0, -1)
+	r, se, err := s.openHeld(ctx, src, opt.EntryID, opt.IfETag, 0, -1)
 	if err != nil {
 		return Done{}, err
 	}

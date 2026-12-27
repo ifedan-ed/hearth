@@ -9,6 +9,16 @@ export function signButton(page: Page) {
   return page.locator('.sign-act-wide, .sign-act-bar .btn').filter({ visible: true }).getByText('Sign', { exact: true })
 }
 
+// intoFile unticks Save as a copy in the open signing steps: the signature
+// goes into the PDF itself.
+export const intoFile = (page: Page) => page.getByRole('complementary', { name: 'Signing' }).getByRole('checkbox', { name: 'Save as a copy' }).uncheck()
+
+// signedCopy waits for the PDF signed as a copy to open and answers its id.
+export async function signedCopy(page: Page, original: number) {
+  await expect(page).toHaveURL(new RegExp(`/pdf/(?!${original}(\\D|$))\\d+(\\?|$)`), { timeout: 60_000 })
+  return Number(new URL(page.url()).pathname.split('/')[2])
+}
+
 // A certificate signature opens the signed PDF. Check both ways to
 // verify that file, including the permanent control after the toast.
 export async function verifySigned(page: Page, id: number, via: 'toolbar' | 'toast' = 'toolbar') {

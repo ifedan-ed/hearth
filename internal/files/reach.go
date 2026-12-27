@@ -123,6 +123,25 @@ func (s *Service) Changeable(ctx context.Context, u User, n Node) error {
 	return s.guard(ctx, u, l, n.ID, OpWrite)
 }
 
+// CanAddBeside says whether u may make a new file in n's folder, as they
+// see it: for one file shared with them that is their own folder it was
+// placed in; a guest's, and that of a share not yet added to their files,
+// takes none.
+func (s *Service) CanAddBeside(ctx context.Context, u User, n Node) bool {
+	return s.besideHas(ctx, u, n, PermCreate)
+}
+
+// CanWorkBeside: also change that file afterwards. A folder shared to add
+// files to and not to change them takes it once and for all.
+func (s *Service) CanWorkBeside(ctx context.Context, u User, n Node) bool {
+	return s.besideHas(ctx, u, n, PermCreate|PermUpdate)
+}
+
+func (s *Service) besideHas(ctx context.Context, u User, n Node, p Perm) bool {
+	dir, err := s.Stat(ctx, u, path.Dir(n.Path))
+	return err == nil && dir.Perm.Has(p)
+}
+
 // shown is a place as the activity feed names it: a library outside one's
 // Files by its space and name, never by its number.
 func (l loc) shown() string {

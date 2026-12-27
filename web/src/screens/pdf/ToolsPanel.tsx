@@ -62,15 +62,16 @@ export default function ToolsPanel({ info, doc, apply, edit, saved, onClose, ocr
           <Tool id="numbers" icon="listOrdered" title="Page numbers" {...item}><PageNumbersForm {...marks} /></Tool>
         </>
       )}
-      <Tool id="protect" icon="lock" title="Password" {...item}>
-        <ProtectForm job={making} {...tool} />
+      {/* What makes a new file is for a folder that takes one. */}
+      {(info.canCreate || (canChange && info.encrypted)) && <Tool id="protect" icon="lock" title="Password" {...item}>
+        {info.canCreate && <ProtectForm job={making} {...tool} />}
         {canChange && info.encrypted && (
           <>
             <h3>Remove the password</h3>
             <UnprotectForm job={job} id={info.id} apply={apply} />
           </>
         )}
-      </Tool>
+      </Tool>}
       {canChange && (
         <Tool id="compress" icon="compress" title="Make smaller" {...item}>
           <fieldset className="choice block" aria-label="Make smaller">
@@ -106,9 +107,13 @@ export default function ToolsPanel({ info, doc, apply, edit, saved, onClose, ocr
           {!ocr.recognising && ocr.note && <p className="muted" role="status">{ocr.note}</p>}
         </Tool>
       )}
-      <Tool id="export" icon="exportFile" title="Export" {...item}><ExportForm job={making} {...tool} /></Tool>
-      <Tool id="images" icon="image" title="Pages to pictures" {...item}><ImagesForm job={making} count={count} {...tool} /></Tool>
-      <Tool id="layout" icon="print" title="Print layout" {...item}><LayoutForm job={making} {...tool} /></Tool>
+      {info.canCreate && (
+        <>
+          <Tool id="export" icon="exportFile" title="Export" {...item}><ExportForm job={making} {...tool} /></Tool>
+          <Tool id="images" icon="image" title="Pages to pictures" {...item}><ImagesForm job={making} count={count} {...tool} /></Tool>
+          <Tool id="layout" icon="print" title="Print layout" {...item}><LayoutForm job={making} {...tool} /></Tool>
+        </>
+      )}
       {canMark && <Tool id="sanitize" icon="hidden" title="Remove comments and hidden data" {...item}><SanitizeForm job={job} id={info.id} etag={info.etag} edit={edit} /></Tool>}
       {canChange && <Tool id="repair" icon="repair" title="Repair" {...item}><RepairForm job={job} id={info.id} apply={apply} /></Tool>}
       <Tool id="compare" icon="compare" title="Compare" {...item}>

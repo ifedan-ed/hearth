@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, request, test, type Page } from '@playwright/test'
 import { api, makeUser, nav, openApp, password, shot, section, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { signButton, verifySigned } from './signing-helpers'
+import { signButton, signedCopy, verifySigned } from './signing-helpers'
 
 test.setTimeout(120_000)
 const level = process.env.E2E_PDF_TSA_URL ? 'B-LT' : 'B-B'
@@ -213,11 +213,13 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
   }
   await page.getByLabel('Reason (optional)').fill('Approved')
   if (phone) await look('sg-phone-4-reason')
+  await expect(page.getByRole('checkbox', { name: 'Save as a copy' })).toBeChecked()
   await shot(page, info, 'sg7-sign-yourself')
   const t0 = Date.now()
   await page.getByRole('button', { name: 'Sign', exact: true }).click()
-  await verifySigned(page, id, 'toast')
-  await expect(page.getByRole('heading', { name: 'Signatures in Agreement.pdf' })).toBeVisible({ timeout: 60_000 })
+  // A copy next to it: the original is as it was.
+  await verifySigned(page, await signedCopy(page, id), 'toast')
+  await expect(page.getByRole('heading', { name: 'Signatures in Agreement (signed).pdf' })).toBeVisible({ timeout: 60_000 })
   console.log(`signed and verified in ${Date.now() - t0} ms (${level})`)
   await expect(page.getByText('Valid', { exact: true })).toBeVisible()
   await expect(page.getByText(level, { exact: true })).toBeVisible()
@@ -226,7 +228,7 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
 
   // The Signatures tab of the file's details in Files.
   await openApp(page, 'Files')
-  await page.getByRole('button', { name: 'Actions for Agreement.pdf' }).click()
+  await page.getByRole('button', { name: 'Actions for Agreement (signed).pdf' }).click()
   await page.getByRole('menuitem', { name: 'Details' }).click()
   const d = page.getByRole('complementary', { name: 'Details' })
   await section(d, 'Signatures')

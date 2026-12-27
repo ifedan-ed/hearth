@@ -13,7 +13,7 @@ import { expect, test, type APIResponse } from '@playwright/test'
 import { makeUser, unique, watchPolicy, watchPopupPolicy } from './helpers'
 import { canvasOf, open, person, session, tool } from './pdfpage'
 import { signaturePNG } from './pdf-input'
-import { verifySigned } from './signing-helpers'
+import { intoFile, verifySigned } from './signing-helpers'
 
 test.setTimeout(150_000)
 
@@ -230,6 +230,14 @@ test('a refused signed copy shows the error and retries the same placement once 
   const before = (await files.json('GET', `/pdf/${id}`)).etag
   const share = await files.json('POST', '/shares', { path: '/Forms', type: 'user', withId: user.id, permissions: 1 })
   await reader.json('POST', `/shares/${share.id}/place`)
+  // Neither the file nor its folder takes anything: said before a try.
+  await page.goto(`/pdf/signing/sign?file=${id}`)
+  await expect(page.getByTestId('page-1')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Read only', { exact: true }).filter({ visible: true }).first()).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Save as a copy/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign', exact: true })).toBeDisabled()
+  // The right to add was there when the form opened, and is taken since.
+  await files.json('PATCH', `/shares/${share.id}`, { permissions: 5 })
   await reader.json('POST', '/signing/marks', { role: 'signature', source: 'drawn', png: await signaturePNG(page) })
   await page.goto(`/pdf/signing/sign?file=${id}`)
   const layer = page.getByTestId('page-1')
@@ -243,6 +251,7 @@ test('a refused signed copy shows the error and retries the same placement once 
     page.waitForResponse('**/api/v1/signing/sign', { timeout: 60_000 }),
     phone ? submit.tap() : submit.click(),
   ]).then(([response]) => response)
+  await files.json('PATCH', `/shares/${share.id}`, { permissions: 1 })
   const denied = await post()
   expect(denied.status()).toBe(403)
   const first = denied.request().postDataJSON()
@@ -323,6 +332,9 @@ test('sign a protected form in its own signature field', async ({ page, baseURL 
   // Signed with the certificate from Hearth (chosen by itself: no own one).
   if (phone) await expect(where.getByText('Hearth certificate')).toBeVisible()
   else await expect(where.getByRole('radio', { name: 'My certificate from Hearth' })).toBeChecked()
+  if (phone) await where.getByRole('button', { expanded: false }).tap()
+  await intoFile(page)
+  if (phone) await page.getByRole('complementary', { name: 'Signing' }).getByRole('button', { name: 'Close' }).tap()
   await where.getByRole('button', { name: 'Sign', exact: true }).click()
   await verifySigned(page, id)
   await expect(page.getByRole('heading', { name: /^Signatures in / })).toBeVisible({ timeout: 60_000 })

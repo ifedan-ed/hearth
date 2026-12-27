@@ -1,8 +1,11 @@
 // Signing a PDF oneself: place the signature (its ghost follows the
 // pointer, or stands on the first page on a touch screen), pick one's
 // signature, choose a certificate or none (then the signature is a
-// picture only, as Fill & Sign), and sign. The signed file replaces the
-// original (which stays as a version) or is saved beside it.
+// picture only, as Fill & Sign), and sign. The signed file is saved beside
+// the original, "name (signed).pdf", as a finished request's is; with Save
+// as a copy unticked it goes into the file (the one before stays as a
+// version). The server says beforehand which of the two the person may do
+// (FileRef); where no file can be added it is the file, without a choice.
 //
 // The document's own empty signature fields stand on the pages as dashed
 // places; a press inside one puts the signature in that field (the
@@ -36,7 +39,7 @@ import { NameDateSwitch, useNameDate } from './NameDate'
 import { PdfPages } from './PdfPages'
 import { PdfPicker } from './Picker'
 import { needsApi } from '../pdf/needs'
-import { fileRef, markURL, sapi, type Box } from './sapi'
+import { fileRef, markURL, sapi, type Box, type FileRef } from './sapi'
 
 export default function SignYourself({ file }: { file: number }) {
   if (!file) {
@@ -66,7 +69,7 @@ function Signer({ file }: { file: number }) {
   const [markId, setMarkId] = useState(0)
   const [cert, setCert] = useState<'none' | 'hearth' | 'own' | ''>('')
   const [reason, setReason] = useState('')
-  const [copy, setCopy] = useState(false)
+  const [copy, setCopy] = useState(true)
   // A lost reply can hide a successful save. The next free name would
   // make another copy, and a file with the expected name could be anyone's.
   const [copyStep, setCopyStep] = useState<'ready' | 'check' | 'confirm'>('ready')
@@ -87,6 +90,7 @@ function Signer({ file }: { file: number }) {
   // through success so a newly deployed build cannot turn the history
   // replacement into a page load that leaves the signer on the Back stack.
   const signing = useRef(false)
+  const asCopy = (f: FileRef) => !f.canUpdate || (copy && f.canCreate)
   useEffect(() => {
     const release = holdPage(() => signing.current)
     return () => { signing.current = false; release() }
@@ -94,7 +98,7 @@ function Signer({ file }: { file: number }) {
   const sign = useAction(async (confirmed?: boolean) => {
     if (signing.current || !box || !chosen || !ref.data) return
     const from = location.href
-    const saveCopy = copy || !ref.data.canUpdate
+    const saveCopy = asCopy(ref.data)
     if (copyStep !== 'ready' && !confirmed) {
       setOpen(true)
       setCopyStep('confirm')
@@ -176,7 +180,8 @@ function Signer({ file }: { file: number }) {
   // Back where the person came from (the file's PDF editor, its folder),
   // or to its folder when the page was opened directly.
   const certName = { own: 'Own certificate', hearth: 'Hearth certificate', none: 'Picture only' }[certChoice]
-  const where = box ? (field ? `Page ${box.page}, field` : `Page ${box.page}`) : 'Not placed'
+  const cannot = !ref.data.canUpdate && !ref.data.canCreate
+  const where = cannot ? 'Read only' : box ? (field ? `Page ${box.page}, field` : `Page ${box.page}`) : 'Not placed'
   // What stands on the pages: the empty fields not signed in (dashed),
   // and the signature, movable unless it fills a field.
   const mine = chosen ? <img src={markURL(chosen)} alt="Your signature here" /> : <span>Signature</span>
@@ -186,8 +191,8 @@ function Signer({ file }: { file: number }) {
     ...(box ? [{ key: 'me', box, className: 'mine', children: mine, onMove: field ? undefined : setBox, keep: true }] : []),
   ]
   const confirming = copyStep === 'confirm'
-  const repeatLabel = copy || !ref.data.canUpdate ? 'Save another copy' : 'Sign original'
-  const signButton = <Button type="button" kind="primary" busy={sign.busy} disabled={!box || !chosen || (confirming && open)} onClick={() => void sign.run()}>Sign</Button>
+  const repeatLabel = asCopy(ref.data) ? 'Save another copy' : 'Sign original'
+  const signButton = <Button type="button" kind="primary" busy={sign.busy} disabled={cannot || !box || !chosen || (confirming && open)} onClick={() => void sign.run()}>Sign</Button>
 
   return (
     <Page title={ref.data.name} back={<BackButton parent={folder} />}>
@@ -225,10 +230,11 @@ function Signer({ file }: { file: number }) {
             {certChoice !== 'none' && <Field label="Reason (optional)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />}
             {certChoice !== 'none' && <NameDateSwitch on={nameDate} onChange={setNameDate} />}
           </div>
-          <label className="sign-radio">
-            <input type="checkbox" checked={copy || !ref.data.canUpdate} disabled={!ref.data.canUpdate || sign.busy || confirming} onChange={(e) => setCopy(e.target.checked)} />
+          {cannot && <p className="muted">You may only read this PDF.</p>}
+          {ref.data.canCreate && <label className="sign-radio">
+            <input type="checkbox" checked={asCopy(ref.data)} disabled={!ref.data.canUpdate || sign.busy || confirming} onChange={(e) => setCopy(e.target.checked)} />
             <span>Save as a copy{ref.data.canUpdate ? '' : ' (you may not change this file)'}</span>
-          </label>
+          </label>}
           <ErrorText error={sign.error || marks.error || certs.error} />
           {copyStep !== 'ready' && (
             <div className="error-text row wrap" role="alert">

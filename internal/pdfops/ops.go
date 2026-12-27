@@ -36,6 +36,8 @@ type PDFDoc struct {
 	CanShare bool `json:"canShare"`
 	// CanCreate: new files (splits, exports) may be made next to it.
 	CanCreate bool `json:"canCreate"`
+	// CanCopy: a copy to go on in may be made next to it (Copy).
+	CanCopy bool `json:"canCopy"`
 	// Undo, after an Edit saved as an incremental update, is how to go
 	// back to the version before it (Service.Undo); absent when the edit
 	// had to rewrite the file in full.
@@ -56,12 +58,34 @@ type PDFUndo struct {
 }
 
 func (s *Service) doc(ctx context.Context, u files.User, n files.Node) PDFDoc {
-	d := PDFDoc{ID: n.ID, Path: n.Path, Name: n.Name, Size: n.Size, ETag: n.ETag, CanEdit: s.files.Changeable(ctx, u, n) == nil,
-		CanShare: !u.Guest && n.Perm.Has(files.PermShare)}
-	if dir, err := s.files.Stat(ctx, u, path.Dir(n.Path)); err == nil {
-		d.CanCreate = dir.Perm.Has(files.PermCreate)
+	return PDFDoc{ID: n.ID, Path: n.Path, Name: n.Name, Size: n.Size, ETag: n.ETag, CanEdit: s.files.Changeable(ctx, u, n) == nil,
+		CanShare: !u.Guest && n.Perm.Has(files.PermShare), CanCreate: s.files.CanAddBeside(ctx, u, n),
+		CanCopy: s.files.CanWorkBeside(ctx, u, n)}
+}
+
+// Copy makes "name (copy).pdf" next to the PDF, byte for byte the version
+// etag names: the workspace's Save as a copy, which then saves what is on
+// screen into the new file as Save does. One may copy what one may only
+// read; a file changed meanwhile is refused, as a save of it is, and so is
+// a folder where the copy could not be changed.
+func (s *Service) Copy(ctx context.Context, u files.User, id int64, etag string) (PDFDoc, error) {
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return PDFDoc{}, err
 	}
-	return d
+	if !s.files.CanWorkBeside(ctx, u, n) {
+		return PDFDoc{}, files.ErrForbidden
+	}
+	dir := path.Dir(n.Path)
+	name, err := s.files.FreeName(ctx, u, dir, base(n.Name)+" (copy).pdf")
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	d, err := s.files.CopyEntry(ctx, u, n.Path, path.Join(dir, name), files.CopyOptions{EntryID: n.ID, IfETag: etag})
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	return s.doc(ctx, u, d.Node), nil
 }
 
 // Info is what the workspace shows about a PDF beyond its pages (which

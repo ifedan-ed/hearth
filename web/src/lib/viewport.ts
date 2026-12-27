@@ -144,7 +144,7 @@ let staleAt: number | undefined
 // overlays end with it, unasked. stepping: this step of the history only
 // passes over a left-behind entry; another follows, and no screen is to
 // draw the address between (lib/router).
-// uncovered: it closed an overlay, and the page under it stays.
+// uncovered: it reached an overlay, and the page under it stays.
 let leaving = false
 let stepping = false
 let uncovered = false
@@ -205,8 +205,8 @@ if (typeof window !== 'undefined') {
       open.push(e)
       history.pushState({ ...above(), overlay: e.id }, '')
     }
+    uncovered = closed + kept.length > 0
     if (kept.length) return
-    uncovered = closed > 0
     // Stepping off a stale top entry closed nothing, so go on.
     if (wasStale && closed === 0 && pageAt() === staleAt) step()
   })

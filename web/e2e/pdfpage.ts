@@ -238,7 +238,7 @@ export async function session(baseURL: string, login: string) {
   const json = async (method: string, path: string, data?: unknown) => {
     const r = await ctx.fetch('/api/v1' + path, { method, data, headers: h })
     if (r.status() >= 400) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
-    return r.json()
+    return r.status() === 204 ? undefined : r.json()
   }
   return {
     json,

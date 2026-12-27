@@ -49,7 +49,9 @@ scan (`FILES_SCAN_MINUTES`).
 ## Helpers
 
 - The PDF engine (`hearth-pdf`, Rust) runs as a separate process for
-  editing, OCR and signing. The browser draws pages with pdf.js.
+  editing, OCR and signing. The browser draws pages with pdf.js. Save
+  as a copy (`POST /pdf/{id}/copy`) makes a new file of the version on
+  screen, and the changes are then saved into that file as usual.
 - The office engine edits documents through WOPI and converts office
   files to PDF.
   A picture somebody puts in from their Files is read by Hearth's page
