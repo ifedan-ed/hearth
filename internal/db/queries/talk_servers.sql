@@ -160,7 +160,7 @@ UPDATE talk_attachments SET data = @data WHERE id = @id AND data = '';
 INSERT INTO talk_gone (server, room) VALUES ($1, $2) ON CONFLICT DO NOTHING;
 
 -- name: TalkGone :many
-SELECT server, room FROM talk_gone WHERE next_at <= now() ORDER BY server, next_at LIMIT 500;
+SELECT server, room FROM talk_gone WHERE next_at <= now() ORDER BY row_number() OVER (PARTITION BY server ORDER BY next_at), server LIMIT 500;
 
 -- name: TalkDropGone :exec
 DELETE FROM talk_gone WHERE server = $1 AND room = $2;
@@ -191,12 +191,15 @@ UPDATE talk_followers SET sent_seq = @seq, sent_rev = @rev, sent_gen = @gen, sen
 UPDATE talk_followers SET tries = tries + 1, next_at = now() + make_interval(secs => least(900, 10 * power(2, least(tries, 7))))
 WHERE room_id = $1 AND server = $2;
 
--- The chats a server has not all of, and may be tried now.
+-- The chats a server has not all of, and may be tried now: the one waiting
+-- longest of each server first, so that a server that is away with many
+-- does not keep the others' out.
 -- name: TalkFollowersBehind :many
 SELECT f.room_id, f.server FROM talk_followers f JOIN talk_rooms r ON r.id = f.room_id
 WHERE f.next_at <= now() AND (f.sent_seq < r.last_seq OR r.kind = 'group' AND f.sent_rev < r.rev OR r.far AND NOT r.standard AND (f.sent_gen < r.gen
     OR EXISTS (SELECT 1 FROM talk_members m JOIN talk_far_people p ON p.user_id = m.user_id AND p.server = f.server
-               JOIN talk_room_keys k ON k.user_id = m.user_id AND k.n > f.sent_keys AND k.room_id = f.room_id WHERE m.room_id = f.room_id))) ORDER BY f.server, f.next_at LIMIT 500;
+               JOIN talk_room_keys k ON k.user_id = m.user_id AND k.n > f.sent_keys AND k.room_id = f.room_id WHERE m.room_id = f.room_id)))
+ORDER BY row_number() OVER (PARTITION BY f.server ORDER BY f.next_at), f.server LIMIT 500;
 
 -- A message of a chat another server numbers that is about one this server
 -- has no more (everyone here deleted the chat): only its number is kept.

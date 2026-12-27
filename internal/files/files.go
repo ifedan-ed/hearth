@@ -200,6 +200,10 @@ type Service struct {
 	// extBackends keeps opened external backends (connections) per mount.
 	extMu       sync.Mutex
 	extBackends map[int64]storage.Backend
+	// looks are the shares of other servers being looked at for the first
+	// time, by storage key (firstlook.go).
+	lookMu sync.Mutex
+	looks  map[string]*look
 	// counting bounds background counts of folders found on disk.
 	counting chan struct{}
 	// reach answers for libraries outside a person's Files (reach.go).

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"hearth/internal/db"
@@ -236,6 +237,9 @@ func init() {
 	}
 }
 
+// sayWait is how long a chat's server has to answer what somebody does.
+const sayWait = 10 * time.Second
+
 // say does something in a chat on its host, for user, and takes what is
 // new in it from the answer.
 func (s *Service) say(ctx context.Context, user, room int64, f store.TalkFarChatRow, in farSay, quiet bool) (farSaid, error) {
@@ -244,7 +248,11 @@ func (s *Service) say(ctx context.Context, user, room int64, f store.TalkFarChat
 		return farSaid{}, err
 	}
 	in.Room, in.From, in.After, in.Gen = f.HostRoom, s.addressHere(u.Username), f.LastSeq, f.Gen
-	status, data, err := s.d.Servers.Post(ctx, ocm.CloudID{Server: f.Host}.BaseURL(), "/talk/say", in)
+	// Somebody waits for this. What did arrive after all is stored once,
+	// however often it is sent.
+	asking, cancel := context.WithTimeout(ctx, sayWait)
+	defer cancel()
+	status, data, err := s.d.Servers.Post(asking, ocm.CloudID{Server: f.Host}.BaseURL(), "/talk/say", in)
 	if err != nil {
 		s.d.Log.WarnContext(ctx, "talk: a chat's server is away", "room", room, "err", err)
 		return farSaid{}, ErrAway
@@ -779,47 +787,73 @@ func (s *Service) tellFollowers(ctx context.Context, room int64, but string, m f
 		up.Typing = m.Address
 	}
 	followers, err := store.New(s.d.Pool).TalkFollowers(ctx, room)
-	for _, to := range followers {
-		if to.Server != but {
-			_, _, perr := s.d.Servers.Post(ctx, ocm.CloudID{Server: to.Server}.BaseURL(), "/talk/update", up)
-			err = errors.Join(err, perr)
+	errs := make([]error, len(followers))
+	var all sync.WaitGroup
+	for i, to := range followers {
+		// One that is away hears of it with the next message.
+		if to.Server != but && to.Tries == 0 {
+			all.Go(func() {
+				_, _, errs[i] = s.d.Servers.Post(ctx, ocm.CloudID{Server: to.Server}.BaseURL(), "/talk/update", up)
+			})
 		}
 	}
-	return err
+	all.Wait()
+	return errors.Join(append(errs, err)...)
+}
+
+// reached is a chat being sent to a server.
+type reached struct {
+	room   int64
+	server string
 }
 
 // reach sends a chat numbered here to its other servers, in the
-// background. Asked for again while it is at it, it goes round once more.
-// Those that have the group's latest go first: a server that joins asks
-// the others for their people's keys, which they give only once they know
-// that somebody of its own is in the chat.
+// background, each on its own: one that is away holds up no other. Those
+// that have the group go before those that join it: a server that joins
+// asks the others for their people's keys, which they give only once they
+// know that somebody of its own is in the chat.
 func (s *Service) reach(room int64) {
+	s.background(context.Background(), "a chat's messages", func(ctx context.Context) error {
+		followers, err := store.New(s.d.Pool).TalkFollowers(ctx, room)
+		errs := make([]error, len(followers))
+		for _, joining := range []bool{false, true} {
+			var all sync.WaitGroup
+			for i, f := range followers {
+				if (f.SentRev == 0) == joining {
+					all.Go(func() { errs[i] = s.reachOne(ctx, room, f.Server) })
+				}
+			}
+			all.Wait()
+		}
+		return errors.Join(append(errs, err)...)
+	})
+}
+
+// reachOne sends a chat to one server. Asked for again while it is at it,
+// it goes round once more.
+func (s *Service) reachOne(ctx context.Context, room int64, server string) error {
+	key := reached{room, server}
 	s.mu.Lock()
-	_, at := s.reaching[room]
-	s.reaching[room] = at
+	_, at := s.reaching[key]
+	s.reaching[key] = at
 	s.mu.Unlock()
 	if at {
-		return
+		return nil
 	}
-	s.background(context.Background(), "a chat's messages", func(ctx context.Context) error {
-		for {
-			followers, err := store.New(s.d.Pool).TalkFollowers(ctx, room)
-			for _, f := range followers {
-				err = errors.Join(err, s.bring(ctx, room, f.Server))
-			}
-			s.mu.Lock()
-			again := s.reaching[room] && err == nil
-			if again {
-				s.reaching[room] = false
-			} else {
-				delete(s.reaching, room)
-			}
-			s.mu.Unlock()
-			if !again {
-				return err
-			}
+	for {
+		err := s.bring(ctx, room, server)
+		s.mu.Lock()
+		again := s.reaching[key] && err == nil
+		if again {
+			s.reaching[key] = false
+		} else {
+			delete(s.reaching, key)
 		}
-	})
+		s.mu.Unlock()
+		if !again {
+			return err
+		}
+	}
 }
 
 // bring sends a server all it lacks of a chat numbered here.
@@ -845,9 +879,11 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 		switch {
 		case err == nil && status == http.StatusNotFound:
 			return s.leftFar(ctx, room, server)
-		case err == nil && status != http.StatusOK:
+		case err != nil:
+			err = errors.Join(ErrAway, err)
+		case status != http.StatusOK:
 			err = fmt.Errorf("answered %d", status)
-		case err == nil:
+		default:
 			if err = json.Unmarshal(data, &has); err == nil && has == sent {
 				err = errors.New("took nothing")
 			}
@@ -873,6 +909,9 @@ func (s *Service) FarSweep(ctx context.Context) error {
 		return nil
 	}
 	q := store.New(s.d.Pool)
+	if err := s.bringAll(ctx, q); err != nil {
+		return err
+	}
 	untold, err := q.TalkUntold(ctx)
 	if err != nil {
 		return err
@@ -900,14 +939,40 @@ func (s *Service) FarSweep(ctx context.Context) error {
 			s.d.Log.WarnContext(ctx, "talk: a chat's numbers not known", "room", n.ID, "err", err)
 		}
 	}
+	return nil
+}
+
+// sweptAtOnce is how many servers FarSweep sends to at once.
+const sweptAtOnce = 16
+
+// bringAll sends the servers what they lack, several servers at once. One
+// that does not answer is left alone until the next time.
+func (s *Service) bringAll(ctx context.Context, q *store.Queries) error {
 	behind, err := q.TalkFollowersBehind(ctx)
 	if err != nil {
 		return err
 	}
+	rooms := map[string][]int64{}
 	for _, f := range behind {
-		if err := s.bring(ctx, f.RoomID, f.Server); err != nil {
-			s.d.Log.WarnContext(ctx, "talk: a chat not brought to another server", "room", f.RoomID, "err", err)
-		}
+		rooms[f.Server] = append(rooms[f.Server], f.RoomID)
 	}
+	var all sync.WaitGroup
+	places := make(chan struct{}, sweptAtOnce)
+	for server, ids := range rooms {
+		places <- struct{}{}
+		all.Go(func() {
+			defer func() { <-places }()
+			for _, room := range ids {
+				err := s.bring(ctx, room, server)
+				if err != nil {
+					s.d.Log.WarnContext(ctx, "talk: a chat not brought to another server", "room", room, "err", err)
+				}
+				if errors.Is(err, ErrAway) {
+					return
+				}
+			}
+		})
+	}
+	all.Wait()
 	return nil
 }

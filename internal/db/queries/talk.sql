@@ -165,11 +165,13 @@ SELECT seq, created_at FROM talk_messages WHERE room_id = $1 AND sender_id = $2 
 -- at_seq: a message of a chat another server numbers (servers.go), with
 -- the number, count and time it has there; 0 for all others, which only
 -- a chat numbered here takes. The sender was checked there; it may be of
--- an earlier generation than the last one.
+-- an earlier generation than the last one. Its count never goes back: the
+-- other server's does when it is restored from a backup, and what came then
+-- would not be unread here.
 -- name: TalkSend :one
 WITH r AS (
     UPDATE talk_rooms tr SET last_seq = CASE WHEN @at_seq::bigint > 0 THEN @at_seq::bigint ELSE tr.last_seq + 1 END,
-        msgs = CASE WHEN @at_seq::bigint > 0 THEN @at_num::bigint ELSE tr.msgs + (@kind::smallint = 1 AND @ref::bigint = 0)::int END,
+        msgs = CASE WHEN @at_seq::bigint > 0 THEN greatest(@at_num::bigint, tr.msgs + (@kind::smallint = 1 AND @ref::bigint = 0)::int) ELSE tr.msgs + (@kind::smallint = 1 AND @ref::bigint = 0)::int END,
         last_at = CASE WHEN @kind::smallint = 1 AND @ref::bigint = 0 THEN coalesce(sqlc.narg(at)::timestamptz, now()) ELSE tr.last_at END
     WHERE tr.id = @room_id AND tr.standard = @standard::boolean
       AND CASE WHEN @at_seq::bigint > 0 THEN tr.gen >= @gen ELSE tr.gen = @gen AND NOT tr.rotate END

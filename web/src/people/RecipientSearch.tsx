@@ -3,7 +3,8 @@
 // email address (a link by mail, or a guest) or someone on another
 // server typed in full
 // (GET /shares/recipients), and people on the connected servers (GET
-// /shares/recipients/elsewhere, listed below when they answer), with
+// /shares/recipients/elsewhere, listed below when they answer; an address
+// typed in full once its server does, elsewhere.ts), with
 // keyboard choice. Files' sharing and
 // Deck's board sharing and card assignment pick from it; each says which
 // kinds it takes.
@@ -11,6 +12,7 @@ import { useEffect, useId, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { Icon } from '../ui/icons'
 import { Avatar } from '../ui/ui'
+import { useServerOf } from './elsewhere'
 import './recipients.css'
 
 export type RecipientKind = 'user' | 'group' | 'team' | 'email' | 'guest' | 'remote'
@@ -24,6 +26,7 @@ type Props = {
   placeholder: string
   kinds: RecipientKind[]
   // onPick returns true when the pick was taken (the box then empties).
+  // The list is closed by then: what a refusal says stands below the box.
   onPick: (r: Recipient) => Promise<boolean>
   // skip: those already chosen, left out of the results.
   skip?: (r: Recipient) => boolean
@@ -38,6 +41,7 @@ export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Pro
   const id = useId()
   const want = (k: RecipientKind) => kinds.includes(k)
   const elsewhere = want('remote')
+  const typed = useServerOf(elsewhere && res?.remote === q.trim() ? res.remote : '')
   useEffect(() => {
     const term = q.trim()
     if (!term) return setRes(null)
@@ -69,14 +73,12 @@ export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Pro
   // in with a code mailed there (Files' sharing).
   if (want('guest') && res?.email && !(res.people ?? []).some((p) => p.sub?.toLowerCase() === res.email || p.name.toLowerCase() === res.email)) options.push({ kind: 'guest', address: res.email, label: res.email, sub: 'Guest' })
   if (res) for (const p of far ?? []) options.push({ kind: 'remote', address: p.address, label: p.name, sub: p.address })
-  if (want('remote') && res?.remote && !far?.some((p) => p.address === res.remote)) options.push({ kind: 'remote', address: res.remote, label: res.remote, sub: 'Other server' })
+  if (typed && !far?.some((p) => p.address === typed)) options.push({ kind: 'remote', address: typed, label: typed, sub: 'Other server' })
   if (skip) options = options.filter((o) => !skip(o))
 
   const pick = async (o: Recipient) => {
-    if (await onPick(o)) {
-      setQ('')
-      setRes(null)
-    }
+    setRes(null)
+    if (await onPick(o)) setQ('')
   }
   return (
     <div className="share-search">

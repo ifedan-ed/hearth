@@ -170,31 +170,7 @@ func (s *Service) notifyRemoteUnshare(ctx context.Context, row store.Share) {
 		return
 	}
 	item, _ := store.New(s.pool).GetEntryByID(ctx, row.FileID)
-	s.tellServer(ctx, id.BaseURL(), "SHARE_UNSHARED", strconv.FormatInt(row.ID, 10), *row.Token, id.User,
-		func(to ocm.Discovery) string { return resourceType(to, item.IsDir) })
-}
-
-// tellServer sends another server a notification about a share, in the
-// background: nobody waits for a server that is away.
-func (s *Service) tellServer(ctx context.Context, server, kind, id, secret, grantee string, resource func(ocm.Discovery) string) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		doc, err := s.ocm.Discover(ctx, server)
-		if err != nil {
-			return
-		}
-		// The secret, and the id beside the notification, are the first
-		// version's; today's names the share in "file".
-		status, _, err := s.ocm.Post(ctx, server, "/notifications", ocmNotification{NotificationType: kind, SenderDomain: s.ocm.Host(),
-			ResourceType: resource(doc), ProviderID: FlexString(id),
-			Notification: NotificationDetails{Message: kind, SharedSecret: secret, Grantee: grantee, File: NotificationFile{ProviderID: FlexString(id)}}})
-		if err != nil {
-			s.log.WarnContext(ctx, "OCM notification not delivered", "kind", kind, "err", err)
-		} else if status >= 300 {
-			s.log.WarnContext(ctx, "OCM notification refused", "kind", kind, "status", status)
-		}
-	}()
+	s.tellServer(ctx, Word{Server: id.BaseURL(), Kind: "SHARE_UNSHARED", ID: strconv.FormatInt(row.ID, 10), Grantee: id.User, IsDir: item.IsDir}, *row.Token)
 }
 
 // ------------------------------------------------------------- receiving --
@@ -566,7 +542,7 @@ func (s *Service) tellRemote(ctx context.Context, r store.RemoteShare, kind stri
 	if err != nil {
 		return
 	}
-	s.tellServer(ctx, r.RemoteUrl, kind, r.RemoteShareID, string(secret), "", func(ocm.Discovery) string { return r.ResourceType })
+	s.tellServer(ctx, Word{Server: r.RemoteUrl, Kind: kind, ID: r.RemoteShareID, Resource: r.ResourceType}, string(secret))
 }
 
 // remoteRoot is where a share of another server is read, and the

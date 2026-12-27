@@ -1963,7 +1963,7 @@ func (q *Queries) TalkRoomsMembers(ctx context.Context, arg TalkRoomsMembersPara
 const talkSend = `-- name: TalkSend :one
 WITH r AS (
     UPDATE talk_rooms tr SET last_seq = CASE WHEN $6::bigint > 0 THEN $6::bigint ELSE tr.last_seq + 1 END,
-        msgs = CASE WHEN $6::bigint > 0 THEN $7::bigint ELSE tr.msgs + ($2::smallint = 1 AND $3::bigint = 0)::int END,
+        msgs = CASE WHEN $6::bigint > 0 THEN greatest($7::bigint, tr.msgs + ($2::smallint = 1 AND $3::bigint = 0)::int) ELSE tr.msgs + ($2::smallint = 1 AND $3::bigint = 0)::int END,
         last_at = CASE WHEN $2::smallint = 1 AND $3::bigint = 0 THEN coalesce($8::timestamptz, now()) ELSE tr.last_at END
     WHERE tr.id = $5 AND tr.standard = $1::boolean
       AND CASE WHEN $6::bigint > 0 THEN tr.gen >= $9 ELSE tr.gen = $9 AND NOT tr.rotate END
@@ -2083,7 +2083,9 @@ type TalkSendRow struct {
 // at_seq: a message of a chat another server numbers (servers.go), with
 // the number, count and time it has there; 0 for all others, which only
 // a chat numbered here takes. The sender was checked there; it may be of
-// an earlier generation than the last one.
+// an earlier generation than the last one. Its count never goes back: the
+// other server's does when it is restored from a backup, and what came then
+// would not be unread here.
 func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow, error) {
 	row := q.db.QueryRow(ctx, talkSend,
 		arg.Standard,

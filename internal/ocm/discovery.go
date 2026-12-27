@@ -164,6 +164,56 @@ func (s *Service) peer(ctx context.Context, server string, fresh time.Duration) 
 	if !s.Reachable(server) {
 		return peer{}, fault.Invalid("remote_insecure", "The other server must use https")
 	}
+	p, err := s.read(ctx, server)
+	if err != nil {
+		s.log.WarnContext(ctx, "OCM discovery failed", "server", server, "err", err)
+		return peer{}, errUnreachable
+	}
+	return p, nil
+}
+
+const (
+	// speaksWait is how long Speaks waits for a server.
+	speaksWait = 3 * time.Second
+	// speaksNot is how long one that did not answer is remembered.
+	speaksNot = 5 * time.Minute
+)
+
+// Speaks says whether a server other than this one is there and takes
+// shares, for an address somebody types: most are mail addresses, whose
+// servers know nothing of this.
+func (s *Service) Speaks(ctx context.Context, server string) bool {
+	server = strings.ToLower(baseURL(server))
+	if !s.enabled || !s.Reachable(server) || SameServer(server, s.origin) {
+		return false
+	}
+	s.mu.Lock()
+	p, ok := s.known[server]
+	not, no := s.none[server]
+	s.mu.Unlock()
+	switch {
+	case ok && time.Since(p.at) < 10*time.Minute:
+		return p.doc.Enabled
+	case no && time.Since(not) < speaksNot:
+		return false
+	}
+	asking, cancel := context.WithTimeout(ctx, speaksWait)
+	defer cancel()
+	p, err := s.read(asking, server)
+	if err != nil && ctx.Err() == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if len(s.none) >= knownServers {
+			clear(s.none)
+		}
+		s.none[server] = time.Now()
+	}
+	return err == nil && p.doc.Enabled
+}
+
+// read asks a server for its document and keys, and keeps them.
+func (s *Service) read(ctx context.Context, server string) (peer, error) {
+	var p peer
 	var last error
 	for _, path := range []string{"/.well-known/ocm", "/ocm-provider/"} {
 		p = peer{at: time.Now()}
@@ -183,8 +233,7 @@ func (s *Service) peer(ctx context.Context, server string, fresh time.Duration) 
 		s.keep(server, p)
 		return p, nil
 	}
-	s.log.WarnContext(ctx, "OCM discovery failed", "server", server, "err", last)
-	return peer{}, errUnreachable
+	return peer{}, last
 }
 
 // keep remembers a server as it was just read, and of too many forgets

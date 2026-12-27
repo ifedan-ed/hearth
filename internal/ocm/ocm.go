@@ -70,6 +70,9 @@ type Service struct {
 
 	mu    sync.Mutex
 	known map[string]peer
+	// none holds the addresses that spoke no Open Cloud Mesh, and when
+	// (Speaks).
+	none map[string]time.Time
 }
 
 // New makes the Service.
@@ -77,7 +80,7 @@ func New(c Config) *Service {
 	m := hmac.New(sha256.New, c.MasterKey)
 	m.Write([]byte("ocm-signature"))
 	s := &Service{pool: c.Pool, log: c.Log, origin: strings.TrimRight(c.Origin, "/"), enabled: c.Enabled, insecure: c.AllowInsecure, talk: c.Talk, calls: c.Calls,
-		http: newClient(c.AllowInsecure), key: ed25519.NewKeyFromSeed(m.Sum(nil)), known: map[string]peer{}}
+		http: newClient(c.AllowInsecure), key: ed25519.NewKeyFromSeed(m.Sum(nil)), known: map[string]peer{}, none: map[string]time.Time{}}
 	sum := sha256.Sum256(s.key.Public().(ed25519.PublicKey))
 	_, host, _ := strings.Cut(s.origin, "://")
 	s.kid = host + "#" + hex.EncodeToString(sum[:8])

@@ -429,7 +429,11 @@ func (s *Service) tellGone(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	away := map[string]bool{}
 	for _, g := range rows {
+		if away[g.Server] {
+			continue
+		}
 		a := answer{NotificationType: "SHARE_UNSHARED", SenderDomain: s.d.Servers.Host(), ResourceType: OfferType, ProviderID: itoa(g.Room)}
 		a.Notification.Message, a.Notification.File.ProviderID = a.NotificationType, a.ProviderID
 		status, _, perr := s.d.Servers.Post(ctx, ocm.CloudID{Server: g.Server}.BaseURL(), "/notifications", a)
@@ -437,7 +441,7 @@ func (s *Service) tellGone(ctx context.Context) error {
 			err = errors.Join(err, q.TalkDropGone(ctx, store.TalkDropGoneParams(g)))
 			continue
 		}
-		if perr == nil {
+		if away[g.Server] = perr != nil; perr == nil {
 			perr = fmt.Errorf("answered %d", status)
 		}
 		s.d.Log.WarnContext(ctx, "talk: another server not told that a chat is gone", "room", g.Room, "err", perr)

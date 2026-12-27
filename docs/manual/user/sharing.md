@@ -78,7 +78,10 @@ guest can become a member and keep what was shared with them
 
 To share with someone on another Hearth or compatible server, type their
 address there in Share with, `name@server`, for example
-`ana@cloud.example.org`, and pick it.
+`ana@cloud.example.org`, and pick the line that says Other server. Hearth
+asks that server first, so the line comes a moment after you stop typing.
+It does not come for a plain mail address, or when that server does not
+answer.
 
 If your administrator has connected the other server, you can type the
 person's name instead. People there are listed with their address, for

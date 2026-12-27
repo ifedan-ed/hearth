@@ -153,10 +153,10 @@ type Service struct {
 	// watch hears of members' written messages in Standard rooms (Talk's
 	// outgoing bots, internal/talkbots); nil: nobody listens.
 	watch Watcher
-	// reaching holds the chats being sent to other servers now; true: once
-	// more after that (servers.go).
+	// reaching holds the chats being sent now, and to which server; true:
+	// once more after that (servers.go).
 	mu       sync.Mutex
-	reaching map[int64]bool
+	reaching map[reached]bool
 }
 
 // Watcher hears of each written message a member sends into a Standard
@@ -179,7 +179,7 @@ func (s *Service) Watch(w Watcher) { s.watch = w }
 
 // New makes the Service.
 func New(d Deps) *Service {
-	return &Service{d: d, presence: newPresence(d.KV), reaching: map[int64]bool{}}
+	return &Service{d: d, presence: newPresence(d.KV), reaching: map[reached]bool{}}
 }
 
 // Person is who a call is for: the signed-in person and what their

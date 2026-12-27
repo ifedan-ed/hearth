@@ -166,3 +166,42 @@ test('people on a connected server are found', async ({ page, baseURL }, info) =
     other.close()
   }
 })
+
+test('an address typed in full: another server only when it is one, and a refusal is seen', async ({ page, baseURL }, info) => {
+  const other = await otherServer()
+  try {
+    const owner = unique(info, 'svt')
+    await makeUser(baseURL!, owner)
+    await uploadFile(baseURL!, owner, '/Rota.txt', Buffer.from('rota'))
+    const bad = watchPolicy(page)
+    await signIn(page, owner, password)
+    await signedIn(page)
+    await page.goto('/files')
+    await page.getByRole('button', { name: 'Actions for Rota.txt' }).click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
+    const sharing = page.getByRole('complementary', { name: 'Details' }).getByRole('region', { name: 'Sharing' })
+    const box = sharing.getByRole('combobox', { name: 'Share with' })
+
+    // A mail address: a guest, and no other server once that was asked.
+    const answered = page.waitForResponse((r) => r.url().includes('/shares/recipients/server'))
+    await box.fill('kim@mail.invalid')
+    await expect(sharing.getByRole('option')).toHaveCount(1)
+    await expect(sharing.getByRole('option')).toContainText('Guest')
+    expect(await (await answered).json()).toMatchObject({ there: false })
+    await expect(sharing.getByRole('option')).toHaveCount(1)
+
+    // One of another server, which is gone as it is picked.
+    await box.fill(`ana@${other.address}`)
+    const ana = sharing.getByRole('option').filter({ hasText: 'Other server' })
+    await expect(ana).toBeVisible()
+    other.close()
+    await ana.click()
+    await expect(sharing.getByRole('alert')).toBeVisible()
+    await expect(sharing.getByRole('listbox')).toHaveCount(0)
+    await expect(box).toHaveValue(`ana@${other.address}`)
+    await shot(page, info, 'servers-refused')
+    expect(bad).toEqual([])
+  } finally {
+    other.close()
+  }
+})

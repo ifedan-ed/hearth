@@ -580,6 +580,10 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		_, err := a.Jobs.Enqueue(ctx, "shares.expire", strconv.FormatInt(id, 10), nil, at)
 		return err
 	})
+	a.Shares.SetAgain(func(ctx context.Context, w shares.Word, at time.Time) error {
+		_, err := a.Jobs.Enqueue(ctx, shares.TellKind, "", w, at)
+		return err
+	})
 	// The picture engine decodes every picture, in its own confined
 	// process: thumbnails, the editor, batch actions, SVG.
 	im := cfg.Images
@@ -1746,6 +1750,13 @@ func (a *App) registerJobs() {
 	}
 	a.Jobs.Register(jobs.Kind{Name: "shares.expire", Handler: expire})
 	a.Jobs.Register(jobs.Kind{Name: "shares.expiry_sweep", Every: time.Hour, Handler: expire})
+	a.Jobs.Register(jobs.Kind{Name: shares.TellKind, Timeout: time.Minute, MaxAttempts: shares.TellAttempts, Forget: true, Handler: func(ctx context.Context, raw json.RawMessage) error {
+		var w shares.Word
+		if err := json.Unmarshal(raw, &w); err != nil {
+			return jobs.Permanent(err)
+		}
+		return a.Shares.Tell(ctx, w)
+	}})
 	// Sync-collection answers from the change log; a month of it is kept
 	// (an older token means a full sync, as RFC 6578 allows).
 	a.Jobs.Register(jobs.Kind{Name: "pim.changes_trim", Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {

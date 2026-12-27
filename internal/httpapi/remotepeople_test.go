@@ -3,12 +3,15 @@ package httpapi_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"hearth/internal/audit"
 	"hearth/internal/httpapi"
 )
 
@@ -103,5 +106,44 @@ func TestRemotePeopleAreNoAccounts(t *testing.T) {
 		if r := e.client().signin(login, pw); r.status != 401 {
 			t.Errorf("sign-in as %s: %d", login, r.status)
 		}
+	}
+}
+
+// TestServerOfAnAddress: an address typed in full is on another server only
+// when that server says so; one that speaks no Open Cloud Mesh is asked
+// once, and remembered.
+func TestServerOfAnAddress(t *testing.T) {
+	here, there, admins := twoServers(t)
+	bo := here.user("bo", false, "user")
+	c := here.client()
+	must(t, c.signin("bo", pw), 200)
+	var asked atomic.Int32
+	mail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		http.Error(w, "<html>", http.StatusNotFound)
+	}))
+	t.Cleanup(mail.Close)
+	is := func(address string) bool {
+		t.Helper()
+		return must(t, c.do("GET", "/api/v1/shares/recipients/server?address="+q(address), nil), 200).body["there"].(bool)
+	}
+	if !is("ana@" + there.base) {
+		t.Error("another Hearth is not found")
+	}
+	for _, address := range []string{"ana@" + mail.URL, "ana@" + mail.URL, "ana@" + here.base, "ana", "ana@", ""} {
+		if is(address) {
+			t.Errorf("%q is taken for one on another server", address)
+		}
+	}
+	if n := asked.Load(); n != 2 { // the two places a server may describe itself at
+		t.Errorf("asked %d times", n)
+	}
+	ward := groupID(t, here, "Ward")
+	if err := here.app.Users.SetGroups(context.Background(), audit.Actor{Name: "test"}, bo.ID, []int64{ward}); err != nil {
+		t.Fatal(err)
+	}
+	setPolicy(t, admins[0], ward, map[string]any{"twoFactor": false, "graceSignins": 0, "graceDays": 0, "noFederation": true})
+	if is("ana@" + there.base) {
+		t.Error("found for somebody who may not share with other servers")
 	}
 }

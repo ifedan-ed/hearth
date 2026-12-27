@@ -14036,6 +14036,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shares/recipients/server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an address is on another server one can share with */
+        get: operations["share-recipients-server"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares/remote": {
         parameters: {
             query?: never;
@@ -28762,6 +28779,9 @@ export interface components {
         };
         ServerInvitesOutputBody: {
             invitations: components["schemas"]["TalkInvitation"][];
+        };
+        ServerThereOutputBody: {
+            there: boolean;
         };
         Session: {
             editors: components["schemas"]["Editor"][];
@@ -64274,6 +64294,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PeopleElsewhereOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "share-recipients-server": {
+        parameters: {
+            query?: {
+                /** @description name@server, typed in full */
+                address?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerThereOutputBody"];
                 };
             };
             /** @description Error */

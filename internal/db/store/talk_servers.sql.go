@@ -788,7 +788,8 @@ const talkFollowersBehind = `-- name: TalkFollowersBehind :many
 SELECT f.room_id, f.server FROM talk_followers f JOIN talk_rooms r ON r.id = f.room_id
 WHERE f.next_at <= now() AND (f.sent_seq < r.last_seq OR r.kind = 'group' AND f.sent_rev < r.rev OR r.far AND NOT r.standard AND (f.sent_gen < r.gen
     OR EXISTS (SELECT 1 FROM talk_members m JOIN talk_far_people p ON p.user_id = m.user_id AND p.server = f.server
-               JOIN talk_room_keys k ON k.user_id = m.user_id AND k.n > f.sent_keys AND k.room_id = f.room_id WHERE m.room_id = f.room_id))) ORDER BY f.server, f.next_at LIMIT 500
+               JOIN talk_room_keys k ON k.user_id = m.user_id AND k.n > f.sent_keys AND k.room_id = f.room_id WHERE m.room_id = f.room_id)))
+ORDER BY row_number() OVER (PARTITION BY f.server ORDER BY f.next_at), f.server LIMIT 500
 `
 
 type TalkFollowersBehindRow struct {
@@ -796,7 +797,9 @@ type TalkFollowersBehindRow struct {
 	Server string
 }
 
-// The chats a server has not all of, and may be tried now.
+// The chats a server has not all of, and may be tried now: the one waiting
+// longest of each server first, so that a server that is away with many
+// does not keep the others' out.
 func (q *Queries) TalkFollowersBehind(ctx context.Context) ([]TalkFollowersBehindRow, error) {
 	rows, err := q.db.Query(ctx, talkFollowersBehind)
 	if err != nil {
@@ -884,7 +887,7 @@ func (q *Queries) TalkGenerationsAfter(ctx context.Context, arg TalkGenerationsA
 }
 
 const talkGone = `-- name: TalkGone :many
-SELECT server, room FROM talk_gone WHERE next_at <= now() ORDER BY server, next_at LIMIT 500
+SELECT server, room FROM talk_gone WHERE next_at <= now() ORDER BY row_number() OVER (PARTITION BY server ORDER BY next_at), server LIMIT 500
 `
 
 type TalkGoneRow struct {

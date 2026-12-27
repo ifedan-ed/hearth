@@ -115,7 +115,8 @@ type Recipients struct {
 	Groups []recipient `json:"groups"`
 	Teams  []recipient `json:"teams"`
 	// Email is set when the search text is an email address; Remote when it
-	// is a federated id name@server.
+	// has the form of a federated id name@server (whether there is such a
+	// server, share-recipients-server says).
 	Email  string `json:"email,omitempty"`
 	Remote string `json:"remote,omitempty"`
 }
@@ -137,6 +138,16 @@ type peopleElsewhereOutput struct {
 	Body struct {
 		People []shares.RemotePerson `json:"people"`
 	}
+}
+
+type serverThereOutput struct {
+	Body struct {
+		There bool `json:"there"`
+	}
+}
+
+type serverThereInput struct {
+	Address string `query:"address" maxLength:"400" doc:"name@server, typed in full"`
 }
 
 type connectedServersOutput struct {
@@ -285,6 +296,16 @@ func (s *Server) registerShares() {
 			list, err := s.shares.PeopleElsewhere(ctx, fuser(principal(ctx)), in.Q)
 			out := &peopleElsewhereOutput{}
 			out.Body.People = list
+			return out, err
+		})
+
+	// Apart too: nobody typing a mail address waits for its server.
+	register(s, huma.Operation{OperationID: "share-recipients-server", Method: http.MethodGet, Path: "/shares/recipients/server", Tags: tags,
+		Summary: "Whether an address is on another server one can share with"}, Member,
+		func(ctx context.Context, in *serverThereInput) (*serverThereOutput, error) {
+			there, err := s.shares.TakenElsewhere(ctx, fuser(principal(ctx)), in.Address)
+			out := &serverThereOutput{}
+			out.Body.There = there
 			return out, err
 		})
 

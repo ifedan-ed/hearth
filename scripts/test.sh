@@ -38,6 +38,9 @@
 #   scripts/test.sh --dialin        the phone dial-in proof
 #                                   (scripts/test-dialin.sh) instead:
 #                                   `the test runner go-test WORKTREE --dialin`.
+#   scripts/test.sh --federation [--old DIR]
+#                                   whole Hearths that share and chat with
+#                                   each other (scripts/test-federation.sh).
 #   scripts/test.sh --detect [options]
 #                                   the whole detection corpus
 #                                   (scripts/test-pdf-detect.sh), the same
@@ -62,6 +65,9 @@ pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 # agent and a phone, in containers), so a test machine's runner can run
 # it: `the test runner go-test WORKTREE --dialin`.
 [ "${1:-}" = --dialin ] && { shift; exec scripts/test-dialin.sh "$@"; }
+# --federation: whole Hearths beside each other instead
+# (scripts/test-federation.sh): `the test runner go-test WORKTREE --federation`.
+[ "${1:-}" = --federation ] && { shift; exec scripts/test-federation.sh "$@"; }
 [ "${1:-}" = --scheduling ] && { shift; exec scripts/test-scheduling.sh "$@"; }
 # --expand-contract --base-rev REV | --base-dir DIR: the previous release
 # on this tree's schema (scripts/test-expand-contract.sh) instead of the

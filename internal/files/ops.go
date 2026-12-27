@@ -86,12 +86,19 @@ func (s *Service) List(ctx context.Context, u User, p string) (Node, []Node, err
 	if err != nil {
 		return Node{}, nil, err
 	}
-	for _, m := range s.childMounts(ms, l.user) {
-		if u.hides(m.key, m.root) {
+	ms = s.childMounts(ms, l.user)
+	known, unknown, err := s.firstLooks(ctx, u, ms)
+	if err != nil {
+		return Node{}, nil, err
+	}
+	for _, m := range ms {
+		if unknown[m.key] || u.hides(m.key, m.root) {
 			continue
 		}
-		mn, err := s.Stat(ctx, u, "/"+m.point)
-		if err != nil {
+		var mn Node
+		if e, ok := known[m.key]; ok && m.perm.Has(PermRead) {
+			mn = node(m, e)
+		} else if mn, err = s.Stat(ctx, u, "/"+m.point); err != nil {
 			// One broken external storage must not break the folder.
 			s.log.WarnContext(ctx, "mount unavailable", "mount", m.key, "err", err)
 			continue

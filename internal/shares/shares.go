@@ -99,6 +99,8 @@ type Service struct {
 	// onShared, when set, hears of every share made (OnShared).
 	onShared func(Made)
 	expiry   ExpiryScheduler
+	// again books a word to another server that did not arrive (tell.go).
+	again    func(ctx context.Context, w Word, at time.Time) error
 	pool     *pgxpool.Pool
 	files    *files.Service
 	notes    *notifications.Service

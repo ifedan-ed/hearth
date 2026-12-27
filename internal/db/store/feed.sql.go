@@ -561,6 +561,18 @@ func (q *Queries) LastNewEpochs(ctx context.Context) (SyncNewEpoch, error) {
 	return i, err
 }
 
+const moveFarNumbers = `-- name: MoveFarNumbers :exec
+UPDATE talk_rooms SET last_seq = last_seq + 1000000, rev = rev + 1000000 WHERE far AND host = ''
+`
+
+// The same for what chats numbered here gave out to other servers: message
+// numbers and a group's changes. A server that has some of the lost ones
+// would pass new ones under the same numbers over, without a word.
+func (q *Queries) MoveFarNumbers(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, moveFarNumbers)
+	return err
+}
+
 const moveIDSequences = `-- name: MoveIDSequences :exec
 SELECT setval(s, nextval(s) + 4294967296)
 FROM unnest(ARRAY[
@@ -569,7 +581,11 @@ FROM unnest(ARRAY[
     pg_get_serial_sequence('space_libraries', 'id'),
     pg_get_serial_sequence('external_mounts', 'id'),
     pg_get_serial_sequence('remote_shares', 'id'),
-    pg_get_serial_sequence('sync_devices', 'id')
+    pg_get_serial_sequence('sync_devices', 'id'),
+    -- Other servers know chats, their files and calls by these numbers.
+    pg_get_serial_sequence('talk_rooms', 'id'),
+    pg_get_serial_sequence('talk_attachments', 'id'),
+    pg_get_serial_sequence('talk_calls', 'id')
 ]::text[]) AS s
 `
 

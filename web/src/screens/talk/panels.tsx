@@ -10,6 +10,7 @@ import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
+import { useServerOf } from '../../people/elsewhere'
 import { NoAccess } from '../../shell/noaccess'
 import { Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { deleteChat, leaveChat } from './deletechat'
@@ -488,24 +489,22 @@ function NewChat({ open, onClose }: { open: boolean; onClose: () => void }) {
 // by name, anybody by their address typed in full.
 function useFarPeople(q: string): Far[] {
   const [found, setFound] = useState<Far[]>([])
+  const [typed, setTyped] = useState('')
+  const there = useServerOf(typed === q ? typed : '')
   useEffect(() => {
     setFound([])
     if (!q) return
     let live = true
     const h = setTimeout(() => {
-      void Promise.all([
-        api<Schemas['PeopleElsewhereOutputBody']>('GET', `/shares/recipients/elsewhere?q=${encodeURIComponent(q)}`).then((r) => r.people, () => []),
-        q.includes('@') ? api<Schemas['Recipients']>('GET', `/shares/recipients?q=${encodeURIComponent(q)}`).then((r) => r.remote, () => '') : '',
-      ]).then(([people, typed]) => {
-        if (live) setFound([...people, ...(typed && !people.some((p) => p.address === typed) ? [{ name: '', address: typed }] : [])])
-      })
+      void api<Schemas['PeopleElsewhereOutputBody']>('GET', `/shares/recipients/elsewhere?q=${encodeURIComponent(q)}`).then((r) => live && setFound(r.people), () => {})
+      if (q.includes('@')) void api<Schemas['Recipients']>('GET', `/shares/recipients?q=${encodeURIComponent(q)}`).then((r) => live && setTyped(r.remote ?? ''), () => {})
     }, 150)
     return () => {
       live = false
       clearTimeout(h)
     }
   }, [q])
-  return found
+  return there && !found.some((p) => p.address === there) ? [...found, { name: '', address: there }] : found
 }
 
 type Far = { name: string; address: string }

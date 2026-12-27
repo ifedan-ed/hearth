@@ -107,6 +107,20 @@ func (s *Service) PeopleElsewhere(ctx context.Context, actor files.User, query s
 	return out, nil
 }
 
+// TakenElsewhere says whether address, name@server typed in full, is on a
+// server that takes shares, and actor may share with it.
+func (s *Service) TakenElsewhere(ctx context.Context, actor files.User, address string) (bool, error) {
+	id, err := ocm.ParseCloudID(address)
+	if err != nil {
+		return false, nil // not typed in full
+	}
+	sh, err := s.sharingOf(ctx, actor.ID)
+	if err != nil || sh.NoFederation {
+		return false, err
+	}
+	return s.ocm.Speaks(ctx, id.BaseURL()), nil
+}
+
 // askPeople searches one connected server.
 func (s *Service) askPeople(ctx context.Context, address, query string) ([]RemotePerson, error) {
 	status, data, err := s.ocm.Post(ctx, address, "/people", PeopleRequest{SenderDomain: s.ocm.Host(), Query: query})
