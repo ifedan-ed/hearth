@@ -8,7 +8,7 @@
 // mail. Pictures go to screenshots/guest-pdf.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { EDIT, EDIT_FOLDER, lease, nameField, people, pressSign, startSigning, VIEW, wide } from './guest-pdf'
-import { openDetails, password, section, signedIn, signIn, watchPolicy } from './helpers'
+import { adminPassword, api, openDetails, password, section, signedIn, signIn, unique, watchPolicy } from './helpers'
 import { mailOn } from './mailbox'
 import { open, tool } from './pdfpage'
 
@@ -142,6 +142,14 @@ test('a PDF a guest may view: nothing offered that cannot work', async ({ page, 
   await expect(page.getByText('Read only', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Sign', exact: true })).toBeDisabled()
   await expect(page.getByRole('checkbox', { name: /Save as a copy/ })).toHaveCount(0)
+
+  // Signing's own pages: no certificate from Hearth, and nothing to send.
+  await page.goto('/pdf/signing/certificates')
+  await expect(page.getByRole('heading', { name: 'Your own certificate' })).toBeVisible({ timeout: 30_000 })
+  await none(['Get a certificate'])
+  if (!wide(page)) await page.getByRole('button', { name: 'Open navigation' }).first().click()
+  await expect(page.getByRole('link', { name: 'Verify', exact: true })).toBeVisible()
+  await none(['Sent', 'Request signatures'])
 })
 
 test('owner and guest save the same PDF: the later one is told, and keeps it in a copy', async ({ page, baseURL, browser }, info) => {
@@ -200,4 +208,82 @@ test('the share taken back while a guest is typing: told so, nothing saved', asy
   await told('You can only read this file. Your changes are not saved.', '9-now-view')
   await owner.json('DELETE', `/shares/${share.id}`)
   await told('You no longer have access to this PDF. Your changes are not saved.', '10-withdrawn')
+})
+
+test('the PDF start page: making and uploading only for a guest who may add somewhere', async ({ page, baseURL }, info) => {
+  const { owner, guest, enter } = await people(page, info, baseURL!)
+  await lease(owner, '/')
+  await owner.json('POST', '/shares', { path: '/Lease.pdf', type: 'user', withId: guest.id, permissions: EDIT })
+  await owner.json('POST', '/files/folder', { path: '/Letting' })
+  const share = await owner.json('POST', '/shares', { path: '/Letting', type: 'user', withId: guest.id, permissions: VIEW })
+  await enter()
+  const start = async (at = '/pdf') => {
+    // The rights are known once the top of their files is listed.
+    const listed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/files/list')
+    await page.goto(at)
+    await listed
+    await expect(page.getByRole('button', { name: 'Open a PDF' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('link', { name: /Lease\.pdf/ }).first()).toBeVisible({ timeout: 30_000 })
+  }
+  const newPDF = page.getByRole('button', { name: 'New PDF', exact: true }).filter({ visible: true })
+  const upload = page.getByRole('button', { name: 'Upload', exact: true })
+  const navigation = async () => {
+    if (!wide(page)) await page.getByRole('button', { name: 'Open navigation' }).first().click()
+    await expect(page.getByRole('link', { name: 'Recent', exact: true })).toBeVisible()
+  }
+  const merge = page.getByRole('link', { name: 'Merge', exact: true })
+  const convert = page.getByRole('link', { name: 'Convert to PDF', exact: true })
+
+  // One PDF they may edit, and a folder they may view.
+  await start()
+  await expect(newPDF).toHaveCount(0)
+  await expect(upload).toHaveCount(0)
+  await look(page, info, '11-start-nowhere')
+  await navigation()
+  for (const it of [newPDF, merge, convert]) await expect(it).toHaveCount(0)
+  for (const t of ['new', 'merge', 'convert']) {
+    await start(`/pdf?tool=${t}`)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+
+  // The folder Can edit: they are there, and an upload asks which folder.
+  await owner.json('PATCH', `/shares/${share.id}`, { permissions: EDIT_FOLDER })
+  await start()
+  await expect(newPDF).toBeVisible()
+  await look(page, info, '12-start-folder')
+  await page.locator('input[type=file][accept*=pdf]').setInputFiles({ name: 'Mine.pdf', mimeType: 'application/pdf', buffer: await owner.raw('/Lease.pdf') })
+  const to = page.getByRole('dialog', { name: 'Upload to' })
+  await to.getByRole('button', { name: 'Letting' }).click()
+  await to.getByRole('button', { name: 'Upload', exact: true }).click()
+  await expect.poll(() => owner.json('GET', `/files/stat?path=${encodeURIComponent('/Letting/Mine.pdf')}`).then(() => true, () => false), { timeout: 30_000 }).toBe(true)
+  await navigation()
+  await expect(merge).toBeVisible()
+
+  // Only a space they may add to.
+  await owner.json('DELETE', `/shares/${share.id}`)
+  const { team } = await owner.json('POST', '/teams', { name: unique(info, 'Crew ') })
+  await owner.json('PUT', `/teams/${team.id}/members/${guest.id}`, { role: 'member' })
+  await start()
+  await expect(newPDF).toBeVisible()
+  await expect(upload).toBeVisible()
+})
+
+test('a guest switched off while typing is told they were signed out', async ({ page, baseURL }, info) => {
+  const { owner, guest, enter } = await people(page, info, baseURL!)
+  const id = await lease(owner, '/')
+  const before = await owner.raw('/Lease.pdf')
+  await owner.json('POST', '/shares', { path: '/Lease.pdf', type: 'user', withId: guest.id, permissions: EDIT })
+  await enter()
+  await open(page, id)
+  await nameField(page).fill('Too late')
+  const admin = await api(baseURL!, 'admin', adminPassword())
+  await admin.call('PATCH', `/admin/users/${guest.id}`, { disabled: true })
+  await admin.dispose()
+  await expect(page.getByRole('alert')).toHaveText('You were signed out', { timeout: 30_000 })
+  await look(page, info, '13-switched-off')
+  expect((await owner.raw('/Lease.pdf')).equals(before)).toBe(true)
+  // Said once.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })

@@ -109,16 +109,20 @@ func (s *Service) LabelVersion(ctx context.Context, u User, p string, vid int64,
 // seconds in the first 10 seconds, per 10 seconds in the first minute, per
 // minute in the first hour, per hour in
 // the first day, per day in the first month, per week after; named ones
-// always stay; at most MaxVersions unnamed. A version's age is its
+// always stay, and so does the last state before another person's change
+// (beforeOthers); at most MaxVersions unnamed. A version's age is its
 // content's (its time), not when it was put aside: a
 // history written in one go (the server importer writes a file's old
 // contents oldest first, each with its own date) keeps its dates apart.
-func (s *Service) expireVersions(ctx context.Context, fileID int64) error {
+func (s *Service) expireVersions(ctx context.Context, file store.FsEntry) error {
+	fileID := file.ID
 	q := store.New(s.pool)
 	rows, err := q.ListVersions(ctx, fileID)
 	if err != nil {
 		return err
 	}
+	owner, _ := homeOwner(file.StorageKey)
+	others := beforeOthers(rows, owner)
 	now := time.Now()
 	var drop []int64
 	lastSlot := map[string]bool{}
@@ -150,7 +154,7 @@ func (s *Service) expireVersions(ctx context.Context, fileID int64) error {
 			step = 7 * 24 * time.Hour
 		}
 		slot := step.String() + ":" + strconv.FormatInt(r.Mtime.UnixMicro()/step.Microseconds(), 10)
-		if lastSlot[slot] || kept >= s.opt.MaxVersions {
+		if lastSlot[slot] && !others[r.VersionID] || kept >= s.opt.MaxVersions {
 			drop = append(drop, r.VersionID)
 			continue
 		}
@@ -170,6 +174,37 @@ func (s *Service) expireVersions(ctx context.Context, fileID int64) error {
 		}
 	}
 	return nil
+}
+
+// beforeOthers picks the versions somebody else's save set aside. A
+// version's author is who made the save after it, so in the order they were
+// set aside (rows: the newest first) these are the ones whose author is not
+// the author of the version before. Who wrote the oldest one is not
+// recorded: in a person's own files it counts as theirs (owner), elsewhere
+// it stays.
+func beforeOthers(rows []store.ListVersionsRow, owner int64) map[int64]bool {
+	out := map[int64]bool{}
+	for i, r := range rows {
+		writer := owner
+		if i+1 < len(rows) {
+			writer = by(rows[i+1])
+		} else if owner == 0 {
+			writer = -1
+		}
+		if by(r) != writer {
+			out[r.VersionID] = true
+		}
+	}
+	return out
+}
+
+// by is who set a version aside; 0 when not recorded, or their account is
+// gone.
+func by(r store.ListVersionsRow) int64 {
+	if r.AuthorID == nil {
+		return 0
+	}
+	return *r.AuthorID
 }
 
 // ---------------------------------------------------------------- trash --

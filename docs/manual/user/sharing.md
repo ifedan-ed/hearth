@@ -41,7 +41,9 @@ share the item with others, never with more rights than they have. What
 they share, also by link or with another server, lasts as long as their
 own access: when they leave the group or team, leave the share, or you
 move the file out of the folder, the people they shared it with lose it
-too. It works again if they get access again.
+too. It works again if they get access again, but not after you press Stop
+sharing or lower their role: that ends what they shared on (or lowers it
+too), and they would have to share it again.
 
 ### Stopping a share
 

@@ -3,6 +3,7 @@
 // from Hearth's own authority, which is trusted only where its
 // certificate is installed, as the screen says plainly.
 import { useState } from 'react'
+import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { ask, Button, ErrorText, Field, Loading, Page, useAction } from '../../ui/ui'
@@ -56,7 +57,8 @@ export default function Certificates() {
             {data.own && <Button busy={act.busy} onClick={() => void act.run('remove-own')}>Remove</Button>}
           </div>
         </section>
-        <section className="card stack">
+        {/* Hearth's authority vouches for its members, not for guests. */}
+        {currentBoot()?.user?.kind !== 'guest' && <section className="card stack">
           <h2>A certificate from Hearth</h2>
           <p className="muted">Hearth can issue you a certificate from its own authority. Its signatures are trusted only where Hearth's authority certificate is installed; elsewhere they show as intact but from an unknown signer.</p>
           {data.hearth ? <Cert c={data.hearth} /> : <p>You have none yet.</p>}
@@ -64,7 +66,7 @@ export default function Certificates() {
             <Button kind={data.hearth ? 'secondary' : 'primary'} busy={act.busy} onClick={() => void act.run('issue')}>{data.hearth ? 'Renew' : 'Get a certificate'}</Button>
             {data.hearth && <Button busy={act.busy} onClick={() => void act.run('revoke')}>Revoke</Button>}
           </div>
-        </section>
+        </section>}
         <section className="card stack">
           <h2>Hearth's authority</h2>
           <Cert c={data.authority} />

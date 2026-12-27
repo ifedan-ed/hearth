@@ -372,6 +372,9 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
     // at the new scale again while the form layer was being placed.
     let roomHeight = -1
     const room = new ResizeObserver((entries) => {
+      // A panel opened or closed moves the pages sideways without a draw:
+      // the boxes over them (a selected picture's) follow.
+      setTick((t) => t + 1)
       const h = entries[entries.length - 1].contentRect.height
       if (h === roomHeight) return
       const first = roomHeight < 0

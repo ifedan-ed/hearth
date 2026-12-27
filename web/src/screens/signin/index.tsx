@@ -48,7 +48,7 @@ const designs: Record<Design, { Frame: Frame; beside: boolean }> = {
 export function SignIn({ setBoot, design = theming().signinDesign, sso = currentBoot()?.sso?.name, ways = pageWays() }: { setBoot: (b: Boot) => void; design?: Design; sso?: string; ways?: Ways }) {
   const { Frame, beside } = designs[design]
   const [link] = useState(readSigninLink)
-  const [notice] = useState(readSSONotice)
+  const [notice] = useState(() => readSSONotice() ?? readEnded())
   const invited = new URLSearchParams(location.search).get('guest') ?? link?.address ?? ''
   // /?signup opens Create account where it is on: the native apps'
   // sign-in links there.
@@ -108,6 +108,15 @@ function readSSONotice(): ApiError | null {
   }
   returnFromTrip()
   return new ApiError(400, code, ssoNotices[code] ?? ssoNotices.failed)
+}
+
+// readEnded: this tab's session ended by itself (Shell.tsx, ended); said once.
+function readEnded(): ApiError | null {
+  try {
+    if (!sessionStorage.getItem('hearth.ended')) return null
+    sessionStorage.removeItem('hearth.ended')
+    return new ApiError(401, 'signed_out', 'You were signed out')
+  } catch { return null }
 }
 
 // SSOLinkPage links an existing account to the organisation's provider

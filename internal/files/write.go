@@ -570,7 +570,7 @@ func (w *writing) finish(ctx context.Context) (Done, error) {
 	s.afterWrite(ctx, done.Row, w.c, w.settled)
 	if !done.Created {
 		// Thinning the versions is tidying, not part of the write.
-		if err := s.expireVersions(context.WithoutCancel(ctx), done.Row.ID); err != nil {
+		if err := s.expireVersions(context.WithoutCancel(ctx), done.Row); err != nil {
 			s.log.WarnContext(ctx, "files: versions not thinned", "file", done.Row.ID, "err", err)
 		}
 	}

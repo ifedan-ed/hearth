@@ -21,6 +21,7 @@ function forget() {
 
 /** Sign out, to the start page's sign-in. */
 export async function signOut() {
+  disconnect() // it would hear of the session's end and say so
   const out = await api<Out>('POST', '/auth/signout').catch(() => null)
   forget()
   location.assign(out?.next || '/')

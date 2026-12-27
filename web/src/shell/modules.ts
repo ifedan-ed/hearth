@@ -195,8 +195,10 @@ export type HeaderPanel = { id: string; label: string; icon: IconName; order: nu
 
 // A fixed entry of a module's left navigation.
 // also: a second address whose pages belong to this entry (a request's
-// own page under Requests).
-export type NavEntry = { id: string; title: string; icon: IconName; href: string; also?: string }
+// own page under Requests). visible leaves an entry out for people whose
+// account cannot use it (a guest sends no signing requests); HostedNav
+// asks it.
+export type NavEntry = { id: string; title: string; icon: IconName; href: string; also?: string; visible?: (b: Boot) => boolean }
 
 // The groups the apps are listed under, in the launcher's "All apps".
 // Every app but the dashboard names one; the dashboard's default order

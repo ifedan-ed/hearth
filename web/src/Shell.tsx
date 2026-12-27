@@ -37,6 +37,11 @@ const IdleWatch = lazy(() => import('./shell/IdleWatch'))
 // fetched when one is asked for: most visits never see it.
 const ConfirmPassword = lazy(() => import('./shell/ConfirmPassword'))
 
+// ended: the session is over without the person's Sign out (switched off,
+// signed out elsewhere). The sign-in page says so once (screens/signin,
+// readEnded; the name is written out so this does not load that chunk).
+const ended = () => { try { sessionStorage.setItem('hearth.ended', '1') } catch { /* no storage: nothing is said */ } }
+
 export function Shell({ boot, setBoot }: ShellProps) {
   const path = usePath()
   const [unread, setUnread] = useState(boot.unread)
@@ -52,7 +57,7 @@ export function Shell({ boot, setBoot }: ShellProps) {
     setHooks({
       confirm: () => new Promise<boolean>((resolve) => setConfirming(() => resolve)),
       // At the same address, which signing in again then opens.
-      signedOut: () => location.reload(),
+      signedOut: () => { ended(); location.reload() },
     })
     connect()
     // The rest of the app icons load with the first app screen, in
@@ -81,6 +86,7 @@ export function Shell({ boot, setBoot }: ShellProps) {
       on('session_ended', () => {
         disconnect()
         forgetDeviceKeys()
+        ended()
         location.assign('/')
       }),
     ]

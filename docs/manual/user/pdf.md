@@ -31,13 +31,15 @@ click on it, has the same menu as in Files.
   every folder.
 - To choose a PDF from your folders, click Open a PDF.
 - To add PDFs from your device, click Upload, or drop them anywhere on the
-  page. They go to your upload folder.
+  page. They go to your upload folder; a guest is asked which
+  folder.
 - To see older ones, click Next under the list.
 
 ![The PDF app's recent PDFs.](../images/pdf-start.png)
 
 The tools that start without a document are here too: New PDF, Merge,
-Convert to PDF and Signing.
+Convert to PDF and Signing. A guest sees New PDF, Merge, Convert to PDF
+and Upload only with a shared folder or a space to add files to.
 
 Where a tool asks for a file, Recent shows the files you used last and
 Folders goes through your folders. Search finds a file by its name in all
@@ -644,7 +646,8 @@ Certificates (in Signing) holds the certificate your signatures use:
 
 - Your own certificate: upload a .p12 or .pfx file and type its password.
   Office uses the same one.
-- A certificate from Hearth: click Get a certificate.
+- A certificate from Hearth: click Get a certificate. Guests cannot get
+  one; they sign with their own certificate or with the picture only.
 
 > Note: A certificate from Hearth is trusted only where your
 > organisation's Hearth authority certificate is installed. Download its

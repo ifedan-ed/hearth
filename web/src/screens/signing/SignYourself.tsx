@@ -22,6 +22,7 @@
 // past to reach the page.
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
+import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
 import { kept } from '../../lib/kept'
 import { at, cameFrom, goBack, Link, navigate } from '../../lib/router'
@@ -222,8 +223,8 @@ function Signer({ file }: { file: number }) {
             <h2>3. Certificate</h2>
             <label className="sign-radio"><input type="radio" name="cert" checked={certChoice === 'own'} disabled={!c?.own} onChange={() => setCert('own')} />
               <span>My own certificate{c?.own ? '' : ' (none added)'}</span></label>
-            <label className="sign-radio"><input type="radio" name="cert" checked={certChoice === 'hearth'} disabled={!c?.hearth} onChange={() => setCert('hearth')} />
-              <span>My certificate from Hearth{c?.hearth ? '' : ' (none yet)'}</span></label>
+            {currentBoot()?.user?.kind !== 'guest' && <label className="sign-radio"><input type="radio" name="cert" checked={certChoice === 'hearth'} disabled={!c?.hearth} onChange={() => setCert('hearth')} />
+              <span>My certificate from Hearth{c?.hearth ? '' : ' (none yet)'}</span></label>}
             <label className="sign-radio"><input type="radio" name="cert" checked={certChoice === 'none'} onChange={() => setCert('none')} />
               <span>None: the picture only</span></label>
             <Link href="/pdf/signing/certificates" className="small">Manage certificates</Link>

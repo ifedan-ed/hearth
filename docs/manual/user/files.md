@@ -423,9 +423,9 @@ anyone who can already reach it; it gives nobody new access.
 ### Restoring an earlier version
 
 Each time a file is saved, the previous content is kept as a version.
-Versions saved close together are thinned out over time, and a file
-keeps a limited number (your administrator sets how many; 50 by
-default).
+Versions saved close together are thinned out over time, but the last
+one before somebody else's change stays. A file keeps a limited number
+(your administrator sets how many; 50 by default).
 
 In the Versions section:
 

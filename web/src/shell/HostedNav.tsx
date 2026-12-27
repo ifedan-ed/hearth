@@ -31,7 +31,7 @@ export function HostedNav({ host, path, boot }: { host: string; path: string; bo
         return (
           <Fragment key={h.path}>
             {h.caption && <NavCaption title={h.caption} />}
-            {h.nav.map((e) => <NavItem key={e.id} name={e.title} icon={e.icon} href={e.href} active={open === e} />)}
+            {h.nav.filter((e) => e.visible?.(boot) ?? true).map((e) => <NavItem key={e.id} name={e.title} icon={e.icon} href={e.href} active={open === e} />)}
           </Fragment>
         )
       })}
