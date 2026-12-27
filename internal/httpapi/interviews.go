@@ -23,6 +23,11 @@ type interviewID struct {
 	ID int64 `path:"id"`
 }
 
+type interviewNew struct {
+	interviews.NewDay
+	Season int64 `json:"season,omitempty" doc:"The season it belongs to"`
+}
+
 type interviewPersonPath struct {
 	ID     int64 `path:"id"`
 	Person int64 `path:"person"`
@@ -86,8 +91,8 @@ func (s *Server) registerInterviews() {
 		})
 	create := op("interview-create", http.MethodPost, "/interviews", "Begin an interview day")
 	create.DefaultStatus = http.StatusCreated
-	register(s, create, Member, func(ctx context.Context, in *struct{ Body interviews.NewDay }) (*body[interviews.Day], error) {
-		return out(s.interviews.Create(ctx, me(ctx), in.Body))
+	register(s, create, Member, func(ctx context.Context, in *struct{ Body interviewNew }) (*body[interviews.Day], error) {
+		return out(s.interviews.Create(ctx, me(ctx), in.Body.NewDay, in.Body.Season))
 	})
 	register(s, op("interview-get", http.MethodGet, "/interviews/{id}", "An interview day: its times, rooms, people and timetable"), Member,
 		func(ctx context.Context, in *interviewID) (*body[interviews.Day], error) {
@@ -207,6 +212,7 @@ func (s *Server) registerInterviews() {
 		readInterviewPeople)
 
 	s.registerInterviewScores(op)
+	s.registerInterviewSeasons(op)
 
 	register(s, op("interview-page", http.MethodGet, "/interview/{token}", "Your own part of an interview day, by your link"), Public,
 		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Page], error) {
@@ -306,7 +312,7 @@ func readInterviewPeople(_ context.Context, in *interviewFileInput) (*interviewP
 	o := &interviewPeopleRead{}
 	o.Body.People = []interviews.Named{}
 	first, last := -1, -1
-	for n := 0; len(o.Body.People) < 100; n++ {
+	for n := 0; len(o.Body.People) < 500; n++ {
 		row, err := rows.Next()
 		if err == io.EOF {
 			break

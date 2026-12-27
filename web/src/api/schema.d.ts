@@ -7306,6 +7306,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview-seasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your interview seasons, the latest first */
+        get: operations["interview-seasons"];
+        put?: never;
+        /** Begin a season */
+        post: operations["interview-season-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A season: its days, and its applicants with where each stands */
+        get: operations["interview-season"];
+        /** Name a season */
+        put: operations["interview-season-save"];
+        post?: never;
+        /** Delete a season and its list; its days stay, each by itself */
+        delete: operations["interview-season-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/applicants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add applicants to the list; one whose address is there already is left out */
+        post: operations["interview-season-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/applicants/{applicant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change an applicant on the list, put them on a day, or say that they do not come */
+        put: operations["interview-season-applicant"];
+        post?: never;
+        /** Delete an applicant from the list and from the season's days */
+        delete: operations["interview-season-applicant-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interview/{token}": {
         parameters: {
             query?: never;
@@ -7766,6 +7838,23 @@ export interface paths {
         /** The scores as an Excel file, as the table shows them */
         get: operations["interview-scores-file"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/season": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put an interview day into a season; 0 takes it out */
+        put: operations["interview-day-season"];
         post?: never;
         delete?: never;
         options?: never;
@@ -23108,9 +23197,16 @@ export interface components {
         "Interview-askRequest": {
             text: string;
         };
+        "Interview-day-seasonRequest": {
+            /** Format: int64 */
+            season: number;
+        };
         "Interview-moveRequest": {
             /** Format: int64 */
             applicant: number;
+        };
+        "Interview-season-addRequest": {
+            people: components["schemas"]["InterviewNamed"][];
         };
         "Interview-tellRequest": {
             /** Format: int64 */
@@ -23149,6 +23245,11 @@ export interface components {
             id: number;
             /** Format: int64 */
             interviewers: number;
+            /**
+             * Format: int64
+             * @description The season it belongs to
+             */
+            season?: number;
             title: string;
         };
         InterviewCallInputBody: {
@@ -23193,6 +23294,11 @@ export interface components {
             rounds: number[];
             /**
              * Format: int64
+             * @description The season it belongs to
+             */
+            season?: number;
+            /**
+             * Format: int64
              * @description The first interview, minutes after midnight
              */
             starts: number;
@@ -23235,6 +23341,33 @@ export interface components {
         InterviewJoin: {
             link: string;
         };
+        InterviewListed: {
+            /**
+             * Format: int64
+             * @description The interview day they are on
+             */
+            day?: number;
+            email: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * @description On the list; on a day to come; on a day that is over; does not come
+             * @enum {string}
+             */
+            state: "added" | "chosen" | "interviewed" | "out";
+        };
+        InterviewListedChange: {
+            /**
+             * Format: int64
+             * @description Put them on this interview day; 0: on none
+             */
+            day?: number;
+            email: string;
+            name: string;
+            /** @description Does not come: they are taken off a day to come */
+            out?: boolean;
+        };
         InterviewNamed: {
             email?: string;
             /**
@@ -23244,9 +23377,14 @@ export interface components {
             id?: number;
             name: string;
         };
-        InterviewNewDay: {
+        InterviewNew: {
             /** @description YYYY-MM-DD */
             day: string;
+            /**
+             * Format: int64
+             * @description The season it belongs to
+             */
+            season?: number;
             title: string;
             zone: string;
         };
@@ -23433,6 +23571,28 @@ export interface components {
             criteria?: components["schemas"]["InterviewCriterion"][];
             filesFor?: number[];
             filesHidden?: boolean;
+        };
+        InterviewSeason: {
+            /** @description By name */
+            applicants: components["schemas"]["InterviewListed"][];
+            /** @description In order */
+            days: components["schemas"]["InterviewBrief"][];
+            /** Format: int64 */
+            id: number;
+            title: string;
+        };
+        InterviewSeasonBrief: {
+            /** Format: int64 */
+            applicants: number;
+            /** Format: int64 */
+            id: number;
+            title: string;
+        };
+        InterviewSeasonTitle: {
+            title: string;
+        };
+        InterviewSeasonsOutputBody: {
+            seasons: components["schemas"]["InterviewSeasonBrief"][];
         };
         InterviewSent: {
             day: components["schemas"]["InterviewDay"];
@@ -48122,6 +48282,266 @@ export interface operations {
             };
         };
     };
+    "interview-seasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeasonsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewSeasonTitle"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewSeasonTitle"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-season-addRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-applicant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                applicant: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewListedChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-applicant-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                applicant: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "interview-page": {
         parameters: {
             query?: never;
@@ -48563,7 +48983,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InterviewNewDay"];
+                "application/json": components["schemas"]["InterviewNew"];
             };
         };
         responses: {
@@ -49261,6 +49681,41 @@ export interface operations {
                 };
                 content: {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-day-season": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-day-seasonRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
                 };
             };
             /** @description Error */

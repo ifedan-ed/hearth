@@ -855,6 +855,8 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   await a.call('POST', `/interviews/${iv}/rooms`, { name: 'Room 1', people: [{ name: 'Dr. Bartholomew Featherstonehaugh-Cholmondeley', email: 'bartholomew.featherstonehaugh@example.org' }] })
   const ivDay = await a.call('POST', `/interviews/${iv}/applicants`, { people: [{ name: 'Maximiliana Oluwaseun-Vandenberghe', email: 'maximiliana.oluwaseun@example.org' }, { name: 'Bo Li', email: 'bo@example.org' }] })
   await a.call('POST', `/interviews/${iv}/timetable`)
+  const ivSeason = (await a.call('POST', '/interview-seasons', { title: 'Family medicine residency 2027-28, categorical track' })).id as number
+  await a.call('PUT', `/interviews/${iv}/season`, { season: ivSeason })
   await a.dispose()
   for (const [path, name] of [['/appointments', 'appointments'], ['/appointments/bookings', 'appointments-bookings'], ['/appointments/bookings/past', 'appointments-bookings-past'], ['/appointments/polls', 'appointments-polls'],
     [`/appointments/pages/${pg.id}`, 'appointments-editor'], ['/appointments/polls/new', 'appointments-poll-new'], [`/appointments/polls/${poll.id}`, 'appointments-poll']]) {
@@ -884,8 +886,19 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   // Interview days (screens/interviews): the list, one day and its editors.
   await w.part('interviews', async () => {
     await page.goto('/meetings/interviews')
-    await expect(page.getByRole('link', { name: 'Family medicine residency, second day of interviews' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Family medicine residency 2027-28, categorical track' })).toBeVisible()
     await w.step('interviews-list')
+    await page.goto(`/meetings/interviews/season/${ivSeason}/days`)
+    await expect(page.getByRole('link', { name: 'Family medicine residency, second day of interviews' })).toBeVisible()
+    await w.step('interviews-season-days')
+    await page.goto(`/meetings/interviews/season/${ivSeason}`)
+    await page.getByRole('button', { name: /^Maximiliana/ }).click()
+    await expect(page.getByLabel('Interview day')).toBeVisible()
+    await page.waitForTimeout(400)
+    await w.step('interviews-season-applicant')
+    await page.goto(`/meetings/interviews/season/${ivSeason}`)
+    await expect(page.getByRole('button', { name: /^Maximiliana/ })).toBeVisible()
+    await w.step('interviews-season')
     await page.goto(`/meetings/interviews/${iv}`)
     await expect(page.getByText('No clashes')).toBeVisible()
     await w.step('interviews-day')

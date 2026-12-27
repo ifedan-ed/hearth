@@ -235,6 +235,55 @@ Open the day and select Delete interview day. Its people, their links, the
 timetable and the scores are deleted, and the applications go to the trash in
 Files.
 
+## Holding interviews over a season
+
+A season groups interview days that belong together, for example Pediatrics
+2026-27, and has one list of applicants for all of them. A day needs no
+season: one by itself works as described above.
+
+![A season's applicants, with where each of them stands.](../images/interviews-season-list.png)
+
+### Setting up a season
+
+1. In Meetings, open Interviews and select New season. Type a Name and select
+   Create.
+2. Select Add applicants. Type or paste one person a line, or select Import a
+   file for a CSV or Excel file. Somebody whose address is on the list already
+   is left out, so you can import a longer list again.
+3. Open Days and select New interview day, or Add an existing day for one you
+   have made before. Its applicants come onto the season's list.
+
+Under Interviews, a season stands in one line for all its days. You set up,
+hold and score each day as any other. An applicant you add on a day is on the
+season's list too, and a name or an address changed in one place changes in
+the other.
+
+### Following the applicants
+
+Behind each name is where the applicant stands:
+
+- No date: on the list, and on no interview day yet.
+- Has a date: on an interview day to come.
+- Interviewed: their interview day is over.
+- Does not come: they withdrew.
+
+The list has 50 applicants a page. Search applicants looks through names,
+addresses, dates and these words: type No date to see who has none.
+
+To put an applicant on a day by hand, select them, choose the Interview day and
+select Save. An applicant is on one day to come at a time. Put on another day,
+they keep their link, their application and whom they never meet; their places
+on the day before become free, and everybody else there keeps their times.
+
+If an applicant withdraws, turn on Does not come. Delete takes them off the
+list and off the season's days, with the scores on them.
+
+### Taking a season apart
+
+To take a day out of its season, open the day and select Take out of the
+season. Delete season deletes the season and its list; the interview days stay,
+each by itself.
+
 ## Looking up a past meeting
 
 Past lists the meetings of the last year, newest first, by month. Type in
@@ -304,5 +353,6 @@ ended, when the organiser deletes the meeting, or, for one person, when
 their Hearth account is deleted.
 
 Of an interview day Hearth keeps the names and addresses you typed, the
-timetable, the applications and the scores, until you delete the day. The people in it have no Hearth account
+timetable, the applications and the scores, until you delete the day, and of a
+season its list, until you delete the season. The people in it have no Hearth account
 and see no more than their own page.

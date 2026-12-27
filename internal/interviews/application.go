@@ -123,8 +123,8 @@ func (s *Service) putFile(ctx context.Context, owner, id, person int64, file *in
 	})
 }
 
-// forgotten puts in the organiser's trash the applications nobody of the
-// day has any more.
+// forgotten puts in the organiser's trash the applications nobody has any
+// more. Somebody who went to another day of a season has theirs still.
 func (s *Service) forgotten(ctx context.Context, owner int64, before, after []store.InterviewPerson) {
 	still := map[int64]bool{}
 	for _, p := range after {
@@ -133,7 +133,10 @@ func (s *Service) forgotten(ctx context.Context, owner int64, before, after []st
 		}
 	}
 	for _, p := range before {
-		if p.FileID != nil && !still[*p.FileID] {
+		if p.FileID == nil || still[*p.FileID] {
+			continue
+		}
+		if used, err := s.q.InterviewFileUsed(ctx, p.FileID); err == nil && !used {
 			s.trash(ctx, owner, *p.FileID)
 		}
 	}

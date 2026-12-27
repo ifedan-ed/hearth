@@ -1097,6 +1097,14 @@ type InterviewApart struct {
 	InterviewerID int64
 }
 
+type InterviewApplicant struct {
+	ID       int64
+	SeasonID int64
+	Name     string
+	Email    string
+	Declined bool
+}
+
 type InterviewDay struct {
 	ID            int64
 	OwnerID       int64
@@ -1112,6 +1120,7 @@ type InterviewDay struct {
 	Blind         bool
 	FilesHidden   bool
 	ScoringClosed bool
+	SeasonID      *int64
 }
 
 type InterviewEvent struct {
@@ -1150,6 +1159,7 @@ type InterviewPerson struct {
 	FileID      *int64
 	SeesFile    bool
 	SeenAt      *time.Time
+	ApplicantID *int64
 }
 
 type InterviewPlace struct {
@@ -1166,6 +1176,13 @@ type InterviewRoom struct {
 	ID    int64
 	DayID int64
 	Name  string
+}
+
+type InterviewSeason struct {
+	ID        int64
+	OwnerID   int64
+	Title     string
+	CreatedAt time.Time
 }
 
 type InterviewSheet struct {

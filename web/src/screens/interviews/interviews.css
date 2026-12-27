@@ -6,9 +6,10 @@
 .iv-sub { margin: -12px 0 16px; padding-left: 40px; color: var(--muted); }
 .iv-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .iv-set { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; align-items: start; }
-.iv-foot { margin-top: 32px; }
+.iv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 32px; }
 .iv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; margin-bottom: 4px; padding-inline: 4px; }
 .iv-head h2 { flex: 1; margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.iv-head + .toolbar { margin-bottom: 12px; }
 .iv-times .iv-head { padding-inline: 0; }
 .iv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .iv-pair :is(input, select) { width: 100%; min-width: 0; }

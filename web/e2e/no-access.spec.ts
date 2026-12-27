@@ -59,6 +59,7 @@ async function garden(baseURL: string, who: string) {
   await a.call('POST', `/pim/calendars/${cal}/events`, { title: 'Plot call', start: '2027-06-27T09:00:00', end: '2027-06-27T10:00:00', timeZone: 'Europe/Berlin', location: 'https://us02web.zoom.us/j/5550100' })
   const meeting = (await a.call('GET', '/meetings/coming')).meetings.find((m: { title: string }) => m.title === 'Plot call')
   const interview = await a.call('POST', '/interviews', { title: 'Garden apprentices', day: '2032-03-27', zone: 'Europe/Berlin' })
+  const season = await a.call('POST', '/interview-seasons', { title: 'Garden season' })
   const task = await a.call('POST', '/tasks', { list: cal, task: { summary: 'Order bulbs' } })
   const contact = await a.call('POST', '/contacts', { book, contact: { fn: 'Pat Card' } })
   const nb = await a.call('POST', '/notes/notebooks', { name: 'Garden' })
@@ -80,7 +81,7 @@ async function garden(baseURL: string, who: string) {
   const file = await uploadFile(baseURL, who, '/Lease.pdf', readFileSync(new URL('fixtures/doc.pdf', import.meta.url)))
   const at = (x: { uri: string }, of: number) => `${of}/${encodeURIComponent(x.uri)}`
   const ids: Record<string, string> = {
-    interview: String(interview.id),
+    interview: String(interview.id), season: String(season.id),
     event: encodeURIComponent(`${cal}/${event.uri}/`), task: at(task, task.list ?? cal), contact: at(contact, contact.book ?? book), note: note.id, section: String(nb.sections[0].id),
     board: String(board.id), table: String(table.id), form: String(form.id), team: String(team.id), space: space.slug, list: String(list.id), room: String(room?.id ?? NONE),
     bookingPage: String(bookingPage.id), poll: String(poll.id), meeting: meeting.key, file: String(file), none: NONE,
@@ -99,6 +100,7 @@ async function garden(baseURL: string, who: string) {
     { path: `/appointments/polls/${poll.id}`, shows: 'Summer fete' },
     { path: `/meetings/${meeting.key}`, shows: 'Plot call' },
     { path: `/meetings/interviews/${interview.id}`, shows: 'Garden apprentices' },
+    { path: `/meetings/interviews/season/${season.id}`, shows: 'Garden season' },
     { path: `/files/id/${file}`, shows: 'Lease.pdf' },
     { path: '/settings/security', shows: 'Two-factor and passkeys' },
     ...(room ? [{ path: `/talk/r/${room.id}`, shows: 'Growers' }] : []),

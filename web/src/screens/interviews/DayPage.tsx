@@ -15,7 +15,7 @@ import { Icon, type IconName } from '../../ui/icons'
 import { ask, Avatar, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
 import { allZones, formatDay } from '../calendar/tz'
 import { counted } from './Days'
-import { AddApplicants, ApplicantEditor, EventEditor, PlacePicker, RoomEditor } from './editors'
+import { AddApplicants, ApplicantEditor, EventEditor, PlacePicker, RoomEditor, kept } from './editors'
 import { bareName } from './names'
 import { clock, iapi, itemOf, linesOf, minutesOf, settingsOf, wall, zoneName, type Day, type Event, type Line, type Person, type Place, type Room } from './iapi'
 import './interviews.css'
@@ -43,7 +43,7 @@ export default function DayPage({ id, tab }: { id: number; tab: string }) {
   return <Shown day={data} setDay={setData} tab={tab} />
 }
 
-const Back = () => <BackButton parent="/meetings/interviews" />
+const Back = ({ season }: { season?: number }) => <BackButton parent={`/meetings/interviews${season ? `/season/${season}/days` : ''}`} />
 
 const peopleOf = (d: Day) => [...d.rooms.flatMap((r) => r.people), ...d.applicants.filter((a) => !a.out)]
 
@@ -85,7 +85,7 @@ function Shown({ day, setDay, tab }: { day: Day; setDay: (d: Day) => void; tab: 
     await act.run(async () => {
       await iapi.remove(day.id)
       toast('Deleted')
-      navigate('/meetings/interviews', true)
+      navigate(day.season ? `/meetings/interviews/season/${day.season}/days` : '/meetings/interviews', true)
       return day
     })
   }
@@ -100,7 +100,7 @@ function Shown({ day, setDay, tab }: { day: Day; setDay: (d: Day) => void; tab: 
     </section>
   )
   return (
-    <Page title={day.title} back={<Back />}
+    <Page title={day.title} back={<Back season={day.season} />}
       action={!tab && day.mail && day.places.length > 0 && waiting > 0 && <Button kind="primary" icon="send" busy={act.busy} disabled={clash} onClick={() => void send()}>{`Send ${counted(waiting, 'link')}`}</Button>}>
       <p className="iv-sub">{formatDay(day.day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {zoneName(day.zone)} time</p>
       <nav className="tabs" aria-label="Interview day">
@@ -127,7 +127,12 @@ function Shown({ day, setDay, tab }: { day: Day; setDay: (d: Day) => void; tab: 
           {timetable}
         </div>
       )}
-      {!tab && <div className="iv-foot"><Button kind="ghost" icon="trash" onClick={() => void remove()}>Delete interview day</Button></div>}
+      {!tab && (
+        <div className="iv-foot">
+          {day.season && <Button kind="ghost" onClick={() => void edit.change(() => iapi.putInSeason(day.id, 0), 'A day by itself now')}>Take out of the season</Button>}
+          <Button kind="ghost" icon="trash" onClick={() => void remove()}>Delete interview day</Button>
+        </div>
+      )}
       <Editors {...edit} at={open} />
     </Page>
   )
@@ -147,7 +152,7 @@ function Editors({ at, ...edit }: Edit & { at: Open }) {
   const { day, open } = edit
   const close = () => open(null)
   switch (at?.what) {
-    case 'add': return <AddApplicants {...edit} />
+    case 'add': return <AddApplicants most={100} add={(people) => kept(edit, () => iapi.addApplicants(day.id, people))} close={close} />
     case 'applicant': {
       const a = day.applicants.find((x) => x.id === at.id)
       return a ? <ApplicantEditor key={a.id} {...edit} one={a} /> : null

@@ -1,0 +1,103 @@
+// Interview seasons (docs/interviews-plan.md, "A season"; internal/interviews
+// season.go), at desktop and phone size and on an iPhone: one list of
+// applicants for several interview days. Pictures interviews-season-*.
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { audit, type Known } from './a11y'
+import { api, expectInside, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+
+test.use({ locale: 'en-US', timezoneId: 'America/New_York' })
+
+const known: Known[] = [{ rule: 'color-contrast', target: /\.avatar/, reason: 'the shared avatar, beside its name' }]
+
+const first = ['Amara', 'Lucas', 'Hana', 'Noah', 'Leila', 'Mateo', 'Grace', 'Omar', 'Ingrid', 'Kofi', 'Yuki', 'Elena', 'Tariq', 'Bo', 'Sofia', 'Emeka', 'Clara', 'Ravi', 'Zoe', 'Pablo']
+const last = ['Osei', 'Meyer', 'Sato', 'Brandt', 'Haddad', 'Ruiz', 'Lin', 'Farouk']
+const names = first.flatMap((f) => last.slice(0, 3).map((l) => `${f} ${l}`))
+const address = (name: string) => `${name.toLowerCase().replace(' ', '.')}@example.org`
+
+async function tidy(page: Page, info: TestInfo) {
+  for (const card of await page.locator('.mtg .card').all()) await expectInside(card)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  if (isPhone(info)) for (const b of await page.locator('.mtg .btn:visible').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  expect((await audit(page, info, 'interviews-season', known, '.mtg')).fresh).toEqual([])
+}
+
+test('a season with its list and its days', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const who = unique(info, 'ivs')
+  await makeUser(baseURL!, who, { displayName: 'Alex Morgan' })
+  // A day from before, with somebody on it.
+  const a = await api(baseURL!, who, password)
+  const before = await a.call('POST', '/interviews', { title: 'First interviews', day: '2032-01-14', zone: 'America/New_York' })
+  await a.call('POST', `/interviews/${before.id}/applicants`, { people: [{ name: 'Priyanka Rao', email: 'priyanka@example.org' }] })
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto('/meetings/interviews')
+  await page.getByRole('button', { name: 'New season' }).click()
+  const fresh = page.getByRole('dialog', { name: 'New season' })
+  await fresh.getByLabel('Name').fill('Pediatrics 2031-32')
+  await fresh.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Pediatrics 2031-32' })).toBeVisible()
+  await expect(page).toHaveTitle(/^Pediatrics 2031-32 - /)
+
+  // Sixty applicants from a file: two pages of them, and a search.
+  await page.getByRole('button', { name: 'Add applicants' }).click()
+  const add = page.getByRole('dialog', { name: 'Add applicants' })
+  await add.getByLabel('File with applicants').setInputFiles({ name: 'applicants.csv', mimeType: 'text/csv', buffer: Buffer.from(['Name,Email', ...names.map((n) => `${n},${address(n)}`)].join('\n')) })
+  await add.getByRole('button', { name: 'Add 60' }).last().click()
+  await expect(add).toBeHidden()
+  const list = page.getByRole('region', { name: 'Applicants' })
+  await expect(list.getByRole('heading', { name: '60 applicants' })).toBeVisible()
+  await expect(list.locator('.iv-press')).toHaveCount(50)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(list.locator('.iv-press')).toHaveCount(10)
+  await page.getByRole('searchbox', { name: 'Search applicants' }).fill('noah')
+  await expect(list.locator('.iv-press')).toHaveCount(3)
+
+  // The day that was there comes in with its applicant; another is new.
+  const tabs = page.getByRole('navigation', { name: 'Season' })
+  await tabs.getByRole('link', { name: 'Days' }).click()
+  await page.getByRole('button', { name: 'Add an existing day' }).click()
+  await page.getByRole('dialog', { name: 'Add an existing day' }).getByRole('button', { name: /^First interviews/ }).click()
+  await expect(page.getByRole('link', { name: 'First interviews' })).toBeVisible()
+  await page.getByRole('button', { name: 'New interview day' }).click()
+  const day = page.getByRole('dialog', { name: 'New interview day' })
+  await day.getByLabel('Name').fill('Second interviews')
+  await day.getByLabel('Date').fill('2032-01-21')
+  await day.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Second interviews' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('link', { name: 'Second interviews' })).toBeVisible()
+  await shot(page, info, 'interviews-season-days')
+  await tidy(page, info)
+
+  // By hand onto a day.
+  await tabs.getByRole('link', { name: 'Applicants' }).click()
+  await expect(list.getByRole('heading', { name: '61 applicants' })).toBeVisible()
+  const row = (name: string) => list.getByRole('button', { name: new RegExp(`^${name}`) })
+  await page.getByRole('searchbox', { name: 'Search applicants' }).fill('amara')
+  await row('Amara Osei').click()
+  const one = page.getByRole('dialog', { name: 'Amara Osei' })
+  await one.getByLabel('Interview day').selectOption({ label: 'Wed, Jan 21, 2032, Second interviews' })
+  await shot(page, info, 'interviews-season-applicant')
+  await one.getByRole('button', { name: 'Save' }).last().click()
+  await expect(one).toBeHidden()
+  await expect(row('Amara Osei')).toContainText('Wed, Jan 21, 2032')
+  await row('Amara Sato').click()
+  await page.getByRole('switch', { name: 'Does not come' }).click()
+  await page.getByRole('button', { name: 'Save' }).last().click()
+  await expect(page.getByRole('dialog', { name: 'Amara Sato' })).toBeHidden()
+  await expect(list.getByText('Does not come')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Search applicants' }).fill('')
+  await shot(page, info, 'interviews-season-list')
+  await tidy(page, info)
+
+  // Under Interviews the season stands for its days.
+  await page.goto('/meetings/interviews')
+  await expect(page.getByText('2 days · 61 applicants')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Second interviews' })).toHaveCount(0)
+  await shot(page, info, 'interviews-seasons')
+  await tidy(page, info)
+  await a.dispose()
+  expect(policy).toEqual([])
+})

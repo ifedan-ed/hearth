@@ -1,7 +1,7 @@
 -- Interview days (internal/interviews).
 
 -- name: InterviewDaysOf :many
-SELECT d.id, d.title, d.held_on, d.zone,
+SELECT d.id, d.title, d.held_on, d.zone, d.season_id,
     (SELECT count(*) FROM interview_people p WHERE p.day_id = d.id AND p.room_id IS NULL AND NOT p.out)::int AS applicants,
     (SELECT count(*) FROM interview_people p WHERE p.day_id = d.id AND p.room_id IS NOT NULL)::int AS interviewers
 FROM interview_days d WHERE d.owner_id = $1 ORDER BY d.held_on DESC, d.id DESC LIMIT 200;

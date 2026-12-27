@@ -177,6 +177,7 @@ type Brief struct {
 	Day          string `json:"day" doc:"YYYY-MM-DD"`
 	Applicants   int    `json:"applicants"`
 	Interviewers int    `json:"interviewers"`
+	Season       *int64 `json:"season,omitempty" doc:"The season it belongs to"`
 }
 
 // Event is what everybody does at one time.
@@ -241,6 +242,7 @@ type Day struct {
 	Places     []Place  `json:"places"`
 	Mail       bool     `json:"mail" doc:"Links can be mailed"`
 	Calls      bool     `json:"calls" doc:"Video calls are set up"`
+	Season     *int64   `json:"season,omitempty" doc:"The season it belongs to"`
 }
 
 // whole is a day as it is stored.
@@ -251,6 +253,8 @@ type whole struct {
 	people []store.InterviewPerson
 	aparts []store.InterviewApart
 	places []store.InterviewPlace
+	// season is held while a day of one is changed; nil otherwise.
+	season *held
 }
 
 func readWhole(ctx context.Context, q *store.Queries, day store.InterviewDay) (whole, error) {
@@ -374,7 +378,7 @@ func (s *Service) person(p store.InterviewPerson) Person {
 func (s *Service) shown(w whole) Day {
 	d := w.day
 	out := Day{ID: d.ID, Title: d.Title, Day: d.HeldOn.Time.Format(time.DateOnly), Zone: d.Zone, Starts: int(d.Starts), Length: int(d.Length), Gap: int(d.Gap),
-		Each: int(d.Each), Rounds: w.rounds(), Events: []Event{}, Rooms: []Room{}, Applicants: []Person{}, Places: []Place{}, Mail: s.mailOn(), Calls: s.callsOn()}
+		Each: int(d.Each), Rounds: w.rounds(), Events: []Event{}, Rooms: []Room{}, Applicants: []Person{}, Places: []Place{}, Mail: s.mailOn(), Calls: s.callsOn(), Season: d.SeasonID}
 	for _, e := range w.events {
 		out.Events = append(out.Events, Event{ID: e.ID, Title: e.Title, Starts: int(e.Starts), Length: int(e.Length), Who: e.Who, Video: e.Video, Quiet: e.Quiet})
 	}
@@ -417,7 +421,7 @@ func (s *Service) List(ctx context.Context, owner int64) ([]Brief, error) {
 	rows, err := s.q.InterviewDaysOf(ctx, owner)
 	out := make([]Brief, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Brief{ID: r.ID, Title: r.Title, Day: r.HeldOn.Time.Format(time.DateOnly), Applicants: int(r.Applicants), Interviewers: int(r.Interviewers)})
+		out = append(out, Brief{ID: r.ID, Title: r.Title, Day: r.HeldOn.Time.Format(time.DateOnly), Applicants: int(r.Applicants), Interviewers: int(r.Interviewers), Season: r.SeasonID})
 	}
 	return out, err
 }

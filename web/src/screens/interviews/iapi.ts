@@ -19,12 +19,16 @@ export type Overview = Schemas['InterviewOverview']
 export type RoomNow = Schemas['InterviewRoomNow']
 export type Whereabouts = Schemas['InterviewWhereabouts']
 export type MyItem = Schemas['InterviewPageItem']
+export type Season = Schemas['InterviewSeason']
+export type SeasonBrief = Schemas['InterviewSeasonBrief']
+export type Listed = Schemas['InterviewListed']
 
 const at = (id: number) => `/interviews/${id}`
+const of = (season: number) => `/interview-seasons/${season}`
 
 export const iapi = {
-  list: () => api<{ days: Brief[] }>('GET', '/interviews').then((r) => r.days),
-  create: (body: Schemas['InterviewNewDay']) => api<Day>('POST', '/interviews', body),
+  days: () => api<{ days: Brief[] }>('GET', '/interviews').then((r) => r.days),
+  create: (body: Schemas['InterviewNew']) => api<Day>('POST', '/interviews', body),
   get: (id: number) => api<Day>('GET', at(id)),
   save: (id: number, body: Settings) => api<Day>('PUT', at(id), body),
   remove: (id: number) => api('DELETE', at(id)),
@@ -50,6 +54,17 @@ export const iapi = {
   scoring: (id: number, body: Schemas['InterviewScoringChange']) => api<Scores>('PATCH', `${at(id)}/scores`, body),
   setApplication: (id: number, person: number, file: File) => api<Day>('PUT', `${at(id)}/applicants/${person}/application`, undefined, { raw: file, type: 'application/pdf' }),
   dropApplication: (id: number, person: number) => api<Day>('DELETE', `${at(id)}/applicants/${person}/application`),
+  seasons: () => api<{ seasons: SeasonBrief[] }>('GET', '/interview-seasons').then((r) => r.seasons),
+  newSeason: (title: string) => api<Season>('POST', '/interview-seasons', { title }),
+  season: (id: number) => api<Season>('GET', of(id)),
+  nameSeason: (id: number, title: string) => api<Season>('PUT', of(id), { title }),
+  removeSeason: (id: number) => api('DELETE', of(id)),
+  list: (id: number, people: Named[]) => api<Season>('POST', `${of(id)}/applicants`, { people }),
+  // What is absent stays: day 0 is none.
+  saveListed: (id: number, applicant: number, body: Schemas['InterviewListedChange']) => api<Season>('PUT', `${of(id)}/applicants/${applicant}`, body),
+  removeListed: (id: number, applicant: number) => api<Season>('DELETE', `${of(id)}/applicants/${applicant}`),
+  // season 0: out of the one it is in.
+  putInSeason: (day: number, season: number) => api<Day>('PUT', `${at(day)}/season`, { season }),
   read: (file: File) => api<{ people: Named[] }>('POST', '/interviews/read', undefined, { raw: file, type: 'application/octet-stream' }).then((r) => r.people),
 }
 

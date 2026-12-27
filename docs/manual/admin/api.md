@@ -403,6 +403,17 @@ the whole day.
   same) and `closed`. What is left out stays as it is.
 - `PUT /api/v1/interviews/{id}/applicants/{person}/application` with a PDF
   as the body gives an applicant their application; `DELETE` takes it away.
+- `GET /api/v1/interview-seasons`, `POST /api/v1/interview-seasons` with
+  `title`: the caller's seasons, and a new one. `GET`, `PUT`, `DELETE
+  /api/v1/interview-seasons/{id}`: its `days` and its `applicants`; its name;
+  deleting it, which leaves its days.
+- `POST /api/v1/interview-seasons/{id}/applicants` adds `people` to the list;
+  `PUT` and `DELETE` on `/applicants/{applicant}` change or delete one. `day`
+  puts them on an interview day (0: on none) and `out` says that they do not
+  come; what is left out stays as it is. An applicant's `state` is `added`,
+  `chosen`, `interviewed` or `out`.
+- `PUT /api/v1/interviews/{id}/season` with `season` puts a day into a season;
+  0 takes it out. `POST /api/v1/interviews` takes `season` too.
 
 A person's own link needs no sign-in. `GET /api/v1/interview/{token}` is
 their part of the day. `POST .../items/{item}/call` lets them into a call

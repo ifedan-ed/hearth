@@ -37,10 +37,10 @@ export function Editor({ title, dirty, valid = true, save, word = 'Save', close,
 }
 
 // kept shows the day an editor saved; its failure is the editor's to say.
-const kept = async ({ set }: Edit, f: () => Promise<Day>) => set(await f())
+export const kept = async ({ set }: Edit, f: () => Promise<Day>) => set(await f())
 
-export function AddApplicants(edit: Edit) {
-  const { day, open } = edit
+// AddApplicants types, pastes or imports people, for a day or a season's list.
+export function AddApplicants({ most, add, close }: { most: number; add: (people: Named[]) => Promise<unknown>; close: () => void }) {
   const [text, setText] = useState('')
   const people = parsePeople(text)
   const file = useRef<HTMLInputElement>(null)
@@ -49,8 +49,8 @@ export function AddApplicants(edit: Edit) {
     setText((t) => [t.trim(), writePeople(found)].filter(Boolean).join('\n'))
   })
   return (
-    <Editor title="Add applicants" dirty={!!text.trim()} valid={people.length > 0 && people.length <= 100} word={people.length ? `Add ${people.length}` : 'Add'}
-      save={() => kept(edit, () => iapi.addApplicants(day.id, people))} close={() => open(null)}
+    <Editor title="Add applicants" dirty={!!text.trim()} valid={people.length > 0 && people.length <= most} word={people.length ? `Add ${people.length}` : 'Add'}
+      save={() => add(people)} close={close}
       more={<><input ref={file} type="file" hidden accept=".csv,.tsv,.txt,.xlsx" aria-label="File with applicants"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read.run(f) }} />
         <Button type="button" icon="importIn" busy={read.busy} onClick={() => file.current?.click()}>Import a file</Button></>}>

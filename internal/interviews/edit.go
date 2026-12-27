@@ -20,19 +20,18 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 	var after whole
 	var before, still []store.InterviewMeetingsRow
 	var people []store.InterviewPerson
+	var h *held
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		d, err := q.InterviewDayLock(ctx, store.InterviewDayLockParams{ID: id, OwnerID: owner})
-		if db.NotFound(err) {
-			return ErrNotFound
-		}
+		held, d, err := s.holdDay(ctx, q, owner, id)
 		if err != nil {
 			return err
 		}
+		h = held
 		w, err := readWhole(ctx, q, d)
 		if err != nil {
 			return err
 		}
-		people = w.people
+		people, w.season = w.people, h
 		if before, err = q.InterviewMeetings(ctx, id); err != nil {
 			return err
 		}
@@ -41,6 +40,11 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 		}
 		if d, err = q.InterviewDay(ctx, store.InterviewDayParams{ID: id, OwnerID: owner}); err != nil {
 			return err
+		}
+		if d.SeasonID != nil {
+			if err := h.list(ctx, q, id); err != nil {
+				return err
+			}
 		}
 		if still, err = q.InterviewMeetings(ctx, id); err != nil {
 			return err
@@ -58,6 +62,7 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 	}
 	s.follow(ctx, after, before, still)
 	s.forgotten(ctx, owner, people, after.people)
+	s.settled(ctx, h)
 	return s.shown(after), nil
 }
 
@@ -102,7 +107,8 @@ type NewDay struct {
 }
 
 // Create begins a day: interviews of 20 minutes from 9:30, after a welcome.
-func (s *Service) Create(ctx context.Context, owner int64, in NewDay) (Day, error) {
+// season: the one it belongs to, 0 for none.
+func (s *Service) Create(ctx context.Context, owner int64, in NewDay, season int64) (Day, error) {
 	title, err := cleanName(in.Title, 200)
 	if err != nil {
 		return Day{}, err
@@ -122,6 +128,17 @@ func (s *Service) Create(ctx context.Context, owner int64, in NewDay) (Day, erro
 		}
 		if err := q.InterviewEventAdd(ctx, store.InterviewEventAddParams{DayID: d.ID, Title: "Welcome", Starts: 9 * 60, Length: 30, Who: "everyone", Video: true, Quiet: true}); err != nil {
 			return err
+		}
+		if season != 0 {
+			if h, err := s.hold(ctx, q, owner, season); err != nil {
+				return err
+			} else if len(h.days) >= maxSeasonDays {
+				return ErrSeasonFull
+			}
+			if err := q.InterviewDaySeason(ctx, store.InterviewDaySeasonParams{ID: d.ID, SeasonID: &season}); err != nil {
+				return err
+			}
+			d.SeasonID = &season
 		}
 		w, err = readWhole(ctx, q, d)
 		return err
@@ -199,10 +216,7 @@ func (s *Service) Delete(ctx context.Context, owner int64, name string, id int64
 	var made []store.InterviewMeetingsRow
 	var people []store.InterviewPerson
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		d, err := q.InterviewDayLock(ctx, store.InterviewDayLockParams{ID: id, OwnerID: owner})
-		if db.NotFound(err) {
-			return ErrNotFound
-		}
+		_, d, err := s.holdDay(ctx, q, owner, id)
 		if err != nil {
 			return err
 		}
@@ -255,12 +269,12 @@ func (n Named) clean() (Named, error) {
 }
 
 // add gives somebody new their row and their link.
-func (s *Service) add(ctx context.Context, q *store.Queries, day int64, room *int64, n Named) error {
+func (s *Service) add(ctx context.Context, q *store.Queries, day int64, room *int64, n Named) (int64, error) {
 	p, err := q.InterviewPersonAdd(ctx, store.InterviewPersonAddParams{DayID: day, RoomID: room, Name: n.Name, Email: n.Email})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return q.InterviewPersonLink(ctx, store.InterviewPersonLinkParams{ID: p.ID, LinkNo: p.LinkNo, TokenHash: tokenHash(s.token(p))})
+	return p.ID, q.InterviewPersonLink(ctx, store.InterviewPersonLinkParams{ID: p.ID, LinkNo: p.LinkNo, TokenHash: tokenHash(s.token(p))})
 }
 
 // AddApplicants adds people to a day. One whose address is there already is
@@ -288,7 +302,7 @@ func (s *Service) AddApplicants(ctx context.Context, owner, id int64, people []N
 				return ErrTooMany
 			}
 			have[p.Email] = p.Email != ""
-			if err := s.add(ctx, q, id, nil, p); err != nil {
+			if _, err := s.add(ctx, q, id, nil, p); err != nil {
 				return err
 			}
 		}
@@ -311,10 +325,14 @@ func (s *Service) SaveApplicant(ctx context.Context, owner, id, person int64, in
 		return Day{}, err
 	}
 	return s.change(ctx, owner, id, func(q *store.Queries, w whole) error {
-		if p, ok := find(w.people, func(p store.InterviewPerson) bool { return p.ID == person }); !ok || p.RoomID != nil {
+		p, ok := find(w.people, func(p store.InterviewPerson) bool { return p.ID == person })
+		if !ok || p.RoomID != nil {
 			return ErrNotFound
 		}
 		if _, err := q.InterviewPersonSave(ctx, store.InterviewPersonSaveParams{ID: person, DayID: id, Name: n.Name, Email: n.Email, Out: in.Out}); err != nil {
+			return err
+		}
+		if err := w.season.saved(ctx, q, p, n, in.Out); err != nil {
 			return err
 		}
 		if in.Out {
@@ -394,7 +412,7 @@ func (s *Service) SaveRoom(ctx context.Context, owner, id, room int64, in RoomCh
 		for _, p := range in.People {
 			was, ok := find(w.people, func(x store.InterviewPerson) bool { return x.ID == p.ID && x.RoomID != nil && *x.RoomID == room })
 			if !ok {
-				if err := s.add(ctx, q, id, &room, p); err != nil {
+				if _, err := s.add(ctx, q, id, &room, p); err != nil {
 					return err
 				}
 				continue

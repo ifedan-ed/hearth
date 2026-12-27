@@ -88,7 +88,7 @@ func TestSendLinks(t *testing.T) {
 	s := New(Deps{Pool: pool, Mailer: m, Jobs: j, AddressLimit: limit, Log: slog.Default(), Origin: "https://hearth.test/", MasterKey: []byte("0123456789abcdef0123456789abcdef")})
 	s.Register()
 	me := owner(t, pool)
-	d, err := s.Create(ctx, me, NewDay{Title: "Residency interviews", Day: "2027-01-14", Zone: "America/New_York"})
+	d, err := s.Create(ctx, me, NewDay{Title: "Residency interviews", Day: "2027-01-14", Zone: "America/New_York"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

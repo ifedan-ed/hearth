@@ -30,9 +30,11 @@ import './meetings.css'
 
 export default function Meetings({ path }: ScreenProps) {
   const wide = useWide()
-  // /meetings/interviews, /meetings/interviews/<id> and its tabs: interview
-  // days, each its own chunk.
-  const [interview, tab = ''] = path.startsWith('/meetings/interviews/') ? path.split('/').slice(3) : []
+  // /meetings/interviews, /meetings/interviews/<id> and
+  // /meetings/interviews/season/<id>, each with its tabs: interview days and
+  // seasons, each its own chunk.
+  const [interview, tab = '', part = ''] = path.startsWith('/meetings/interviews/') ? path.split('/').slice(3) : []
+  if (interview === 'season') return <AppFrame className="mtg"><Suspense fallback={<Loading />}><InterviewSeason key={tab} id={Number(tab)} tab={part} /></Suspense></AppFrame>
   if (interview) return <AppFrame className="iv"><Suspense fallback={<Loading />}><InterviewDay key={interview} id={Number(interview)} tab={tab} /></Suspense></AppFrame>
   if (match('/meetings/interviews', path)) return <AppFrame className="mtg mtg-lists"><Interviews /></AppFrame>
   const past = path === '/meetings/past' || path.startsWith('/meetings/past/')
@@ -47,13 +49,14 @@ export default function Meetings({ path }: ScreenProps) {
 
 const InterviewDays = lazyScreen(() => import('../interviews/Days'))
 const InterviewDay = lazyScreen(() => import('../interviews/DayPage'))
+const InterviewSeason = lazyScreen(() => import('../interviews/SeasonPage'))
 
 function Interviews() {
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<'day' | 'season' | null>(null)
   return (
-    <Page title="Meetings" action={<Button kind="primary" icon="plus" onClick={() => setAdding(true)}>New interview day</Button>}>
+    <Page title="Meetings" action={<><Button onClick={() => setAdding('season')}>New season</Button><Button kind="primary" icon="plus" onClick={() => setAdding('day')}>New interview day</Button></>}>
       <Tabs at="interviews" />
-      <Suspense fallback={<Loading />}><InterviewDays adding={adding} onAdded={() => setAdding(false)} /></Suspense>
+      <Suspense fallback={<Loading />}><InterviewDays adding={adding} onAdded={() => setAdding(null)} /></Suspense>
     </Page>
   )
 }
