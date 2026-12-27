@@ -533,7 +533,7 @@ async function take(list: List) {
   // at first sight and after the keys above: never the list's word of the
   // moment, so a room cannot be turned Standard from outside.
   const standard = new Set(list.rooms.length ? await call('rooms', { rooms: list.rooms.map((r) => ({ id: r.id, standard: r.standard })) }) : [])
-  const lasts = list.rooms.filter((r) => r.last).map((r) => r.last!)
+  const lasts = list.rooms.filter((r) => r.last).map((r) => ({ ...r.last!, room: r.id }))
   const lines = lasts.length ? await call('open', { messages: lasts }) : []
   const byRoom = new Map(lines.map((o) => [o.room, o]))
   const prev = new Map(state.rooms.map((r) => [r.id, r]))
@@ -622,7 +622,7 @@ export async function openRoom(id: number) {
   setRoom(id, { loading: true })
   try {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?limit=50`)
-    const b = await openPage(page)
+    const b = await openPage(id, page)
     b.msgs.reverse()
     const now = roomState(id)
     const pending = now.messages.filter((m) => m.pending)
@@ -646,10 +646,10 @@ export function closeRoom(id: number) {
   if (opened === id) opened = null
 }
 
-export async function openPage(page: Schemas['TalkPage']): Promise<Batch> {
+export async function openPage(room: number, page: Schemas['TalkPage']): Promise<Batch> {
   if (page.signers.length) await call('signers', { signers: page.signers })
   if (!page.messages.length) return batch([], [])
-  return batch(page.messages, await call('open', { messages: page.messages }))
+  return batch(page.messages, await call('open', { room, messages: page.messages }))
 }
 
 // older loads the page before the first message shown.
@@ -659,7 +659,7 @@ export async function older(id: number) {
   setRoom(id, { loading: true })
   try {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?before=${rs.minSeq}&limit=50`)
-    const b = await openPage(page)
+    const b = await openPage(id, page)
     const now = roomState(id)
     applyDeletes(id, b.deletes, b.edits)
     setRoom(id, { messages: kept(id, [...b.msgs.reverse(), ...now.messages]), reacts: fold(id, b.reactions, now.reacts),
@@ -678,7 +678,7 @@ async function catchUp(id: number) {
     if (!rs.maxSeq) return
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?after=${rs.maxSeq}&limit=200`)
     if (!page.messages.length) return
-    take1(id, await openPage(page))
+    take1(id, await openPage(id, page))
     if (!page.more) return
   }
 }
@@ -1028,7 +1028,7 @@ async function onMessage(ev: TalkEvent) {
   // come meanwhile, and stays. A reply in a thread ends it too.
   setTyping(ev.room, w.sender, false)
   if (ev.signer) await call('signers', { signers: [ev.signer] })
-  let [o] = await call('open', { messages: [w] })
+  let [o] = await call('open', { room: ev.room, messages: [w] })
   // A message of a generation this device has no key for yet (the room's
   // first, made by the sender with it, or the next after someone left):
   // the list brings the key, then it opens.
@@ -1037,7 +1037,7 @@ async function onMessage(ev: TalkEvent) {
   // the key existed, and the one queued after it brings it.
   for (let i = 0; i < 2 && !o?.ok && had && w.gen > had.gen; i++) {
     await refresh()
-    ;[o] = await call('open', { messages: [w] })
+    ;[o] = await call('open', { room: ev.room, messages: [w] })
   }
   if (!roomOf(ev.room)) {
     void refresh()

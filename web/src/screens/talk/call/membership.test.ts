@@ -187,7 +187,7 @@ for (const result of ['success', 'failure']) {
     if (result === 'failure') old.reject(new Error('older notice unavailable'))
     else old.resolve(notice(3))
     await starting
-    expect(a.callKey).toHaveBeenCalledExactlyOnceWith(2, 7)
+    expect(a.callKey).toHaveBeenCalledExactlyOnceWith(2, 7, 3)
     expect(calls.rooms).toEqual([{ token: 'main', notices: [7] }])
   })
 }

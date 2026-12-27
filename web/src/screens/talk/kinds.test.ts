@@ -2,7 +2,7 @@
 // that lies about a room's kind would try.
 import { describe, expect, it } from 'vitest'
 
-import { Kinds } from './kinds'
+import { asTold, Kinds } from './kinds'
 import { plainOpen, plainSeal } from './plain'
 
 const client = new Uint8Array(16)
@@ -50,5 +50,50 @@ describe('a room\'s kind on the device', () => {
     expect(plainOpen(k.seal({ kind: 1, room: 4, sender: 7, ref: 0, client }, { v: 1, text: 'hi' }))?.payload.text).toBe('hi')
     k.clear()
     expect(k.known(4)).toBe(false)
+  })
+})
+
+// A sealed message's header (docs/talk-format.md, "Messages"): what the
+// server says beside it must be the same.
+const header = (h: { kind?: number; room?: number; gen?: number; sender?: number; ref?: number }) => {
+  const b = new Uint8Array(200)
+  const v = new DataView(b.buffer)
+  b.set([0x48, 0x52, 0x54, 0x4d, 1, h.kind ?? 1])
+  v.setBigInt64(6, BigInt(h.room ?? 5))
+  v.setUint32(14, h.gen ?? 2)
+  v.setBigInt64(18, BigInt(h.sender ?? 7))
+  v.setBigInt64(30, BigInt(h.ref ?? 0))
+  return b
+}
+
+describe('what the server says of a message', () => {
+  const told = { room: 5, sender: 7, gen: 2, kind: 1 }
+
+  it('must be what its own header says', () => {
+    expect(asTold(header({}), told)).toBe(true)
+    expect(asTold(header({}), { ...told, room: 6 })).toBe(false)
+    expect(asTold(header({}), { ...told, sender: 8 })).toBe(false)
+    expect(asTold(header({}), { ...told, gen: 3 })).toBe(false)
+    expect(asTold(header({}), { ...told, kind: 2 })).toBe(false)
+    expect(asTold(header({}), { ...told, ref: 4 })).toBe(false)
+    // A reply in a thread shown in the chat, or in another thread.
+    expect(asTold(header({ ref: 4 }), told)).toBe(false)
+    expect(asTold(header({ ref: 4 }), { ...told, ref: 3 })).toBe(false)
+    expect(asTold(header({ ref: 4 }), { ...told, ref: 4 })).toBe(true)
+    expect(asTold(new Uint8Array(20), told)).toBe(false)
+  })
+
+  it('is compared only where something is said (the outbox)', () => {
+    expect(asTold(header({ ref: 4 }), { room: 5, sender: 7 })).toBe(true)
+  })
+
+  it('holds for a bot (0), a guest (below 0) and part of a larger buffer', () => {
+    for (const sender of [0, -12]) {
+      const b = plainSeal({ kind: 1, room: 5, sender, ref: 0, client }, { v: 1, text: 'Hi' })
+      const inside = new Uint8Array(b.length + 9)
+      inside.set(b, 9)
+      expect(asTold(inside.subarray(9), { room: 5, sender, gen: 0, kind: 1 })).toBe(true)
+      expect(asTold(b, { room: 5, sender: 7, gen: 0, kind: 1 })).toBe(false)
+    }
   })
 })

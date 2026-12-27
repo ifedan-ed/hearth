@@ -30,11 +30,14 @@ function FoundMessages({ q }: { q: string }) {
       clearTimeout(h)
     }
   }, [q])
-  if (!found.length) return null
+  // Never the server's words for a chat this device knows as Encrypted.
+  const { rooms } = useTalk()
+  const shown = found.filter((f) => !rooms.some((r) => r.id === f.room && !r.standard))
+  if (!shown.length) return null
   return (
     <div className="talk-found-msgs" role="list" aria-label="Messages">
       <h3 className="talk-found-h">Messages</h3>
-      {found.map((f) => (
+      {shown.map((f) => (
         <Link key={`${f.room}:${f.seq}`} href={`/talk/r/${f.room}${f.thread ? `?thread=${f.thread}` : ''}`} role="listitem" className="talk-found-msg">
           <span className="talk-row-top"><span className="talk-row-name">{f.roomName || 'Chat'}</span><time className="talk-row-time" dateTime={f.at}>{shortTime(f.at)}</time></span>
           <span className="talk-found-snip">{f.snippet.split(/(<<.*?>>)/s).map((p, i) => (p.startsWith('<<') && p.endsWith('>>') ? <mark key={i}>{p.slice(2, -2)}</mark> : p))}</span>

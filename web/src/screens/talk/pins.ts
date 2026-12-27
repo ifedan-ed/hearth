@@ -36,7 +36,7 @@ export function usePins(room: number): Pinned[] {
 // loadPins reads a chat's pins from Hearth and opens their messages.
 export async function loadPins(room: number) {
   const r = await api<Schemas['TalkPins']>('GET', `/talk/rooms/${room}/pins`)
-  const opened = await openPage({ messages: r.pins.map((p) => p.message), signers: r.signers, more: false })
+  const opened = await openPage(room, { messages: r.pins.map((p) => p.message), signers: r.signers, more: false })
   const bySeq = new Map(opened.msgs.map((m) => [m.seq, m]))
   set(room, r.pins.flatMap((p) => {
     const msg = bySeq.get(p.seq)

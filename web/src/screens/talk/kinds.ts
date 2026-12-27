@@ -18,6 +18,23 @@
 // Standard mark in the list and header is what a person sees of it.
 import { plainOpen, plainSeal, type PlainHead } from './plain'
 
+// Told is what the server says of a message it hands over: the chat it
+// was asked for, who wrote it and, where it says them, the key
+// generation, and the kind with the message it points to (ref left out: 0).
+export type Told = { room: number; sender: number; gen?: number; kind?: number; ref?: number }
+
+// asTold: the message's own header (docs/talk-format.md, "Message")
+// says the same. The header is what the sender signed; without this a
+// server could show a true message in another chat, under another name or
+// as the answer to something else.
+export function asTold(b: Uint8Array, m: Told): boolean {
+  if (b.length < 54) return false
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  const id = (at: number) => Number(v.getBigInt64(at))
+  return id(6) === m.room && id(18) === m.sender && (m.gen === undefined || v.getUint32(14) === m.gen) &&
+    (m.kind === undefined || (b[5] === m.kind && id(30) === (m.ref ?? 0)))
+}
+
 export class Kinds {
   // true: Standard; false: Encrypted; no entry: never seen.
   private readonly std = new Map<number, boolean>()

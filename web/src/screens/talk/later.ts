@@ -56,7 +56,9 @@ export async function list(room: number): Promise<Later[]> {
   const got = await api<Schemas['TalkScheduledListOutputBody']>('GET', `/talk/rooms/${room}/scheduled`)
   if (got.signers.length) await call('signers', { signers: got.signers })
   if (!got.scheduled.length) return []
-  const opened = await call('open', { messages: got.scheduled.map((x: Item) => ({ room, seq: 0, sender: me(), gen: x.message.gen, body: x.message.body })) })
+  // Only the person's own written message for this chat and thread opens:
+  // it may be sealed again below, which signs it anew.
+  const opened = await call('open', { messages: got.scheduled.map((x: Item) => ({ room, seq: 0, sender: me(), gen: x.message.gen, kind: 1, ref: x.message.ref, body: x.message.body })) })
   return got.scheduled.map((x: Item, i: number) => ({
     id: x.id, at: x.at, stale: x.stale, ref: x.message.ref ?? 0, client: opened[i]?.client ?? '', ok: !!opened[i]?.ok, payload: opened[i]?.payload ?? {},
   }))

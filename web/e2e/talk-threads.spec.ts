@@ -238,3 +238,83 @@ test('talk: send later, the scheduled messages, and one arriving at its time', a
   await shot(ben.page, info, 'tt9-arrived')
   for (const p of [ada, ben]) await p.ctx.close()
 })
+
+// The messages are true and sealed; what the server says of them is not
+// (docs/talk-format.md, "What a reader checks"): who wrote it, which chat
+// it is of, which message it answers. None is shown as the server says.
+test('talk: a sealed message is not shown as another person\'s, in another chat or as another answer', async ({ browser, baseURL }, info) => {
+  test.setTimeout(150_000)
+  const { ada, ben, adaName, benName } = await pair(browser, baseURL!, info, 'hc')
+  type Wire = { room: number; seq: number; sender: number; kind: number; ref?: number; [k: string]: unknown }
+  const said = (text: string) => ada.page.locator('.talk-messages .talk-msg').filter({ hasText: text })
+  const idOf = () => Number(new URL(ada.page.url()).pathname.split('/').pop())
+  const get = async (path: string) => (await (await ada.page.request.get(`/api/v1/talk/rooms/${path}`)).json() as { messages: Wire[] }).messages
+  const written = async (room: number) => (await get(`${room}/messages?limit=50`)).filter((m) => m.kind === 1).sort((x, y) => x.seq - y.seq)
+  await expect.poll(idOf).toBeGreaterThan(0)
+  const chat = idOf()
+  await send(ada.page, 'Shall we sell?', info)
+  await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+  await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Shall we sell?' })).toBeVisible()
+  await send(ben.page, 'Certainly not', info)
+  await expect(said('Certainly not')).toBeVisible()
+  await action(ben.page, info, 'Shall we sell?', 'Reply in thread')
+  await send(ben.page.getByRole('complementary', { name: 'Thread' }), 'Only the old ones', info)
+  await expect.poll(async () => (await written(chat)).length).toBe(2)
+  const [question, answer] = await written(chat)
+  const replies = async () => (await get(`${chat}/threads/${question.seq}?after=0&limit=50`)).filter((m) => m.ref === question.seq)
+  await expect.poll(async () => (await replies()).length).toBe(1)
+  const [reply] = await replies()
+
+  // A second encrypted chat, Ada's own.
+  if (isPhone(info)) await ada.page.getByRole('button', { name: 'Back to chats' }).click()
+  await ada.page.getByRole('button', { name: 'New', exact: true }).first().click()
+  await ada.page.getByRole('menuitem', { name: 'Note to self' }).click()
+  await expect(ada.page.getByRole('heading', { name: 'Note to self', level: 1 })).toBeVisible()
+  const own = idOf()
+  await send(ada.page, 'Sell the boat', info)
+  await expect.poll(async () => (await written(own)).length).toBe(1)
+  const [note] = await written(own)
+
+  let messages: Wire[] = []
+  await ada.page.route(new RegExp(`/api/v1/talk/rooms/${chat}/messages(\\?.*)?$`), async (route) => {
+    if (route.request().method() !== 'GET' || route.request().url().includes('after=')) return route.fallback()
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...await res.json() as object, messages, more: false } })
+  })
+  const show = async (say: Wire[]) => {
+    messages = say
+    await ada.page.goto(`/talk/r/${chat}`)
+    await expect(ada.page.locator('.talk-messages .talk-msg')).toHaveCount(say.length)
+  }
+  const unread = ada.page.locator('.talk-messages').getByText('This message could not be opened')
+
+  // As they are, they open.
+  await show([answer, question])
+  await expect(said('Certainly not')).toBeVisible()
+  await expect(unread).toHaveCount(0)
+
+  // Ben's reply in the thread as his word in the chat; Ada's note as of
+  // this chat, and as what it is; Ben's words as Ada's.
+  await show([
+    { ...reply, ref: undefined, seq: question.seq + 53 }, { ...note, seq: question.seq + 52 }, { ...note, room: chat, seq: question.seq + 51 },
+    { ...answer, sender: question.sender }, question,
+  ])
+  await expect(said('Shall we sell?')).toBeVisible()
+  await expect(unread).toHaveCount(4)
+  for (const text of ['Certainly not', 'Sell the boat', 'Only the old ones']) await expect(said(text)).toHaveCount(0)
+  await shot(ada.page, info, 'tt10-not-as-the-server-says')
+
+  // The list's line likewise.
+  await ada.page.route(/\/api\/v1\/talk\/rooms(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const res = await route.fetch()
+    const list = await res.json() as { rooms: { id: number; last?: Wire }[] }
+    for (const r of list.rooms) if (r.id === chat) r.last = note
+    await route.fulfill({ response: res, json: list })
+  })
+  await openTalk(ada.page)
+  const line = ada.page.getByRole('list', { name: 'Chats' }).getByRole('listitem').filter({ hasText: benName })
+  await expect(line).toContainText('Message')
+  await expect(line).not.toContainText('Sell the boat')
+  await Promise.all([ada.ctx.close(), ben.ctx.close()])
+})

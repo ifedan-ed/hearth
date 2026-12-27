@@ -7,6 +7,8 @@
 // (callKeys), which takes them out of the notices as they open.
 import type { Kit, Sealedmsg } from './worker'
 
+export { take } from './callnotice'
+
 type Signer = { user: number; pgen: number; key: string; fingerprint: string }
 
 
@@ -18,19 +20,20 @@ export function callSeal(k: Kit, a: { room: number; gen: number; ref: number; pa
   const raw = crypto.getRandomValues(new Uint8Array(32))
   const client = crypto.getRandomValues(new Uint8Array(16))
   const body = k.sealAs(5, a.room, a.gen, a.ref, client, { v: 1, ...a.payload, key: k.tob64(raw) })
-  k.pendingCall.set(k.hex(client), { raw, n: a.payload.notice === 'call' ? 0 : a.payload.n ?? 0 })
+  k.pendingCall.set(k.hex(client), { raw, n: a.payload.notice === 'call' ? 0 : a.payload.n ?? 0, start: a.ref })
   return { body: k.tob64(body), client: k.hex(client) }
 }
 
-// callKey gives the media key of the call notice at seq: this device's own
+// callKey gives the media key of the call notice at seq, which must be
+// of the call that began with the notice at start: this device's own
 // notice (client), one already opened, or that one notice fetched and
 // opened. HKDF key material as LiveKit's createKeyMaterialFromBuffer makes
 // it, but not extractable; n is its place in LiveKit's ring.
-export async function callKey(k: Kit, a: { room: number; seq: number; client?: string }): Promise<{ key: CryptoKey; n: number }> {
+export async function callKey(k: Kit, a: { room: number; seq: number; start: number; client?: string }): Promise<{ key: CryptoKey; n: number }> {
   const at = `${a.room}/${a.seq}`
   const mine = a.client ? k.pendingCall.get(a.client) : undefined
   if (mine) {
-    k.callKeys.set(at, mine)
+    k.callKeys.set(at, { ...mine, start: mine.start || a.seq })
     k.pendingCall.delete(a.client!)
   }
   if (!k.callKeys.has(at)) {
@@ -38,10 +41,10 @@ export async function callKey(k: Kit, a: { room: number; seq: number; client?: s
     if (!res.ok) throw new Error('The call could not be opened')
     const page = await res.json() as { messages: Sealedmsg[]; signers: Signer[] }
     if (page.signers.length) await k.signers({ signers: page.signers })
-    await k.open({ messages: page.messages.filter((m) => m.seq === a.seq) })
+    await k.open({ room: a.room, messages: page.messages.filter((m) => m.seq === a.seq) })
   }
   const got = k.callKeys.get(at)
-  if (!got) throw new Error('The call could not be opened')
+  if (got?.start !== a.start) throw new Error('The call could not be opened')
   const key = await crypto.subtle.importKey('raw', got.raw as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveBits', 'deriveKey'])
   return { key, n: got.n }
 }

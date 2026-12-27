@@ -140,7 +140,7 @@ export function ThreadsView({ rooms, ready }: { rooms: Room[]; ready: boolean })
     void (async () => {
       const got = await api<Schemas['TalkMyThreadsOutputBody']>('GET', '/talk/threads')
       if (got.signers.length) await call('signers', { signers: got.signers })
-      const opened = got.threads.length ? await call('open', { messages: got.threads.map((t) => t.root) }) : []
+      const opened = got.threads.length ? await call('open', { messages: got.threads.map((t) => ({ ...t.root, room: t.room })) }) : []
       if (!live) return
       setItems(got.threads.map((t, i) => {
         const p = opened[i]?.ok ? opened[i].payload : undefined

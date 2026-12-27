@@ -19,7 +19,8 @@ import init, { WasmTalk, talkPrfUnwrap, talkPrfWrap } from '../../crypt/pkg/hear
 import wasmUrl from '../../crypt/pkg/hearth_crypt_wasm_bg.wasm?url'
 
 import type { Rich } from './media/types'
-import { Kinds } from './kinds'
+import type { CallNotices } from './callnotice'
+import { asTold, Kinds, type Told } from './kinds'
 import { isPlain } from './plain'
 
 const ready = init({ module_or_path: wasmUrl })
@@ -34,7 +35,7 @@ type SignerRec = { key: Uint8Array; fingerprint: string }
 // What the server sends (bytes in base64).
 type RoomKey = { room: number; gen: number; wrap: string; creator: number; creatorPgen: number; commitment: string; signature: string }
 type Signer = { user: number; pgen: number; key: string; fingerprint: string }
-export type Sealedmsg = { room: number; seq: number; sender: number; gen: number; body: string }
+export type Sealedmsg = Told & { seq: number; body: string }
 // payload: what the sender's device sealed (docs/talk-format.md,
 // "Messages"); fields a reader does not know are kept and ignored.
 export type Opened = { seq: number; room: number; ok: boolean; kind: number; ref: number; client: string; payload?: Payload }
@@ -52,9 +53,8 @@ const remembered = new Map<string, string>()
 // which it hands to LiveKit's frame encryption. pendingCall: keys this
 // device just made, by the notice's client id, until the server numbers
 // the notice.
-export type CallKey = { raw: Uint8Array; n: number }
-const callKeys = new Map<string, CallKey>()
-const pendingCall = new Map<string, CallKey>()
+const notices: CallNotices = { keys: new Map(), at: new Map() }
+const pendingCall: CallNotices['keys'] = new Map()
 // kinds: each room's kind as this device knows it (kinds.ts), never the
 // server's word of the moment. Kept in the keystore's kv as "kind/<room>"
 // (true: Standard); a room with keys in roomkeys is Encrypted whatever
@@ -122,7 +122,8 @@ async function unseal(key: CryptoKey, s: Sealed): Promise<Uint8Array> {
 async function wipe() {
   remembered.clear()
   kinds.clear()
-  callKeys.clear()
+  notices.keys.clear()
+  notices.at.clear()
   pendingCall.clear()
   ring?.free()
   ring = null
@@ -366,14 +367,19 @@ const calls = {
   // Opens messages: one in the clear is read here, in a room known as
   // Standard only (kinds.ts; anywhere else it does not open, so neither
   // its words nor a call's key in it are taken); the sealed ones in one
-  // crossing into the core.
-  async open(a: { messages: Sealedmsg[] }): Promise<Opened[]> {
-    const bodies = a.messages.map((m) => b64(m.body))
-    const sealed = bodies.map((b, i) => [b, i] as const).filter(([b]) => !isPlain(b))
+  // crossing into the core. One whose own header does not say what the
+  // server says of it does not open either (kinds.ts asTold). room: the
+  // chat they were asked for, where all are of one.
+  async open(a: { messages: Sealedmsg[]; room?: number }): Promise<Opened[]> {
+    const messages = a.messages.map((m) => ({ ...m, room: a.room ?? m.room }))
+    const bodies = messages.map((m) => b64(m.body))
+    const told = bodies.map((b, i) => asTold(b, messages[i]))
+    const sealed = bodies.map((b, i) => [b, i] as const).filter(([b, i]) => told[i] && !isPlain(b))
     type Res = { k?: number; r?: number; p?: Opened['payload'] & { key?: string }; e?: string }
     const res: Res[] = bodies.map((b, i) => {
+      if (!told[i]) return { e: 'bad' }
       if (!isPlain(b)) return {}
-      const o = kinds.open(a.messages[i].room, b)
+      const o = kinds.open(messages[i].room, b)
       return o ? { k: o.head.kind, r: o.head.ref, p: o.payload as Res['p'] } : { e: 'bad' }
     })
     if (sealed.length) {
@@ -388,15 +394,15 @@ const calls = {
       const got = JSON.parse(r.openMany(buf, Uint32Array.from(sealed, ([b]) => b.length))) as Res[]
       sealed.forEach(([, i], j) => (res[i] = got[j]))
     }
-    res.forEach((x, i) => {
-      if (x.k === 5 && (x.p?.notice === 'call' || x.p?.notice === 'callkey') && typeof x.p.key === 'string') {
-        const raw = b64(x.p.key)
-        if (raw.length === 32) callKeys.set(`${a.messages[i].room}/${a.messages[i].seq}`, { raw, n: x.p.notice === 'call' ? 0 : Number(x.p.n) || 0 })
-        delete x.p.key
-      }
-    })
+    // A call's key is taken out here (callnotice.ts, in callcrypt.ts's chunk).
+    for (const [i, x] of res.entries()) {
+      if (x.k !== 5 || typeof x.p?.key !== 'string') continue
+      const { room, seq } = messages[i]
+      if (!(await import('./callcrypt')).take(notices, room, seq, hex(bodies[i].subarray(38, 54)), x.r ?? 0, x.p, b64(x.p.key))) res[i] = { e: 'bad' }
+      delete x.p.key
+    }
     return res.map((x, i) => ({
-      seq: a.messages[i].seq, room: a.messages[i].room, ok: !x.e, kind: x.k ?? 0, ref: x.r ?? 0,
+      seq: messages[i].seq, room: messages[i].room, ok: !x.e, kind: x.k ?? 0, ref: x.r ?? 0,
       client: bodies[i].length >= 54 ? hex(bodies[i].subarray(38, 54)) : '', payload: x.p,
     }))
   },
@@ -414,7 +420,7 @@ const calls = {
   async callSeal(a: { room: number; gen: number; ref: number; payload: { notice: 'call' | 'callkey'; video?: boolean; n?: number } }) {
     return (await import('./callcrypt')).callSeal(kit(), a)
   },
-  async callKey(a: { room: number; seq: number; client?: string }): Promise<{ key: CryptoKey; n: number }> {
+  async callKey(a: { room: number; seq: number; start: number; client?: string }): Promise<{ key: CryptoKey; n: number }> {
     return (await import('./callcrypt')).callKey(kit(), a)
   },
 
@@ -487,7 +493,7 @@ const calls = {
 // kit is what joincrypt.ts works with: the keyring, the device's keys and
 // the keystore, as this worker holds them.
 function kit() {
-  return { ring: need(), device: device!, sealAs, seal, store, post, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys, pendingCall, kinds }
+  return { ring: need(), device: device!, sealAs, seal, store, post, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys: notices.keys, pendingCall, kinds }
 }
 export type Kit = ReturnType<typeof kit>
 

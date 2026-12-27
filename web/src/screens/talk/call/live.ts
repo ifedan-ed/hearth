@@ -305,13 +305,13 @@ function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, t
       const call = again ?? o.call
       if (call) {
         const j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls/${call.id}/join`)
-        return { j, key: () => talk.callKey(o.room, j.call.keySeq) }
+        return { j, key: () => talk.callKey(o.room, j.call.keySeq, j.call.startSeq) }
       }
       const notice = await talk.sendCallNotice(o.room, 0, { notice: 'call', video: o.video })
       if (way !== this) throw new Error('Call cancelled')
       const j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls`, { seq: notice.seq, video: o.video })
       // Someone started one at the same moment: theirs is joined, with its key.
-      const key = () => j.call.keySeq === notice.seq ? talk.callKey(o.room, notice.seq, notice.client) : talk.callKey(o.room, j.call.keySeq)
+      const key = () => j.call.keySeq === notice.seq ? talk.callKey(o.room, notice.seq, j.call.startSeq, notice.client) : talk.callKey(o.room, j.call.keySeq, j.call.startSeq)
       return { j, key }
     },
     leave(c, page) {
@@ -572,7 +572,8 @@ function receiveCall(c: Call) {
   const seen = way?.talk?.roomOf(c.room)?.call
   const here = live?.call
   const keySeq = Math.max(c.keySeq, seen?.id === c.id ? seen.keySeq : 0, here?.id === c.id ? here.keySeq : 0)
-  const call = keySeq === c.keySeq ? c : { ...c, keySeq }
+  // A call going on keeps the start its keys must name (callKey).
+  const call = { ...c, keySeq, startSeq: here?.id === c.id ? here.startSeq : c.startSeq }
   set({ call })
   return call
 }
@@ -585,7 +586,7 @@ let readingKey: { seq: number; read: Promise<Key> } | null = null
 async function loadKey(by: Way, c: Call, first?: () => Promise<Key>) {
   const seq = c.keySeq
   if (readingKey?.seq !== seq) {
-    const read = first ? first() : by.talk?.callKey(c.room, seq)
+    const read = first ? first() : by.talk?.callKey(c.room, seq, c.startSeq)
     if (!read) throw new Error('The call could not be opened')
     readingKey = { seq, read }
   }
@@ -933,7 +934,7 @@ async function rekey(c: Call, by: Way, talk: Talk) {
     if (way !== by) return
     // Let the worker associate our notice with its sequence. Only use
     // the key the server accepted, as another member can be first.
-    await talk.callKey(c.room, notice.seq, notice.client)
+    await talk.callKey(c.room, notice.seq, c.startSeq, notice.client)
     if (way !== by || (live?.call?.keySeq ?? 0) >= notice.seq) return
     const call = await api<Call>('POST', `/talk/rooms/${c.room}/calls/${c.id}/key`, { seq: notice.seq })
     if (way === by) await onEvent({ t: 'call', room: c.room, call })

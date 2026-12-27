@@ -10,7 +10,7 @@ export async function flush(items: Waiting[]) {
   for (const { room, client, body, at, media } of items.sort((a, b) => a.at - b.at)) {
     let root = 0
     if (!roomState(room).messages.some((m) => m.client === client)) {
-      const [o] = await call('open', { messages: [{ room, seq: 0, sender: me(), gen: 0, body }] })
+      const [o] = await call('open', { messages: [{ room, seq: 0, sender: me(), body }] })
       // Only a written message belongs in the list. Use the thread
       // root for both acknowledgement and refusal after reconnect.
       if (o?.kind === KIND_MESSAGE) {

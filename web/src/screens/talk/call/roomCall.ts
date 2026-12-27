@@ -25,7 +25,8 @@ async function sendCallNotice(id: number, ref: number, payload: { notice: 'call'
   return { seq: sent.seq, client: sealed.client }
 }
 
-// callKey is a call notice's media key, as a CryptoKey nobody can export.
-const callKey = (room: number, seq: number, client?: string) => call('callKey', { room, seq, client })
+// callKey is a call notice's media key, as a CryptoKey nobody can export;
+// start: the call's first notice, which the one at seq must belong to.
+const callKey = (room: number, seq: number, start: number, client?: string) => call('callKey', { room, seq, start, client })
 
 export const chat = { roomOf, callKey, sendCallNotice, applyCall, hasCallEnded }
