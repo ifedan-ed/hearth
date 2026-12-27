@@ -13,6 +13,7 @@ import { api, ApiError } from '../api/client'
 import { currentBoot, offered } from '../lib/boot'
 import { inApp } from '../lib/inApp'
 import { Link, navigate } from '../lib/router'
+import { useTitle } from '../lib/title'
 import { Icon, type IconName } from '../ui/icons'
 import { Button, ErrorText, Loading, useAction } from '../ui/ui'
 import type { HearthModule } from './modules'
@@ -119,7 +120,7 @@ function Address({ path }: { path: string }) {
 // plain: a wrong address, where another account would see no more.
 function Said({ icon, text, space, plain, children }: { icon: IconName; text: string; space?: string; plain?: boolean; children?: ReactNode }) {
   const me = currentBoot()?.user
-  useEffect(() => { document.title = `${text} - Hearth Suite` }, [text])
+  useTitle(text)
   const swap = useAction(switchAccount)
   return (
     <div className="empty" data-no-access>

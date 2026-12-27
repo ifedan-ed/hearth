@@ -14,6 +14,7 @@ import { parent } from '../files/paths'
 import { openerFor } from '../files/LinkedFile'
 import { NotNow, refused, steady } from './steady'
 import type { Doc } from './sapi'
+import { useTitle } from '../../lib/title'
 
 // strict: the file is under review, so only the revision selected opens.
 // onNone: nothing here shows the file; its details do.
@@ -62,6 +63,7 @@ export default function OpenDoc({ doc, docs, strict, onNone, onClose, onDetails,
     filesApi.byId(to.id).then((it) => setItem((now) => now?.id === it.id ? it : now), () => {})
   }, [])
 
+  useTitle(item?.name)
   if (error) return createPortal(<div className="viewer"><NotNow retry={load} /></div>, document.body)
   const Opener = item && openerFor(registry, item)?.component
   if (!Opener) return null

@@ -10,6 +10,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type Schemas } from '../../api/client'
 import { navigate } from '../../lib/router'
+import { useTitle } from '../../lib/title'
 import { useRegistry } from '../../shell/registry'
 import { toast } from '../../ui/ui'
 import { filesApi, type Item } from '../files/fapi'
@@ -67,6 +68,7 @@ function OpenFile({ what, onClose }: { what: { card: Card } | { item: Item }; on
       live = false
     }
   }, [what, onClose])
+  useTitle(item?.name)
   if (!item) return null
   if (isSketch(item.name) && item.permissions & UPDATE) {
     return createPortal(<Suspense fallback={null}><Sketch path={item.path} title={item.name} onClose={onClose} /></Suspense>, document.body)

@@ -1,7 +1,7 @@
 // The one rule for the way back (router.tsx, goBack): to the page the
 // person came from in Hearth, as it was left; with none, to the natural
 // parent. The browser's own history carries it, so it is a real one here.
-import { act, useEffect } from 'react'
+import { act, useEffect, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useKept } from './kept'
@@ -90,6 +90,18 @@ test('Back leaves a page past what covers it, without closing that first', async
   await browserBack()
   expect(location.pathname).toBe('/editor')
   expect(closed).toHaveBeenCalledTimes(1)
+})
+
+test('what covers a page takes no entry over another, when Back left the page as it was drawn', async () => {
+  function Late() {
+    useLayoutEffect(() => history.replaceState(null, '', '/list'), [])
+    return <Editor />
+  }
+  await go('/file')
+  const length = history.length
+  act(() => root.render(<Late />))
+  expect(history.length).toBe(length)
+  expect(history.state?.overlay).toBeUndefined()
 })
 
 test('a panel closed to the list it was opened from steps back to it', async () => {

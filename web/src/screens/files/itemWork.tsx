@@ -175,6 +175,9 @@ export function useItemWork(host: ItemHost) {
     // The menu stands where the browser's own, with this in it, would.
     // The apps' web views have no tabs.
     { label: 'Open in new tab', icon: 'openInNew', hidden: inApp, run: () => void window.open(routeOf(it.path), '_blank', 'noopener') },
+    // Listed outside its folder: there, on its page, selected and marked
+    // (Browser.tsx, ?select=).
+    { label: 'Open in folder', icon: 'folder', hidden: host.dir !== undefined, run: () => withNow([it], ([x]) => navigate(`${routeOf(parent(x.path))}?select=${x.id}`)) },
     { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
     // On a phone the row has no Share button of its own.
     { label: 'Share', icon: 'userPlus', run: () => pane(it, 'sharing') },

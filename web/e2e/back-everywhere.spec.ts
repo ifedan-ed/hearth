@@ -240,7 +240,7 @@ test('a page opened from outside goes to its natural parent', async ({ page, bas
     await page.goto('about:blank')
     await page.goto(address)
     // The file is read, and with it its folder.
-    await expect(page).toHaveTitle(/.+ - Hearth Suite$/, { timeout: 30_000 })
+    await expect(page).toHaveTitle(/^lease.* - Hearth Suite$/, { timeout: 30_000 })
     await button(page, /^Back/).first().click()
     await expect(page, address).toHaveURL(parent)
   }

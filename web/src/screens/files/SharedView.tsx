@@ -6,12 +6,13 @@
 // public links and links sent by mail, with their downloads, end dates
 // and Remove). Each tab is its own address (/files/shared, /by-you,
 // /links), so Back and a bookmark land on the same tab.
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ago, endDate, when } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import { Icon, type IconName } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { useRows } from '../../ui/find'
@@ -51,9 +52,7 @@ export function tabOf(seg: string | undefined): SharedTab {
 
 // guest: only With you (a guest shares nothing).
 export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boolean }) {
-  useEffect(() => {
-    document.title = 'Shared - Hearth Suite'
-  }, [])
+  useTitle('Shared')
   return (
     <div className="files-main shared-view">
       <div className="files-head"><NavToggle /><div className="crumbs"><span aria-current="page">Shared</span></div></div>

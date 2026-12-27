@@ -29,6 +29,7 @@ import { FileIcon } from './FileIcon'
 import { NameDialog, ShareMark, VirusMark } from './parts'
 import { basename, crumbs, folderWords, join, kindOf, parent, pathOf, routeOf, size, uniqueName } from './paths'
 import { carriesFiles } from '../../lib/filedrop'
+import { useTitle } from '../../lib/title'
 import { DropOverlay } from '../../ui/dropzone'
 import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './uploads'
 import { captureDrop, pickFolder } from './dropcapture'
@@ -504,6 +505,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // byAddress: the file open was asked for by the address (?open=), not chosen
   // in this folder.
   const byAddress = useRef(false)
+  // The file open over the folder, else the folder. An end-to-end folder's own
+  // name is the last one known here (E2EEBrowser.tsx has those inside it).
+  useTitle(viewing?.name ?? (folder && listed === dir ? crumbs(folder.crypt?.mode === 'e2ee' && folder.crypt.root || dir).at(-1)!.name : undefined))
   const Opener = viewing ? registry.openWith(viewing)?.component : undefined
   // made puts a file just created here into the list at once (the New
   // menu's dialogs), rather than waiting for the event stream's word,
@@ -526,10 +530,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       if (details?.id !== it.id || details.path !== it.path) setDetailsAt(undefined)
       setDetails(it)
     }
+    const here = pathOf(location.pathname)
+    // Back has left this page already, and the file with it.
+    if (here !== path) return
     // Opened from its own address (a link to it, a new tab from a
     // row's name): the address becomes the folder's, so reloading the
     // page does not open the file again.
-    const here = pathOf(location.pathname)
     const own = here !== dir && parent(here) === dir
     if (own || byAddress.current) {
       // Chosen somewhere else (Recent, a search, Shared): back to there.

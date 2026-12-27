@@ -70,9 +70,6 @@ export default function Contacts({ path }: { path: string }) {
     void load()
   }, [load])
   useUsable(list !== null)
-  useEffect(() => {
-    document.title = 'Contacts - Hearth Suite'
-  }, [])
 
   // Live: any change to an address book this person sees reloads the
   // summaries (debounced: an import is many changes).

@@ -330,10 +330,6 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
     return () => removeEventListener('keydown', k)
   }, [view, day, todayDay, editing, scopeAsk, go, step, newEvent])
 
-  useEffect(() => {
-    document.title = 'Calendar - Hearth Suite'
-  }, [])
-
   const title = useMemo(() => {
     const last = addDays(range.first, range.count - 1)
     switch (view) {

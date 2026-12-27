@@ -76,26 +76,6 @@ export function onNotificationOffer(f: (() => void) | null) {
   onOffer = f
 }
 
-// The tab title carries the unread count: "(3) Inbox - Hearth Suite". Screens
-// set their own titles; the count is put in front of whatever they set.
-let unread = 0
-let observer: MutationObserver | null = null
-function retitle() {
-  const bare = document.title.replace(/^\(\d+\+?\) /, '')
-  const next = unread > 0 ? `(${unread > 999 ? '999+' : unread}) ${bare}` : bare
-  if (next !== document.title) document.title = next
-}
-
-export function setUnreadTitle(n: number) {
-  unread = n
-  if (!observer && typeof MutationObserver !== 'undefined') {
-    const t = document.querySelector('title') ?? document.head.appendChild(document.createElement('title'))
-    observer = new MutationObserver(retitle)
-    observer.observe(t, { childList: true, characterData: true, subtree: true })
-  }
-  retitle()
-}
-
 /** Start listening (the shell, once per page); returns the way to stop. */
 export function startMailNotifications(setTotal: (n: number) => void): () => void {
   // With the switch on and notifications allowed, the subscription is

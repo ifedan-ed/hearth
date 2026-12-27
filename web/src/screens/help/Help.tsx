@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { parts, loadPage, loadSearch, type HelpPage, type HelpSection } from 'virtual:hearth-help'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
@@ -87,10 +88,10 @@ export default function Help({ boot, path }: ScreenProps) {
   useEffect(() => {
     // A hit on the current page remounts the article without fetching it.
     if (page && !searching) {
-      document.title = `${page.title} - Help - Hearth Suite`
       toAnchor()
     }
   }, [page, searching])
+  useTitle(page && `${page.title} - Help`)
   useUsable(page !== undefined)
 
   // Links: another page of the manual opens here, in Help; the same

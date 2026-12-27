@@ -9,6 +9,7 @@ import { api, type User } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, match, navigate, useSearch } from '../../lib/router'
 import { see, seen, useSeen } from '../../lib/seen'
+import { useTitle } from '../../lib/title'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
@@ -285,9 +286,7 @@ function SpaceHeader({ ctx }: { ctx: SpaceCtx }) {
 // space header already says), leaving the row to the actions, or nothing.
 export function SpacePage({ title, actions, children, wide, quiet }: { title: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean; quiet?: boolean }) {
   const { space } = useSpace()
-  useEffect(() => {
-    document.title = `${typeof title === 'string' ? title + ' - ' : ''}${space.title} - Hearth Suite`
-  }, [title, space.title])
+  useTitle(`${typeof title === 'string' ? title + ' - ' : ''}${space.title}`)
   return (
     <div className={`space-page${wide ? ' wide' : ''}`}>
       <div className={`space-page-head${quiet ? ' quiet' : ''}${quiet && !actions ? ' bare' : ''}`}>

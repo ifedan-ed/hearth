@@ -6,6 +6,7 @@
 // the page's grey, so each section's cards stand out as one.
 import { Suspense, useEffect } from 'react'
 import { navigate } from '../lib/router'
+import { useTitle } from '../lib/title'
 import { AppFrame, AppNavigation, NavItem, NavToggle } from '../ui/layout'
 import { SettingsHead } from '../ui/settings'
 import { Loading } from '../ui/ui'
@@ -36,9 +37,7 @@ function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: Sc
   useEffect(() => {
     if (!open && !barred && sections.length) navigate(base + sections[0].id, true)
   }, [open, barred, sections, base])
-  useEffect(() => {
-    if (open) document.title = `${open.title} - ${title} - Hearth Suite`
-  }, [open, title])
+  useTitle(open && `${open.title} - ${title}`)
   const nav = (
     <AppNavigation label={title} top={<h2 className="nav-title">{kind === 'settings' ? 'Personal' : 'Administration'}</h2>}>
       {sections.map((s) => <NavItem key={s.id} name={s.title} icon={s.icon} href={base + s.id} active={s === open} />)}

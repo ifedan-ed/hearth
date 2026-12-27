@@ -91,6 +91,8 @@ new tab, Download, Share, Add to favourites, Tags, Details, Rename, Move,
 Copy, Compress, Delete and the rest. You only see what you may do with
 that file.
 
+Open in folder shows the file in Files, in the folder it is in, selected.
+
 - On a computer, right-click the file, or point at it and click its …
   button. With the keyboard on the file, press the menu key or Shift+F10.
 - On a phone, press and hold the file, or tap its … button.

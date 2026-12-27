@@ -14,7 +14,7 @@ import './lib/kept'
 import { followInApp } from './lib/mailtoLinks'
 import { navigate, usePath } from './lib/router'
 import { registry } from './modules'
-import { closeNotifications, setUnreadTitle, startMailNotifications } from './shell/mailNotify'
+import { closeNotifications, startMailNotifications } from './shell/mailNotify'
 import { Guard } from './shell/Guard'
 import { Header } from './shell/Header'
 import { loadNoAccess, NoAccess } from './shell/noaccess'
@@ -22,6 +22,7 @@ import { RegistryContext } from './shell/registry'
 import { ScannerBanner } from './shell/ScannerBanner'
 import { useBackCloses } from './lib/viewport'
 import { inApp } from './lib/inApp'
+import { setUnreadTitle, useTitle } from './lib/title'
 import { Asker, Loading, Toasts } from './ui/ui'
 
 export type ShellProps = { boot: Boot; setBoot: (b: Boot) => void }
@@ -110,6 +111,9 @@ export function Shell({ boot, setBoot }: ShellProps) {
   // The module that owns the path draws the screen; its code loads on
   // first visit (Suspense shows a spinner meanwhile).
   const mod = registry.moduleFor(path, boot)
+  // Every screen has its app's name until it says one of its own. A phone
+  // app shows the name of the file it opens already: not "Office" meanwhile.
+  useTitle(!(inApp && mod?.kind === 'part') && mod?.name)
   // An address that has moved (Signing's, the Library's) opens its new
   // place, query kept, without a step in the history.
   const movedTo = registry.movedTo(path)

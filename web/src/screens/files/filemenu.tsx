@@ -91,7 +91,8 @@ export function useRowMenu(menu: FileMenu, file: FileRef) {
           show(at)
         }, HOLD)
       },
-      onPointerMove: (e: PointerEvent) => { if (Math.hypot(e.clientX - touch.x, e.clientY - touch.y) > PLAY) end() },
+      // The finger's moves: a mouse resting over the row says it moved, too.
+      onPointerMove: (e: PointerEvent) => { if (e.pointerType === 'touch' && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) > PLAY) end() },
       onPointerUp: end,
       onPointerCancel: end,
       onContextMenu: (e: MouseEvent) => {

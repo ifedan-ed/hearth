@@ -6,11 +6,12 @@
 // space yet, people who may make one (not guests) get New space here; the
 // menu is read again after, so the new space's app opens at once (Spaces
 // is in the menu only for people in a space).
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { api, type Boot, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { Button, Empty, ErrorText, IconButton, Loading } from '../../ui/ui'
@@ -22,9 +23,7 @@ const roleName: Record<string, string> = { read: 'Can view', edit: 'Can edit', f
 
 export function SpacesView({ canCreate, setBoot }: { canCreate: boolean; setBoot: (b: Boot) => void }) {
   const [creating, setCreating] = useState(false)
-  useEffect(() => {
-    document.title = 'Spaces - Hearth Suite'
-  }, [])
+  useTitle('Spaces')
   const { data, error } = useData(() => api<{ spaces: Schemas['InFiles'][] }>('GET', '/spaces/in-files'))
   useUsable(data !== null || !!error)
   let body

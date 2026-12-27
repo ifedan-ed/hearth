@@ -10,6 +10,7 @@ import { ago, when } from '../../lib/format'
 import { useRetryOnline } from '../../lib/online'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
 import { useRows } from '../../ui/find'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
@@ -24,9 +25,7 @@ import '../../ui/shared.css'
 
 // Head is a view's top row; onSelect puts the list's Select in it.
 export function Head({ title, children, onSelect }: { title: string; children?: React.ReactNode; onSelect?: () => void }) {
-  useEffect(() => {
-    document.title = `${title} - Hearth Suite`
-  }, [title])
+  useTitle(title)
   return (
     <div className="files-head" data-ring-above ref={stickyHead}><NavToggle /><div className="crumbs"><span aria-current="page">{title}</span></div>
       {(children || onSelect) && <div className="files-tools">{children}{onSelect && <IconButton icon="select" label="Select" onClick={onSelect} />}</div>}

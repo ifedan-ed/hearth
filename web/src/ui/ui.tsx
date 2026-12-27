@@ -4,6 +4,7 @@ import { ApiError } from '../api/client'
 import { Icon, type IconName } from './icons'
 import { NavToggle } from './layout'
 import { useBackCloses } from '../lib/viewport'
+import { useTitle } from '../lib/title'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   kind?: 'primary' | 'secondary' | 'danger' | 'ghost'
@@ -210,9 +211,7 @@ export function PhoneNote() {
 
 // Page is a screen's frame: its title and an optional action.
 export function Page({ title, action, children, back }: { title: string; action?: ReactNode; children: ReactNode; back?: ReactNode }) {
-  useEffect(() => {
-    document.title = `${title} - Hearth Suite`
-  }, [title])
+  useTitle(title)
   return (
     <div className="app-page">
       <div className="page-head">

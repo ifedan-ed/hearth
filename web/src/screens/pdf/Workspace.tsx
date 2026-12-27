@@ -36,6 +36,7 @@ import { onFormField } from './widgets'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
 import { holdPage } from '../../lib/stale'
+import { useTitle } from '../../lib/title'
 import { requestHref } from '../signing/request'
 import { useLeaveGuard } from '../../ui/leave'
 import type { PdfOutlineEntry } from '../../ui/outline/pdf'
@@ -388,9 +389,7 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }, [id])
   useEffect(() => { void load() }, [load])
-  useEffect(() => {
-    if (info) document.title = `${info.name} - Hearth Suite`
-  }, [info?.name])
+  useTitle(info?.name)
 
   // Where the document's bytes are: first from the file's own entry, asked
   // for beside the PDF's description, which the engine takes a moment to

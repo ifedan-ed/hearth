@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { navigate } from '../../lib/router'
+import { useTitle } from '../../lib/title'
 import { isOfficeFile } from '../../modules/office'
 import type { OpenWith, Registry } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
@@ -59,6 +60,7 @@ export default function LinkedFile({ target, close }: { target: number | string;
     })
     return () => { active = false }
   }, [target, registry, close])
+  useTitle(item?.name)
   const Opener = item && openerFor(registry, item)?.component
   return item && Opener && createPortal(
     <Suspense fallback={<Loading />}>

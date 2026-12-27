@@ -18,6 +18,7 @@ import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { currentBoot } from '../../lib/boot'
+import { useTitle } from '../../lib/title'
 import { isDark, isPhone, type OfficeSession } from './api'
 import { preconnect, take } from './early'
 import { OfficeFrame } from './Frame'
@@ -37,7 +38,9 @@ export default function Editor({ path }: ScreenProps) {
   if (currentBoot()?.office?.enabled === false) {
     return <Suspense fallback={null}><LinkedFile key={id} target={id} close={() => goBack(`/files/id/${id}`)} /></Suspense>
   }
-  return <Document id={id} />
+  // A screen of its own for each document: the apps' kept page goes from one
+  // to the next (lib/inApp.ts), and the last one's name is not the next one's.
+  return <Document key={id} id={id} />
 }
 
 function Document({ id }: { id: number }) {
@@ -77,9 +80,7 @@ function Document({ id }: { id: number }) {
     )
     return () => { live = false }
   }, [id, view])
-  useEffect(() => {
-    if (name) document.title = `${name} - Hearth Suite`
-  }, [name])
+  useTitle(name)
 
   const folder = session ? routeOf(parent(session.path)) : '/files'
   const back = () => goBack(folder)

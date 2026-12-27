@@ -11,6 +11,7 @@ import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useSeen } from '../../lib/seen'
 import { useKept } from '../../lib/kept'
+import { useTitle } from '../../lib/title'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
@@ -77,7 +78,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   }, [id, setView])
   useEffect(() => { void load() }, [load])
   useUsable(view !== null || !!error)
-  useEffect(() => { if (view) document.title = `${view.board.title} - Deck - Hearth Suite` }, [view?.board.title])
+  useTitle(view && `${view.board.title} - Deck`)
 
   // Changes by anyone, merged in as they come.
   const cardRef = useRef(cardId)

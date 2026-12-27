@@ -17,6 +17,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useDismiss } from '../../lib/dismiss'
 import { goBack, Link, match, navigate } from '../../lib/router'
+import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
 import { ask, Button, ErrorText, Field, IconButton, Loading } from '../../ui/ui'
 import { moveAccount, POLICY_OFF, removeAccount, setAccountHidden } from './core/accounts'
@@ -41,7 +42,7 @@ const SignatureSettings = lazy(() => import('./SignatureSettings'))
 
 export default function Settings({ path, layout }: { path: string, layout: Layout }) {
   let m
-  useEffect(() => { document.title = 'Mail settings - Hearth Suite' }, [])
+  useTitle('Mail settings')
   const head = (title: string, back = '/mail/settings') => (
     <div className="mail-settings-head">
       <IconButton icon="back" label="Back" onClick={() => goBack(back)} />

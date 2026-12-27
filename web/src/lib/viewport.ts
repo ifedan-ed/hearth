@@ -237,8 +237,12 @@ export function entryFor(): '' | 'replaceState' | 'pushState' {
 export function useBackCloses(isOpen: boolean, close: () => boolean | void, desktop = false) {
   const ref = useRef(close)
   ref.current = close
+  const page = pageAt()
   useEffect(() => {
     if (!isOpen || (!desktop && !handheld())) return
+    // Back left the page between its drawing and this: an entry here would
+    // stand over another page, and take away the way forward.
+    if (page !== pageAt()) return
     const entry: Entry = { id: ++seq, close: () => ref.current() }
     open.push(entry)
     // Reuse a closed entry between edits of the same document. Adding

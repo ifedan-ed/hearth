@@ -77,7 +77,7 @@ test.describe('in the native app', () => {
     expect(asked.every((b) => b.app === true), 'every open says it is in the app').toBe(true)
     await expect(page.locator('.office-stage')).toBeVisible()
     // The app's bar reads the page's title for its own name line.
-    await expect(page).toHaveTitle(`${NAME} - Hearth Suite`)
+    await expect(page).toHaveTitle(`${NAME} - Hearth`)
     expect(await visibleNames(page), 'the name is not drawn again under the app bar').toBe(0)
     await expect(page.getByText('Best on a computer')).toHaveCount(0)
     await expect(page.locator('.office-bar')).toHaveCount(0)
@@ -91,6 +91,10 @@ test.describe('in the native app', () => {
     await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible()
     expect(await visibleNames(page)).toBe(0)
     await shot(page, info, 'office-app-02-view')
+
+    // The page the app keeps, moved on: the document's name goes with it.
+    await page.evaluate(() => (window as unknown as { hearthApp: { open: (to: string) => void } }).hearthApp.open('/files/recent'))
+    await expect(page).toHaveTitle('Recent - Hearth')
   })
 })
 

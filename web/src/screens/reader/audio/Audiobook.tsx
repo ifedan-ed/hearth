@@ -60,10 +60,6 @@ export default function Audiobook({ opened, back }: { opened: Opened; back: () =
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
-  useEffect(() => {
-    document.title = `${book.title} - Hearth Suite`
-  }, [book.title])
-
   const removeBookmark = (b: AudioBookmark) => {
     void readerApi.deleteBookmark(book.id, b.id).then(() => setBookmarks((bs) => bs.filter((x) => x.id !== b.id)), (e) => toast(e instanceof Error ? e.message : 'Not removed'))
   }

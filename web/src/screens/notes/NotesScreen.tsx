@@ -17,6 +17,7 @@ import { on } from '../../lib/events'
 import { goBack, match, navigate, useSearch } from '../../lib/router'
 import { see, useSeen } from '../../lib/seen'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import { NoAccess } from '../../shell/noaccess'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
 import { NavTreeRow } from '../../ui/navtree'
@@ -171,7 +172,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
   }, [])
   useEffect(() => { void loadBooks() }, [loadBooks])
-  useEffect(() => { document.title = (page?.title ? label(page.title) + ' - ' : '') + 'Notes - Hearth Suite' }, [page?.title, label])
+  useTitle(page?.title && `${label(page.title)} - Notes`)
 
   // New page can be pressed while /notes is still finding the same
   // folder. Both callers share the POST and the notebook refresh.

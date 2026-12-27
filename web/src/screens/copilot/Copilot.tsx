@@ -8,6 +8,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import type { Boot } from '../../api/client'
 import { match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
 import { AppFrame, NavToggle } from '../../ui/layout'
@@ -40,9 +41,7 @@ function useOpened(store: ChatStore, boot: Boot, name: string) {
   const loading = useStore(store, (s) => s.loading)
   const failed = useStore(store, (s) => s.failed)
   useUsable(!loading)
-  useEffect(() => {
-    document.title = `${info?.title ?? name} - ${boot.theming?.name ?? 'Hearth'}`
-  }, [info?.title, name, boot.theming?.name])
+  useTitle(info?.title ?? name, boot.theming?.name ?? 'Hearth')
   return [info, failed] as const
 }
 

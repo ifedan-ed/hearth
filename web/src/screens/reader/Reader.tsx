@@ -14,6 +14,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useDark } from '../../lib/dark'
 import { useMedia } from '../../lib/media'
 import { goBack, navigate } from '../../lib/router'
+import { useTitle } from '../../lib/title'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { AppFrame, AppSidebar } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
@@ -124,9 +125,7 @@ function Reading({ id }: { id: number }) {
     }, (e) => live && setError(e))
     return () => { live = false }
   }, [id])
-  useEffect(() => {
-    if (opened) document.title = `${opened.title} - Hearth Suite`
-  }, [opened])
+  useTitle(opened?.title)
   // A highlight opened from Library flashes once when it is on screen.
   const flashing = (opened as Linked | null)?.mark
   useEffect(() => {

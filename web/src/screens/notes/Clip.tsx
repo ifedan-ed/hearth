@@ -7,6 +7,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../../api/client'
 import { navigate, readdress } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import { Button, ErrorText, Field, Loading } from '../../ui/ui'
 import { rememberSection } from './napi'
 import { SectionSelect, useSections } from './SectionSelect'
@@ -35,9 +36,9 @@ export function ClipScreen() {
   const [error, setError] = useState<unknown>(null)
   const { books, section, setSection } = useSections(setError)
   useEffect(() => {
-    document.title = 'Clip to Notes - Hearth Suite'
     if (location.hash) readdress(location.pathname)
   }, [])
+  useTitle('Clip to Notes')
   useUsable(books !== null)
   const words = useMemo(() => {
     if (!clip) return 0

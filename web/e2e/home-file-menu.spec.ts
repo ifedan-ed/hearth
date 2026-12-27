@@ -11,6 +11,7 @@ import * as a11y from './a11y'
 import { api, isPhone, makeUser, password, section, shot, shotThemes, signIn, unique } from './helpers'
 import { putFile } from './mail'
 import * as phone from './phone-audit'
+import { manyFiles } from './selection-setup'
 import { hold } from './talkpair'
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
@@ -108,11 +109,12 @@ test('Home, Files first: a recent file has the menu it has in Files', async ({ p
     await page.keyboard.press('Escape')
   }
 
-  // The same file in its folder: the same entries, in the same order.
+  // The same file in its folder: the same entries, in the same order, but
+  // the way to the folder.
   await page.goto('/files/all/Trips')
   await page.getByRole('button', { name: 'Actions for Tickets.txt' }).click()
-  expect(await menuOf(page).getByRole('menuitem').allInnerTexts()).toEqual(here)
-  expect(here).toEqual(expect.arrayContaining(['Open', 'Open in new tab', 'Download', 'Share', 'Add to favourites', 'Tags', 'Details', 'Rename', 'Move', 'Copy', 'Compress', 'Delete']))
+  expect(await menuOf(page).getByRole('menuitem').allInnerTexts()).toEqual(here.filter((x) => x !== 'Open in folder'))
+  expect(here).toEqual(expect.arrayContaining(['Open', 'Open in new tab', 'Open in folder', 'Download', 'Share', 'Add to favourites', 'Tags', 'Details', 'Rename', 'Move', 'Copy', 'Compress', 'Delete']))
   await a.dispose()
 })
 
@@ -189,6 +191,57 @@ test('Home, Files first: tags, rename, favourite, move and delete, the row right
   await a.call('DELETE', '/files?path=/Trips/Budget.csv')
   await choose(page, info, rowIn(recent, 'Budget.csv'), 'Details')
   await expect(page.getByText('It is no longer here')).toBeVisible()
+  await a.dispose()
+})
+
+// shown checks that Files is at the folder with the file on screen, selected.
+async function shown(page: Page, address: RegExp, file: string) {
+  await expect(page).toHaveURL(address)
+  const row = page.locator('.files-main [data-sel-index]').filter({ hasText: file })
+  await expect(row).toBeInViewport()
+  await expect(row).toHaveAttribute('aria-selected', 'true')
+}
+
+test('Open in folder: the folder, on the page the file is on, with it selected', async ({ page, baseURL }, info) => {
+  test.setTimeout(150_000)
+  const name = await manyFiles(baseURL!, info, 120)
+  await putFile(baseURL!, name, password, '/Many/last one.txt', 'some words')
+  const theirs = name + 'o'
+  await makeUser(baseURL!, theirs, { displayName: 'Tomas Rey' })
+  await putFile(baseURL!, theirs, password, '/Minutes.txt', 'minutes')
+  const a = await api(baseURL!, name, password), o = await api(baseURL!, theirs, password)
+  // Shares are added by hand: this one is in Shared, not in one's files.
+  await a.call('PUT', '/me/share-settings', { addManually: true })
+  await a.call('PUT', '/me/theming', { ...(await a.call('GET', '/me/theming')), homeLayout: 'files' })
+  await o.call('POST', '/shares', { path: '/Minutes.txt', type: 'user', withId: (await a.call('GET', '/auth/me')).user.id, permissions: 1 })
+  await o.dispose()
+
+  await open(page, name)
+  const there = /\/files\/all\/Many\?select=\d+/
+  await choose(page, info, rowIn(region(page, 'Recent'), 'last one.txt'), 'Open in folder')
+  await shown(page, there, 'last one.txt')
+  await expect(page.getByText('101-121 of 121')).toBeAttached()
+  await shot(page, info, 'home-open-in-folder')
+  await page.goBack()
+  await expect(region(page, 'Recent')).toBeVisible()
+
+  // A folder is shown in the folder it is in.
+  await a.call('POST', '/files/folder', { path: '/Many/Inner' })
+  await a.call('PUT', '/files/favourite', { path: '/Many/Inner', on: true })
+  await page.goto('/files/favourites')
+  await page.getByRole('button', { name: 'Actions for Inner' }).click()
+  await menuOf(page).getByRole('menuitem', { name: 'Open in folder' }).click()
+  await shown(page, there, 'Inner')
+
+  await page.goto('/search?q=last')
+  await choose(page, info, page.locator('.search-list').getByRole('listitem').filter({ hasText: 'last one' }).first(), 'Open in folder')
+  await shown(page, there, 'last one.txt')
+
+  await page.goto('/files/shared')
+  await page.getByRole('button', { name: 'Actions for Minutes.txt' }).click()
+  await menuOf(page).getByRole('menuitem', { name: 'Open in folder' }).click()
+  await shown(page, /select=\d+/, 'Minutes.txt')
+  await expect(page.getByRole('navigation', { name: 'Folder' })).toContainText('Shared with you')
   await a.dispose()
 })
 

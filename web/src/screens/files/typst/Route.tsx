@@ -6,6 +6,7 @@
 // browser, Close and Details lead to the file's folder in Files.
 import { useEffect, useState } from 'react'
 import { navigate } from '../../../lib/router'
+import { useTitle } from '../../../lib/title'
 import type { ScreenProps } from '../../../shell/modules'
 import { NoAccess } from '../../../shell/noaccess'
 import { Loading } from '../../../ui/ui'
@@ -28,9 +29,7 @@ export default function TypstRoute({ path }: ScreenProps) {
     filesApi.byId(id).then((it) => { if (live) setItem(it) }, (e) => { if (live) setError(e) })
     return () => { live = false }
   }, [id])
-  useEffect(() => {
-    if (item) document.title = `${item.name} - Hearth Suite`
-  }, [item])
+  useTitle(item?.name)
 
   if (error) return <NoAccess what="file" error={error} />
   if (!item) return <Loading />

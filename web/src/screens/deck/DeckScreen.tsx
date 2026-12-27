@@ -74,11 +74,7 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
   const archived = useMemo(() => (boards ?? []).filter((b) => !b.deletedAt && b.archived), [boards])
   const shared = useMemo(() => (boards ?? []).filter((b) => !b.deletedAt && !b.perm.owner), [boards])
   const deleted = useMemo(() => (boards ?? []).filter((b) => b.deletedAt), [boards])
-  const isList = !boardId
   useUsable(boards !== null || !!error)
-  useEffect(() => {
-    if (isList) document.title = 'Deck - Hearth Suite'
-  }, [isList, path])
 
   const boardMenu = (e: React.MouseEvent, b: Board) => {
     e.preventDefault()

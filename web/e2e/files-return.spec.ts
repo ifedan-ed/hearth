@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { api, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, uploadFile, watchPolicy } from './helpers'
 
 const fx = (name: string) => join(import.meta.dirname, 'fixtures', name)
 
@@ -299,4 +299,31 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     await expect(page).toHaveURL(new RegExp(`/spaces/${space.slug}$`))
   })
   await a.dispose()
+})
+
+test('Back just as a file is drawn: to the list it was opened from, and Forward to the file', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'fbk')
+  await makeUser(baseURL!, name)
+  await uploadFile(baseURL!, name, '/Route.md', Buffer.from('# Route'))
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto('/files/recent')
+  // Its first drawing, before the page has done anything more with it.
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('.md-viewer')) return
+      seen.disconnect()
+      addEventListener('popstate', () => { document.body.dataset.wentBack = '' }, { once: true })
+      history.back()
+    })
+    seen.observe(document, { childList: true, subtree: true })
+  })
+  const list = page.getByRole('grid', { name: 'Recent' })
+  await list.getByRole('link', { name: 'Route.md', exact: true }).click()
+  await page.locator('[data-went-back]').waitFor()
+  await expect(page).toHaveURL(/\/files\/recent$/)
+  await expect(list).toBeVisible()
+  await page.goForward()
+  await expect(page).toHaveURL(/\/files\/all\/Route\.md$/)
+  await expect(page.getByRole('dialog', { name: 'Route.md' })).toBeVisible()
 })

@@ -183,9 +183,6 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   const view = state.view
   const inView = view?.kind === 'mailbox' ? { account: view.account, mailbox: view.mailboxId } : null
   useEffect(() => setMailInView(inView), [inView?.account, inView?.mailbox])
-  useEffect(() => {
-    if (!settings) document.title = 'Mail - Hearth Suite'
-  }, [settings])
   useShortcuts(useCallback(() => setHelp(true), []))
 
   // On a phone the back gesture leaves the conversation, not the app: the

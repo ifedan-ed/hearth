@@ -299,8 +299,9 @@ Right-click a row, or use its menu button, for:
 - Delete, or Leave share for something shared with you.
 
 Files listed in Recent, Favourites, Tags and Shared, on Home and on the
-search page have the same menu. On Home and the search page, press and
-hold a file on a phone to open it.
+search page have the same menu, with Open in folder: it opens the folder the
+file is in, on the right page, with the file selected. On Home and the
+search page, press and hold a file on a phone to open the menu.
 
 ## Renaming a file or folder
 

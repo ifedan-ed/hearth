@@ -149,9 +149,6 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
   useEffect(() => remember('view', view), [view])
   useEffect(() => remember('sort', sort), [sort])
   useEffect(() => remember('done', showDone), [showDone])
-  useEffect(() => {
-    document.title = 'Tasks - Hearth Suite'
-  }, [])
 
   // Only keep state for outstanding requests. A failed operation must
   // never put back an old snapshot of the whole list.

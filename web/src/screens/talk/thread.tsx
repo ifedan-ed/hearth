@@ -6,6 +6,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { goBack, navigate } from '../../lib/router'
+import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Button, Empty, ErrorText, IconButton, Loading, useAction } from '../../ui/ui'
@@ -131,9 +132,7 @@ export function ThreadsView({ rooms, ready }: { rooms: Room[]; ready: boolean })
   const [error, setError] = useState<unknown>(null)
   // Read again when the counts move (a reply came, a thread was read).
   const unread = rooms.reduce((n, r) => n + r.threadUnread, 0)
-  useEffect(() => {
-    document.title = 'Threads - Talk - Hearth Suite'
-  }, [])
+  useTitle('Threads - Talk')
   useEffect(() => {
     if (!ready) return
     let live = true

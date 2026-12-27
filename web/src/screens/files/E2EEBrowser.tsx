@@ -14,6 +14,7 @@ import { currentBoot } from '../../lib/boot'
 import { ago, when } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { useRows } from '../../ui/find'
@@ -81,6 +82,7 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
   const here = dir === root ? '' : dir.slice(dir.lastIndexOf('/') + 1)
   const rows: Row[] = items.map((it) => ({ name: it.name, entry: f?.entries[it.name] ?? null, item: it }))
     .sort((a, b) => (a.item.isDir === b.item.isDir ? (a.entry?.name ?? '~').localeCompare(b.entry?.name ?? '~') : a.item.isDir ? -1 : 1))
+  useTitle(viewing ? viewing.folder.entries[viewing.item.name]?.name : f?.entries[here]?.name)
   const writable = can(folder, P.create) && (f?.write ?? false)
 
   const run = async (what: string, fn: () => Promise<unknown>) => {
