@@ -43,6 +43,8 @@ const Meeting = lazy(() => import('../meet/Meeting'))
 // Somebody's own page on an interview day (/interview/<token>,
 // Boot.public.interview), likewise.
 const MyDay = lazy(() => import('../interviews/MyDay'))
+// An applicant's choice of a date (/interview/dates/<token>).
+const Dates = lazy(() => import('../interviews/Dates'))
 
 // The editor loads only when a document is opened in Office.
 const LinkEditor = lazy(() => import('../office/LinkEditor'))
@@ -68,6 +70,7 @@ type PublicShare = Schemas['PublicShare']
 type PublicItem = Schemas['PublicItem']
 
 export default function Public({ boot }: { boot: PublicBoot }) {
+  if (boot.interview && boot.token.startsWith('dates/')) return <Suspense fallback={null}><Dates token={boot.token.slice(6)} /></Suspense>
   if (boot.interview) return <Suspense fallback={null}><MyDay token={boot.token} /></Suspense>
   if (boot.meeting) return <Suspense fallback={null}><Meeting token={boot.token} /></Suspense>
   // A notebook shared with this signed-in visitor directly opens in their

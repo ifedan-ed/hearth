@@ -63,27 +63,34 @@ export function AddApplicants({ most, add, close }: { most: number; add: (people
   )
 }
 
-// TheirLink is somebody's own link: copied, mailed again, or made anew.
-function TheirLink({ edit, p }: { edit: Edit; p: Person }) {
-  const { day, change } = edit
-  const send = useAction(async () => {
-    await kept(edit, async () => {
-      const r = await iapi.send(day.id, p.id)
-      toast(sentText(r))
-      return r.day
-    })
+// TheirLink is somebody's own link: copied, mailed again (mail absent: it
+// cannot be), or made anew.
+export function TheirLink({ p, sent, mail, renew }: { p: Pick<Person, 'name' | 'link'>; sent: boolean; mail?: () => Promise<unknown>; renew: () => Promise<unknown> }) {
+  const send = useAction(async () => { await mail?.() })
+  const fresh = useAction(async () => {
+    if (!(await ask(`Give ${p.name} a new link? The old one stops working.`, 'New link', false))) return
+    await renew()
+    toast('New link made')
   })
-  const renew = async () => {
-    if (await ask(`Give ${p.name} a new link? The old one stops working.`, 'New link', false)) await change(() => iapi.newLink(day.id, p.id), 'New link made')
-  }
   return (
     <div className="iv-link">
       <Button type="button" icon="link" onClick={() => void navigator.clipboard?.writeText(p.link).then(() => toast('Link copied'), () => {})}>Copy link</Button>
-      {day.mail && p.email && day.places.length > 0 && <Button type="button" icon="send" busy={send.busy} onClick={() => void send.run()}>{p.sentAt ? 'Send again' : 'Send link'}</Button>}
-      <Button type="button" kind="ghost" onClick={() => void renew()}>New link</Button>
-      <ErrorText error={send.error} />
+      {mail && <Button type="button" icon="send" busy={send.busy} onClick={() => void send.run()}>{sent ? 'Send again' : 'Send link'}</Button>}
+      <Button type="button" kind="ghost" busy={fresh.busy} onClick={() => void fresh.run()}>New link</Button>
+      <ErrorText error={send.error ?? fresh.error} />
     </div>
   )
+}
+
+// DayLink is somebody's link to their part of a day.
+function DayLink({ edit, p }: { edit: Edit; p: Person }) {
+  const { day } = edit
+  const mail = () => kept(edit, async () => {
+    const r = await iapi.send(day.id, p.id)
+    toast(sentText(r))
+    return r.day
+  })
+  return <TheirLink p={p} sent={!!p.sentAt} mail={day.mail && p.email && day.places.length > 0 ? mail : undefined} renew={() => kept(edit, () => iapi.newLink(day.id, p.id))} />
 }
 
 export function ApplicantEditor({ one, ...edit }: Edit & { one: Person }) {
@@ -100,7 +107,7 @@ export function ApplicantEditor({ one, ...edit }: Edit & { one: Person }) {
       more={<Button type="button" kind="ghost" icon="trash" onClick={() => void remove()}>Delete</Button>}>
       <Field label="Name" value={form.name} required maxLength={100} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       <Field label="Email" type="email" value={form.email} maxLength={254} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-      <TheirLink edit={edit} p={one} />
+      <DayLink edit={edit} p={one} />
       <Application edit={edit} p={one} />
       {day.rooms.some((r) => r.people.length > 0) && (
         <fieldset className="iv-apart">
@@ -146,7 +153,7 @@ export function RoomEditor({ room, ...edit }: Edit & { room?: Room }) {
               {form.people.length > 1 && <IconButton type="button" icon="x" label={`Remove ${p.name || 'interviewer'}`} onClick={() => setForm({ ...form, people: form.people.filter((_, j) => j !== i) })} />}
             </div>
             <Field label="Email" type="email" value={p.email} maxLength={254} onChange={(e) => put(i, { email: e.target.value })} />
-            {saved && <TheirLink edit={edit} p={saved} />}
+            {saved && <DayLink edit={edit} p={saved} />}
           </fieldset>
         )
       })}

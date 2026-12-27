@@ -3,6 +3,7 @@ package interviews
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -53,21 +54,40 @@ type Listed struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
-	State string `json:"state" enum:"added,chosen,interviewed,out" doc:"On the list; on a day to come; on a day that is over; does not come"`
+	State string `json:"state" enum:"added,invited,waiting,chosen,interviewed,out" doc:"On the list; asked to choose a date; without one, on a waitlist; on a day to come; on a day that is over; does not come"`
 	Day   *int64 `json:"day,omitempty" doc:"The interview day they are on"`
+	Wait  *int64 `json:"wait,omitempty" doc:"The full day they wait for"`
+	// Link is their own page to choose a date.
+	Link        string     `json:"link"`
+	InvitedAt   *time.Time `json:"invitedAt,omitempty"`
+	Undelivered bool       `json:"undelivered" doc:"The last mail to them did not go out"`
+}
+
+// SeasonDay is one of a season's days.
+type SeasonDay struct {
+	Brief
+	Places  int    `json:"places" doc:"How many applicants it takes when they choose; 0: it is not open"`
+	Until   string `json:"until" doc:"YYYY-MM-DD: the last day on which it can be chosen, changed or cancelled"`
+	Waiting int    `json:"waiting" doc:"How many wait for it"`
+	Changes int    `json:"changes" doc:"Who came and left by their own choice since its timetable was worked out"`
 }
 
 // Season is a season with its days and its applicants, for its organiser.
 type Season struct {
-	ID         int64    `json:"id"`
-	Title      string   `json:"title"`
-	Days       []Brief  `json:"days" doc:"In order"`
-	Applicants []Listed `json:"applicants" doc:"By name"`
+	ID         int64       `json:"id"`
+	Title      string      `json:"title"`
+	Notice     int         `json:"notice" doc:"A day can be chosen, changed or cancelled until so many days before it"`
+	Days       []SeasonDay `json:"days" doc:"In order"`
+	Applicants []Listed    `json:"applicants" doc:"By name"`
+	ToInvite   int         `json:"toInvite" doc:"How many with an address have neither a date nor the mail to choose one"`
+	Mail       bool        `json:"mail" doc:"Links can be mailed"`
 }
 
-// SeasonTitle names a season.
-type SeasonTitle struct {
-	Title string `json:"title" minLength:"1" maxLength:"200"`
+// SeasonSettings are a season's name and, for one there already, until when a
+// date can be changed (absent: as it is).
+type SeasonSettings struct {
+	Title  string `json:"title" minLength:"1" maxLength:"200"`
+	Notice int    `json:"notice,omitempty" minimum:"1" maximum:"90" doc:"Days before the interview day"`
 }
 
 // held is a season whose row is held, as it was read then; list and put keep
@@ -79,6 +99,14 @@ type held struct {
 	listed []store.InterviewListedRow
 	// ended are the calls of interviews somebody no longer has.
 	ended []string
+	// before is the day each on the list had when the season was held, byThem
+	// who of them is making this change, and mails what it says to whom
+	// (dates.go).
+	before map[int64]store.InterviewSeasonDaysRow
+	byThem int64
+	// timed are the days that had a timetable then.
+	timed map[int64]bool
+	mails []dateMail
 }
 
 func (s *Service) hold(ctx context.Context, q *store.Queries, owner, id int64) (*held, error) {
@@ -89,8 +117,24 @@ func (s *Service) hold(ctx context.Context, q *store.Queries, owner, id int64) (
 	if err != nil {
 		return nil, err
 	}
-	h := &held{s: s, row: row}
-	return h, h.read(ctx, q)
+	h := &held{s: s, row: row, before: map[int64]store.InterviewSeasonDaysRow{}, timed: map[int64]bool{}}
+	if err := h.read(ctx, q); err != nil {
+		return nil, err
+	}
+	for _, d := range h.days {
+		h.timed[d.InterviewDay.ID] = d.Timed
+	}
+	for i := range h.listed {
+		l := &h.listed[i]
+		h.before[l.InterviewApplicant.ID], _ = find(h.days, func(d store.InterviewSeasonDaysRow) bool { return l.DayID != 0 && d.InterviewDay.ID == l.DayID })
+		// Somebody listed before applicants had a link.
+		if l.InterviewApplicant.TokenHash == nil {
+			if err := h.linked(ctx, q, l); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return h, nil
 }
 
 func (h *held) read(ctx context.Context, q *store.Queries) error {
@@ -131,9 +175,10 @@ func (s *Service) holdDay(ctx context.Context, q *store.Queries, owner, id int64
 
 // settled is what follows a change once it is stored.
 func (s *Service) settled(ctx context.Context, h *held) {
-	if h == nil || s.d.Calls == nil {
+	if h == nil {
 		return
 	}
+	s.mailDates(ctx, h)
 	for _, token := range h.ended {
 		if err := s.d.Calls.EndMeetingOf(ctx, h.row.OwnerID, token); err != nil {
 			s.d.Log.WarnContext(ctx, "interviews: a call was not ended", "err", err)
@@ -228,8 +273,12 @@ func (h *held) add(ctx context.Context, q *store.Queries, n Named, declined bool
 		return 0, ErrSeasonFull
 	}
 	a, err := q.InterviewListedAdd(ctx, store.InterviewListedAddParams{SeasonID: h.row.ID, Name: n.Name, Email: n.Email, Declined: declined})
+	if err != nil {
+		return 0, err
+	}
 	h.listed = append(h.listed, store.InterviewListedRow{InterviewApplicant: a})
-	return len(h.listed) - 1, err
+	at := len(h.listed) - 1
+	return at, h.linked(ctx, q, &h.listed[at])
 }
 
 // save stores somebody's name and address as l has them, on their days too.
@@ -318,11 +367,12 @@ func (h *held) put(ctx context.Context, q *store.Queries, l *store.InterviewList
 	if day == 0 {
 		return nil
 	}
-	people, err := q.InterviewPeople(ctx, day)
-	if err != nil {
-		return err
+	if w := l.InterviewApplicant.WaitDay; w != nil && *w == day {
+		if err := h.wait(ctx, q, l, nil); err != nil {
+			return err
+		}
 	}
-	if len(people)-(whole{people: people}).interviewers() >= maxPeople {
+	if r, _ := find(h.days, func(r store.InterviewSeasonDaysRow) bool { return r.InterviewDay.ID == day }); r.Applicants >= maxPeople {
 		return ErrTooMany
 	}
 	if at < 0 {
@@ -372,6 +422,9 @@ func (s *Service) inSeason(ctx context.Context, owner, id int64, fn func(q *stor
 		if h.row, err = q.InterviewSeason(ctx, store.InterviewSeasonParams{ID: id, OwnerID: owner}); err != nil {
 			return err
 		}
+		if err := h.settle(ctx, q); err != nil {
+			return err
+		}
 		return h.read(ctx, q)
 	})
 	if err != nil {
@@ -383,13 +436,28 @@ func (s *Service) inSeason(ctx context.Context, owner, id int64, fn func(q *stor
 
 // shown is the season for its organiser.
 func (h *held) shown() Season {
-	out := Season{ID: h.row.ID, Title: h.row.Title, Days: []Brief{}, Applicants: []Listed{}}
-	for _, d := range h.days {
-		out.Days = append(out.Days, Brief{ID: d.InterviewDay.ID, Title: d.InterviewDay.Title, Day: d.InterviewDay.HeldOn.Time.Format(time.DateOnly),
-			Applicants: int(d.Applicants), Interviewers: int(d.Interviewers), Season: &h.row.ID})
+	out := Season{ID: h.row.ID, Title: h.row.Title, Notice: int(h.row.Notice), Days: []SeasonDay{}, Applicants: []Listed{}, Mail: h.s.mailOn()}
+	waiting := map[int64]int{}
+	for _, l := range h.listed {
+		if w := l.InterviewApplicant.WaitDay; w != nil {
+			waiting[*w]++
+		}
+	}
+	for _, r := range h.days {
+		d := r.InterviewDay
+		one := SeasonDay{Brief: Brief{ID: d.ID, Title: d.Title, Day: d.HeldOn.Time.Format(time.DateOnly), Applicants: int(r.Applicants), Interviewers: int(r.Interviewers), Season: &h.row.ID},
+			Until: h.until(d).Format(time.DateOnly), Waiting: waiting[d.ID], Changes: int(r.Changes)}
+		if d.OpenPlaces != nil {
+			one.Places = int(*d.OpenPlaces)
+		}
+		out.Days = append(out.Days, one)
 	}
 	for _, l := range h.listed {
-		one := Listed{ID: l.InterviewApplicant.ID, Name: l.InterviewApplicant.Name, Email: l.InterviewApplicant.Email, State: h.state(l)}
+		a := l.InterviewApplicant
+		one := Listed{ID: a.ID, Name: a.Name, Email: a.Email, State: h.state(l), Wait: a.WaitDay, Link: h.s.datesLink(a), InvitedAt: a.InvitedAt, Undelivered: a.Undelivered}
+		if a.Email != "" && h.toInvite(l) {
+			out.ToInvite++
+		}
 		if l.DayID != 0 {
 			one.Day = &l.DayID
 		}
@@ -407,6 +475,10 @@ func (h *held) state(l store.InterviewListedRow) string {
 		return "interviewed"
 	case l.DayID != 0:
 		return "chosen"
+	case l.InterviewApplicant.WaitDay != nil:
+		return "waiting"
+	case l.InterviewApplicant.InvitedAt != nil:
+		return "invited"
 	}
 	return "added"
 }
@@ -441,18 +513,30 @@ func (s *Service) Season(ctx context.Context, owner, id int64) (Season, error) {
 		return Season{}, err
 	}
 	h := &held{s: s, row: row}
-	err = h.read(ctx, s.q)
-	return h.shown(), err
+	if err := h.read(ctx, s.q); err != nil {
+		return Season{}, err
+	}
+	if slices.ContainsFunc(h.listed, func(l store.InterviewListedRow) bool { return l.InterviewApplicant.TokenHash == nil }) {
+		return s.inSeason(ctx, owner, id, func(*store.Queries, *held) error { return nil })
+	}
+	return h.shown(), nil
 }
 
-// SaveSeason names a season.
-func (s *Service) SaveSeason(ctx context.Context, owner, id int64, in SeasonTitle) (Season, error) {
+// SaveSeason sets a season's name, and until when a date can be changed.
+func (s *Service) SaveSeason(ctx context.Context, owner, id int64, in SeasonSettings) (Season, error) {
 	title, err := cleanName(in.Title, 200)
 	if err != nil {
 		return Season{}, err
 	}
-	return s.inSeason(ctx, owner, id, func(q *store.Queries, _ *held) error {
-		return q.InterviewSeasonSave(ctx, store.InterviewSeasonSaveParams{ID: id, Title: title})
+	if in.Notice < 0 || in.Notice > 90 {
+		return Season{}, ErrNotice
+	}
+	return s.inSeason(ctx, owner, id, func(q *store.Queries, h *held) error {
+		notice := h.row.Notice
+		if in.Notice != 0 {
+			notice = int32(in.Notice)
+		}
+		return q.InterviewSeasonSave(ctx, store.InterviewSeasonSaveParams{ID: id, Title: title, Notice: notice})
 	})
 }
 
@@ -476,8 +560,15 @@ func (s *Service) DeleteSeason(ctx context.Context, owner int64, name string, id
 // without a day.
 func (s *Service) PutInSeason(ctx context.Context, owner, id, season int64) (Day, error) {
 	if season == 0 {
-		return s.change(ctx, owner, id, func(q *store.Queries, _ whole) error {
+		return s.change(ctx, owner, id, func(q *store.Queries, w whole) error {
+			if w.season != nil {
+				// They stay on the day: nobody's date has changed.
+				maps.DeleteFunc(w.season.before, func(_ int64, d store.InterviewSeasonDaysRow) bool { return d.InterviewDay.ID == id })
+			}
 			if err := q.InterviewDayUnlist(ctx, id); err != nil {
+				return err
+			}
+			if err := q.InterviewWaitsEnd(ctx, &id); err != nil {
 				return err
 			}
 			return q.InterviewDaySeason(ctx, store.InterviewDaySeasonParams{ID: id})

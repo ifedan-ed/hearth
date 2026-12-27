@@ -99,7 +99,7 @@ var All = []App{
 		// reports below its address.
 		ID: "meetings", Name: "Meetings",
 		// Interview days are its own, with the pages of the people in them.
-		API: []string{"/meetings", "/interviews", "/interview", "/interview-seasons"}, Except: []string{"/meetings/plugnmeet"}, Pages: []string{"/meetings"}, Public: []string{"/interview"},
+		API: []string{"/meetings", "/interviews", "/interview", "/interview-seasons", "/interview-dates"}, Except: []string{"/meetings/plugnmeet"}, Pages: []string{"/meetings"}, Public: []string{"/interview"},
 		Stops: []string{"No list of past meetings, and no Meet now", "Links of interview days say they are not available", "Meeting links from Calendar and Appointments go on"},
 	},
 	{

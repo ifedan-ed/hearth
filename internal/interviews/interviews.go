@@ -224,6 +224,14 @@ type Place struct {
 	Clash     string `json:"clash,omitempty" doc:"What is wrong with it"`
 }
 
+// Change is an applicant who came to the day, or left it, by their own choice
+// after its timetable was worked out.
+type Change struct {
+	Name string    `json:"name"`
+	Came bool      `json:"came"`
+	At   time.Time `json:"at"`
+}
+
 // Day is everything of an interview day, for its organiser.
 type Day struct {
 	ID     int64  `json:"id"`
@@ -243,6 +251,7 @@ type Day struct {
 	Mail       bool     `json:"mail" doc:"Links can be mailed"`
 	Calls      bool     `json:"calls" doc:"Video calls are set up"`
 	Season     *int64   `json:"season,omitempty" doc:"The season it belongs to"`
+	Changes    []Change `json:"changes" doc:"Who came and left by their own choice since the timetable was worked out"`
 }
 
 // whole is a day as it is stored.
@@ -253,6 +262,8 @@ type whole struct {
 	people []store.InterviewPerson
 	aparts []store.InterviewApart
 	places []store.InterviewPlace
+	// changes are who came and left by their own choice (dates.go).
+	changes []store.InterviewChange
 	// season is held while a day of one is changed; nil otherwise.
 	season *held
 }
@@ -272,7 +283,10 @@ func readWhole(ctx context.Context, q *store.Queries, day store.InterviewDay) (w
 	if w.aparts, err = q.InterviewAparts(ctx, day.ID); err != nil {
 		return w, err
 	}
-	w.places, err = q.InterviewPlaces(ctx, day.ID)
+	if w.places, err = q.InterviewPlaces(ctx, day.ID); err != nil || day.SeasonID == nil {
+		return w, err
+	}
+	w.changes, err = q.InterviewChanges(ctx, day.ID)
 	return w, err
 }
 
@@ -378,7 +392,10 @@ func (s *Service) person(p store.InterviewPerson) Person {
 func (s *Service) shown(w whole) Day {
 	d := w.day
 	out := Day{ID: d.ID, Title: d.Title, Day: d.HeldOn.Time.Format(time.DateOnly), Zone: d.Zone, Starts: int(d.Starts), Length: int(d.Length), Gap: int(d.Gap),
-		Each: int(d.Each), Rounds: w.rounds(), Events: []Event{}, Rooms: []Room{}, Applicants: []Person{}, Places: []Place{}, Mail: s.mailOn(), Calls: s.callsOn(), Season: d.SeasonID}
+		Each: int(d.Each), Rounds: w.rounds(), Events: []Event{}, Rooms: []Room{}, Applicants: []Person{}, Places: []Place{}, Mail: s.mailOn(), Calls: s.callsOn(), Season: d.SeasonID, Changes: []Change{}}
+	for _, c := range w.changes {
+		out.Changes = append(out.Changes, Change{Name: c.Name, Came: c.Came, At: c.At})
+	}
 	for _, e := range w.events {
 		out.Events = append(out.Events, Event{ID: e.ID, Title: e.Title, Starts: int(e.Starts), Length: int(e.Length), Who: e.Who, Video: e.Video, Quiet: e.Quiet})
 	}

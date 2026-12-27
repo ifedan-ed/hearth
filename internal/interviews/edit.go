@@ -46,6 +46,11 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 				return err
 			}
 		}
+		if h != nil {
+			if err := h.settle(ctx, q); err != nil {
+				return err
+			}
+		}
 		if still, err = q.InterviewMeetings(ctx, id); err != nil {
 			return err
 		}
@@ -215,11 +220,13 @@ func (s *Service) Save(ctx context.Context, owner, id int64, in Settings) (Day, 
 func (s *Service) Delete(ctx context.Context, owner int64, name string, id int64) error {
 	var made []store.InterviewMeetingsRow
 	var people []store.InterviewPerson
+	var h *held
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		_, d, err := s.holdDay(ctx, q, owner, id)
+		held, d, err := s.holdDay(ctx, q, owner, id)
 		if err != nil {
 			return err
 		}
+		h = held
 		w, err := readWhole(ctx, q, d)
 		if err != nil {
 			return err
@@ -231,6 +238,11 @@ func (s *Service) Delete(ctx context.Context, owner int64, name string, id int64
 		if err := q.InterviewDayDelete(ctx, id); err != nil {
 			return err
 		}
+		if h != nil {
+			if err := h.settle(ctx, q); err != nil {
+				return err
+			}
+		}
 		return audit.Record(ctx, q, audit.Actor{ID: owner, Name: name}, AuditDeleted, audit.Target{Type: "interview_day", ID: id},
 			map[string]any{"applicants": len(w.people) - w.interviewers()})
 	})
@@ -239,6 +251,7 @@ func (s *Service) Delete(ctx context.Context, owner int64, name string, id int64
 	}
 	s.follow(ctx, whole{day: store.InterviewDay{OwnerID: owner}}, made, nil)
 	s.forgotten(ctx, owner, people, nil)
+	s.settled(ctx, h)
 	return nil
 }
 
@@ -447,6 +460,9 @@ func (s *Service) DeleteRoom(ctx context.Context, owner, id, room int64) (Day, e
 // WorkOut works the timetable out anew; places set by hand stay.
 func (s *Service) WorkOut(ctx context.Context, owner, id int64) (Day, error) {
 	return s.change(ctx, owner, id, func(q *store.Queries, w whole) error {
+		if err := q.InterviewChangesClear(ctx, id); err != nil {
+			return err
+		}
 		next := workOut(w.problem())
 		for _, x := range w.places {
 			if !slices.ContainsFunc(next, func(l place) bool { return l.room == x.RoomID && l.round == int(x.Round) }) {

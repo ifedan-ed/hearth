@@ -57,12 +57,18 @@ export const iapi = {
   seasons: () => api<{ seasons: SeasonBrief[] }>('GET', '/interview-seasons').then((r) => r.seasons),
   newSeason: (title: string) => api<Season>('POST', '/interview-seasons', { title }),
   season: (id: number) => api<Season>('GET', of(id)),
-  nameSeason: (id: number, title: string) => api<Season>('PUT', of(id), { title }),
+  saveSeason: (id: number, title: string, notice: number) => api<Season>('PUT', of(id), { title, notice }),
   removeSeason: (id: number) => api('DELETE', of(id)),
   list: (id: number, people: Named[]) => api<Season>('POST', `${of(id)}/applicants`, { people }),
   // What is absent stays: day 0 is none.
   saveListed: (id: number, applicant: number, body: Schemas['InterviewListedChange']) => api<Season>('PUT', `${of(id)}/applicants/${applicant}`, body),
   removeListed: (id: number, applicant: number) => api<Season>('DELETE', `${of(id)}/applicants/${applicant}`),
+  // places 0: the day is not open to applicants.
+  places: (id: number, day: number, places: number) => api<Season>('PUT', `${of(id)}/days/${day}`, { places }),
+  // applicant 0: everybody who has neither a date nor the mail.
+  invite: (id: number, applicant = 0) => api<Schemas['InterviewInviteSent']>('POST', `${of(id)}/invite`, { applicant }),
+  newDatesLink: (id: number, applicant: number) => api<Season>('POST', `${of(id)}/applicants/${applicant}/link`),
+  seenChanges: (day: number) => api<Day>('DELETE', `${at(day)}/changes`),
   // season 0: out of the one it is in.
   putInSeason: (day: number, season: number) => api<Day>('PUT', `${at(day)}/season`, { season }),
   read: (file: File) => api<{ people: Named[] }>('POST', '/interviews/read', undefined, { raw: file, type: 'application/octet-stream' }).then((r) => r.people),

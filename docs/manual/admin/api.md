@@ -411,7 +411,17 @@ the whole day.
   `PUT` and `DELETE` on `/applicants/{applicant}` change or delete one. `day`
   puts them on an interview day (0: on none) and `out` says that they do not
   come; what is left out stays as it is. An applicant's `state` is `added`,
-  `chosen`, `interviewed` or `out`.
+  `invited`, `waiting`, `chosen`, `interviewed` or `out`.
+- `PUT /api/v1/interview-seasons/{id}/days/{day}` with `places` opens a day to
+  applicants; 0 closes it. `notice` in the season's `PUT` is how many days
+  before a day it can last be changed. `POST /invite` mails the links to choose
+  a date, to one `applicant` or to all who have neither, and `POST
+  /applicants/{applicant}/link` makes a new link.
+- `GET /api/v1/interview-dates/{token}`: an applicant's own page, without an
+  account. `PUT` with `day` chooses a day (`wait`: waits for it when it is
+  full), `DELETE /wait` stops waiting, and `DELETE` says that they do not come.
+- `GET /api/v1/interviews/{id}` has `changes`: who came and left by their own
+  choice since the timetable. `DELETE /api/v1/interviews/{id}/changes` clears it.
 - `PUT /api/v1/interviews/{id}/season` with `season` puts a day into a season;
   0 takes it out. `POST /api/v1/interviews` takes `season` too.
 

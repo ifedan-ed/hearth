@@ -5,8 +5,8 @@
 // one press (I am here, or Join) the page leads them: into each call as it
 // opens, out of it when it is over, and on to the next. It asks again now and
 // then, so a changed timetable is there by itself.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, csrfToken, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { usePhone } from '../../lib/media'
@@ -14,13 +14,11 @@ import { Avatar, Badge, Button, ErrorText, Loading, useAction } from '../../ui/u
 import { browserZone, format, offsetAt } from '../calendar/tz'
 import type { Capture } from '../meet/capture'
 import { resumable, type Resume } from '../talk/call/resume'
-import { Brand } from '../Brand'
+import { Frame, Shut } from './Frame'
 import { keyOf, standing, zoneName, type MyItem, type MyPage } from './iapi'
 import { bareName } from './names'
 import { RoundTools } from './RoundTools'
 import { AskOrganiser, Words } from './Words'
-import '../meet/meet.css'
-import './interviews.css'
 
 type Joining = Schemas['TalkJoining']
 
@@ -103,10 +101,7 @@ export default function MyDay({ token }: { token: string }) {
   const arrive = () => api<MyPage>('POST', `${base}/here`).then(setDay)
   const arriving = useAction(arrive)
 
-  if (error && !day) {
-    const gone = error instanceof ApiError && [404, 410, 422].includes(error.status)
-    return <Frame><div className="meet-card iv-gone"><h1>{gone ? 'This link opens nothing' : 'The page could not be opened'}</h1>{gone ? <p className="meet-muted">Ask the organiser for a new one.</p> : <ErrorText error={error} />}</div></Frame>
-  }
+  if (error && !day) return <Shut error={error} />
   if (!day) return <Frame><Loading /></Frame>
   const shown = held ?? next
   const video = items.some((it) => it.opens && standing(it, now) !== 'past')
@@ -185,10 +180,6 @@ export default function MyDay({ token }: { token: string }) {
       {sheet && !inCall && <Suspense fallback={null}><Sheet key={sheet.applicant} base={base} item={sheet} onClose={() => { setSheet(null); void load() }} /></Suspense>}
     </Frame>
   )
-}
-
-function Frame({ children }: { children: ReactNode }) {
-  return <div className="meet-page iv-page"><header className="meet-bar"><Brand small /></header><main className="iv-mine">{children}</main></div>
 }
 
 // until says how long it is to something: days, hours or minutes.

@@ -264,8 +264,10 @@ Behind each name is where the applicant stands:
 
 - No date: on the list, and on no interview day yet.
 - Has a date: on an interview day to come.
+- Invited: they have the mail to choose a date, and have not chosen yet.
+- Waiting: they are on the waitlist of a full day, and have no other date.
 - Interviewed: their interview day is over.
-- Does not come: they withdrew.
+- Does not come: they withdrew, or said so on their page.
 
 The list has 50 applicants a page. Search applicants looks through names,
 addresses, dates and these words: type No date to see who has none.
@@ -277,6 +279,40 @@ on the day before become free, and everybody else there keeps their times.
 
 If an applicant withdraws, turn on Does not come. Delete takes them off the
 list and off the season's days, with the scores on them.
+
+### Letting applicants choose their date
+
+1. In the season's Days, select Places beside a day and type how many
+   applicants can choose it. A day without a number is not open: applicants do
+   not see it. People you put on a day yourself take places too.
+2. An open day can be chosen, changed and cancelled until 7 days before it, to
+   the end of that day in the interview day's time zone. To have it otherwise,
+   select Name and last day to change and type the days.
+3. In Applicants, select Invite. Everybody without a date gets a mail with a
+   link of their own. To mail one person, select them and then Send link; Copy
+   link gives you the link to pass on yourself.
+
+![An applicant's own page, with the date they have and a full day they wait for.](../images/interviews-dates.png)
+
+An applicant needs no account. On their page they choose a day, change to
+another, or cancel. A day with no place left says Full, and they can wait for
+it, also while they have another date. As soon as a place becomes free, whoever
+has waited longest gets it and gives back the date they had. After the last
+day to change, nobody moves up any more.
+
+Each of these is mailed to the applicant, with an entry for their calendar:
+the date they chose, a new date, a place from the waitlist, and a
+cancellation. They are also mailed when you change their date yourself, or
+move or delete the day. The page and the mails say nothing about other
+applicants.
+
+When somebody comes to a day or leaves it after its timetable is worked out,
+everybody else's times stay. The day shows who came and who left, and the
+season's Days show how many. Put a new applicant into a free place by hand, or
+select Work out again, and then send them their link to the timetable. Seen
+clears the list.
+
+![A day whose timetable was worked out before two applicants changed their date.](../images/interviews-day-changes.png)
 
 ### Taking a season apart
 

@@ -101,6 +101,10 @@ button.iv-what:focus-visible::after { outline: 2px solid var(--focus); outline-o
 
 /* A person's own page. */
 .iv-mine { display: grid; grid-template-columns: repeat(2, minmax(0, 480px)); justify-content: center; align-items: start; gap: 8px 32px; padding: 32px 16px max(48px, var(--safe-bottom)); }
+.iv-dates { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 24px; width: min(640px, 100%); }
+.iv-dates .iv-next p { margin: 4px 0 0; }
+.iv-dates .iv-link { margin-top: 16px; }
+.iv-changes { margin-bottom: 24px; }
 .iv-gone { grid-column: 1 / -1; justify-self: center; }
 .iv-hello { grid-column: 1 / -1; margin: 0 0 16px; }
 .iv-hello h1 { margin: 0 0 4px; font-size: var(--font-size-600); overflow-wrap: anywhere; }

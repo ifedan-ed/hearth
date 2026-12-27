@@ -35,17 +35,21 @@ func (s *Server) registerInterviewSeasons(op func(id, method, path, summary stri
 		})
 	create := op("interview-season-create", http.MethodPost, "/interview-seasons", "Begin a season")
 	create.DefaultStatus = http.StatusCreated
-	register(s, create, Member, func(ctx context.Context, in *struct{ Body interviews.SeasonTitle }) (*body[interviews.Season], error) {
+	register(s, create, Member, func(ctx context.Context, in *struct {
+		Body struct {
+			Title string `json:"title" minLength:"1" maxLength:"200"`
+		}
+	}) (*body[interviews.Season], error) {
 		return out(s.interviews.NewSeason(ctx, me(ctx), in.Body.Title))
 	})
 	register(s, op("interview-season", http.MethodGet, "/interview-seasons/{id}", "A season: its days, and its applicants with where each stands"), Member,
 		func(ctx context.Context, in *interviewID) (*body[interviews.Season], error) {
 			return out(s.interviews.Season(ctx, me(ctx), in.ID))
 		})
-	register(s, op("interview-season-save", http.MethodPut, "/interview-seasons/{id}", "Name a season"), Member,
+	register(s, op("interview-season-save", http.MethodPut, "/interview-seasons/{id}", "Name a season, and say until when a date can be changed"), Member,
 		func(ctx context.Context, in *struct {
 			ID   int64 `path:"id"`
-			Body interviews.SeasonTitle
+			Body interviews.SeasonSettings
 		}) (*body[interviews.Season], error) {
 			return out(s.interviews.SaveSeason(ctx, me(ctx), in.ID, in.Body))
 		})
@@ -82,5 +86,57 @@ func (s *Server) registerInterviewSeasons(op func(id, method, path, summary stri
 			}
 		}) (*body[interviews.Day], error) {
 			return out(s.interviews.PutInSeason(ctx, me(ctx), in.ID, in.Body.Season))
+		})
+
+	// Applicants choosing their date (internal/interviews, dates.go).
+	register(s, op("interview-season-places", http.MethodPut, "/interview-seasons/{id}/days/{day}", "Open a day to applicants with a number of places; 0 closes it"), Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Day  int64 `path:"day"`
+			Body struct {
+				Places int `json:"places" minimum:"0" maximum:"100"`
+			}
+		}) (*body[interviews.Season], error) {
+			return out(s.interviews.SetPlaces(ctx, me(ctx), in.ID, in.Day, in.Body.Places))
+		})
+	register(s, op("interview-season-invite", http.MethodPost, "/interview-seasons/{id}/invite", "Mail applicants the link to choose their date: all who have neither, or one again"), Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body struct {
+				Applicant int64 `json:"applicant,omitempty"`
+			}
+		}) (*body[interviews.InviteSent], error) {
+			return out(s.interviews.Invite(ctx, me(ctx), in.ID, in.Body.Applicant))
+		})
+	register(s, op("interview-season-link", http.MethodPost, "/interview-seasons/{id}/applicants/{applicant}/link", "Give an applicant another link to choose by; the old one opens nothing"), Member,
+		func(ctx context.Context, in *interviewListedPath) (*body[interviews.Season], error) {
+			return out(s.interviews.NewDatesLink(ctx, me(ctx), in.ID, in.Applicant))
+		})
+	register(s, op("interview-changes-seen", http.MethodDelete, "/interviews/{id}/changes", "Take away what the day says about who came and left"), Member,
+		func(ctx context.Context, in *interviewID) (*body[interviews.Day], error) {
+			return out(s.interviews.SeenChanges(ctx, me(ctx), in.ID))
+		})
+
+	register(s, op("interview-dates", http.MethodGet, "/interview-dates/{token}", "The days an applicant can choose, by their link"), Public,
+		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Dates], error) {
+			return out(s.interviews.Dates(ctx, in.Token))
+		})
+	register(s, op("interview-dates-choose", http.MethodPut, "/interview-dates/{token}", "Choose a day, or change to it; wait: wait for it when it is full"), Public,
+		func(ctx context.Context, in *struct {
+			Token string `path:"token" pattern:"^[A-Za-z0-9_-]{32}$"`
+			Body  struct {
+				Day  int64 `json:"day"`
+				Wait bool  `json:"wait,omitempty"`
+			}
+		}) (*body[interviews.Dates], error) {
+			return out(s.interviews.Choose(ctx, in.Token, in.Body.Day, in.Body.Wait))
+		})
+	register(s, op("interview-dates-stop", http.MethodDelete, "/interview-dates/{token}/wait", "Wait for no day any longer"), Public,
+		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Dates], error) {
+			return out(s.interviews.StopWaiting(ctx, in.Token))
+		})
+	register(s, op("interview-dates-cancel", http.MethodDelete, "/interview-dates/{token}", "Say that you do not come"), Public,
+		func(ctx context.Context, in *interviewLinkPath) (*body[interviews.Dates], error) {
+			return out(s.interviews.Decline(ctx, in.Token))
 		})
 }

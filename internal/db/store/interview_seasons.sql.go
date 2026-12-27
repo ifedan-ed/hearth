@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 const interviewApartMove = `-- name: InterviewApartMove :exec
@@ -26,6 +27,80 @@ type InterviewApartMoveParams struct {
 // address, or by their name without one.
 func (q *Queries) InterviewApartMove(ctx context.Context, arg InterviewApartMoveParams) error {
 	_, err := q.db.Exec(ctx, interviewApartMove, arg.Person, arg.Day)
+	return err
+}
+
+const interviewChangeAdd = `-- name: InterviewChangeAdd :exec
+INSERT INTO interview_changes (day_id, name, came, at) VALUES ($1, $2, $3, $4)
+`
+
+type InterviewChangeAddParams struct {
+	DayID int64
+	Name  string
+	Came  bool
+	At    time.Time
+}
+
+func (q *Queries) InterviewChangeAdd(ctx context.Context, arg InterviewChangeAddParams) error {
+	_, err := q.db.Exec(ctx, interviewChangeAdd,
+		arg.DayID,
+		arg.Name,
+		arg.Came,
+		arg.At,
+	)
+	return err
+}
+
+const interviewChanges = `-- name: InterviewChanges :many
+SELECT id, day_id, name, came, at FROM interview_changes WHERE day_id = $1 ORDER BY id
+`
+
+func (q *Queries) InterviewChanges(ctx context.Context, dayID int64) ([]InterviewChange, error) {
+	rows, err := q.db.Query(ctx, interviewChanges, dayID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InterviewChange{}
+	for rows.Next() {
+		var i InterviewChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.DayID,
+			&i.Name,
+			&i.Came,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const interviewChangesClear = `-- name: InterviewChangesClear :exec
+DELETE FROM interview_changes WHERE day_id = $1
+`
+
+func (q *Queries) InterviewChangesClear(ctx context.Context, dayID int64) error {
+	_, err := q.db.Exec(ctx, interviewChangesClear, dayID)
+	return err
+}
+
+const interviewDayPlaces = `-- name: InterviewDayPlaces :exec
+UPDATE interview_days SET open_places = $2 WHERE id = $1
+`
+
+type InterviewDayPlacesParams struct {
+	ID         int64
+	OpenPlaces *int32
+}
+
+func (q *Queries) InterviewDayPlaces(ctx context.Context, arg InterviewDayPlacesParams) error {
+	_, err := q.db.Exec(ctx, interviewDayPlaces, arg.ID, arg.OpenPlaces)
 	return err
 }
 
@@ -65,7 +140,7 @@ func (q *Queries) InterviewFileUsed(ctx context.Context, fileID *int64) (bool, e
 }
 
 const interviewListed = `-- name: InterviewListed :many
-SELECT a.id, a.season_id, a.name, a.email, a.declined, coalesce(p.id, 0)::bigint AS person_id, coalesce(p.day_id, 0)::bigint AS day_id
+SELECT a.id, a.season_id, a.name, a.email, a.declined, a.link_no, a.token_hash, a.invited_at, a.undelivered, a.rev, a.wait_day, a.wait_since, a.place, a.blind_no, a.blind_place, coalesce(p.id, 0)::bigint AS person_id, coalesce(p.day_id, 0)::bigint AS day_id
 FROM interview_applicants a LEFT JOIN LATERAL (
     SELECT x.id, x.day_id FROM interview_people x JOIN interview_days d ON d.id = x.day_id
     WHERE x.applicant_id = a.id AND NOT x.out ORDER BY d.held_on DESC, x.id DESC LIMIT 1) p ON true
@@ -94,6 +169,16 @@ func (q *Queries) InterviewListed(ctx context.Context, seasonID int64) ([]Interv
 			&i.InterviewApplicant.Name,
 			&i.InterviewApplicant.Email,
 			&i.InterviewApplicant.Declined,
+			&i.InterviewApplicant.LinkNo,
+			&i.InterviewApplicant.TokenHash,
+			&i.InterviewApplicant.InvitedAt,
+			&i.InterviewApplicant.Undelivered,
+			&i.InterviewApplicant.Rev,
+			&i.InterviewApplicant.WaitDay,
+			&i.InterviewApplicant.WaitSince,
+			&i.InterviewApplicant.Place,
+			&i.InterviewApplicant.BlindNo,
+			&i.InterviewApplicant.BlindPlace,
 			&i.PersonID,
 			&i.DayID,
 		); err != nil {
@@ -108,7 +193,7 @@ func (q *Queries) InterviewListed(ctx context.Context, seasonID int64) ([]Interv
 }
 
 const interviewListedAdd = `-- name: InterviewListedAdd :one
-INSERT INTO interview_applicants (season_id, name, email, declined) VALUES ($1, $2, $3, $4) RETURNING id, season_id, name, email, declined
+INSERT INTO interview_applicants (season_id, name, email, declined) VALUES ($1, $2, $3, $4) RETURNING id, season_id, name, email, declined, link_no, token_hash, invited_at, undelivered, rev, wait_day, wait_since, place, blind_no, blind_place
 `
 
 type InterviewListedAddParams struct {
@@ -132,6 +217,60 @@ func (q *Queries) InterviewListedAdd(ctx context.Context, arg InterviewListedAdd
 		&i.Name,
 		&i.Email,
 		&i.Declined,
+		&i.LinkNo,
+		&i.TokenHash,
+		&i.InvitedAt,
+		&i.Undelivered,
+		&i.Rev,
+		&i.WaitDay,
+		&i.WaitSince,
+		&i.Place,
+		&i.BlindNo,
+		&i.BlindPlace,
+	)
+	return i, err
+}
+
+const interviewListedByLink = `-- name: InterviewListedByLink :one
+SELECT a.id, a.season_id, a.name, a.email, a.declined, a.link_no, a.token_hash, a.invited_at, a.undelivered, a.rev, a.wait_day, a.wait_since, a.place, a.blind_no, a.blind_place, s.id, s.owner_id, s.title, s.created_at, s.notice, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
+FROM interview_applicants a JOIN interview_seasons s ON s.id = a.season_id JOIN users u ON u.id = s.owner_id
+WHERE a.token_hash = $1
+`
+
+type InterviewListedByLinkRow struct {
+	InterviewApplicant InterviewApplicant
+	InterviewSeason    InterviewSeason
+	Organiser          string
+	Closed             bool
+}
+
+// Somebody's link: they, the season and who organises it.
+func (q *Queries) InterviewListedByLink(ctx context.Context, tokenHash []byte) (InterviewListedByLinkRow, error) {
+	row := q.db.QueryRow(ctx, interviewListedByLink, tokenHash)
+	var i InterviewListedByLinkRow
+	err := row.Scan(
+		&i.InterviewApplicant.ID,
+		&i.InterviewApplicant.SeasonID,
+		&i.InterviewApplicant.Name,
+		&i.InterviewApplicant.Email,
+		&i.InterviewApplicant.Declined,
+		&i.InterviewApplicant.LinkNo,
+		&i.InterviewApplicant.TokenHash,
+		&i.InterviewApplicant.InvitedAt,
+		&i.InterviewApplicant.Undelivered,
+		&i.InterviewApplicant.Rev,
+		&i.InterviewApplicant.WaitDay,
+		&i.InterviewApplicant.WaitSince,
+		&i.InterviewApplicant.Place,
+		&i.InterviewApplicant.BlindNo,
+		&i.InterviewApplicant.BlindPlace,
+		&i.InterviewSeason.ID,
+		&i.InterviewSeason.OwnerID,
+		&i.InterviewSeason.Title,
+		&i.InterviewSeason.CreatedAt,
+		&i.InterviewSeason.Notice,
+		&i.Organiser,
+		&i.Closed,
 	)
 	return i, err
 }
@@ -145,8 +284,49 @@ func (q *Queries) InterviewListedDelete(ctx context.Context, id int64) error {
 	return err
 }
 
+const interviewListedInvited = `-- name: InterviewListedInvited :exec
+UPDATE interview_applicants SET invited_at = $2, undelivered = false WHERE id = $1
+`
+
+type InterviewListedInvitedParams struct {
+	ID        int64
+	InvitedAt *time.Time
+}
+
+func (q *Queries) InterviewListedInvited(ctx context.Context, arg InterviewListedInvitedParams) error {
+	_, err := q.db.Exec(ctx, interviewListedInvited, arg.ID, arg.InvitedAt)
+	return err
+}
+
+const interviewListedLink = `-- name: InterviewListedLink :exec
+UPDATE interview_applicants SET link_no = $2, token_hash = $3 WHERE id = $1
+`
+
+type InterviewListedLinkParams struct {
+	ID        int64
+	LinkNo    int32
+	TokenHash []byte
+}
+
+func (q *Queries) InterviewListedLink(ctx context.Context, arg InterviewListedLinkParams) error {
+	_, err := q.db.Exec(ctx, interviewListedLink, arg.ID, arg.LinkNo, arg.TokenHash)
+	return err
+}
+
+const interviewListedRev = `-- name: InterviewListedRev :one
+UPDATE interview_applicants SET rev = rev + 1 WHERE id = $1 RETURNING rev
+`
+
+func (q *Queries) InterviewListedRev(ctx context.Context, id int64) (int32, error) {
+	row := q.db.QueryRow(ctx, interviewListedRev, id)
+	var rev int32
+	err := row.Scan(&rev)
+	return rev, err
+}
+
 const interviewListedSave = `-- name: InterviewListedSave :exec
-UPDATE interview_applicants SET name = $1, email = $2, declined = $3 WHERE id = $4
+UPDATE interview_applicants SET name = $1, undelivered = undelivered AND email = $2, email = $2, declined = $3,
+    wait_day = CASE WHEN NOT $3 THEN wait_day END WHERE id = $4
 `
 
 type InterviewListedSaveParams struct {
@@ -156,6 +336,7 @@ type InterviewListedSaveParams struct {
 	ID       int64
 }
 
+// Whoever does not come waits for nothing.
 func (q *Queries) InterviewListedSave(ctx context.Context, arg InterviewListedSaveParams) error {
 	_, err := q.db.Exec(ctx, interviewListedSave,
 		arg.Name,
@@ -163,6 +344,36 @@ func (q *Queries) InterviewListedSave(ctx context.Context, arg InterviewListedSa
 		arg.Declined,
 		arg.ID,
 	)
+	return err
+}
+
+const interviewListedUndelivered = `-- name: InterviewListedUndelivered :exec
+UPDATE interview_applicants SET undelivered = true WHERE id = $1 AND link_no = $2 AND email = $3
+`
+
+type InterviewListedUndeliveredParams struct {
+	ID     int64
+	LinkNo int32
+	Email  string
+}
+
+func (q *Queries) InterviewListedUndelivered(ctx context.Context, arg InterviewListedUndeliveredParams) error {
+	_, err := q.db.Exec(ctx, interviewListedUndelivered, arg.ID, arg.LinkNo, arg.Email)
+	return err
+}
+
+const interviewListedWait = `-- name: InterviewListedWait :exec
+UPDATE interview_applicants SET wait_day = $2, wait_since = $3 WHERE id = $1
+`
+
+type InterviewListedWaitParams struct {
+	ID        int64
+	WaitDay   *int64
+	WaitSince *time.Time
+}
+
+func (q *Queries) InterviewListedWait(ctx context.Context, arg InterviewListedWaitParams) error {
+	_, err := q.db.Exec(ctx, interviewListedWait, arg.ID, arg.WaitDay, arg.WaitSince)
 	return err
 }
 
@@ -297,7 +508,7 @@ func (q *Queries) InterviewPersonOut(ctx context.Context, arg InterviewPersonOut
 }
 
 const interviewSeason = `-- name: InterviewSeason :one
-SELECT id, owner_id, title, created_at FROM interview_seasons WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, title, created_at, notice FROM interview_seasons WHERE id = $1 AND owner_id = $2
 `
 
 type InterviewSeasonParams struct {
@@ -313,12 +524,13 @@ func (q *Queries) InterviewSeason(ctx context.Context, arg InterviewSeasonParams
 		&i.OwnerID,
 		&i.Title,
 		&i.CreatedAt,
+		&i.Notice,
 	)
 	return i, err
 }
 
 const interviewSeasonAdd = `-- name: InterviewSeasonAdd :one
-INSERT INTO interview_seasons (owner_id, title) VALUES ($1, $2) RETURNING id, owner_id, title, created_at
+INSERT INTO interview_seasons (owner_id, title) VALUES ($1, $2) RETURNING id, owner_id, title, created_at, notice
 `
 
 type InterviewSeasonAddParams struct {
@@ -334,12 +546,18 @@ func (q *Queries) InterviewSeasonAdd(ctx context.Context, arg InterviewSeasonAdd
 		&i.OwnerID,
 		&i.Title,
 		&i.CreatedAt,
+		&i.Notice,
 	)
 	return i, err
 }
 
 const interviewSeasonDays = `-- name: InterviewSeasonDays :many
-SELECT d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, d.criteria, d.blind, d.files_hidden, d.scoring_closed, d.season_id,
+SELECT d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, d.criteria, d.blind, d.files_hidden, d.scoring_closed, d.season_id, d.open_places,
+    least(d.starts, (SELECT min(e.starts) FROM interview_events e WHERE e.day_id = d.id AND e.who <> 'interviewers'))::int AS first,
+    (SELECT count(*) FROM interview_changes c WHERE c.day_id = d.id)::int AS changes,
+    (EXISTS (SELECT FROM interview_places x JOIN interview_rooms r ON r.id = x.room_id WHERE r.day_id = d.id)
+        OR EXISTS (SELECT FROM interview_people x WHERE x.day_id = d.id AND x.sent_at IS NOT NULL)
+        OR EXISTS (SELECT FROM interview_changes c WHERE c.day_id = d.id))::boolean AS timed,
     (SELECT count(*) FROM interview_people p WHERE p.day_id = d.id AND p.room_id IS NULL AND NOT p.out)::int AS applicants,
     (SELECT count(*) FROM interview_people p WHERE p.day_id = d.id AND p.room_id IS NOT NULL)::int AS interviewers
 FROM interview_days d WHERE d.season_id = $1 ORDER BY d.held_on, d.starts, d.id
@@ -347,10 +565,15 @@ FROM interview_days d WHERE d.season_id = $1 ORDER BY d.held_on, d.starts, d.id
 
 type InterviewSeasonDaysRow struct {
 	InterviewDay InterviewDay
+	First        int32
+	Changes      int32
+	Timed        bool
 	Applicants   int32
 	Interviewers int32
 }
 
+// first: when the day begins for an applicant. timed: there is a timetable, its
+// links were sent, or somebody came or left since.
 func (q *Queries) InterviewSeasonDays(ctx context.Context, seasonID *int64) ([]InterviewSeasonDaysRow, error) {
 	rows, err := q.db.Query(ctx, interviewSeasonDays, seasonID)
 	if err != nil {
@@ -376,6 +599,10 @@ func (q *Queries) InterviewSeasonDays(ctx context.Context, seasonID *int64) ([]I
 			&i.InterviewDay.FilesHidden,
 			&i.InterviewDay.ScoringClosed,
 			&i.InterviewDay.SeasonID,
+			&i.InterviewDay.OpenPlaces,
+			&i.First,
+			&i.Changes,
+			&i.Timed,
 			&i.Applicants,
 			&i.Interviewers,
 		); err != nil {
@@ -399,7 +626,7 @@ func (q *Queries) InterviewSeasonDelete(ctx context.Context, id int64) error {
 }
 
 const interviewSeasonLock = `-- name: InterviewSeasonLock :one
-SELECT id, owner_id, title, created_at FROM interview_seasons WHERE id = $1 AND owner_id = $2 FOR UPDATE
+SELECT id, owner_id, title, created_at, notice FROM interview_seasons WHERE id = $1 AND owner_id = $2 FOR UPDATE
 `
 
 type InterviewSeasonLockParams struct {
@@ -417,21 +644,23 @@ func (q *Queries) InterviewSeasonLock(ctx context.Context, arg InterviewSeasonLo
 		&i.OwnerID,
 		&i.Title,
 		&i.CreatedAt,
+		&i.Notice,
 	)
 	return i, err
 }
 
 const interviewSeasonSave = `-- name: InterviewSeasonSave :exec
-UPDATE interview_seasons SET title = $1 WHERE id = $2
+UPDATE interview_seasons SET title = $1, notice = $2 WHERE id = $3
 `
 
 type InterviewSeasonSaveParams struct {
-	Title string
-	ID    int64
+	Title  string
+	Notice int32
+	ID     int64
 }
 
 func (q *Queries) InterviewSeasonSave(ctx context.Context, arg InterviewSeasonSaveParams) error {
-	_, err := q.db.Exec(ctx, interviewSeasonSave, arg.Title, arg.ID)
+	_, err := q.db.Exec(ctx, interviewSeasonSave, arg.Title, arg.Notice, arg.ID)
 	return err
 }
 
@@ -466,4 +695,13 @@ func (q *Queries) InterviewSeasonsOf(ctx context.Context, ownerID int64) ([]Inte
 		return nil, err
 	}
 	return items, nil
+}
+
+const interviewWaitsEnd = `-- name: InterviewWaitsEnd :exec
+UPDATE interview_applicants SET wait_day = NULL WHERE wait_day = $1
+`
+
+func (q *Queries) InterviewWaitsEnd(ctx context.Context, waitDay *int64) error {
+	_, err := q.db.Exec(ctx, interviewWaitsEnd, waitDay)
+	return err
 }

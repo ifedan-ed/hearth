@@ -63,7 +63,7 @@ func (q *Queries) InterviewAparts(ctx context.Context, dayID int64) ([]Interview
 }
 
 const interviewByLink = `-- name: InterviewByLink :one
-SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, p.here_at, p.blind_no, p.file_id, p.sees_file, p.seen_at, p.applicant_id, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, d.criteria, d.blind, d.files_hidden, d.scoring_closed, d.season_id, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
+SELECT p.id, p.day_id, p.room_id, p.name, p.email, p.out, p.link_no, p.token_hash, p.sent_at, p.undelivered, p.here_at, p.blind_no, p.file_id, p.sees_file, p.seen_at, p.applicant_id, d.id, d.owner_id, d.title, d.held_on, d.zone, d.starts, d.length, d.gap, d.each, d.created_at, d.criteria, d.blind, d.files_hidden, d.scoring_closed, d.season_id, d.open_places, coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
 FROM interview_people p JOIN interview_days d ON d.id = p.day_id JOIN users u ON u.id = d.owner_id
 WHERE p.token_hash = $1
 `
@@ -111,6 +111,7 @@ func (q *Queries) InterviewByLink(ctx context.Context, tokenHash []byte) (Interv
 		&i.InterviewDay.FilesHidden,
 		&i.InterviewDay.ScoringClosed,
 		&i.InterviewDay.SeasonID,
+		&i.InterviewDay.OpenPlaces,
 		&i.Organiser,
 		&i.Closed,
 	)
@@ -182,7 +183,7 @@ func (q *Queries) InterviewCallsLive(ctx context.Context, ids []int64) ([]Interv
 }
 
 const interviewDay = `-- name: InterviewDay :one
-SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id FROM interview_days WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id, open_places FROM interview_days WHERE id = $1 AND owner_id = $2
 `
 
 type InterviewDayParams struct {
@@ -209,12 +210,13 @@ func (q *Queries) InterviewDay(ctx context.Context, arg InterviewDayParams) (Int
 		&i.FilesHidden,
 		&i.ScoringClosed,
 		&i.SeasonID,
+		&i.OpenPlaces,
 	)
 	return i, err
 }
 
 const interviewDayAdd = `-- name: InterviewDayAdd :one
-INSERT INTO interview_days (owner_id, title, held_on, zone, starts, length, gap) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id
+INSERT INTO interview_days (owner_id, title, held_on, zone, starts, length, gap) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id, open_places
 `
 
 type InterviewDayAddParams struct {
@@ -254,6 +256,7 @@ func (q *Queries) InterviewDayAdd(ctx context.Context, arg InterviewDayAddParams
 		&i.FilesHidden,
 		&i.ScoringClosed,
 		&i.SeasonID,
+		&i.OpenPlaces,
 	)
 	return i, err
 }
@@ -268,7 +271,7 @@ func (q *Queries) InterviewDayDelete(ctx context.Context, id int64) error {
 }
 
 const interviewDayLock = `-- name: InterviewDayLock :one
-SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id FROM interview_days WHERE id = $1 AND owner_id = $2 FOR UPDATE
+SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id, open_places FROM interview_days WHERE id = $1 AND owner_id = $2 FOR UPDATE
 `
 
 type InterviewDayLockParams struct {
@@ -296,12 +299,13 @@ func (q *Queries) InterviewDayLock(ctx context.Context, arg InterviewDayLockPara
 		&i.FilesHidden,
 		&i.ScoringClosed,
 		&i.SeasonID,
+		&i.OpenPlaces,
 	)
 	return i, err
 }
 
 const interviewDayLockAny = `-- name: InterviewDayLockAny :one
-SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id FROM interview_days WHERE id = $1 FOR UPDATE
+SELECT id, owner_id, title, held_on, zone, starts, length, gap, each, created_at, criteria, blind, files_hidden, scoring_closed, season_id, open_places FROM interview_days WHERE id = $1 FOR UPDATE
 `
 
 // The same for somebody who came by their own link.
@@ -324,6 +328,7 @@ func (q *Queries) InterviewDayLockAny(ctx context.Context, id int64) (InterviewD
 		&i.FilesHidden,
 		&i.ScoringClosed,
 		&i.SeasonID,
+		&i.OpenPlaces,
 	)
 	return i, err
 }

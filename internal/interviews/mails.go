@@ -8,7 +8,6 @@ import (
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
-	"hearth/internal/fault"
 	"hearth/internal/jobs"
 	"hearth/internal/mail"
 	"hearth/internal/publink"
@@ -27,9 +26,10 @@ type queued struct {
 	Email  string `json:"email"`
 }
 
-// Register gives the scheduler this package's kind.
+// Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
 	s.d.Jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendLink, MaxAttempts: 6, OnFail: s.notSent})
+	s.d.Jobs.Register(jobs.Kind{Name: kindDates, Handler: s.sendDate, MaxAttempts: 6, OnFail: s.dateNotSent})
 }
 
 // Sent is what sending came to.
@@ -46,7 +46,7 @@ type Sent struct {
 // person again.
 func (s *Service) Send(ctx context.Context, owner, id, person int64) (Sent, error) {
 	if !s.mailOn() {
-		return Sent{}, fault.New(503, "mail_off", "This server sends no mail. Copy the links instead")
+		return Sent{}, errMailOff
 	}
 	out := Sent{Limited: []string{}, NoAddress: []string{}}
 	var mailed []store.InterviewPerson

@@ -16,13 +16,20 @@ SELECT * FROM interview_seasons WHERE id = $1 AND owner_id = $2;
 SELECT * FROM interview_seasons WHERE id = $1 AND owner_id = $2 FOR UPDATE;
 
 -- name: InterviewSeasonSave :exec
-UPDATE interview_seasons SET title = @title WHERE id = @id;
+UPDATE interview_seasons SET title = @title, notice = @notice WHERE id = @id;
 
 -- name: InterviewSeasonDelete :exec
 DELETE FROM interview_seasons WHERE id = $1;
 
+-- first: when the day begins for an applicant. timed: there is a timetable, its
+-- links were sent, or somebody came or left since.
 -- name: InterviewSeasonDays :many
 SELECT sqlc.embed(d),
+    least(d.starts, (SELECT min(e.starts) FROM interview_events e WHERE e.day_id = d.id AND e.who <> 'interviewers'))::int AS first,
+    (SELECT count(*) FROM interview_changes c WHERE c.day_id = d.id)::int AS changes,
+    (EXISTS (SELECT FROM interview_places x JOIN interview_rooms r ON r.id = x.room_id WHERE r.day_id = d.id)
+        OR EXISTS (SELECT FROM interview_people x WHERE x.day_id = d.id AND x.sent_at IS NOT NULL)
+        OR EXISTS (SELECT FROM interview_changes c WHERE c.day_id = d.id))::boolean AS timed,
     (SELECT count(*) FROM interview_people p WHERE p.day_id = d.id AND p.room_id IS NULL AND NOT p.out)::int AS applicants,
     (SELECT count(*) FROM interview_people p WHERE p.day_id = d.id AND p.room_id IS NOT NULL)::int AS interviewers
 FROM interview_days d WHERE d.season_id = $1 ORDER BY d.held_on, d.starts, d.id;
@@ -45,8 +52,46 @@ WHERE a.season_id = $1 ORDER BY lower(a.name), a.id;
 -- name: InterviewListedAdd :one
 INSERT INTO interview_applicants (season_id, name, email, declined) VALUES ($1, $2, $3, $4) RETURNING *;
 
+-- Whoever does not come waits for nothing.
 -- name: InterviewListedSave :exec
-UPDATE interview_applicants SET name = @name, email = @email, declined = @declined WHERE id = @id;
+UPDATE interview_applicants SET name = @name, undelivered = undelivered AND email = @email, email = @email, declined = @declined,
+    wait_day = CASE WHEN NOT @declined THEN wait_day END WHERE id = @id;
+
+-- name: InterviewListedLink :exec
+UPDATE interview_applicants SET link_no = $2, token_hash = $3 WHERE id = $1;
+
+-- name: InterviewListedInvited :exec
+UPDATE interview_applicants SET invited_at = $2, undelivered = false WHERE id = $1;
+
+-- name: InterviewListedUndelivered :exec
+UPDATE interview_applicants SET undelivered = true WHERE id = $1 AND link_no = $2 AND email = $3;
+
+-- name: InterviewListedRev :one
+UPDATE interview_applicants SET rev = rev + 1 WHERE id = $1 RETURNING rev;
+
+-- name: InterviewListedWait :exec
+UPDATE interview_applicants SET wait_day = $2, wait_since = $3 WHERE id = $1;
+
+-- name: InterviewWaitsEnd :exec
+UPDATE interview_applicants SET wait_day = NULL WHERE wait_day = $1;
+
+-- Somebody's link: they, the season and who organises it.
+-- name: InterviewListedByLink :one
+SELECT sqlc.embed(a), sqlc.embed(s), coalesce(nullif(u.display_name, ''), u.username)::text AS organiser, (u.disabled_at IS NOT NULL)::boolean AS closed
+FROM interview_applicants a JOIN interview_seasons s ON s.id = a.season_id JOIN users u ON u.id = s.owner_id
+WHERE a.token_hash = $1;
+
+-- name: InterviewDayPlaces :exec
+UPDATE interview_days SET open_places = $2 WHERE id = $1;
+
+-- name: InterviewChangeAdd :exec
+INSERT INTO interview_changes (day_id, name, came, at) VALUES ($1, $2, $3, $4);
+
+-- name: InterviewChanges :many
+SELECT * FROM interview_changes WHERE day_id = $1 ORDER BY id;
+
+-- name: InterviewChangesClear :exec
+DELETE FROM interview_changes WHERE day_id = $1;
 
 -- name: InterviewListedDelete :exec
 DELETE FROM interview_applicants WHERE id = $1;

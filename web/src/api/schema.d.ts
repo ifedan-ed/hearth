@@ -7323,6 +7323,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interview-dates/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The days an applicant can choose, by their link */
+        get: operations["interview-dates"];
+        /** Choose a day, or change to it; wait: wait for it when it is full */
+        put: operations["interview-dates-choose"];
+        post?: never;
+        /** Say that you do not come */
+        delete: operations["interview-dates-cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-dates/{token}/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Wait for no day any longer */
+        delete: operations["interview-dates-stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/interview-seasons": {
         parameters: {
             query?: never;
@@ -7350,7 +7386,7 @@ export interface paths {
         };
         /** A season: its days, and its applicants with where each stands */
         get: operations["interview-season"];
-        /** Name a season */
+        /** Name a season, and say until when a date can be changed */
         put: operations["interview-season-save"];
         post?: never;
         /** Delete a season and its list; its days stay, each by itself */
@@ -7390,6 +7426,57 @@ export interface paths {
         post?: never;
         /** Delete an applicant from the list and from the season's days */
         delete: operations["interview-season-applicant-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/applicants/{applicant}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give an applicant another link to choose by; the old one opens nothing */
+        post: operations["interview-season-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Open a day to applicants with a number of places; 0 closes it */
+        put: operations["interview-season-places"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interview-seasons/{id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mail applicants the link to choose their date: all who have neither, or one again */
+        post: operations["interview-season-invite"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7685,6 +7772,23 @@ export interface paths {
         post?: never;
         /** Take an applicant's application away */
         delete: operations["interview-application-drop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/interviews/{id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take away what the day says about who came and left */
+        delete: operations["interview-changes-seen"];
         options?: never;
         head?: never;
         patch?: never;
@@ -23287,6 +23391,11 @@ export interface components {
         "Interview-askRequest": {
             text: string;
         };
+        "Interview-dates-chooseRequest": {
+            /** Format: int64 */
+            day: number;
+            wait?: boolean;
+        };
         "Interview-day-seasonRequest": {
             /** Format: int64 */
             season: number;
@@ -23297,6 +23406,17 @@ export interface components {
         };
         "Interview-season-addRequest": {
             people: components["schemas"]["InterviewNamed"][];
+        };
+        "Interview-season-createRequest": {
+            title: string;
+        };
+        "Interview-season-inviteRequest": {
+            /** Format: int64 */
+            applicant?: number;
+        };
+        "Interview-season-placesRequest": {
+            /** Format: int64 */
+            places: number;
         };
         "Interview-tellRequest": {
             /** Format: int64 */
@@ -23345,6 +23465,12 @@ export interface components {
         InterviewCallInputBody: {
             video: boolean;
         };
+        InterviewChange: {
+            /** Format: date-time */
+            at: string;
+            came: boolean;
+            name: string;
+        };
         InterviewCriterion: {
             /**
              * Format: int64
@@ -23353,10 +23479,38 @@ export interface components {
             id: number;
             name: string;
         };
+        InterviewDateOption: {
+            /** @description It can only be waited for */
+            full: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description That day is not past */
+            open: boolean;
+            /** Format: date-time */
+            start: string;
+            /** @description YYYY-MM-DD: the last day on which it can be chosen, changed or cancelled */
+            until: string;
+            /** @description The day's own time zone */
+            zone: string;
+        };
+        InterviewDates: {
+            /** Format: int64 */
+            day?: number;
+            days: components["schemas"]["InterviewDateOption"][];
+            name: string;
+            organiser: string;
+            /** @description They do not come */
+            out: boolean;
+            title: string;
+            /** Format: int64 */
+            wait?: number;
+        };
         InterviewDay: {
             applicants: components["schemas"]["InterviewPerson"][];
             /** @description Video calls are set up */
             calls: boolean;
+            /** @description Who came and left by their own choice since the timetable was worked out */
+            changes: components["schemas"]["InterviewChange"][];
             /** @description YYYY-MM-DD */
             day: string;
             /**
@@ -23428,6 +23582,15 @@ export interface components {
             name: string;
             notes: string;
         };
+        InterviewInviteSent: {
+            /** @description Whose address has had its mails for today */
+            limited: string[];
+            /** @description Who has none: their link is given by hand */
+            noAddress: string[];
+            season: components["schemas"]["InterviewSeason"];
+            /** Format: int64 */
+            sent: number;
+        };
         InterviewJoin: {
             link: string;
         };
@@ -23440,12 +23603,22 @@ export interface components {
             email: string;
             /** Format: int64 */
             id: number;
+            /** Format: date-time */
+            invitedAt?: string;
+            link: string;
             name: string;
             /**
-             * @description On the list; on a day to come; on a day that is over; does not come
+             * @description On the list; asked to choose a date; without one, on a waitlist; on a day to come; on a day that is over; does not come
              * @enum {string}
              */
-            state: "added" | "chosen" | "interviewed" | "out";
+            state: "added" | "invited" | "waiting" | "chosen" | "interviewed" | "out";
+            /** @description The last mail to them did not go out */
+            undelivered: boolean;
+            /**
+             * Format: int64
+             * @description The full day they wait for
+             */
+            wait?: number;
         };
         InterviewListedChange: {
             /**
@@ -23666,10 +23839,22 @@ export interface components {
             /** @description By name */
             applicants: components["schemas"]["InterviewListed"][];
             /** @description In order */
-            days: components["schemas"]["InterviewBrief"][];
+            days: components["schemas"]["InterviewSeasonDay"][];
             /** Format: int64 */
             id: number;
+            /** @description Links can be mailed */
+            mail: boolean;
+            /**
+             * Format: int64
+             * @description A day can be chosen, changed or cancelled until so many days before it
+             */
+            notice: number;
             title: string;
+            /**
+             * Format: int64
+             * @description How many with an address have neither a date nor the mail to choose one
+             */
+            toInvite: number;
         };
         InterviewSeasonBrief: {
             /** Format: int64 */
@@ -23678,7 +23863,45 @@ export interface components {
             id: number;
             title: string;
         };
-        InterviewSeasonTitle: {
+        InterviewSeasonDay: {
+            /** Format: int64 */
+            applicants: number;
+            /**
+             * Format: int64
+             * @description Who came and left by their own choice since its timetable was worked out
+             */
+            changes: number;
+            /** @description YYYY-MM-DD */
+            day: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            interviewers: number;
+            /**
+             * Format: int64
+             * @description How many applicants it takes when they choose; 0: it is not open
+             */
+            places: number;
+            /**
+             * Format: int64
+             * @description The season it belongs to
+             */
+            season?: number;
+            title: string;
+            /** @description YYYY-MM-DD: the last day on which it can be chosen, changed or cancelled */
+            until: string;
+            /**
+             * Format: int64
+             * @description How many wait for it
+             */
+            waiting: number;
+        };
+        InterviewSeasonSettings: {
+            /**
+             * Format: int64
+             * @description Days before the interview day
+             */
+            notice?: number;
             title: string;
         };
         InterviewSeasonsOutputBody: {
@@ -48429,6 +48652,134 @@ export interface operations {
             };
         };
     };
+    "interview-dates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-dates-choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-dates-chooseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-dates-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-dates-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "interview-seasons": {
         parameters: {
             query?: never;
@@ -48467,7 +48818,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InterviewSeasonTitle"];
+                "application/json": components["schemas"]["Interview-season-createRequest"];
             };
         };
         responses: {
@@ -48533,7 +48884,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InterviewSeasonTitle"];
+                "application/json": components["schemas"]["InterviewSeasonSettings"];
             };
         };
         responses: {
@@ -48676,6 +49027,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                applicant: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                day: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-season-placesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewSeason"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-season-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Interview-season-inviteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewInviteSent"];
                 };
             };
             /** @description Error */
@@ -49420,6 +49874,37 @@ export interface operations {
             path: {
                 id: number;
                 person: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "interview-changes-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
             };
             cookie?: never;
         };

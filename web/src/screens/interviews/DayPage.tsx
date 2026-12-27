@@ -13,7 +13,7 @@ import { NoAccess } from '../../shell/noaccess'
 import { BackButton } from '../../ui/BackButton'
 import { Icon, type IconName } from '../../ui/icons'
 import { ask, Avatar, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
-import { allZones, formatDay } from '../calendar/tz'
+import { allZones, browserZone, format, formatDay } from '../calendar/tz'
 import { counted } from './Days'
 import { AddApplicants, ApplicantEditor, EventEditor, PlacePicker, RoomEditor, kept } from './editors'
 import { bareName } from './names'
@@ -107,6 +107,14 @@ function Shown({ day, setDay, tab }: { day: Day; setDay: (d: Day) => void; tab: 
         {TABS.map(([to, name]) => <Link key={to} href={`/meetings/interviews/${day.id}${to && `/${to}`}`} className={tab === to ? 'active' : undefined} aria-current={tab === to ? 'page' : undefined}>{name}</Link>)}
       </nav>
       {!open && <ErrorText error={act.error} />}
+      {day.changes.length > 0 && (
+        <section className="iv-changes" aria-label="Changes">
+          <Head name="Changed by applicants"><Button busy={act.busy} onClick={() => void edit.change(() => iapi.seenChanges(day.id))}>Seen</Button></Head>
+          <ul className="card iv-list" data-surface="card">
+            {day.changes.map((c, i) => <li key={i}><Icon name={c.came ? 'plus' : 'x'} size={18} /><span className="iv-what"><b>{c.name}</b><span>{c.came ? 'Chose this day' : 'No longer on this day'}, {format(Date.parse(c.at), browserZone(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></span></li>)}
+          </ul>
+        </section>
+      )}
       {tab === 'today' ? <Suspense fallback={<Loading />}><Today {...edit} /></Suspense>
         : tab === 'scores' ? <Suspense fallback={<Loading />}><Scores day={day} /></Suspense> : phone ? (
         <div className="iv-col">

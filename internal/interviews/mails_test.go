@@ -19,22 +19,33 @@ import (
 )
 
 type fakeJobs struct {
-	kind  jobs.Kind
-	queue [][]byte
+	kinds map[string]jobs.Kind
+	queue []fakeJob
 }
 
-func (f *fakeJobs) Register(k jobs.Kind) { f.kind = k }
-func (f *fakeJobs) Enqueue(_ context.Context, _, _ string, payload any, _ time.Time) (int64, error) {
+type fakeJob struct {
+	kind string
+	raw  []byte
+}
+
+func (f *fakeJobs) Register(k jobs.Kind) {
+	if f.kinds == nil {
+		f.kinds = map[string]jobs.Kind{}
+	}
+	f.kinds[k.Name] = k
+}
+func (f *fakeJobs) Enqueue(_ context.Context, kind, _ string, payload any, _ time.Time) (int64, error) {
 	raw, err := json.Marshal(payload)
-	f.queue = append(f.queue, raw)
+	f.queue = append(f.queue, fakeJob{kind, raw})
 	return 1, err
 }
 
 // run sends what is queued, and gives up at once on what cannot be.
 func (f *fakeJobs) run(ctx context.Context) {
 	for _, q := range f.queue {
-		if err := f.kind.Handler(ctx, q); err != nil {
-			f.kind.OnFail(ctx, q, err)
+		k := f.kinds[q.kind]
+		if err := k.Handler(ctx, q.raw); err != nil {
+			k.OnFail(ctx, q.raw, err)
 		}
 	}
 	f.queue = nil

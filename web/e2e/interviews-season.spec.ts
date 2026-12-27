@@ -14,11 +14,11 @@ const last = ['Osei', 'Meyer', 'Sato', 'Brandt', 'Haddad', 'Ruiz', 'Lin', 'Farou
 const names = first.flatMap((f) => last.slice(0, 3).map((l) => `${f} ${l}`))
 const address = (name: string) => `${name.toLowerCase().replace(' ', '.')}@example.org`
 
-async function tidy(page: Page, info: TestInfo) {
-  for (const card of await page.locator('.mtg .card').all()) await expectInside(card)
+async function tidy(page: Page, info: TestInfo, scope = '.mtg') {
+  for (const card of await page.locator(`${scope} .card`).all()) await expectInside(card)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
-  if (isPhone(info)) for (const b of await page.locator('.mtg .btn:visible').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
-  expect((await audit(page, info, 'interviews-season', known, '.mtg')).fresh).toEqual([])
+  if (isPhone(info)) for (const b of await page.locator(`${scope} .btn:visible`).all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  expect((await audit(page, info, 'interviews-season', known, scope)).fresh).toEqual([])
 }
 
 test('a season with its list and its days', async ({ page, baseURL }, info) => {
@@ -100,4 +100,88 @@ test('a season with its list and its days', async ({ page, baseURL }, info) => {
   await tidy(page, info)
   await a.dispose()
   expect(policy).toEqual([])
+})
+
+// Applicants choose their date (internal/interviews dates.go): the organiser
+// opens days, two applicants use their links on their own devices, one waits,
+// and the organiser is shown what they changed.
+test('applicants choose their date', async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const who = unique(info, 'ivd')
+  await makeUser(baseURL!, who, { displayName: 'Alex Morgan' })
+  const a = await api(baseURL!, who, password)
+  const season = await a.call('POST', '/interview-seasons', { title: 'Pediatrics 2031-32' })
+  const at = `/interview-seasons/${season.id}`
+  for (const [title, day] of [['First interviews', '2032-01-14'], ['Second interviews', '2032-01-21']]) await a.call('POST', '/interviews', { title, day, zone: 'America/New_York', season: season.id })
+  const listed = await a.call('POST', `${at}/applicants`, { people: names.slice(0, 12).map((name) => ({ name, email: address(name) })) })
+  const linkOf = (name: string) => new URL(listed.applicants.find((x: { name: string }) => x.name === name).link).pathname
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto(`/meetings/interviews/season/${season.id}/days`)
+  for (const [on, places] of [['Wed, Jan 14, 2032', '1'], ['Wed, Jan 21, 2032', '8']]) {
+    await page.getByRole('button', { name: `Places on ${on}` }).click()
+    const dialog = page.getByRole('dialog', { name: on })
+    await dialog.getByLabel('Places for applicants to choose').fill(places)
+    await dialog.getByRole('button', { name: 'Save' }).last().click()
+    await expect(dialog).toBeHidden()
+  }
+  await expect(page.getByText('8 places until Wed, Jan 14, 2032')).toBeVisible()
+
+  // Amara takes the only place of the first day.
+  const theirs = async (name: string) => {
+    const { defaultBrowserType: _, ...opts } = info.project.use as Record<string, unknown>
+    const context = await browser.newContext({ ...opts, baseURL, locale: 'en-US', timezoneId: 'America/New_York' })
+    const p = await context.newPage()
+    await p.goto(linkOf(name))
+    await expect(p.getByRole('heading', { level: 1, name })).toBeVisible()
+    return p
+  }
+  const amara = await theirs('Amara Osei')
+  await expect(amara.getByRole('heading', { name: 'Choose your interview date' })).toBeVisible()
+  await shot(amara, info, 'interviews-dates-choose')
+  await amara.getByRole('button', { name: 'Choose Wednesday, January 14, 2032' }).click()
+  const date = (p: Page) => p.getByRole('region', { name: 'Your date' })
+  await expect(date(amara)).toContainText('Wednesday, January 14, 2032')
+
+  // Lucas takes the other day and waits for the first.
+  const lucas = await theirs('Lucas Osei')
+  await lucas.getByRole('button', { name: 'Choose Wednesday, January 21, 2032' }).click()
+  await expect(date(lucas)).toContainText('Wednesday, January 21, 2032')
+  await lucas.getByRole('button', { name: 'Wait for Wednesday, January 14, 2032' }).click()
+  await lucas.getByRole('button', { name: 'Wait', exact: true }).click()
+  await expect(lucas.getByText('Waiting', { exact: true })).toBeVisible()
+  await shot(lucas, info, 'interviews-dates')
+  for (const p of [amara, lucas]) {
+    await expectInside(p.locator('.iv-dates'))
+    expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+    expect((await audit(p, info, 'interviews-dates', known)).fresh).toEqual([])
+    if (isPhone(info)) for (const b of await p.locator('.iv-dates .btn:visible').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  }
+  await page.reload()
+  await expect(page.getByText(/1 place until .* · 1 waiting/)).toBeVisible()
+  await shot(page, info, 'interviews-season-places')
+  await tidy(page, info)
+
+  // With a timetable there, Amara cancels: Lucas moves up, and the day says so.
+  const first = (await a.call('GET', at)).days[0].id
+  await a.call('POST', `/interviews/${first}/rooms`, { name: 'Room 1', people: [{ name: 'Dr. Priya Nair', email: 'priya@example.org' }] })
+  await a.call('POST', `/interviews/${first}/timetable`)
+  await amara.getByRole('button', { name: 'Cancel interviews' }).click()
+  await amara.getByRole('button', { name: 'Cancel interviews' }).last().click()
+  await expect(amara.getByRole('heading', { name: 'You do not come to the interviews' })).toBeVisible()
+  await lucas.reload()
+  await expect(date(lucas)).toContainText('Wednesday, January 14, 2032')
+  await page.reload()
+  await expect(page.getByText('2 changes')).toBeVisible()
+  await page.getByRole('link', { name: 'First interviews' }).click()
+  const changes = page.getByRole('region', { name: 'Changes' })
+  await expect(changes.getByText('Lucas Osei')).toBeVisible()
+  await expect(changes.getByText('Amara Osei')).toBeVisible()
+  await shot(page, info, 'interviews-day-changes')
+  await tidy(page, info, '.iv')
+  await changes.getByRole('button', { name: 'Seen' }).click()
+  await expect(changes).toHaveCount(0)
+  await a.dispose()
+  await amara.context().close()
+  await lucas.context().close()
 })

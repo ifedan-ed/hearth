@@ -1,7 +1,7 @@
 // Interview days in Meetings (docs/interviews-plan.md): the list, under
 // Meetings' third tab, with the seasons above it, and beginning either. The
 // days of a season are on its own page (SeasonPage.tsx).
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -46,49 +46,52 @@ export default function Days({ adding, onAdded }: { adding: Adding; onAdded: () 
         </section>
       ))}
       {adding === 'day' && <NewDay onClose={onAdded} />}
-      {adding === 'season' && <NameSeason title="New season" word="Create" close={onAdded} save={async (name) => navigate(`/meetings/interviews/season/${(await iapi.newSeason(name)).id}`)} />}
+      {adding === 'season' && <NewSeason onClose={onAdded} />}
     </>
   )
 }
 
 // DayRows are days, each a way to its page.
-export function DayRows({ days }: { days: Brief[] }) {
-  const year = today(browserZone()).slice(0, 4)
+function DayRows({ days }: { days: Brief[] }) {
   return (
     <ul className="card" data-surface="card">
-      {days.map((d) => (
-        <li key={d.id} className="mtg-row">
-          <span className="mtg-when">
-            <b>{formatDay(d.day, { day: 'numeric', month: 'short' })}</b>
-            <span>{formatDay(d.day, { weekday: 'short' })}{d.day.slice(0, 4) !== year && ` ${d.day.slice(0, 4)}`}</span>
-          </span>
-          <span className="mtg-what">
-            <Link className="mtg-title" href={`/meetings/interviews/${d.id}`}>{d.title}</Link>
-            <span className="mtg-line">{counted(d.applicants, 'applicant')} · {counted(d.interviewers, 'interviewer')}</span>
-          </span>
-        </li>
-      ))}
+      {days.map((d) => <DayRow key={d.id} d={d} />)}
     </ul>
+  )
+}
+
+// DayRow is a day in a list; more is another line, children stand at its end.
+export function DayRow({ d, more, children }: { d: Brief; more?: ReactNode; children?: ReactNode }) {
+  const year = today(browserZone()).slice(0, 4)
+  return (
+    <li className="mtg-row">
+      <span className="mtg-when">
+        <b>{formatDay(d.day, { day: 'numeric', month: 'short' })}</b>
+        <span>{formatDay(d.day, { weekday: 'short' })}{d.day.slice(0, 4) !== year && ` ${d.day.slice(0, 4)}`}</span>
+      </span>
+      <span className="mtg-what">
+        <Link className="mtg-title" href={`/meetings/interviews/${d.id}`}>{d.title}</Link>
+        <span className="mtg-line">{counted(d.applicants, 'applicant')} · {counted(d.interviewers, 'interviewer')}</span>
+        {more && <span className="mtg-line">{more}</span>}
+      </span>
+      {children}
+    </li>
   )
 }
 
 export const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
-// NameSeason is a season's one word: its name.
-export function NameSeason({ title, was = '', word, save, close }: { title: string; was?: string; word: string; save: (name: string) => Promise<unknown>; close: () => void }) {
-  const [name, setName] = useState(was)
-  const act = useAction(async () => {
-    await save(name.trim())
-    close()
-  })
+function NewSeason({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState('')
+  const act = useAction(async () => navigate(`/meetings/interviews/season/${(await iapi.newSeason(name.trim())).id}`))
   return (
-    <Dialog open title={title} onClose={close}>
+    <Dialog open title="New season" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run() }}>
         <Field label="Name" value={name} required maxLength={200} autoFocus onChange={(e) => setName(e.target.value)} />
         <ErrorText error={act.error} />
         <div className="actions">
-          <Button type="button" onClick={close}>Cancel</Button>
-          <Button type="submit" kind="primary" busy={act.busy} disabled={!name.trim()}>{word}</Button>
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button type="submit" kind="primary" busy={act.busy} disabled={!name.trim()}>Create</Button>
         </div>
       </form>
     </Dialog>
