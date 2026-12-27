@@ -108,3 +108,27 @@ test('a stream that dropped and came back: the open bell reads its list again', 
   await expect(page.getByText('No notifications')).toBeVisible()
   await phone.dispose()
 })
+
+// The row of pages is not in the header's menus, which every page fetches:
+// it comes when the bell is opened.
+test('more notifications than a page: the pages come with the open bell', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'bp')
+  const u = await makeUser(baseURL!, who)
+  await notify(baseURL!, info, u.id, 52)
+  await signIn(page, who, password)
+  await signedIn(page)
+  const pagers: string[] = []
+  page.on('request', (r) => { if (/\/assets\/pager-/.test(r.url())) pagers.push(r.url()) })
+  const menus = page.waitForResponse((r) => /\/assets\/menus-.*\.js$/.test(r.url()))
+  await page.goto('/')
+  await menus
+  expect(pagers).toEqual([])
+  await bell(page, 52).click()
+  await expect(list(page)).toHaveCount(50)
+  const pages = page.getByRole('navigation', { name: 'Pages' })
+  await pages.getByRole('button', { name: 'Next' }).click()
+  await expect(list(page)).toHaveCount(2)
+  await expect(pages.getByText('Page 2')).toBeVisible()
+  await pages.getByRole('button', { name: 'Previous' }).click()
+  await expect(list(page)).toHaveCount(50)
+})

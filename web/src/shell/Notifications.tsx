@@ -5,15 +5,24 @@
 // was read, dismissed or cleared in another tab or on a phone. When the
 // stream was down (the tab slept, Hearth restarted), it reads the list
 // again.
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { on, onCatchUp } from '../lib/events'
 import { ago } from '../lib/format'
 import { Link } from '../lib/router'
-import { PAGE, Pager } from '../ui/pager'
 import { Button, IconButton, Loading } from '../ui/ui'
 import { applyChange } from './bellChange'
 import './notifications.css'
+
+// The row of pages is a chunk the screens with long lists share. This file
+// comes with the header's menus on every page, so it is asked for only when
+// the bell is opened, beside the list (speed.spec).
+const loadPager = () => import('../ui/pager')
+const Pager = lazy(() => loadPager().then((m) => ({ default: m.Pager })))
+
+// FULL is how many notifications the server gives at a time
+// (internal/httpapi settings.go): as many as that, and more may follow.
+const FULL = 50
 
 export default function Notifications({ setUnread, close }: { setUnread: (n: number) => void; close: () => void }) {
   const [items, setItems] = useState<Schemas['Notification'][] | null>(null)
@@ -21,10 +30,11 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
   // The pages by where each begins: after the last of the page before.
   const [starts, setStarts] = useState([0])
   const before = starts[starts.length - 1]
+  useEffect(() => void loadPager().catch(() => {}), [])
   useEffect(() => {
     const load = () => api<Schemas['NotificationsOutputBody']>('GET', `/notifications?before=${before}`).then((r) => {
       setItems(r.items ?? [])
-      setMore((r.items ?? []).length === PAGE)
+      setMore((r.items ?? []).length === FULL)
       setUnread(r.unread)
     })
     void load()
@@ -63,8 +73,12 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
           ))}
         </ul>
       )}
-      {items && <Pager uneven page={starts.length} more={more} shown={items.length}
-        onPage={(p) => setStarts(p > starts.length ? [...starts, items[items.length - 1].id] : starts.slice(0, p))} />}
+      {items && (more || starts.length > 1) && (
+        <Suspense>
+          <Pager uneven page={starts.length} more={more} shown={items.length}
+            onPage={(p) => setStarts(p > starts.length ? [...starts, items[items.length - 1].id] : starts.slice(0, p))} />
+        </Suspense>
+      )}
     </div>
   )
 }
