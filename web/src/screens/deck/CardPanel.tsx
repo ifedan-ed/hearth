@@ -427,7 +427,7 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
                 </div>
                 {editing === c.id
                   ? <CommentBox label="Comment" action="Save" text={c.body} autoFocus find={find} onCancel={() => setEditing(0)}
-                      onSend={async (body) => { await dapi.editComment(c.id, body); setEditing(0); await load() }} />
+                      onSend={async (body) => { await dapi.editComment(c.id, body); await load(); setEditing(0) }} />
                   : <CommentText text={c.body} people={c.mentions} />}
               </div>
             </li>

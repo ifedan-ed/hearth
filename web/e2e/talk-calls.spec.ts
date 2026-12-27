@@ -3,9 +3,10 @@
 // and microphone, at desktop and phone size: two people in one video
 // call, their sound and pictures reaching each other (decoded frames and
 // sound levels, read from the page's own video and audio elements), the
-// call encrypted end to end (the lock; and an outsider admitted to the
-// LiveKit room with a token of their own but without the call's key gets
-// the media and cannot decode one frame), the ring, Answer, the people in
+// call encrypted end to end (the lock; and two outsiders admitted to the
+// LiveKit room with a token of their own but without the call's key: every
+// frame that reaches the one is encrypted, and the other is shown no
+// picture of the sender), the ring, Answer, the people in
 // the call shown in the chat, mute and camera off seen by the other,
 // leaving (which in a direct chat ends it for both), the call's line in
 // the chat. A call between Chromium and Firefox. And every way a call
@@ -29,20 +30,19 @@ test.afterAll(async () => {
 
 // token signs a LiveKit token with the test server's key pair: an
 // outsider let into the call's LiveKit room, as a server that leaked its
-// room would let them in. They never get the call's key.
-function token(room: string, identity: string, canPublish = false) {
+// room would let them in. They never get the call's key. Hidden, the
+// others in the call are not told of them.
+function token(room: string, identity: string, canPublish = false, hidden = false) {
   const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
   const now = Math.floor(Date.now() / 1000)
-  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'e2e-calls', sub: identity, nbf: now - 10, exp: now + 600, video: { room, roomJoin: true, canSubscribe: true, canPublish } })}`
+  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'e2e-calls', sub: identity, nbf: now - 10, exp: now + 600, video: { room, roomJoin: true, canSubscribe: true, canPublish, hidden } })}`
   return `${body}.${createHmac('sha256', process.env.E2E_CALLS_SECRET!).update(body).digest('base64url')}`
 }
 
-// outsider joins the call's LiveKit room with LiveKit's own client and a
-// key of their own (not the call's): the media reaches them, and no frame
-// decodes. Served from a page of its own (localhost, so WebCrypto is
-// there; port 9 answers nothing: the page comes from the route), so
-// nothing of Hearth's runs.
-async function outsider(room: string) {
+// outside is a page with LiveKit's own client and nothing of Hearth's.
+// Served from localhost, so WebCrypto is there; port 9 answers nothing:
+// the page comes from the route.
+async function outside() {
   const req = createRequire(import.meta.url)
   const umd = readFileSync(req.resolve('livekit-client').replace(/livekit-client\.esm\.mjs$/, 'livekit-client.umd.js'))
   const worker = readFileSync(req.resolve('livekit-client').replace(/livekit-client\.esm\.mjs$/, 'livekit-client.e2ee.worker.js'))
@@ -55,6 +55,55 @@ async function outsider(room: string) {
     return r.fulfill({ body: '<!doctype html><title>outsider</title><script src="/lk.js"></script>', contentType: 'text/html' })
   })
   await page.goto('http://localhost:9/')
+  return { ctx, page }
+}
+
+// listener joins the call's LiveKit room with no encryption at all and
+// looks at every frame as it arrives, before any decoder. read() gives how
+// many were encrypted, and those that were not. LiveKit's worker ends each
+// frame it encrypts with the length of its nonce (12) and the key's index.
+// The LiveKit server has no key, and fills a track that stops with frames
+// of its own, which are not the sender's and are not counted: a black
+// picture of 8 by 8, and silence. The listener is hidden: to the two
+// in the call it stays a call of two.
+async function listener(room: string) {
+  const { ctx, page } = await outside()
+  await page.evaluate(async ({ url, tok }) => {
+    const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
+    const heard = { encrypted: { audio: 0, video: 0 }, clear: [] as string[] }
+    ;(window as unknown as { heard: unknown }).heard = heard
+    const room = new LK.Room({ adaptiveStream: false })
+    room.on(LK.RoomEvent.TrackSubscribed, (track) => {
+      const kind = track.kind as 'audio' | 'video'
+      type Streams = { createEncodedStreams(): { readable: ReadableStream<{ data: ArrayBuffer }>; writable: WritableStream } }
+      const io = (track.receiver as unknown as Streams).createEncodedStreams()
+      void io.readable.pipeThrough(new TransformStream({
+        transform(frame, on) {
+          const b = new Uint8Array(frame.data)
+          const start = [...b.slice(0, 10)].map((x) => x.toString(16).padStart(2, '0')).join('')
+          const blank = kind === 'video' ? b.length < 80 && start.slice(6) === '9d012a08000800' : start === 'f8fffe00000000000000'
+          if (b.length > 14 && b[b.length - 2] === 12 && b[b.length - 1] < 16) heard.encrypted[kind]++
+          else if (b.length && !blank && heard.clear.length < 20) heard.clear.push(`${kind}, ${b.length} bytes, ${start}`)
+          on.enqueue(frame)
+        },
+      })).pipeTo(io.writable).catch(() => {}) // the track ended
+      track.attach()
+    })
+    await room.connect(url, tok, { rtcConfig: { encodedInsertableStreams: true } as RTCConfiguration })
+  }, { url: `ws://127.0.0.1:${process.env.E2E_CALLS_PORT}`, tok: token(room, 'listener', false, true) })
+  return {
+    read: () => page.evaluate(() => (window as unknown as { heard: { encrypted: { audio: number; video: number }; clear: string[] } }).heard),
+    close: () => ctx.close(),
+  }
+}
+
+// outsider joins the call's LiveKit room with a key of their own (not the
+// call's): the media reaches them, and no picture of the sender is shown.
+// `pictures` is the size of each one shown. Two that nobody sent are left
+// out: the black 2 by 2 Chromium draws itself when a track ends, now and
+// then before the page is done, and the server's 8 by 8 (see listener).
+async function outsider(room: string) {
+  const { ctx, page } = await outside()
   const got = await page.evaluate(async ({ url, tok }) => {
     const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
     const keys = new LK.ExternalE2EEKeyProvider()
@@ -67,7 +116,7 @@ async function outsider(room: string) {
     const v = document.createElement('video')
     v.muted = true
     document.body.append(v)
-    let frames = 0
+    const pictures: string[] = []
     let bytes = 0
     const until = Date.now() + 8000
     while (Date.now() < until) {
@@ -75,8 +124,8 @@ async function outsider(room: string) {
         const t = p.getTrackPublication(LK.Track.Source.Camera)?.track
         if (t && !v.srcObject) {
           t.attach(v)
-          v.requestVideoFrameCallback(function count() {
-            frames++
+          v.requestVideoFrameCallback(function count(_, { width, height }) {
+            if (width > 8 || height > 8) pictures.push(`${width}x${height}`)
             v.requestVideoFrameCallback(count)
           })
         }
@@ -86,7 +135,7 @@ async function outsider(room: string) {
       await new Promise((r) => setTimeout(r, 250))
     }
     await room.disconnect()
-    return { frames, bytes, errors, width: v.videoWidth }
+    return { pictures, bytes, errors }
   }, { url: `ws://127.0.0.1:${process.env.E2E_CALLS_PORT}`, tok: token(room, 'outsider') })
   await ctx.close()
   return got
@@ -207,6 +256,15 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await expect(ada.page.getByRole('dialog', { name: `Call: ${benName}` }).getByRole('status')).toHaveText('Calling')
   const answer = ring.getByRole('button', { name: 'Answer' })
   await checkDarkControl(answer)
+  // The listener is in the room before the answer, so the first frames
+  // anybody sends are looked at too.
+  const callId = await ada.page.evaluate(async () => {
+    const r = await fetch('/api/v1/talk/rooms', { credentials: 'same-origin' })
+    const l = await r.json() as { rooms: Array<{ call?: { id: number } }> }
+    return l.rooms.find((x) => x.call)?.call?.id ?? 0
+  })
+  expect(callId).toBeGreaterThan(0)
+  const ear = await listener(`hearth-call-${callId}`)
   await answer.click()
 
   // In the call: each decodes the other's pictures and hears the other.
@@ -223,19 +281,17 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await shot(ada.page, info, 'c1-call')
   await shot(ben.page, info, 'c2-call-answered')
 
-  // An outsider in the LiveKit room without the call's key: the frames
-  // arrive and none decodes.
-  const callId = await ada.page.evaluate(async () => {
-    const r = await fetch('/api/v1/talk/rooms', { credentials: 'same-origin' })
-    const l = await r.json() as { rooms: Array<{ call?: { id: number } }> }
-    return l.rooms.find((x) => x.call)?.call?.id ?? 0
-  })
-  expect(callId).toBeGreaterThan(0)
+  // Outsiders in the LiveKit room without the call's key: the media comes,
+  // nothing of it in the clear, and nobody is shown a picture of the sender.
   const out = await outsider(`hearth-call-${callId}`)
-  console.log(`outsider: ${JSON.stringify(out)}`)
+  const heard = await ear.read()
+  console.log(`outsider: ${JSON.stringify(out)}, listener: ${JSON.stringify(heard)}`)
   expect(out.bytes).toBeGreaterThan(10_000)
-  expect(out.frames).toBe(0)
-  expect(out.width).toBe(0)
+  expect(out.pictures).toEqual([])
+  expect(heard.encrypted.video).toBeGreaterThan(50)
+  expect(heard.encrypted.audio).toBeGreaterThan(50)
+  expect(heard.clear).toEqual([])
+  await ear.close()
 
   // Ada mutes and turns her camera off: Ben sees both on her tile.
   await adaCall.getByRole('button', { name: 'Mute' }).click()

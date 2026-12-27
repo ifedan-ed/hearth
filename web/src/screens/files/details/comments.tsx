@@ -31,7 +31,7 @@ export function CommentsSection({ item, onChanged }: { item: Item; onChanged: ()
                 <strong style={{ fontWeight: 500 }}>{c.authorName || c.author}</strong>
                 {editing === c.id
                   ? <CommentBox label="Comment" action="Save" text={c.body} autoFocus onCancel={() => setEditing(0)}
-                      onSend={async (body) => { await filesApi.editComment(item.path, c.id, body); setEditing(0); await changed() }} />
+                      onSend={async (body) => { await filesApi.editComment(item.path, c.id, body); await changed(); setEditing(0) }} />
                   : <CommentText text={c.body} />}
               </div>
               {editing !== c.id && (

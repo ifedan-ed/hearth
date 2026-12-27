@@ -74,7 +74,10 @@ test('comments: mentions, replies, reactions, live, moderation', async ({ page, 
   const reply = comments.getByLabel('Reply', { exact: true })
   await reply.fill('And a blanket')
   await comments.getByRole('button', { name: 'Reply', exact: true }).last().click()
-  await expect(comments.locator('.pc-replies').getByText('And a blanket')).toBeVisible()
+  // The reply itself, not the words still in its box, which closes as the
+  // reply shows: a press while the box goes and the page moves up is lost.
+  await expect(comments.locator('.pc-replies').getByRole('article').getByText('And a blanket')).toBeVisible()
+  await expect(reply).toHaveCount(0)
   await first.getByRole('button', { name: 'React' }).click()
   await first.getByRole('group', { name: 'Reactions' }).getByRole('button', { name: 'Like' }).click()
   await expect(first.getByRole('button', { name: 'Like: 1' })).toHaveAttribute('aria-pressed', 'true')

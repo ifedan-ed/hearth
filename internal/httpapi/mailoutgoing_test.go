@@ -94,8 +94,11 @@ func sendAs(t *testing.T, addr string, from mailUser, to, subject string) {
 	step("end", w.Close())
 }
 
-// received is the text of each message with these words in a mailbox,
-// over JMAP.
+// received is each message in a mailbox with exactly these words in its
+// subject or text, over JMAP. It reads the newest messages rather than
+// searching: a search leaves out common words, so "Relay between" found an
+// earlier "Relay local" too, and the wait for one message ended before it
+// came or, when both were found at once, never.
 func received(t *testing.T, base string, box mailUser, words string) []string {
 	t.Helper()
 	ask := func(method, url string, body any, out any) {
@@ -118,11 +121,12 @@ func received(t *testing.T, base string, box mailUser, words string) []string {
 	var r struct{ MethodResponses [][]json.RawMessage }
 	acct := session.PrimaryAccounts["urn:ietf:params:jmap:mail"]
 	ask("POST", base+"/jmap/", map[string]any{"using": []string{"urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"}, "methodCalls": []any{
-		[]any{"Email/query", map[string]any{"accountId": acct, "filter": map[string]any{"text": words}}, "q"},
+		[]any{"Email/query", map[string]any{"accountId": acct, "sort": []any{map[string]any{"property": "receivedAt", "isAscending": false}}, "limit": 50}, "q"},
 		[]any{"Email/get", map[string]any{"accountId": acct, "#ids": map[string]any{"resultOf": "q", "name": "Email/query", "path": "/ids"},
-			"properties": []string{"bodyValues"}, "fetchTextBodyValues": true}, "g"}}}, &r)
+			"properties": []string{"subject", "bodyValues"}, "fetchTextBodyValues": true}, "g"}}}, &r)
 	var found struct {
 		List []struct {
+			Subject    string
 			BodyValues map[string]struct{ Value string }
 		}
 	}
@@ -131,11 +135,13 @@ func received(t *testing.T, base string, box mailUser, words string) []string {
 	}
 	out := []string{}
 	for _, m := range found.List {
-		text := ""
+		text := m.Subject + "\n"
 		for _, part := range m.BodyValues {
 			text += part.Value
 		}
-		out = append(out, text)
+		if strings.Contains(text, words) {
+			out = append(out, text)
+		}
 	}
 	return out
 }

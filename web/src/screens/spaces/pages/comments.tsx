@@ -86,14 +86,16 @@ function Replies({ base, thread, replies, view, onChanged }: { base: string; thr
         </ul>
       )}
       {view.canComment && (open
-        ? <div className="pc-replies"><Composer base={base} parent={thread.id} autoFocus onPosted={async () => { setOpen(false); await onChanged() }} onCancel={() => setOpen(false)} /></div>
+        ? <div className="pc-replies"><Composer base={base} parent={thread.id} autoFocus onPosted={async () => { await onChanged(); setOpen(false) }} onCancel={() => setOpen(false)} /></div>
         : <div className="pc-reply-open"><Button kind="ghost" icon="reply" onClick={() => setOpen(true)}>Reply</Button></div>)}
     </>
   )
 }
 
 // Composer writes a comment or a reply, or changes one (edit), with
-// @mentions picked from the people who can see the page.
+// @mentions picked from the people who can see the page. onPosted reads the
+// comments again before it closes the box: closed first, the words were
+// nowhere (or, edited, the old ones again) until the answer came.
 function Composer({ base, parent, autoFocus, onPosted, onCancel, edit }: {
   base: string; parent?: number; autoFocus?: boolean; onPosted: () => Promise<void> | void; onCancel?: () => void; edit?: Comment
 }) {
@@ -146,7 +148,7 @@ function CommentRow({ base, c, view, onChanged }: { base: string; c: Comment; vi
           )}
         </div>
         {editing
-          ? <Composer base={base} edit={c} autoFocus onPosted={async () => { setEditing(false); await onChanged() }} onCancel={() => setEditing(false)} />
+          ? <Composer base={base} edit={c} autoFocus onPosted={async () => { await onChanged(); setEditing(false) }} onCancel={() => setEditing(false)} />
           : <CommentText text={c.body} people={c.mentioned} />}
         {c.held && view.canManage && c.scores && (
           <p className="pc-scores muted">{scoreText(c.scores)}</p>
