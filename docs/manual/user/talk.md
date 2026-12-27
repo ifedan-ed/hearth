@@ -81,7 +81,7 @@ notification and they stand above your chats, with their address.
 
 Messages, replies, threads, reactions, files, voice messages, GIFs,
 stickers, search and sending later work as in any chat of that kind.
-Polls, pins, calls and the Copilot do not.
+Polls, pins and the Copilot do not.
 
 In a Standard chat, a file you share from Files is shared with everyone in
 the chat. On the other server it is among their files, under Shared. In an
@@ -89,6 +89,16 @@ Encrypted chat it is sent as a copy, up to 25 MB.
 
 Encrypted chats with people on other servers are in the browser. The phone
 apps show them from the next version of Hearth Talk.
+
+#### Calls with people on other servers
+
+Call and Video call are in the chat's header when both servers have calls.
+They work as in any chat, without breakout rooms and End for everyone. The
+first time, the page may load again before you are in the call. A message
+you have not sent yet is then gone, so send it first.
+
+If a call is going on when the chat's own server goes away, it goes on. A
+new one cannot start until that server is back.
 
 #### Groups with people on other servers
 

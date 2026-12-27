@@ -2,6 +2,9 @@
 // browsers with stand-in camera and microphone, someone signed in in a
 // context of their own, starting a direct chat, and reading what a call
 // really carries from the page: decoded frames and sound levels.
+import { createHmac } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { expect, type Browser, type Page } from '@playwright/test'
 import { password, signIn, signedIn } from './helpers'
 
@@ -100,3 +103,35 @@ export async function soundLevel(page: Page, source = 'microphone') {
   }, source)
 }
 
+// token signs a LiveKit token with the test server's key pair: an
+// outsider let into the call's LiveKit room, as a server that leaked its
+// room would let them in. They never get the call's key. Hidden, the
+// others in the call are not told of them.
+export function token(room: string, identity: string, canPublish = false, hidden = false) {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+  const now = Math.floor(Date.now() / 1000)
+  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'e2e-calls', sub: identity, nbf: now - 10, exp: now + 600, video: { room, roomJoin: true, canSubscribe: true, canPublish, hidden } })}`
+  return `${body}.${createHmac('sha256', process.env.E2E_CALLS_SECRET!).update(body).digest('base64url')}`
+}
+
+// outside is a page with LiveKit's own client and nothing else of Hearth's
+// but its build of LiveKit's encryption worker (e2eeWorker there starts
+// it): the file as it comes from npm says nothing in Chromium.
+// Served from localhost, so WebCrypto is there; port 9 answers nothing:
+// the page comes from the route.
+export async function outside(chrome: Browser) {
+  const req = createRequire(import.meta.url)
+  const umd = readFileSync(req.resolve('livekit-client').replace(/livekit-client\.esm\.mjs$/, 'livekit-client.umd.js'))
+  const built = new URL('../../internal/web/dist/assets/', import.meta.url)
+  const worker = readFileSync(new URL(readdirSync(built).find((n) => /^livekit-client\.e2ee\.worker-[\w-]+\.js$/.test(n))!, built))
+  const ctx = await chrome.newContext()
+  const page = await ctx.newPage()
+  await page.route('http://localhost:9/**', (r) => {
+    const u = new URL(r.request().url())
+    if (u.pathname === '/lk.js') return r.fulfill({ body: `${umd}\n;window.e2eeWorker = () => { const w = new Worker('/e2ee.js', { type: 'module' }); w.addEventListener('error', (e) => console.error('encryption worker', e.message)); return w }`, contentType: 'text/javascript' })
+    if (u.pathname === '/e2ee.js') return r.fulfill({ body: worker, contentType: 'text/javascript' })
+    return r.fulfill({ body: '<!doctype html><title>outsider</title><script src="/lk.js"></script>', contentType: 'text/html' })
+  })
+  await page.goto('http://localhost:9/')
+  return { ctx, page }
+}

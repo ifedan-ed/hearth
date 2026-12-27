@@ -88,6 +88,10 @@ type farUpdate struct {
 	Group *farGroup `json:"group,omitempty"`
 	// Typing is somebody writing now.
 	Typing string `json:"typing,omitempty"`
+	// Call is a call in the chat as it is now, and Calls the address the
+	// host carries its calls at (farcalls.go).
+	Call  *farCall `json:"call,omitempty"`
+	Calls string   `json:"calls,omitempty"`
 	// An Encrypted chat's keys (farkeys.go): its generation, whether the
 	// next message needs a new one, the generations after those the follower
 	// has, its people's wraps, and how far those go.
@@ -126,11 +130,14 @@ type farSay struct {
 	// Gen is the last generation the follower has; Generation a new one.
 	Gen        int32          `json:"gen,omitempty"`
 	Generation *farGeneration `json:"generation,omitempty"`
+	// Call is something done with a call (farcalls.go).
+	Call *farAct `json:"call,omitempty"`
 }
 
-// farSaid is the host's answer to it.
+// farSaid is the host's answer to it. Token lets who asked into a call.
 type farSaid struct {
 	Sent   *Sent     `json:"sent,omitempty"`
+	Token  string    `json:"token,omitempty"`
 	Update farUpdate `json:"update"`
 }
 
@@ -179,6 +186,11 @@ func (s *Service) SendFar(ctx context.Context, p Person, room int64, body []byte
 	if !f.Standard {
 		return Sent{}, ErrBadMessage
 	}
+	if pl.Head.Kind == KindNotice && pl.Head.Ref == 0 {
+		if err := s.mayCall(ctx, room, f); err != nil {
+			return Sent{}, err
+		}
+	}
 	if f.Host == "" {
 		return s.sendPlain(ctx, p.ID, false, pl, body)
 	}
@@ -219,7 +231,7 @@ func (s *Service) toldFar(ctx context.Context, user int64, f store.TalkFarChatRo
 var farRefusals = map[string]error{}
 
 func init() {
-	for _, f := range []*fault.Error{ErrNotYours, ErrNoThread, ErrBadMessage, ErrNoRoom, ErrOnlyHere, ErrStale} {
+	for _, f := range []*fault.Error{ErrNotYours, ErrNoThread, ErrBadMessage, ErrNoRoom, ErrOnlyHere, ErrStale, ErrCallsOff, ErrNoCall, ErrBadCall, ErrNotHost} {
 		farRefusals[f.Code] = f
 	}
 }
@@ -332,6 +344,16 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 		}
 		out.Sent = &sent
 	}
+	var call int64
+	if in.Call != nil {
+		role, err := q.TalkMemberRole(ctx, store.TalkMemberRoleParams{RoomID: in.Room, UserID: far.ID})
+		if err != nil {
+			return nil, orNoRoomIfMissing(err)
+		}
+		if call, out.Token, err = s.did(ctx, far, role, in.Room, *in.Call); err != nil {
+			return nil, err
+		}
+	}
 	if in.Read > 0 {
 		if err := s.farRead(ctx, in.Room, far.ID, in.Read); err != nil {
 			return nil, err
@@ -346,6 +368,11 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 		})
 	}
 	out.Update, _, err = s.updateFor(ctx, in.Room, far.Server, farHas{Seq: max(0, in.After), Rev: math.MaxInt64, Gen: max(0, in.Gen), Keys: follower.SentKeys})
+	if err == nil && call != 0 {
+		if out.Update.Call, err = s.farCallNow(ctx, in.Room, call); err == nil && in.Call.Do == "decline" {
+			out.Update.Call.Declined = addressIn(far.Username)
+		}
+	}
 	return out, err
 }
 
@@ -373,7 +400,7 @@ func (s *Service) following(ctx context.Context, q *store.Queries, r store.TalkR
 // messages: they follow.
 func (s *Service) updateFor(ctx context.Context, room int64, server string, has farHas) (farUpdate, store.TalkRoom, error) {
 	q := store.New(s.d.Pool)
-	out := farUpdate{Server: s.d.Servers.Host(), Room: room, After: has.Seq, Keys: has.Keys}
+	out := farUpdate{Server: s.d.Servers.Host(), Room: room, After: has.Seq, Keys: has.Keys, Calls: s.callsURL()}
 	r, err := q.TalkRoom(ctx, room)
 	if err != nil {
 		return out, r, orNoRoomIfMissing(err)
@@ -452,6 +479,17 @@ func (s *Service) updateFor(ctx context.Context, room int64, server string, has 
 		}
 		out.Messages = append(out.Messages, farMessage{Seq: m.Seq, Num: m.Num, At: m.CreatedAt, From: from, Kind: m.Kind, Ref: m.Ref,
 			Client: m.ClientID, Payload: payload})
+	}
+	// The call that began in these messages, for a server that was away or
+	// is new in the group.
+	if n := len(out.Messages); n > 0 && s.d.LiveKit != nil {
+		live, err := q.TalkLiveCall(ctx, room)
+		if err == nil && live.StartSeq > has.Seq && live.KeySeq <= out.Messages[n-1].Seq {
+			out.Call, err = s.farCallNow(ctx, room, live.ID)
+		}
+		if err != nil && !db.NotFound(err) {
+			return out, r, err
+		}
 	}
 	return out, r, nil
 }
@@ -549,6 +587,16 @@ func (s *Service) take(ctx context.Context, room int64, u farUpdate, quiet bool)
 		}
 		s.delivered(ctx, k.signer, k.head, k.body, k.row)
 	}
+	if u.Calls != r.CallsUrl && ocm.CallsAddress(u.Calls) != "" {
+		if err := store.New(s.d.Pool).TalkSetCallsURL(ctx, store.TalkSetCallsURLParams{ID: room, CallsUrl: ocm.CallsAddress(u.Calls)}); err != nil {
+			return has, err
+		}
+	}
+	if u.Call != nil {
+		if err := s.takeCall(ctx, r, who, *u.Call); err != nil {
+			return has, err
+		}
+	}
 	return has, s.takePeople(ctx, r, u, who)
 }
 
@@ -608,7 +656,7 @@ func (s *Service) takePlain(ctx context.Context, r store.TalkRoom, u farUpdate, 
 			}
 			has.Seq = m.Seq
 			w := writers[i]
-			ok := w.ok && len(m.Client) == 16 && m.Kind != KindNotice
+			ok := w.ok && len(m.Client) == 16 && (m.Kind != KindNotice || callNotice(m.Payload))
 			var pl Plain
 			var body []byte
 			if ok {
@@ -839,6 +887,9 @@ func (s *Service) FarSweep(ctx context.Context) error {
 	}
 	if err := s.learnRoom(ctx, 0); err != nil {
 		s.d.Log.WarnContext(ctx, "talk: people's keys not learned", "err", err)
+	}
+	if err := s.sweepCopies(ctx); err != nil {
+		return err
 	}
 	numberless, err := q.TalkNumberless(ctx)
 	if err != nil {

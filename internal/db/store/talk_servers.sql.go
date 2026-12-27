@@ -382,7 +382,7 @@ func (q *Queries) TalkFarAttachment(ctx context.Context, arg TalkFarAttachmentPa
 }
 
 const talkFarChat = `-- name: TalkFarChat :one
-SELECT r.kind, r.standard, r.gen, r.host, r.host_room, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
+SELECT r.kind, r.standard, r.gen, r.host, r.host_room, r.calls_url, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
        (CASE WHEN r.kind = 'group' THEN 'accepted' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
 FROM talk_rooms r JOIN talk_members me ON me.room_id = r.id AND me.user_id = $1
 LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> $1
@@ -402,6 +402,7 @@ type TalkFarChatRow struct {
 	Gen      int32
 	Host     string
 	HostRoom int64
+	CallsUrl string
 	LastSeq  int64
 	FarID    int64
 	State    string
@@ -420,6 +421,7 @@ func (q *Queries) TalkFarChat(ctx context.Context, arg TalkFarChatParams) (TalkF
 		&i.Gen,
 		&i.Host,
 		&i.HostRoom,
+		&i.CallsUrl,
 		&i.LastSeq,
 		&i.FarID,
 		&i.State,
@@ -1416,7 +1418,7 @@ func (q *Queries) TalkRetireFarPerson(ctx context.Context, id int64) error {
 }
 
 const talkRoomByHost = `-- name: TalkRoomByHost :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev FROM talk_rooms WHERE host = $1 AND host_room = $2
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url FROM talk_rooms WHERE host = $1 AND host_room = $2
 `
 
 type TalkRoomByHostParams struct {
@@ -1453,6 +1455,7 @@ func (q *Queries) TalkRoomByHost(ctx context.Context, arg TalkRoomByHostParams) 
 		&i.HostRoom,
 		&i.Far,
 		&i.Rev,
+		&i.CallsUrl,
 	)
 	return i, err
 }

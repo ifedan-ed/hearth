@@ -1,0 +1,80 @@
+// The calls of a stand-in for another server (other-server.ts,
+// encrypted-server.ts) that carries its chats' calls (internal/talk
+// farcalls.go): through the test's own LiveKit, at an address a page
+// reaches only by carry. There Ana is 501 and whoever is here 502.
+import type { Browser, Page } from '@playwright/test'
+import { outside, token } from './calls'
+
+export type Act = { do: string; call?: number; seq?: number; video?: boolean; page?: boolean }
+
+export const CALLS = 'wss://calls.example.org'
+
+export function callHost() {
+  const state = { on: false, acts: [] as string[], now: undefined as undefined | { call: number; startSeq: number; keySeq: number; video: boolean; startedAt: string; answeredAt?: string; endedAt?: string; people: string[]; joined: string[] } }
+  const room = () => `far-call-${state.now!.call}`
+  return {
+    state, room,
+    told: () => (state.on ? { calls: CALLS, call: state.now && { ...state.now, at: new Date().toISOString() } } : {}),
+    // act does what somebody asks for, and gives their token.
+    act: (from: string, a: Act) => {
+      state.acts.push(a.page ? 'page' : a.do)
+      const at = new Date().toISOString()
+      if (a.do === 'start') {
+        state.now = { call: Math.floor(Math.random() * 1e9) + 1, startSeq: a.seq!, keySeq: a.seq!, video: !!a.video, startedAt: at, people: [from], joined: [from] }
+      } else if (a.do === 'join') {
+        const c = state.now!
+        if (c.people[0] !== from) c.answeredAt ??= at
+        for (const l of [c.people, c.joined]) if (!l.includes(from)) l.push(from)
+      } else if (a.do !== 'state') Object.assign(state.now!, { endedAt: at, people: [] })
+      return ['start', 'join'].includes(a.do) && !from.startsWith('ana@') ? token(room(), '502', true) : undefined
+    },
+  }
+}
+
+// carry takes what a page says to the calls' address to the test's LiveKit.
+export async function carry(page: Page) {
+  await page.routeWebSocket((u) => u.href.startsWith(CALLS), (ws) => {
+    const to = new WebSocket(ws.url().replace(CALLS, `ws://127.0.0.1:${process.env.E2E_CALLS_PORT}`))
+    to.binaryType = 'arraybuffer'
+    const waiting: Array<string | Buffer> = []
+    const send = (m: string | Buffer) => to.send(typeof m === 'string' ? m : new Uint8Array(m))
+    ws.onMessage((m) => (to.readyState === WebSocket.OPEN ? send(m) : void waiting.push(m)))
+    to.onopen = () => waiting.splice(0).forEach(send)
+    to.onmessage = (e) => ws.send(typeof e.data === 'string' ? e.data : Buffer.from(e.data as ArrayBuffer))
+    to.onclose = () => void ws.close()
+    ws.onClose(() => to.close())
+  })
+}
+
+// goIn has Ana in the call with its key, her camera and microphone on.
+// frames counts the pictures of the other she sees in a second.
+export async function goIn(chrome: Browser, room: string, key: string) {
+  const { ctx, page } = await outside(chrome)
+  await page.evaluate(async ({ url, tok, key }) => {
+    const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
+    const keys = new LK.ExternalE2EEKeyProvider()
+    await keys.setKey(Uint8Array.from(atob(key), (c) => c.charCodeAt(0)).buffer)
+    const room = new LK.Room({ encryption: { keyProvider: keys, worker: (window as unknown as { e2eeWorker(): Worker }).e2eeWorker() } })
+    const v = document.createElement('video')
+    v.muted = true
+    document.body.append(v)
+    room.on(LK.RoomEvent.TrackSubscribed, (t) => t.kind === 'video' && t.attach(v))
+    await room.setE2EEEnabled(true)
+    await room.connect(url, tok)
+    await room.localParticipant.enableCameraAndMicrophone()
+  }, { url: `ws://127.0.0.1:${process.env.E2E_CALLS_PORT}`, tok: token(room, '501', true), key })
+  return {
+    close: () => ctx.close(),
+    frames: () => page.evaluate(async () => {
+      const v = document.querySelector('video')!
+      let n = 0
+      const count = (_: number, m: { width: number }) => {
+        if (m.width > 8) n++
+        v.requestVideoFrameCallback(count)
+      }
+      v.requestVideoFrameCallback(count)
+      await new Promise((r) => setTimeout(r, 1000))
+      return n
+    }),
+  }
+}

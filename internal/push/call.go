@@ -45,6 +45,8 @@ type Call struct {
 	// makes an app show a call for every VoIP push, and one told of its own
 	// answer showed a second incoming call over the call it was in.
 	But string `json:"-"`
+	// Between as in ChatMessage.
+	Between bool `json:"-"`
 }
 
 var errNoVoIP = errors.New("apns: no VoIP topic (PUSH_APNS_VOIP_TOPIC)")
@@ -111,7 +113,7 @@ func (s *Service) Call(users []int64, c Call) {
 // and the call's state to their browsers (web.go, callMessage).
 func (s *Service) SendCall(ctx context.Context, userID int64, c Call) (Report, error) {
 	r, err := s.send(ctx, userID, KindVoIP, "", func(d device) error {
-		if c.But != "" && d.session == c.But {
+		if c.But != "" && d.session == c.But || c.Between && !d.talkServers {
 			return errLeftOut
 		}
 		if d.ios {

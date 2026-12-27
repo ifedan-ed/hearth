@@ -13,6 +13,7 @@ This page covers:
 - bots and webhooks;
 - installing LiveKit for calls, with TURN and the firewall;
 - checking that calls work;
+- calls with people on other servers;
 - phone dial-in to meetings.
 
 > Warning: Talk's encryption has not been reviewed by an outside party
@@ -383,6 +384,22 @@ on your office network and a phone on mobile data.
 - If it fails only on strict networks, TURN is not reachable.
 
 > Note: Restarting LiveKit ends the calls under way. It keeps no state.
+
+## Calls with people on other servers
+
+People can call those on other Hearth servers whom they
+[chat with](../user/talk.md#chatting-with-someone-on-another-server). There
+is nothing to turn on, but both servers need calls set up.
+
+The server where the chat was started carries the call. Its
+`CALLS_LIVEKIT_URL` must be `wss://` and a name, with a port if needed and
+no path, and the people of the other server must reach it and its
+[ports](#opening-the-firewall). Its LiveKit sees the network addresses of
+those in the call.
+
+Hearth adds the other server's calls address to the page's security policy,
+only for the people who have a chat there. If your proxy sets a
+`Content-Security-Policy` of its own, that address must be allowed in it.
 
 ## Phone dial-in to meetings
 

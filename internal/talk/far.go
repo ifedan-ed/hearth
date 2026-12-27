@@ -206,21 +206,28 @@ type answer struct {
 	} `json:"notification"`
 }
 
-// takesTalk refuses a server that has no Hearth Talk, or for an Encrypted
-// chat one that does not take those of others.
-func (s *Service) takesTalk(ctx context.Context, server string, sealed bool) error {
+// talkThere is what a server says its Hearth Talk can do; it refuses one
+// that has none.
+func (s *Service) talkThere(ctx context.Context, server string) (map[string]any, error) {
 	doc, err := s.d.Servers.Discover(ctx, server)
 	if err != nil {
-		return ErrAway
+		return nil, ErrAway
 	}
 	i := slices.IndexFunc(doc.ResourceTypes, func(t ocm.ResourceType) bool { return t.Name == OfferType })
 	if !doc.Enabled || !doc.Signs() || i < 0 {
-		return ErrNoTalkThere
+		return nil, ErrNoTalkThere
 	}
-	if sealed && doc.ResourceTypes[i].Protocols[sealedType] == nil {
+	return doc.ResourceTypes[i].Protocols, nil
+}
+
+// takesTalk refuses a server that has no Hearth Talk, or for an Encrypted
+// chat one that does not take those of others.
+func (s *Service) takesTalk(ctx context.Context, server string, sealed bool) error {
+	protocols, err := s.talkThere(ctx, server)
+	if err == nil && sealed && protocols[sealedType] == nil {
 		return ErrNoSealedThere
 	}
-	return nil
+	return err
 }
 
 // StartFar starts a chat with somebody of another server, and gives it:

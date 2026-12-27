@@ -2966,6 +2966,8 @@ type TalkCall struct {
 	EndedAt    *time.Time
 	People     []int64
 	Joined     []int64
+	HostCall   *int64
+	ToldAt     *time.Time
 }
 
 type TalkContact struct {
@@ -3193,6 +3195,7 @@ type TalkRoom struct {
 	HostRoom    int64
 	Far         bool
 	Rev         int64
+	CallsUrl    string
 }
 
 type TalkRoomCopy struct {

@@ -76,6 +76,13 @@ func (lk *liveKitStandIn) closed() string {
 }
 
 func callsEnv(t *testing.T) (*env, *liveKitStandIn) {
+	lk, on := withCalls(t, "wss://calls.example.test")
+	return newEnv(t, on), lk
+}
+
+// withCalls is a LiveKit of a server's own, which browsers reach at
+// address, and the setting for it.
+func withCalls(t *testing.T, address string) (*liveKitStandIn, func(*config.Config)) {
 	lk := &liveKitStandIn{rooms: map[string][]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var c jwt.MapClaims
@@ -134,11 +141,10 @@ func callsEnv(t *testing.T) (*env, *liveKitStandIn) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	e := newEnv(t, func(c *config.Config) {
+	return lk, func(c *config.Config) {
 		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true,
-			Calls: config.Calls{URL: "wss://calls.example.test", APIURL: srv.URL, Key: lkKey, Secret: lkSecret}}
-	})
-	return e, lk
+			Calls: config.Calls{URL: address, APIURL: srv.URL, Key: lkKey, Secret: lkSecret}}
+	}
 }
 
 // notice seals a notice (kind 5) about a call, as the caller's device does.

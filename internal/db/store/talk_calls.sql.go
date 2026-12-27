@@ -7,10 +7,11 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 const talkCallByID = `-- name: TalkCallByID :one
-SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined FROM talk_calls WHERE id = $1 AND room_id = $2
+SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at FROM talk_calls WHERE id = $1 AND room_id = $2
 `
 
 type TalkCallByIDParams struct {
@@ -33,14 +34,56 @@ func (q *Queries) TalkCallByID(ctx context.Context, arg TalkCallByIDParams) (Tal
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
+}
+
+const talkCallCopies = `-- name: TalkCallCopies :many
+SELECT DISTINCT ON (c.id) c.id, c.room_id, c.host_call::bigint AS host_call, m.user_id
+FROM talk_calls c JOIN talk_members m ON m.room_id = c.room_id JOIN users u ON u.id = m.user_id AND u.kind <> 'remote'
+WHERE c.ended_at IS NULL AND c.host_call IS NOT NULL AND c.started_at < now() - interval '1 minute' ORDER BY c.id LIMIT 500
+`
+
+type TalkCallCopiesRow struct {
+	ID       int64
+	RoomID   int64
+	HostCall int64
+	UserID   int64
+}
+
+// The copies still going on after a while, with somebody here in the chat
+// to ask the host for.
+func (q *Queries) TalkCallCopies(ctx context.Context) ([]TalkCallCopiesRow, error) {
+	rows, err := q.db.Query(ctx, talkCallCopies)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkCallCopiesRow{}
+	for rows.Next() {
+		var i TalkCallCopiesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.HostCall,
+			&i.UserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const talkCallEnded = `-- name: TalkCallEnded :one
 UPDATE talk_calls SET ended_at = now(), people = '{}'
 WHERE id = $1 AND ended_at IS NULL
-RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined
+RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at
 `
 
 // The call is over: LiveKit closed its room, the one called in a direct
@@ -60,6 +103,8 @@ func (q *Queries) TalkCallEnded(ctx context.Context, id int64) (TalkCall, error)
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }
@@ -70,7 +115,7 @@ UPDATE talk_calls SET
     joined = CASE WHEN $1::bigint = ANY(joined) THEN joined ELSE array_append(joined, $1::bigint) END,
     answered_at = CASE WHEN answered_at IS NULL AND started_by IS DISTINCT FROM $1::bigint THEN now() ELSE answered_at END
 WHERE id = $2 AND ended_at IS NULL
-RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined
+RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at
 `
 
 type TalkCallJoinedParams struct {
@@ -95,6 +140,8 @@ func (q *Queries) TalkCallJoined(ctx context.Context, arg TalkCallJoinedParams) 
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }
@@ -102,7 +149,7 @@ func (q *Queries) TalkCallJoined(ctx context.Context, arg TalkCallJoinedParams) 
 const talkCallKey = `-- name: TalkCallKey :one
 UPDATE talk_calls SET key_seq = $1
 WHERE id = $2 AND ended_at IS NULL AND key_seq < $1
-RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined
+RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at
 `
 
 type TalkCallKeyParams struct {
@@ -126,6 +173,8 @@ func (q *Queries) TalkCallKey(ctx context.Context, arg TalkCallKeyParams) (TalkC
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }
@@ -143,7 +192,7 @@ FROM talk_rooms r
 WHERE c.id = $3 AND c.ended_at IS NULL AND r.id = c.room_id
     AND ($4::text = '' OR (c.xmin::text = $4::text AND
         NOT EXISTS (SELECT FROM talk_breakouts b WHERE b.call_id = c.id)))
-RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined
+RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined, c.host_call, c.told_at
 `
 
 type TalkCallLeftParams struct {
@@ -181,6 +230,8 @@ func (q *Queries) TalkCallLeft(ctx context.Context, arg TalkCallLeftParams) (Tal
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }
@@ -212,11 +263,49 @@ func (q *Queries) TalkCallNotice(ctx context.Context, arg TalkCallNoticeParams) 
 	return i, err
 }
 
+const talkCallNow = `-- name: TalkCallNow :one
+SELECT c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined, c.host_call, c.told_at, clock_timestamp()::timestamptz AS at FROM talk_calls c WHERE c.id = $1 AND c.room_id = $2
+`
+
+type TalkCallNowParams struct {
+	ID     int64
+	RoomID int64
+}
+
+type TalkCallNowRow struct {
+	TalkCall TalkCall
+	At       time.Time
+}
+
+// Calls in chats between servers (farcalls.go). A call as it is now, with
+// the time it was read, which orders what other servers are told.
+func (q *Queries) TalkCallNow(ctx context.Context, arg TalkCallNowParams) (TalkCallNowRow, error) {
+	row := q.db.QueryRow(ctx, talkCallNow, arg.ID, arg.RoomID)
+	var i TalkCallNowRow
+	err := row.Scan(
+		&i.TalkCall.ID,
+		&i.TalkCall.RoomID,
+		&i.TalkCall.StartSeq,
+		&i.TalkCall.KeySeq,
+		&i.TalkCall.StartedBy,
+		&i.TalkCall.Video,
+		&i.TalkCall.StartedAt,
+		&i.TalkCall.AnsweredAt,
+		&i.TalkCall.EndedAt,
+		&i.TalkCall.People,
+		&i.TalkCall.Joined,
+		&i.TalkCall.HostCall,
+		&i.TalkCall.ToldAt,
+		&i.At,
+	)
+	return i, err
+}
+
 const talkCallPeople = `-- name: TalkCallPeople :one
 UPDATE talk_calls SET people = $1::bigint[],
     ended_at = CASE WHEN cardinality($1::bigint[]) = 0 THEN now() END
 WHERE id = $2 AND ended_at IS NULL AND xmin::text = $3::text
-RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined
+RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at
 `
 
 type TalkCallPeopleParams struct {
@@ -243,6 +332,8 @@ func (q *Queries) TalkCallPeople(ctx context.Context, arg TalkCallPeopleParams) 
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }
@@ -251,7 +342,7 @@ const talkCallRoomFinished = `-- name: TalkCallRoomFinished :one
 UPDATE talk_calls c SET ended_at = now(), people = '{}'
 WHERE c.id = $1 AND c.ended_at IS NULL AND c.xmin::text = $2::text
     AND NOT EXISTS (SELECT FROM talk_breakouts b WHERE b.call_id = c.id)
-RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined
+RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined, c.host_call, c.told_at
 `
 
 type TalkCallRoomFinishedParams struct {
@@ -276,8 +367,39 @@ func (q *Queries) TalkCallRoomFinished(ctx context.Context, arg TalkCallRoomFini
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
+}
+
+const talkCallServers = `-- name: TalkCallServers :many
+SELECT DISTINCT r.calls_url FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
+LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id
+LEFT JOIN talk_contacts c ON c.user_id = m.user_id AND c.far_id = o.user_id
+WHERE m.user_id = $1 AND r.host <> '' AND r.calls_url <> '' AND (r.kind = 'group' OR c.state = 'accepted') ORDER BY 1 LIMIT 50
+`
+
+// Where the calls of the person's chats with other servers are carried:
+// the chats they are in now, a direct one only while both want it.
+func (q *Queries) TalkCallServers(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, talkCallServers, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var calls_url string
+		if err := rows.Scan(&calls_url); err != nil {
+			return nil, err
+		}
+		items = append(items, calls_url)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const talkCallSnapshot = `-- name: TalkCallSnapshot :one
@@ -300,8 +422,117 @@ func (q *Queries) TalkCallSnapshot(ctx context.Context, id int64) (TalkCallSnaps
 	return i, err
 }
 
+const talkCallStartedAt = `-- name: TalkCallStartedAt :one
+SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at FROM talk_calls WHERE room_id = $1 AND start_seq = $2
+`
+
+type TalkCallStartedAtParams struct {
+	RoomID   int64
+	StartSeq int64
+}
+
+func (q *Queries) TalkCallStartedAt(ctx context.Context, arg TalkCallStartedAtParams) (TalkCall, error) {
+	row := q.db.QueryRow(ctx, talkCallStartedAt, arg.RoomID, arg.StartSeq)
+	var i TalkCall
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.StartSeq,
+		&i.KeySeq,
+		&i.StartedBy,
+		&i.Video,
+		&i.StartedAt,
+		&i.AnsweredAt,
+		&i.EndedAt,
+		&i.People,
+		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
+	)
+	return i, err
+}
+
+const talkCallThere = `-- name: TalkCallThere :one
+SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at FROM talk_calls WHERE room_id = $1 AND host_call = $2::bigint
+`
+
+type TalkCallThereParams struct {
+	RoomID   int64
+	HostCall int64
+}
+
+// The copy of a call another server carries, by its number there.
+func (q *Queries) TalkCallThere(ctx context.Context, arg TalkCallThereParams) (TalkCall, error) {
+	row := q.db.QueryRow(ctx, talkCallThere, arg.RoomID, arg.HostCall)
+	var i TalkCall
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.StartSeq,
+		&i.KeySeq,
+		&i.StartedBy,
+		&i.Video,
+		&i.StartedAt,
+		&i.AnsweredAt,
+		&i.EndedAt,
+		&i.People,
+		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
+	)
+	return i, err
+}
+
+const talkCallTold = `-- name: TalkCallTold :one
+UPDATE talk_calls SET key_seq = greatest(key_seq, $1), answered_at = coalesce(answered_at, $2), ended_at = $3,
+    people = $4, joined = $5, told_at = $6
+WHERE id = $7 AND ended_at IS NULL AND told_at < $6
+RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at
+`
+
+type TalkCallToldParams struct {
+	KeySeq     int64
+	AnsweredAt *time.Time
+	EndedAt    *time.Time
+	People     []int64
+	Joined     []int64
+	ToldAt     *time.Time
+	ID         int64
+}
+
+// What was heard of it since. When it started and was answered stay as
+// first told.
+func (q *Queries) TalkCallTold(ctx context.Context, arg TalkCallToldParams) (TalkCall, error) {
+	row := q.db.QueryRow(ctx, talkCallTold,
+		arg.KeySeq,
+		arg.AnsweredAt,
+		arg.EndedAt,
+		arg.People,
+		arg.Joined,
+		arg.ToldAt,
+		arg.ID,
+	)
+	var i TalkCall
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.StartSeq,
+		&i.KeySeq,
+		&i.StartedBy,
+		&i.Video,
+		&i.StartedAt,
+		&i.AnsweredAt,
+		&i.EndedAt,
+		&i.People,
+		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
+	)
+	return i, err
+}
+
 const talkCallsAt = `-- name: TalkCallsAt :many
-SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined FROM talk_calls WHERE room_id = $1 AND start_seq = ANY($2::bigint[])
+SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at FROM talk_calls WHERE room_id = $1 AND start_seq = ANY($2::bigint[])
 `
 
 type TalkCallsAtParams struct {
@@ -332,6 +563,8 @@ func (q *Queries) TalkCallsAt(ctx context.Context, arg TalkCallsAtParams) ([]Tal
 			&i.EndedAt,
 			&i.People,
 			&i.Joined,
+			&i.HostCall,
+			&i.ToldAt,
 		); err != nil {
 			return nil, err
 		}
@@ -345,7 +578,7 @@ func (q *Queries) TalkCallsAt(ctx context.Context, arg TalkCallsAtParams) ([]Tal
 
 const talkCallsToCheck = `-- name: TalkCallsToCheck :many
 SELECT id, people, xmin::text AS revision FROM talk_calls
-WHERE ended_at IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500
+WHERE ended_at IS NULL AND host_call IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500
 `
 
 type TalkCallsToCheckRow struct {
@@ -378,14 +611,16 @@ func (q *Queries) TalkCallsToCheck(ctx context.Context) ([]TalkCallsToCheckRow, 
 const talkCallsUnanswered = `-- name: TalkCallsUnanswered :many
 UPDATE talk_calls c SET ended_at = now(), people = '{}'
 FROM talk_rooms r
-WHERE r.id = c.room_id AND r.kind = 'direct' AND c.ended_at IS NULL AND c.answered_at IS NULL
-    AND c.started_at < now() - make_interval(secs => $1::float8)
-RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined
+WHERE r.id = c.room_id AND c.ended_at IS NULL
+    AND (r.kind = 'direct' AND c.answered_at IS NULL AND c.started_at < now() - make_interval(secs => $1::float8)
+         OR c.host_call IS NOT NULL AND c.told_at < now() - interval '1 hour')
+RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined, c.host_call, c.told_at
 `
 
 // Direct calls nobody answered within the ring's time (talk.RingTimeout):
 // over, whatever the caller's device did. Ended here, so they ring on
-// nowhere.
+// nowhere. So are those of another server that said nothing of them for an
+// hour.
 func (q *Queries) TalkCallsUnanswered(ctx context.Context, ring float64) ([]TalkCall, error) {
 	rows, err := q.db.Query(ctx, talkCallsUnanswered, ring)
 	if err != nil {
@@ -407,6 +642,8 @@ func (q *Queries) TalkCallsUnanswered(ctx context.Context, ring float64) ([]Talk
 			&i.EndedAt,
 			&i.People,
 			&i.Joined,
+			&i.HostCall,
+			&i.ToldAt,
 		); err != nil {
 			return nil, err
 		}
@@ -416,6 +653,61 @@ func (q *Queries) TalkCallsUnanswered(ctx context.Context, ring float64) ([]Talk
 		return nil, err
 	}
 	return items, nil
+}
+
+const talkCopyCall = `-- name: TalkCopyCall :one
+INSERT INTO talk_calls (room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::bigint, $12)
+RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at
+`
+
+type TalkCopyCallParams struct {
+	RoomID     int64
+	StartSeq   int64
+	KeySeq     int64
+	StartedBy  *int64
+	Video      bool
+	StartedAt  time.Time
+	AnsweredAt *time.Time
+	EndedAt    *time.Time
+	People     []int64
+	Joined     []int64
+	HostCall   int64
+	ToldAt     *time.Time
+}
+
+func (q *Queries) TalkCopyCall(ctx context.Context, arg TalkCopyCallParams) (TalkCall, error) {
+	row := q.db.QueryRow(ctx, talkCopyCall,
+		arg.RoomID,
+		arg.StartSeq,
+		arg.KeySeq,
+		arg.StartedBy,
+		arg.Video,
+		arg.StartedAt,
+		arg.AnsweredAt,
+		arg.EndedAt,
+		arg.People,
+		arg.Joined,
+		arg.HostCall,
+		arg.ToldAt,
+	)
+	var i TalkCall
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.StartSeq,
+		&i.KeySeq,
+		&i.StartedBy,
+		&i.Video,
+		&i.StartedAt,
+		&i.AnsweredAt,
+		&i.EndedAt,
+		&i.People,
+		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
+	)
+	return i, err
 }
 
 const talkEndStaleCall = `-- name: TalkEndStaleCall :exec
@@ -431,7 +723,7 @@ func (q *Queries) TalkEndStaleCall(ctx context.Context, roomID int64) error {
 }
 
 const talkLiveCall = `-- name: TalkLiveCall :one
-SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined FROM talk_calls WHERE room_id = $1 AND ended_at IS NULL
+SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at FROM talk_calls WHERE room_id = $1 AND ended_at IS NULL
 `
 
 func (q *Queries) TalkLiveCall(ctx context.Context, roomID int64) (TalkCall, error) {
@@ -449,12 +741,14 @@ func (q *Queries) TalkLiveCall(ctx context.Context, roomID int64) (TalkCall, err
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }
 
 const talkLiveCallForUpdate = `-- name: TalkLiveCallForUpdate :one
-SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined FROM talk_calls WHERE room_id = $1 AND ended_at IS NULL FOR UPDATE
+SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at FROM talk_calls WHERE room_id = $1 AND ended_at IS NULL FOR UPDATE
 `
 
 // A meeting with no media yet: serialize ticket issue
@@ -474,12 +768,14 @@ func (q *Queries) TalkLiveCallForUpdate(ctx context.Context, roomID int64) (Talk
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }
 
 const talkLiveCallsOf = `-- name: TalkLiveCallsOf :many
-SELECT c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined FROM talk_members m JOIN talk_calls c ON c.room_id = m.room_id AND c.ended_at IS NULL
+SELECT c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined, c.host_call, c.told_at FROM talk_members m JOIN talk_calls c ON c.room_id = m.room_id AND c.ended_at IS NULL
 WHERE m.user_id = $1
 `
 
@@ -506,6 +802,8 @@ func (q *Queries) TalkLiveCallsOf(ctx context.Context, userID int64) ([]TalkCall
 			&i.EndedAt,
 			&i.People,
 			&i.Joined,
+			&i.HostCall,
+			&i.ToldAt,
 		); err != nil {
 			return nil, err
 		}
@@ -517,11 +815,25 @@ func (q *Queries) TalkLiveCallsOf(ctx context.Context, userID int64) ([]TalkCall
 	return items, nil
 }
 
+const talkSetCallsURL = `-- name: TalkSetCallsURL :exec
+UPDATE talk_rooms SET calls_url = $1 WHERE id = $2 AND host <> ''
+`
+
+type TalkSetCallsURLParams struct {
+	CallsUrl string
+	ID       int64
+}
+
+func (q *Queries) TalkSetCallsURL(ctx context.Context, arg TalkSetCallsURLParams) error {
+	_, err := q.db.Exec(ctx, talkSetCallsURL, arg.CallsUrl, arg.ID)
+	return err
+}
+
 const talkStartCall = `-- name: TalkStartCall :one
 INSERT INTO talk_calls (room_id, start_seq, key_seq, started_by, video)
 VALUES ($1, $2, $2, $3, $4)
 ON CONFLICT DO NOTHING
-RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined
+RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at
 `
 
 type TalkStartCallParams struct {
@@ -553,6 +865,8 @@ func (q *Queries) TalkStartCall(ctx context.Context, arg TalkStartCallParams) (T
 		&i.EndedAt,
 		&i.People,
 		&i.Joined,
+		&i.HostCall,
+		&i.ToldAt,
 	)
 	return i, err
 }

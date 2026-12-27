@@ -172,7 +172,6 @@ func TestTalkGroupsBetweenServers(t *testing.T) {
 	for what, r := range map[string]resp{
 		"renamed":   ana.do("PUT", roomPath(in, "/about"), map[string]any{"name": "Mine", "description": ""}),
 		"added":     ana.do("POST", roomPath(in, "/members"), map[string]any{"joiners": []map[string]any{{"user": bo.p.User}}}),
-		"called":    dan.do("POST", roomPath(at, "/calls"), map[string]any{"seq": 1}),
 		"asked":     cy.post(cin, plainBody(cin, cy.p.User, 1, 0, `{"v":1,"poll":{"question":"When?"}}`)),
 		"a sticker": cy.post(cin, plainBody(cin, cy.p.User, 1, 0, `{"v":1,"pic":{"id":0,"key":"","name":"x"},"sticker":{"id":1,"set":1}}`)),
 	} {

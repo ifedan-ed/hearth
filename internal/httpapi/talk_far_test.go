@@ -247,11 +247,10 @@ func TestTalkBetweenServers(t *testing.T) {
 	// What works between people of one server only.
 	for what, r := range map[string]resp{
 		"a pin":             dan.do("PUT", roomPath(at, "/pins/1"), nil),
-		"a call":            dan.do("POST", roomPath(at, "/calls"), map[string]any{"seq": 1}),
 		"the Copilot":       dan.do("PUT", roomPath(at, "/copilot"), map[string]any{"on": true}),
 		"a card":            dan.post(at, plainBody(at, dan.p.User, 1, 0, `{"v":1,"card":{"kind":"file","title":"Report.txt"}}`)),
 		"a card from there": ana.post(in, plainBody(in, ana.p.User, 1, 0, `{"v":1,"card":{"kind":"file","title":"Report.txt"}}`)),
-		"a call's notice":   ana.post(in, plainBody(in, ana.p.User, talk.KindNotice, 0, `{"v":1,"notice":"call"}`)),
+		"a notice":          ana.post(in, plainBody(in, ana.p.User, talk.KindNotice, 0, `{"v":1,"notice":"copilot","on":true}`)),
 	} {
 		if r.status != 409 || r.code() != "talk_only_here" {
 			t.Errorf("%s: %d %s", what, r.status, r.raw)

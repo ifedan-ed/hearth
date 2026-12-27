@@ -556,8 +556,11 @@ type RoomView struct {
 	// Elsewhere: one of those servers is the chat's own (servers.go), where
 	// a group is named and its people are added and taken out.
 	Elsewhere bool `json:"elsewhere,omitempty"`
-	// Far: people of other servers are in the room. Calls, polls, pins, bots,
-	// the Copilot and cards of anything but a file shared with everybody in
+	// Calls: in a room with people of other servers, that there can be calls
+	// in it (farcalls.go).
+	Calls bool `json:"calls,omitempty"`
+	// Far: people of other servers are in the room. Polls, pins, bots, the
+	// Copilot, a call's breakout rooms and cards of anything but a file shared with everybody in
 	// it are refused there (talk_only_here).
 	Far bool `json:"far,omitempty"`
 	// Sealing: an Encrypted chat with people of other servers, and what
@@ -656,6 +659,7 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 			v.Last = &Message{Room: r.ID, Seq: r.LastMsgSeq, Sender: r.LastSender, Kind: KindMessage, Gen: h.Generation, At: r.LastMsgAt, Body: r.LastBody}
 			want.add(r.ID, r.LastSender, r.LastBody)
 		}
+		v.Calls = r.Far && out.Calls && (r.Host == "" || r.CallsUrl != "")
 		if between := r.Far && !r.Standard; between {
 			v.Sealing = &Sealing{Host: s.hostName(r.Host), Room: r.HostRoom, Me: r.Number}
 			if r.Host == "" {

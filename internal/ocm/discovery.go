@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,24 @@ const TalkType = "hearth-talk"
 // TalkSealedType is a protocol of that type: this server takes Encrypted
 // chats too.
 const TalkSealedType = "hearth-talk-encrypted"
+
+// TalkCallsType is another: this server carries calls in its chats, and its
+// people can take part in those of others.
+const TalkCallsType = "hearth-talk-calls"
+
+// callsAddress is a name and perhaps a port, and nothing else.
+var callsAddress = regexp.MustCompile(`^wss://([a-z0-9-]+\.)+[a-z][a-z0-9-]*(:[0-9]{1,5})?$`)
+
+// CallsAddress is where a server carries its calls (its LiveKit) in the one
+// form that is taken from another server and put in a page's security
+// policy: wss://name[:port], in lower case. Anything else is "".
+func CallsAddress(address string) string {
+	address = strings.ToLower(address)
+	if len(address) > 255 || !callsAddress.MatchString(address) {
+		return ""
+	}
+	return address
+}
 
 // capSigned is the capability of a server that signs and checks requests.
 const capSigned = "http-sig"
@@ -104,7 +123,11 @@ func (s *Service) Document(old bool) Discovery {
 		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: name, ShareTypes: []string{"user"}, Protocols: protocols})
 	}
 	if s.talk && !old {
-		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: TalkType, ShareTypes: []string{"user"}, Protocols: map[string]any{TalkType: "/ocm/talk", TalkSealedType: "/ocm/talk"}})
+		protocols := map[string]any{TalkType: "/ocm/talk", TalkSealedType: "/ocm/talk"}
+		if s.calls {
+			protocols[TalkCallsType] = "/ocm/talk"
+		}
+		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: TalkType, ShareTypes: []string{"user"}, Protocols: protocols})
 	}
 	return d
 }

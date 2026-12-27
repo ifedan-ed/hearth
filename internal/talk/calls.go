@@ -71,6 +71,9 @@ type Call struct {
 	// People are in it now; Joined is everyone who was.
 	People []int64 `json:"people"`
 	Joined []int64 `json:"joined"`
+	// host is the call's number on the server that carries it, when that is
+	// another (farcalls.go).
+	host int64
 }
 
 func callOf(r store.TalkCall) Call {
@@ -78,6 +81,9 @@ func callOf(r store.TalkCall) Call {
 		AnsweredAt: r.AnsweredAt, EndedAt: r.EndedAt, People: r.People, Joined: r.Joined}
 	if r.StartedBy != nil {
 		c.StartedBy = *r.StartedBy
+	}
+	if r.HostCall != nil {
+		c.host = *r.HostCall
 	}
 	return c
 }
@@ -115,6 +121,11 @@ func (s *Service) StartCall(ctx context.Context, p Person, room, seq int64, vide
 	if err := s.checkNotice(ctx, q, p, room, seq, 0); err != nil {
 		return Joining{}, err
 	}
+	if r, err := q.TalkRoom(ctx, room); err != nil {
+		return Joining{}, orNoRoomIfMissing(err)
+	} else if r.Host != "" {
+		return s.enter(ctx, p, room, farAct{Do: "start", Seq: seq, Video: video})
+	}
 	if err := q.TalkEndStaleCall(ctx, room); err != nil {
 		return Joining{}, err
 	}
@@ -132,7 +143,8 @@ func (s *Service) StartCall(ctx context.Context, p Person, room, seq int64, vide
 		if err := q.TalkUnhideAll(ctx, room); err != nil {
 			return Joining{}, err
 		}
-		s.ring(ctx, p, c)
+		// An event to every member's tabs (the caller's other tabs too).
+		s.ringHere(ctx, c, s.tellCall(ctx, c, true, false))
 	} else {
 		s.answered(ctx, p, c)
 	}
@@ -152,6 +164,9 @@ func (s *Service) JoinCall(ctx context.Context, p Person, room, call int64) (Joi
 		return Joining{}, ErrNoCall
 	}
 	c := callOf(row)
+	if c.host != 0 {
+		return s.enter(ctx, p, room, farAct{Do: "join", Call: c.host})
+	}
 	s.answered(ctx, p, c)
 	return s.joining(ctx, p, c)
 }
@@ -167,7 +182,7 @@ func (s *Service) answered(ctx context.Context, p Person, c Call) {
 	if p.ID == c.StartedBy || slices.Contains(c.Joined, p.ID) {
 		return
 	}
-	s.phones([]int64{p.ID}, push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
+	s.phones(ctx, []int64{p.ID}, push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
 	s.heard(ctx, p, c.Room)
 }
 
@@ -193,7 +208,7 @@ func (s *Service) bellRead(ctx context.Context, user int64, link string, begins 
 
 func (s *Service) joining(ctx context.Context, p Person, c Call) (Joining, error) {
 	name := p.Username
-	if people, err := store.New(s.d.Pool).TalkPeople(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
+	if people, err := store.New(s.d.Pool).TalkNames(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
 		name = people[0].DisplayName
 	}
 	tok, err := s.d.LiveKit.JoinToken(c.ID, p.ID, name)
@@ -214,6 +229,10 @@ func (s *Service) CallKey(ctx context.Context, p Person, room, call, seq int64) 
 	}
 	if row.EndedAt != nil {
 		return Call{}, ErrNoCall
+	}
+	if row.HostCall != nil {
+		_, c, err := s.act(ctx, p, room, farAct{Do: "key", Call: *row.HostCall, Seq: seq})
+		return c, err
 	}
 	if !slices.Contains(row.People, p.ID) {
 		return Call{}, ErrBadCall
@@ -319,6 +338,10 @@ func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64, hun
 	if row.EndedAt != nil {
 		return callOf(row), nil
 	}
+	if row.HostCall != nil {
+		_, c, err := s.act(ctx, p, room, farAct{Do: "leave", Call: *row.HostCall, Page: !hungUp})
+		return c, err
+	}
 	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: p.ID, HungUp: hungUp})
 	if db.NotFound(err) {
 		// Ended meanwhile (the other hung up at the same moment).
@@ -348,6 +371,10 @@ func (s *Service) EndCall(ctx context.Context, side CallSide) (Call, error) {
 	if !side.host && !side.direct {
 		return Call{}, ErrNotHost
 	}
+	if side.call.HostCall != nil {
+		_, c, err := s.act(ctx, Person{ID: side.me}, side.call.RoomID, farAct{Do: "end", Call: *side.call.HostCall})
+		return c, err
+	}
 	row, err := store.New(s.d.Pool).TalkCallEnded(ctx, side.call.ID)
 	if db.NotFound(err) {
 		return callOf(side.call), nil
@@ -367,7 +394,10 @@ func (s *Service) ended(ctx context.Context, c Call) {
 	// joined. Never the starter's nor those of someone who answered, whose
 	// phones have all stopped (iOS must show a call for every VoIP push,
 	// so one here flashed an incoming call as the call ended).
-	s.phones(ringingStill(members, c), push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), State: push.CallEnd})
+	s.phones(ctx, ringingStill(members, c), push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), State: push.CallEnd})
+	if c.host != 0 {
+		return // carried elsewhere
+	}
 	if err := s.d.LiveKit.deleteRoom(ctx, c.ID); err != nil {
 		s.d.Log.Warn("talk: call's room not closed", "call", c.ID, "err", err)
 	}
@@ -546,7 +576,7 @@ func (s *Service) leftRoom(ctx context.Context, room, uid int64) {
 		return
 	}
 	row, err := store.New(s.d.Pool).TalkLiveCall(ctx, room)
-	if err != nil {
+	if err != nil || row.HostCall != nil {
 		return
 	}
 	if err := s.d.LiveKit.removeParticipant(ctx, row.ID, uid); err != nil {
@@ -556,26 +586,25 @@ func (s *Service) leftRoom(ctx context.Context, room, uid int64) {
 	s.tellCall(ctx, callOf(row), false, true)
 }
 
-// ring tells the room a call started: an event to every member's tabs (the
-// caller's other tabs too), and a notification to the others in a room
-// small enough (ringMembers).
-func (s *Service) ring(ctx context.Context, p Person, c Call) {
-	members := s.tellCall(ctx, c, true, false)
+// ringHere notifies the people of this server among a call's members, but
+// for who started it or was in it, in a room small enough (ringMembers).
+func (s *Service) ringHere(ctx context.Context, c Call, members []int64) {
 	if len(members) > ringMembers+1 {
 		return
 	}
-	name := p.Username
-	if people, err := store.New(s.d.Pool).TalkPeople(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
-		name = people[0].DisplayName
-	}
-	others := make([]int64, 0, len(members))
-	for _, m := range members {
-		if m != p.ID {
-			others = append(others, m)
+	q := store.New(s.d.Pool)
+	name := starter(ctx, q, c)
+	far := map[int64]bool{}
+	if r, err := q.TalkRoom(ctx, c.Room); err == nil && r.Far {
+		if there, err := q.TalkFarMembers(ctx, c.Room); err == nil {
+			for _, m := range there {
+				far[m.UserID] = m.Kind == "remote"
+			}
 		}
 	}
+	others := slices.DeleteFunc(ringingStill(members, c), func(m int64) bool { return far[m] })
 	// Hearth Talk on their phones rings like a phone call, closed or not.
-	s.phones(others, push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), Video: c.Video, State: push.CallRing})
+	s.phones(ctx, others, push.Call{Room: c.Room, Call: c.ID, Caller: s.callName(ctx, c), Video: c.Video, State: push.CallRing})
 	if s.d.Notify == nil {
 		return
 	}
@@ -602,8 +631,13 @@ func (s *Service) callName(ctx context.Context, c Call) string {
 	if r, err := q.TalkRoom(ctx, c.Room); err == nil && r.Kind != "direct" && r.Name != "" {
 		return r.Name
 	}
-	if people, err := q.TalkPeople(ctx, []int64{c.StartedBy}); err == nil && len(people) == 1 {
-		return cmp.Or(people[0].DisplayName, people[0].Username)
+	return starter(ctx, q, c)
+}
+
+// starter is the name of who started a call, here or on another server.
+func starter(ctx context.Context, q *store.Queries, c Call) string {
+	if people, err := q.TalkNames(ctx, []int64{c.StartedBy}); err == nil && len(people) == 1 {
+		return cmp.Or(people[0].DisplayName, addressIn(people[0].Username), people[0].Username)
 	}
 	return ""
 }
@@ -621,10 +655,14 @@ func ringingStill(members []int64, c Call) []int64 {
 }
 
 // phones sends a call's state to people's Talk apps, when push is there.
-func (s *Service) phones(users []int64, c push.Call) {
-	if s.d.Phones != nil && len(users) > 0 {
-		s.d.Phones.Call(users, c)
+func (s *Service) phones(ctx context.Context, users []int64, c push.Call) {
+	if s.d.Phones == nil || len(users) == 0 {
+		return
 	}
+	if r, err := store.New(s.d.Pool).TalkRoom(context.WithoutCancel(ctx), c.Room); err == nil {
+		c.Between = between(r)
+	}
+	s.d.Phones.Call(users, c)
 }
 
 // SetPhones replaces where calls ring phones: tests record it.
@@ -641,6 +679,7 @@ func (s *Service) tellCall(ctx context.Context, c Call, ring, rekey bool) []int6
 		return nil
 	}
 	s.publish(ctx, members, event{T: "call", Room: c.Room, Call: &c, Ring: ring, Rekey: rekey})
+	s.tellFarCall(ctx, c, ring, rekey, 0)
 	return members
 }
 
@@ -666,6 +705,13 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 	}
 	c := callOf(row)
 	s.heard(ctx, p, room)
+	if c.host != 0 {
+		// Their other phones first: the host's word that it is over would be
+		// a missed call to them.
+		s.phones(ctx, []int64{p.ID}, push.Call{Room: room, Call: call, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
+		_, _, err := s.act(ctx, p, room, farAct{Do: "decline", Call: c.host})
+		return err
+	}
 	if c.AnsweredAt == nil && s.d.LiveKit != nil {
 		r, err := q.TalkRoom(ctx, room)
 		if err != nil {
@@ -679,7 +725,8 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 					return err
 				}
 				s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
-				s.phones(ringingStill(members, c), push.Call{Room: room, Call: call, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
+				s.tellFarCall(ctx, c, false, false, p.ID)
+				s.phones(ctx, ringingStill(members, c), push.Call{Room: room, Call: call, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
 				if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
 					s.d.Log.Warn("talk: call's room not closed", "call", call, "err", err)
 				}
@@ -696,10 +743,11 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 		return err
 	}
 	s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
+	s.tellFarCall(ctx, c, false, false, p.ID)
 	// Declined on one device: the person's others stop ringing. Dealt with
 	// on another device is what "answered" says to them; "end" would leave
 	// a missed call on each.
-	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
+	s.phones(ctx, []int64{p.ID}, push.Call{Room: room, Call: call, Caller: s.callName(ctx, c), State: push.CallAnswered, But: p.Session})
 	return nil
 }
 

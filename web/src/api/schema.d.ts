@@ -19894,6 +19894,7 @@ export interface components {
             appLock?: number;
             apps: components["schemas"]["App"][];
             backupCodes?: string[];
+            callServers?: string[];
             confirmed: boolean;
             copilot: boolean;
             csrf?: string;
@@ -30437,6 +30438,7 @@ export interface components {
         };
         TalkRoomView: {
             call?: components["schemas"]["TalkCall"];
+            calls?: boolean;
             /** Format: int64 */
             cleared?: number;
             copilot: boolean;

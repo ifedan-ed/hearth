@@ -292,7 +292,7 @@ func (q *Queries) TalkCreateGroup(ctx context.Context, arg TalkCreateGroupParams
 }
 
 const talkCreateRoom = `-- name: TalkCreateRoom :one
-INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, $6, NOT $6::boolean) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev
+INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, $6, NOT $6::boolean) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url
 `
 
 type TalkCreateRoomParams struct {
@@ -340,6 +340,7 @@ func (q *Queries) TalkCreateRoom(ctx context.Context, arg TalkCreateRoomParams) 
 		&i.HostRoom,
 		&i.Far,
 		&i.Rev,
+		&i.CallsUrl,
 	)
 	return i, err
 }
@@ -1607,7 +1608,7 @@ func (q *Queries) TalkRequestKeys(ctx context.Context, userID int64) ([]int64, e
 }
 
 const talkRoom = `-- name: TalkRoom :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev FROM talk_rooms WHERE id = $1
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url FROM talk_rooms WHERE id = $1
 `
 
 func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1638,6 +1639,7 @@ func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
 		&i.HostRoom,
 		&i.Far,
 		&i.Rev,
+		&i.CallsUrl,
 	)
 	return i, err
 }
@@ -1665,7 +1667,7 @@ func (q *Queries) TalkRoomCopilot(ctx context.Context, id int64) (bool, error) {
 }
 
 const talkRoomForUpdate = `-- name: TalkRoomForUpdate :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev FROM talk_rooms WHERE id = $1 FOR UPDATE
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url FROM talk_rooms WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1696,6 +1698,7 @@ func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, er
 		&i.HostRoom,
 		&i.Far,
 		&i.Rev,
+		&i.CallsUrl,
 	)
 	return i, err
 }
@@ -1774,7 +1777,7 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       r.far, (r.host <> '')::boolean AS elsewhere, coalesce(fc.state, '')::text AS far_state, r.host, r.host_room,
+       r.far, (r.host <> '')::boolean AS elsewhere, coalesce(fc.state, '')::text AS far_state, r.host, r.host_room, r.calls_url,
        (CASE WHEN r.host = '' THEN m.user_id ELSE coalesce((SELECT nr.number FROM talk_numbers nr WHERE nr.room_id = r.id AND nr.user_id = m.user_id), 0) END)::bigint AS number,
        coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted, m.cleared_seq, m.unread_mark,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
@@ -1836,6 +1839,7 @@ type TalkRoomListRow struct {
 	FarState        string
 	Host            string
 	HostRoom        int64
+	CallsUrl        string
 	Number          int64
 	PeerDisplayName string
 	PeerRead        int64
@@ -1899,6 +1903,7 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.FarState,
 			&i.Host,
 			&i.HostRoom,
+			&i.CallsUrl,
 			&i.Number,
 			&i.PeerDisplayName,
 			&i.PeerRead,

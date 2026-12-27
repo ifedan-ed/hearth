@@ -600,6 +600,12 @@ A group that was made on another server has `elsewhere: true`. Its name,
 picture and members are changed there; here those calls answer 409
 `talk_only_here`, but for leaving.
 
+A chat with `far: true` has `calls: true` when there can be calls in it. The
+requests are those of any call; the server the chat was started on carries
+it, and the answer has that server's address (`url`) and token. Errors:
+`talk_no_calls_there` (the other server has no calls), `talk_server_away`,
+and for breakout rooms `talk_only_here`.
+
 To send a file of Files in a chat with `far: true`, share it with every
 member first. For a `username` that begins with `@`, that is
 `POST /api/v1/shares` with `"type": "remote"` and the address as `with`. Put

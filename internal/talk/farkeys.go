@@ -137,10 +137,13 @@ func (s *Service) sendFarSealed(ctx context.Context, p Person, room int64, f sto
 	switch {
 	case !ok || media != "" && !MediaKinds[media]:
 		return Sent{}, ErrBadMessage
-	case h.Kind == KindNotice:
-		return Sent{}, ErrOnlyHere
 	case f.State == "asked":
 		return Sent{}, ErrNotYet
+	}
+	if h.Kind == KindNotice && h.Ref == 0 {
+		if err := s.mayCall(ctx, room, f); err != nil {
+			return Sent{}, err
+		}
 	}
 	at, err := s.seatOf(ctx, room, p.ID)
 	if err != nil {
@@ -263,8 +266,8 @@ func (s *Service) saidSealed(ctx context.Context, far store.TalkFarPersonRow, in
 	switch {
 	case !ok || in.Message.Media != "" && !MediaKinds[in.Message.Media]:
 		return nil, ErrBadMessage
-	case h.Kind == KindNotice:
-		return nil, ErrOnlyHere
+	case h.Kind == KindNotice && s.d.LiveKit == nil:
+		return nil, ErrCallsOff
 	}
 	if _, err := s.farSenderKey(ctx, far, h.SenderPgen); err != nil {
 		return nil, err
@@ -644,7 +647,7 @@ func (s *Service) takeWraps(ctx context.Context, q *store.Queries, room int64, w
 // before it (last).
 func (s *Service) takeSealedMessage(ctx context.Context, q *store.Queries, r store.TalkRoom, number int64, m farMessage, n sealedNews, last int32) (*farNews, error) {
 	h, ok := ParseMessage(m.Body)
-	if !ok || h.Room != number || h.Kind == KindNotice || h.Generation < last || m.Media != "" && !MediaKinds[m.Media] {
+	if !ok || h.Room != number || h.Generation < last || m.Media != "" && !MediaKinds[m.Media] {
 		return nil, nil
 	}
 	from := n.ids[m.From]

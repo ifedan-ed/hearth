@@ -89,7 +89,7 @@ DELETE FROM talk_rooms WHERE id = $1 AND kind = 'direct' AND far;
 -- it is numbered and how far it goes; for a direct one, the other person
 -- and how the two stand (a group's people were all asked before).
 -- name: TalkFarChat :one
-SELECT r.kind, r.standard, r.gen, r.host, r.host_room, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
+SELECT r.kind, r.standard, r.gen, r.host, r.host_room, r.calls_url, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
        (CASE WHEN r.kind = 'group' THEN 'accepted' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
 FROM talk_rooms r JOIN talk_members me ON me.room_id = r.id AND me.user_id = @user_id
 LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> @user_id

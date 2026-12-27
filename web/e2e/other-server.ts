@@ -9,6 +9,7 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { callHost, type Act } from './other-calls'
 
 export async function otherServer(more: Record<string, (body: string, bytes: Buffer) => unknown> = {}, described: (address: string) => object = () => ({})) {
   let address = ''
@@ -71,13 +72,15 @@ export async function talkServer(hearth: string) {
   const t = { away: false, messages: [] as FarMessage[], files: [] as Buffer[], room: Math.floor(Math.random() * 1e9) + 1 }
   const wire = (from: string, payload: object): FarMessage => ({ seq: t.messages.length + 1, num: t.messages.length + 1, at: new Date().toISOString(), from, kind: 1,
     client: Buffer.from(createHash('sha256').update(String(Math.random())).digest().subarray(0, 16)).toString('base64'), payload: Buffer.from(JSON.stringify({ v: 1, ...payload })).toString('base64') })
-  const update = (after: number) => ({ server: other.address, room: t.room, after, messages: t.messages.slice(after) })
+  const calls = callHost()
+  const update = (after: number) => ({ server: other.address, room: t.room, after, messages: t.messages.slice(after), ...calls.told() })
   const other = await otherServer({
     '/ocm/jwks': jwks,
     '/ocm/talk/say': (body) => {
       if (t.away) return false
-      const { room, from, after, message } = JSON.parse(body) as { room: number; from: string; after: number; message?: Omit<FarMessage, 'seq' | 'num' | 'at' | 'from'> }
+      const { room, from, after, message, call } = JSON.parse(body) as { room: number; from: string; after: number; message?: Omit<FarMessage, 'seq' | 'num' | 'at' | 'from'>; call?: Act }
       if (room !== t.room) return {} // the group's: nothing new
+      if (call) return { token: calls.act(from, call), update: update(after) }
       if (!message) return { update: update(after) }
       let m = t.messages.find((x) => x.client === message.client)
       const again = !!m
@@ -98,7 +101,17 @@ export async function talkServer(hearth: string) {
   }, hearthTalk({ 'hearth-talk': '/ocm/talk' }))
   const ana = `ana@${other.address}`
   return {
-    ...other, ana, state: t,
+    ...other, ana, state: t, calls,
+    // call has Ana call, with the key in the call's notice; told says how
+    // the call is now.
+    call: async (key: Buffer) => {
+      const after = t.messages.length
+      t.messages.push({ ...wire(ana, { notice: 'call', key: key.toString('base64') }), kind: 5 })
+      calls.act(ana, { do: 'start', seq: after + 1 })
+      const u = update(after)
+      await post('/talk/update', { ...u, call: { ...u.call, ring: true } })
+    },
+    told: () => post('/talk/update', update(t.messages.length)),
     // ask has Ana ask somebody here to chat.
     ask: (to: string, name = 'Ana Sousa', from = ana) => post('/shares', { shareWith: `${to}@${hearth}`, name: 'Chat', providerId: String(t.room), owner: from, ownerDisplayName: name,
       sender: from, senderDisplayName: name, shareType: 'user', resourceType: 'hearth-talk', protocol: { name: 'hearth-talk', 'hearth-talk': { account: from } } }),

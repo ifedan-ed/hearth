@@ -78,6 +78,8 @@ export type Way = {
   // Only chats have key notices, and they belong to this call attempt.
   talk?: Talk
   leave(c: Call, page: boolean): Promise<unknown> | void
+  // elsewhere: another server carries the call (elsewhere.ts).
+  elsewhere?: boolean
   // resume names the call in the tab's memory for a reload ("chat:<room>",
   // "meet:<token>").
   resume: string
@@ -273,6 +275,9 @@ export function enter(o: { room: number; video: boolean; call?: Call }, ctl: Ctl
   const chat = talk.roomOf(o.room)
   const title = chat ? (chat.kind === 'direct' ? chat.peer?.displayName || chat.peer?.username || 'Call' : chat.name || 'Call') : 'Call'
   const by = chatWay(talk, o, title, chat?.kind === 'direct', ctl)
+  by.elsewhere = chat?.elsewhere
+  // The chat's own server alone could split it.
+  if (chat?.far) by.breakouts = undefined
   by.restore = restore
   return enterBy(o.room, o.video, by, o.call)
 }
@@ -399,6 +404,16 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
     receiveCall(j.call)
     if (by.restore && by.restore.call !== j.call.id) return end('The call ended')
     setLayer({ inCall: j.call.id })
+    if (by.elsewhere) {
+      const { reach } = await import('./elsewhere')
+      if (way !== by) return
+      // The page loading again for this is nobody leaving: a call that
+      // nobody has answered yet would be over.
+      removeEventListener('pagehide', leaveOnHide)
+      await reach(j.url, { way: by.resume, call: j.call.id, room, video, at: Date.now(), ...want }, !!by.restore)
+      if (way !== by) return
+      addEventListener('pagehide', leaveOnHide)
+    }
     await open(j, key, {})
     if (way !== by) return
     set({ phase: 'in', since: Date.now() })
@@ -923,8 +938,9 @@ export async function onEvent(ev: TalkEvent) {
 // it is this device that seals the new key.
 function lowestHere(): boolean {
   if (!lk) return false
-  const ids = [...lk.remoteParticipants.values()].map((p: RemoteParticipant) => Number(p.identity))
-  return ids.every((id) => id > me())
+  // By LiveKit's names: in a chat between servers those are its host's.
+  const mine = Number(lk.localParticipant.identity)
+  return [...lk.remoteParticipants.values()].every((p: RemoteParticipant) => Number(p.identity) > mine)
 }
 
 async function rekey(c: Call, by: Way, talk: Talk) {

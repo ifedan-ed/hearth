@@ -198,7 +198,7 @@ export default function Talk({ boot, path }: ScreenProps) {
         <section className="talk-room-col" aria-label={room ? roomName(room) : 'Chat'}>
           {failed ? null : threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={ready} /></Suspense>
             : link ? <Suspense fallback={<Loading />}>{ready ? <JoinLink token={link} /> : <Loading />}</Suspense>
-            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest && !room.far} calls={st.calls && !room.far} /> : roomId ? ready ? <NoAccess what="chat" /> : <Loading />
+            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest && !room.far} calls={st.calls && (!room.far || room.calls)} /> : roomId ? ready ? <NoAccess what="chat" /> : <Loading />
               : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
         </section>
       </div>

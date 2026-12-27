@@ -91,7 +91,7 @@ RETURNING *;
 -- The calls the sweep asks LiveKit about: going on for a while.
 -- name: TalkCallsToCheck :many
 SELECT id, people, xmin::text AS revision FROM talk_calls
-WHERE ended_at IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500;
+WHERE ended_at IS NULL AND host_call IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500;
 
 -- Remember the row version across the LiveKit requests only. A device
 -- switch writes a new row even when the same names remain on the call.
@@ -119,10 +119,55 @@ RETURNING *;
 
 -- Direct calls nobody answered within the ring's time (talk.RingTimeout):
 -- over, whatever the caller's device did. Ended here, so they ring on
--- nowhere.
+-- nowhere. So are those of another server that said nothing of them for an
+-- hour.
 -- name: TalkCallsUnanswered :many
 UPDATE talk_calls c SET ended_at = now(), people = '{}'
 FROM talk_rooms r
-WHERE r.id = c.room_id AND r.kind = 'direct' AND c.ended_at IS NULL AND c.answered_at IS NULL
-    AND c.started_at < now() - make_interval(secs => @ring::float8)
+WHERE r.id = c.room_id AND c.ended_at IS NULL
+    AND (r.kind = 'direct' AND c.answered_at IS NULL AND c.started_at < now() - make_interval(secs => @ring::float8)
+         OR c.host_call IS NOT NULL AND c.told_at < now() - interval '1 hour')
 RETURNING c.*;
+
+-- Calls in chats between servers (farcalls.go). A call as it is now, with
+-- the time it was read, which orders what other servers are told.
+-- name: TalkCallNow :one
+SELECT sqlc.embed(c), clock_timestamp()::timestamptz AS at FROM talk_calls c WHERE c.id = $1 AND c.room_id = $2;
+
+-- The copy of a call another server carries, by its number there.
+-- name: TalkCallThere :one
+SELECT * FROM talk_calls WHERE room_id = @room_id AND host_call = @host_call::bigint;
+
+-- name: TalkCallStartedAt :one
+SELECT * FROM talk_calls WHERE room_id = $1 AND start_seq = $2;
+
+-- name: TalkCopyCall :one
+INSERT INTO talk_calls (room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at)
+VALUES (@room_id, @start_seq, @key_seq, @started_by, @video, @started_at, @answered_at, @ended_at, @people, @joined, @host_call::bigint, @told_at)
+RETURNING *;
+
+-- What was heard of it since. When it started and was answered stay as
+-- first told.
+-- name: TalkCallTold :one
+UPDATE talk_calls SET key_seq = greatest(key_seq, @key_seq), answered_at = coalesce(answered_at, @answered_at), ended_at = @ended_at,
+    people = @people, joined = @joined, told_at = @told_at
+WHERE id = @id AND ended_at IS NULL AND told_at < @told_at
+RETURNING *;
+
+-- The copies still going on after a while, with somebody here in the chat
+-- to ask the host for.
+-- name: TalkCallCopies :many
+SELECT DISTINCT ON (c.id) c.id, c.room_id, c.host_call::bigint AS host_call, m.user_id
+FROM talk_calls c JOIN talk_members m ON m.room_id = c.room_id JOIN users u ON u.id = m.user_id AND u.kind <> 'remote'
+WHERE c.ended_at IS NULL AND c.host_call IS NOT NULL AND c.started_at < now() - interval '1 minute' ORDER BY c.id LIMIT 500;
+
+-- name: TalkSetCallsURL :exec
+UPDATE talk_rooms SET calls_url = @calls_url WHERE id = @id AND host <> '';
+
+-- Where the calls of the person's chats with other servers are carried:
+-- the chats they are in now, a direct one only while both want it.
+-- name: TalkCallServers :many
+SELECT DISTINCT r.calls_url FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
+LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id
+LEFT JOIN talk_contacts c ON c.user_id = m.user_id AND c.far_id = o.user_id
+WHERE m.user_id = $1 AND r.host <> '' AND r.calls_url <> '' AND (r.kind = 'group' OR c.state = 'accepted') ORDER BY 1 LIMIT 50;

@@ -11,11 +11,10 @@
 // leaving (which in a direct chat ends it for both), the call's line in
 // the chat. A call between Chromium and Firefox. And every way a call
 // ends. Screenshots c0-c6, ce0-ce3.
-import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { chromium, devices, expect, firefox, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { chromeArgs, firefoxPrefs, framesOf, inApp, openTalk, person, soundLevel, startWith } from './calls'
+import { chromeArgs, firefoxPrefs, framesOf, inApp, openTalk, outside, person, soundLevel, startWith, token } from './calls'
 import { isPhone, makeUser, shot, unique } from './helpers'
 
 test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs the calls (a real LiveKit)')
@@ -28,36 +27,6 @@ test.afterAll(async () => {
   await chrome?.close()
 })
 
-// token signs a LiveKit token with the test server's key pair: an
-// outsider let into the call's LiveKit room, as a server that leaked its
-// room would let them in. They never get the call's key. Hidden, the
-// others in the call are not told of them.
-function token(room: string, identity: string, canPublish = false, hidden = false) {
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
-  const now = Math.floor(Date.now() / 1000)
-  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'e2e-calls', sub: identity, nbf: now - 10, exp: now + 600, video: { room, roomJoin: true, canSubscribe: true, canPublish, hidden } })}`
-  return `${body}.${createHmac('sha256', process.env.E2E_CALLS_SECRET!).update(body).digest('base64url')}`
-}
-
-// outside is a page with LiveKit's own client and nothing of Hearth's.
-// Served from localhost, so WebCrypto is there; port 9 answers nothing:
-// the page comes from the route.
-async function outside() {
-  const req = createRequire(import.meta.url)
-  const umd = readFileSync(req.resolve('livekit-client').replace(/livekit-client\.esm\.mjs$/, 'livekit-client.umd.js'))
-  const worker = readFileSync(req.resolve('livekit-client').replace(/livekit-client\.esm\.mjs$/, 'livekit-client.e2ee.worker.js'))
-  const ctx = await chrome.newContext()
-  const page = await ctx.newPage()
-  await page.route('http://localhost:9/**', (r) => {
-    const u = new URL(r.request().url())
-    if (u.pathname === '/lk.js') return r.fulfill({ body: umd, contentType: 'text/javascript' })
-    if (u.pathname === '/e2ee.js') return r.fulfill({ body: worker, contentType: 'text/javascript' })
-    return r.fulfill({ body: '<!doctype html><title>outsider</title><script src="/lk.js"></script>', contentType: 'text/html' })
-  })
-  await page.goto('http://localhost:9/')
-  return { ctx, page }
-}
-
 // listener joins the call's LiveKit room with no encryption at all and
 // looks at every frame as it arrives, before any decoder. read() gives how
 // many were encrypted, and those that were not. LiveKit's worker ends each
@@ -67,7 +36,7 @@ async function outside() {
 // picture of 8 by 8, and silence. The listener is hidden: to the two
 // in the call it stays a call of two.
 async function listener(room: string) {
-  const { ctx, page } = await outside()
+  const { ctx, page } = await outside(chrome)
   await page.evaluate(async ({ url, tok }) => {
     const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
     const heard = { encrypted: { audio: 0, video: 0 }, clear: [] as string[] }
@@ -103,12 +72,12 @@ async function listener(room: string) {
 // out: the black 2 by 2 Chromium draws itself when a track ends, now and
 // then before the page is done, and the server's 8 by 8 (see listener).
 async function outsider(room: string) {
-  const { ctx, page } = await outside()
+  const { ctx, page } = await outside(chrome)
   const got = await page.evaluate(async ({ url, tok }) => {
     const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
     const keys = new LK.ExternalE2EEKeyProvider()
     await keys.setKey(crypto.getRandomValues(new Uint8Array(32)).buffer)
-    const room = new LK.Room({ encryption: { keyProvider: keys, worker: new Worker('/e2ee.js') } })
+    const room = new LK.Room({ encryption: { keyProvider: keys, worker: (window as unknown as { e2eeWorker(): Worker }).e2eeWorker() } })
     let errors = 0
     room.on(LK.RoomEvent.EncryptionError, () => errors++)
     await room.setE2EEEnabled(true)
@@ -288,6 +257,7 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   console.log(`outsider: ${JSON.stringify(out)}, listener: ${JSON.stringify(heard)}`)
   expect(out.bytes).toBeGreaterThan(10_000)
   expect(out.pictures).toEqual([])
+  expect(out.errors, 'it tried the wrong key').toBeGreaterThan(0)
   expect(heard.encrypted.video).toBeGreaterThan(50)
   expect(heard.encrypted.audio).toBeGreaterThan(50)
   expect(heard.clear).toEqual([])

@@ -583,6 +583,7 @@ var talkFar = map[string]bool{
 	"talk-thread": true, "talk-thread-read": true, "talk-media-page": true, "talk-pins": true, "talk-calls": true, "talk-link-preview": true,
 	"talk-schedule": true, "talk-scheduled": true, "talk-schedule-edit": true, "talk-schedule-now": true, "talk-schedule-delete": true,
 	"talk-copilot-draft": true, "talk-copilot-ask": true, "talk-put-attachment": true, "talk-attachment": true, "talk-remove-member": true,
+	"talk-call-start": true, "talk-call-join": true, "talk-call-key": true, "talk-call-decline": true, "talk-call-leave": true, "talk-call-end": true,
 }
 
 // talkFarOwn are those that work besides on the server the chat was

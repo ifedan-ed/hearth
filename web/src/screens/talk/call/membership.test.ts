@@ -2,10 +2,11 @@
 // numbered stand-in so each connection can report which one it received.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Room as Chat } from '../store'
-import { enterBy, getLive, hangUp, hearSound, moveTo, onEvent, relay, type Talk, type Way } from './live'
+import { enterBy, getLive, hangUp, hearSound, lkRoom, moveTo, onEvent, relay, type Talk, type Way } from './live'
 
 const calls = vi.hoisted(() => ({
   rooms: [] as Array<{ token: string; notices: number[] }>,
+  identity: '1',
   api: vi.fn(), send: vi.fn(), connecting: vi.fn(),
   play: vi.fn(), playbackChanged: () => {}, create: vi.fn(), publish: vi.fn(),
 }))
@@ -23,6 +24,7 @@ vi.mock('livekit-client', () => ({
     state = 'disconnected'
     remoteParticipants = new Map()
     localParticipant = {
+      identity: calls.identity,
       trackPublications: new Map(), publishData: calls.send, getTrackPublication: () => undefined,
       createTracks: calls.create, publishTrack: calls.publish,
     }
@@ -260,4 +262,21 @@ it('drops an unconfirmed notice and a ticket for another call', async () => {
   await moveTo({ ...side, call: { ...call, id: 4 } }, 1)
   expect(getLive()?.part).toBe(0)
   expect(calls.rooms).toEqual([{ token: 'main', notices: [3] }])
+})
+
+it('leaves the next key to whoever has the lowest number in the call, which need not be the one here', async () => {
+  calls.identity = '9'
+  const a = chat()
+  await a.start()
+  lkRoom()!.remoteParticipants.set('5', { identity: '5' } as never)
+  await heard(4, true)
+  expect(a.sendCallNotice).not.toHaveBeenCalled()
+  await hangUp()
+  calls.identity = '3'
+  const b = chat()
+  await b.start()
+  lkRoom()!.remoteParticipants.set('5', { identity: '5' } as never)
+  await heard(4, true)
+  expect(b.sendCallNotice).toHaveBeenCalledExactlyOnceWith(2, 3, { notice: 'callkey', n: 5 })
+  calls.identity = '1'
 })

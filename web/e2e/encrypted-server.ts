@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { initSync, WasmTalk } from '../src/crypt/pkg/hearth_crypt_wasm.js'
 import { sealingNumber } from '../src/screens/talk/farnumbers'
+import { callHost, type Act } from './other-calls'
 import { hearthTalk, otherServer, signing } from './other-server'
 
 type Wrap = { gen?: number; to: string; wrap: string }
@@ -49,7 +50,8 @@ export async function encryptedServer(hearth: string) {
     ring.openGeneration(bytes(mine.wrap), t.number, g.gen, g.number, g.pgen, bytes(g.commitment), bytes(g.signature))
     t.gen = g.gen
   }
-  const update = (after: number) => ({ server: other.address, room: t.room, after, gen: t.gen, keys: t.wraps.length, generations: t.generations, wraps: t.wraps, messages: t.messages.slice(after),
+  const calls = callHost()
+  const update = (after: number) => ({ server: other.address, room: t.room, after, ...calls.told(), gen: t.gen, keys: t.wraps.length, generations: t.generations, wraps: t.wraps, messages: t.messages.slice(after),
     members: [{ address: ana, displayName: 'Ana Sousa', read: 0, number: t.me }, { address: benAt, displayName: '', read: 0, number: t.ben }] })
   const other = await otherServer({
     '/ocm/jwks': jwks,
@@ -57,12 +59,13 @@ export async function encryptedServer(hearth: string) {
       ? [{ address: ana, account: ana, displayName: 'Ana Sousa', keys: [{ pgen: 1, public: id.public }] }] : [] }),
     '/ocm/talk/say': (body) => {
       if (t.away) return false
-      const { from, after, message, generation: g } = JSON.parse(body) as { from: string; after: number; message?: Omit<Message, 'seq' | 'num' | 'at' | 'from'>; generation?: Generation }
+      const { from, after, message, generation: g, call } = JSON.parse(body) as { from: string; after: number; message?: Omit<Message, 'seq' | 'num' | 'at' | 'from'>; generation?: Generation; call?: Act }
       if (g) {
         take(g, g.wraps!)
         t.wraps.push(...g.wraps!.filter((w) => w.to === from).map((w) => ({ ...w, gen: g.gen })))
         t.generations.push({ ...g, from, wraps: undefined })
       }
+      if (call) return { token: calls.act(from, call), update: update(after) }
       if (!message) return { update: update(after) }
       let m = t.messages.find((x) => x.client === message.client)
       const again = !!m
@@ -90,7 +93,9 @@ export async function encryptedServer(hearth: string) {
     return { kind: 1, client: text64(client), body: text64(ring.seal(1, t.number, t.gen, 0, client, new TextEncoder().encode(JSON.stringify({ v: 1, ...payload })))) }
   }
   return {
-    ...other, ana, state: t,
+    ...other, ana, state: t, calls,
+    // told says how the call is now.
+    told: () => post('/talk/update', update(t.messages.length)),
     // ask has Ana ask somebody here for an Encrypted chat.
     ask: async (to: string) => {
       benAt = `${to}@${hearth}`

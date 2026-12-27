@@ -99,7 +99,11 @@ type Boot struct {
 	// not a guest). It is the header's panel, not an app in Apps.
 	Copilot      bool `json:"copilot"`
 	TalkMeetings bool `json:"talkMeetings,omitempty"`
-	PlugNmeet    bool `json:"plugNmeet,omitempty"`
+	// CallServers: where the calls of the person's chats with other servers
+	// are carried. This page's policy lets it reach them (allowCalls); one
+	// that came since is reached once the page is loaded again.
+	CallServers []string `json:"callServers,omitempty"`
+	PlugNmeet   bool     `json:"plugNmeet,omitempty"`
 	// Immich offers the picker. Sending also needs asset.upload on the key.
 	Immich     bool `json:"immich,omitempty"`
 	ImmichSend bool `json:"immichSend,omitempty"`
@@ -296,6 +300,7 @@ func (s *Server) copilotOn(ctx context.Context, u *users.User) bool {
 // never an error page.
 func (s *Server) BootFor(r *http.Request) Boot {
 	b := s.bootFor(r)
+	allowCalls(r.Context(), b.CallServers)
 	b.LookBack = s.lookBack
 	if !b.SignedIn && b.Public == nil && b.ELink == nil && s.sso != nil {
 		// The provider's button, from the settings each process keeps
@@ -456,7 +461,7 @@ func (s *Server) bootOf(ctx context.Context, sess *session.Session) (Boot, error
 		Theming: s.themingFor(ctx, u.ID), Copilot: appListed(apps, "copilot")}
 	b.Off = s.switches.Modules(ctx)
 	off := func(id string) bool { return slices.Contains(b.Off, id) }
-	s.meetingOptions(&b, &u)
+	s.meetingOptions(ctx, &b, &u)
 	if sess.Due != nil && !u.TwoFactor {
 		b.TwoFactorDue = sess.Due
 	}
@@ -801,7 +806,7 @@ func (s *Server) registerAuth() {
 					return nil, err
 				}
 				b := Boot{SignedIn: true, User: &u, Apps: s.apps(ctx, &u), Theming: s.themingFor(ctx, u.ID)}
-				s.meetingOptions(&b, &u)
+				s.meetingOptions(ctx, &b, &u)
 				return &bootOutput{Body: b}, nil
 			}
 			b, err := s.boot(ctx, p.Session)
@@ -809,10 +814,14 @@ func (s *Server) registerAuth() {
 		})
 }
 
-func (s *Server) meetingOptions(b *Boot, u *users.User) {
+func (s *Server) meetingOptions(ctx context.Context, b *Boot, u *users.User) {
 	if s.talk != nil && u.Kind != users.KindGuest {
 		b.TalkMeetings = s.talk.CallsOn()
 		b.PlugNmeet = s.talk.PlugNmeetConnectionID() != ""
+		var err error
+		if b.CallServers, err = s.talk.CallServers(ctx, u.ID); err != nil {
+			s.log.WarnContext(ctx, "where other servers carry their calls is not known", "err", err)
+		}
 	}
 }
 

@@ -549,7 +549,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	mailer := mail.New(mail.Config{Host: m.Host, Port: m.Port, Username: m.Username, Password: m.Password, TLS: m.TLS, From: m.From, FromName: m.FromName})
 	a.Mailer = mailer
 	a.OCM = ocm.New(ocm.Config{Pool: a.Pool, Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
-		Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure, Talk: cfg.Talk.Enabled})
+		Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure, Talk: cfg.Talk.Enabled, Calls: cfg.Talk.Enabled && ocm.CallsAddress(cfg.Talk.Calls.URL) != ""})
 	sh = shares.New(shares.Deps{Pool: a.Pool, Files: a.Files, Notes: a.notes, Hasher: a.hasher, Tries: thr, Box: box,
 		Mailer: mailer, Guests: a.Users,
 		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,

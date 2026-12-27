@@ -10,6 +10,7 @@ import (
 	"hearth/internal/audit"
 	"hearth/internal/auth"
 	"hearth/internal/interviews"
+	"hearth/internal/ocm"
 	"hearth/internal/pim"
 )
 
@@ -85,6 +86,26 @@ func (s *Server) Client(next http.Handler) http.Handler {
 		ctx = audit.WithOrigin(ctx, audit.Origin{IP: ipText, UserAgent: ua})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// callsKey is where a request's context has the function that adds
+// addresses to the policy of its answer (allowCalls).
+type callsKey struct{}
+
+// allowCalls lets the page being answered reach the servers that carry the
+// calls of its person's chats with other servers (Boot.CallServers), and
+// nobody else's page. Whatever is not a plain wss://name[:port] is left
+// out here again.
+func allowCalls(ctx context.Context, addresses []string) {
+	if add, ok := ctx.Value(callsKey{}).(func(string)); ok {
+		for _, a := range addresses {
+			if a = ocm.CallsAddress(a); a != "" {
+				// As for our own LiveKit: the socket, and the https form its
+				// client checks a refused connection with.
+				add(" " + a + " https://" + strings.TrimPrefix(a, "wss://"))
+			}
+		}
+	}
 }
 
 // SecurityHeaders are sent with every response. The policy allows scripts
@@ -199,6 +220,10 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 			}
 		}
 		h.Set("Content-Security-Policy", csp)
+		r = r.WithContext(context.WithValue(r.Context(), callsKey{}, func(add string) {
+			csp = strings.Replace(csp, "connect-src 'self'", "connect-src 'self'"+add, 1)
+			h.Set("Content-Security-Policy", csp)
+		}))
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", referrer)
 		h.Set("X-Frame-Options", "DENY")
