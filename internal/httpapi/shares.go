@@ -72,6 +72,13 @@ type shareUpdateInput struct {
 	Body shareBody
 }
 
+type shareMailInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		To string `json:"to" minLength:"3" maxLength:"254" doc:"The email address to send the link to"`
+	}
+}
+
 // request turns the body into the service's Request.
 func (b shareBody) request() (shares.Request, error) {
 	r := shares.Request{Path: b.Path, ExpectedFileID: b.ExpectedFileID, Type: b.Type, WithID: b.WithID, WithText: b.With, Permissions: b.Permissions,
@@ -250,6 +257,12 @@ func (s *Server) registerShares() {
 			}
 			sh, err := s.shares.Update(ctx, fuser(principal(ctx)), in.ID, r)
 			return &shareOutput{Body: sh}, err
+		})
+
+	register(s, huma.Operation{OperationID: "share-mail", Method: http.MethodPost, Path: "/shares/{id}/mail", Tags: tags,
+		Summary: "Mail a public link's address to someone (never its password)"}, Member,
+		func(ctx context.Context, in *shareMailInput) (*empty, error) {
+			return &empty{}, s.shares.MailLink(ctx, fuser(principal(ctx)), in.ID, in.Body.To)
 		})
 
 	register(s, huma.Operation{OperationID: "share-delete", Method: http.MethodDelete, Path: "/shares/{id}", Tags: tags,

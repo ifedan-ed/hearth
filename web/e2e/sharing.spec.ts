@@ -9,6 +9,7 @@
 // Types violation.
 import { expect, request, test } from '@playwright/test'
 import { api, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { mailOn, newest } from './mailbox'
 
 test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   const owner = unique(info, 'sho')
@@ -140,6 +141,60 @@ test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   // Stop sharing with Felix.
   await sharing.getByRole('button', { name: 'Stop sharing with Felix Friend' }).click()
   await expect(sharing.getByRole('listitem').filter({ hasText: 'Felix Friend' })).toHaveCount(0)
+  expect(bad).toEqual([])
+})
+
+// Send link by mail sends that link's own address and makes no second
+// link; one made for an address (by the API) is a card with Delete link.
+// Without the test mail server the sending itself is answered here.
+test('a link sent by mail', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'shm')
+  const to = `${owner}x@hearth.test`
+  await makeUser(baseURL!, owner, { displayName: 'Mona Mailer' })
+  const o = await api(baseURL!, owner, password)
+  await o.call('POST', '/files/folder', { path: '/Letters' })
+  const made = await o.call('POST', '/shares', { path: '/Letters', type: 'link', permissions: 1, password: 'keep out' })
+  if (mailOn) await o.call('POST', '/shares', { path: '/Letters', type: 'email', with: `old-${to}`, permissions: 1 })
+  else await page.route(`**/api/v1/shares/${made.id}/mail`, (r) => r.fulfill({ status: 204 }))
+
+  const bad = watchPolicy(page)
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await page.goto('/files')
+  await page.getByRole('button', { name: 'Actions for Letters' }).click()
+  await page.getByRole('menuitem', { name: 'Details' }).click()
+  const sharing = page.getByRole('complementary', { name: 'Details' }).getByRole('region', { name: 'Sharing' })
+  const link = sharing.getByRole('article', { name: 'Link', exact: true })
+  await link.getByRole('button', { name: 'More options for Link' }).click()
+  await link.getByRole('button', { name: 'Send link by mail' }).click()
+  await link.getByLabel('Mail address').fill(to)
+  await link.getByLabel('Mail address').scrollIntoViewIfNeeded()
+  await shot(page, info, 'sharing-mail-form')
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/shares/${made.id}/mail`))
+  await link.getByRole('button', { name: 'Send', exact: true }).click()
+  expect((await sent).postDataJSON()).toEqual({ to })
+  await expect(page.getByText('Mail sent')).toBeVisible()
+  const links = async () => (await o.call('GET', '/shares?path=%2FLetters')).shares.length as number
+  expect(await links()).toBe(mailOn ? 2 : 1)
+
+  if (mailOn) {
+    let mail = ''
+    await expect.poll(() => (mail = newest(to, /shared Letters with you/)), { timeout: 20_000 }).not.toBe('')
+    mail = mail.replace(/=\r?\n/g, '').replace(/=3D/g, '=')
+    expect(mail).toContain(new URL(made.url).pathname)
+    expect(mail).toContain('It needs a password')
+    expect(mail).not.toContain('keep out')
+    // The one made for an address: seen, and ended.
+    const old = sharing.getByRole('article', { name: `Mail to old-${to}` })
+    await expect(old.getByLabel('Link address')).toContainText('/s/')
+    await old.scrollIntoViewIfNeeded()
+    await shot(page, info, 'sharing-mailed-link')
+    await old.getByRole('button', { name: 'Delete link' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete link' }).click()
+    await expect(old).toHaveCount(0)
+    await expect.poll(links).toBe(1)
+  }
+  await o.dispose()
   expect(bad).toEqual([])
 })
 

@@ -189,7 +189,9 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
   // People are every row but this item's own links, which are cards
   // below; a link of a folder above is a row like any other reason.
   const people = (access ?? []).filter((a) => !(a.reason === 'shared' && (a.kind === 'link' || a.kind === 'email')))
-  const links = (shares ?? []).filter((s) => s.type === 'link')
+  // A share by mail is a link too, made for one address (the API, the
+  // Copilot): it is a card like the others, so it can be ended here.
+  const links = (shares ?? []).filter((s) => s.type === 'link' || s.type === 'email')
   const owner = (access ?? []).find((a) => a.reason === 'owner')?.name ?? ''
   return (
     <div className="sharing">
@@ -307,14 +309,13 @@ function AccessRow({ access: a, owner }: { access: Access; owner: string }) {
 
 // PersonRow is one of this item's own shares that the viewer made: who,
 // why, their role in one list, and under More whether they may share it
-// on. A mail share is a link sent to an address: view only.
+// on.
 function PersonRow({ share: s, access: a, owner, node, onUpdate, onRemove }: CardProps & { access: Access; owner: string }) {
   const mine = node.permissions
   const rights = rightsOf(s.permissions, node.isDir)
   // The role keeps sharing on as it was, and gives only what the sharer
   // has themselves.
   const setRights = (r: Rights) => void onUpdate(s, { permissions: (s.permissions & ~WRITE) | (r === 'edit' ? editBits(node.isDir) & mine : 0) })
-  const editable = s.type !== 'email'
   return (
     <li className="share-item">
       <Who a={a} />
@@ -322,24 +323,20 @@ function PersonRow({ share: s, access: a, owner, node, onUpdate, onRemove }: Car
         <span className="share-item-name">{s.withName}</span>
         <span className="muted small">{sub(a, owner)}</span>
       </span>
-      {editable ? (
-        <span className="share-item-controls">
-          <select className="share-rights" aria-label={`Role of ${s.withName}`} value={rights} onChange={(e) => setRights(e.target.value as Rights)}>
-            <option value="view">{roleName.view}</option>
-            <option value="edit" disabled={!has(mine, P.update)}>{roleName.edit}</option>
-            {rights === 'custom' && <option value="custom" disabled>{roleName.custom}</option>}
-          </select>
-          {s.type !== 'remote' && (
-            <More label={`More for ${s.withName}`}>
-              <div className="share-perms">
-                <Toggle label="May share on" on={has(s.permissions, P.share)} onChange={(v) => void onUpdate(s, { permissions: v ? s.permissions | P.share : s.permissions & ~P.share })} />
-              </div>
-            </More>
-          )}
-        </span>
-      ) : (
-        <span className="share-rights-text">{roleName[a.role]}</span>
-      )}
+      <span className="share-item-controls">
+        <select className="share-rights" aria-label={`Role of ${s.withName}`} value={rights} onChange={(e) => setRights(e.target.value as Rights)}>
+          <option value="view">{roleName.view}</option>
+          <option value="edit" disabled={!has(mine, P.update)}>{roleName.edit}</option>
+          {rights === 'custom' && <option value="custom" disabled>{roleName.custom}</option>}
+        </select>
+        {s.type !== 'remote' && (
+          <More label={`More for ${s.withName}`}>
+            <div className="share-perms">
+              <Toggle label="May share on" on={has(s.permissions, P.share)} onChange={(v) => void onUpdate(s, { permissions: v ? s.permissions | P.share : s.permissions & ~P.share })} />
+            </div>
+          </More>
+        )}
+      </span>
       <IconButton icon="x" label={`Stop sharing with ${s.withName}`} onClick={() => void onRemove(s)} />
     </li>
   )
@@ -358,7 +355,7 @@ function LinkCard({ share: s, node, viewOnly, onUpdate, onRemove }: CardProps & 
   const [pw, setPw] = useState('')
   const [editingPw, setEditingPw] = useState(false)
   const access = linkAccessOf(s.permissions)
-  const name = s.label || 'Link'
+  const name = s.label || (s.type === 'email' ? `Mail to ${s.withName}` : 'Link')
   const row = (label: string, control: ReactNode) => (
     <div className="share-option-row"><span>{label}</span>{control}</div>
   )
@@ -384,7 +381,7 @@ function LinkCard({ share: s, node, viewOnly, onUpdate, onRemove }: CardProps & 
               <input type="text" aria-label="Link label" maxLength={100} defaultValue={s.label}
                 onBlur={(e) => { if (e.target.value !== s.label) void onUpdate(s, { label: e.target.value }) }} />
             ))}
-            <MailLink share={s} />
+            {s.type === 'link' && s.url && <MailLink share={s} />}
           </div>
         </More>
         <IconButton icon="trash" label="Delete link" onClick={() => void removeLink()} />
@@ -422,14 +419,14 @@ function LinkCard({ share: s, node, viewOnly, onUpdate, onRemove }: CardProps & 
   )
 }
 
-// MailLink sends the item by mail: a mail share of its own (a new link
-// for that address), read-only, or upload-only like this link.
+// MailLink mails this link's own address, so what is set on the link holds
+// for whoever gets it.
 function MailLink({ share: s }: { share: Share }) {
   const [open, setOpen] = useState(false)
   const [to, setTo] = useState('')
   const send = async () => {
     try {
-      await api('POST', '/shares', { path: s.path, type: 'email', with: to, permissions: s.permissions === P.create ? P.create : P.read })
+      await api('POST', `/shares/${s.id}/mail`, { to })
       toast('Mail sent')
       setTo('')
       setOpen(false)

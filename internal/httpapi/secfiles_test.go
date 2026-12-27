@@ -218,18 +218,15 @@ func TestLinkLimitsHoldOverWebDAV(t *testing.T) {
 		return res.StatusCode, string(b)
 	}
 
-	// Two downloads allowed: a piece from the middle is no download, the
-	// file from its start is, whole or as a first piece.
+	// Two downloads allowed: each is the whole file, whatever part was
+	// asked for (TestLinkLimitWithRanges).
 	l := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Lim", "type": "link", "permissions": 1, "downloadLimit": 2}), 201)
 	limited := l.body["token"].(string)
-	if st, b := get(limited, map[string]string{"Range": "bytes=1-2"}); st != 206 || b != "bc" {
-		t.Fatalf("a piece: %d %q", st, b)
-	}
 	if st, b := get(limited, nil); st != 200 || b != "abcd" {
 		t.Fatalf("the first download: %d %q", st, b)
 	}
-	if st, b := get(limited, map[string]string{"Range": "bytes=0-1"}); st != 206 || b != "ab" {
-		t.Fatalf("the second download, by its first piece: %d %q", st, b)
+	if st, b := get(limited, map[string]string{"Range": "bytes=1-2"}); st != 200 || b != "abcd" {
+		t.Fatalf("the second download, asked for in part: %d %q", st, b)
 	}
 	if st, b := get(limited, nil); st != 410 {
 		t.Fatalf("a third download of two allowed: %d %q", st, b)

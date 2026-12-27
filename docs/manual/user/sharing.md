@@ -123,7 +123,13 @@ Each link has its own settings:
   - Download limit: how many full downloads are allowed (viewing in the
     page does not count).
   - Label: a name for the link, so you can tell several apart.
-  - Send link by mail: mails the address to someone.
+  - Send link by mail: mails the link's address to someone. It is the
+    same link, so its password, end date and limit hold for them too, and
+    deleting it ends it. The mail says when a password is needed, but not
+    the password: give them that yourself.
+
+A link marked "Mail to" and an address was made for that address alone.
+Delete link ends it like any other.
 
 A visitor with a password-protected link types the password once per
 browser. Wrong guesses are slowed down, as on the sign-in page, for the

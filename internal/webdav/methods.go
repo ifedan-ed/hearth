@@ -149,7 +149,7 @@ func (h *Handler) get(req *request) error {
 		req.w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
-	offset, length, partial, err := parseRange(req.r.Header.Get("Range"), n.Size)
+	offset, length, partial, err := parseRange(req.visit.rangeOf(req.r), n.Size)
 	if err != nil {
 		hd.Set("Content-Range", "bytes */"+strconv.FormatInt(n.Size, 10))
 		return err

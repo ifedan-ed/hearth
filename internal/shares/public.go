@@ -68,6 +68,11 @@ func (l *Link) StoredBytesRefused() bool {
 // link's and a mailed link's do, a federated share's do not.
 func (l *Link) Counted() bool { return isLink(l.Share.ShareType) }
 
+// Limited says the link allows a number of downloads. One is then always
+// the whole file, whatever part (Range) was asked for: in parts, a file
+// could be fetched without any part being the download that counts.
+func (l *Link) Limited() bool { return l.Counted() && l.Share.DownloadLimit != nil }
+
 // deriveKey makes a purpose-bound key from the master key.
 func deriveKey(master []byte, purpose string) []byte {
 	m := hmac.New(sha256.New, master)

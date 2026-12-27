@@ -11930,7 +11930,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A shared file's content (Range supported); download=true counts against the download limit */
+        /** A shared file's content (Range supported); download=true counts against the download limit, and under one is always the whole file */
         get: operations["public-content"];
         put?: never;
         post?: never;
@@ -13702,6 +13702,23 @@ export interface paths {
         head?: never;
         /** Change a share's permissions or link options */
         patch: operations["share-update"];
+        trace?: never;
+    };
+    "/shares/{id}/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mail a public link's address to someone (never its password) */
+        post: operations["share-mail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/shares/{id}/place": {
@@ -28209,6 +28226,10 @@ export interface components {
             with?: string;
             /** Format: int64 */
             withId?: number;
+        };
+        ShareMailInputBody: {
+            /** @description The email address to send the link to */
+            to: string;
         };
         ShareSettings: {
             addManually: boolean;
@@ -62732,6 +62753,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Share"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "share-mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareMailInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

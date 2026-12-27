@@ -575,6 +575,22 @@ the shares' ids in the card as `shares`, by address:
 owner's address (`by`); the caller's own copy of the file is the one in
 `GET /api/v1/shares/remote` with that `owner` and a `remoteId` from `shares`.
 
+## Mailing a public link
+
+`POST /api/v1/shares/{id}/mail` with `{"to": "ana@example.org"}` mails the
+address of a public link the caller made, and answers 204. No other link is
+made: what is set on the link holds, and deleting it ends it. The mail says
+that a password is needed, never which. Errors: `share_not_yours` (somebody
+else made the link), `link_not_found` or `link_used_up` (it no longer
+opens), `email_invalid`, `mail_off`, `mail_failed`.
+
+`POST /api/v1/shares` with `"type": "email"` still makes a link of its own
+for one address and mails it.
+
+A download through a link with a `downloadLimit`
+(`GET /api/v1/public/{token}/content` with `download=true`, and WebDAV) is
+always the whole file with 200: `Range` is not followed there.
+
 ## Deleting a chat and marking it unread
 
 `DELETE /api/v1/talk/rooms/{room}?for=me` deletes a chat for the caller:

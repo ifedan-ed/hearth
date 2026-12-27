@@ -174,10 +174,12 @@ func (s *Server) notesReach(ctx context.Context, sess *session.Session, token st
 type linkAuth struct {
 	Token  string `json:"-"`
 	cookie string
+	// head: only the headers are asked for, which is no download.
+	head bool
 }
 
 func (l *linkAuth) Resolve(ctx huma.Context) []error {
-	l.Token = ctx.Param("token")
+	l.Token, l.head = ctx.Param("token"), ctx.Method() == http.MethodHead
 	if c, err := huma.ReadCookie(ctx, shares.LinkCookie(l.Token)); err == nil {
 		l.cookie = c.Value
 	}
@@ -358,7 +360,7 @@ func (s *Server) registerPublic() {
 		})
 
 	register(s, huma.Operation{OperationID: "public-content", Method: http.MethodGet, Path: "/public/{token}/content", Tags: tags,
-		Summary:   "A shared file's content (Range supported); download=true counts against the download limit",
+		Summary:   "A shared file's content (Range supported); download=true counts against the download limit, and under one is always the whole file",
 		Responses: map[string]*huma.Response{"200": {Description: "The file", Content: map[string]*huma.MediaType{"application/octet-stream": {}}}}}, Public,
 		func(ctx context.Context, in *publicContentInput) (*huma.StreamResponse, error) {
 			l, err := s.link(ctx, in.linkAuth)
@@ -379,6 +381,18 @@ func (s *Server) registerPublic() {
 			if n.Path == "/" {
 				name = l.Root.Name
 			}
+			// A download counts before its first byte, unless it is a
+			// further part of one through a link without a limit.
+			rng := in.Range
+			if in.Download && l.Limited() {
+				rng = ""
+			}
+			count := func() error {
+				if !in.Download || in.head {
+					return nil
+				}
+				return s.shares.CountDownload(ctx, l)
+			}
 			// The maker's policy marks what links show: the copy is made
 			// whole and counted as one download (watermark.go).
 			if m := markOfLink(l, time.Now()); m != nil {
@@ -389,21 +403,19 @@ func (s *Server) registerPublic() {
 					return nil, err
 				}
 				if ok {
-					if in.Download {
-						if err := s.shares.CountDownload(ctx, l); err != nil {
-							return nil, err
-						}
+					if err := count(); err != nil {
+						return nil, err
 					}
 					return serveMarked(c, dispositionOf(in.Download), markedName(name, n.Mime, c.Type)), nil
 				}
 			}
-			r, n, part, err := s.openFileBytes(ctx, l.User, in.Path, bytesAsked{rng: in.Range, expectedFileID: n.ID})
+			r, n, part, err := s.openFileBytes(ctx, l.User, in.Path, bytesAsked{rng: rng, expectedFileID: n.ID})
 			if err != nil {
 				return nil, err
 			}
 			start, length, partial := part.start, part.length, part.partial
-			if in.Download && !partial {
-				if err := s.shares.CountDownload(ctx, l); err != nil {
+			if !partial {
+				if err := count(); err != nil {
 					r.Close()
 					return nil, err
 				}
@@ -475,8 +487,10 @@ func (s *Server) registerPublic() {
 			if !l.Perm().Has(files.PermRead) {
 				return nil, files.ErrForbidden
 			}
-			if err := s.shares.CountDownload(ctx, l); err != nil {
-				return nil, err
+			if !in.head {
+				if err := s.shares.CountDownload(ctx, l); err != nil {
+					return nil, err
+				}
 			}
 			name := l.Root.Name
 			if p := strings.Trim(in.Path, "/"); p != "" {
@@ -487,6 +501,9 @@ func (s *Server) registerPublic() {
 				hctx.SetHeader("Content-Disposition", contentDisposition("attachment", name+".zip"))
 				hctx.SetHeader("Cache-Control", "private, no-store")
 				hctx.SetStatus(http.StatusOK)
+				if in.head {
+					return
+				}
 				if err := s.files.ZipAs(hctx.Context(), l.User, in.Path, name, hctx.BodyWriter(), s.zipMarker(markOfLink(l, time.Now()), false)); err != nil {
 					s.log.WarnContext(hctx.Context(), "public zip stopped", "err", err)
 				}

@@ -56,6 +56,15 @@ func (v *visit) count(ctx context.Context, offset int64) error {
 	return v.links.CountDownload(ctx, v.link)
 }
 
+// rangeOf is the part of the file asked for; through a link with a
+// download limit always the whole of it (shares.Link.Limited).
+func (v *visit) rangeOf(r *http.Request) string {
+	if v != nil && v.link.Limited() {
+		return ""
+	}
+	return r.Header.Get("Range")
+}
+
 // Public serves public WebDAV for shares opened by links.
 func (h *Handler) Public(links LinkOpener) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

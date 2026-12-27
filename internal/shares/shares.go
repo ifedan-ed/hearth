@@ -68,6 +68,7 @@ var (
 	ErrFileChanged = fault.Conflict("share_file_changed", "This is no longer the selected item. Choose it again.")
 	ErrRecipient   = fault.Invalid("recipient_unknown", "Unknown recipient")
 	ErrMailOff     = fault.New(503, "mail_off", "Sending mail is not set up on this server")
+	errMailFailed  = fault.New(502, "mail_failed", "The mail could not be sent")
 	ErrExpiry      = fault.Invalid("expiry_past", "The expiry date must be in the future")
 	ErrPerm        = fault.Invalid("share_permissions", "These permissions do not fit this share")
 	ErrNotFound    = fault.New(404, "share_not_found", "Share not found")
@@ -344,17 +345,11 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 		}
 		p.WithTeamID = &r.WithID
 	case TypeEmail:
-		addr, err := mail.ParseAddress(strings.TrimSpace(r.WithText))
-		if err != nil || len(addr.Address) > 254 {
-			return Share{}, fault.Invalid("email_invalid", "Not an email address")
+		addr, err := s.mailable(r.WithText)
+		if err != nil {
+			return Share{}, err
 		}
-		if hmail.Placeholder(addr.Address) {
-			return Share{}, users.ErrPlaceholder
-		}
-		if s.mailer == nil || !s.mailer.Enabled() {
-			return Share{}, ErrMailOff
-		}
-		p.WithText = strings.ToLower(addr.Address)
+		p.WithText = addr
 		tok := newToken()
 		p.Token = &tok
 	case TypeLink:
@@ -411,10 +406,10 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 			}
 		}
 	case TypeEmail:
-		if err := s.sendMail(ctx, actor, item, row, r.Password != nil && *r.Password != ""); err != nil {
+		if err := s.sendMail(ctx, actor, item, row, row.WithText); err != nil {
 			_ = q.DeleteShare(ctx, row.ID)
 			s.log.ErrorContext(ctx, "share mail not sent", "err", err)
-			return Share{}, fault.New(502, "mail_failed", "The mail could not be sent")
+			return Share{}, errMailFailed
 		}
 	case TypeRemote:
 		if err := s.sendRemote(ctx, actor, item, row); err != nil {
@@ -552,8 +547,58 @@ func (s *Service) notify(ctx context.Context, actor files.User, item files.Node,
 	}
 }
 
-// sendMail sends a share-by-mail invitation.
-func (s *Service) sendMail(ctx context.Context, actor files.User, item files.Node, row store.Share, hasPassword bool) error {
+// mailable is an address typed for a mail, as it is kept, or why nothing
+// can be mailed to it.
+func (s *Service) mailable(typed string) (string, error) {
+	addr, err := mail.ParseAddress(strings.TrimSpace(typed))
+	if err != nil || len(addr.Address) > 254 {
+		return "", fault.Invalid("email_invalid", "Not an email address")
+	}
+	if hmail.Placeholder(addr.Address) {
+		return "", users.ErrPlaceholder
+	}
+	if s.mailer == nil || !s.mailer.Enabled() {
+		return "", ErrMailOff
+	}
+	return strings.ToLower(addr.Address), nil
+}
+
+// MailLink mails a link's own address to someone: no second link is made,
+// so what is set on the link holds for them and deleting it ends it. Only
+// who made the link may, as only they see its address (view), and only
+// while it opens.
+func (s *Service) MailLink(ctx context.Context, actor files.User, id int64, to string) error {
+	if actor.Guest {
+		return ErrGuest
+	}
+	row, item, err := s.manageable(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	if row.ShareType != TypeLink {
+		return ErrNotFound
+	}
+	if row.OwnerID != actor.ID {
+		return ErrNoManage
+	}
+	addr, err := s.mailable(to)
+	if err != nil {
+		return err
+	}
+	if _, err := s.OpenByID(ctx, id); err != nil {
+		return err
+	}
+	if err := s.sendMail(ctx, actor, item, row, addr); err != nil {
+		s.log.ErrorContext(ctx, "link mail not sent", "share", id, "err", err)
+		return errMailFailed
+	}
+	s.files.Record(ctx, actor, item.Path, "shared", map[string]any{"type": TypeEmail, "with": addr})
+	return nil
+}
+
+// sendMail mails a link's or a mail share's address to to. The mail says
+// whether a password is needed, never which.
+func (s *Service) sendMail(ctx context.Context, actor files.User, item files.Node, row store.Share, to string) error {
 	u, err := store.New(s.pool).GetUser(ctx, actor.ID)
 	if err != nil {
 		return err
@@ -563,11 +608,11 @@ func (s *Service) sendMail(ctx context.Context, actor files.User, item files.Nod
 		sharer = u.Username
 	}
 	invite := hmail.Share{Sharer: sharer, Item: item.Name, Folder: item.IsDir, Link: s.LinkURL(*row.Token),
-		Expires: row.ExpiresAt, Password: hasPassword, Note: row.Note, Site: s.origin}
+		Expires: row.ExpiresAt, Password: row.PasswordHash != nil, Note: row.Note, Site: s.origin}
 	if u.Email != nil {
 		invite.SharerEmail = *u.Email
 	}
-	msg, err := hmail.ShareMessage(row.WithText, invite)
+	msg, err := hmail.ShareMessage(to, invite)
 	if err != nil {
 		return err
 	}
