@@ -455,6 +455,8 @@ func mapStorageErr(err error) error {
 		return ErrIsDir
 	case errors.Is(err, storage.ErrNotDir):
 		return ErrNotDir
+	case errors.Is(err, storage.ErrReadOnly):
+		return ErrViewOnly
 	}
 	return err
 }

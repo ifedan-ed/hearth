@@ -9,7 +9,8 @@ You can share files and folders. Possible targets are:
   want them.
 
 A share never gives more than you have yourself: if you can only view a
-folder, you cannot let someone else edit it.
+folder, you cannot let someone else edit it. An item cannot be shared
+with its owner.
 
 > Note: Some options may not be available, depending on your
 > organisation's settings.
@@ -36,7 +37,11 @@ notification.
   from the desktop and phone sync apps.
 
 Under More for a person there is May share on. With it ticked, they may
-share the item with others, never with more rights than they have.
+share the item with others, never with more rights than they have. What
+they share, also by link or with another server, lasts as long as their
+own access: when they leave the group or team, leave the share, or you
+move the file out of the folder, the people they shared it with lose it
+too. It works again if they get access again.
 
 ### Stopping a share
 
@@ -47,6 +52,9 @@ Click Stop sharing with that person (the cross on the row).
 The Sharing section lists everyone who can reach the item and why: the
 owner, its own shares, shares of a folder above it ("Through Projects"),
 and the members of a space ("Through the space Marketing").
+
+On your own item you can also change or stop what others shared on from
+it ("Shared by Bob"). It never gives more than they have themselves.
 
 > Note: Only the shares made on the item itself can be changed there.
 
@@ -130,6 +138,9 @@ include it in your files and on your synced devices. If a name is
 already taken, Hearth adds a number, for example "Team (2)". Select
 Open in the confirmation to go to the item.
 
+Something shared with you more than once, for example by name and with
+your group, is one item, with the most that any of the shares allows.
+
 To stop seeing something shared with you, choose Leave share from its
 menu in your files. The owner's copy is not touched.
 
@@ -156,6 +167,9 @@ Each link has its own settings:
     same link, so its password, end date and limit hold for them too, and
     deleting it ends it. The mail says when a password is needed, but not
     the password: give them that yourself.
+
+Hide download, Download limit, Label and Send link by mail are set on the
+web only, not in the phone apps.
 
 A link marked "Mail to" and an address was made for that address alone.
 Delete link ends it like any other.

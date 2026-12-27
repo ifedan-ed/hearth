@@ -1991,6 +1991,59 @@ func (q *Queries) LibraryForChange(ctx context.Context, storageKey string) (Libr
 	return i, err
 }
 
+const libraryLevels = `-- name: LibraryLevels :many
+SELECT l.storage_key, u.id AS user_id, s.members_share, max(g.level)::smallint AS level
+FROM space_libraries l JOIN spaces s ON s.id = l.space_id
+JOIN acl_grants g ON g.scope_id = COALESCE(l.scope_id, s.scope_id)
+JOIN users u ON u.id = ANY($1::bigint[])
+WHERE l.storage_key = ANY($2::text[]) AND (
+       (g.kind = 'user' AND g.principal_id = u.id)
+    OR (g.kind = 'everyone' AND u.kind <> 'guest')
+    OR (g.kind = 'group' AND EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.principal_id AND m.user_id = u.id))
+    OR (g.kind IN ('team', 'team_admins') AND EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = g.principal_id AND m.user_id = u.id
+            AND (g.kind = 'team' OR m.role IN ('owner', 'admin')))))
+GROUP BY l.storage_key, u.id, s.members_share
+`
+
+type LibraryLevelsParams struct {
+	Users []int64
+	Keys  []string
+}
+
+type LibraryLevelsRow struct {
+	StorageKey   string
+	UserID       int64
+	MembersShare bool
+	Level        int16
+}
+
+// The levels these accounts have in these libraries, one row for each
+// that has one (guests never have "everyone's").
+func (q *Queries) LibraryLevels(ctx context.Context, arg LibraryLevelsParams) ([]LibraryLevelsRow, error) {
+	rows, err := q.db.Query(ctx, libraryLevels, arg.Users, arg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryLevelsRow{}
+	for rows.Next() {
+		var i LibraryLevelsRow
+		if err := rows.Scan(
+			&i.StorageKey,
+			&i.UserID,
+			&i.MembersShare,
+			&i.Level,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listColumns = `-- name: ListColumns :many
 SELECT id, library_id, key, title, kind, required, settings, position FROM space_columns WHERE library_id = $1 ORDER BY position, id
 `

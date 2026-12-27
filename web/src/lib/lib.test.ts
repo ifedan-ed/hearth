@@ -1,6 +1,6 @@
 // Unit tests for the web app's small pieces of logic.
 import { describe, expect, it, vi } from 'vitest'
-import { ago, device, initials } from './format'
+import { ago, device, endDate, endDay, initials } from './format'
 import { match } from './router'
 import { applyTheming, theming } from './theming'
 import { b64u } from './webauthn'
@@ -30,6 +30,11 @@ describe('webauthn base64url', () => {
 })
 
 describe('format', () => {
+  it('reads the end of a link in UTC, whatever offset it is written with', () => {
+    expect(endDay('2027-03-16T00:59:59+01:00')).toBe('2027-03-15')
+    expect(endDay()).toBe('')
+    expect(endDate('2027-03-15T23:59:59Z')).toBe(new Date(2027, 2, 15).toLocaleDateString())
+  })
   it('names devices', () => {
     expect(device('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')).toBe('Firefox on Linux')
     expect(device('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1')).toBe('Safari on iOS')

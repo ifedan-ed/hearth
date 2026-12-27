@@ -29,6 +29,9 @@ type mount struct {
 	// versioned: on the primary store, so it has versions and trash.
 	versioned bool
 	shareID   int64
+	// otherShares are the further shares of the same item (standing.go,
+	// Reaching): they hold no place of their own.
+	otherShares []int64
 	// remoteID is the remote_shares id of a share from another server.
 	remoteID int64
 	// itemID is the shared entry of a share (root is where it was when
@@ -363,13 +366,21 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		}
 	}
 
-	shares, err := q.SharesForUser(ctx, u.ID)
+	shares, err := s.SharesFor(ctx, q, u.ID)
 	if err != nil {
 		return nil, err
 	}
+	var spare []int64 // shares with a place, of an item another share holds
 	for _, sh := range shares {
 		if sh.Hidden {
 			continue
+		}
+		var others []int64
+		for _, o := range sh.Others {
+			others = append(others, o.ID)
+			if !o.Hidden && o.MountPath != nil {
+				spare = append(spare, o.ID)
+			}
 		}
 		// A share's storage is the primary store's (a person's files, a
 		// team folder): opening it asks nothing of a far side, so a
@@ -396,7 +407,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 			ownerKey = qk
 		}
 		m := &mount{key: sh.StorageKey, backend: b, root: sh.ItemPath, perm: perm, kind: MountShare,
-			versioned: versioned, shareID: sh.ID, itemID: sh.FileID, owner: owner, quotaKey: qk, limit: -1,
+			versioned: versioned, shareID: sh.ID, otherShares: others, itemID: sh.FileID, owner: owner, quotaKey: qk, limit: -1,
 			ownerKey: ownerKey, ownerName: ownerName}
 		// A share not placed yet goes into the person's files when first
 		// seen (2026-12-04), under its name or the first
@@ -416,6 +427,12 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		at := ""
 		if sh.MountPath != nil {
 			at = *sh.MountPath
+		} else if placing {
+			// The share that held the item no longer reaches them: this
+			// one holds it in the same place.
+			if at, err = q.TakeShareMount(ctx, store.TakeShareMountParams{ShareID: sh.ID, UserID: u.ID, FileID: sh.FileID}); err != nil && !db.NotFound(err) {
+				return nil, err
+			}
 		}
 		keep(arrival{m: m, name: mountName(sh.ItemName), save: func(ctx context.Context, q *store.Queries, point string) error {
 			return q.SetShareMount(ctx, store.SetShareMountParams{ShareID: id, UserID: u.ID, Path: point})
@@ -425,6 +442,12 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 	}
 
 	if placing {
+		if len(spare) > 0 {
+			// Their places are free for others to take.
+			if err := q.ForgetShareMounts(ctx, store.ForgetShareMountsParams{UserID: u.ID, ShareIds: spare}); err != nil {
+				return nil, err
+			}
+		}
 		// A mount on a name a home entry holds gives the name up and is
 		// placed again beside it, in the same folder.
 		if len(placed) > 0 {

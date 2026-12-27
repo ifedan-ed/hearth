@@ -2,7 +2,6 @@ package shares
 
 import (
 	"context"
-	"errors"
 
 	"hearth/internal/db/store"
 	"hearth/internal/files"
@@ -13,18 +12,16 @@ import (
 // others and by link. Such a share is its maker's word and must not
 // outlive it: when the share that reached the maker is removed, narrowed
 // or expires, what the maker shared on from it is judged again against
-// what the maker still holds (files.RightsOf), and removed or narrowed to
-// match, and so on down the chain. Links are judged at every opening too
-// (public.go, open), which also covers the ways access ends that pass no
-// share's hands (a group left, a file moved out of the shared folder).
+// what the maker still holds (files.ShareRights), and removed or narrowed to
+// match, and so on down the chain. The ways access ends that pass no
+// share's hands (a group left, a team deleted, a file moved out of the
+// shared folder, the share left) change no share: every share is judged
+// the same way whenever it is used (files standing.go), gives nothing
+// meanwhile, and works again when its maker has access again.
 
-// narrowed is a share's rights within what its maker holds now, and
-// whether a share remains: one always includes reading, except an
-// upload-only drop (capPerm).
-func narrowed(perm, held files.Perm) (files.Perm, bool) {
-	perm &= held
-	return perm, perm.Has(files.PermRead) || perm == files.PermCreate
-}
+// worth says whether a share remains with these rights: one always
+// includes reading, except an upload-only drop (capPerm).
+func worth(perm files.Perm) bool { return perm.Has(files.PermRead) || perm == files.PermCreate }
 
 // settleDepth bounds a chain of reshares followed in one go.
 const settleDepth = 32
@@ -64,13 +61,12 @@ func (s *Service) settleUnder(ctx context.Context, key, path string, makers []in
 			continue
 		}
 		seen[r.ID] = true
-		held, err := s.files.RightsOf(ctx, files.User{ID: r.OwnerID}, r.FileID)
-		if err != nil && !errors.Is(err, files.ErrNotFound) {
+		perm, err := s.files.ShareRights(ctx, r.ID)
+		if err != nil {
 			s.log.WarnContext(ctx, "shares: a reshare not judged again", "share", r.ID, "err", err)
 			continue
 		}
-		perm, keep := narrowed(files.Perm(r.Permissions), held)
-		keep = keep && err == nil && held.Has(files.PermShare)
+		keep := worth(perm)
 		if keep && perm == files.Perm(r.Permissions) {
 			// As it was: nothing made from it changes either.
 			continue

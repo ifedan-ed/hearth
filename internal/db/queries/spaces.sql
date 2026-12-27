@@ -346,6 +346,21 @@ FROM space_libraries l JOIN spaces s ON s.id = l.space_id WHERE l.id = $1;
 SELECT l.*, s.title AS space_title, s.scope_id AS space_scope_id
 FROM space_libraries l JOIN spaces s ON s.id = l.space_id WHERE l.storage_key = $1;
 
+-- The levels these accounts have in these libraries, one row for each
+-- that has one (guests never have "everyone's").
+-- name: LibraryLevels :many
+SELECT l.storage_key, u.id AS user_id, s.members_share, max(g.level)::smallint AS level
+FROM space_libraries l JOIN spaces s ON s.id = l.space_id
+JOIN acl_grants g ON g.scope_id = COALESCE(l.scope_id, s.scope_id)
+JOIN users u ON u.id = ANY(sqlc.arg(users)::bigint[])
+WHERE l.storage_key = ANY(sqlc.arg(keys)::text[]) AND (
+       (g.kind = 'user' AND g.principal_id = u.id)
+    OR (g.kind = 'everyone' AND u.kind <> 'guest')
+    OR (g.kind = 'group' AND EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.principal_id AND m.user_id = u.id))
+    OR (g.kind IN ('team', 'team_admins') AND EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = g.principal_id AND m.user_id = u.id
+            AND (g.kind = 'team' OR m.role IN ('owner', 'admin')))))
+GROUP BY l.storage_key, u.id, s.members_share;
+
 -- name: LibrariesOfSpaces :many
 SELECT * FROM space_libraries WHERE space_id = ANY(sqlc.arg(spaces)::bigint[]) ORDER BY space_id, id;
 

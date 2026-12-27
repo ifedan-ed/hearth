@@ -67,7 +67,7 @@ func (f *Feed) Wait(ctx context.Context, u files.User, cursors map[string]string
 			}
 			var changed []string
 			err := f.snapshot(ctx, func(q *store.Queries) error {
-				if err := settle(ctx, q, v); err != nil {
+				if err := f.settle(ctx, q, v); err != nil {
 					return err
 				}
 				if v.Tag != tag {

@@ -17,6 +17,13 @@ export function when(iso: string): string {
   return dtf.format(new Date(iso))
 }
 
+// A link's end is kept as the end of its day in UTC, and the server may
+// write it with its own offset (2026-12-03T00:59:59+01:00 for the 2nd), so
+// its day is read in UTC everywhere: endDay for a date field, endDate in
+// words.
+export const endDay = (iso?: string) => (iso ? new Date(iso).toISOString().slice(0, 10) : '')
+export const endDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { timeZone: 'UTC' })
+
 // device names a browser from its User-Agent: "Firefox on Linux".
 export function device(ua: string): string {
   if (!ua) return 'Unknown device'

@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"hearth/internal/db/store"
@@ -24,18 +25,28 @@ func (s *Service) PlaceShare(ctx context.Context, u User, shareID int64) (Node, 
 		return Node{}, err
 	}
 	q := store.New(s.pool)
-	rows, err := q.SharesForUser(ctx, u.ID)
+	rows, err := s.SharesFor(ctx, q, u.ID)
 	if err != nil {
 		return Node{}, err
 	}
-	var sh *store.SharesForUserRow
-	for i := range rows {
-		if rows[i].ID == shareID {
+	var sh *Reaching
+	var others []int64 // the item's further shares
+	for i, r := range rows {
+		if r.ID == shareID || slices.ContainsFunc(r.Others, func(o store.SharesForUserRow) bool { return o.ID == shareID }) {
 			sh = &rows[i]
+			for _, o := range r.Others {
+				others = append(others, o.ID)
+			}
 		}
 	}
 	if sh == nil {
 		return Node{}, ErrNotFound
+	}
+	if len(others) > 0 {
+		// Those left with it count again.
+		if err := q.ForgetShareMounts(ctx, store.ForgetShareMountsParams{UserID: u.ID, ShareIds: others}); err != nil {
+			return Node{}, err
+		}
 	}
 	if !sh.Hidden && sh.MountPath != nil && *sh.MountPath != "" {
 		if n, err := s.Stat(ctx, u, "/"+strings.Trim(*sh.MountPath, "/")); err == nil {

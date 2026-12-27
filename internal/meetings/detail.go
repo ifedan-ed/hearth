@@ -3,6 +3,7 @@ package meetings
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -304,7 +305,7 @@ func (s *Service) ShareRecording(ctx context.Context, u pim.User, key string, fi
 	}
 	view := files.PermRead
 	for _, id := range to {
-		if _, err := s.shares.Create(ctx, fileUser(u), shares.Request{Path: nodes[0].Path, Type: shares.TypeUser, WithID: id, Permissions: &view, ExpectedFileID: &file}); err != nil {
+		if _, err := s.shares.Create(ctx, fileUser(u), shares.Request{Path: nodes[0].Path, Type: shares.TypeUser, WithID: id, Permissions: &view, ExpectedFileID: &file}); err != nil && !errors.Is(err, shares.ErrOwner) {
 			return d, err
 		}
 	}

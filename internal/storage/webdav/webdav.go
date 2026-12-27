@@ -263,6 +263,13 @@ func check(resp *http.Response, ok ...int) error {
 	case http.StatusNotFound, http.StatusConflict:
 		// 409 is "a parent is missing" for PUT, MKCOL, MOVE and COPY.
 		return fmt.Errorf("%w: %v", storage.ErrNotFound, err)
+	case http.StatusForbidden:
+		// A change refused to an account that is signed in: it may only
+		// read there. (A refused read is the far side's failure.)
+		switch resp.Request.Method {
+		case http.MethodPut, http.MethodDelete, "MKCOL", "MOVE", "COPY":
+			return fmt.Errorf("%w: %v", storage.ErrReadOnly, err)
+		}
 	case http.StatusPreconditionFailed:
 		return fmt.Errorf("%w: %v", storage.ErrExists, err)
 	}

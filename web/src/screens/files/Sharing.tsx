@@ -12,6 +12,7 @@ import { api, ApiError, type Schemas } from '../../api/client'
 import { addMember, groups, person, removeMember } from '../../crypt/e2ee'
 import { KeysGate } from '../../crypt/Keys'
 import { currentBoot } from '../../lib/boot'
+import { endDay as day } from '../../lib/format'
 import { RecipientSearch, type Recipient } from '../../people/RecipientSearch'
 import { Icon } from '../../ui/icons'
 import { ask, Avatar, Button, Copy, ErrorText, Field, IconButton, toast } from '../../ui/ui'
@@ -148,6 +149,7 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
       return null
     }
   }
+  // Answers whether the server took the change; the error is shown here.
   const update = async (s: Share, body: Schemas['ShareBody']) => {
     setError(null)
     // Optimistic for what is shown as is (permissions, switches): it
@@ -164,9 +166,11 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
       }
       setShares((xs) => xs?.map((x) => (x.id === s.id ? next : x)) ?? null)
       void reloadAccess()
+      return true
     } catch (e) {
       setShares((xs) => xs?.map((x) => (x.id === s.id ? s : x)) ?? null)
       setError(e)
+      return false
     }
   }
   const remove = async (s: Share) => {
@@ -201,7 +205,9 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
         <>
           <ul className="share-list" aria-label="People with access">
             {people.map((a, i) => {
-              const own = a.reason === 'shared' && a.mine ? byId.get(a.shareId ?? 0) : undefined
+              // Shares one may change: one's own, and on one's own file also
+              // those others made (the server lists no other).
+              const own = a.reason === 'shared' ? byId.get(a.shareId ?? 0) : undefined
               return own
                 ? <PersonRow key={`s${own.id}`} share={own} access={a} owner={owner} node={node} onUpdate={update} onRemove={remove} />
                 : <AccessRow key={`${a.reason}${a.shareId ?? ''}${a.kind}${a.id ?? ''}${i}`} access={a} owner={owner} />
@@ -281,7 +287,7 @@ function More({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-type CardProps = { share: Share; node: Item; onUpdate: (s: Share, b: Schemas['ShareBody']) => Promise<void>; onRemove: (s: Share) => Promise<void> }
+type CardProps = { share: Share; node: Item; onUpdate: (s: Share, b: Schemas['ShareBody']) => Promise<boolean>; onRemove: (s: Share) => Promise<void> }
 
 // Who is the picture of a row: a person's initials, or a mark for a
 // link, a group or a team.
@@ -291,7 +297,7 @@ function Who({ a }: { a: Access }) {
 }
 
 // AccessRow is a row one does not change here: the owner, a share someone
-// else made, a share of a folder above, a space's people, groups and
+// else made of a file that is not one's own, a share of a folder above, a space's people, groups and
 // teams.
 function AccessRow({ access: a, owner }: { access: Access; owner: string }) {
   const name = a.kind === 'link' ? (a.name ? `Link: ${a.name}` : 'Anyone with the link') : a.name
@@ -307,7 +313,7 @@ function AccessRow({ access: a, owner }: { access: Access; owner: string }) {
   )
 }
 
-// PersonRow is one of this item's own shares that the viewer made: who,
+// PersonRow is one of this item's own shares that the viewer may change: who,
 // why, their role in one list, and under More whether they may share it
 // on.
 function PersonRow({ share: s, access: a, owner, node, onUpdate, onRemove }: CardProps & { access: Access; owner: string }) {
@@ -341,12 +347,6 @@ function PersonRow({ share: s, access: a, owner, node, onUpdate, onRemove }: Car
     </li>
   )
 }
-
-// day is an expiry's date for the date field. A date is kept as the end of
-// that day in UTC, and the server may write it with its own offset
-// (2026-12-03T00:59:59+01:00 for the 2nd), so the date is read in UTC:
-// the text's first ten characters showed the day after.
-const day = (iso?: string) => (iso ? new Date(iso).toISOString().slice(0, 10) : '')
 
 // LinkCard is one public link: its address with Copy, its access, expiry
 // and password in view, and its rarer options (hiding the download, a
@@ -403,7 +403,7 @@ function LinkCard({ share: s, node, viewOnly, onUpdate, onRemove }: CardProps & 
           </span>
         ))}
         {row('Password', editingPw ? (
-          <form className="share-inline" onSubmit={(e) => { e.preventDefault(); void onUpdate(s, { password: pw }).then(() => { setPw(''); setEditingPw(false); toast('Password set') }) }}>
+          <form className="share-inline" onSubmit={(e) => { e.preventDefault(); void onUpdate(s, { password: pw }).then((ok) => { if (ok) { setPw(''); setEditingPw(false); toast('Password set') } }) }}>
             <input type="password" aria-label="New link password" autoComplete="new-password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} required maxLength={200} />
             <Button type="submit" kind="primary">Set</Button>
           </form>

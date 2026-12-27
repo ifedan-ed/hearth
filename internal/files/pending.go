@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -38,7 +39,7 @@ func (s *Service) pendingDir(ctx context.Context, u User, p string) (dir Node, c
 		return Node{}, nil, true, err
 	}
 	for _, m := range ms {
-		if !m.pending || share != 0 && m.shareID != share || u.hides(m.key, m.root) {
+		if !m.pending || share != 0 && m.shareID != share && !slices.Contains(m.otherShares, share) || u.hides(m.key, m.root) {
 			continue
 		}
 		n, err := s.Stat(ctx, u, "/"+m.point)

@@ -18,7 +18,7 @@ export async function openShare(share: number, books: Notebook[], setBooks: (boo
     navigate(to ? `/notes/s/${to.id}` : '/notes', true)
   }
   const { shares } = await api<{ shares: Schemas['Incoming'][] }>('GET', '/shares/with-me')
-  const s = shares.find((x) => x.shareId === share)
+  const s = shares.find((x) => x.shareId === share || x.also?.includes(share))
   if (!s) return false
   // Not among those drawn from memory: placed since they were read.
   if (s.path) openIn(books.some((b) => b.id === s.fileId) ? books : await napi.notebooks(), s.fileId)

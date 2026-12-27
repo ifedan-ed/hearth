@@ -895,3 +895,167 @@ func waitFor(t *testing.T, ok func() bool) {
 		}
 	}
 }
+
+// TestSharedOnMountGoes: a share somebody made of what was shared with
+// them is a mount only while they have it themselves. When that ends it
+// goes from the mounts under a new tag, its listings and pages answer as
+// for any share withdrawn, and when they have it again it is the same
+// mount, under the tag it had.
+func TestSharedOnMountGoes(t *testing.T) {
+	w := newWorld(t)
+	ada, bob, cal := w.user("ada"), w.user("bob"), w.user("cal")
+	w.mkdir(ada, "/Plans")
+	w.write(ada, "/Plans/one.txt", "1")
+	first := w.share(ada, "/Plans", bob)
+	n, err := w.files.Stat(w.ctx, ada, "/Plans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err := store.New(w.pool).CreateShareRow(w.ctx, store.CreateShareRowParams{AutoPlace: true, OwnerID: bob.ID, FileID: n.ID, ShareType: "user",
+		WithUserID: &cal.ID, Permissions: int32(files.PermAll)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mount := "share:" + strconv.FormatInt(on.ID, 10)
+	has := func() (string, int) {
+		t.Helper()
+		ms, err := w.feed.Mounts(w.ctx, cal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms.Mounts {
+			if m.ID == mount {
+				return ms.Tag, m.Perms
+			}
+		}
+		return ms.Tag, 0
+	}
+	tag, perms := has()
+	if perms != int(files.PermAll) {
+		t.Fatalf("the mount's rights: %d", perms)
+	}
+	c := w.client(cal, mount)
+
+	// Bob may do less: so may Cal, and the tag says so.
+	set := func(p files.Perm) {
+		if err := store.New(w.pool).SetSharePermissions(w.ctx, store.SetSharePermissionsParams{ID: first, Permissions: int32(p)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(files.PermRead | files.PermShare)
+	if less, perms := has(); less == tag || perms != int(files.PermRead|files.PermShare) {
+		t.Fatalf("narrowed: rights %d, tag changed %v", perms, less != tag)
+	}
+	set(files.PermAll)
+
+	// Bob leaves the share.
+	leave := func(hidden bool) {
+		if err := store.New(w.pool).SetShareMount(w.ctx, store.SetShareMountParams{ShareID: first, UserID: bob.ID, Path: "Plans", Hidden: hidden}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leave(true)
+	if gone, perms := has(); gone == tag || perms != 0 {
+		t.Fatalf("the mount stays: rights %d, tag changed %v", perms, gone != tag)
+	}
+	if _, err := w.feed.Tree(w.ctx, cal, mount, "", "", 3); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a listing of the mount that went: %v", err)
+	}
+	w.write(ada, "/Plans/two.txt", "2")
+
+	leave(false)
+	if again, perms := has(); again != tag || perms != int(files.PermAll) {
+		t.Fatalf("back: rights %d, the tag it had %v", perms, again == tag)
+	}
+	c.catchUp(0)
+	c.check("Plans")
+}
+
+// TestSharedTwiceIsOneMount: an item shared with a person twice is one
+// mount with the rights of both. Its rights narrow under the same id when
+// the wider share ends, and when the share that holds it ends the answer
+// that lacks it has the other's mount, of the same root at the same path:
+// no answer in between shows neither.
+func TestSharedTwiceIsOneMount(t *testing.T) {
+	w := newWorld(t)
+	ada, bob := w.user("ada"), w.user("bob")
+	w.mkdir(ada, "/Plans")
+	w.write(ada, "/Plans/one.txt", "1")
+	q := store.New(w.pool)
+	set := func(id int64, p files.Perm) {
+		if err := q.SetSharePermissions(w.ctx, store.SetSharePermissionsParams{ID: id, Permissions: int32(p)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	only := func(when string) Mount {
+		t.Helper()
+		ms, err := w.feed.Mounts(w.ctx, bob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []Mount
+		for _, m := range ms.Mounts {
+			if m.Kind == files.MountShare {
+				got = append(got, m)
+			}
+		}
+		if len(got) != 1 {
+			t.Fatalf("%s: %d mounts of the item: %+v", when, len(got), got)
+		}
+		return got[0]
+	}
+	id := func(n int64) string { return "share:" + strconv.FormatInt(n, 10) }
+	first := w.share(ada, "/Plans", bob)
+	set(first, files.PermRead)
+	c := w.client(bob, id(first))
+	second := w.share(ada, "/Plans", bob)
+	if m := only("both"); m.ID != id(first) || m.Perms != int(files.PermAll) || m.Path != "Plans" {
+		t.Fatalf("both: %+v", m)
+	}
+	set(second, files.PermRead)
+	if m := only("the wider share narrowed"); m.ID != id(first) || m.Perms != int(files.PermRead) {
+		t.Fatalf("narrowed: %+v", m)
+	}
+	c.catchUp(0)
+	c.check("Plans")
+
+	// While the share that holds it ends, answers go on being asked for.
+	was := only("before it ends")
+	stop, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			ms, err := w.feed.Mounts(w.ctx, bob)
+			if err == nil && len(ms.Mounts) != 2 {
+				err = fmt.Errorf("an answer with %d mounts, not home and the item: %+v", len(ms.Mounts), ms.Mounts)
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+		}
+	}()
+	time.Sleep(20 * time.Millisecond)
+	if err := q.DeleteShare(w.ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(stop)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	m := only("the first ended")
+	if m.ID != id(second) || m.Root != was.Root || m.Path != was.Path || m.Storage != was.Storage {
+		t.Fatalf("the other's mount: %+v, was %+v", m, was)
+	}
+	if _, err := w.feed.Tree(w.ctx, bob, id(first), "", "", 3); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the ended mount's listing: %v", err)
+	}
+	c = w.client(bob, id(second))
+	c.check("Plans")
+}

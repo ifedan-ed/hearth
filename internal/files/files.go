@@ -132,6 +132,10 @@ var (
 	ErrPrecondition    = fault.New(412, "precondition", "The file changed meanwhile")
 )
 
+// ErrViewOnly: another server refused a change to what is mounted from it.
+// Only that server knows what one may do there.
+var ErrViewOnly = fault.New(403, "no_permission", "You may only view this: the server it is on does not let you change it")
+
 // ExternalOpener builds the backend of an external mount from its stored
 // row (kind, params, sealed secrets); set by internal/app.
 type ExternalOpener func(ctx context.Context, m ExternalMount) (storage.Backend, error)
@@ -200,6 +204,8 @@ type Service struct {
 	counting chan struct{}
 	// reach answers for libraries outside a person's Files (reach.go).
 	reach Reach
+	// libraryRights answers for the makers of libraries' shares (standing.go).
+	libraryRights LibraryRights
 	// usage keeps each storage's use by kind at its version (usage.go).
 	usage usageCache
 

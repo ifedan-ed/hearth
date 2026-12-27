@@ -171,7 +171,8 @@ func (s *Service) remove(ctx context.Context, u User, l loc, opt DeleteOptions, 
 	return gone, nil
 }
 
-// leaveShare hides a share from one's own tree (it stays for others).
+// leaveShare hides an item shared with one from one's own tree, however
+// many shares it came by (it stays for others).
 func (s *Service) leaveShare(ctx context.Context, u User, m *mount) error {
 	// A share not added has no place of its own to remember.
 	point := m.point
@@ -180,6 +181,11 @@ func (s *Service) leaveShare(ctx context.Context, u User, m *mount) error {
 	}
 	if err := store.New(s.pool).SetShareMount(ctx, store.SetShareMountParams{ShareID: m.shareID, UserID: u.ID, Path: point, Hidden: true}); err != nil {
 		return err
+	}
+	for _, id := range m.otherShares {
+		if err := store.New(s.pool).SetShareMount(ctx, store.SetShareMountParams{ShareID: id, UserID: u.ID, Hidden: true}); err != nil {
+			return err
+		}
 	}
 	s.Invalidate(u.ID)
 	return nil

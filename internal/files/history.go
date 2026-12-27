@@ -516,8 +516,17 @@ func (s *Service) audience(ctx context.Context, u User, l loc, e *store.FsEntry)
 	paths := append([]string{l.inner}, ancestors(l.inner)...)
 	if ids, err := q.EntryIDsAt(ctx, store.EntryIDsAtParams{StorageKey: l.m.key, Paths: paths}); err == nil && len(ids) > 0 {
 		if who, err := q.ShareAudience(ctx, ids); err == nil {
+			var on []int64
 			for _, x := range who {
-				set[x] = true
+				if x.RestsOn != 0 {
+					on = append(on, x.RestsOn)
+				}
+			}
+			now, _ := s.Standing(ctx, q, on)
+			for _, x := range who {
+				if x.RestsOn == 0 || now[x.RestsOn] != 0 {
+					set[x.XUid] = true
+				}
 			}
 		}
 	}

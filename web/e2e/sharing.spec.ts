@@ -198,6 +198,69 @@ test('a link sent by mail', async ({ page, baseURL }, info) => {
   expect(bad).toEqual([])
 })
 
+// On one's own file, what somebody shared on has the same buttons as one's
+// own shares; and a change the server refuses is not said to be made.
+test('the owner stops what others shared on', async ({ page, baseURL }, info) => {
+  const own = unique(info, 'soo'), bob = unique(info, 'sob'), cy = unique(info, 'soc')
+  await makeUser(baseURL!, own, { displayName: 'Olga Owner' })
+  const b = await makeUser(baseURL!, bob, { displayName: 'Bob Between' })
+  const c = await makeUser(baseURL!, cy, { displayName: 'Cy Last' })
+  const o = await api(baseURL!, own, password)
+  await o.call('POST', '/files/folder', { path: '/Work' })
+  await o.call('POST', '/shares', { path: '/Work', type: 'user', withId: b.id, permissions: 17 })
+  await o.call('POST', '/shares', { path: '/Work', type: 'link', permissions: 1 })
+  const between = await api(baseURL!, bob, password)
+  await between.call('POST', '/shares', { path: '/Work', type: 'user', withId: c.id, permissions: 1 })
+  await between.dispose()
+  await signIn(page, own, password)
+  await signedIn(page)
+  await page.goto('/files')
+  await page.getByRole('button', { name: 'Actions for Work' }).click()
+  await page.getByRole('menuitem', { name: 'Details' }).click()
+  const sharing = page.getByRole('complementary', { name: 'Details' }).getByRole('region', { name: 'Sharing' })
+  const row = sharing.getByRole('listitem').filter({ hasText: 'Cy Last' })
+  await expect(row).toContainText('Shared by Bob Between')
+  await row.scrollIntoViewIfNeeded()
+  await shot(page, info, 'sharing-shared-on')
+  await row.getByRole('button', { name: 'Stop sharing with Cy Last' }).click()
+  await expect(row).toHaveCount(0)
+  const left = (await o.call('GET', '/shares?path=%2FWork')).shares as { withId?: number }[]
+  expect(left.some((s) => s.withId === c.id)).toBe(false)
+
+  const link = sharing.getByRole('article', { name: 'Link', exact: true })
+  await page.route('**/api/v1/shares/*', (r) => (r.request().method() === 'PATCH'
+    ? r.fulfill({ status: 422, contentType: 'application/json', body: '{"code":"share_password","message":"Not saved"}' }) : r.continue()))
+  await link.getByRole('button', { name: 'Add', exact: true }).click()
+  await link.getByLabel('New link password').fill('x1')
+  await link.getByRole('button', { name: 'Set', exact: true }).click()
+  await expect(sharing.getByText('Not saved')).toBeVisible()
+  await expect(link.getByLabel('New link password')).toHaveValue('x1')
+  await expect(page.getByText('Password set')).toHaveCount(0)
+  await page.unroute('**/api/v1/shares/*')
+  await link.getByRole('button', { name: 'Set', exact: true }).click()
+  await expect(page.getByText('Password set')).toBeVisible()
+  await o.dispose()
+})
+
+for (const timezoneId of ['Europe/Berlin', 'America/New_York']) {
+  test.describe(timezoneId, () => {
+    test.use({ timezoneId, locale: 'en-GB' })
+    test('a link says the day it ends', async ({ page, baseURL }, info) => {
+      const who = unique(info, 'sed')
+      await makeUser(baseURL!, who)
+      const o = await api(baseURL!, who, password)
+      await o.call('POST', '/files/folder', { path: '/Dated' })
+      const y = new Date().getUTCFullYear() + 1
+      await o.call('POST', '/shares', { path: '/Dated', type: 'link', permissions: 1, expiresAt: `${y}-03-15` })
+      await o.dispose()
+      await signIn(page, who, password)
+      await signedIn(page)
+      await page.goto('/files/shared/links')
+      await expect(page.getByRole('list', { name: 'Links' })).toContainText(`Ends 15/03/${y}`)
+    })
+  })
+}
+
 // Settings, Files: a person who adds shares by hand finds a new share
 // under Shared only, adds it there, and it is in their files; switched
 // back, the next share is in their files at once.

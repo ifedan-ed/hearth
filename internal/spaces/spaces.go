@@ -117,6 +117,7 @@ func New(d Deps) *Service {
 		s.files.SetHooks("lib", libraryGuard{s}, libraryObserver{s}, s.filesMounts)
 		s.files.SetHooks("tf", libraryGuard{s}, libraryObserver{s}, nil)
 		s.files.SetReach(s.libraryReach)
+		s.files.SetLibraryRights(libraryRights)
 	}
 	if s.jobs != nil {
 		s.registerJobs()

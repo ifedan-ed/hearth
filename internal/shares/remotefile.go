@@ -145,6 +145,10 @@ func (f *remoteFile) Write(ctx context.Context, p string, r io.Reader, size int6
 		return storage.Info{}, err
 	}
 	resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		// They may only view it, as for a folder's files (storage/webdav).
+		return storage.Info{}, storage.Wrap("write", p, storage.ErrReadOnly)
+	}
 	if resp.StatusCode >= 300 {
 		return storage.Info{}, fmt.Errorf("remote share: PUT %d", resp.StatusCode)
 	}

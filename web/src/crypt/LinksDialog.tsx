@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../api/client'
 import { currentBoot } from '../lib/boot'
+import { endDate, endDay as day } from '../lib/format'
 import { Icon } from '../ui/icons'
 import { ask, Button, Copy, Dialog, ErrorText, Field, IconButton, toast } from '../ui/ui'
 import { addressAgain, linksOf, makeLink, revoke, setOptions, type Link } from './links'
@@ -16,9 +17,7 @@ import '../screens/files/sharing.css'
 // path and id in one's tree, and the name people see.
 export type LinkItem = { name: string | null; path: string; id: number; label: string }
 
-// day is a link's end as the date field shows it (kept as the end of
-// that day in UTC, read back in UTC); endOf the reverse.
-const day = (iso?: string) => (iso ? new Date(iso).toISOString().slice(0, 10) : '')
+// endOf is the end of a picked day as it is kept (endDay the reverse).
 const endOf = (d: string) => (d ? `${d}T23:59:59Z` : undefined)
 
 export default function LinksDialog({ root, item, onClose }: { root: string; item: LinkItem; onClose: () => void }) {
@@ -119,7 +118,7 @@ function LinkCard({ link: l, root, address, onChange, onRevoke }: {
       toast(e instanceof Error ? e.message : 'Not copied')
     }
   }
-  const facts = [l.hasPassword ? 'Password' : '', l.download ? '' : 'View only', l.expiresAt ? `Ends ${new Date(l.expiresAt).toLocaleDateString()}` : ''].filter(Boolean).join(' · ')
+  const facts = [l.hasPassword ? 'Password' : '', l.download ? '' : 'View only', l.expiresAt ? `Ends ${endDate(l.expiresAt)}` : ''].filter(Boolean).join(' · ')
   return (
     <article className="share-link" aria-label="Link">
       <div className="share-link-top">

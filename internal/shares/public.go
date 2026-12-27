@@ -180,17 +180,14 @@ func (s *Service) open(ctx context.Context, sh store.Share) (*Link, error) {
 	if err != nil || owner.DisabledAt != nil {
 		return nil, ErrLinkGone
 	}
-	// A link is its maker's word: it opens only while the maker can still
-	// reach the item and may still share it, and gives no more than the
-	// maker holds now. A link made on a share that has since been taken
-	// back or narrowed, or on a file moved out of it, ends with it.
+	// A link, as every share, is its maker's word: it opens only while the
+	// maker can still reach the item and may still share it, and gives no
+	// more than the maker holds now (files.Standing). A link made on a
+	// share that has since been taken back or narrowed, or on a file moved
+	// out of it, ends with it.
 	maker := files.User{ID: owner.ID, Username: owner.Username}
-	held, err := s.files.RightsOf(ctx, maker, sh.FileID)
-	if err != nil || !held.Has(files.PermShare) {
-		return nil, ErrLinkGone
-	}
-	perm, ok := narrowed(files.Perm(sh.Permissions), held)
-	if !ok {
+	perm, err := s.files.ShareRights(ctx, sh.ID)
+	if err != nil || !worth(perm) {
 		return nil, ErrLinkGone
 	}
 	// What the shared folder is to Notes, read once: its stored name

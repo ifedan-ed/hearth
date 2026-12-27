@@ -1306,6 +1306,25 @@ func (s *Service) libraryReach(ctx context.Context, u files.User, key string) (f
 		Space: a.space.Title, SpaceSlug: a.space.Slug}, nil
 }
 
+// libraryRights is files' question about the makers of shares of
+// libraries' files (files.SetLibraryRights): their level now, as
+// permOf has it.
+func libraryRights(ctx context.Context, q *store.Queries, who []files.LibraryOf) (map[files.LibraryOf]files.Perm, error) {
+	var p store.LibraryLevelsParams
+	for _, w := range who {
+		p.Users, p.Keys = append(p.Users, w.UserID), append(p.Keys, w.Key)
+	}
+	rows, err := q.LibraryLevels(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[files.LibraryOf]files.Perm, len(rows))
+	for _, r := range rows {
+		out[files.LibraryOf{Key: r.StorageKey, UserID: r.UserID}] = permOf(acl.Level(r.Level), r.MembersShare)
+	}
+	return out, nil
+}
+
 // libraryOfKey is the library kept on a storage, and one's access to its
 // space; files.ErrNotFound when there is neither.
 func (s *Service) libraryOfKey(ctx context.Context, q *store.Queries, actor Actor, key string) (store.LibraryByKeyRow, access, error) {

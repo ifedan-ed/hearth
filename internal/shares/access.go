@@ -154,18 +154,40 @@ func (s *Service) AccessList(ctx context.Context, actor files.User, p string) ([
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range above {
-		out = append(out, s.accessOf(actor, store.SharesByOwnerRow(r), n.IsDir, ReasonInherited, r.ItemName))
-	}
 	own, err := q.SharesOfFile(ctx, n.ID)
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range own {
-		if r.ExpiresAt != nil && !r.ExpiresAt.After(time.Now()) {
-			continue
+	var ids []int64
+	for _, r := range above {
+		if files.RestsOn(r.StorageKey, r.OwnerID) {
+			ids = append(ids, r.ID)
 		}
-		out = append(out, s.accessOf(actor, store.SharesByOwnerRow(r), n.IsDir, ReasonShared, ""))
+	}
+	for _, r := range own {
+		if files.RestsOn(r.StorageKey, r.OwnerID) {
+			ids = append(ids, r.ID)
+		}
+	}
+	// A share its maker no longer has the access for reaches nobody.
+	now, err := s.files.Standing(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	add := func(r store.SharesByOwnerRow, reason, via string) {
+		if files.RestsOn(r.StorageKey, r.OwnerID) {
+			r.Permissions = int32(now[r.ID])
+		}
+		if r.ExpiresAt != nil && !r.ExpiresAt.After(time.Now()) || !worth(files.Perm(r.Permissions)) {
+			return
+		}
+		out = append(out, s.accessOf(actor, r, n.IsDir, reason, via))
+	}
+	for _, r := range above {
+		add(store.SharesByOwnerRow(r), ReasonInherited, r.ItemName)
+	}
+	for _, r := range own {
+		add(store.SharesByOwnerRow(r), ReasonShared, "")
 	}
 	if !n.Foreign {
 		return out, nil

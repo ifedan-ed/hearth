@@ -52,11 +52,13 @@ DELETE FROM shares WHERE id = $1;
 -- What these people shared on of an entry, or of anything in it, that is
 -- not in their own files: made on the strength of a share that reached
 -- them. Judged again when that share goes or narrows (shares derived.go).
--- By the makers' index (shares_owner): a person's own shares are few.
+-- By the makers' index (shares_owner): a person's own shares are few. A
+-- maker who is switched off is left alone: that ends nothing for good.
 -- name: ResharesUnder :many
 SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, e.path AS item_path, e.is_dir
 FROM shares s
 JOIN fs_entries e ON e.id = s.file_id
+JOIN users o ON o.id = s.owner_id AND o.disabled_at IS NULL
 WHERE s.owner_id = ANY(sqlc.arg(makers)::bigint[])
   AND e.storage_key = sqlc.arg(storage_key)::text
   AND (sqlc.arg(path)::text = '' OR e.path = sqlc.arg(path)::text OR starts_with(e.path, sqlc.arg(path)::text || '/'))
@@ -81,7 +83,9 @@ SELECT DISTINCT x.uid::bigint FROM (
     SELECT s.with_user_id AS uid FROM shares s WHERE s.id = $1 AND s.with_user_id IS NOT NULL
     UNION SELECT gm.user_id FROM shares s JOIN group_members gm ON gm.group_id = s.with_group_id WHERE s.id = $1
     UNION SELECT tm.user_id FROM shares s JOIN team_members tm ON tm.team_id = s.with_team_id WHERE s.id = $1
-) x WHERE x.uid IS NOT NULL;
+) x WHERE x.uid IS NOT NULL
+  -- Whose file it is has it already (SharesForUser).
+  AND NOT EXISTS (SELECT 1 FROM shares s JOIN fs_entries e ON e.id = s.file_id WHERE s.id = $1 AND e.storage_key = 'home:' || x.uid::text);
 
 -- The groups that match a search (for share autocomplete).
 -- name: SearchGroups :many

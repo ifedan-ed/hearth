@@ -18,6 +18,7 @@ package shares
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net/mail"
@@ -61,9 +62,10 @@ const (
 
 // Refusals.
 var (
-	ErrGuest       = fault.New(403, "guest_cannot_share", "Guests cannot share")
-	ErrNoShare     = fault.New(403, "no_share_permission", "You may not share this")
-	ErrSelf        = fault.Invalid("share_self", "You cannot share with yourself")
+	ErrGuest   = fault.New(403, "guest_cannot_share", "Guests cannot share")
+	ErrNoShare = fault.New(403, "no_share_permission", "You may not share this")
+	ErrSelf    = fault.Invalid("share_self", "You cannot share with yourself")
+	ErrOwner   = fault.Invalid("share_owner", "This is theirs already: you cannot share it with its owner")
 	ErrDuplicate   = fault.Conflict("share_exists", "Already shared with them")
 	ErrFileChanged = fault.Conflict("share_file_changed", "This is no longer the selected item. Choose it again.")
 	ErrRecipient   = fault.Invalid("recipient_unknown", "Unknown recipient")
@@ -75,6 +77,9 @@ var (
 	ErrNoManage    = fault.New(403, "share_not_yours", "Only who shared it, or its owner, may change this share")
 	ErrPassword    = fault.Invalid("share_password", "Use 1 to 200 characters for the password")
 )
+
+// errMakerLess: an item's owner raising what somebody else shared on.
+var errMakerLess = fault.New(403, "share_maker_rights", "Whoever shared this may not do that themselves")
 
 // Mailer sends the share-by-mail invitation (internal/mail; a nil one is
 // mail switched off).
@@ -323,6 +328,12 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 		}
 		if u.ID == actor.ID {
 			return Share{}, ErrSelf
+		}
+		// Sharing on back to whose it is would give them a second copy.
+		if e, err := q.GetEntryByID(ctx, item.ID); err != nil {
+			return Share{}, err
+		} else if !files.RestsOn(e.StorageKey, u.ID) {
+			return Share{}, ErrOwner
 		}
 		p.WithUserID = &u.ID
 		if u.Kind == users.KindGuest {
@@ -681,6 +692,17 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 		}
 		if err := s.viewOnly(ctx, row.ShareType, row.FileID, perm); err != nil {
 			return Share{}, err
+		}
+		// The item's owner may change what somebody shared on, but it gives
+		// no more than that person has (files.Standing): said, not taken.
+		if more := perm &^ files.Perm(row.Permissions); more != 0 && row.OwnerID != actor.ID {
+			held, err := s.files.RightsOf(ctx, files.User{ID: row.OwnerID}, row.FileID)
+			if err != nil && !errors.Is(err, files.ErrNotFound) {
+				return Share{}, err
+			}
+			if more&^held != 0 {
+				return Share{}, errMakerLess
+			}
 		}
 	}
 	p := store.UpdateShareParams{ID: row.ID, Permissions: int32(perm), PasswordHash: row.PasswordHash, ExpiresAt: row.ExpiresAt,

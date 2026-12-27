@@ -58,7 +58,7 @@ const viewTries = 4
 // settle checks v against the snapshot q and takes the roots' paths, the
 // nested mounts and the epochs from it (see above). It changes v only
 // when it returns nil.
-func settle(ctx context.Context, q *store.Queries, v *view) error {
+func (f *Feed) settle(ctx context.Context, q *store.Queries, v *view) error {
 	// The roots, by id.
 	ids := make([]int64, 0, len(v.byID))
 	for _, m := range v.byID {
@@ -82,7 +82,7 @@ func settle(ctx context.Context, q *store.Queries, v *view) error {
 	}
 
 	// The shares and mounted storages the person has.
-	if err := sameSources(ctx, q, v); err != nil {
+	if err := f.sameSources(ctx, q, v); err != nil {
 		return err
 	}
 
@@ -130,7 +130,7 @@ func settle(ctx context.Context, q *store.Queries, v *view) error {
 // leaves out) changes nothing the answer shows; the next answer's tag
 // tells the client. Spaces' libraries (team folders became libraries in
 // sharing step S5) are whole storages whose roots were checked above.
-func sameSources(ctx context.Context, q *store.Queries, v *view) error {
+func (f *Feed) sameSources(ctx context.Context, q *store.Queries, v *view) error {
 	want := map[string]int64{} // mount id -> root entry id (0: not a share)
 	for id, m := range v.byID {
 		switch m.api.Kind {
@@ -142,7 +142,7 @@ func sameSources(ctx context.Context, q *store.Queries, v *view) error {
 		}
 	}
 	have := map[string]int64{}
-	shares, err := q.SharesForUser(ctx, v.user.ID)
+	shares, err := f.d.Files.SharesFor(ctx, q, v.user.ID)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (f *Feed) settled(ctx context.Context, u files.User, quota bool, fn func(v 
 			return err
 		}
 		err = f.snapshot(ctx, func(q *store.Queries) error {
-			if err := settle(ctx, q, v); err != nil {
+			if err := f.settle(ctx, q, v); err != nil {
 				return err
 			}
 			return fn(v, q)

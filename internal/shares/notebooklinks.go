@@ -97,17 +97,17 @@ func (s *Service) ReachInNotes(ctx context.Context, userID int64, token string) 
 		}
 		book, out.Section = *parent, sh.FileID
 	}
-	rows, err := store.New(s.pool).SharesForUser(ctx, userID)
+	rows, err := s.files.SharesFor(ctx, store.New(s.pool), userID)
 	if err != nil {
 		return NotesReach{}, false, err
 	}
 	// Notes lists a notebook shared as a whole (a section shared alone is
-	// no notebook there); of several shares of it, the one with most rights.
-	best := int32(-1)
+	// no notebook there).
 	for _, r := range rows {
-		if r.FileID == book && r.Permissions > best {
-			best, out.ShareID = r.Permissions, r.ID
+		if r.FileID == book {
+			out.ShareID = r.ID
+			return out, true, nil
 		}
 	}
-	return out, best >= 0, nil
+	return out, false, nil
 }

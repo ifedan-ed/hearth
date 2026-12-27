@@ -9,7 +9,7 @@
 import { useEffect, useMemo } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
-import { ago, when } from '../../lib/format'
+import { ago, endDate, when } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon, type IconName } from '../../ui/icons'
@@ -222,7 +222,7 @@ function ByYou({ links }: { links: boolean }) {
   const subOf = (s: Share) => {
     const parts = [s.type === 'link' ? (s.label || 'Link') : s.type === 'email' ? `Mail to ${s.withName}` : s.withName, roleName[roleOf(s)]]
     if (links) parts.push(s.downloadLimit ? `${s.downloadCount} of ${s.downloadLimit} downloads` : `${s.downloadCount} downloads`)
-    if (s.expiresAt) parts.push(`Ends ${new Date(s.expiresAt).toLocaleDateString()}`)
+    if (s.expiresAt) parts.push(`Ends ${endDate(s.expiresAt)}`)
     return parts.join(' · ')
   }
   return (

@@ -32,6 +32,9 @@ type Incoming struct {
 	// Open is where it opens before it is added (files.PendingPoint),
 	// for a share neither in their files nor removed by them.
 	Open string `json:"open,omitempty"`
+	// Also are the further shares of the same item that reach them; Role
+	// is what they all give together.
+	Also []int64 `json:"also,omitempty"`
 }
 
 // SharedWithMe lists the shares reaching actor, newest first. The mount
@@ -40,7 +43,7 @@ func (s *Service) SharedWithMe(ctx context.Context, actor files.User) ([]Incomin
 	if _, err := s.files.Stat(ctx, actor, "/"); err != nil {
 		return nil, err
 	}
-	rows, err := store.New(s.pool).SharesForUser(ctx, actor.ID)
+	rows, err := s.files.SharesFor(ctx, store.New(s.pool), actor.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +58,9 @@ func (s *Service) SharedWithMe(ctx context.Context, actor files.User) ([]Incomin
 			in.Path = "/" + strings.Trim(*r.MountPath, "/")
 		default:
 			in.Open = "/" + files.PendingPoint(r.ID, r.ItemName)
+		}
+		for _, o := range r.Others {
+			in.Also = append(in.Also, o.ID)
 		}
 		out = append(out, in)
 	}

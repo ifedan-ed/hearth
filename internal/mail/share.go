@@ -16,7 +16,8 @@ type Share struct {
 	Folder bool
 	// Link opens it.
 	Link string
-	// Expires, when set, is when the link stops working.
+	// Expires, when set, is when the link stops working: the end of its
+	// day in UTC, so its day is said in UTC.
 	Expires *time.Time
 	// Password says the link needs a password (sent separately, never here).
 	Password bool
@@ -50,7 +51,7 @@ func ShareMessage(to string, s Share) (Message, error) {
 		note = append(note, "It needs a password, which "+s.Sharer+" will give you.")
 	}
 	if s.Expires != nil {
-		note = append(note, "The link works until "+s.Expires.Format("2 January 2006")+".")
+		note = append(note, "The link works until "+s.Expires.UTC().Format("2 January 2006")+".")
 	}
 	l := Letter{Subject: s.Sharer + " shared " + item + " with you", Heading: s.Sharer + " shared a " + s.Kind() + " with you",
 		Lead: item, Quote: strings.TrimSpace(s.Note), QuoteFrom: s.Sharer, Button: "Open the " + s.Kind(), URL: s.Link, Note: strings.Join(note, " "),

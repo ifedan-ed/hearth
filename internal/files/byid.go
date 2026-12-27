@@ -32,9 +32,7 @@ func (s *Service) PathOfID(ctx context.Context, u User, id int64) (string, store
 
 // RightsOf is what the person may do with entry id as things are now,
 // through the mount that holds it for them; ErrNotFound when they cannot
-// reach it (PathOfID's rule). What someone shared on is measured against
-// it: a link or reshare never outlives, or exceeds, its maker's own
-// access (internal/shares).
+// reach it (PathOfID's rule). What a share they made gives is Standing's.
 func (s *Service) RightsOf(ctx context.Context, u User, id int64) (Perm, error) {
 	m, e, err := s.reachOfID(ctx, u, id)
 	if err != nil {

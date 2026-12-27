@@ -178,6 +178,8 @@ export async function shareWithMembers(room: number, item: FileItem, permissions
     if (grant.status === 'rejected' && grant.reason instanceof ApiError && grant.reason.code === 'share_file_changed') {
       throw new Error('Message not sent. A different file is at that location. Choose the file again.')
     }
+    // The one whose file it is has it.
+    if (grant.status === 'rejected' && grant.reason instanceof ApiError && grant.reason.code === 'share_owner') continue
     if (grant.status === 'rejected' && grant.reason instanceof ApiError && grant.reason.code === 'share_exists') {
       existing ??= (await api<Schemas['SharesOutputBody']>('GET', `/shares?path=${encodeURIComponent(path)}`)).shares
       const had = existing.find((s) => (far ? s.type === 'remote' && s.with.toLowerCase() === far : s.type === 'user' && s.withId === others[i].user) && covers(s))

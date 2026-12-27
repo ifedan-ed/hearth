@@ -446,7 +446,8 @@ SELECT EXISTS (SELECT 1 FROM fs_entries
 -- the whole of fs_entries (65 ms at 5,000 shares and 130,000 entries,
 -- 4 ms as a union; docs/performance.md, "The database at scale"). A
 -- share of something in the trash reaches nobody until it is restored
--- (its storage, "trash:<id>", is no one's to mount).
+-- (its storage, "trash:<id>", is no one's to mount). Read through
+-- files.SharesFor, which leaves out those whose maker's own access ended.
 -- name: SharesForUser :many
 SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, s.created_at, s.auto_place, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
        e.mime, e.size, e.mtime, o.username AS owner_name, o.display_name AS owner_display,
@@ -470,11 +471,60 @@ LEFT JOIN users so ON starts_with(e.storage_key, 'home:') AND so.id = CASE WHEN 
 LEFT JOIN share_mounts m ON m.share_id = s.id AND m.user_id = sqlc.arg(user_id)::bigint
 WHERE s.owner_id <> sqlc.arg(user_id)::bigint AND (s.expires_at IS NULL OR s.expires_at > now())
   AND NOT starts_with(e.storage_key, 'trash:')
+  -- Their own file, shared on to a group they are in: they have it.
+  AND e.storage_key <> 'home:' || sqlc.arg(user_id)::bigint::text
 ORDER BY s.id;
+
+-- What shares of things that are not their maker's own rest on (files
+-- standing.go). Each is followed up from its maker, through the shares
+-- that give them the item or a folder above it with the right to share
+-- on, to those shares' makers and so on: a row for everyone on the way
+-- whose own it is (their home) or may be (a library: Spaces says), with
+-- the rights that come down that way. Not followed: a share run out, one
+-- its recipient left, a maker who is switched off. UNION drops a place
+-- met before, so shares in a circle end, and hold nothing up. LATERAL
+-- with OFFSET 0 keeps each step to its folders' keys and shares_file.
+-- name: ShareSources :many
+WITH RECURSIVE up AS (
+    SELECT s.id AS share_id, s.owner_id AS maker, e.storage_key, e.path, s.permissions
+    FROM shares s JOIN fs_entries e ON e.id = s.file_id JOIN users o ON o.id = s.owner_id
+    WHERE s.id = ANY(sqlc.arg(ids)::bigint[]) AND o.disabled_at IS NULL
+  UNION
+    SELECT up.share_id, y.owner_id, up.storage_key, y.path, up.permissions & y.permissions
+    FROM up CROSS JOIN LATERAL (
+        SELECT s.owner_id, a.path, s.permissions
+        FROM fs_entries a JOIN shares s ON s.file_id = a.id JOIN users o ON o.id = s.owner_id
+        WHERE a.storage_key = up.storage_key
+          AND a.path = ANY(ARRAY(SELECT array_to_string((string_to_array(up.path, '/'))[1:n], '/')
+                                 FROM generate_series(1, cardinality(string_to_array(up.path, '/'))) n))
+          AND s.permissions & 16 = 16 AND (s.expires_at IS NULL OR s.expires_at > now()) AND o.disabled_at IS NULL
+          AND (s.with_user_id = up.maker
+               OR s.with_group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = up.maker)
+               OR s.with_team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = up.maker))
+          AND NOT EXISTS (SELECT 1 FROM share_mounts m WHERE m.share_id = s.id AND m.user_id = up.maker AND m.hidden)
+        OFFSET 0) y
+    WHERE up.storage_key <> 'home:' || up.maker::text
+)
+SELECT DISTINCT up.share_id, up.maker, up.storage_key, up.permissions FROM up
+WHERE up.storage_key = 'home:' || up.maker::text OR starts_with(up.storage_key, 'lib:') OR starts_with(up.storage_key, 'tf:');
 
 -- name: SetShareMount :exec
 INSERT INTO share_mounts (share_id, user_id, path, hidden) VALUES ($1, $2, $3, $4)
 ON CONFLICT (share_id, user_id) DO UPDATE SET path = EXCLUDED.path, hidden = EXCLUDED.hidden;
+
+-- A share takes the place another share of the same item left recorded
+-- for the person (one that no longer reaches them), so the item stays
+-- where it was. No row when there is none.
+-- name: TakeShareMount :one
+UPDATE share_mounts m SET share_id = sqlc.arg(share_id)::bigint
+WHERE m.user_id = sqlc.arg(user_id)::bigint AND NOT m.hidden AND m.path <> ''
+  AND m.share_id = (SELECT o.id FROM shares o JOIN share_mounts om ON om.share_id = o.id AND om.user_id = sqlc.arg(user_id)::bigint AND NOT om.hidden AND om.path <> ''
+                    WHERE o.file_id = sqlc.arg(file_id)::bigint AND o.id <> sqlc.arg(share_id)::bigint ORDER BY o.id LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM share_mounts x WHERE x.share_id = sqlc.arg(share_id)::bigint AND x.user_id = sqlc.arg(user_id)::bigint)
+RETURNING m.path;
+
+-- name: ForgetShareMounts :exec
+DELETE FROM share_mounts WHERE user_id = $1 AND share_id = ANY(sqlc.arg(share_ids)::bigint[]);
 
 -- Where a person's libraries and external storages sit (mount_points).
 -- name: MountPointsOfUser :many
@@ -526,14 +576,18 @@ ORDER BY lower(name);
 SELECT * FROM remote_shares WHERE user_id = $1 AND accepted ORDER BY id;
 
 -- Who a change at an item concerns, beyond the storage's own people: the
--- people it, or a folder above it, is shared with.
+-- people it, or a folder above it, is shared with, and who shared it.
+-- rests_on is the share when it is not of its maker's own files, so it
+-- counts only while its maker has it (files standing.go), else 0.
 -- name: ShareAudience :many
-SELECT DISTINCT x.uid::bigint FROM (
-    SELECT s.with_user_id AS uid FROM shares s WHERE s.file_id = ANY(sqlc.arg(ids)::bigint[]) AND s.with_user_id IS NOT NULL
-    UNION SELECT gm.user_id FROM shares s JOIN group_members gm ON gm.group_id = s.with_group_id WHERE s.file_id = ANY(sqlc.arg(ids)::bigint[])
-    UNION SELECT tm.user_id FROM shares s JOIN team_members tm ON tm.team_id = s.with_team_id WHERE s.file_id = ANY(sqlc.arg(ids)::bigint[])
-    UNION SELECT s.owner_id FROM shares s WHERE s.file_id = ANY(sqlc.arg(ids)::bigint[])
-) x WHERE x.uid IS NOT NULL;
+SELECT DISTINCT x.uid::bigint, (CASE WHEN e.storage_key = 'home:' || s.owner_id::text THEN 0 ELSE s.id END)::bigint AS rests_on
+FROM (
+    SELECT t.id, t.with_user_id AS uid FROM shares t WHERE t.file_id = ANY(sqlc.arg(ids)::bigint[]) AND t.with_user_id IS NOT NULL
+    UNION SELECT t.id, gm.user_id FROM shares t JOIN group_members gm ON gm.group_id = t.with_group_id WHERE t.file_id = ANY(sqlc.arg(ids)::bigint[])
+    UNION SELECT t.id, tm.user_id FROM shares t JOIN team_members tm ON tm.team_id = t.with_team_id WHERE t.file_id = ANY(sqlc.arg(ids)::bigint[])
+    UNION SELECT t.id, t.owner_id FROM shares t WHERE t.file_id = ANY(sqlc.arg(ids)::bigint[])
+) x JOIN shares s ON s.id = x.id JOIN fs_entries e ON e.id = s.file_id
+WHERE x.uid IS NOT NULL;
 
 -- Who a change in a space's library concerns (activity, open tabs): the
 -- people, groups' and teams' members named by the library's scope (its
