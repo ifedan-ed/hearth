@@ -38,6 +38,7 @@ import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
 import { delivery, fromList, receipt } from './counts'
 import { takePrf } from '../../lib/prf'
+import { toast } from '../../ui/ui'
 import { call, csrf, TalkCryptError } from './crypt'
 import { mediaKind, type Rich } from './media/types'
 import { pollOf, type PollData } from './bots/poll'
@@ -516,6 +517,8 @@ function recentFirst(a: Room, b: Room) {
 // take applies a room list from the server: keys first, then the lines.
 async function take(list: List) {
   sealedCopy = list.me.sealedCopy
+  // Encrypted chats between servers name themselves by other numbers.
+  if (list.rooms.some((r) => r.sealing)) await call('far', { rooms: list.rooms })
   if (list.signers.length) await call('signers', { signers: list.signers })
   if (list.keys.length || list.keysTo !== keysTo) {
     const k = await call('keys', { keys: list.keys, keysTo: list.keysTo })
@@ -885,11 +888,13 @@ export async function deliver(id: number, client: string, body: string, generati
       }
       // Sent again after this one's turn (inOrder): awaited here, it would
       // wait for itself.
-      retry(id, client, thread)
+      void retry(id, client, thread)
       return
     }
     if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-      await call('outboxDelete', { client })
+      // The chat's own server may have it, though its answer was lost: the
+      // same bytes go again (./outbox).
+      if (e.code !== 'talk_server_away') await call('outboxDelete', { client })
       throw e
     }
     // Offline or the server away: it stays pending and goes on reconnect.
@@ -909,7 +914,8 @@ export function replaceList(id: number, thread: number, messages: Msg[]) {
 // own, so one that did arrive is not stored twice (an answer lost on the
 // way back from another server). Replace only the pending row; a second
 // tap or a late acknowledgement must not send another copy.
-export function retry(id: number, client: string, thread = 0) {
+export async function retry(id: number, client: string, thread = 0) {
+  if (!roomOf(id)?.standard && await (await import('./outbox')).again(id, client, thread)) return
   const list = messageList(id, thread)
   const old = list.find((m) => m.pending && m.client === client)
   if (!old || (!old.text && !old.rich)) return
@@ -920,6 +926,7 @@ export function retry(id: number, client: string, thread = 0) {
 
 export function fail(id: number, client: string, e: unknown, thread = 0) {
   const why = e instanceof ApiError || e instanceof TalkCryptError ? e.message : 'Not sent'
+  if (e instanceof TalkCryptError) toast(why)
   replaceList(id, thread, messageList(id, thread).map((m) => (m.client === client ? { ...m, failed: why } : m)))
 }
 

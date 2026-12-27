@@ -234,15 +234,14 @@ func (s *Service) MediaPage(ctx context.Context, user, room int64, kind string, 
 		return Page{}, err
 	}
 	out := Page{Messages: []Message{}}
-	want := map[[2]int64]bool{}
+	want := signersOf{}
 	for i, r := range rows {
 		if i == limit {
 			out.More = true
 			break
 		}
 		out.Messages = append(out.Messages, Message{Room: room, Seq: r.Seq, Sender: r.SenderID, Kind: r.Kind, Ref: r.Ref, Gen: r.Gen, At: r.CreatedAt, Body: r.Body})
-		h := HeadOf(r.Body)
-		want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true
+		want.add(room, r.SenderID, r.Body)
 	}
 	out.Signers, err = s.signers(ctx, want)
 	return out, err

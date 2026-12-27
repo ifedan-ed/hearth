@@ -41,6 +41,9 @@ type ChatMessage struct {
 	Name string
 	// From is who wrote (their display name), or empty (a bot, a guest).
 	From string
+	// Between: an Encrypted chat between servers, which only phones whose
+	// app says it can read them are told of.
+	Between bool `json:",omitempty"`
 }
 
 // chatDelay is how long a chat's notification waits for more messages to
@@ -79,7 +82,7 @@ func (s *Service) ChatMessages(users []int64, m ChatMessage) {
 			if s.d.Web != nil {
 				s.enqueue(job{userID: k.user, web: []WebMessage{w}, webOpts: webSend{ttl: ttlNews, urgency: "normal"}}, "talk")
 			}
-			s.enqueue(job{userID: k.user, chat: &ChatPush{Room: k.room, Title: w.Title, Body: w.Body}}, "talk")
+			s.enqueue(job{userID: k.user, chat: &ChatPush{Room: k.room, Title: w.Title, Body: w.Body, Between: b.last.Between}}, "talk")
 		})
 	}
 }
@@ -106,6 +109,8 @@ type ChatPush struct {
 	Title string
 	Body  string
 	Read  bool
+	// Between as in ChatMessage.
+	Between bool
 	// Unread is the number for Talk's icon (SendChat reads it as it sends);
 	// nil leaves the icon as it is.
 	Unread *int64
@@ -115,17 +120,38 @@ type ChatPush struct {
 // their chat tokens, Android phones by Talk's token (a voip one).
 func (s *Service) SendChat(ctx context.Context, userID int64, c ChatPush) (Report, error) {
 	// Talk counts for its icon only while it runs: closed, the number
-	// comes with the push, up and down.
-	if n, err := store.New(s.d.Pool).TalkUnreadTotal(ctx, userID); err == nil {
-		c.Unread = &n
+	// comes with the push, up and down. It is of the chats the app shows.
+	unread := map[bool]*int64{}
+	forApp := func(d device) (ChatPush, error) {
+		if c.Between && !d.talkServers {
+			return c, errLeftOut
+		}
+		n, ok := unread[d.talkServers]
+		if !ok {
+			if got, err := store.New(s.d.Pool).TalkUnreadTotal(ctx, store.TalkUnreadTotalParams{UserID: userID, Between: d.talkServers}); err == nil {
+				n = &got
+			}
+			unread[d.talkServers] = n
+		}
+		c := c
+		c.Unread = n
+		return c, nil
 	}
 	r, err := s.send(ctx, userID, KindChat, PlatformIOS, func(d device) error {
+		c, err := forApp(d)
+		if err != nil {
+			return err
+		}
 		return s.d.APNs.SendChat(ctx, d.env, d.token, c)
 	})
 	if err != nil {
 		return r, err
 	}
 	ra, err := s.send(ctx, userID, KindVoIP, PlatformAndroid, func(d device) error {
+		c, err := forApp(d)
+		if err != nil {
+			return err
+		}
 		return s.d.FCM.SendChat(ctx, d.token, c)
 	})
 	r.Android = ra.Android

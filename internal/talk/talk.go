@@ -191,6 +191,9 @@ type Person struct {
 	SecondFactor bool
 	// Session is the session's id (the device tag is derived from it).
 	Session string
+	// NoBetween: they ask from an app that cannot read Encrypted chats
+	// between servers (farkeys.go), so those are left out.
+	NoBetween bool
 }
 
 // Refusals. Messages are for people; codes for the client.

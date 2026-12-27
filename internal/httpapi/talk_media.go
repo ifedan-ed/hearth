@@ -223,7 +223,7 @@ func (s *Server) registerTalkMedia() {
 	register(s, withBytes("The sealed bytes", []string{"application/octet-stream"}, huma.Operation{OperationID: "talk-attachment", Method: http.MethodGet, Path: "/talk/rooms/{room}/attachments/{attachment}", Tags: tags,
 		Summary: "A chat's sealed attachment, as its sender's device sealed it"}), TalkRoom,
 		func(ctx context.Context, in *talkAttachmentPath) (*huma.StreamResponse, error) {
-			data, err := s.talk.Attachment(ctx, in.Room, in.Attachment)
+			data, err := s.talk.FileOf(ctx, in.Room, in.Attachment)
 			if err != nil {
 				return nil, err
 			}

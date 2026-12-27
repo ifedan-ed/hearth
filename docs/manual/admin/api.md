@@ -566,6 +566,15 @@ a chat with somebody on another Hearth server, or gives the one there is:
 `talk_server_away`, `talk_address_here`, `talk_servers_off`,
 `federation_off` (the caller's policy).
 
+With `"encrypted": true` the chat is an Encrypted one; two people can have
+one of each kind. `talk_not_encrypted_there` means the other server's Hearth is
+too old for it. Nothing can be written before they accept
+(`talk_not_answered`). The room has `sealing`, and `signers` have `room` and
+`number`: what its messages and keys name instead of this server's numbers
+(docs/talk-servers.md, "Encrypted chats"). An app is given these chats, their
+events and their pushes only when it sends the header `X-Hearth-Talk:
+encrypted-servers`.
+
 `GET /api/v1/talk/rooms` has `asking`, the people of other servers who
 want to chat: `id`, `address`, `displayName`, `at`.
 `POST /api/v1/talk/far/{id}/accept` accepts and gives the chat's `id`;
@@ -580,9 +589,10 @@ Sending a message or an attachment answers 409 `talk_server_away` while the
 chat's own server cannot be reached; send the same body again, with the same
 client id, and it is stored once.
 
-A Standard group takes people of other servers whom the caller has a direct
-chat with: give their `user` to `POST /api/v1/talk/rooms/{room}/members` as
-for anybody. Errors: `talk_standard_only` (the group is Encrypted),
+A group takes people of other servers whom the caller has a direct chat
+with, an Encrypted one only before its first message: give their `user` to `POST /api/v1/talk/rooms/{room}/members` as
+for anybody. Errors: `talk_standard_only` (the group is Encrypted and
+has messages),
 `talk_server_away` (nobody was added), `talk_call_going`. Their `username` is
 their address with an `@` before it.
 

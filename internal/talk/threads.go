@@ -3,6 +3,7 @@ package talk
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,15 +49,14 @@ func (s *Service) Thread(ctx context.Context, user, room, root, after int64, lim
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	want := map[[2]int64]bool{}
+	want := signersOf{}
 	for i, r := range rows {
 		if i == limit {
 			out.More = true
 			break
 		}
 		out.Messages = append(out.Messages, Message{Room: room, Seq: r.Seq, Sender: r.SenderID, Kind: r.Kind, Ref: r.Ref, Gen: r.Gen, At: r.CreatedAt, Body: r.Body})
-		h := HeadOf(r.Body)
-		want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true
+		want.add(room, r.SenderID, r.Body)
 	}
 	if after == 0 && (len(out.Messages) == 0 || out.Messages[0].Seq != root || out.Messages[0].Kind != KindMessage || out.Messages[0].Ref != 0) {
 		return ThreadPage{}, ErrNoThread
@@ -89,18 +89,24 @@ type MyThread struct {
 
 // MyThreads lists the threads the person is in, in the rooms they are
 // still in, the most recent reply first: two statements.
-func (s *Service) MyThreads(ctx context.Context, user int64) ([]MyThread, []Signer, error) {
-	rows, err := store.New(s.d.Pool).TalkMyThreads(ctx, user)
+func (s *Service) MyThreads(ctx context.Context, p Person) ([]MyThread, []Signer, error) {
+	rows, err := store.New(s.d.Pool).TalkMyThreads(ctx, p.ID)
 	if err != nil {
 		return nil, nil, err
 	}
+	if p.NoBetween {
+		left, err := s.Between(ctx, p.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		rows = slices.DeleteFunc(rows, func(r store.TalkMyThreadsRow) bool { return left[r.RoomID] })
+	}
 	out := make([]MyThread, len(rows))
-	want := map[[2]int64]bool{}
+	want := signersOf{}
 	for i, r := range rows {
 		out[i] = MyThread{Room: r.RoomID, Replies: r.Shown, Unread: min(max(0, r.Replies-r.ReadReplies), r.Shown), LastAt: r.LastAt,
 			Root: Message{Room: r.RoomID, Seq: r.RootSeq, Sender: r.SenderID, Kind: KindMessage, Gen: r.Gen, At: r.CreatedAt, Body: r.Body}}
-		h := HeadOf(r.Body)
-		want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true
+		want.add(r.RoomID, r.SenderID, r.Body)
 	}
 	signers, err := s.signers(ctx, want)
 	return out, signers, err

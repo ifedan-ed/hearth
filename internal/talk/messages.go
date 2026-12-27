@@ -85,7 +85,14 @@ func (s *Service) Send(ctx context.Context, p Person, room int64, body []byte, g
 		}
 		return s.sendPlain(ctx, p.ID, false, pl, body)
 	}
-	h, key, err := s.checkSealed(ctx, p, room, body)
+	return s.sendSealed(ctx, p, room, seat{room, p.ID}, body, gen, "")
+}
+
+// sendSealed is Send for a sealed message, which must name the room and its
+// sender as at does. media is the details' section that lists it, for a
+// chat between servers (farkeys.go): kept before the others hear of it.
+func (s *Service) sendSealed(ctx context.Context, p Person, room int64, at seat, body []byte, gen *NewGeneration, media string) (Sent, error) {
+	h, key, err := s.checkSealed(ctx, p, at, body)
 	if err != nil {
 		return Sent{}, err
 	}
@@ -100,7 +107,7 @@ func (s *Service) Send(ctx context.Context, p Person, room int64, body []byte, g
 	var row store.TalkSendRow
 	if gen != nil {
 		err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-			if err := s.keepGeneration(ctx, q, p, key, gen, h.Generation, room); err != nil {
+			if err := s.keepGeneration(ctx, q, at, p, key, gen, h.Generation, room); err != nil {
 				return err
 			}
 			row, err = q.TalkSend(ctx, params)
@@ -115,8 +122,18 @@ func (s *Service) Send(ctx context.Context, p Person, room int64, body []byte, g
 	case err != nil:
 		return Sent{}, err
 	}
+	if media != "" {
+		if err := s.MarkMedia(ctx, p, room, row.Seq, media); err != nil {
+			return Sent{}, err
+		}
+	}
 	fp, _ := Fingerprint(key.PublicBundle)
-	s.delivered(ctx, &Signer{User: p.ID, Pgen: key.Pgen, Key: SignerKey(key.PublicBundle), Fingerprint: fp}, h, body, row)
+	signer := &Signer{User: p.ID, Pgen: key.Pgen, Key: SignerKey(key.PublicBundle), Fingerprint: fp}
+	if at.room != room {
+		signer.Room, signer.Number = room, at.me
+	}
+	h.Room, h.Sender = room, p.ID
+	s.delivered(ctx, signer, h, body, row)
 	return Sent{Seq: row.Seq, At: row.CreatedAt}, nil
 }
 
@@ -191,21 +208,26 @@ func (s *Service) sendPlain(ctx context.Context, sender int64, system bool, pl P
 // checkAny checks a message of either kind (a sealed one, or a Standard
 // room's in the clear, which has no signing key): what a message to send
 // later may be.
-func (s *Service) checkAny(ctx context.Context, p Person, room int64, body []byte) (Head, store.TalkSenderKeyRow, error) {
+func (s *Service) checkAny(ctx context.Context, p Person, room int64, body []byte) (Head, seat, store.TalkSenderKeyRow, error) {
 	if IsPlain(body) {
 		pl, err := checkPlain(p, room, body)
-		return pl.Head, store.TalkSenderKeyRow{}, err
+		return pl.Head, seat{}, store.TalkSenderKeyRow{}, err
 	}
-	return s.checkSealed(ctx, p, room, body)
+	at, err := s.seatOf(ctx, room, p.ID)
+	if err != nil {
+		return Head{}, at, store.TalkSenderKeyRow{}, err
+	}
+	h, key, err := s.checkSealed(ctx, p, at, body)
+	return h, at, key, err
 }
 
 // checkSealed is what the server checks of a sealed message before
 // keeping it, without keys: its layout, that its header names this room
-// and this sender, and that the sender's current identity signed it.
+// and this sender (at), and that the sender's current identity signed it.
 // Gives the header and the sender's key.
-func (s *Service) checkSealed(ctx context.Context, p Person, room int64, body []byte) (Head, store.TalkSenderKeyRow, error) {
+func (s *Service) checkSealed(ctx context.Context, p Person, at seat, body []byte) (Head, store.TalkSenderKeyRow, error) {
 	h, ok := ParseMessage(body)
-	if !ok || h.Room != room || h.Sender != p.ID {
+	if !ok || h.Room != at.room || h.Sender != at.me {
 		return Head{}, store.TalkSenderKeyRow{}, ErrBadMessage
 	}
 	key, err := store.New(s.d.Pool).TalkSenderKey(ctx, p.ID)
@@ -274,7 +296,7 @@ func (s *Service) tellMessage(room int64, row store.TalkSendRow) {
 	if len(row.Notified) == 0 {
 		return
 	}
-	m := push.ChatMessage{Room: room, From: row.SenderName}
+	m := push.ChatMessage{Room: room, From: row.SenderName, Between: row.Between}
 	if row.RoomKind != "direct" {
 		m.Name = row.RoomName
 	}
@@ -341,18 +363,39 @@ func (s *Service) resent(ctx context.Context, p Person, room int64, h Head, body
 // room's lock: it must be the next one, signed by its maker, with a wrap
 // for every member who has keys and for nobody else; used is the
 // generation the message with it is sealed in, which must be this one.
-func (s *Service) keepGeneration(ctx context.Context, q *store.Queries, p Person, key store.TalkSenderKeyRow, g *NewGeneration, used int32, room int64) error {
+func (s *Service) keepGeneration(ctx context.Context, q *store.Queries, at seat, p Person, key store.TalkSenderKeyRow, g *NewGeneration, used int32, room int64) error {
 	r, err := q.TalkRoomForUpdate(ctx, room)
 	if err != nil {
 		return err
 	}
+	// Somebody of another server came in meanwhile (groups.go).
+	if between(r) != (at.room != room) {
+		return ErrStale
+	}
+	if err := checkGeneration(ctx, q, r, at, key, g, used); err != nil {
+		return err
+	}
+	if err := q.TalkInsertGeneration(ctx, store.TalkInsertGenerationParams{RoomID: room, Gen: g.Gen, CreatorID: p.ID,
+		CreatorPgen: key.Pgen, Commitment: g.Commitment, Signature: g.Signature}); err != nil {
+		return err
+	}
+	for _, w := range g.Wraps {
+		if err := q.TalkInsertRoomKey(ctx, store.TalkInsertRoomKeyParams{RoomID: room, Gen: g.Gen, UserID: w.User, Wrap: w.Wrap}); err != nil {
+			return err
+		}
+	}
+	return q.TalkSetGeneration(ctx, store.TalkSetGenerationParams{ID: room, Gen: g.Gen})
+}
+
+// checkGeneration is what the server checks of a new generation of r's key.
+func checkGeneration(ctx context.Context, q *store.Queries, r store.TalkRoom, at seat, key store.TalkSenderKeyRow, g *NewGeneration, used int32) error {
 	if g.Gen != r.Gen+1 || used != g.Gen {
 		return ErrStale
 	}
-	if !VerifyGeneration(key.PublicBundle, room, g.Gen, p.ID, key.Pgen, g.Commitment, g.Signature) {
+	if !VerifyGeneration(key.PublicBundle, at.room, g.Gen, at.me, key.Pgen, g.Commitment, g.Signature) {
 		return ErrBadKeys
 	}
-	members, err := q.TalkMemberKeys(ctx, room)
+	members, err := q.TalkMemberKeys(ctx, r.ID)
 	if err != nil {
 		return err
 	}
@@ -363,10 +406,6 @@ func (s *Service) keepGeneration(ctx context.Context, q *store.Queries, p Person
 	for _, m := range members {
 		fp[m.UserID] = m.Fingerprint
 	}
-	if err := q.TalkInsertGeneration(ctx, store.TalkInsertGenerationParams{RoomID: room, Gen: g.Gen, CreatorID: p.ID,
-		CreatorPgen: key.Pgen, Commitment: g.Commitment, Signature: g.Signature}); err != nil {
-		return err
-	}
 	for _, w := range g.Wraps {
 		f, ok := fp[w.User]
 		if !ok {
@@ -376,11 +415,8 @@ func (s *Service) keepGeneration(ctx context.Context, q *store.Queries, p Person
 			return ErrBadKeys
 		}
 		delete(fp, w.User)
-		if err := q.TalkInsertRoomKey(ctx, store.TalkInsertRoomKeyParams{RoomID: room, Gen: g.Gen, UserID: w.User, Wrap: w.Wrap}); err != nil {
-			return err
-		}
 	}
-	return q.TalkSetGeneration(ctx, store.TalkSetGenerationParams{ID: room, Gen: g.Gen})
+	return nil
 }
 
 // Page is a run of messages with the signing keys of their senders.
@@ -399,7 +435,7 @@ type Page struct {
 func (s *Service) Messages(ctx context.Context, user, room, before, after int64, limit int) (Page, error) {
 	q := store.New(s.d.Pool)
 	out := Page{Messages: []Message{}}
-	want := map[[2]int64]bool{}
+	want := signersOf{}
 	add := func(seq, sender int64, kind int16, ref int64, gen int32, body []byte, at time.Time, replies int64, threadAt *time.Time, unread int64) {
 		m := Message{Room: room, Seq: seq, Sender: sender, Kind: kind, Ref: ref, Gen: gen, At: at, Body: body}
 		if replies > 0 && threadAt != nil {
@@ -408,8 +444,7 @@ func (s *Service) Messages(ctx context.Context, user, room, before, after int64,
 			m.Thread = &ThreadInfo{Replies: replies, LastAt: *threadAt, Unread: min(max(0, unread), replies)}
 		}
 		out.Messages = append(out.Messages, m)
-		h := HeadOf(body)
-		want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true
+		want.add(room, sender, body)
 	}
 	if after >= 0 {
 		rows, err := q.TalkMessagesAfter(ctx, store.TalkMessagesAfterParams{UserID: user, RoomID: room, Seq: after, Lim: int32(limit + 1)})

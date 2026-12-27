@@ -93,7 +93,9 @@ func TestTalkGroupsBetweenServers(t *testing.T) {
 	if r := add(eve, at, ana); r.status != 422 {
 		t.Errorf("added by somebody they do not chat with: %d %s", r.status, r.raw)
 	}
-	if r := add(dan, group("Secret", false), ana); r.status != 409 || r.code() != "talk_standard_only" {
+	secret := group("Secret", false)
+	must(t, dan.send(t, secret, 1, "Between us two", map[int64]string{dan.p.User: dan.p.Fingerprint(), eve.p.User: eve.p.Fingerprint()}), 200)
+	if r := add(dan, secret, ana); r.status != 409 || r.code() != "talk_standard_only" {
 		t.Errorf("added to an Encrypted group: %d %s", r.status, r.raw)
 	}
 

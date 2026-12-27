@@ -322,6 +322,8 @@ type device struct {
 	token string
 	// session is the app session that registered it.
 	session string
+	// talkServers: its app reads Encrypted chats between servers.
+	talkServers bool
 }
 
 // errLeftOut is what deliver gives for a device this push is not for: it
@@ -367,7 +369,7 @@ func (s *Service) send(ctx context.Context, userID int64, kind, platform string,
 		if d.ApnsEnvironment != nil {
 			env = *d.ApnsEnvironment
 		}
-		serr := deliver(device{ios: ios, env: env, token: d.Token, session: d.SessionID})
+		serr := deliver(device{ios: ios, env: env, token: d.Token, session: d.SessionID, talkServers: d.TalkServers})
 		switch {
 		case errors.Is(serr, errLeftOut):
 		case serr == nil:
@@ -410,7 +412,8 @@ var errDevice = fault.New(400, "bad_device", "Unknown platform, environment, kin
 // a person's app session. An iPhone must say which APNs environment its
 // build uses; Android must not. A chat token is an iPhone's alone: Talk's
 // Android token is its voip one, which carries its messages too.
-func (s *Service) Register(ctx context.Context, userID int64, sessionID, platform, token, env, kind string) error {
+// talkServers: the app reads Encrypted chats between servers.
+func (s *Service) Register(ctx context.Context, userID int64, sessionID, platform, token, env, kind string, talkServers bool) error {
 	if (kind != KindAlert && kind != KindVoIP && kind != KindChat) || (kind == KindChat && platform != PlatformIOS) {
 		return errDevice
 	}
@@ -437,7 +440,7 @@ func (s *Service) Register(ctx context.Context, userID int64, sessionID, platfor
 		return err
 	}
 	_, err = q.UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
-		Platform: platform, Token: token, ApnsEnvironment: envp, Kind: kind})
+		Platform: platform, Token: token, ApnsEnvironment: envp, Kind: kind, TalkServers: talkServers})
 	if err == nil && kind == KindVoIP && len(before) == 0 {
 		// Talk is new on this phone: the Hearth apps let go of what is
 		// Talk's (TalkOn), their icon's count with it.

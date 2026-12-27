@@ -25,6 +25,10 @@ const WebDAVPath = "/public.php/webdav/"
 // (internal/talk far.go): a resource type of Hearth's own.
 const TalkType = "hearth-talk"
 
+// TalkSealedType is a protocol of that type: this server takes Encrypted
+// chats too.
+const TalkSealedType = "hearth-talk-encrypted"
+
 // capSigned is the capability of a server that signs and checks requests.
 const capSigned = "http-sig"
 
@@ -100,7 +104,7 @@ func (s *Service) Document(old bool) Discovery {
 		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: name, ShareTypes: []string{"user"}, Protocols: protocols})
 	}
 	if s.talk && !old {
-		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: TalkType, ShareTypes: []string{"user"}, Protocols: map[string]any{TalkType: "/ocm/talk"}})
+		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: TalkType, ShareTypes: []string{"user"}, Protocols: map[string]any{TalkType: "/ocm/talk", TalkSealedType: "/ocm/talk"}})
 	}
 	return d
 }

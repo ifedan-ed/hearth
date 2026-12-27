@@ -2,9 +2,20 @@
 // connection), sent now in the order they were written. Its own chunk,
 // fetched when there are any.
 import { call } from './crypt'
-import { deliver, fail, KIND_MESSAGE, me, messageList, replaceList, roomState, toMsg } from './store'
+import { deliver, fail, inOrder, KIND_MESSAGE, me, messageList, replaceList, roomState, toMsg } from './store'
 
 type Waiting = { room: number; client: string; body: string; at: number; media?: string }
+
+// again sends a sealed message that was kept, as it was sealed: its server
+// may have had it before (sealed anew it would be another message). False
+// when it was not kept.
+export async function again(room: number, client: string, thread: number): Promise<boolean> {
+  const it = (await call('outboxAll', undefined)).find((x) => x.client === client)
+  if (!it) return false
+  replaceList(room, thread, messageList(room, thread).map((m) => (m.client === client ? { ...m, failed: undefined } : m)))
+  await inOrder(room, () => deliver(room, client, it.body, undefined, thread, it.media).catch((e) => fail(room, client, e, thread)))
+  return true
+}
 
 export async function flush(items: Waiting[]) {
   for (const { room, client, body, at, media } of items.sort((a, b) => a.at - b.at)) {

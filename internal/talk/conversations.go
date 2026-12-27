@@ -235,6 +235,10 @@ func (s *Service) SetAccess(ctx context.Context, p Person, role string, room int
 		if err := s.checkOpen(ctx, q, p.ID, a.Open); err != nil {
 			return err
 		}
+		// Who comes in by themselves has their keys from this server.
+		if between(r) && (a.Open != Openness{} || a.Link == "new") {
+			return ErrOnlyHere
+		}
 		link := r.LinkToken
 		switch a.Link {
 		case "keep":
@@ -442,9 +446,9 @@ func (s *Service) Join(ctx context.Context, p Person, guest bool, room int64, to
 		return Joined{}, err
 	}
 	if len(out.Keys) > 0 {
-		want := map[[2]int64]bool{}
+		want := signersOf{}
 		for _, k := range out.Keys {
-			want[[2]int64{k.Creator, int64(k.CreatorPgen)}] = true
+			want[signerOf{0, k.Creator, k.CreatorPgen}] = true
 		}
 		if out.Signers, err = s.signers(ctx, want); err != nil {
 			return Joined{}, err

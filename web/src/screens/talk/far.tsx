@@ -32,7 +32,7 @@ function Row({ p }: { p: Person }) {
       <Avatar name={name} size={44} />
       <span className="talk-asking-text">
         <strong>{name}</strong>
-        <span className="muted">wants to chat</span>
+        <span className="muted">{p.encrypted ? 'wants an Encrypted chat' : 'wants to chat'}</span>
         {p.displayName && <span className="muted">{p.address}</span>}
         <span className="talk-asking-do">
           <Button kind="primary" busy={answer.busy} onClick={() => void answer.run('accept')}>Accept</Button>

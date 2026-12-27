@@ -31,6 +31,10 @@ type talkThreadPath struct {
 	Root int64 `path:"root" minimum:"1"`
 }
 
+type talkMyThreadsInput struct {
+	Talk string `header:"X-Hearth-Talk" doc:"As for the room list"`
+}
+
 type talkMyThreadsOutput struct {
 	Body struct {
 		Threads []talk.MyThread `json:"threads"`
@@ -250,13 +254,15 @@ func (s *Server) registerTalkThreads(need func() error) {
 
 	register(s, huma.Operation{OperationID: "talk-my-threads", Method: http.MethodGet, Path: "/talk/threads", Tags: tags,
 		Summary: "The threads the person is in, the most recent reply first, with unread counts"}, Browser,
-		func(ctx context.Context, _ *struct{}) (*talkMyThreadsOutput, error) {
+		func(ctx context.Context, in *talkMyThreadsInput) (*talkMyThreadsOutput, error) {
 			if err := need(); err != nil {
 				return nil, err
 			}
 			out := &talkMyThreadsOutput{}
+			p := talkPerson(principal(ctx))
+			p.NoBetween = leavesBetween(principal(ctx), in.Talk)
 			var err error
-			out.Body.Threads, out.Body.Signers, err = s.talk.MyThreads(ctx, principal(ctx).User.ID)
+			out.Body.Threads, out.Body.Signers, err = s.talk.MyThreads(ctx, p)
 			return out, err
 		})
 

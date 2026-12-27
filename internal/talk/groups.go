@@ -40,7 +40,8 @@ var farPictures = []string{"image/webp", "image/png", "image/jpeg"}
 
 // addFar adds people of other servers, contacts of the person who adds
 // them, to a group. When one of the servers is away nobody is added.
-func (s *Service) addFar(ctx context.Context, p Person, room int64, people []store.TalkFarContactsRow) error {
+// joiners has an Encrypted group's keys for them, as AddMembers takes them.
+func (s *Service) addFar(ctx context.Context, p Person, room int64, people []store.TalkFarContactsRow, joiners []Joiner) error {
 	if err := s.canFar(ctx, p.ID); err != nil {
 		return err
 	}
@@ -53,8 +54,47 @@ func (s *Service) addFar(ctx context.Context, p Person, room int64, people []sto
 		return ErrNotAllowed
 	case r.Host != "":
 		return ErrOnlyHere
-	case !r.Standard:
+	case !r.Standard && !r.Far && r.Gen > 0:
 		return ErrStandardOnly
+	case !r.Standard && (r.OpenOrg || r.OpenTeam != nil || r.LinkToken != nil):
+		return ErrOnlyHere
+	}
+	ids := make([]int64, len(people))
+	for i, f := range people {
+		ids[i] = f.ID
+		if !r.Standard {
+			if err := s.takesTalk(ctx, ocm.CloudID{Server: f.Server}.BaseURL(), true); err != nil {
+				return err
+			}
+		}
+	}
+	fp := map[int64]string{}
+	if !r.Standard {
+		keys, err := s.PublicKeys(ctx, ids)
+		if err != nil {
+			return err
+		}
+		for _, k := range keys {
+			fp[k.User] = k.Fingerprint
+		}
+	}
+	wraps := map[int64][]GenWrap{}
+	for _, j := range joiners {
+		wraps[j.User] = j.Wraps
+	}
+	// check says whether everybody comes with the keys of all there is, the
+	// room's last generation being gen: before the servers are told, and
+	// again when they are put in.
+	check := func(gen int32) error {
+		for _, id := range ids {
+			if err := checkJoiner(wraps[id], gen, fp[id]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := check(r.Gen); err != nil {
+		return err
 	}
 	if !r.Far {
 		// From now on everybody in it chats with other servers.
@@ -79,7 +119,7 @@ func (s *Service) addFar(ctx context.Context, p Person, room int64, people []sto
 	for _, f := range people {
 		to, err := ocm.ParseCloudID(addressIn(f.Username))
 		if err == nil {
-			err = s.offerChat(ctx, p.ID, to, room, r.Name, rev)
+			err = s.offerChat(ctx, p.ID, to, room, r.Name, rev, !r.Standard)
 		}
 		if err != nil {
 			return errors.Join(err, s.takeBack(ctx, room, told))
@@ -88,8 +128,15 @@ func (s *Service) addFar(ctx context.Context, p Person, room int64, people []sto
 	}
 	var everyone []int64
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		if _, err := q.TalkRoomForUpdate(ctx, room); err != nil {
+		now, err := q.TalkRoomForUpdate(ctx, room)
+		if err != nil {
 			return orNoRoomIfMissing(err)
+		}
+		if !now.Standard && !now.Far && now.Gen > 0 {
+			return ErrStandardOnly
+		}
+		if err := check(now.Gen); err != nil {
+			return err
 		}
 		if err := q.TalkSetFar(ctx, room); err != nil {
 			return err
@@ -97,6 +144,11 @@ func (s *Service) addFar(ctx context.Context, p Person, room int64, people []sto
 		for _, f := range people {
 			if err := q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: room, UserID: f.ID, Role: "member"}); err != nil {
 				return err
+			}
+			for _, w := range wraps[f.ID] {
+				if err := q.TalkInsertRoomKey(ctx, store.TalkInsertRoomKeyParams{RoomID: room, Gen: w.Gen, UserID: f.ID, Wrap: w.Wrap}); err != nil {
+					return err
+				}
 			}
 			if err := q.TalkAddFollower(ctx, store.TalkAddFollowerParams{RoomID: room, Server: f.Server}); err != nil {
 				return err
@@ -156,8 +208,8 @@ func (s *Service) invited(ctx context.Context, user int64, far store.TalkFarPers
 		err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 			r, err := q.TalkRoomByHost(ctx, store.TalkRoomByHostParams{Host: far.Server, HostRoom: hostRoom})
 			if room = r.ID; db.NotFound(err) {
-				room, err = q.TalkCreateFarGroup(ctx, store.TalkCreateFarGroupParams{Name: name, Host: far.Server, HostRoom: hostRoom})
-			} else if err == nil && r.Kind != "group" {
+				room, err = q.TalkCreateFarGroup(ctx, store.TalkCreateFarGroupParams{Name: name, Standard: !o.Protocol.Talk.Encrypted, Host: far.Server, HostRoom: hostRoom})
+			} else if err == nil && (r.Kind != "group" || r.Standard == o.Protocol.Talk.Encrypted) {
 				return errOffer
 			}
 			if err != nil {
@@ -171,8 +223,9 @@ func (s *Service) invited(ctx context.Context, user int64, far store.TalkFarPers
 			}
 			return q.TalkHasRev(ctx, store.TalkHasRevParams{ID: room, Rev: o.Protocol.Talk.Rev})
 		})
-		// Two of them added at once, and the other made the copy first.
-		if !db.IsUniqueViolation(err) || try > 1 {
+		// Two of them added at once, and the other made the copy first; or a
+		// copy nobody came into is being deleted.
+		if !db.IsUniqueViolation(err) && !db.IsForeignKeyViolation(err) || try > 1 {
 			break
 		}
 	}
@@ -266,6 +319,13 @@ func (s *Service) takeGroup(ctx context.Context, r store.TalkRoom, u farUpdate) 
 				err = q.TalkMemberRoleSet(ctx, store.TalkMemberRoleSetParams{RoomID: r.ID, UserID: id, Role: role})
 			}
 			if err != nil {
+				return err
+			}
+		}
+		if len(out) > 0 {
+			// The next message is under a key they do not have, whatever the
+			// host says of it.
+			if err := q.TalkMarkRotate(ctx, r.ID); err != nil {
 				return err
 			}
 		}
@@ -434,6 +494,12 @@ func (s *Service) leftFar(ctx context.Context, room int64, server string) error 
 			if _, err := q.TalkRemoveMember(ctx, store.TalkRemoveMemberParams{RoomID: room, UserID: id}); err != nil {
 				return err
 			}
+			if err := q.TalkDeleteRequest(ctx, store.TalkDeleteRequestParams{RoomID: room, UserID: id}); err != nil {
+				return err
+			}
+		}
+		if err := q.TalkMarkRotate(ctx, room); err != nil {
+			return err
 		}
 		if err := q.TalkCountMembers(ctx, room); err != nil {
 			return err

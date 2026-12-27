@@ -252,7 +252,24 @@ type PublicKey struct {
 // PublicKeys gives the current public keys of people who have Talk keys;
 // those without are left out (they are pending members).
 func (s *Service) PublicKeys(ctx context.Context, ids []int64) ([]PublicKey, error) {
-	rows, err := store.New(s.d.Pool).TalkPublicKeys(ctx, ids)
+	q := store.New(s.d.Pool)
+	rows, err := q.TalkPublicKeys(ctx, ids)
+	if err == nil && len(rows) < len(ids) && s.d.Servers != nil && s.d.Servers.Enabled() {
+		// Those of people of other servers are asked for when first needed.
+		var lack []store.TalkKeylessRow
+		if lack, err = q.TalkKeyless(ctx, ids); err == nil && len(lack) > 0 {
+			by := map[string][]string{}
+			for _, l := range lack {
+				by[l.Server] = append(by[l.Server], addressIn(l.Username))
+			}
+			for server, people := range by {
+				if lerr := s.learn(ctx, server, people); lerr != nil {
+					s.d.Log.WarnContext(ctx, "talk: people's keys not learned", "err", lerr)
+				}
+			}
+			rows, err = q.TalkPublicKeys(ctx, ids)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -271,18 +288,45 @@ type Signer struct {
 	Pgen        int32  `json:"pgen"`
 	Key         []byte `json:"key"`
 	Fingerprint string `json:"fingerprint"`
+	// Room and Number: in that Encrypted chat between servers, messages and
+	// keys name them by this number (farkeys.go). User is who they are here.
+	Room   int64 `json:"room,omitempty"`
+	Number int64 `json:"number,omitempty"`
 }
 
-// signers reads the signing keys of the given (user, pgen) pairs.
-func (s *Service) signers(ctx context.Context, want map[[2]int64]bool) ([]Signer, error) {
+// signersOf are the signing keys an answer needs: whose, of which
+// generation, and for a chat between servers in which room (else 0).
+type signersOf map[signerOf]bool
+
+type signerOf struct {
+	room, user int64
+	pgen       int32
+}
+
+// add asks for the key of a message by sender in room. What a chat between
+// servers' messages name is not this server's room.
+func (w signersOf) add(room, sender int64, body []byte) {
+	h := HeadOf(body)
+	if h.Room == room {
+		room = 0
+	}
+	w[signerOf{room, sender, h.SenderPgen}] = true
+}
+
+// signers reads the given signing keys.
+func (s *Service) signers(ctx context.Context, want signersOf) ([]Signer, error) {
 	if len(want) == 0 {
 		return []Signer{}, nil
 	}
 	users, pgens := make([]int64, 0, len(want)), make([]int32, 0, len(want))
+	var in store.TalkNumbersParams
 	for k := range want {
 		// pgen 0: a Standard room's message, which nobody signs.
-		if k[1] > 0 {
-			users, pgens = append(users, k[0]), append(pgens, int32(k[1]))
+		if k.pgen > 0 {
+			users, pgens = append(users, k.user), append(pgens, k.pgen)
+			if k.room > 0 {
+				in.Rooms, in.Users = append(in.Rooms, k.room), append(in.Users, k.user)
+			}
 		}
 	}
 	if len(users) == 0 {
@@ -292,9 +336,26 @@ func (s *Service) signers(ctx context.Context, want map[[2]int64]bool) ([]Signer
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Signer, len(rows))
-	for i, r := range rows {
-		out[i] = Signer{User: r.UserID, Pgen: r.Pgen, Key: SignerKey(r.PublicBundle), Fingerprint: r.Fingerprint}
+	number := map[[2]int64]int64{}
+	if len(in.Rooms) > 0 {
+		numbers, err := store.New(s.d.Pool).TalkNumbers(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range numbers {
+			number[[2]int64{n.RoomID, n.UserID}] = n.Number
+		}
+	}
+	keys := make(map[identity]store.TalkSignersRow, len(rows))
+	for _, r := range rows {
+		keys[identity{r.UserID, r.Pgen}] = r
+	}
+	out := make([]Signer, 0, len(want))
+	for k := range want {
+		if r, ok := keys[identity{k.user, k.pgen}]; ok {
+			out = append(out, Signer{User: r.UserID, Pgen: r.Pgen, Key: SignerKey(r.PublicBundle), Fingerprint: r.Fingerprint,
+				Room: k.room, Number: number[[2]int64{k.room, k.user}]})
+		}
 	}
 	return out, nil
 }

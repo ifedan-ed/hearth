@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -28,8 +30,21 @@ func talkPerson(p *Principal) talk.Person {
 	return out
 }
 
+// readsBetween reads the X-Hearth-Talk header of an app, a list in commas:
+// whether its version reads Encrypted chats between servers.
+func readsBetween(header string) bool {
+	return slices.Contains(strings.Split(strings.ReplaceAll(header, " ", ""), ","), "encrypted-servers")
+}
+
+// leavesBetween says whether such chats are left out for who asks: an app
+// that does not say it reads them.
+func leavesBetween(p *Principal, header string) bool {
+	return p.Session != nil && p.Session.App && !readsBetween(header)
+}
+
 type talkRoomsInput struct {
-	KeysAfter int64 `query:"keysAfter" minimum:"0" doc:"The highest room key number this device holds (List.keysTo); 0 for none"`
+	Talk      string `header:"X-Hearth-Talk" doc:"What the app can do in Talk that not every version can: encrypted-servers, to be given Encrypted chats between servers (docs/talk-servers.md). For apps; a browser is given them always"`
+	KeysAfter int64  `query:"keysAfter" minimum:"0" doc:"The highest room key number this device holds (List.keysTo); 0 for none"`
 }
 
 type talkListOutput struct{ Body talk.List }
@@ -186,7 +201,9 @@ func (s *Server) registerTalk() {
 			if err := need(); err != nil {
 				return nil, err
 			}
-			l, err := s.talk.Rooms(ctx, talkPerson(principal(ctx)), in.KeysAfter)
+			p := talkPerson(principal(ctx))
+			p.NoBetween = leavesBetween(principal(ctx), in.Talk)
+			l, err := s.talk.Rooms(ctx, p, in.KeysAfter)
 			return &talkListOutput{Body: l}, err
 		})
 
@@ -328,7 +345,7 @@ func (s *Server) registerTalk() {
 			var sent talk.Sent
 			var err error
 			if talkIn(ctx).Far {
-				sent, err = s.talk.SendFar(ctx, p, in.Room, in.Body.Body)
+				sent, err = s.talk.SendFar(ctx, p, in.Room, in.Body.Body, in.Body.Generation, in.Body.Media)
 			} else {
 				sent, err = s.talk.Send(ctx, p, in.Room, in.Body.Body, in.Body.Generation)
 			}

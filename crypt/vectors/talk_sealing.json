@@ -1,0 +1,27 @@
+[
+ {
+  "host": "hearth.example.org",
+  "room": 41,
+  "number": "8032375284644768"
+ },
+ {
+  "host": "Hearth.Example.ORG",
+  "room": 41,
+  "number": "8032375284644768"
+ },
+ {
+  "host": "hearth.example.org",
+  "room": 42,
+  "number": "7516255951766282"
+ },
+ {
+  "host": "cloud.example.org",
+  "room": 41,
+  "number": "6348261254097603"
+ },
+ {
+  "host": "cloud.example.org:8443",
+  "room": 9007199254740991,
+  "number": "5679186702062862"
+ }
+]

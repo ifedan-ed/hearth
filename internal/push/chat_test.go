@@ -118,11 +118,11 @@ func TestChatsReachTalkPhones(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(svc.Register(ctx, uid, app.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert))
-	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("b"), EnvProduction, KindVoIP))
-	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindChat))
-	must(svc.Register(ctx, uid, droid.ID, PlatformAndroid, strings.Repeat("t", 40), "", KindVoIP))
-	if err := svc.Register(ctx, uid, droid.ID, PlatformAndroid, strings.Repeat("u", 40), "", KindChat); err == nil {
+	must(svc.Register(ctx, uid, app.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false))
+	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("b"), EnvProduction, KindVoIP, false))
+	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindChat, false))
+	must(svc.Register(ctx, uid, droid.ID, PlatformAndroid, strings.Repeat("t", 40), "", KindVoIP, false))
+	if err := svc.Register(ctx, uid, droid.ID, PlatformAndroid, strings.Repeat("u", 40), "", KindChat, false); err == nil {
 		t.Fatal("an Android chat token was kept")
 	}
 	// seen waits for n pushes in all, then a moment for any extra: the
@@ -169,5 +169,17 @@ func TestChatsReachTalkPhones(t *testing.T) {
 	}
 	if got[1]["read"] != true {
 		t.Fatalf("read push: %v", got[1])
+	}
+	// An Encrypted chat between servers: only to an app that reads them.
+	between := ChatMessage{Room: 11, From: "Ana", Between: true}
+	svc.ChatMessages([]int64{uid}, between)
+	if p, _, g = seen(4); len(p) != 2 || g != 2 {
+		t.Fatalf("a chat the apps cannot read pushed to %v and %d Android", p, g)
+	}
+	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindChat, true))
+	must(svc.Register(ctx, uid, droid.ID, PlatformAndroid, strings.Repeat("t", 40), "", KindVoIP, true))
+	svc.ChatMessages([]int64{uid}, between)
+	if p, _, g = seen(6); len(p) != 3 || p[2] != hex("c") || g != 3 {
+		t.Fatalf("and to apps that read it: %v and %d Android", p, g)
 	}
 }

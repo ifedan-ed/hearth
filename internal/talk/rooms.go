@@ -230,7 +230,7 @@ func (s *Service) RoomDetails(ctx context.Context, room int64) (Details, error) 
 			r.DisplayName = addressIn(r.Username)
 		}
 		out.Members[i] = Member{User: r.UserID, Username: r.Username, DisplayName: r.DisplayName, Guest: r.Kind == "guest",
-			Role: r.Role, ReadSeq: r.ReadSeq, Pending: !r.HasKeys && r.Kind != "remote"}
+			Role: r.Role, ReadSeq: r.ReadSeq, Pending: !r.HasKeys && (r.Kind != "remote" || !r.Standard)}
 	}
 	guests, err := store.New(s.d.Pool).TalkGuests(ctx, store.TalkGuestsParams{RoomID: room, Limit: 500})
 	for _, g := range guests {
@@ -269,6 +269,18 @@ func checkWraps(wraps []GenWrap, gen int32, fp string) error {
 	return nil
 }
 
+// checkJoiner is checkWraps for somebody who comes in: with every
+// generation if they have keys (fp) and the room has any, else none.
+func checkJoiner(wraps []GenWrap, gen int32, fp string) error {
+	if fp != "" && gen > 0 {
+		return checkWraps(wraps, gen, fp)
+	}
+	if len(wraps) > 0 {
+		return ErrBadKeys
+	}
+	return nil
+}
+
 // AddMembers adds people to a group. Under the room's lock, so the
 // generation the wraps cover cannot move meanwhile.
 func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners []Joiner) error {
@@ -285,7 +297,7 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 		return err
 	}
 	if len(far) > 0 {
-		if err := s.addFar(ctx, p, room, far); err != nil {
+		if err := s.addFar(ctx, p, room, far, joiners); err != nil {
 			return err
 		}
 		of := func(id int64) bool {
@@ -329,13 +341,8 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 			}
 		}
 		for _, j := range joiners {
-			f, keyed := fp[j.User]
-			if keyed && r.Gen > 0 {
-				if err := checkWraps(j.Wraps, r.Gen, f); err != nil {
-					return err
-				}
-			} else if len(j.Wraps) > 0 {
-				return ErrBadKeys
+			if err := checkJoiner(j.Wraps, r.Gen, fp[j.User]); err != nil {
+				return err
 			}
 			if err := q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: room, UserID: j.User, Role: "member", ReadSeq: 0}); err != nil {
 				return err
@@ -430,6 +437,7 @@ func (s *Service) AnswerRequest(ctx context.Context, p Person, room, uid int64, 
 	if len(keys) != 1 {
 		return ErrNoKeys
 	}
+	reach := false
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		r, err := q.TalkRoomForUpdate(ctx, room)
 		if err != nil {
@@ -438,6 +446,7 @@ func (s *Service) AnswerRequest(ctx context.Context, p Person, room, uid int64, 
 		if _, err := q.TalkMemberRole(ctx, store.TalkMemberRoleParams{RoomID: room, UserID: uid}); err != nil {
 			return orNoRoomIfMissing(err)
 		}
+		reach = between(r)
 		if err := checkWraps(wraps, r.Gen, keys[0].Fingerprint); err != nil {
 			return err
 		}
@@ -452,6 +461,9 @@ func (s *Service) AnswerRequest(ctx context.Context, p Person, room, uid int64, 
 		return err
 	}
 	s.publish(ctx, []int64{uid, p.ID}, event{T: "room", Room: room})
+	if reach {
+		s.reach(room)
+	}
 	return nil
 }
 
@@ -548,6 +560,9 @@ type RoomView struct {
 	// the Copilot and cards of anything but a file shared with everybody in
 	// it are refused there (talk_only_here).
 	Far bool `json:"far,omitempty"`
+	// Sealing: an Encrypted chat with people of other servers, and what
+	// messages and keys name it and the person by (farkeys.go).
+	Sealing *Sealing `json:"sealing,omitempty"`
 }
 
 // RoomKey is one of the person's wraps, with its generation's record.
@@ -609,8 +624,17 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 	if out.Asking, err = s.Asked(ctx, p.ID); err != nil {
 		return List{}, err
 	}
-	want := map[[2]int64]bool{}
+	want := signersOf{}
 	var peers []int64
+	left := map[int64]bool{}
+	if p.NoBetween {
+		rows = slices.DeleteFunc(rows, func(r store.TalkRoomListRow) bool { return r.Far && !r.Standard })
+		out.Rooms = out.Rooms[:len(rows)]
+		out.Asking = slices.DeleteFunc(out.Asking, func(a Asking) bool { return a.Encrypted })
+		if left, err = s.Between(ctx, p.ID); err != nil {
+			return List{}, err
+		}
+	}
 	for i, r := range rows {
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
 			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs-r.RemovedUnread), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
@@ -630,7 +654,13 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		if r.LastBody != nil {
 			h := HeadOf(r.LastBody)
 			v.Last = &Message{Room: r.ID, Seq: r.LastMsgSeq, Sender: r.LastSender, Kind: KindMessage, Gen: h.Generation, At: r.LastMsgAt, Body: r.LastBody}
-			want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true
+			want.add(r.ID, r.LastSender, r.LastBody)
+		}
+		if between := r.Far && !r.Standard; between {
+			v.Sealing = &Sealing{Host: s.hostName(r.Host), Room: r.HostRoom, Me: r.Number}
+			if r.Host == "" {
+				v.Sealing.Room = r.ID
+			}
 		}
 		if c, ok := live[r.ID]; ok {
 			v.Call = &c
@@ -658,16 +688,26 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 			return List{}, err
 		}
 		for _, k := range keys {
+			out.KeysTo = max(out.KeysTo, k.N)
+			if left[k.RoomID] {
+				continue
+			}
 			out.Keys = append(out.Keys, RoomKey{Room: k.RoomID, Gen: k.Gen, Wrap: k.Wrap, Creator: k.CreatorID, CreatorPgen: k.CreatorPgen,
 				Commitment: k.Commitment, Signature: k.Signature})
-			want[[2]int64{k.CreatorID, int64(k.CreatorPgen)}] = true
-			out.KeysTo = max(out.KeysTo, k.N)
+			w := signerOf{0, k.CreatorID, k.CreatorPgen}
+			if k.Far {
+				w.room = k.RoomID
+			}
+			want[w] = true
 		}
 		reqs, err := q.TalkOpenRequests(ctx, p.ID)
 		if err != nil {
 			return List{}, err
 		}
 		for _, r := range reqs {
+			if left[r.RoomID] {
+				continue
+			}
 			out.Requests = append(out.Requests, KeyRequest{Room: r.RoomID, User: r.UserID, Pgen: r.Pgen, Public: r.PublicBundle})
 		}
 	}

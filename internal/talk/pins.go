@@ -38,12 +38,11 @@ func (s *Service) Pins(ctx context.Context, user, room int64) (Pins, error) {
 		return Pins{}, err
 	}
 	out := Pins{Pins: make([]Pin, len(rows))}
-	want := map[[2]int64]bool{}
+	want := signersOf{}
 	for i, r := range rows {
 		out.Pins[i] = Pin{Seq: r.Seq, By: r.PinnedBy, At: r.PinnedAt, Message: Message{
 			Room: room, Seq: r.Seq, Sender: r.SenderID, Kind: r.Kind, Ref: r.Ref, Gen: r.Gen, At: r.CreatedAt, Body: r.Body}}
-		h := HeadOf(r.Body)
-		want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true
+		want.add(room, r.SenderID, r.Body)
 	}
 	out.Signers, err = s.signers(ctx, want)
 	return out, err

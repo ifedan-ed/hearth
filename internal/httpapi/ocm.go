@@ -39,6 +39,7 @@ func (s *Server) MountOCM(mux Mux) {
 	mux.HandleFunc("POST /ocm/invite-accepted", s.ocmTalk(s.invites, (*talk.Service).InviteAccepted))
 	mux.HandleFunc("POST /ocm/talk/update", s.ocmTalk(s.talk, (*talk.Service).Updated))
 	mux.HandleFunc("POST /ocm/talk/say", s.ocmTalk(s.talk, (*talk.Service).Said))
+	mux.HandleFunc("POST /ocm/talk/keys", s.ocmTalk(s.talk, (*talk.Service).KeysAsked))
 	mux.HandleFunc("POST /ocm/talk/file", s.ocmTalkFile)
 	mux.HandleFunc("POST /ocm/talk/attach", s.ocmTalkAttach)
 }

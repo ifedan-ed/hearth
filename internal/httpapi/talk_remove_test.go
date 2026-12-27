@@ -98,7 +98,7 @@ func TestTalkRemoveMessages(t *testing.T) {
 			if r["unread"].(float64) != 0 || r["pinned"] == true || pnum(r["removed"]) != 2 || pnum(r["last"].(map[string]any)["seq"]) != root {
 				t.Fatalf("Bob's room: %v", r)
 			}
-			if n, err := store.New(e.app.Pool).TalkUnreadTotal(t.Context(), b.p.User); err != nil || n != 0 {
+			if n, err := store.New(e.app.Pool).TalkUnreadTotal(t.Context(), store.TalkUnreadTotalParams{UserID: b.p.User, Between: true}); err != nil || n != 0 {
 				t.Fatalf("the phone's badge: %d (%v)", n, err)
 			}
 			// Said again, after being offline: nothing changes.

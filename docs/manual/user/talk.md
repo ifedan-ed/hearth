@@ -67,10 +67,10 @@ their name is enough and they are not asked first. Otherwise:
 2. Type their address, `name@server`, for example
    `ana@cloud.example.org`. If your administrator has connected that
    server, their name is enough.
-3. Select them, then Start.
+3. Select them, choose Standard or Encrypted, then Start.
 
 They are asked first. Until they accept, the chat shows Not accepted yet.
-You can already write; they see it once they accept.
+In a Standard chat you can already write; they see it once they accept.
 
 When someone on another server wants to chat with you, you get a
 notification and they stand above your chats, with their address.
@@ -79,17 +79,22 @@ notification and they stand above your chats, with their address.
 - Decline removes the request, and they are told. To chat with them after
   all, start a chat with their address.
 
-These chats are Standard chats. Messages, replies, threads, reactions,
-files, voice messages, GIFs, stickers, search and sending later work as in
-any chat. Polls, pins, calls and the Copilot do not.
+Messages, replies, threads, reactions, files, voice messages, GIFs,
+stickers, search and sending later work as in any chat of that kind.
+Polls, pins, calls and the Copilot do not.
 
-A file you share from Files is shared with everyone in the chat. On the
-other server it is among their files, under Shared.
+In a Standard chat, a file you share from Files is shared with everyone in
+the chat. On the other server it is among their files, under Shared. In an
+Encrypted chat it is sent as a copy, up to 25 MB.
+
+Encrypted chats with people on other servers are in the browser. The phone
+apps show them from the next version of Hearth Talk.
 
 #### Groups with people on other servers
 
-Once someone has accepted a chat with you, you can add them to a Standard
-group:
+Once someone has accepted a chat with you, you can add them to a group.
+An Encrypted group takes people of other servers only before its first
+message.
 
 1. Open the group and select Chat details > Add people.
 2. Type their name or address, and select them.

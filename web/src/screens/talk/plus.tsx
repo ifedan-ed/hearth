@@ -92,8 +92,10 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
     { label: 'Create a thread', icon: 'comment', hidden: !onThread, run: () => onThread?.() },
     { label: 'Smart picker', icon: 'embed', run: choose('picker') },
   ]
-  // What the smart picker finds is this server's own, for its people.
-  const offered = room.far ? actions.slice(0, -1) : actions
+  // What the smart picker finds is this server's own, for its people; a
+  // new document is a card, which an Encrypted chat between servers has not.
+  const own = /^(New|Smart)/
+  const offered = !room.far ? actions : room.standard ? actions.slice(0, -1) : actions.filter((a, i) => (a === 'sep' ? i > 4 : !own.test(a.label)))
   const props = { folder, onClose: done }
   return (
     <>

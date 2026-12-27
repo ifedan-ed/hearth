@@ -30,8 +30,8 @@ async function startChat(kind: 'direct' | 'group', members: number[], name = '',
 }
 
 // startFar starts a chat with somebody of another server.
-async function startFar(address: string) {
-  const r = await api<{ id: number }>('POST', '/talk/far', { address })
+async function startFar(address: string, encrypted: boolean) {
+  const r = await api<{ id: number }>('POST', '/talk/far', { address, encrypted })
   await refresh()
   return r.id
 }
@@ -300,7 +300,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </div>
         )}
       </div>
-      <PeoplePicker open={adding} title="Add people" action="Add" far={room.standard} exclude={new Set(d?.members.map((x) => x.user))} onClose={() => setAdding(false)}
+      <PeoplePicker open={adding} title="Add people" action="Add" far={room.standard || room.far || !room.gen} exclude={new Set(d?.members.map((x) => x.user))} onClose={() => setAdding(false)}
         onPick={async (people) => {
           await addMembers(room, people.map((p) => p.id))
           setAdding(false)
@@ -476,7 +476,7 @@ function NewChat({ open, onClose }: { open: boolean; onClose: () => void }) {
       onPick={async (people, name, standard, far) => {
         const away = people.filter((p) => p.far)
         const direct = far ?? (people.length === 1 ? away[0]?.username : undefined)
-        const id = direct ? await startFar(direct) : await startChat(people.length === 1 ? 'direct' : 'group', people.filter((p) => !p.far).map((p) => p.id), name, standard || !!away.length)
+        const id = direct ? await startFar(direct, !standard) : await startChat(people.length === 1 ? 'direct' : 'group', people.filter((p) => !p.far).map((p) => p.id), name, standard)
         if (!direct && away.length) await addMembers({ id, gen: 0 } as Room, away.map((p) => p.id)).catch((e: Error) => toast(e.message))
         onClose()
         navigate(`/talk/r/${id}`)
@@ -534,7 +534,8 @@ function PeoplePicker({ open, title, action, named, far: others = named, exclude
   const [far, setFar] = useState<Far | null>(null)
   const [name, setName] = useState('')
   // kind: what the person chose for a new chat; null keeps the default
-  // (Encrypted with one person, Standard for a group).
+  // (Encrypted with one person, Standard for a group and with somebody of
+  // another server: the phones' apps read no Encrypted chat with those).
   const [kind, setKind] = useState<boolean | null>(null)
   useEffect(() => {
     if (!open) return
@@ -564,7 +565,7 @@ function PeoplePicker({ open, title, action, named, far: others = named, exclude
   const elsewhere = useFarPeople(named && !picked.length ? q.trim() : '').filter((p) => !contacts.some((c) => c.username === p.address.toLowerCase()))
   const away = picked.some((p) => p.far)
   const group = named && picked.length > 1
-  const standard = away || (kind ?? !!group)
+  const standard = kind ?? (group || away || !!far)
   const act = useAction(async () => {
     await onPick(picked, name.trim(), named ? standard : undefined, far?.address)
   })
@@ -617,7 +618,7 @@ function PeoplePicker({ open, title, action, named, far: others = named, exclude
           </ul>
         )}
         {group && <input className="talk-name-field" aria-label="Group name" placeholder="Group name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
-        {named && picked.length > 0 && !away && <KindPick standard={standard} onChange={setKind} />}
+        {named && (picked.length > 0 || far) && <KindPick standard={standard} onChange={setKind} />}
         <ErrorText error={act.error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>

@@ -29771,6 +29771,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             displayName: string;
+            encrypted?: boolean;
             /** Format: int64 */
             id: number;
         };
@@ -30042,6 +30043,8 @@ export interface components {
         TalkFarStartInputBody: {
             /** @description name@server */
             address: string;
+            /** @description Start an Encrypted chat; without it a Standard one. Two people can have one of each */
+            encrypted?: boolean;
         };
         TalkFavouriteInputBody: {
             on: boolean;
@@ -30475,6 +30478,7 @@ export interface components {
             scheduled: number;
             /** Format: int64 */
             scheduledStale: number;
+            sealing?: components["schemas"]["TalkSealing"];
             standard: boolean;
             /** Format: int64 */
             threadUnread: number;
@@ -30515,6 +30519,13 @@ export interface components {
         TalkScheduledListOutputBody: {
             scheduled: components["schemas"]["TalkScheduled"][];
             signers: components["schemas"]["TalkSigner"][];
+        };
+        TalkSealing: {
+            host: string;
+            /** Format: int64 */
+            me: number;
+            /** Format: int64 */
+            room: number;
         };
         TalkSearchOutputBody: {
             found: components["schemas"]["TalkFound"][];
@@ -30573,8 +30584,12 @@ export interface components {
         TalkSigner: {
             fingerprint: string;
             key: string;
+            /** Format: int64 */
+            number?: number;
             /** Format: int32 */
             pgen: number;
+            /** Format: int64 */
+            room?: number;
             /** Format: int64 */
             user: number;
         };
@@ -58926,7 +58941,10 @@ export interface operations {
     "push-register": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description What the app can do in Talk that not every version can (docs/talk-servers.md); remembered with the registration */
+                "X-Hearth-Talk"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -71439,7 +71457,10 @@ export interface operations {
                 /** @description The highest room key number this device holds (List.keysTo); 0 for none */
                 keysAfter?: number;
             };
-            header?: never;
+            header?: {
+                /** @description What the app can do in Talk that not every version can: encrypted-servers, to be given Encrypted chats between servers (docs/talk-servers.md). For apps; a browser is given them always */
+                "X-Hearth-Talk"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -73808,7 +73829,10 @@ export interface operations {
     "talk-my-threads": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description As for the room list */
+                "X-Hearth-Talk"?: string;
+            };
             path?: never;
             cookie?: never;
         };

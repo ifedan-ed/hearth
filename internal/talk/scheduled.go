@@ -61,7 +61,7 @@ func (s *Service) Schedule(ctx context.Context, p Person, room int64, body []byt
 		return Scheduled{}, ErrBadTime
 	}
 	at = maxTime(at, now)
-	h, key, err := s.checkAny(ctx, p, room, body)
+	h, seat, key, err := s.checkAny(ctx, p, room, body)
 	if err != nil {
 		return Scheduled{}, err
 	}
@@ -69,12 +69,14 @@ func (s *Service) Schedule(ctx context.Context, p Person, room int64, body []byt
 		return Scheduled{}, ErrBadMessage
 	}
 	params := store.TalkScheduleParams{RoomID: room, SenderID: p.ID, ClientID: h.Client, Ref: h.Ref, Gen: h.Generation, Body: body, SendAt: at}
+	keep, err := s.scheduledKey(ctx, p, room, seat, key, gen, h.Generation)
+	if err != nil {
+		return Scheduled{}, err
+	}
 	var row store.TalkScheduleRow
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		if gen != nil {
-			if err := s.keepGeneration(ctx, q, p, key, gen, h.Generation, room); err != nil {
-				return err
-			}
+		if err := keep(q); err != nil {
+			return err
 		}
 		row, err = q.TalkSchedule(ctx, params)
 		return err
@@ -90,6 +92,34 @@ func (s *Service) Schedule(ctx context.Context, p Person, room int64, body []byt
 	}
 	s.publish(ctx, []int64{p.ID}, event{T: "scheduled", Room: room})
 	return Scheduled{ID: row.ID, At: row.SendAt, Message: Message{Room: room, Sender: p.ID, Kind: KindMessage, Ref: h.Ref, Gen: h.Generation, Body: body}}, nil
+}
+
+// scheduledKey gives what keeps the generation made with a message to send
+// later, in the message's transaction. In an Encrypted chat another server
+// numbers it is kept there first, and comes back from there.
+func (s *Service) scheduledKey(ctx context.Context, p Person, room int64, at seat, key store.TalkSenderKeyRow, gen *NewGeneration, used int32) (func(*store.Queries) error, error) {
+	none := func(*store.Queries) error { return nil }
+	if gen == nil {
+		return none, nil
+	}
+	if at.room != room {
+		f, err := store.New(s.d.Pool).TalkFarChat(ctx, store.TalkFarChatParams{UserID: p.ID, RoomID: room})
+		if err != nil {
+			return nil, orNoRoomIfMissing(err)
+		}
+		if f.Host != "" {
+			g, err := s.generationOut(ctx, p, room, at, key, gen, used)
+			if err != nil {
+				return nil, err
+			}
+			_, err = s.sayKeyed(ctx, p.ID, room, f, farSay{Generation: g})
+			return none, err
+		}
+	}
+	return func(q *store.Queries) error {
+		// The others hear of it by the sweep, or with the next message.
+		return s.keepGeneration(ctx, q, at, p, key, gen, used, room)
+	}, nil
 }
 
 // queueRelease has the message released at its time (a keyed job: moved,
@@ -110,10 +140,10 @@ func (s *Service) ScheduledOf(ctx context.Context, user, room int64) ([]Schedule
 		return nil, nil, err
 	}
 	out := make([]Scheduled, len(rows))
-	want := map[[2]int64]bool{}
+	want := signersOf{}
 	for i, r := range rows {
 		out[i] = Scheduled{ID: r.ID, At: r.SendAt, Stale: r.Stale, Message: Message{Room: room, Sender: user, Kind: KindMessage, Ref: r.Ref, Gen: r.Gen, Body: r.Body}}
-		want[[2]int64{user, int64(HeadOf(r.Body).SenderPgen)}] = true
+		want.add(room, user, r.Body)
 	}
 	signers, err := s.signers(ctx, want)
 	return out, signers, err
@@ -131,26 +161,26 @@ func (s *Service) ScheduleEdit(ctx context.Context, p Person, room, id int64, bo
 		t := maxTime(*at, time.Now())
 		params.SendAt = &t
 	}
-	var key store.TalkSenderKeyRow
+	keep := func(*store.Queries) error { return nil }
 	if body != nil {
-		var h Head
-		var err error
-		if h, key, err = s.checkAny(ctx, p, room, body); err != nil {
+		h, seat, key, err := s.checkAny(ctx, p, room, body)
+		if err != nil {
 			return Scheduled{}, err
 		}
 		if h.Kind != KindMessage || (gen != nil && IsPlain(body)) {
 			return Scheduled{}, ErrBadMessage
 		}
 		params.Body, params.ClientID, params.Gen, params.Ref = body, h.Client, &h.Generation, &h.Ref
+		if keep, err = s.scheduledKey(ctx, p, room, seat, key, gen, h.Generation); err != nil {
+			return Scheduled{}, err
+		}
 	} else if gen != nil {
 		return Scheduled{}, ErrBadMessage
 	}
 	var row store.TalkScheduleEditRow
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		if gen != nil {
-			if err := s.keepGeneration(ctx, q, p, key, gen, *params.Gen, room); err != nil {
-				return err
-			}
+		if err := keep(q); err != nil {
+			return err
 		}
 		var err error
 		row, err = q.TalkScheduleEdit(ctx, params)
@@ -326,12 +356,19 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 		return q.TalkScheduledStale(ctx, id)
 	})
 	if err == nil && due.Far {
-		sent, err := s.SendFar(ctx, Person{ID: due.SenderID}, due.RoomID, due.Body)
+		sent, err := s.SendFar(ctx, Person{ID: due.SenderID}, due.RoomID, due.Body, nil, "")
 		switch {
 		case err == nil:
 			out = Released{Outcome: ReleasedSent, Sent: sent}
 		case errors.Is(err, ErrNoRoom), errors.Is(err, ErrDeclined), errors.Is(err, ErrNoThread), errors.Is(err, ErrOnlyHere), errors.Is(err, ErrBadMessage):
 			out.Outcome = ReleasedGone
+		case errors.Is(err, ErrStale):
+			out.Outcome = ReleasedStale
+			if err := store.New(s.d.Pool).TalkScheduledStale(ctx, id); err != nil {
+				return out, err
+			}
+			s.publish(ctx, []int64{due.SenderID}, event{T: "scheduled", Room: due.RoomID})
+			return out, nil
 		default:
 			s.d.Log.WarnContext(ctx, "talk: a message sent later waits for another server", "room", due.RoomID, "err", err)
 			return out, ErrAway
@@ -347,7 +384,7 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 	}
 	if out.Outcome == ReleasedSent {
 		h := HeadOf(due.Body)
-		signers, err := s.signers(ctx, map[[2]int64]bool{{h.Sender, int64(h.SenderPgen)}: true})
+		signers, err := s.signers(ctx, signersOf{{0, h.Sender, h.SenderPgen}: true})
 		if err == nil && IsPlain(due.Body) {
 			s.delivered(ctx, nil, h, due.Body, row)
 		} else if err == nil && len(signers) == 1 {

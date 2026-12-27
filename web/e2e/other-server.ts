@@ -36,6 +36,30 @@ export async function otherServer(more: Record<string, (body: string, bytes: Buf
   return { address, got, closeCalls: () => server.closeAllConnections(), close: () => { server.closeAllConnections(); server.close() } }
 }
 
+// hearthTalk is what a Hearth with Talk says of itself.
+export const hearthTalk = (protocols: Record<string, string>) => (address: string) => ({ capabilities: ['http-sig', 'notifications', 'protocol-object', 'invites'], inviteAcceptDialog: '/accept',
+  jwksUri: `${address}/ocm/jwks`, resourceTypes: [{ name: 'hearth-talk', shareTypes: ['user'], protocols }] })
+
+// signing is a server's key: what its jwks answers, and post, which sends
+// Hearth something signed as Open Cloud Mesh says (RFC 9421).
+export function signing(hearth: string) {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const jwks = () => ({ keys: [{ ...publicKey.export({ format: 'jwk' }), alg: 'Ed25519', kid: 'test', use: 'sig' }] })
+  const post = async (path: string, data: unknown) => {
+    const url = `${hearth}/ocm${path}`
+    const body = JSON.stringify(data)
+    const digest = `sha-256=:${createHash('sha256').update(body).digest('base64')}:`
+    const params = `("@method" "@target-uri" "content-digest" "content-length");created=${Math.floor(Date.now() / 1000)};keyid="test";tag="ocm"`
+    const base = `"@method": POST\n"@target-uri": ${url}\n"content-digest": ${digest}\n"content-length": ${Buffer.byteLength(body)}\n"@signature-params": ${params}`
+    const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'Content-Digest': digest,
+      'Signature-Input': `ocm=${params}`, Signature: `ocm=:${sign(null, Buffer.from(base), privateKey).toString('base64')}:` } })
+    const said = await res.text()
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${said}`)
+    return said
+  }
+  return { jwks, post }
+}
+
 type FarMessage = { seq: number; num: number; at: string; from: string; kind: number; ref?: number; client: string; payload: string }
 
 // talkServer answers what a chat's servers ask each other (internal/talk
@@ -43,13 +67,13 @@ type FarMessage = { seq: number; num: number; at: string; from: string; kind: nu
 // it comes, and stores one sent twice once, and its files, numbered from 1;
 // away: it answers nothing.
 export async function talkServer(hearth: string) {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const { jwks, post } = signing(hearth)
   const t = { away: false, messages: [] as FarMessage[], files: [] as Buffer[], room: Math.floor(Math.random() * 1e9) + 1 }
   const wire = (from: string, payload: object): FarMessage => ({ seq: t.messages.length + 1, num: t.messages.length + 1, at: new Date().toISOString(), from, kind: 1,
     client: Buffer.from(createHash('sha256').update(String(Math.random())).digest().subarray(0, 16)).toString('base64'), payload: Buffer.from(JSON.stringify({ v: 1, ...payload })).toString('base64') })
   const update = (after: number) => ({ server: other.address, room: t.room, after, messages: t.messages.slice(after) })
   const other = await otherServer({
-    '/ocm/jwks': () => ({ keys: [{ ...publicKey.export({ format: 'jwk' }), alg: 'Ed25519', kid: 'test', use: 'sig' }] }),
+    '/ocm/jwks': jwks,
     '/ocm/talk/say': (body) => {
       if (t.away) return false
       const { room, from, after, message } = JSON.parse(body) as { room: number; from: string; after: number; message?: Omit<FarMessage, 'seq' | 'num' | 'at' | 'from'> }
@@ -71,22 +95,8 @@ export async function talkServer(hearth: string) {
     '/accept': () => '<!doctype html><title>Accept</title><p>Accept',
     '/ocm/talk/attach': (_, bytes) => ({ id: t.files.push(bytes) }),
     '/ocm/talk/file': (body) => t.files[(JSON.parse(body) as { file: number }).file - 1],
-  }, (address) => ({ capabilities: ['http-sig', 'notifications', 'protocol-object', 'invites'], inviteAcceptDialog: '/accept', jwksUri: `${address}/ocm/jwks`,
-    resourceTypes: [{ name: 'hearth-talk', shareTypes: ['user'], protocols: { 'hearth-talk': '/ocm/talk' } }] }))
+  }, hearthTalk({ 'hearth-talk': '/ocm/talk' }))
   const ana = `ana@${other.address}`
-  // post sends Hearth something, signed as Open Cloud Mesh says (RFC 9421).
-  const post = async (path: string, data: unknown) => {
-    const url = `${hearth}/ocm${path}`
-    const body = JSON.stringify(data)
-    const digest = `sha-256=:${createHash('sha256').update(body).digest('base64')}:`
-    const params = `("@method" "@target-uri" "content-digest" "content-length");created=${Math.floor(Date.now() / 1000)};keyid="test";tag="ocm"`
-    const base = `"@method": POST\n"@target-uri": ${url}\n"content-digest": ${digest}\n"content-length": ${Buffer.byteLength(body)}\n"@signature-params": ${params}`
-    const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'Content-Digest': digest,
-      'Signature-Input': `ocm=${params}`, Signature: `ocm=:${sign(null, Buffer.from(base), privateKey).toString('base64')}:` } })
-    const said = await res.text()
-    if (!res.ok) throw new Error(`${path}: ${res.status} ${said}`)
-    return said
-  }
   return {
     ...other, ana, state: t,
     // ask has Ana ask somebody here to chat.

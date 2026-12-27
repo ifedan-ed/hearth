@@ -21,6 +21,13 @@ import { roomName } from './Talk'
 export const MAX_SEALED = 25 << 20
 const TOO_LARGE = 'Files up to 25 MB can be sent from an encrypted folder'
 
+// onlyCopies: an Encrypted chat between servers, where a file goes as a
+// copy sealed into it. A share would tell both servers of it.
+const onlyCopies = (room: number) => {
+  const r = roomOf(room)
+  return !!r?.far && !r.standard
+}
+
 type FileItem = Schemas['FileItem']
 
 // seal seals bytes into the room: the attachment's id and its key.
@@ -84,6 +91,7 @@ export async function sendDeviceFiles(room: number, files: File[], thread = 0) {
 export async function sendDeviceFile(room: number, f: File, thread = 0, sealed = false) {
   if (f.size > MAX_SEALED) {
     if (sealed) throw new ApiError(0, 'talk_too_large', TOO_LARGE)
+    if (onlyCopies(room)) throw tooLarge()
     const item = await uploadToTalkFolder(room, f)
     await shareIntoChat(room, item, thread)
     return
@@ -109,6 +117,8 @@ export async function sendDeviceFile(room: number, f: File, thread = 0, sealed =
   if (mime.startsWith('video/')) Object.assign(file, await videoSize(typed))
   await send(room, '', { file }, undefined, thread)
 }
+
+const tooLarge = () => new ApiError(0, 'talk_too_large', 'Files up to 25 MB can be sent in this chat')
 
 // talkFolder is the person's folder for a chat's files, made if missing:
 // /Talk/<chat's name>.
@@ -203,6 +213,12 @@ function cardKind(item: FileItem): Card['kind'] {
 // shareIntoChat shares a file with the chat's members and sends its card.
 // permissions: CAN_EDIT for a file made for the chat.
 export async function shareIntoChat(room: number, item: FileItem, thread = 0, permissions = CAN_VIEW) {
+  if (onlyCopies(room)) {
+    if (item.size > MAX_SEALED) throw tooLarge()
+    const res = await fetch(`/api/v1/files/content?path=${encodeURIComponent(item.path)}`, { credentials: 'same-origin' })
+    if (!res.ok) throw new Error('The file could not be opened')
+    return sendDeviceFile(room, new File([await res.blob()], item.name, { type: item.mime }), thread)
+  }
   const shares = await shareWithMembers(room, item, permissions)
   const card: Card = { kind: cardKind(item), title: item.name, sub: fileSize(item.size), url: `/files/id/${item.id}`, file: item.id, mime: item.mime, path: item.path, by: me(), ...(Object.keys(shares).length ? { shares } : {}) }
   await send(room, '', { card }, undefined, thread)

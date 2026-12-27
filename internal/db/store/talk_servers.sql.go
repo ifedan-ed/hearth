@@ -11,7 +11,7 @@ import (
 )
 
 const talkAddContact = `-- name: TalkAddContact :execrows
-INSERT INTO talk_contacts (user_id, far_id, state, room) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING
+INSERT INTO talk_contacts (user_id, far_id, state, room, sealed) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING
 `
 
 type TalkAddContactParams struct {
@@ -19,6 +19,7 @@ type TalkAddContactParams struct {
 	FarID  int64
 	State  string
 	Room   int64
+	Sealed bool
 }
 
 func (q *Queries) TalkAddContact(ctx context.Context, arg TalkAddContactParams) (int64, error) {
@@ -27,6 +28,7 @@ func (q *Queries) TalkAddContact(ctx context.Context, arg TalkAddContactParams) 
 		arg.FarID,
 		arg.State,
 		arg.Room,
+		arg.Sealed,
 	)
 	if err != nil {
 		return 0, err
@@ -90,7 +92,7 @@ func (q *Queries) TalkAddGone(ctx context.Context, arg TalkAddGoneParams) error 
 }
 
 const talkAsking = `-- name: TalkAsking :many
-SELECT c.far_id, u.username, u.display_name, c.created_at FROM talk_contacts c JOIN users u ON u.id = c.far_id
+SELECT c.far_id, u.username, u.display_name, c.created_at, c.sealed FROM talk_contacts c JOIN users u ON u.id = c.far_id
 WHERE c.user_id = $1 AND c.state = 'waiting' ORDER BY c.created_at DESC LIMIT 100
 `
 
@@ -99,6 +101,7 @@ type TalkAskingRow struct {
 	Username    string
 	DisplayName string
 	CreatedAt   time.Time
+	Sealed      bool
 }
 
 // Who of other servers asked to chat with the person and waits.
@@ -116,6 +119,7 @@ func (q *Queries) TalkAsking(ctx context.Context, userID int64) ([]TalkAskingRow
 			&i.Username,
 			&i.DisplayName,
 			&i.CreatedAt,
+			&i.Sealed,
 		); err != nil {
 			return nil, err
 		}
@@ -143,8 +147,56 @@ func (q *Queries) TalkAttachmentHost(ctx context.Context, arg TalkAttachmentHost
 	return host_id, err
 }
 
+const talkAttachmentThere = `-- name: TalkAttachmentThere :one
+SELECT id, data FROM talk_attachments WHERE room_id = $1 AND host_id = $2 AND host_id <> 0
+`
+
+type TalkAttachmentThereParams struct {
+	RoomID int64
+	HostID int64
+}
+
+type TalkAttachmentThereRow struct {
+	ID   int64
+	Data []byte
+}
+
+// An attachment by the number the chat's host has for it.
+func (q *Queries) TalkAttachmentThere(ctx context.Context, arg TalkAttachmentThereParams) (TalkAttachmentThereRow, error) {
+	row := q.db.QueryRow(ctx, talkAttachmentThere, arg.RoomID, arg.HostID)
+	var i TalkAttachmentThereRow
+	err := row.Scan(&i.ID, &i.Data)
+	return i, err
+}
+
+const talkBetween = `-- name: TalkBetween :many
+SELECT r.id FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.user_id = $1 AND r.far AND NOT r.standard
+`
+
+// The person's Encrypted chats between servers: what an app that cannot
+// read them is not told of.
+func (q *Queries) TalkBetween(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkBetween, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkContact = `-- name: TalkContact :one
-SELECT user_id, far_id, state, room, told, created_at FROM talk_contacts WHERE user_id = $1 AND far_id = $2
+SELECT user_id, far_id, state, room, told, created_at, sealed FROM talk_contacts WHERE user_id = $1 AND far_id = $2
 `
 
 type TalkContactParams struct {
@@ -162,12 +214,13 @@ func (q *Queries) TalkContact(ctx context.Context, arg TalkContactParams) (TalkC
 		&i.Room,
 		&i.Told,
 		&i.CreatedAt,
+		&i.Sealed,
 	)
 	return i, err
 }
 
 const talkContactForUpdate = `-- name: TalkContactForUpdate :one
-SELECT user_id, far_id, state, room, told, created_at FROM talk_contacts WHERE user_id = $1 AND far_id = $2 FOR UPDATE
+SELECT user_id, far_id, state, room, told, created_at, sealed FROM talk_contacts WHERE user_id = $1 AND far_id = $2 FOR UPDATE
 `
 
 type TalkContactForUpdateParams struct {
@@ -187,6 +240,7 @@ func (q *Queries) TalkContactForUpdate(ctx context.Context, arg TalkContactForUp
 		&i.Room,
 		&i.Told,
 		&i.CreatedAt,
+		&i.Sealed,
 	)
 	return i, err
 }
@@ -207,12 +261,13 @@ func (q *Queries) TalkContactTold(ctx context.Context, arg TalkContactToldParams
 
 const talkCreateFarDirect = `-- name: TalkCreateFarDirect :one
 INSERT INTO talk_rooms (kind, direct_key, created_by, members, standard, rotate, far, host, host_room)
-VALUES ('direct', $1, $2, 2, true, false, true, $3, $4) RETURNING id
+VALUES ('direct', $1, $2, 2, $3, NOT $3::boolean, true, $4, $5) RETURNING id
 `
 
 type TalkCreateFarDirectParams struct {
 	DirectKey *string
 	CreatedBy *int64
+	Standard  bool
 	Host      string
 	HostRoom  int64
 }
@@ -221,6 +276,7 @@ func (q *Queries) TalkCreateFarDirect(ctx context.Context, arg TalkCreateFarDire
 	row := q.db.QueryRow(ctx, talkCreateFarDirect,
 		arg.DirectKey,
 		arg.CreatedBy,
+		arg.Standard,
 		arg.Host,
 		arg.HostRoom,
 	)
@@ -231,18 +287,24 @@ func (q *Queries) TalkCreateFarDirect(ctx context.Context, arg TalkCreateFarDire
 
 const talkCreateFarGroup = `-- name: TalkCreateFarGroup :one
 INSERT INTO talk_rooms (kind, name, members, standard, rotate, far, host, host_room)
-VALUES ('group', $1, 0, true, false, true, $2, $3) RETURNING id
+VALUES ('group', $1, 0, $2, NOT $2::boolean, true, $3, $4) RETURNING id
 `
 
 type TalkCreateFarGroupParams struct {
 	Name     string
+	Standard bool
 	Host     string
 	HostRoom int64
 }
 
 // A group another server numbers.
 func (q *Queries) TalkCreateFarGroup(ctx context.Context, arg TalkCreateFarGroupParams) (int64, error) {
-	row := q.db.QueryRow(ctx, talkCreateFarGroup, arg.Name, arg.Host, arg.HostRoom)
+	row := q.db.QueryRow(ctx, talkCreateFarGroup,
+		arg.Name,
+		arg.Standard,
+		arg.Host,
+		arg.HostRoom,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -320,7 +382,7 @@ func (q *Queries) TalkFarAttachment(ctx context.Context, arg TalkFarAttachmentPa
 }
 
 const talkFarChat = `-- name: TalkFarChat :one
-SELECT r.kind, r.host, r.host_room, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
+SELECT r.kind, r.standard, r.gen, r.host, r.host_room, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
        (CASE WHEN r.kind = 'group' THEN 'accepted' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
 FROM talk_rooms r JOIN talk_members me ON me.room_id = r.id AND me.user_id = $1
 LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> $1
@@ -336,6 +398,8 @@ type TalkFarChatParams struct {
 
 type TalkFarChatRow struct {
 	Kind     string
+	Standard bool
+	Gen      int32
 	Host     string
 	HostRoom int64
 	LastSeq  int64
@@ -352,6 +416,8 @@ func (q *Queries) TalkFarChat(ctx context.Context, arg TalkFarChatParams) (TalkF
 	var i TalkFarChatRow
 	err := row.Scan(
 		&i.Kind,
+		&i.Standard,
+		&i.Gen,
 		&i.Host,
 		&i.HostRoom,
 		&i.LastSeq,
@@ -589,7 +655,7 @@ func (q *Queries) TalkFillAttachment(ctx context.Context, arg TalkFillAttachment
 }
 
 const talkFollower = `-- name: TalkFollower :one
-SELECT room_id, server, sent_seq, tries, next_at, sent_rev FROM talk_followers WHERE room_id = $1 AND server = $2
+SELECT room_id, server, sent_seq, tries, next_at, sent_rev, sent_gen, sent_keys FROM talk_followers WHERE room_id = $1 AND server = $2
 `
 
 type TalkFollowerParams struct {
@@ -607,6 +673,8 @@ func (q *Queries) TalkFollower(ctx context.Context, arg TalkFollowerParams) (Tal
 		&i.Tries,
 		&i.NextAt,
 		&i.SentRev,
+		&i.SentGen,
+		&i.SentKeys,
 	)
 	return i, err
 }
@@ -628,12 +696,14 @@ func (q *Queries) TalkFollowerAway(ctx context.Context, arg TalkFollowerAwayPara
 }
 
 const talkFollowerHas = `-- name: TalkFollowerHas :exec
-UPDATE talk_followers SET sent_seq = $1, sent_rev = $2, tries = 0, next_at = now() WHERE room_id = $3 AND server = $4
+UPDATE talk_followers SET sent_seq = $1, sent_rev = $2, sent_gen = $3, sent_keys = $4, tries = 0, next_at = now() WHERE room_id = $5 AND server = $6
 `
 
 type TalkFollowerHasParams struct {
 	Seq    int64
 	Rev    int64
+	Gen    int32
+	Keys   int64
 	RoomID int64
 	Server string
 }
@@ -644,6 +714,8 @@ func (q *Queries) TalkFollowerHas(ctx context.Context, arg TalkFollowerHasParams
 	_, err := q.db.Exec(ctx, talkFollowerHas,
 		arg.Seq,
 		arg.Rev,
+		arg.Gen,
+		arg.Keys,
 		arg.RoomID,
 		arg.Server,
 	)
@@ -651,7 +723,7 @@ func (q *Queries) TalkFollowerHas(ctx context.Context, arg TalkFollowerHasParams
 }
 
 const talkFollowers = `-- name: TalkFollowers :many
-SELECT room_id, server, sent_seq, tries, next_at, sent_rev FROM talk_followers WHERE room_id = $1
+SELECT room_id, server, sent_seq, tries, next_at, sent_rev, sent_gen, sent_keys FROM talk_followers WHERE room_id = $1 ORDER BY sent_rev DESC, server
 `
 
 func (q *Queries) TalkFollowers(ctx context.Context, roomID int64) ([]TalkFollower, error) {
@@ -670,6 +742,8 @@ func (q *Queries) TalkFollowers(ctx context.Context, roomID int64) ([]TalkFollow
 			&i.Tries,
 			&i.NextAt,
 			&i.SentRev,
+			&i.SentGen,
+			&i.SentKeys,
 		); err != nil {
 			return nil, err
 		}
@@ -683,7 +757,9 @@ func (q *Queries) TalkFollowers(ctx context.Context, roomID int64) ([]TalkFollow
 
 const talkFollowersBehind = `-- name: TalkFollowersBehind :many
 SELECT f.room_id, f.server FROM talk_followers f JOIN talk_rooms r ON r.id = f.room_id
-WHERE f.next_at <= now() AND (f.sent_seq < r.last_seq OR r.kind = 'group' AND f.sent_rev < r.rev) ORDER BY f.server, f.next_at LIMIT 500
+WHERE f.next_at <= now() AND (f.sent_seq < r.last_seq OR r.kind = 'group' AND f.sent_rev < r.rev OR r.far AND NOT r.standard AND (f.sent_gen < r.gen
+    OR EXISTS (SELECT 1 FROM talk_members m JOIN talk_far_people p ON p.user_id = m.user_id AND p.server = f.server
+               JOIN talk_room_keys k ON k.user_id = m.user_id AND k.n > f.sent_keys AND k.room_id = f.room_id WHERE m.room_id = f.room_id))) ORDER BY f.server, f.next_at LIMIT 500
 `
 
 type TalkFollowersBehindRow struct {
@@ -702,6 +778,72 @@ func (q *Queries) TalkFollowersBehind(ctx context.Context) ([]TalkFollowersBehin
 	for rows.Next() {
 		var i TalkFollowersBehindRow
 		if err := rows.Scan(&i.RoomID, &i.Server); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkGenerationAt = `-- name: TalkGenerationAt :one
+SELECT commitment, signature FROM talk_generations WHERE room_id = $1 AND gen = $2
+`
+
+type TalkGenerationAtParams struct {
+	RoomID int64
+	Gen    int32
+}
+
+type TalkGenerationAtRow struct {
+	Commitment []byte
+	Signature  []byte
+}
+
+func (q *Queries) TalkGenerationAt(ctx context.Context, arg TalkGenerationAtParams) (TalkGenerationAtRow, error) {
+	row := q.db.QueryRow(ctx, talkGenerationAt, arg.RoomID, arg.Gen)
+	var i TalkGenerationAtRow
+	err := row.Scan(&i.Commitment, &i.Signature)
+	return i, err
+}
+
+const talkGenerationsAfter = `-- name: TalkGenerationsAfter :many
+SELECT gen, creator_id, creator_pgen, commitment, signature FROM talk_generations WHERE room_id = $1 AND gen > $2 ORDER BY gen LIMIT $3
+`
+
+type TalkGenerationsAfterParams struct {
+	RoomID int64
+	Gen    int32
+	Limit  int32
+}
+
+type TalkGenerationsAfterRow struct {
+	Gen         int32
+	CreatorID   int64
+	CreatorPgen int32
+	Commitment  []byte
+	Signature   []byte
+}
+
+// The generations of a chat after one.
+func (q *Queries) TalkGenerationsAfter(ctx context.Context, arg TalkGenerationsAfterParams) ([]TalkGenerationsAfterRow, error) {
+	rows, err := q.db.Query(ctx, talkGenerationsAfter, arg.RoomID, arg.Gen, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkGenerationsAfterRow{}
+	for rows.Next() {
+		var i TalkGenerationsAfterRow
+		if err := rows.Scan(
+			&i.Gen,
+			&i.CreatorID,
+			&i.CreatorPgen,
+			&i.Commitment,
+			&i.Signature,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -770,6 +912,156 @@ func (q *Queries) TalkHasRev(ctx context.Context, arg TalkHasRevParams) error {
 	return err
 }
 
+const talkKeepNumber = `-- name: TalkKeepNumber :exec
+INSERT INTO talk_numbers (room_id, number, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+`
+
+type TalkKeepNumberParams struct {
+	RoomID int64
+	Number int64
+	UserID int64
+}
+
+func (q *Queries) TalkKeepNumber(ctx context.Context, arg TalkKeepNumberParams) error {
+	_, err := q.db.Exec(ctx, talkKeepNumber, arg.RoomID, arg.Number, arg.UserID)
+	return err
+}
+
+const talkKeyless = `-- name: TalkKeyless :many
+SELECT u.username, p.server FROM talk_far_people p JOIN users u ON u.id = p.user_id
+WHERE p.user_id = ANY($1::bigint[]) AND NOT EXISTS (SELECT 1 FROM talk_accounts a WHERE a.user_id = p.user_id)
+`
+
+type TalkKeylessRow struct {
+	Username string
+	Server   string
+}
+
+// People of other servers whose keys are not known: of those given.
+func (q *Queries) TalkKeyless(ctx context.Context, ids []int64) ([]TalkKeylessRow, error) {
+	rows, err := q.db.Query(ctx, talkKeyless, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkKeylessRow{}
+	for rows.Next() {
+		var i TalkKeylessRow
+		if err := rows.Scan(&i.Username, &i.Server); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkKeylessIn = `-- name: TalkKeylessIn :many
+SELECT DISTINCT p.server, u.username FROM talk_rooms r JOIN talk_members m ON m.room_id = r.id
+JOIN talk_far_people p ON p.user_id = m.user_id JOIN users u ON u.id = m.user_id
+WHERE r.far AND NOT r.standard AND ($1::bigint = 0 OR r.id = $1::bigint)
+  AND (r.kind = 'group' OR EXISTS (SELECT 1 FROM talk_contacts c WHERE c.far_id = m.user_id AND c.state = 'accepted'))
+  AND NOT EXISTS (SELECT 1 FROM talk_accounts a WHERE a.user_id = m.user_id)
+ORDER BY p.server LIMIT 1000
+`
+
+type TalkKeylessInRow struct {
+	Server   string
+	Username string
+}
+
+// And of all in Encrypted chats that were accepted, or of one (room, 0: all).
+func (q *Queries) TalkKeylessIn(ctx context.Context, room int64) ([]TalkKeylessInRow, error) {
+	rows, err := q.db.Query(ctx, talkKeylessIn, room)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkKeylessInRow{}
+	for rows.Next() {
+		var i TalkKeylessInRow
+		if err := rows.Scan(&i.Server, &i.Username); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkKeysFor = `-- name: TalkKeysFor :many
+SELECT u.username, u.display_name, u.webauthn_handle, i.pgen, i.public_bundle, u.id
+FROM users u JOIN talk_identities i ON i.user_id = u.id
+WHERE lower(u.username) = ANY($1::text[]) AND u.kind <> 'remote'
+  AND EXISTS (SELECT 1 FROM talk_members me JOIN talk_rooms r ON r.id = me.room_id AND r.far
+              JOIN talk_members o ON o.room_id = me.room_id JOIN talk_far_people p ON p.user_id = o.user_id AND p.server = $2
+              WHERE me.user_id = u.id)
+ORDER BY u.id, i.pgen
+`
+
+type TalkKeysForParams struct {
+	Names  []string
+	Server string
+}
+
+type TalkKeysForRow struct {
+	Username       string
+	DisplayName    string
+	WebauthnHandle []byte
+	Pgen           int32
+	PublicBundle   []byte
+	ID             int64
+}
+
+// The public identities of people here, for a server that has somebody in a
+// chat with them.
+func (q *Queries) TalkKeysFor(ctx context.Context, arg TalkKeysForParams) ([]TalkKeysForRow, error) {
+	rows, err := q.db.Query(ctx, talkKeysFor, arg.Names, arg.Server)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkKeysForRow{}
+	for rows.Next() {
+		var i TalkKeysForRow
+		if err := rows.Scan(
+			&i.Username,
+			&i.DisplayName,
+			&i.WebauthnHandle,
+			&i.Pgen,
+			&i.PublicBundle,
+			&i.ID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkKnowAccount = `-- name: TalkKnowAccount :exec
+INSERT INTO talk_accounts (user_id, pgen, show_online, show_last_seen, show_typing) VALUES ($1, $2, false, false, false)
+ON CONFLICT (user_id) DO UPDATE SET pgen = greatest(talk_accounts.pgen, EXCLUDED.pgen)
+`
+
+type TalkKnowAccountParams struct {
+	UserID int64
+	Pgen   int32
+}
+
+// The generation they use now. What they show others is for their own server.
+func (q *Queries) TalkKnowAccount(ctx context.Context, arg TalkKnowAccountParams) error {
+	_, err := q.db.Exec(ctx, talkKnowAccount, arg.UserID, arg.Pgen)
+	return err
+}
+
 const talkKnowFarPerson = `-- name: TalkKnowFarPerson :exec
 WITH u AS (UPDATE users SET display_name = left($3::text, 128), updated_at = now() WHERE id = $2 AND kind = 'remote' AND display_name <> left($3::text, 128))
 UPDATE talk_far_people SET account = $1 WHERE user_id = $2 AND account <> $1
@@ -785,6 +1077,41 @@ type TalkKnowFarPersonParams struct {
 func (q *Queries) TalkKnowFarPerson(ctx context.Context, arg TalkKnowFarPersonParams) error {
 	_, err := q.db.Exec(ctx, talkKnowFarPerson, arg.Account, arg.ID, arg.DisplayName)
 	return err
+}
+
+const talkKnowIdentity = `-- name: TalkKnowIdentity :exec
+INSERT INTO talk_identities (user_id, pgen, public_bundle, fingerprint, sealed_identity) VALUES ($1, $2, $3, $4, '') ON CONFLICT DO NOTHING
+`
+
+type TalkKnowIdentityParams struct {
+	UserID       int64
+	Pgen         int32
+	PublicBundle []byte
+	Fingerprint  string
+}
+
+// A public identity of somebody of another server; the first one of a
+// generation stays.
+func (q *Queries) TalkKnowIdentity(ctx context.Context, arg TalkKnowIdentityParams) error {
+	_, err := q.db.Exec(ctx, talkKnowIdentity,
+		arg.UserID,
+		arg.Pgen,
+		arg.PublicBundle,
+		arg.Fingerprint,
+	)
+	return err
+}
+
+const talkLastGen = `-- name: TalkLastGen :one
+SELECT gen FROM talk_messages WHERE room_id = $1 ORDER BY seq DESC LIMIT 1
+`
+
+// The generation of the last message of a chat.
+func (q *Queries) TalkLastGen(ctx context.Context, roomID int64) (int32, error) {
+	row := q.db.QueryRow(ctx, talkLastGen, roomID)
+	var gen int32
+	err := row.Scan(&gen)
+	return gen, err
 }
 
 const talkMemberRoleSet = `-- name: TalkMemberRoleSet :exec
@@ -803,7 +1130,8 @@ func (q *Queries) TalkMemberRoleSet(ctx context.Context, arg TalkMemberRoleSetPa
 }
 
 const talkMessagesFor = `-- name: TalkMessagesFor :many
-SELECT seq, num, sender_id, client_id, kind, ref, body, created_at FROM talk_messages WHERE room_id = $1 AND seq > $2 ORDER BY seq LIMIT $3
+SELECT m.seq, m.num, m.sender_id, m.client_id, m.kind, m.ref, m.body, m.created_at, coalesce(d.kind, '')::text AS media
+FROM talk_messages m LEFT JOIN talk_media d ON d.room_id = m.room_id AND d.seq = m.seq WHERE m.room_id = $1 AND m.seq > $2 ORDER BY m.seq LIMIT $3
 `
 
 type TalkMessagesForParams struct {
@@ -821,6 +1149,7 @@ type TalkMessagesForRow struct {
 	Ref       int64
 	Body      []byte
 	CreatedAt time.Time
+	Media     string
 }
 
 // What a server lacks of a chat, in order.
@@ -842,6 +1171,7 @@ func (q *Queries) TalkMessagesFor(ctx context.Context, arg TalkMessagesForParams
 			&i.Ref,
 			&i.Body,
 			&i.CreatedAt,
+			&i.Media,
 		); err != nil {
 			return nil, err
 		}
@@ -880,13 +1210,102 @@ func (q *Queries) TalkNextRev(ctx context.Context, id int64) (int64, error) {
 }
 
 const talkNotFar = `-- name: TalkNotFar :exec
-UPDATE talk_rooms r SET far = false WHERE r.id = $1 AND r.kind = 'group' AND r.host = '' AND NOT EXISTS (SELECT 1 FROM talk_followers f WHERE f.room_id = r.id)
+UPDATE talk_rooms r SET far = false WHERE r.id = $1 AND r.kind = 'group' AND r.standard AND r.host = '' AND NOT EXISTS (SELECT 1 FROM talk_followers f WHERE f.room_id = r.id)
 `
 
-// Nobody of another server is left in a group numbered here.
+// Nobody of another server is left in a group numbered here. An Encrypted
+// one stays as it is: its messages are sealed for a chat between servers.
 func (q *Queries) TalkNotFar(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, talkNotFar, id)
 	return err
+}
+
+const talkNumbered = `-- name: TalkNumbered :one
+SELECT user_id FROM talk_numbers WHERE room_id = $1 AND number = $2
+`
+
+type TalkNumberedParams struct {
+	RoomID int64
+	Number int64
+}
+
+// Whose a number is in a chat.
+func (q *Queries) TalkNumbered(ctx context.Context, arg TalkNumberedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, talkNumbered, arg.RoomID, arg.Number)
+	var user_id int64
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
+const talkNumberless = `-- name: TalkNumberless :many
+SELECT DISTINCT ON (r.id) r.id, m.user_id FROM talk_rooms r JOIN talk_members m ON m.room_id = r.id JOIN users u ON u.id = m.user_id AND u.kind <> 'remote'
+WHERE r.far AND NOT r.standard AND r.host <> '' AND NOT EXISTS (SELECT 1 FROM talk_numbers n WHERE n.room_id = r.id AND n.user_id = m.user_id)
+ORDER BY r.id LIMIT 500
+`
+
+type TalkNumberlessRow struct {
+	ID     int64
+	UserID int64
+}
+
+// Copies of other servers' Encrypted chats in which somebody here has no
+// number yet, with one of them.
+func (q *Queries) TalkNumberless(ctx context.Context) ([]TalkNumberlessRow, error) {
+	rows, err := q.db.Query(ctx, talkNumberless)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkNumberlessRow{}
+	for rows.Next() {
+		var i TalkNumberlessRow
+		if err := rows.Scan(&i.ID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkNumbers = `-- name: TalkNumbers :many
+SELECT r.id AS room_id, w.user_id::bigint AS user_id, (CASE WHEN r.host = '' THEN w.user_id ELSE coalesce(n.number, 0) END)::bigint AS number
+FROM (SELECT unnest($1::bigint[]) AS room_id, unnest($2::bigint[]) AS user_id) w JOIN talk_rooms r ON r.id = w.room_id
+LEFT JOIN talk_numbers n ON n.room_id = w.room_id AND n.user_id = w.user_id
+`
+
+type TalkNumbersParams struct {
+	Rooms []int64
+	Users []int64
+}
+
+type TalkNumbersRow struct {
+	RoomID int64
+	UserID int64
+	Number int64
+}
+
+// The numbers of people in chats, given as two arrays.
+func (q *Queries) TalkNumbers(ctx context.Context, arg TalkNumbersParams) ([]TalkNumbersRow, error) {
+	rows, err := q.db.Query(ctx, talkNumbers, arg.Rooms, arg.Users)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkNumbersRow{}
+	for rows.Next() {
+		var i TalkNumbersRow
+		if err := rows.Scan(&i.RoomID, &i.UserID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const talkOwnWritten = `-- name: TalkOwnWritten :many
@@ -941,6 +1360,37 @@ func (q *Queries) TalkPassOver(ctx context.Context, arg TalkPassOverParams) erro
 	return err
 }
 
+const talkRequestFarKeys = `-- name: TalkRequestFarKeys :many
+INSERT INTO talk_key_requests (room_id, user_id)
+SELECT r.id, $1 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
+WHERE m.user_id = $1 AND r.gen > 0 AND r.host = ''
+  AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = $1)
+ON CONFLICT DO NOTHING
+RETURNING room_id
+`
+
+// Their keys are known now: the chats numbered here in which they lack the
+// room's ask for them (as TalkRequestKeys).
+func (q *Queries) TalkRequestFarKeys(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkRequestFarKeys, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var room_id int64
+		if err := rows.Scan(&room_id); err != nil {
+			return nil, err
+		}
+		items = append(items, room_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkRetireFarPerson = `-- name: TalkRetireFarPerson :exec
 WITH f AS (
     DELETE FROM talk_followers f USING talk_members m, talk_rooms r
@@ -950,7 +1400,9 @@ WITH f AS (
 ), g AS (
     DELETE FROM talk_members m USING talk_rooms r WHERE m.user_id = $1 AND r.id = m.room_id AND r.kind = 'group' RETURNING m.room_id
 ), n AS (
-    UPDATE talk_rooms r SET members = r.members - 1, rev = r.rev + (r.host = '')::int FROM g WHERE r.id = g.room_id
+    UPDATE talk_rooms r SET members = r.members - 1, rev = r.rev + (r.host = '')::int, rotate = (r.rotate OR NOT r.standard) FROM g WHERE r.id = g.room_id
+), k AS (
+    DELETE FROM talk_key_requests WHERE user_id = $1
 )
 UPDATE users u SET username = u.username || '#' || u.id::text WHERE u.id = $1 AND u.kind = 'remote'
 `
@@ -1005,14 +1457,102 @@ func (q *Queries) TalkRoomByHost(ctx context.Context, arg TalkRoomByHostParams) 
 	return i, err
 }
 
+const talkRoomKeysFor = `-- name: TalkRoomKeysFor :many
+SELECT k.gen, k.wrap, k.n, u.username FROM talk_members m JOIN talk_far_people p ON p.user_id = m.user_id AND p.server = $1
+JOIN talk_room_keys k ON k.user_id = m.user_id AND k.room_id = m.room_id JOIN users u ON u.id = m.user_id
+WHERE m.room_id = $2 AND k.n > $3 ORDER BY k.n LIMIT $4
+`
+
+type TalkRoomKeysForParams struct {
+	Server string
+	RoomID int64
+	N      int64
+	Lim    int32
+}
+
+type TalkRoomKeysForRow struct {
+	Gen      int32
+	Wrap     []byte
+	N        int64
+	Username string
+}
+
+// The wraps added after n for a server's people who are in a chat.
+func (q *Queries) TalkRoomKeysFor(ctx context.Context, arg TalkRoomKeysForParams) ([]TalkRoomKeysForRow, error) {
+	rows, err := q.db.Query(ctx, talkRoomKeysFor,
+		arg.Server,
+		arg.RoomID,
+		arg.N,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkRoomKeysForRow{}
+	for rows.Next() {
+		var i TalkRoomKeysForRow
+		if err := rows.Scan(
+			&i.Gen,
+			&i.Wrap,
+			&i.N,
+			&i.Username,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkSeat = `-- name: TalkSeat :one
+
+SELECT r.standard, r.far, r.host, r.host_room,
+       (CASE WHEN r.host = '' THEN m.user_id ELSE coalesce((SELECT n.number FROM talk_numbers n WHERE n.room_id = r.id AND n.user_id = m.user_id), 0) END)::bigint AS number
+FROM talk_rooms r JOIN talk_members m ON m.room_id = r.id AND m.user_id = $1 WHERE r.id = $2
+`
+
+type TalkSeatParams struct {
+	UserID int64
+	RoomID int64
+}
+
+type TalkSeatRow struct {
+	Standard bool
+	Far      bool
+	Host     string
+	HostRoom int64
+	Number   int64
+}
+
+// Encrypted chats between servers (internal/talk farkeys.go; migration 00301).
+// What a person's sealed messages in a room are to name: the chat, by its
+// host, and the person's number there (0: not known yet).
+func (q *Queries) TalkSeat(ctx context.Context, arg TalkSeatParams) (TalkSeatRow, error) {
+	row := q.db.QueryRow(ctx, talkSeat, arg.UserID, arg.RoomID)
+	var i TalkSeatRow
+	err := row.Scan(
+		&i.Standard,
+		&i.Far,
+		&i.Host,
+		&i.HostRoom,
+		&i.Number,
+	)
+	return i, err
+}
+
 const talkSetContact = `-- name: TalkSetContact :exec
-UPDATE talk_contacts SET state = $1, room = $2, told = $3 WHERE user_id = $4 AND far_id = $5
+UPDATE talk_contacts SET state = $1, room = $2, told = $3, sealed = $4 WHERE user_id = $5 AND far_id = $6
 `
 
 type TalkSetContactParams struct {
 	State  string
 	Room   int64
 	Told   bool
+	Sealed bool
 	UserID int64
 	FarID  int64
 }
@@ -1022,6 +1562,7 @@ func (q *Queries) TalkSetContact(ctx context.Context, arg TalkSetContactParams) 
 		arg.State,
 		arg.Room,
 		arg.Told,
+		arg.Sealed,
 		arg.UserID,
 		arg.FarID,
 	)

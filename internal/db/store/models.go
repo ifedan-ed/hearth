@@ -1995,6 +1995,7 @@ type PushDevice struct {
 	CreatedAt       time.Time
 	LastUsedAt      time.Time
 	Kind            string
+	TalkServers     bool
 }
 
 type ReaderAudiobook struct {
@@ -2974,6 +2975,7 @@ type TalkContact struct {
 	Room      int64
 	Told      bool
 	CreatedAt time.Time
+	Sealed    bool
 }
 
 type TalkDialin struct {
@@ -2997,12 +2999,14 @@ type TalkFarPerson struct {
 }
 
 type TalkFollower struct {
-	RoomID  int64
-	Server  string
-	SentSeq int64
-	Tries   int32
-	NextAt  time.Time
-	SentRev int64
+	RoomID   int64
+	Server   string
+	SentSeq  int64
+	Tries    int32
+	NextAt   time.Time
+	SentRev  int64
+	SentGen  int32
+	SentKeys int64
 }
 
 type TalkGeneration struct {
@@ -3143,6 +3147,12 @@ type TalkMessage struct {
 	CreatedAt time.Time
 	Num       int64
 	Words     *string
+}
+
+type TalkNumber struct {
+	RoomID int64
+	Number int64
+	UserID int64
 }
 
 type TalkPin struct {

@@ -15,11 +15,12 @@
 // the server's answer with the unlock key is read by the worker alone.
 //
 // Not independently reviewed yet.
-import init, { WasmTalk, talkPrfUnwrap, talkPrfWrap } from '../../crypt/pkg/hearth_crypt_wasm.js'
+import init, { WasmTalk } from '../../crypt/pkg/hearth_crypt_wasm.js'
 import wasmUrl from '../../crypt/pkg/hearth_crypt_wasm_bg.wasm?url'
 
 import type { Rich } from './media/types'
 import type { CallNotices } from './callnotice'
+import type { Far, Sealing } from './farcrypt'
 import { asTold, Kinds, type Told } from './kinds'
 import { isPlain } from './plain'
 
@@ -30,11 +31,14 @@ const enc = new TextEncoder()
 
 type Sealed = { iv: Uint8Array; ct: Uint8Array }
 type IdentityRec = { pgen: number; public: Uint8Array; sealed: Uint8Array }
-type Device = { user: number; tag: string; key: CryptoKey; unlock: Sealed; identities: IdentityRec[]; keysTo: number }
+export type Device = { user: number; tag: string; key: CryptoKey; unlock: Sealed; identities: IdentityRec[]; keysTo: number }
 type SignerRec = { key: Uint8Array; fingerprint: string }
 // What the server sends (bytes in base64).
 type RoomKey = { room: number; gen: number; wrap: string; creator: number; creatorPgen: number; commitment: string; signature: string }
-type Signer = { user: number; pgen: number; key: string; fingerprint: string }
+// room and number: who they are in that chat between servers (farcrypt.ts).
+export type Signer = { user: number; pgen: number; key: string; fingerprint: string; room?: number; number?: number }
+// Ring is what a room's keys do here.
+export type Ring = Pick<WasmTalk, 'seal' | 'newGeneration' | 'wrapFor' | 'hasRoomKey' | 'openGeneration' | 'openMany'>
 export type Sealedmsg = Told & { seq: number; body: string }
 // payload: what the sender's device sealed (docs/talk-format.md,
 // "Messages"); fields a reader does not know are kept and ignored.
@@ -60,6 +64,8 @@ const pendingCall: CallNotices['keys'] = new Map()
 // (true: Standard); a room with keys in roomkeys is Encrypted whatever
 // that says.
 const kinds = new Kinds()
+// far: the person's Encrypted chats between servers, by room (farcrypt.ts).
+const far = new Map<number, Far>()
 const kindKey = (room: number) => `kind/${room}`
 
 function b64(s: string): Uint8Array {
@@ -122,6 +128,7 @@ async function unseal(key: CryptoKey, s: Sealed): Promise<Uint8Array> {
 async function wipe() {
   remembered.clear()
   kinds.clear()
+  far.clear()
   notices.keys.clear()
   notices.at.clear()
   pendingCall.clear()
@@ -164,24 +171,21 @@ async function post(path: string, csrf: string, body?: unknown) {
   return data
 }
 
-// credHash is the SHA-256 (hex) of a credential id given in base64url.
-async function credHash(id: string): Promise<string> {
-  const raw = Uint8Array.from(atob(id.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((id.length + 3) % 4)), (c) => c.charCodeAt(0))
-  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)))
-}
-
 // sealAs writes a message as the person: in the clear (generation 0) only
 // in a room this device knows as Standard, where kinds.seal refuses any
 // other; sealed by the core otherwise.
 function sealAs(kind: number, room: number, gen: number, ref: number, client: Uint8Array, payload: unknown): Uint8Array {
   if (gen === 0) return kinds.seal({ kind, room, sender: device!.user, ref, client }, payload)
-  return need().seal(kind, room, gen, ref, client, enc.encode(JSON.stringify(payload)))
+  return keysOf(room).seal(kind, room, gen, ref, client, enc.encode(JSON.stringify(payload)))
 }
 
 function need(): WasmTalk {
   if (!ring) throw new Error('Talk is not open on this device')
   return ring
 }
+
+// keysOf is the keyring of a room.
+const keysOf = (room: number): Ring => far.get(room) ?? need()
 
 const calls = {
   // Opens what this browser kept, if it was kept for this person:
@@ -230,50 +234,18 @@ const calls = {
     return { tag: u.tag }
   },
 
-  // A device with nothing kept, signed in with a passkey that gave its
-  // PRF secret: the passkey's own wrap opens the unlock key, and the
-  // sealed copy is never asked for. { ok: false } when this passkey has no
-  // wrap yet (the caller opens the sealed copy, then adds one).
+  // With a passkey's secret, and the person's first keys: firstkeys.ts, its
+  // own chunk inside the worker, fetched when either is needed.
   async unlockPrf(a: { user: number; credentialId: string; output: Uint8Array }) {
     await ready
-    const res = await fetch('/api/v1/talk/identities', { credentials: 'same-origin' })
-    if (!res.ok) return { ok: false, tag: '' }
-    const k = await res.json() as { identities: Array<{ pgen: number; public: string; sealed: string }>; wraps: Array<{ credHash: string; wrap: string }>; tag: string }
-    const hash = await credHash(a.credentialId)
-    const w = k.wraps.find((x) => x.credHash === hash)
-    if (!w) return { ok: false, tag: k.tag }
-    const unlock = talkPrfUnwrap(a.output, b64(w.wrap), a.user)
-    a.output.fill(0)
-    await keep(a.user, k.tag, unlock, k.identities.map((i) => ({ pgen: i.pgen, public: b64(i.public), sealed: b64(i.sealed) })))
-    return { ok: true, tag: k.tag }
+    return (await import('./firstkeys')).unlockPrf(tools, a)
   },
-
-  // Adds the passkey's wrap of the unlock key this device holds, so the
-  // next sign-in with it opens everything on its own.
   async addPrfWrap(a: { credentialId: string; output: Uint8Array; csrf: string }) {
-    const dev = device
-    if (!dev) return {}
-    const unlock = await unseal(dev.key, dev.unlock)
-    const hash = await credHash(a.credentialId)
-    const raw = Uint8Array.from(hash.match(/../g)!, (h) => parseInt(h, 16))
-    const wrap = talkPrfWrap(a.output, unlock, dev.user, raw)
-    unlock.fill(0)
-    a.output.fill(0)
-    await post('/talk/unlock-wraps', a.csrf, { credHash: hash, wrap: tob64(wrap) })
-    return {}
+    return device ? (await import('./firstkeys')).addPrfWrap(tools, device, a) : {}
   },
-
-  // The person's first Talk keys, made here and kept by the server; the
-  // unlock key goes along only when new keys keep the sealed copy.
   async setup(a: { user: number; csrf: string; sealedCopy: boolean; tag: string }) {
     await ready
-    const unlock = crypto.getRandomValues(new Uint8Array(32))
-    const r = new WasmTalk(a.user)
-    const made = JSON.parse(r.createIdentity(unlock, a.user, 1)) as { public: string; sealed: string }
-    r.free()
-    await post('/talk/keys', a.csrf, { public: made.public, sealed: made.sealed, ...(a.sealedCopy ? { unlock: tob64(unlock) } : {}) })
-    await keep(a.user, a.tag, unlock, [{ pgen: 1, public: b64(made.public), sealed: b64(made.sealed) }])
-    return {}
+    return (await import('./firstkeys')).setup(tools, a)
   },
 
   // People's signing keys from the server. A key that differs from the
@@ -293,6 +265,7 @@ const calls = {
       remembered.set(k, g.fingerprint)
       fresh.push([k, { key, fingerprint: g.fingerprint }])
     }
+    if (a.signers.some((g) => g.room)) await (await import('./farcrypt')).signers(kit(), a.signers)
     // One write, only for keys not seen before: a message from someone
     // known costs no IndexedDB at all.
     if (fresh.length) {
@@ -310,13 +283,12 @@ const calls = {
   // wrap opened and matched to its commitment, then kept sealed. keysTo is
   // remembered only once all are kept.
   async keys(a: { keys: RoomKey[]; keysTo: number }) {
-    const r = need()
     const dev = device!
     const failed: Array<{ room: number; gen: number }> = []
     const kept: Array<[string, Sealed]> = []
     for (const k of a.keys) {
       try {
-        const raw = r.openGeneration(b64(k.wrap), k.room, k.gen, k.creator, k.creatorPgen, b64(k.commitment), b64(k.signature))
+        const raw = keysOf(k.room).openGeneration(b64(k.wrap), k.room, k.gen, k.creator, k.creatorPgen, b64(k.commitment), b64(k.signature))
         kept.push([`${k.room}/${k.gen}`, await seal(dev.key, raw)])
         kinds.hold(k.room)
         raw.fill(0)
@@ -364,6 +336,11 @@ const calls = {
     return a.rooms.filter((r) => kinds.standard(r.id)).map((r) => r.id)
   },
 
+  // The person's Encrypted chats between servers, before anything of them.
+  async far(a: { rooms: Array<{ id: number; sealing?: Sealing }> }) {
+    await (await import('./farcrypt')).learn(kit(), a.rooms)
+  },
+
   // Opens messages: one in the clear is read here, in a room known as
   // Standard only (kinds.ts; anywhere else it does not open, so neither
   // its words nor a call's key in it are taken); the sealed ones in one
@@ -373,7 +350,7 @@ const calls = {
   async open(a: { messages: Sealedmsg[]; room?: number }): Promise<Opened[]> {
     const messages = a.messages.map((m) => ({ ...m, room: a.room ?? m.room }))
     const bodies = messages.map((m) => b64(m.body))
-    const told = bodies.map((b, i) => asTold(b, messages[i]))
+    const told = bodies.map((b, i) => asTold(b, far.get(messages[i].room)?.told(messages[i]) ?? messages[i]))
     const sealed = bodies.map((b, i) => [b, i] as const).filter(([b, i]) => told[i] && !isPlain(b))
     type Res = { k?: number; r?: number; p?: Opened['payload'] & { key?: string }; e?: string }
     const res: Res[] = bodies.map((b, i) => {
@@ -382,17 +359,17 @@ const calls = {
       const o = kinds.open(messages[i].room, b)
       return o ? { k: o.head.kind, r: o.head.ref, p: o.payload as Res['p'] } : { e: 'bad' }
     })
-    if (sealed.length) {
-      const r = need()
-      const size = sealed.reduce((n, [b]) => n + b.length, 0)
-      const buf = new Uint8Array(size)
+    // One crossing for each keyring.
+    for (const r of new Set(sealed.map(([, i]) => keysOf(messages[i].room)))) {
+      const mine = sealed.filter(([, i]) => keysOf(messages[i].room) === r)
+      const buf = new Uint8Array(mine.reduce((n, [b]) => n + b.length, 0))
       let at = 0
-      for (const [b] of sealed) {
+      for (const [b] of mine) {
         buf.set(b, at)
         at += b.length
       }
-      const got = JSON.parse(r.openMany(buf, Uint32Array.from(sealed, ([b]) => b.length))) as Res[]
-      sealed.forEach(([, i], j) => (res[i] = got[j]))
+      const got = JSON.parse(r.openMany(buf, Uint32Array.from(mine, ([b]) => b.length))) as Res[]
+      mine.forEach(([, i], j) => (res[i] = got[j]))
     }
     // A call's key is taken out here (callnotice.ts, in callcrypt.ts's chunk).
     for (const [i, x] of res.entries()) {
@@ -427,7 +404,7 @@ const calls = {
   // A new generation of a room, wrapped for each member's public bundle,
   // and kept: what goes with the message that starts it.
   async generate(a: { room: number; gen: number; members: Array<{ user: number; public: string }> }) {
-    const r = need()
+    const r = keysOf(a.room)
     const g = JSON.parse(r.newGeneration(a.room, a.gen)) as { key: string; commitment: string; signature: string }
     const wraps = a.members.map((m) => ({ user: m.user, wrap: tob64(r.wrapFor(b64(m.public), a.room, a.gen)) }))
     const raw = b64(g.key)
@@ -443,7 +420,7 @@ const calls = {
   // Every generation of a room this device holds, wrapped for someone (a
   // new member, a pending one). Null when one is missing here.
   async wrapAll(a: { room: number; gens: number; public: string }) {
-    const r = need()
+    const r = keysOf(a.room)
     const pub = b64(a.public)
     const out: Array<{ gen: number; wrap: string }> = []
     for (let g = 1; g <= a.gens; g++) {
@@ -490,10 +467,14 @@ const calls = {
   },
 }
 
+// tools is what firstkeys.ts works with, before there are any keys.
+const tools = { keep, post, unseal, b64, tob64, hex }
+export type Tools = typeof tools
+
 // kit is what joincrypt.ts works with: the keyring, the device's keys and
 // the keystore, as this worker holds them.
 function kit() {
-  return { ring: need(), device: device!, sealAs, seal, store, post, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys: notices.keys, pendingCall, kinds }
+  return { ring: need(), device: device!, sealAs, seal, unseal, all, store, post, far, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys: notices.keys, pendingCall, kinds }
 }
 export type Kit = ReturnType<typeof kit>
 

@@ -245,6 +245,11 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 		presence = s.talk.StreamOpened(ctx, p.User.ID)
 		defer presence.Close()
 	}
+	// Talk's events of chats the app cannot read are left out.
+	heard := func(events.Event) bool { return true }
+	if s.talk != nil && leavesBetween(p, hctx.Header("X-Hearth-Talk")) {
+		heard = s.talkHeard(ctx, p.User.ID)
+	}
 	tick := time.NewTicker(pingEvery)
 	defer tick.Stop()
 	for {
@@ -252,6 +257,9 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 		case <-ctx.Done():
 			return
 		case ev, ok := <-sub.C:
+			if ok && ev.Type == events.Talk && !heard(ev) {
+				continue
+			}
 			if ok && p.Session.App && (ev.Type == events.Notification || ev.Type == events.Notifications) {
 				if ev, ok = s.bellForApp(ctx, p.Session, ev); !ok {
 					continue
@@ -268,6 +276,27 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 				presence.Beat(ctx)
 			}
 		}
+	}
+}
+
+// talkHeard says of a Talk event whether it is about anything but an
+// Encrypted chat between servers. Which chats of the person's those are is
+// read again when one of their chats changes, as it does before anything
+// else is said of a new one.
+func (s *Server) talkHeard(ctx context.Context, user int64) func(events.Event) bool {
+	left, err := s.talk.Between(ctx, user)
+	return func(ev events.Event) bool {
+		var about struct {
+			T    string `json:"t"`
+			Room int64  `json:"room"`
+		}
+		if json.Unmarshal(ev.Data, &about) != nil || about.Room == 0 {
+			return true
+		}
+		if about.T == "room" || err != nil {
+			left, err = s.talk.Between(ctx, user)
+		}
+		return !left[about.Room]
 	}
 }
 

@@ -188,7 +188,7 @@ test('a chat started by address', async ({ page, baseURL }, info) => {
       await dialog.getByRole('option').getByRole('button').first().click()
     }
     await dialog.getByLabel('Group name').fill('Garden club')
-    await expect(dialog.getByText('Encrypted')).toHaveCount(0)
+    await expect(dialog.getByRole('tab', { name: 'Standard' })).toHaveAttribute('aria-selected', 'true')
     await shot(page, info, 'far7-new-group')
     await dialog.getByRole('button', { name: 'Start' }).click()
     await expect(room(page).getByRole('heading', { name: 'Garden club', level: 1 })).toBeVisible()

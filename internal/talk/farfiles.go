@@ -270,7 +270,38 @@ func (s *Service) PutFar(ctx context.Context, p Person, room int64, data []byte)
 		s.d.Log.WarnContext(ctx, "talk: an attachment not brought to the chat's server", "room", room, "status", status, "err", err)
 		return 0, ErrAway
 	}
-	return q.TalkPutAttachment(ctx, store.TalkPutAttachmentParams{RoomID: room, UploaderID: &p.ID, Data: data, HostID: there.ID})
+	id, err := q.TalkPutAttachment(ctx, store.TalkPutAttachmentParams{RoomID: room, UploaderID: &p.ID, Data: data, HostID: there.ID})
+	if !f.Standard {
+		// A sealed message names it by the host's number on every server.
+		id = there.ID
+	}
+	return id, err
+}
+
+// FileOf is Attachment for a member: in an Encrypted chat another server
+// numbers, id is that server's.
+func (s *Service) FileOf(ctx context.Context, room, id int64) ([]byte, error) {
+	q := store.New(s.d.Pool)
+	r, err := q.TalkRoom(ctx, room)
+	if err != nil {
+		return nil, orNoRoomIfMissing(err)
+	}
+	if !between(r) || r.Host == "" {
+		return s.Attachment(ctx, room, id)
+	}
+	a, err := q.TalkAttachmentThere(ctx, store.TalkAttachmentThereParams{RoomID: room, HostID: id})
+	if err == nil && len(a.Data) > 0 || err != nil && !db.NotFound(err) {
+		return a.Data, err
+	}
+	data, err := s.fetchFar(ctx, room, 0, id)
+	if err != nil {
+		return nil, err
+	}
+	here, err := q.TalkFarAttachment(ctx, store.TalkFarAttachmentParams{RoomID: room, HostID: id})
+	if err != nil {
+		return nil, err
+	}
+	return data, q.TalkFillAttachment(ctx, store.TalkFillAttachmentParams{ID: here, Data: data})
 }
 
 // fetchFar brings an attachment here from the chat's host and keeps it.

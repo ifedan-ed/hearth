@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -51,8 +52,9 @@ var (
 	ErrAway = fault.New(409, "talk_server_away", "The other server could not be reached")
 	// ErrOnlyHere: it works between people of one server only.
 	ErrOnlyHere = fault.New(409, "talk_only_here", "That does not work in a chat with another server")
-	// ErrStandardOnly: only a Standard group takes people of other servers.
-	ErrStandardOnly = fault.New(409, "talk_standard_only", "People of other servers can be added to Standard groups only")
+	// ErrStandardOnly: what an Encrypted group's messages name is this
+	// server's, so it takes people of others only while it has none.
+	ErrStandardOnly = fault.New(409, "talk_standard_only", "People of other servers can be added to Standard groups, and to an Encrypted one before its first message")
 	// ErrDeclined: the other person said no, or is there no more.
 	ErrDeclined = fault.New(403, "talk_declined", "They do not take messages from you")
 )
@@ -75,6 +77,8 @@ type Asking struct {
 	Address     string    `json:"address"`
 	DisplayName string    `json:"displayName"`
 	At          time.Time `json:"at"`
+	// Encrypted: the chat they ask for is.
+	Encrypted bool `json:"encrypted,omitempty"`
 }
 
 // Asked lists who waits for the person's answer.
@@ -85,7 +89,7 @@ func (s *Service) Asked(ctx context.Context, user int64) ([]Asking, error) {
 	}
 	rows, err := store.New(s.d.Pool).TalkAsking(ctx, user)
 	for _, r := range rows {
-		out = append(out, Asking{ID: r.FarID, Address: addressIn(r.Username), DisplayName: r.DisplayName, At: r.CreatedAt})
+		out = append(out, Asking{ID: r.FarID, Address: addressIn(r.Username), DisplayName: r.DisplayName, At: r.CreatedAt, Encrypted: r.Sealed})
 	}
 	return out, err
 }
@@ -177,6 +181,8 @@ type offerProtocol struct {
 		// change (groups.go).
 		Group bool  `json:"group,omitempty"`
 		Rev   int64 `json:"rev,omitempty"`
+		// Encrypted: the chat is (farkeys.go).
+		Encrypted bool `json:"encrypted,omitempty"`
 	} `json:"hearth-talk"`
 }
 
@@ -200,11 +206,29 @@ type answer struct {
 	} `json:"notification"`
 }
 
-// StartFar starts a chat with somebody of another server, and gives it.
-// One they already have is given back; one the other person asked for
-// first is accepted. When the other server cannot be asked, nothing is
-// started.
-func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64, error) {
+// takesTalk refuses a server that has no Hearth Talk, or for an Encrypted
+// chat one that does not take those of others.
+func (s *Service) takesTalk(ctx context.Context, server string, sealed bool) error {
+	doc, err := s.d.Servers.Discover(ctx, server)
+	if err != nil {
+		return ErrAway
+	}
+	i := slices.IndexFunc(doc.ResourceTypes, func(t ocm.ResourceType) bool { return t.Name == OfferType })
+	if !doc.Enabled || !doc.Signs() || i < 0 {
+		return ErrNoTalkThere
+	}
+	if sealed && doc.ResourceTypes[i].Protocols[sealedType] == nil {
+		return ErrNoSealedThere
+	}
+	return nil
+}
+
+// StartFar starts a chat with somebody of another server, and gives it:
+// an Encrypted one if sealed, else a Standard one; two people have at most
+// one of each, as here. One they already have is given back; one the other
+// person asked for first is accepted. When the other server cannot be
+// asked, nothing is started.
+func (s *Service) StartFar(ctx context.Context, p Person, address string, sealed bool) (int64, error) {
 	if err := s.canFar(ctx, p.ID); err != nil {
 		return 0, err
 	}
@@ -215,22 +239,19 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 	if ocm.SameServer(id.Server, s.d.Servers.Host()) {
 		return 0, ErrHere
 	}
-	doc, err := s.d.Servers.Discover(ctx, id.BaseURL())
-	if err != nil {
-		return 0, ErrAway
-	}
-	if !doc.Enabled || !doc.Signs() || !slices.ContainsFunc(doc.ResourceTypes, func(t ocm.ResourceType) bool { return t.Name == OfferType }) {
-		return 0, ErrNoTalkThere
+	if err := s.takesTalk(ctx, id.BaseURL(), sealed); err != nil {
+		return 0, err
 	}
 	far, err := s.farPerson(ctx, id, "", "")
 	if err != nil {
 		return 0, err
 	}
 	var room int64
-	var made bool
+	var made, offered bool
 	var c store.TalkContact
 	var before string // how the two stood
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		made = false
 		if _, err := q.TalkAddContact(ctx, store.TalkAddContactParams{UserID: p.ID, FarID: far.ID, State: "asked"}); err != nil {
 			return err
 		}
@@ -247,31 +268,51 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 				return err
 			}
 		}
-		if room, err = farDirect(ctx, q, p.ID, far.ID); err != nil || room != 0 {
+		r, err := farDirect(ctx, q, p.ID, far.ID, sealed)
+		if err != nil {
 			return err
 		}
+		if room = r.ID; room != 0 {
+			// Offered already, or theirs.
+			if offered = r.Host != "" && c.State == "accepted"; !offered {
+				_, err := q.TalkFollower(ctx, store.TalkFollowerParams{RoomID: room, Server: far.Server})
+				if offered = err == nil; err != nil && !db.NotFound(err) {
+					return err
+				}
+			}
+			return nil
+		}
 		made = true
-		room, err = makeFarDirect(ctx, q, p.ID, far.ID, "", 0)
+		room, err = makeFarDirect(ctx, q, p.ID, far.ID, sealed, "", 0)
 		return err
 	})
 	if err != nil {
 		return 0, err
 	}
 	if c.State == "waiting" || c.State == "declined" {
-		return s.joinFar(ctx, p.ID, far.ID)
+		if room, err = s.joinFar(ctx, p.ID, far.ID); err != nil || c.Sealed == sealed {
+			return room, err
+		}
+		return s.StartFar(ctx, p, address, sealed) // they asked for the other kind
 	}
 	if !made {
 		if err := s.unhide(ctx, p, room); err != nil {
 			return 0, err
 		}
 	}
-	if c.State == "asked" {
-		if err := s.offerChat(ctx, p.ID, id, room, "Chat", 0); err != nil {
+	if !offered {
+		if err := s.offerChat(ctx, p.ID, id, room, "Chat", 0, sealed); err != nil {
 			if made {
-				if derr := s.dropAsked(ctx, p.ID, far.ID, room, before == "known"); derr != nil {
+				if derr := s.dropAsked(ctx, p.ID, far.ID, room, c.State, before == "known"); derr != nil {
 					s.d.Log.WarnContext(ctx, "talk: a chat not offered is still there", "room", room, "err", derr)
 				}
 			}
+			return 0, err
+		}
+	}
+	if !offered && c.State == "accepted" {
+		// They chat already: the other server has put the person in it.
+		if room, err = s.followed(ctx, p.ID, far, room, sealed); err != nil {
 			return 0, err
 		}
 	}
@@ -279,16 +320,40 @@ func (s *Service) StartFar(ctx context.Context, p Person, address string) (int64
 	return room, nil
 }
 
-// dropAsked takes back a chat that could not be offered, unless the other
-// person's own offer came in meanwhile and settled it. known: the two know
-// each other by an invitation, and go on doing so.
-func (s *Service) dropAsked(ctx context.Context, user, far, room int64, known bool) error {
-	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		c, err := q.TalkContactForUpdate(ctx, store.TalkContactForUpdateParams{UserID: user, FarID: far})
-		if err != nil || c.State != "asked" {
+// followed notes that another server has a direct chat made here, and gives
+// the chat the two have: the other person's, if both started one at once
+// and theirs stayed (joinKnown).
+func (s *Service) followed(ctx context.Context, user int64, far store.TalkFarPersonRow, room int64, sealed bool) (int64, error) {
+	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		r, err := farDirect(ctx, q, user, far.ID, sealed)
+		if err != nil {
 			return err
 		}
-		if err := q.TalkDropDirect(ctx, room); err != nil {
+		if r.ID == 0 {
+			return ErrNoRoom
+		}
+		if room = r.ID; r.Host != "" {
+			return nil
+		}
+		return q.TalkAddFollower(ctx, store.TalkAddFollowerParams{RoomID: room, Server: far.Server})
+	})
+	if err == nil && sealed {
+		s.background(ctx, "people's keys", func(ctx context.Context) error { return s.learnRoom(ctx, room) })
+	}
+	return room, err
+}
+
+// dropAsked takes back a chat that could not be offered, unless the other
+// person's own offer came in meanwhile and settled it. known: the two know
+// each other by an invitation, and go on doing so. state is how the two
+// stood; those who chat already go on doing so too.
+func (s *Service) dropAsked(ctx context.Context, user, far, room int64, state string, known bool) error {
+	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		c, err := q.TalkContactForUpdate(ctx, store.TalkContactForUpdateParams{UserID: user, FarID: far})
+		if err != nil || c.State != state {
+			return err
+		}
+		if err := q.TalkDropDirect(ctx, room); err != nil || state == "accepted" {
 			return err
 		}
 		if known {
@@ -298,26 +363,33 @@ func (s *Service) dropAsked(ctx context.Context, user, far, room int64, known bo
 	})
 }
 
-// farDirect is the chat of a person here and one of another server; 0
-// when there is none.
-func farDirect(ctx context.Context, q *store.Queries, user, far int64) (int64, error) {
+// farDirect is the chat of a person here and one of another server, of one
+// kind; its id is 0 when there is none.
+func farDirect(ctx context.Context, q *store.Queries, user, far int64, sealed bool) (store.TalkRoom, error) {
 	low, high := pair(user, far)
 	rooms, err := q.TalkDirectRooms(ctx, store.TalkDirectRoomsParams{Low: low, High: high})
-	if err != nil || len(rooms) == 0 {
-		return 0, err
+	for _, r := range rooms {
+		if r.Standard != sealed {
+			return q.TalkRoom(ctx, r.ID)
+		}
 	}
-	return rooms[0].ID, nil
+	return store.TalkRoom{}, err
 }
 
 // makeFarDirect makes it: numbered here, or on the server host where it is
 // hostRoom.
-func makeFarDirect(ctx context.Context, q *store.Queries, user, far int64, host string, hostRoom int64) (int64, error) {
+func makeFarDirect(ctx context.Context, q *store.Queries, user, far int64, sealed bool, host string, hostRoom int64) (int64, error) {
 	key := directKey(user, far)
+	if other, err := farDirect(ctx, q, user, far, !sealed); err != nil {
+		return 0, err
+	} else if other.ID != 0 {
+		key = secondKey(user, far, !sealed)
+	}
 	starter, other := user, far
 	if host != "" {
 		starter, other = far, user
 	}
-	room, err := q.TalkCreateFarDirect(ctx, store.TalkCreateFarDirectParams{DirectKey: &key, CreatedBy: &starter, Host: host, HostRoom: hostRoom})
+	room, err := q.TalkCreateFarDirect(ctx, store.TalkCreateFarDirectParams{DirectKey: &key, CreatedBy: &starter, Standard: !sealed, Host: host, HostRoom: hostRoom})
 	if err != nil {
 		return 0, err
 	}
@@ -329,7 +401,7 @@ func makeFarDirect(ctx context.Context, q *store.Queries, user, far int64, host 
 
 // offerChat offers a chat of somebody here to a person of another server;
 // rev is not 0 for a group.
-func (s *Service) offerChat(ctx context.Context, user int64, to ocm.CloudID, room int64, title string, rev int64) error {
+func (s *Service) offerChat(ctx context.Context, user int64, to ocm.CloudID, room int64, title string, rev int64, sealed bool) error {
 	u, err := store.New(s.d.Pool).GetUser(ctx, user)
 	if err != nil {
 		return err
@@ -338,7 +410,7 @@ func (s *Service) offerChat(ctx context.Context, user int64, to ocm.CloudID, roo
 	o := offer{ShareWith: to.String(), Name: title, ProviderID: itoa(room), Owner: me, OwnerDisplayName: name, Sender: me, SenderDisplayName: name,
 		ShareType: "user", ResourceType: OfferType}
 	o.Protocol.Name, o.Protocol.Talk.Account = OfferType, account(u)
-	o.Protocol.Talk.Group, o.Protocol.Talk.Rev = rev > 0, rev
+	o.Protocol.Talk.Group, o.Protocol.Talk.Rev, o.Protocol.Talk.Encrypted = rev > 0, rev, sealed
 	status, _, err := s.d.Servers.Post(ctx, to.BaseURL(), "/shares", o)
 	if err != nil || status >= 300 {
 		s.d.Log.WarnContext(ctx, "talk: a chat not offered", "room", room, "status", status, "err", err)
@@ -399,29 +471,48 @@ func (s *Service) Offered(ctx context.Context, from ocm.Request) error {
 	if o.Protocol.Talk.Group {
 		return s.invited(ctx, u.ID, far, room, o)
 	}
-	fresh, both := false, false
+	fresh, both, joined := false, false, int64(0)
+	sealed := o.Protocol.Talk.Encrypted
+	mineFirst := strings.ToLower(s.addressHere(u.Username)) < strings.ToLower(owner.User)+"@"+serverName(owner.Server)
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		n, err := q.TalkAddContact(ctx, store.TalkAddContactParams{UserID: u.ID, FarID: far.ID, State: "waiting", Room: room})
+		n, err := q.TalkAddContact(ctx, store.TalkAddContactParams{UserID: u.ID, FarID: far.ID, State: "waiting", Room: room, Sealed: sealed})
 		if err != nil || n == 1 {
 			fresh = err == nil
 			return err
 		}
 		c, err := q.TalkContactForUpdate(ctx, store.TalkContactForUpdateParams{UserID: u.ID, FarID: far.ID})
-		if err != nil || c.State == "accepted" {
+		if err != nil {
 			return err
 		}
-		// Both asked at once: that is a yes from both, and one of the two
-		// chats stays, that of the address that sorts first. The other
-		// server comes to the same end.
-		if c.State == "asked" && strings.ToLower(s.addressHere(u.Username)) < strings.ToLower(owner.User)+"@"+serverName(owner.Server) {
+		own, err := farDirect(ctx, q, u.ID, far.ID, sealed)
+		if err != nil {
+			return err
+		}
+		if c.State == "accepted" {
+			joined, err = joinKnown(ctx, q, u.ID, far, own, room, sealed, mineFirst)
+			return err
+		}
+		// Both asked at once: that is a yes from both, and of two chats of
+		// one kind one stays, that of the address that sorts first. The
+		// other server comes to the same end.
+		if c.State == "asked" && own.ID != 0 && mineFirst {
 			return nil
 		}
 		both = c.State == "asked" || c.State == "refused" || c.State == "known"
-		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: u.ID, FarID: far.ID, State: c.State, Room: room, Told: true})
+		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: u.ID, FarID: far.ID, State: c.State, Room: room, Sealed: sealed, Told: true})
 	})
 	switch {
 	case err != nil:
 		return err
+	case joined != 0:
+		s.publish(ctx, []int64{u.ID}, event{T: "room", Room: joined})
+		s.background(ctx, "a chat with somebody known", func(ctx context.Context) error {
+			if err := s.hear(ctx, u.ID, joined, true); err != nil || !sealed {
+				return err
+			}
+			return s.learnRoom(ctx, joined)
+		})
+		return nil
 	case both:
 		_, err = s.joinFar(ctx, u.ID, far.ID)
 		return err
@@ -438,6 +529,22 @@ func (s *Service) Offered(ctx context.Context, from ocm.Request) error {
 		announce()
 	}
 	return nil
+}
+
+// joinKnown makes this server's copy of a chat offered by somebody the
+// person already chats with, which needs no asking. own is the chat of that
+// kind the two have: when both started one at once, the one of the address
+// that sorts first stays, and nothing was written in the other yet.
+func joinKnown(ctx context.Context, q *store.Queries, user int64, far store.TalkFarPersonRow, own store.TalkRoom, room int64, sealed, mineFirst bool) (int64, error) {
+	if own.ID != 0 {
+		if own.Host != "" || own.LastSeq > 0 || mineFirst {
+			return 0, nil
+		}
+		if err := q.TalkDropDirect(ctx, own.ID); err != nil {
+			return 0, err
+		}
+	}
+	return makeFarDirect(ctx, q, user, far.ID, sealed, far.Server, room)
 }
 
 // AcceptFar accepts the chat somebody of another server asked for, and
@@ -465,12 +572,12 @@ func (s *Service) joinFar(ctx context.Context, user, far int64) (int64, error) {
 		if err != nil {
 			return err
 		}
-		old, err := farDirect(ctx, q, user, far)
+		old, err := farDirect(ctx, q, user, far, c.Sealed)
 		if err != nil {
 			return err
 		}
-		if c.State == "accepted" && old != 0 {
-			room = old
+		if c.State == "accepted" && old.ID != 0 {
+			room = old.ID
 			return nil
 		}
 		if c.Room == 0 {
@@ -481,15 +588,16 @@ func (s *Service) joinFar(ctx context.Context, user, far int64) (int64, error) {
 			return err
 		}
 		var written []store.TalkOwnWrittenRow
-		if old != 0 {
-			if written, err = q.TalkOwnWritten(ctx, store.TalkOwnWrittenParams{RoomID: old, SenderID: user}); err != nil {
+		if old.ID != 0 {
+			// Nothing is written in an Encrypted one before the answer.
+			if written, err = q.TalkOwnWritten(ctx, store.TalkOwnWrittenParams{RoomID: old.ID, SenderID: user}); err != nil {
 				return err
 			}
-			if err := q.TalkDropDirect(ctx, old); err != nil {
+			if err := q.TalkDropDirect(ctx, old.ID); err != nil {
 				return err
 			}
 		}
-		if room, err = makeFarDirect(ctx, q, user, far, them.Server, c.Room); err != nil {
+		if room, err = makeFarDirect(ctx, q, user, far, c.Sealed, them.Server, c.Room); err != nil {
 			return err
 		}
 		for _, w := range written {
@@ -505,7 +613,7 @@ func (s *Service) joinFar(ctx context.Context, user, far int64) (int64, error) {
 			}
 			later = append(later, l)
 		}
-		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: user, FarID: far, State: "accepted", Room: c.Room, Told: false})
+		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: user, FarID: far, State: "accepted", Room: c.Room, Sealed: c.Sealed, Told: false})
 	})
 	if err != nil {
 		return 0, err
@@ -540,7 +648,7 @@ func (s *Service) tellAccepted(ctx context.Context, user, far int64) error {
 	}
 	if status >= 400 && status < 500 && status != http.StatusUnauthorized && status != http.StatusTooManyRequests {
 		// The chat is there no more.
-		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: user, FarID: far, State: "refused", Room: c.Room, Told: true})
+		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: user, FarID: far, State: "refused", Room: c.Room, Sealed: c.Sealed, Told: true})
 	}
 	if status >= 300 {
 		return ErrAway
@@ -548,16 +656,21 @@ func (s *Service) tellAccepted(ctx context.Context, user, far int64) error {
 	if err := q.TalkContactTold(ctx, store.TalkContactToldParams(key)); err != nil {
 		return err
 	}
-	room, err := farDirect(ctx, q, user, far)
-	if err != nil || room == 0 {
-		return err
-	}
-	f, err := q.TalkFarChat(ctx, store.TalkFarChatParams{UserID: user, RoomID: room})
+	them, err := q.TalkFarPersonByID(ctx, far)
 	if err != nil {
 		return err
 	}
-	_, err = s.say(ctx, user, room, f, farSay{}, true)
-	return err
+	r, err := q.TalkRoomByHost(ctx, store.TalkRoomByHostParams{Host: them.Server, HostRoom: c.Room})
+	if db.NotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.hear(ctx, user, r.ID, true); err != nil || r.Standard {
+		return err
+	}
+	return s.learnRoom(ctx, r.ID)
 }
 
 // answerOffer sends a notification about a chat offered.
@@ -598,7 +711,7 @@ func (s *Service) DeclineFar(ctx context.Context, p Person, far int64) error {
 			return err
 		}
 		room = c.Room
-		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: p.ID, FarID: far, State: "declined", Room: c.Room, Told: true})
+		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: p.ID, FarID: far, State: "declined", Room: c.Room, Sealed: c.Sealed, Told: true})
 	})
 	if err != nil {
 		return err
@@ -672,7 +785,41 @@ func (s *Service) Answered(ctx context.Context, from ocm.Request) error {
 		return err
 	}
 	s.publish(ctx, []int64{local}, event{T: "room", Room: room})
+	if a.NotificationType == "SHARE_ACCEPTED" {
+		s.background(ctx, "an accepted chat", func(ctx context.Context) error {
+			var err error
+			if !r.Standard {
+				err = s.learnRoom(ctx, room)
+			}
+			return errors.Join(err, s.offerOther(ctx, local, far, !r.Standard))
+		})
+	}
 	return nil
+}
+
+// offerOther offers the chat of the other kind than sealed that somebody
+// here asked for as well, while the first was not answered.
+func (s *Service) offerOther(ctx context.Context, user int64, far store.TalkFarPersonRow, sealed bool) error {
+	q := store.New(s.d.Pool)
+	r, err := farDirect(ctx, q, user, far.ID, !sealed)
+	if err != nil || r.ID == 0 || r.Host != "" {
+		return err
+	}
+	if _, err := q.TalkFollower(ctx, store.TalkFollowerParams{RoomID: r.ID, Server: far.Server}); !db.NotFound(err) {
+		return err
+	}
+	to, err := ocm.ParseCloudID(addressIn(far.Username))
+	if err != nil {
+		return err
+	}
+	if err := s.offerChat(ctx, user, to, r.ID, "Chat", 0, !sealed); err != nil {
+		return err
+	}
+	_, err = s.followed(ctx, user, far, r.ID, !sealed)
+	if err == nil {
+		s.reach(r.ID)
+	}
+	return err
 }
 
 // hosted is a chat numbered here that id, somebody of another server, is

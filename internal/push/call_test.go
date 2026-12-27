@@ -99,10 +99,10 @@ func TestCallsRingOnlyVoIPTokens(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(svc.Register(ctx, uid, app.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert))
-	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("b"), EnvProduction, KindVoIP))
-	must(svc.Register(ctx, uid, talk.ID, PlatformAndroid, strings.Repeat("t", 40), "", KindVoIP))
-	if err := svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, "pager"); err == nil {
+	must(svc.Register(ctx, uid, app.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false))
+	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("b"), EnvProduction, KindVoIP, false))
+	must(svc.Register(ctx, uid, talk.ID, PlatformAndroid, strings.Repeat("t", 40), "", KindVoIP, false))
+	if err := svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, "pager", false); err == nil {
 		t.Fatal("an unknown kind was kept")
 	}
 
@@ -122,7 +122,7 @@ func TestCallsRingOnlyVoIPTokens(t *testing.T) {
 	// Answered on the phone of a session: that phone is told nothing, and
 	// its device is neither counted nor touched; the person's others are.
 	_, tablet, _ := sessions.Create(ctx, uid, session.Full, "password", "", "app", true)
-	must(svc.Register(ctx, uid, tablet.ID, PlatformIOS, hex("d"), EnvProduction, KindVoIP))
+	must(svc.Register(ctx, uid, tablet.ID, PlatformIOS, hex("d"), EnvProduction, KindVoIP, false))
 	r, err = svc.SendCall(ctx, uid, Call{Room: 7, Call: 3, State: CallAnswered, But: talk.ID})
 	must(err)
 	if p := paths(); r.IOS.Sent != 1 || r.IOS.Failed != 0 || r.Android.Sent != 0 || len(p) != 2 || p[1] != hex("d") || len(*google) != 1 {

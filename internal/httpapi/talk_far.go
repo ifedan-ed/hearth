@@ -14,6 +14,8 @@ import (
 type talkFarStartInput struct {
 	Body struct {
 		Address string `json:"address" minLength:"3" maxLength:"400" doc:"name@server"`
+		// Encrypted: the server cannot read it (else Standard).
+		Encrypted bool `json:"encrypted,omitempty" doc:"Start an Encrypted chat; without it a Standard one. Two people can have one of each"`
 	}
 }
 
@@ -29,7 +31,7 @@ func (s *Server) registerTalkFar(need func() error) {
 			if err := need(); err != nil {
 				return nil, err
 			}
-			id, err := s.talk.StartFar(ctx, talkPerson(principal(ctx)), in.Body.Address)
+			id, err := s.talk.StartFar(ctx, talkPerson(principal(ctx)), in.Body.Address, in.Body.Encrypted)
 			out := &talkCreatedOutput{}
 			out.Body.ID = id
 			return out, err

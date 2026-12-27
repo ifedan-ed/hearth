@@ -492,7 +492,7 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
         <Suspense fallback={null}><ScheduledBar n={room.scheduled} onClick={() => setScheduled(true)} /></Suspense>
       )}
       {picture && <Suspense fallback={null}><PictureChip state={picture.state} onClick={() => setPicker('image')} /></Suspense>}
-      {room.peer?.state !== 'refused' && <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
+      {(!room.peer?.state || (room.standard && room.peer.state === 'asked')) && <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
         onPlus={setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.far ? undefined : () => setPicker(true)} />}
       {thread && <Suspense fallback={null}><ThreadPanel key={thread} room={room} me={me} root={thread} copilot={copilot} onClose={closeThreadPanel} onOpen={openThreadAt} /></Suspense>}
       <Suspense fallback={null}>
@@ -691,7 +691,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // The React button is drawn only for the message under the mouse or in
   // focus (or tapped on a touch screen), not for every message: a page of
   // fifty draws fifty fewer buttons. The message itself takes the focus,
-  // so the keyboard reaches it.
+  // so the keyboard reaches it. Over, not enter: React reports no enter
+  // for a row that came under a pointer that was there already (a message
+  // sent again).
   const [hot, setHot] = useState(false)
   // Swiping a message to the right on a touch screen replies quoting it.
   // card: a link's preview, drawn under the words (the apps' order).
@@ -739,7 +741,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
     <>
       {separator}
       <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined} data-anchor
-        tabIndex={canReact ? 0 : undefined} onPointerEnter={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
+        tabIndex={canReact ? 0 : undefined} onPointerOver={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
         {byServer ? <BotName m={m} name={name} />
           : bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
@@ -771,7 +773,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               </button>
             )}
             <span className="talk-msg-meta">
-              {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={() => retry(room, m.client, m.ref)}>Retry</button>}</>
+              {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={() => void retry(room, m.client, m.ref)}>Retry</button>}</>
                 : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{m.edited && <span>edited</span>}{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} role="img" aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
             </span>
           </div>
