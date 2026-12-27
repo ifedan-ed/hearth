@@ -504,6 +504,65 @@ func (q *Queries) MarkUserDeleted(ctx context.Context, id int64) (time.Time, err
 	return deleted_at, err
 }
 
+const promoteGuest = `-- name: PromoteGuest :one
+UPDATE users SET kind = 'user', username = $1, display_name = coalesce(nullif($2::text, ''), display_name),
+    password_hash = $3, password_changed_at = now(), webauthn_handle = coalesce($4::bytea, webauthn_handle),
+    plan = coalesce(nullif($5::text, ''), plan), updated_at = now()
+WHERE id = $6 AND kind = 'guest' AND disabled_at IS NULL
+RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan
+`
+
+type PromoteGuestParams struct {
+	Username     string
+	DisplayName  string
+	PasswordHash string
+	Handle       []byte
+	Plan         string
+	ID           int64
+}
+
+// A guest's own row becomes a member's (internal/users member.go): never an
+// admin's, the address as it was, and the name, the plan and the passkeys'
+// handle only when new ones are given.
+func (q *Queries) PromoteGuest(ctx context.Context, arg PromoteGuestParams) (User, error) {
+	row := q.db.QueryRow(ctx, promoteGuest,
+		arg.Username,
+		arg.DisplayName,
+		arg.PasswordHash,
+		arg.Handle,
+		arg.Plan,
+		arg.ID,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Kind,
+		&i.IsAdmin,
+		&i.DisabledAt,
+		&i.WebauthnHandle,
+		&i.TotpSecretEnc,
+		&i.TotpPendingEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.PasswordChangedAt,
+		&i.LastLoginAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.QuotaBytes,
+		&i.Timezone,
+		&i.EmailCodeAt,
+		&i.DisabledBy,
+		&i.DeletedAt,
+		&i.Plan,
+	)
+	return i, err
+}
+
 const rehashPassword = `-- name: RehashPassword :exec
 UPDATE users SET password_hash = $2 WHERE id = $1
 `

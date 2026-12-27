@@ -124,6 +124,30 @@ func (s *Service) SignInSignedUp(ctx context.Context, c Client, userID int64, pa
 	return s.signIn(ctx, c, row, session.SigninPasskey, nil)
 }
 
+// SignInMember signs in the account of a guest who just became a member
+// (internal/users member.go), in place of old, the guest's session that
+// asked: a member's sign-in, with the policies a member's has (a
+// two-factor policy's setup step). old ends without telling its tab,
+// which has this answer; so does the app session a web view's belongs to.
+func (s *Service) SignInMember(ctx context.Context, c Client, old *session.Session, passkey bool) (Result, error) {
+	res, err := s.SignInSignedUp(ctx, c, old.UserID, passkey)
+	if err != nil {
+		return Result{}, err
+	}
+	if old.Parent != "" {
+		parent, err := s.sessions.Find(ctx, old.UserID, old.Parent)
+		if err != nil {
+			return Result{}, err
+		}
+		if parent != nil {
+			if err := s.sessions.Delete(ctx, parent); err != nil {
+				return Result{}, err
+			}
+		}
+	}
+	return res, s.sessions.Delete(ctx, old)
+}
+
 var (
 	// errWaiting: the name and password (or passkey) are a sign-up's that
 	// waits for an admin's approval.

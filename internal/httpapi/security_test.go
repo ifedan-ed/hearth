@@ -241,7 +241,8 @@ func TestTwoFactor(t *testing.T) {
 		t.Fatal("no QR code")
 	}
 	must(t, c.do("POST", "/api/v1/me/totp/confirm", map[string]string{"code": "000000"}), 401)
-	conf := must(t, c.do("POST", "/api/v1/me/totp/confirm", map[string]string{"code": totp.Code(secret, totp.Step(time.Now()))}), 200)
+	used := totp.Code(secret, totp.Step(time.Now()))
+	conf := must(t, c.do("POST", "/api/v1/me/totp/confirm", map[string]string{"code": used}), 200)
 	codes := conf.body["codes"].([]any)
 	if len(codes) != 10 {
 		t.Fatalf("backup codes: %v", codes)
@@ -261,7 +262,6 @@ func TestTwoFactor(t *testing.T) {
 	must(t, p.do("GET", "/api/v1/admin/users", nil), 401)
 	must(t, p.do("POST", "/api/v1/auth/signin/totp", map[string]string{"code": "123456"}), 401)
 	// The code used to turn TOTP on cannot be used again.
-	used := totp.Code(secret, totp.Step(time.Now()))
 	must(t, p.do("POST", "/api/v1/auth/signin/totp", map[string]string{"code": used}), 401)
 
 	// A backup code works, once.

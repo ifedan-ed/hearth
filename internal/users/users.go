@@ -153,6 +153,10 @@ type Service struct {
 	// profile hear of people whose name or address was written
 	// (OnProfile).
 	profile []func(ctx context.Context, users []int64)
+	// renamed hear of guests who became members, with a username of their
+	// own (OnRenamed); ssoOn says whether the provider is on (SetSSO).
+	renamed []func(ctx context.Context, userID int64)
+	ssoOn   func(ctx context.Context) bool
 }
 
 // OnProfile adds a listener of people whose display name or address was
@@ -277,6 +281,9 @@ type NewUser struct {
 	// with. Empty: no plan, a new handle.
 	Plan           string
 	WebauthnHandle []byte
+	// Guest is the guest whose account this becomes, instead of a new one
+	// (member.go); 0 for a new account.
+	Guest int64
 }
 
 // Create makes an account. actor is the admin, or zero for the command line.
@@ -317,7 +324,24 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, n NewUser) (Use
 // password's hash), its groups and its audit entry through q, the
 // caller's transaction: Create's own, or an invitation's acceptance,
 // which claims the invitation in the same one (invites.go).
+//
+// For a guest who becomes a member (n.Guest) the guest's own row is
+// written instead of a new one (promoteIn), and the rest is the same.
 func createIn(ctx context.Context, q *store.Queries, actor audit.Actor, n NewUser, email *string, hash string) (int64, error) {
+	if n.Guest != 0 {
+		was, row, err := promoteIn(ctx, q, n, hash)
+		if err != nil {
+			return 0, err
+		}
+		if err := joinIn(ctx, q, row.ID, n.GroupIDs); err != nil {
+			return 0, err
+		}
+		if actor == (audit.Actor{}) {
+			actor = audit.Actor{ID: row.ID, Name: row.Username}
+		}
+		return row.ID, audit.Record(ctx, q, actor, audit.GuestMadeMember, audit.UserTarget(row.ID, row.Username),
+			map[string]any{"was": was.Username, "groups": n.GroupIDs})
+	}
 	handle := n.WebauthnHandle
 	if handle == nil {
 		handle = make([]byte, 32)
@@ -336,13 +360,21 @@ func createIn(ctx context.Context, q *store.Queries, actor audit.Actor, n NewUse
 	if err != nil {
 		return 0, conflictOrInvalid(err)
 	}
-	for _, gid := range n.GroupIDs {
-		if err := q.AddGroupMember(ctx, store.AddGroupMemberParams{GroupID: gid, UserID: row.ID}); err != nil {
-			return 0, fault.Invalid("group_unknown", "Unknown group")
-		}
+	if err := joinIn(ctx, q, row.ID, n.GroupIDs); err != nil {
+		return 0, err
 	}
 	return row.ID, audit.Record(ctx, q, actor, audit.UserCreated, audit.UserTarget(row.ID, row.Username),
 		map[string]any{"kind": row.Kind, "admin": row.IsAdmin, "groups": n.GroupIDs})
+}
+
+// joinIn adds an account to the groups it starts in.
+func joinIn(ctx context.Context, q *store.Queries, id int64, groups []int64) error {
+	for _, gid := range groups {
+		if err := q.AddGroupMember(ctx, store.AddGroupMemberParams{GroupID: gid, UserID: id}); err != nil {
+			return fault.Invalid("group_unknown", "Unknown group")
+		}
+	}
+	return nil
 }
 
 // Get returns one account with its groups.

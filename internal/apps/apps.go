@@ -224,7 +224,7 @@ var All = []App{
 // module's addresses pass without saying what off means.
 var Core = []string{
 	"/me/app-passwords", "/me/backup-codes", "/me/backups", "/me/dav-profile", "/me/dictate", "/me/email", "/me/home", "/me/index",
-	"/me/kerberos-link", "/me/mounts", "/me/notification-prefs", "/me/passkeys", "/me/password", "/me/profile", "/me/reader",
+	"/me/kerberos-link", "/me/member", "/me/mounts", "/me/notification-prefs", "/me/passkeys", "/me/password", "/me/profile", "/me/reader",
 	"/me/security", "/me/sessions", "/me/share-settings", "/me/theming", "/me/timezone", "/me/totp", "/me/upload-folder", "/me/wipe",
 	"/activity", "/admin", "/apps", "/auth", "/client-errors", "/crypt", "/dictate", "/documents", "/elink", "/events", "/files", "/home", "/immich",
 	"/index", "/invite", "/mail-console", "/meeting-connections", "/mounts", "/native", "/notifications", "/people", "/pictures",

@@ -258,8 +258,9 @@ type Service struct {
 }
 
 type cachedMounts struct {
-	at   time.Time
-	list []*mount
+	at    time.Time
+	list  []*mount
+	guest bool // made for a guest, whose own files are read-only
 }
 
 // mountTTL bounds how stale a mount table may be on another instance.

@@ -45,7 +45,7 @@ func samples(t *testing.T) map[string]mail.Message {
 		"account-added":    mail.Password("sam@example.org", mail.PasswordMail{Username: "sam", Link: site + "/reset#t", Life: 7 * 24 * time.Hour, First: true, By: "Ada Obi"}, site),
 		"invite":           mail.Invite("sam@example.org", "Ada Obi", site+"/invite#t", until, site),
 		"signup-confirm":   mail.SignupConfirm("sam@example.org", "sam", site+"/signup#t", 24*time.Hour, site),
-		"signup-exists":    mail.SignupExists("sam@example.org", false, site),
+		"signup-exists":    mail.SignupExists("sam@example.org", site),
 		"signup-approved":  mail.SignupApproved("sam@example.org", "sam", site),
 		"address-changed":  mail.AddressChanged("sam@example.org", "sam", "s•••@firm.org", site),
 		"notice-mention":   mail.Notice("sam@example.org", "Ada Obi mentioned you in Budget 2027", site+"/files/f/12", "You can stop these mails in Settings, Profile.", site),

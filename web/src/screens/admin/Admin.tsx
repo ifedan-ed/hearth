@@ -259,6 +259,16 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
             <Switch checked={user.disabled} label="Disabled" disabled={self} onChange={(v) => patch({ disabled: v })} />
           </div>
         )}
+        {user.kind === 'guest' && user.email && !user.disabled && (
+          <div className="setting">
+            <span>Guest</span>
+            <Button busy={act.busy} onClick={() => act.run(async () => {
+              const r = await api<Schemas['MadeMemberOutputBody']>('POST', `/admin/users/${user.id}/member`)
+              onChanged(r.user)
+              toast(r.mailFailed ? 'Now a member. The mail could not be sent.' : 'Now a member. Link sent.')
+            })}>Make member</Button>
+          </div>
+        )}
         {user.kind !== 'guest' && (
           <div className="setting">
             <span>Admin</span>

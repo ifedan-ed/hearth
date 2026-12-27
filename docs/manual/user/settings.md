@@ -24,6 +24,9 @@ An overview of your account, the same as Home's Overview layout: Storage,
 Activity, Sharing, Devices, Calendar, Tasks and Teams. See
 [Home](home.md).
 
+A guest whose organisation allows it also has Get a full account here
+([Getting started](getting-started.md#getting-a-full-account)).
+
 ## Profile
 
 Profile has two groups: Your details and Alerts.

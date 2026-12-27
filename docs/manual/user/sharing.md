@@ -65,7 +65,9 @@ no account, Hearth makes it a guest and mails them what you shared.
 
 Guests sign in with a code sent to that address; they have no password.
 A guest sees only what is shared with them, cannot share anything
-themselves, and is switched off after a long time without signing in.
+themselves, and is switched off after a long time without signing in. A
+guest can become a member and keep what was shared with them
+([Getting started](getting-started.md#getting-a-full-account)).
 
 > Note: Your organisation may turn guests off. The address is then not
 > offered.

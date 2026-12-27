@@ -209,11 +209,12 @@ func (q *Queries) PutSignup(ctx context.Context, arg PutSignupParams) (int64, er
 }
 
 const saveSigninSettings = `-- name: SaveSigninSettings :one
-INSERT INTO signin_settings (id, email_codes, signup, signup_domains, signup_group_ids, updated_at)
-VALUES (true, $1, $2, $3, $4, now())
+INSERT INTO signin_settings (id, email_codes, signup, signup_domains, signup_group_ids, guests_join, updated_at)
+VALUES (true, $1, $2, $3, $4, $5, now())
 ON CONFLICT (id) DO UPDATE SET email_codes = excluded.email_codes, signup = excluded.signup,
-    signup_domains = excluded.signup_domains, signup_group_ids = excluded.signup_group_ids, updated_at = now()
-RETURNING id, email_codes, signup, signup_domains, updated_at, signup_group_ids
+    signup_domains = excluded.signup_domains, signup_group_ids = excluded.signup_group_ids,
+    guests_join = excluded.guests_join, updated_at = now()
+RETURNING id, email_codes, signup, signup_domains, updated_at, signup_group_ids, guests_join
 `
 
 type SaveSigninSettingsParams struct {
@@ -221,6 +222,7 @@ type SaveSigninSettingsParams struct {
 	Signup         string
 	SignupDomains  []string
 	SignupGroupIds []int64
+	GuestsJoin     bool
 }
 
 func (q *Queries) SaveSigninSettings(ctx context.Context, arg SaveSigninSettingsParams) (SigninSetting, error) {
@@ -229,6 +231,7 @@ func (q *Queries) SaveSigninSettings(ctx context.Context, arg SaveSigninSettings
 		arg.Signup,
 		arg.SignupDomains,
 		arg.SignupGroupIds,
+		arg.GuestsJoin,
 	)
 	var i SigninSetting
 	err := row.Scan(
@@ -238,13 +241,14 @@ func (q *Queries) SaveSigninSettings(ctx context.Context, arg SaveSigninSettings
 		&i.SignupDomains,
 		&i.UpdatedAt,
 		&i.SignupGroupIds,
+		&i.GuestsJoin,
 	)
 	return i, err
 }
 
 const signinSettings = `-- name: SigninSettings :many
 
-SELECT id, email_codes, signup, signup_domains, updated_at, signup_group_ids FROM signin_settings
+SELECT id, email_codes, signup, signup_domains, updated_at, signup_group_ids, guests_join FROM signin_settings
 `
 
 // Self-service sign-in: the settings, reset links and accounts people
@@ -266,6 +270,7 @@ func (q *Queries) SigninSettings(ctx context.Context) ([]SigninSetting, error) {
 			&i.SignupDomains,
 			&i.UpdatedAt,
 			&i.SignupGroupIds,
+			&i.GuestsJoin,
 		); err != nil {
 			return nil, err
 		}

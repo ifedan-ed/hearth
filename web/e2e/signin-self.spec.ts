@@ -13,9 +13,9 @@ import { linkIn, mailOn, newest } from './mailbox'
 import { smallTargets } from './signin-designs'
 
 // settings saves the admins' sign-in settings through their API.
-async function settings(baseURL: string, body: { emailCodes?: boolean; signup?: 'off' | 'open' | 'approval'; signupDomains?: string[]; signupGroupIds?: number[] }) {
+async function settings(baseURL: string, body: { emailCodes?: boolean; signup?: 'off' | 'open' | 'approval'; signupDomains?: string[]; signupGroupIds?: number[]; guestsJoin?: boolean }) {
   const admin = await api(baseURL, 'admin', adminPassword())
-  await admin.call('PUT', '/admin/signin-settings', { emailCodes: true, signup: 'off', signupDomains: [], signupGroupIds: [], ...body })
+  await admin.call('PUT', '/admin/signin-settings', { emailCodes: true, signup: 'off', signupDomains: [], signupGroupIds: [], guestsJoin: false, ...body })
   await admin.dispose()
 }
 
@@ -328,7 +328,7 @@ test('Administration, Sign-in: who may get in by themselves', async ({ page, bas
   await form.getByRole('button', { name: 'Save domains' }).click()
   await expect(form.getByLabel('Allowed email domains')).toHaveValue('example.org, hearth.test')
   const admin = await api(baseURL!, 'admin', adminPassword())
-  expect(await admin.call('GET', '/admin/signin-settings')).toEqual({ emailCodes: true, signup: 'approval', signupDomains: ['example.org', 'hearth.test'], signupGroupIds: [] })
+  expect(await admin.call('GET', '/admin/signin-settings')).toEqual({ emailCodes: true, signup: 'approval', signupDomains: ['example.org', 'hearth.test'], signupGroupIds: [], guestsJoin: false })
   // Default groups: ticked, saved as they change.
   const group = await admin.call('POST', '/admin/groups', { name: unique(info, 'Joiners') }) as { id: number; name: string }
   await page.reload()
@@ -338,6 +338,15 @@ test('Administration, Sign-in: who may get in by themselves', async ({ page, bas
   await sound(page, isPhone(info))
   await shot(page, info, 'self-19b-admin-default-groups')
   await expect.poll(async () => ((await admin.call('GET', '/admin/signin-settings')) as { signupGroupIds: number[] }).signupGroupIds).toEqual([group.id])
+  // Guests' own way, which the domains and groups are of too.
+  await form.getByLabel('Creating accounts').selectOption('off')
+  await expect(groups).toHaveCount(0)
+  const guests = form.getByRole('switch', { name: 'Guests can get a full account' })
+  await expect(guests).toHaveAttribute('aria-checked', 'false')
+  await guests.click()
+  await expect(guests).toHaveAttribute('aria-checked', 'true')
+  await expect(groups).toBeVisible()
+  await shot(page, info, 'member-05-admin-switch')
   await admin.call('DELETE', `/admin/groups/${group.id}`)
   await admin.dispose()
 })
@@ -383,6 +392,116 @@ test('Create account with a passkey: made at the mailed link, then the passkey s
   await signOut(other)
   await other.getByRole('button', { name: 'Sign in with a passkey' }).click()
   await signedIn(other)
+  await ctx.close()
+})
+
+// A guest becomes a member (docs/decisions.md, 2026-12-27). Screenshots
+// member-*.
+
+test('a guest gets a full account in Settings, Account, when the admins allow it', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'gm')
+  const addr = `${name}@hearth.test`
+  await makeUser(baseURL!, addr, { kind: 'guest', email: addr, displayName: 'Gale Guest' })
+  await settings(baseURL!, { guestsJoin: false })
+  await signIn(page, addr, password)
+  await signedIn(page)
+  const offer = page.getByRole('button', { name: 'Get a full account' })
+  await page.goto('/settings/account')
+  await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible()
+  await expect(page.getByText('Storage used')).toBeVisible()
+  await expect(offer).toHaveCount(0)
+
+  // Allowed: in Settings, Account, and nowhere a guest lands.
+  await settings(baseURL!, { guestsJoin: true })
+  await expect(async () => { await page.reload(); await expect(offer).toBeVisible({ timeout: 4000 }) }).toPass({ timeout: 30_000 })
+  await page.goto('/files')
+  await expect(page.getByRole('main')).toBeVisible()
+  await expect(page.getByText('full account')).toHaveCount(0)
+  await page.goto('/settings/account')
+  await offer.scrollIntoViewIfNeeded()
+  await shot(page, info, 'member-01-offer')
+  await offer.click()
+  const form = page.getByRole('dialog', { name: 'Get a full account' })
+  await expect(form.getByLabel('Email')).toHaveValue(addr)
+  await expect(form.getByLabel('Email')).toHaveAttribute('readonly', '')
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Gale Guest')
+  await expect(form.getByLabel('Username')).toHaveValue(name)
+  for (const field of await form.locator('input').all()) expect(parseFloat(await field.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(isPhone(info) ? 16 : 12)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll').toBe(true)
+  await form.getByLabel('Password', { exact: true }).fill('a new long password')
+  await shot(page, info, 'member-02-form')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot(page, info, 'member-03-form-dark')
+  await page.emulateMedia({ colorScheme: null })
+  // Somebody else's username: said, and nothing lost.
+  await form.getByLabel('Username').fill('admin')
+  await form.getByRole('button', { name: 'Get account' }).click()
+  await expect(form.getByRole('alert')).toContainText('Username taken')
+  await form.getByLabel('Username').fill(name)
+  await form.getByRole('button', { name: 'Get account' }).click()
+
+  // A member, signed in still, at the same place.
+  await expect(form).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible()
+  await expect(page.getByText('Storage used')).toBeVisible()
+  await expect(offer).toHaveCount(0)
+  await shot(page, info, 'member-04-done')
+  await signOut(page)
+  await signIn(page, name, 'a new long password')
+  await signedIn(page)
+})
+
+test('a guest gets a full account with a passkey', async ({ page, baseURL, browserName }, info) => {
+  test.skip(browserName !== 'chromium', 'the virtual authenticator is Chromium only')
+  const name = unique(info, 'gk')
+  const addr = `${name}@hearth.test`
+  await makeUser(baseURL!, addr, { kind: 'guest', email: addr })
+  await settings(baseURL!, { guestsJoin: true })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  await signIn(page, addr, password)
+  await signedIn(page)
+  await page.goto('/settings/account')
+  await page.getByRole('button', { name: 'Get a full account' }).click()
+  const form = page.getByRole('dialog', { name: 'Get a full account' })
+  await form.getByRole('button', { name: 'Use a passkey instead' }).click()
+  await expect(form.getByLabel('Password', { exact: true })).toHaveCount(0)
+  await form.getByRole('button', { name: 'Get account' }).click()
+  await expect(form).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible()
+  await signOut(page)
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
+  await signedIn(page)
+})
+
+test('an admin makes a guest a member', async ({ page, browser, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  const name = unique(info, 'mk')
+  const who = `Mika ${name}`
+  const addr = `${name}@hearth.test`
+  await makeUser(baseURL!, addr, { kind: 'guest', email: addr, displayName: who })
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await page.goto('/admin/users')
+  await page.getByLabel('Search users').fill(addr)
+  await page.getByRole('button', { name: new RegExp(who) }).click()
+  const dialog = page.getByRole('dialog', { name: who })
+  await expect(dialog.getByRole('button', { name: 'Make member' })).toBeVisible()
+  await shot(page, info, 'member-06-admin-button')
+  await dialog.getByRole('button', { name: 'Make member' }).click()
+  await expect(page.getByText('Now a member. Link sent.')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Make member' })).toHaveCount(0)
+  await expect(dialog.getByRole('switch', { name: 'Admin' })).toBeVisible()
+  const link = linkIn(await mailed(addr, /added you to Hearth Suite/), '/invite/reset')
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const p = await ctx.newPage()
+  await p.goto(link)
+  await p.getByLabel('Password', { exact: true }).fill(password)
+  await p.getByRole('button', { name: 'Save' }).click()
+  await signedIn(p)
   await ctx.close()
 })
 

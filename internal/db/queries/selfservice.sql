@@ -6,10 +6,11 @@
 SELECT * FROM signin_settings;
 
 -- name: SaveSigninSettings :one
-INSERT INTO signin_settings (id, email_codes, signup, signup_domains, signup_group_ids, updated_at)
-VALUES (true, $1, $2, $3, $4, now())
+INSERT INTO signin_settings (id, email_codes, signup, signup_domains, signup_group_ids, guests_join, updated_at)
+VALUES (true, $1, $2, $3, $4, $5, now())
 ON CONFLICT (id) DO UPDATE SET email_codes = excluded.email_codes, signup = excluded.signup,
-    signup_domains = excluded.signup_domains, signup_group_ids = excluded.signup_group_ids, updated_at = now()
+    signup_domains = excluded.signup_domains, signup_group_ids = excluded.signup_group_ids,
+    guests_join = excluded.guests_join, updated_at = now()
 RETURNING *;
 
 -- name: CreatePasswordReset :exec

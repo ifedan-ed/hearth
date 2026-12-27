@@ -7,12 +7,16 @@
 // account's first steps). The Devices panel is left out too: it lists
 // the browsers signed in, which Settings, Sessions lists and manages
 // one entry away, so the figure links there instead.
+import { lazy, Suspense } from 'react'
 import { mdiTune } from '../glyphs'
 import { device } from '../../lib/format'
 import { Link } from '../../lib/router'
 import type { LayoutProps } from '../load'
 import { bytes, FileMenus, FirstSteps, fresh, Glyph, kindNames, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
 import './overview.css'
+
+// A guest's way to a full account, under the rest (Settings, Account).
+const Join = lazy(() => import('../../screens/settings/Join'))
 
 export default function OverviewLayout({ boot, data, sections, steps, reload, customize, embedded }: LayoutProps) {
   // Dates and times in the person's Hearth zone (parts.tsx).
@@ -54,6 +58,7 @@ export default function OverviewLayout({ boot, data, sections, steps, reload, cu
           </dl>
         )}
         <div className="hmb-grid"><Slot name="grid" sections={shown} boot={boot} data={data} reload={reload} /></div>
+        {embedded && boot.mayJoin && <Suspense fallback={null}><Join boot={boot} /></Suspense>}
       </div>
     </div>
     </FileMenus>

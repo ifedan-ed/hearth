@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/auth"
+	"hearth/internal/db/store"
 	"hearth/internal/signinways"
 	"hearth/internal/users"
 )
@@ -129,6 +130,40 @@ type signupConfirmOutput struct {
 	}
 }
 
+// joinInput is what a guest chose to become a member: the names and a
+// password, or the passkey just made.
+type joinInput struct {
+	Body struct {
+		Username    string `json:"username" minLength:"1" maxLength:"64"`
+		DisplayName string `json:"displayName,omitempty" maxLength:"128"`
+		Password    string `json:"password" maxLength:"1024"`
+	}
+}
+
+type joinPasskeyInput struct {
+	Body struct {
+		Username    string `json:"username" minLength:"1" maxLength:"64"`
+		DisplayName string `json:"displayName,omitempty" maxLength:"128"`
+	}
+}
+
+type joinPasskeyFinishInput struct {
+	Body struct {
+		Username    string         `json:"username" minLength:"1" maxLength:"64"`
+		DisplayName string         `json:"displayName,omitempty" maxLength:"128"`
+		Credential  map[string]any `json:"credential"`
+	}
+}
+
+// madeMemberOutput is a guest an admin made a member. MailFailed: the
+// link to set a password could not be mailed; it can be sent again.
+type madeMemberOutput struct {
+	Body struct {
+		User       users.User `json:"user"`
+		MailFailed bool       `json:"mailFailed"`
+	}
+}
+
 type signinSettingsOutput struct{ Body signinways.Ways }
 
 type signinSettingsInput struct{ Body signinways.Ways }
@@ -237,6 +272,35 @@ func (s *Server) registerSelfService() {
 			})
 		})
 
+	register(s, huma.Operation{OperationID: "join", Method: http.MethodPost, Path: "/me/member", Tags: tags,
+		Summary: "Make the signed-in guest's account a member's, with a password", Description: "When the admins allow it (Boot's mayJoin). " +
+			"The account stays the same one; its sessions end and this one is replaced by a new sign-in."}, Guest,
+		func(ctx context.Context, in *joinInput) (*signinOutput, error) {
+			return s.join(ctx, users.Join{Username: in.Body.Username, DisplayName: in.Body.DisplayName, Password: in.Body.Password}, nil)
+		})
+
+	register(s, huma.Operation{OperationID: "join-passkey-begin", Method: http.MethodPost, Path: "/me/member/passkey/begin", Tags: tags,
+		Summary: "Start making the passkey of a guest who becomes a member with one"}, Guest,
+		func(ctx context.Context, in *joinPasskeyInput) (*optionsOutput, error) {
+			p := principal(ctx)
+			if err := s.auth.MailGate(ctx, clientOf(ctx)); err != nil {
+				return nil, err
+			}
+			row, err := s.users.CheckJoin(ctx, p.User.ID, users.Join{Username: in.Body.Username, DisplayName: in.Body.DisplayName})
+			if err != nil {
+				return nil, err
+			}
+			row.WebauthnHandle = p.User.WebauthnHandle
+			opts, err := s.auth.BeginSignupPasskey(ctx, joinCeremony(p), row)
+			return &optionsOutput{Body: opts}, err
+		})
+
+	register(s, huma.Operation{OperationID: "join-passkey-finish", Method: http.MethodPost, Path: "/me/member/passkey/finish", Tags: tags,
+		Summary: "Make the signed-in guest's account a member's, with the new passkey"}, Guest,
+		func(ctx context.Context, in *joinPasskeyFinishInput) (*signinOutput, error) {
+			return s.join(ctx, users.Join{Username: in.Body.Username, DisplayName: in.Body.DisplayName}, raw(in.Body.Credential))
+		})
+
 	admin := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-signin-settings", Method: http.MethodGet, Path: "/admin/signin-settings", Tags: admin,
 		Summary: "Who may get in by themselves: emailed codes, creating accounts"}, Admin,
@@ -279,6 +343,20 @@ func (s *Server) registerSelfService() {
 			return &empty{}, s.auth.MailSetPassword(ctx, in.ID, shownName(principal(ctx)))
 		})
 
+	register(s, huma.Operation{OperationID: "admin-user-member", Method: http.MethodPost, Path: "/admin/users/{id}/member", Tags: admin,
+		Summary: "Make a guest a member: the same account, mailed the link to set a password"}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*madeMemberOutput, error) {
+			p := principal(ctx)
+			u, err := s.users.MakeMember(ctx, actor(p), in.ID)
+			if err != nil {
+				return nil, err
+			}
+			out := &madeMemberOutput{}
+			out.Body.User = u
+			out.Body.MailFailed = s.auth.MailSetPassword(ctx, in.ID, shownName(p)) != nil
+			return out, nil
+		})
+
 	register(s, huma.Operation{OperationID: "admin-signups", Method: http.MethodGet, Path: "/admin/signups", Tags: admin,
 		Summary: "Accounts waiting for approval"}, Admin,
 		func(ctx context.Context, _ *empty) (*waitingSignupsOutput, error) {
@@ -300,6 +378,37 @@ func (s *Server) registerSelfService() {
 		func(ctx context.Context, in *idPath) (*empty, error) {
 			return &empty{}, s.users.DeclineSignup(ctx, actor(principal(ctx)), in.ID)
 		})
+}
+
+// joinCeremony names the passkey prompt of a guest becoming a member by
+// their session (a sign-up's is named by its link's token, which never
+// has a colon).
+func joinCeremony(p *Principal) string { return "session:" + p.Session.ID }
+
+// join makes the signed-in guest a member, held back as a sign-up is, and
+// signs them in anew in place of the session that asked. passkey is the
+// answer of the passkey just made; nil for a password.
+func (s *Server) join(ctx context.Context, j users.Join, passkey []byte) (*signinOutput, error) {
+	p, c := principal(ctx), clientOf(ctx)
+	if err := s.auth.MailGate(ctx, c); err != nil {
+		return nil, err
+	}
+	if passkey != nil {
+		row := store.Signup{Username: j.Username, DisplayName: j.DisplayName, WebauthnHandle: p.User.WebauthnHandle}
+		var err error
+		if j.Passkey, err = s.auth.FinishSignupPasskey(ctx, joinCeremony(p), row, passkey); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := s.users.Join(ctx, p.User.ID, j, p.Session.ID); err != nil {
+		return nil, err
+	}
+	res, err := s.auth.SignInMember(ctx, c, p.Session, passkey != nil)
+	countSignin("join", err)
+	if err != nil {
+		return nil, err
+	}
+	return s.signedIn(ctx, res)
 }
 
 // confirmSignup judges a sign-up's link (counted by SignupLink) and,

@@ -2473,6 +2473,7 @@ type SigninSetting struct {
 	SignupDomains  []string
 	UpdatedAt      time.Time
 	SignupGroupIds []int64
+	GuestsJoin     bool
 }
 
 type SigningCa struct {

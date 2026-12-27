@@ -45,6 +45,8 @@ type Access struct {
 	deniedLocation string
 	// members: not guests.
 	members bool
+	// guests: only guests.
+	guests bool
 	// fresh: the password was confirmed recently (CONFIRM_MINUTES).
 	fresh bool
 	// deck: the right needed on the Deck board the path names (through a
@@ -151,6 +153,9 @@ var (
 	DeviceOrDesktopSync = Access{name: "device-or-desktop-sync", level: levelUser, syncDesktopRelease: true}
 	// Member: a signed-in browser, not a guest.
 	Member = Access{name: "member", level: levelUser, browser: true, members: true}
+	// Guest: a signed-in guest's browser (or the app), and no member's: a
+	// guest becoming a member.
+	Guest = Access{name: "guest", level: levelUser, browser: true, guests: true}
 	// Fresh: a signed-in browser whose password was confirmed recently.
 	Fresh = Access{name: "fresh", level: levelUser, browser: true, fresh: true}
 	// Admin: an admin's browser (reading admin screens).
@@ -434,6 +439,9 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		s.writeErr(ctx, fault.Forbidden)
 		return
 	case a.members && p.User.Kind == "guest":
+		s.writeErr(ctx, fault.Forbidden)
+		return
+	case a.guests && p.User.Kind != "guest":
 		s.writeErr(ctx, fault.Forbidden)
 		return
 	case a.app && (p.Session == nil || !p.Session.App):

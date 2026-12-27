@@ -4,7 +4,8 @@
 // mailed to their address, and whether anyone may create an account
 // from the sign-in page, at once or after an admin's approval, from any
 // address or only from the organisation's domains, and which groups such
-// an account joins.
+// an account joins; and whether a guest may turn their account into a
+// member's.
 //
 // The settings are one row (signin_settings), absent until an admin
 // saves; the defaults are here and nowhere else. Every process keeps its
@@ -54,10 +55,14 @@ type Ways struct {
 	// joins; empty: none. A group deleted since is skipped
 	// (internal/users signup.go).
 	SignupGroupIDs []int64 `json:"signupGroupIds" maxItems:"100" required:"false"`
+	// GuestsJoin: a guest may turn their account into a member's from
+	// their own Settings (internal/users member.go), whatever Signup is,
+	// when their address is in SignupDomains; they join SignupGroupIDs.
+	GuestsJoin bool `json:"guestsJoin" required:"false"`
 }
 
 // Defaults are the settings of a server whose admins never saved any:
-// emailed codes on, creating accounts off.
+// emailed codes on, creating accounts and guests' joining off.
 func Defaults() Ways {
 	return Ways{EmailCodes: true, Signup: SignupOff, SignupDomains: []string{}, SignupGroupIDs: []int64{}}
 }
@@ -111,7 +116,7 @@ func (s *Service) Get(ctx context.Context) (Ways, error) {
 
 func fromRow(r store.SigninSetting) Ways {
 	return Ways{EmailCodes: r.EmailCodes, Signup: r.Signup, SignupDomains: append([]string{}, r.SignupDomains...),
-		SignupGroupIDs: append([]int64{}, r.SignupGroupIds...)}
+		SignupGroupIDs: append([]int64{}, r.SignupGroupIds...), GuestsJoin: r.GuestsJoin}
 }
 
 // domainRule is a host name with at least one dot, as mail domains are.
@@ -166,13 +171,13 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, in Ways) (Ways, e
 			return fault.Invalid("group_unknown", "Unknown group")
 		}
 		row, err := q.SaveSigninSettings(ctx, store.SaveSigninSettingsParams{EmailCodes: in.EmailCodes, Signup: in.Signup,
-			SignupDomains: in.SignupDomains, SignupGroupIds: in.SignupGroupIDs})
+			SignupDomains: in.SignupDomains, SignupGroupIds: in.SignupGroupIDs, GuestsJoin: in.GuestsJoin})
 		if err != nil {
 			return err
 		}
 		out = fromRow(row)
 		return audit.Record(ctx, q, actor, audit.SigninSettingsChanged, audit.Target{Type: "signin_settings", Name: "Sign-in"},
-			map[string]any{"emailCodes": out.EmailCodes, "signup": out.Signup, "signupDomains": out.SignupDomains, "signupGroupIds": out.SignupGroupIDs})
+			map[string]any{"emailCodes": out.EmailCodes, "signup": out.Signup, "signupDomains": out.SignupDomains, "signupGroupIds": out.SignupGroupIDs, "guestsJoin": out.GuestsJoin})
 	})
 	if err != nil {
 		return Ways{}, err

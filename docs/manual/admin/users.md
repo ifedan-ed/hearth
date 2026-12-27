@@ -64,8 +64,9 @@ row's menu to:
 
 - Inviting needs outgoing mail ([Mailboxes and mail](mailboxes.md#configuring-outgoing-mail)).
   Without it, Hearth refuses with "Sending mail is not set up".
-- An address that already has an account is refused, and nothing is
-  mailed to it.
+- An address that already has a member's account is refused, and nothing
+  is mailed to it. A guest's address can be invited: accepting makes the
+  guest a member ([Making a guest a member](#making-a-guest-a-member)).
 - Addresses that cannot receive mail (placeholders such as
   `user@example.com`) are refused.
 - Every link that cannot be used reads the same to the visitor: "This
@@ -189,6 +190,33 @@ when you create one with Account set to Guest (above).
 A guest who has not signed in for 180 days is switched off, and whoever
 shared with them is told. `GUEST_IDLE_DAYS` sets the number of days; 0
 turns this off.
+
+## Making a guest a member
+
+A guest who becomes a member keeps the same account: what was shared with
+them, their comments, chats and signature requests stay. They get what
+any new member gets, and never admin rights. There are three ways.
+
+To do it yourself:
+
+1. Go to Administration > Users and select the guest.
+2. Select Make member.
+
+The person gets an email with a link to set their password, which works
+once, for 7 days. Their username is made from the part of their address
+before the @. They are signed out wherever they were signed in as a
+guest.
+
+> Note: This needs outgoing mail, and a guest whose account has an address
+> and is not disabled.
+
+Or [invite](#inviting-people) the guest's address: when they accept, they
+choose a username and a password and join the groups you ticked.
+
+Or let guests do it themselves: see
+[Letting guests get a full account](signin.md#letting-guests-get-a-full-account).
+
+The [audit log](audit.md) records each of these.
 
 ## Managing an account
 

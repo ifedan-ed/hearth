@@ -214,7 +214,9 @@ func (s *Service) allMountsOf(ctx context.Context, u User) ([]*mount, error) {
 	s.mu.Lock()
 	c, ok := s.mounts[u.ID]
 	s.mu.Unlock()
-	if ok && time.Since(c.at) < mountTTL {
+	// A table made for a guest is not a member's: one who became a member
+	// (internal/users) may write in their own files at once.
+	if ok && c.guest == u.Guest && time.Since(c.at) < mountTTL {
 		return c.list, nil
 	}
 	// A copy for looking back gives no mount a place it had not that night,
@@ -231,7 +233,7 @@ func (s *Service) allMountsOf(ctx context.Context, u User) ([]*mount, error) {
 		}
 	}
 	s.mu.Lock()
-	s.mounts[u.ID] = cachedMounts{at: time.Now(), list: list}
+	s.mounts[u.ID] = cachedMounts{at: time.Now(), list: list, guest: u.Guest}
 	s.mu.Unlock()
 	return list, nil
 }

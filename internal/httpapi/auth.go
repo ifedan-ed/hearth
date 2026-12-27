@@ -62,6 +62,9 @@ type Boot struct {
 	// Sharing: the person's sharing policy (O5), for what the share
 	// dialog offers; the server judges every share and link by itself.
 	Sharing *orgpolicy.Sharing `json:"sharing,omitempty"`
+	// MayJoin: a guest who may turn their account into a member's, in
+	// Settings, Account (internal/users member.go).
+	MayJoin bool `json:"mayJoin,omitempty"`
 	// CSRF goes back in X-CSRF-Token on every changing request.
 	CSRF string      `json:"csrf,omitempty"`
 	User *users.User `json:"user,omitempty"`
@@ -491,6 +494,9 @@ func (s *Server) bootOf(ctx context.Context, sess *session.Session) (Boot, error
 	}
 	if s.pdf.Enabled() && !off("pdf") {
 		b.PDF = &PDFBoot{OCR: s.pdftools.OCRReady(), Timestamps: s.pdf.TSA() != "", Convert: s.pdftools.Converts(ctx) && !off("office"), Codes: s.signing != nil && s.signing.CodesOn()}
+	}
+	if b.MayJoin, err = s.users.MayJoin(ctx, u); err != nil {
+		return Boot{}, err
 	}
 	b.Pictures = s.pictures.Enabled()
 	b.Timeline = s.photos != nil && u.Kind != users.KindGuest && !off("photos")

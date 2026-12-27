@@ -468,6 +468,33 @@ func (q *Queries) TalkFarContacts(ctx context.Context, arg TalkFarContactsParams
 	return items, nil
 }
 
+const talkFarGroupsOf = `-- name: TalkFarGroupsOf :many
+UPDATE talk_rooms r SET rev = r.rev + 1 FROM talk_members m
+WHERE m.room_id = r.id AND m.user_id = $1 AND r.kind = 'group' AND r.far AND r.host = '' RETURNING r.id
+`
+
+// The groups numbered here with people of other servers that somebody is
+// in: a change of theirs is told to those servers.
+func (q *Queries) TalkFarGroupsOf(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkFarGroupsOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkFarMembers = `-- name: TalkFarMembers :many
 SELECT m.user_id, m.role, m.read_seq, u.username, u.display_name, u.kind FROM talk_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = $1
 `

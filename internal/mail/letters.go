@@ -118,15 +118,11 @@ func SignupConfirm(to, username, link string, life time.Duration, site string) M
 		Why: "Someone asked for a Hearth Suite account with this address. If it was not you, ignore this mail: no account is made.", Site: site}.MustMessage(to)
 }
 
-// SignupExists answers a sign-up for an address that has an account.
-// guest: the account signs in with mailed codes.
-func SignupExists(to string, guest bool, site string) Message {
-	lead := "Sign in with it. If you forgot your password, choose Forgot password."
-	if guest {
-		lead = "Sign in with it: type this address and choose Email me a code."
-	}
+// SignupExists answers a sign-up for an address that has a member's
+// account (a guest's becomes a member's instead, internal/users).
+func SignupExists(to, site string) Message {
 	return Letter{Subject: "You already have a Hearth Suite account", Heading: "You already have an account",
-		Lead: lead, Button: "Sign in", URL: site,
+		Lead: "Sign in with it. If you forgot your password, choose Forgot password.", Button: "Sign in", URL: site,
 		Why: "Someone asked to create an account with this address. If it was not you, ignore this mail.", Site: site}.MustMessage(to)
 }
 

@@ -85,6 +85,19 @@ func (s *Service) AddByEmail(ctx context.Context, actor audit.Actor, emails []st
 	return out, nil
 }
 
+// endInviteTo ends an open invitation to an address that has an account
+// now.
+func endInviteTo(ctx context.Context, q *store.Queries, email string) error {
+	old, err := q.OpenInviteFor(ctx, strings.ToLower(email))
+	if db.NotFound(err) {
+		return nil
+	}
+	if err == nil {
+		_, err = q.RevokeInvite(ctx, old.ID)
+	}
+	return err
+}
+
 // addByEmail makes the one account, ending an open invitation to the
 // same address (its link would only fail on the address being taken).
 func (s *Service) addByEmail(ctx context.Context, actor audit.Actor, email string, groups []int64) (Added, error) {
@@ -101,11 +114,7 @@ func (s *Service) addByEmail(ctx context.Context, actor audit.Actor, email strin
 		} else if !db.NotFound(err) {
 			return err
 		}
-		if old, err := q.OpenInviteFor(ctx, email); err == nil {
-			if _, err := q.RevokeInvite(ctx, old.ID); err != nil {
-				return err
-			}
-		} else if !db.NotFound(err) {
+		if err := endInviteTo(ctx, q, email); err != nil {
 			return err
 		}
 		if id, err = createIn(ctx, q, actor, NewUser{Username: username, Email: email, Kind: KindUser, GroupIDs: groups}, &email, password.None); err != nil {

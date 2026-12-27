@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -203,8 +204,15 @@ func (s *Service) CreateInvite(ctx context.Context, in Inviter, n NewInvite) (In
 		}
 		// An address with an account is told to the inviter, who could
 		// find it among the accounts anyway; nothing is mailed to it.
-		if _, err := q.FindUserByLogin(ctx, *email); err == nil {
-			return fault.Conflict("email_taken", "An account has this address")
+		// A guest's own address may be invited: accepting makes that
+		// account a member's (member.go).
+		if have, err := q.FindUserByLogin(ctx, *email); err == nil {
+			if have.Kind != KindGuest || have.Email == nil || !strings.EqualFold(*have.Email, *email) {
+				return fault.Conflict("email_taken", "An account has this address")
+			}
+			if have.DisabledAt != nil {
+				return errGuestDisabled
+			}
 		} else if !db.NotFound(err) {
 			return err
 		}
@@ -405,7 +413,8 @@ type Accept struct {
 	Password    string
 }
 
-// AcceptInvite makes the account an invitation is for. Claiming the
+// AcceptInvite makes the account an invitation is for, or makes the guest
+// whose address it is a member (member.go). Claiming the
 // invitation and making the account are one transaction: two tabs
 // cannot both use a link, and a refused username (taken, not allowed)
 // leaves the invitation open to try again. ok false: the link cannot be
@@ -419,7 +428,8 @@ func (s *Service) AcceptInvite(ctx context.Context, a Accept) (User, bool, error
 		return User{}, true, err
 	}
 	found := true
-	var id int64
+	var id, guest int64
+	joined := false
 	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		inv, err := q.ClaimInvite(ctx, inviteHash(a.Token))
 		if db.NotFound(err) {
@@ -445,7 +455,15 @@ func (s *Service) AcceptInvite(ctx context.Context, a Accept) (User, bool, error
 			name = inv.DisplayName
 		}
 		email := inv.Email
-		id, err = createIn(ctx, q, inviter, NewUser{Username: a.Username, Email: email, DisplayName: name, Kind: KindUser, GroupIDs: groups}, &email, hash)
+		if guest, err = guestAt(ctx, q, email); err != nil {
+			return err
+		}
+		joined = len(groups) > 0
+		id, err = s.memberIn(ctx, q, inviter, NewUser{Guest: guest, Username: a.Username, Email: email, DisplayName: name, Kind: KindUser, GroupIDs: groups}, hash)
+		if errors.Is(err, errGuestDisabled) {
+			found = false
+			return ErrInviteGone
+		}
 		if err != nil {
 			return err
 		}
@@ -457,6 +475,14 @@ func (s *Service) AcceptInvite(ctx context.Context, a Accept) (User, bool, error
 	})
 	if err != nil {
 		return User{}, found, err
+	}
+	if guest != 0 {
+		if err := s.promoted(ctx, id, ""); err != nil {
+			return User{}, true, err
+		}
+		if joined {
+			s.tellJoinedGroups(ctx, []int64{id})
+		}
 	}
 	s.tellMade(ctx, id)
 	s.tellNewMember(ctx, id)

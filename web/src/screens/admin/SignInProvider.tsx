@@ -91,6 +91,8 @@ function Accounts() {
     await reload()
   })
   if (!data) return <Loading />
+  // The domains and groups are of both ways to an account.
+  const joining = data.signup !== 'off' || data.guestsJoin
   return (
     <section className="stack" aria-label="Accounts">
       <h2 className="section-title">Accounts</h2>
@@ -106,13 +108,17 @@ function Accounts() {
           <option value="approval">Needs approval</option>
         </select>
       </div>
-      {data.signup !== 'off' && (
+      <div className="setting">
+        <span className="setting-label">Guests can get a full account</span>
+        <Switch label="Guests can get a full account" checked={!!data.guestsJoin} onChange={(guestsJoin) => void save.run({ guestsJoin })} />
+      </div>
+      {joining && (
         <form className="field-row" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run({ signupDomains: domains.split(/[\s,;]+/).filter(Boolean) }) }}>
           <Field label="Allowed email domains" className="grow" placeholder="Any" autoCapitalize="none" spellCheck={false} value={domains} onChange={(e) => setDomains(e.target.value)} />
           <Button type="submit" busy={save.busy}>Save domains</Button>
         </form>
       )}
-      {data.signup !== 'off' && (groups.data?.groups ?? []).length > 0 && (
+      {joining && (groups.data?.groups ?? []).length > 0 && (
         <GroupPicker legend="Default groups" groups={groups.data!.groups} value={picked}
           onChange={(signupGroupIds) => { setPicked(signupGroupIds); void save.run({ signupGroupIds }) }} />
       )}

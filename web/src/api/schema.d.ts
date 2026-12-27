@@ -3037,6 +3037,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{id}/member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a guest a member: the same account, mailed the link to set a password */
+        post: operations["admin-user-member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}/password": {
         parameters: {
             query?: never;
@@ -9149,6 +9166,60 @@ export interface paths {
         post: operations["kerberos-link"];
         /** Unlink this account from Kerberos sign-in */
         delete: operations["kerberos-unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the signed-in guest's account a member's, with a password
+         * @description When the admins allow it (Boot's mayJoin). The account stays the same one; its sessions end and this one is replaced by a new sign-in.
+         */
+        post: operations["join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/member/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start making the passkey of a guest who becomes a member with one */
+        post: operations["join-passkey-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/member/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make the signed-in guest's account a member's, with the new passkey */
+        post: operations["join-passkey-finish"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -20018,6 +20089,7 @@ export interface components {
             mail?: components["schemas"]["MailBoot"];
             /** Format: int64 */
             mailUnread: number;
+            mayJoin?: boolean;
             off?: string[];
             office?: components["schemas"]["Capabilities"];
             pdf?: components["schemas"]["PDFBoot"];
@@ -23828,6 +23900,22 @@ export interface components {
              */
             level?: "read" | "edit";
         };
+        JoinInputBody: {
+            displayName?: string;
+            password: string;
+            username: string;
+        };
+        JoinPasskeyFinishInputBody: {
+            credential: {
+                [key: string]: unknown;
+            };
+            displayName?: string;
+            username: string;
+        };
+        JoinPasskeyInputBody: {
+            displayName?: string;
+            username: string;
+        };
         JoinRequest: {
             /** Format: date-time */
             askedAt: string;
@@ -24240,6 +24328,10 @@ export interface components {
         LookupStateOutputBody: {
             sources: components["schemas"]["Dictionary"][];
             translate: string;
+        };
+        MadeMemberOutputBody: {
+            mailFailed: boolean;
+            user: components["schemas"]["User"];
         };
         MailAccount: {
             /** @enum {string} */
@@ -31568,6 +31660,7 @@ export interface components {
         };
         Ways: {
             emailCodes: boolean;
+            guestsJoin?: boolean;
             /** @enum {string} */
             signup: "off" | "open" | "approval";
             signupDomains: string[];
@@ -38714,6 +38807,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-user-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeMemberOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -52666,6 +52790,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "join-passkey-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinPasskeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "join-passkey-finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinPasskeyFinishInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
             };
             /** @description Error */
             default: {

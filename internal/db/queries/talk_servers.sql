@@ -120,6 +120,12 @@ SELECT m.user_id FROM talk_members m JOIN talk_far_people p ON p.user_id = m.use
 -- name: TalkNextRev :one
 UPDATE talk_rooms SET rev = rev + 1 WHERE id = $1 RETURNING rev;
 
+-- The groups numbered here with people of other servers that somebody is
+-- in: a change of theirs is told to those servers.
+-- name: TalkFarGroupsOf :many
+UPDATE talk_rooms r SET rev = r.rev + 1 FROM talk_members m
+WHERE m.room_id = r.id AND m.user_id = $1 AND r.kind = 'group' AND r.far AND r.host = '' RETURNING r.id;
+
 -- name: TalkSetFar :exec
 UPDATE talk_rooms SET far = true WHERE id = $1;
 

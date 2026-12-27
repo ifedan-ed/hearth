@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -176,13 +177,9 @@ func (s *Service) StartSignup(ctx context.Context, n NewSignup, allow func(ctx c
 	if s.mailer == nil || !s.mailer.Enabled() {
 		return "", errMailOff
 	}
-	username := strings.TrimSpace(n.Username)
-	if !usernameRule.MatchString(username) {
-		return "", errUsername
-	}
-	name := strings.TrimSpace(plaintext.Typed(n.DisplayName))
-	if len([]rune(name)) > 128 {
-		return "", fault.Invalid("display_name", "Use at most 128 characters")
+	username, name := strings.TrimSpace(n.Username), strings.TrimSpace(plaintext.Typed(n.DisplayName))
+	if err := checkSignupNames(username, name); err != nil {
+		return "", err
 	}
 	email, err := cleanEmail(strings.ToLower(n.Email))
 	if err != nil || email == nil {
@@ -221,21 +218,12 @@ func (s *Service) StartSignup(ctx context.Context, n NewSignup, allow func(ctx c
 	if err != nil {
 		return "", err
 	}
-	q := store.New(s.pool)
-	if _, err := q.FindUserByLogin(ctx, username); err == nil {
-		return "", fault.Conflict("username_taken", "Username taken")
-	} else if !db.NotFound(err) {
+	if err := usernameFree(ctx, store.New(s.pool), username, 0); err != nil {
 		return "", err
 	}
-	// The server's hook last, after every check of Hearth's own: it may
-	// refuse, or choose the plan.
-	req := signup.Request{Username: username, Email: *email, DisplayName: name, Passkey: n.Passkey}
-	if err := s.signupHook().BeforeCreate(ctx, &req); err != nil {
+	plan, err := s.askHook(ctx, signup.Request{Username: username, Email: *email, DisplayName: name, Passkey: n.Passkey})
+	if err != nil {
 		return "", err
-	}
-	plan := strings.TrimSpace(req.Plan)
-	if len([]rune(plan)) > signup.MaxPlan {
-		return "", fault.Invalid("plan", "The sign-up hook chose a plan longer than 64 characters")
 	}
 	s.later.Go(ctx, func(ctx context.Context) {
 		if !allow(ctx, *email) {
@@ -257,8 +245,34 @@ func (s *Service) StartSignup(ctx context.Context, n NewSignup, allow func(ctx c
 	return browser, nil
 }
 
+// checkSignupNames holds a username and a name somebody chose to the
+// rules of the users table.
+func checkSignupNames(username, name string) error {
+	if !usernameRule.MatchString(username) {
+		return errUsername
+	}
+	if len([]rune(name)) > 128 {
+		return fault.Invalid("display_name", "Use at most 128 characters")
+	}
+	return nil
+}
+
+// askHook asks the server's sign-up hook, last, after every check of
+// Hearth's own: it may refuse, or choose the plan, which is answered.
+func (s *Service) askHook(ctx context.Context, req signup.Request) (string, error) {
+	if err := s.signupHook().BeforeCreate(ctx, &req); err != nil {
+		return "", err
+	}
+	plan := strings.TrimSpace(req.Plan)
+	if len([]rune(plan)) > signup.MaxPlan {
+		return "", fault.Invalid("plan", "The sign-up hook chose a plan longer than 64 characters")
+	}
+	return plan, nil
+}
+
 // signupMail keeps the sign-up and answers the mail for its address: the
-// confirmation link, or, for an address that has an account, that it
+// confirmation link (a guest's address too: it makes them a member,
+// member.go), or, for an address that has a member's account, that it
 // has one. Nothing (nil) for an address whose confirmed sign-up waits
 // for an admin, or whose account cannot be mailed.
 func (s *Service) signupMail(ctx context.Context, p store.PutSignupParams, token string) (*hmail.Message, error) {
@@ -268,10 +282,11 @@ func (s *Service) signupMail(ctx context.Context, p store.PutSignupParams, token
 		if have.DisabledAt != nil || have.Email == nil || !strings.EqualFold(*have.Email, p.Email) {
 			return nil, nil
 		}
-		msg := hmail.SignupExists(p.Email, have.Kind == KindGuest, s.origin)
-		return &msg, nil
-	}
-	if !db.NotFound(err) {
+		if have.Kind != KindGuest {
+			msg := hmail.SignupExists(p.Email, s.origin)
+			return &msg, nil
+		}
+	} else if !db.NotFound(err) {
 		return nil, err
 	}
 	if err := q.DropExpiredSignups(ctx); err != nil {
@@ -349,7 +364,13 @@ func (s *Service) ConfirmSignup(ctx context.Context, c ConfirmSignup) (u User, w
 			return User{}, false, SignupWrongPassword, nil
 		}
 	}
-	if ways.Signup == signinways.SignupApproval {
+	guest, err := guestAt(ctx, q, row.Email)
+	if err != nil {
+		return User{}, false, SignupDone, err
+	}
+	// Where guests may become members by themselves, one who came by the
+	// sign-up page waits for nobody either.
+	if ways.Signup == signinways.SignupApproval && (guest == 0 || !ways.GuestsJoin) {
 		return s.holdSignup(ctx, c.Token, c.Passkey)
 	}
 	var id int64
@@ -364,7 +385,15 @@ func (s *Service) ConfirmSignup(ctx context.Context, c ConfirmSignup) (u User, w
 			return err
 		}
 		row.Passkey = c.Passkey
-		if id, err = s.accountFrom(ctx, q, audit.Actor{}, row, ways.SignupGroupIDs); err != nil {
+		if guest, err = guestAt(ctx, q, row.Email); err != nil {
+			return err
+		}
+		id, err = s.accountFrom(ctx, q, audit.Actor{}, row, guest, ways.SignupGroupIDs)
+		if errors.Is(err, errGuestDisabled) {
+			gone = true
+			return ErrSignupGone
+		}
+		if err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, audit.Actor{ID: id, Name: row.Username}, audit.SignupConfirmed, audit.UserTarget(id, row.Username), nil)
@@ -375,6 +404,11 @@ func (s *Service) ConfirmSignup(ctx context.Context, c ConfirmSignup) (u User, w
 	if err != nil {
 		return User{}, false, SignupDone, err
 	}
+	if guest != 0 {
+		if err := s.promoted(ctx, id, ""); err != nil {
+			return User{}, false, SignupDone, err
+		}
+	}
 	u, err = s.arrived(ctx, id)
 	return u, false, SignupDone, err
 }
@@ -382,14 +416,15 @@ func (s *Service) ConfirmSignup(ctx context.Context, c ConfirmSignup) (u User, w
 // accountFrom makes the account a sign-up asked for, through q (the
 // transaction that takes the sign-up): a member with its password or its
 // passkey, the plan the hook chose, and the default groups that still
-// exist.
-func (s *Service) accountFrom(ctx context.Context, q *store.Queries, actor audit.Actor, row store.Signup, groups []int64) (int64, error) {
+// exist. guest is the guest whose account it becomes (member.go); 0 for
+// a new one.
+func (s *Service) accountFrom(ctx context.Context, q *store.Queries, actor audit.Actor, row store.Signup, guest int64, groups []int64) (int64, error) {
 	groups, err := q.ExistingGroups(ctx, groups)
 	if err != nil {
 		return 0, err
 	}
-	id, err := createIn(ctx, q, actor, NewUser{Username: row.Username, Email: row.Email, DisplayName: row.DisplayName, Kind: KindUser,
-		GroupIDs: groups, Plan: row.Plan, WebauthnHandle: row.WebauthnHandle}, &row.Email, row.PasswordHash)
+	id, err := s.memberIn(ctx, q, actor, NewUser{Guest: guest, Username: row.Username, Email: row.Email, DisplayName: row.DisplayName, Kind: KindUser,
+		GroupIDs: groups, Plan: row.Plan, WebauthnHandle: row.WebauthnHandle}, row.PasswordHash)
 	if err != nil || row.Passkey == nil {
 		return id, err
 	}
@@ -518,7 +553,7 @@ func (s *Service) ApproveSignup(ctx context.Context, actor audit.Actor, id int64
 	if err != nil {
 		return User{}, err
 	}
-	var uid int64
+	var uid, guest int64
 	var row store.Signup
 	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		var err error
@@ -527,13 +562,21 @@ func (s *Service) ApproveSignup(ctx context.Context, actor audit.Actor, id int64
 		} else if err != nil {
 			return err
 		}
-		if uid, err = s.accountFrom(ctx, q, actor, row, ways.SignupGroupIDs); err != nil {
+		if guest, err = guestAt(ctx, q, row.Email); err != nil {
+			return err
+		}
+		if uid, err = s.accountFrom(ctx, q, actor, row, guest, ways.SignupGroupIDs); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, actor, audit.SignupApproved, audit.UserTarget(uid, row.Username), nil)
 	})
 	if err != nil {
 		return User{}, err
+	}
+	if guest != 0 {
+		if err := s.promoted(ctx, uid, ""); err != nil {
+			return User{}, err
+		}
 	}
 	u, err := s.arrived(ctx, uid)
 	if err != nil {

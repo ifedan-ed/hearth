@@ -113,6 +113,10 @@ const (
 	SignupDeclined        = "admin.signup_declined"
 	UserAddedByEmail      = "admin.user_added_by_email"
 	SigninSettingsChanged = "admin.signin_settings_changed"
+	// GuestMadeMember: a guest's account became a member's (users
+	// member.go), by its person or by an admin or inviter (the actor;
+	// details: the username before, the groups joined).
+	GuestMadeMember = "security.guest_made_member"
 	// PolicyChanged: a security policy saved or removed, for everyone or
 	// a group, or the ways that count (details: before and after).
 	PolicyChanged = "admin.policy_changed"

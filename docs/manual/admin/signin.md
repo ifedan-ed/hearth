@@ -143,6 +143,33 @@ passwords above. There is no other limit and no robot check.
 The phone and desktop apps show Create account on their sign-in screen
 while creating accounts is not Off; it opens this page in the browser.
 
+### Letting guests get a full account
+
+A [guest](users.md#adding-guests) can turn their account into a member's
+by themselves when you allow it. It is off by default: once it is on,
+anybody a member shares with can become a member.
+
+1. Go to Administration > Sign-in.
+2. Under Accounts, turn on Guests can get a full account.
+
+Guests then find Get a full account under Settings > Account. They choose
+a username, and a password or a passkey. No email is sent and no
+administrator approves it, also when Creating accounts is Off or Needs
+approval.
+
+- Allowed email domains apply: a guest with an address in another domain
+  is not offered it.
+- They join the Default groups.
+- It is not offered where a [security policy](security-policies.md) turns
+  guests off or makes your organisation's provider the only way to sign
+  in.
+
+A guest who uses Create account on the sign-in page, where you allow
+that, becomes a member in the same way, with the link sent to their
+address.
+
+You can also [make a guest a member yourself](users.md#making-a-guest-a-member).
+
 ### Charging for accounts
 
 Hearth has no billing of its own. A server that charges for accounts

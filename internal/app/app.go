@@ -498,6 +498,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	// auth's signIn; SSO-only policies apply only while it is on.
 	a.SSO = sso.New(sso.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Log: a.Log, Origin: cfg.Origin(), Off: a.LookBack != nil})
 	a.Auth.SetSSO(a.SSO.On)
+	a.Users.SetSSO(a.SSO.On)
 	// Who may get in by themselves (Administration, Sign-in): members'
 	// emailed codes, and creating accounts.
 	a.SigninWays = signinways.New(a.Pool)
@@ -1144,6 +1145,8 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		// Bots reach their addresses through the link fetcher's rules:
 		// the open internet, or any address for a bot an admin allowed
 		// on a private network.
+		// A guest who became a member has a new address for other servers.
+		a.Users.OnRenamed(a.Talk.Renamed)
 		a.TalkBots = talkbots.New(talkbots.Deps{Pool: a.Pool, KV: a.KV, Box: box, Talk: a.Talk, Jobs: a.Jobs, Notify: a.notes,
 			Fetch: linkfetch.New(cfg.Files.LinkAllowPrivate), Private: linkfetch.New(true), Log: a.Log})
 		a.registerTalkJobs()

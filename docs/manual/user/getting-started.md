@@ -103,6 +103,17 @@ The email also holds a link. Opening it in the same browser signs you in
 at once. Opening it on another device shows the code to type where you
 started, or lets you sign in on that device instead with Sign in here.
 
+### Getting a full account
+
+If your organisation allows it, a guest can get a full account. What was
+shared with you, your comments and your chats stay.
+
+1. Open Settings > Account and select Get a full account.
+2. Type a username, and a password; or select Use a passkey instead.
+3. Select Get account.
+
+From then on you sign in with your username or address, not as a guest.
+
 ## Confirming your sign-in with a second step
 
 When two-factor authentication is on for your account, Hearth asks for a

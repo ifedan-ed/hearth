@@ -3,6 +3,16 @@ INSERT INTO users (username, email, display_name, password_hash, kind, is_admin,
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING *;
 
+-- A guest's own row becomes a member's (internal/users member.go): never an
+-- admin's, the address as it was, and the name, the plan and the passkeys'
+-- handle only when new ones are given.
+-- name: PromoteGuest :one
+UPDATE users SET kind = 'user', username = @username, display_name = coalesce(nullif(@display_name::text, ''), display_name),
+    password_hash = @password_hash, password_changed_at = now(), webauthn_handle = coalesce(sqlc.narg(handle)::bytea, webauthn_handle),
+    plan = coalesce(nullif(@plan::text, ''), plan), updated_at = now()
+WHERE id = @id AND kind = 'guest' AND disabled_at IS NULL
+RETURNING *;
+
 -- A person of another server (kind 'remote', migration 00297) is no
 -- account: only Talk's own queries know them, and here they are not found.
 -- name: GetUser :one

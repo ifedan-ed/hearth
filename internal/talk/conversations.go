@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -192,6 +193,19 @@ func (s *Service) tellMembers(ctx context.Context, room int64) error {
 		s.reach(room)
 	}
 	return err
+}
+
+// Renamed follows a username that changed (users.OnRenamed: a guest who
+// became a member): it is the person's address for other servers, which
+// are told of the groups they share with them.
+func (s *Service) Renamed(ctx context.Context, userID int64) {
+	rooms, err := store.New(s.d.Pool).TalkFarGroupsOf(ctx, userID)
+	for _, room := range rooms {
+		err = errors.Join(err, s.tellMembers(ctx, room))
+	}
+	if err != nil {
+		s.d.Log.ErrorContext(ctx, "talk: other servers not told of a new username", "user", userID, "err", err)
+	}
 }
 
 // Access is who may join a group by themselves: its openness and its
