@@ -357,7 +357,7 @@ func (s *Server) registerTalk() {
 	register(s, huma.Operation{OperationID: "talk-expiry", Method: http.MethodPut, Path: "/talk/rooms/{room}/expiry", Tags: tags,
 		Summary: "Set how long messages sent from now on stay in a chat (either person of a direct chat, a group's owner)"}, TalkRoom,
 		func(ctx context.Context, in *talkExpiryInput) (*empty, error) {
-			return nil, s.talk.SetExpiry(ctx, talkRole(ctx), in.Room, in.Body.Seconds)
+			return nil, s.talk.SetExpiry(ctx, talkPerson(principal(ctx)), talkRole(ctx), in.Room, in.Body.Seconds)
 		})
 
 	register(s, huma.Operation{OperationID: "talk-answer-keys", Method: http.MethodPost, Path: "/talk/rooms/{room}/keys/{user}", Tags: tags,

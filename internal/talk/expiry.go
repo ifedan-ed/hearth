@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/notifications"
+	"hearth/internal/ocm"
 )
 
 // Messages that expire (docs/decisions.md, "Talk: messages that expire"):
@@ -21,6 +23,11 @@ import (
 // "Delete for me" does (remove.go), to everyone: the event "removed" now,
 // and the list's count for a device that was away. Every app follows
 // that already.
+//
+// In a chat between servers the host gives each message its time to go, and
+// every server sweeps its own copy, so one that is cut off does too. A
+// message that had expired before a server got it goes there as its place
+// alone. Only with servers that say they do this (ocm.TalkExpiryType).
 //
 // What somebody under a legal hold wrote stays until they are released.
 
@@ -40,18 +47,115 @@ var expirySeconds = []int32{0, 3600, 8 * 3600, 86400, 7 * 86400, 28 * 86400}
 
 var (
 	ErrBadExpiry = fault.Invalid("talk_bad_expiry", "Choose one of the times offered")
-	// ErrExpires: another server keeps its own copy of a chat with its
-	// people, and is not told what expires.
-	ErrExpires = fault.New(409, "talk_expires", "People of other servers cannot be added to a chat whose messages expire")
+	// ErrExpires: a server that keeps its own copy of the chat does not
+	// take away what expires (an older Hearth).
+	ErrExpires = fault.New(409, "talk_expires", "The other server cannot take away messages that expire yet. It needs a newer Hearth")
 )
 
 // SetExpiry sets how long messages sent from now on stay in the chat: by
 // either person of a direct chat, by a group's owner. The one who changed
 // it says so in the chat from their device, as with the Copilot's switch.
-func (s *Service) SetExpiry(ctx context.Context, role string, room int64, seconds int32) error {
+func (s *Service) SetExpiry(ctx context.Context, p Person, role string, room int64, seconds int32) error {
 	if !slices.Contains(expirySeconds, seconds) {
 		return ErrBadExpiry
 	}
+	r, err := store.New(s.d.Pool).TalkRoom(ctx, room)
+	switch {
+	case err != nil:
+		return orNoRoomIfMissing(err)
+	case !r.Far:
+		return s.setExpiry(ctx, role, room, seconds, nil)
+	case r.Kind != "direct" && role != "owner":
+		return ErrNotAllowed
+	}
+	if err := s.canFar(ctx, p.ID); err != nil {
+		return err
+	}
+	if r.Host != "" {
+		return s.sayExpiry(ctx, p.ID, room, seconds)
+	}
+	return s.setFarExpiry(ctx, role, room, seconds)
+}
+
+// sayExpiry sets it on the chat's host, whose answer sets it here.
+func (s *Service) sayExpiry(ctx context.Context, user, room int64, seconds int32) error {
+	f, err := store.New(s.d.Pool).TalkFarChat(ctx, store.TalkFarChatParams{UserID: user, RoomID: room})
+	switch {
+	case err != nil:
+		return orNoRoomIfMissing(err)
+	case f.State != "accepted":
+		return ErrNotYet
+	}
+	if err := s.sweepThere(ctx, []string{f.Host}); err != nil {
+		return err
+	}
+	if err := s.toldFar(ctx, user, f); err != nil {
+		return err
+	}
+	_, err = s.say(ctx, user, room, f, farSay{Expire: &seconds}, false)
+	return err
+}
+
+// setFarExpiry sets it for a chat with people of other servers numbered
+// here, and tells those servers; one that is away hears it with the next
+// message, which has its own time to go in any case.
+func (s *Service) setFarExpiry(ctx context.Context, role string, room int64, seconds int32) error {
+	var servers []string
+	if seconds > 0 {
+		var err error
+		if servers, err = farServers(ctx, store.New(s.d.Pool), room); err != nil {
+			return err
+		}
+		if err := s.sweepThere(ctx, servers); err != nil {
+			return err
+		}
+	}
+	if err := s.setExpiry(ctx, role, room, seconds, servers); err != nil {
+		return err
+	}
+	s.background(ctx, "how long messages stay", func(ctx context.Context) error {
+		return s.tellAll(ctx, room, "", farUpdate{Server: s.d.Servers.Host(), Room: room, Expire: &seconds})
+	})
+	return nil
+}
+
+// farServers are the other servers with people in a chat.
+func farServers(ctx context.Context, q *store.Queries, room int64) ([]string, error) {
+	members, err := q.TalkFarMembers(ctx, room)
+	var out []string
+	for _, m := range members {
+		if m.Kind != "remote" {
+			continue
+		}
+		id, err := ocm.ParseCloudID(addressIn(m.Username))
+		if err != nil {
+			return nil, ErrExpires // an address nobody can be asked at
+		}
+		if !slices.Contains(out, id.Server) {
+			out = append(out, id.Server)
+		}
+	}
+	return out, err
+}
+
+// sweepThere refuses servers that do not take away what expires.
+func (s *Service) sweepThere(ctx context.Context, servers []string) error {
+	for _, server := range servers {
+		protocols, err := s.talkThere(ctx, ocm.CloudID{Server: server}.BaseURL())
+		if err != nil {
+			return err
+		}
+		if protocols[ocm.TalkExpiryType] == nil {
+			return ErrExpires
+		}
+	}
+	return nil
+}
+
+// setExpiry sets it in the database. asked are the other servers that said
+// they take away what expires: with people of another one in the chat since,
+// it is refused.
+func (s *Service) setExpiry(ctx context.Context, role string, room int64, seconds int32, asked []string) error {
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		r, err := q.TalkRoomForUpdate(ctx, room)
 		switch {
@@ -59,8 +163,17 @@ func (s *Service) SetExpiry(ctx context.Context, role string, room int64, second
 			return orNoRoomIfMissing(err)
 		case r.Kind != "direct" && r.Kind != "self" && (r.Kind != "group" || role != "owner"):
 			return ErrNotAllowed
-		case r.Far:
+		case r.Host != "":
 			return ErrOnlyHere
+		}
+		if seconds > 0 {
+			now, err := farServers(ctx, q, room)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(now, func(server string) bool { return !slices.Contains(asked, server) }) {
+				return ErrExpires
+			}
 		}
 		return q.TalkSetExpiry(ctx, store.TalkSetExpiryParams{ID: room, ExpireSecs: seconds})
 	})
@@ -70,14 +183,30 @@ func (s *Service) SetExpiry(ctx context.Context, role string, room int64, second
 	return s.tellMembers(ctx, room)
 }
 
-// notExpiring refuses a chat whose messages expire, or did.
-func notExpiring(ctx context.Context, q *store.Queries, room int64) error {
-	if on, err := q.TalkExpires(ctx, room); err != nil {
-		return orNoRoomIfMissing(err)
-	} else if on {
-		return ErrExpires
+// takeExpiry keeps how long messages stay in a chat, as its host says.
+func (s *Service) takeExpiry(ctx context.Context, r store.TalkRoom, seconds int32, members []int64) error {
+	if r.Host == "" || seconds == r.ExpireSecs || seconds < 0 || seconds > expirySeconds[len(expirySeconds)-1] {
+		return nil
 	}
+	if err := store.New(s.d.Pool).TalkSetExpiry(ctx, store.TalkSetExpiryParams{ID: r.ID, ExpireSecs: seconds}); err != nil {
+		return err
+	}
+	s.publish(ctx, members, event{T: "room", Room: r.ID})
 	return nil
+}
+
+// gone says whether a message from another server has expired already.
+func (m farMessage) gone() bool {
+	return m.Kind == kindExpired || m.Expires != nil && !m.Expires.After(time.Now())
+}
+
+// takeGone keeps the place of such a message. A reply's is not kept: its
+// thread's count of replies never had it.
+func takeGone(ctx context.Context, q *store.Queries, room int64, m farMessage) error {
+	if m.Ref > 0 || len(m.Client) != 16 {
+		return q.TalkPassOver(ctx, store.TalkPassOverParams{ID: room, Seq: m.Seq})
+	}
+	return q.TalkPutExpired(ctx, store.TalkPutExpiredParams{RoomID: room, Seq: m.Seq, Num: m.Num, ClientID: m.Client, At: m.At})
 }
 
 // FilesWith has the files uploaded for the person's message go when it
@@ -92,6 +221,9 @@ func (s *Service) FilesWith(ctx context.Context, p Person, room, seq int64, file
 func (s *Service) Expire(ctx context.Context) (int, error) {
 	q := store.New(s.d.Pool)
 	if _, err := q.TalkExpireFiles(ctx); err != nil {
+		return 0, err
+	}
+	if err := q.TalkExpireCopies(ctx); err != nil {
 		return 0, err
 	}
 	rooms, err := q.TalkRoomsExpiring(ctx)

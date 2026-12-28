@@ -670,7 +670,10 @@ func (q *Queries) TalkFarWriters(ctx context.Context, arg TalkFarWritersParams) 
 }
 
 const talkFillAttachment = `-- name: TalkFillAttachment :exec
-UPDATE talk_attachments SET data = $1 WHERE id = $2 AND data = ''
+UPDATE talk_attachments a SET data = $1, expires_at = (
+    SELECT now() + interval '1 day' FROM talk_rooms r WHERE r.id = a.room_id AND (r.expire_secs > 0 OR r.expired > 0 OR EXISTS (
+        SELECT 1 FROM talk_messages m WHERE m.room_id = r.id AND m.expires_at IS NOT NULL)))
+WHERE a.id = $2 AND a.data = ''
 `
 
 type TalkFillAttachmentParams struct {
@@ -1162,7 +1165,7 @@ func (q *Queries) TalkMemberRoleSet(ctx context.Context, arg TalkMemberRoleSetPa
 }
 
 const talkMessagesFor = `-- name: TalkMessagesFor :many
-SELECT m.seq, m.num, m.sender_id, m.client_id, m.kind, m.ref, m.body, m.created_at, coalesce(d.kind, '')::text AS media
+SELECT m.seq, m.num, m.sender_id, m.client_id, m.kind, m.ref, m.body, m.created_at, m.expires_at, coalesce(d.kind, '')::text AS media
 FROM talk_messages m LEFT JOIN talk_media d ON d.room_id = m.room_id AND d.seq = m.seq WHERE m.room_id = $1 AND m.seq > $2 ORDER BY m.seq LIMIT $3
 `
 
@@ -1181,6 +1184,7 @@ type TalkMessagesForRow struct {
 	Ref       int64
 	Body      []byte
 	CreatedAt time.Time
+	ExpiresAt *time.Time
 	Media     string
 }
 
@@ -1203,6 +1207,7 @@ func (q *Queries) TalkMessagesFor(ctx context.Context, arg TalkMessagesForParams
 			&i.Ref,
 			&i.Body,
 			&i.CreatedAt,
+			&i.ExpiresAt,
 			&i.Media,
 		); err != nil {
 			return nil, err

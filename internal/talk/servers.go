@@ -62,6 +62,9 @@ type farMessage struct {
 	// the details' section that lists it (farkeys.go).
 	Body  []byte `json:"body,omitempty"`
 	Media string `json:"media,omitempty"`
+	// Expires is when it goes, on every server (expiry.go). One that is gone
+	// already has kind 0, and neither sender nor text.
+	Expires *time.Time `json:"expires,omitempty"`
 }
 
 // farMember is somebody in the chat: their name, and how far they read.
@@ -93,6 +96,8 @@ type farUpdate struct {
 	// host carries its calls at (farcalls.go).
 	Call  *farCall `json:"call,omitempty"`
 	Calls string   `json:"calls,omitempty"`
+	// Expire is how many seconds messages stay in the chat, 0 for good.
+	Expire *int32 `json:"expire,omitempty"`
 	// An Encrypted chat's keys (farkeys.go): its generation, whether the
 	// next message needs a new one, the generations after those the follower
 	// has, its people's wraps, and how far those go.
@@ -133,6 +138,8 @@ type farSay struct {
 	Generation *farGeneration `json:"generation,omitempty"`
 	// Call is something done with a call (farcalls.go).
 	Call *farAct `json:"call,omitempty"`
+	// Expire sets how long messages stay, in a chat of two.
+	Expire *int32 `json:"expire,omitempty"`
 }
 
 // farSaid is the host's answer to it. Token lets who asked into a call.
@@ -187,7 +194,7 @@ func (s *Service) SendFar(ctx context.Context, p Person, room int64, body []byte
 	if !f.Standard {
 		return Sent{}, ErrBadMessage
 	}
-	if pl.Head.Kind == KindNotice && pl.Head.Ref == 0 {
+	if pl.Head.Kind == KindNotice && pl.Head.Ref == 0 && callNotice(pl.Payload) {
 		if err := s.mayCall(ctx, room, f); err != nil {
 			return Sent{}, err
 		}
@@ -232,7 +239,7 @@ func (s *Service) toldFar(ctx context.Context, user int64, f store.TalkFarChatRo
 var farRefusals = map[string]error{}
 
 func init() {
-	for _, f := range []*fault.Error{ErrNotYours, ErrNoThread, ErrBadMessage, ErrNoRoom, ErrOnlyHere, ErrStale, ErrCallsOff, ErrNoCall, ErrBadCall, ErrNotHost, ErrPutOut} {
+	for _, f := range []*fault.Error{ErrNotYours, ErrNoThread, ErrNoMessage, ErrBadExpiry, ErrBadMessage, ErrNoRoom, ErrOnlyHere, ErrStale, ErrCallsOff, ErrNoCall, ErrBadCall, ErrNotHost, ErrPutOut} {
 		farRefusals[f.Code] = f
 	}
 }
@@ -362,6 +369,17 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 			return nil, err
 		}
 	}
+	if in.Expire != nil {
+		if r.Kind != "direct" {
+			return nil, ErrNotAllowed
+		}
+		if !slices.Contains(expirySeconds, *in.Expire) {
+			return nil, ErrBadExpiry
+		}
+		if err := s.setFarExpiry(ctx, "", in.Room, *in.Expire); err != nil {
+			return nil, err
+		}
+	}
 	if in.Read > 0 {
 		if err := s.farRead(ctx, in.Room, far.ID, in.Read); err != nil {
 			return nil, err
@@ -413,6 +431,7 @@ func (s *Service) updateFor(ctx context.Context, room int64, server string, has 
 	if err != nil {
 		return out, r, orNoRoomIfMissing(err)
 	}
+	out.Expire = &r.ExpireSecs
 	changed := r.Kind == "group" && has.Rev < r.Rev
 	if changed || r.Kind == "direct" {
 		members, err := q.TalkFarMembers(ctx, room)
@@ -463,12 +482,16 @@ func (s *Service) updateFor(ctx context.Context, room int64, server string, has 
 	}
 	size := 0
 	for _, m := range rows {
+		if m.Kind == kindExpired {
+			out.Messages = append(out.Messages, farMessage{Seq: m.Seq, Num: m.Num, At: m.CreatedAt, Ref: m.Ref, Client: m.ClientID})
+			continue
+		}
 		if !r.Standard {
 			if size += len(m.Body); size > farBytes && len(out.Messages) > 0 {
 				break
 			}
 			out.Messages = append(out.Messages, farMessage{Seq: m.Seq, Num: m.Num, At: m.CreatedAt, From: address[m.SenderID], Kind: m.Kind, Ref: m.Ref,
-				Client: m.ClientID, Body: m.Body, Media: m.Media})
+				Client: m.ClientID, Body: m.Body, Media: m.Media, Expires: m.ExpiresAt})
 			continue
 		}
 		pl, ok := ParsePlain(m.Body)
@@ -486,7 +509,7 @@ func (s *Service) updateFor(ctx context.Context, room int64, server string, has 
 			break
 		}
 		out.Messages = append(out.Messages, farMessage{Seq: m.Seq, Num: m.Num, At: m.CreatedAt, From: from, Kind: m.Kind, Ref: m.Ref,
-			Client: m.ClientID, Payload: payload})
+			Client: m.ClientID, Payload: payload, Expires: m.ExpiresAt})
 	}
 	// The call that began in these messages, for a server that was away or
 	// is new in the group.
@@ -595,6 +618,15 @@ func (s *Service) take(ctx context.Context, room int64, u farUpdate, quiet bool)
 		}
 		s.delivered(ctx, k.signer, k.head, k.body, k.row)
 	}
+	if u.Expire != nil {
+		if err := s.takeExpiry(ctx, r, *u.Expire, who.ids()); err != nil {
+			return has, err
+		}
+	}
+	if slices.ContainsFunc(u.Messages, farMessage.gone) {
+		// No message is told of, but the unread count moved.
+		s.publish(ctx, who.ids(), event{T: "room", Room: room})
+	}
 	if u.Calls != r.CallsUrl && ocm.CallsAddress(u.Calls) != "" {
 		if err := store.New(s.d.Pool).TalkSetCallsURL(ctx, store.TalkSetCallsURLParams{ID: room, CallsUrl: ocm.CallsAddress(u.Calls)}); err != nil {
 			return has, err
@@ -663,8 +695,14 @@ func (s *Service) takePlain(ctx context.Context, r store.TalkRoom, u farUpdate, 
 				continue
 			}
 			has.Seq = m.Seq
+			if m.gone() {
+				if err := takeGone(ctx, q, room, m); err != nil {
+					return err
+				}
+				continue
+			}
 			w := writers[i]
-			ok := w.ok && len(m.Client) == 16 && (m.Kind != KindNotice || callNotice(m.Payload))
+			ok := w.ok && len(m.Client) == 16 && (m.Kind != KindNotice || farNotice(m.Payload))
 			var pl Plain
 			var body []byte
 			if ok {
@@ -678,7 +716,7 @@ func (s *Service) takePlain(ctx context.Context, r store.TalkRoom, u farUpdate, 
 			if ok {
 				at := m.At
 				row, err := q.TalkSend(ctx, store.TalkSendParams{RoomID: room, SenderID: w.id, ClientID: m.Client, Kind: m.Kind, Ref: m.Ref, Body: body,
-					Standard: true, System: w.id == 0 || r.Kind == "group", Words: Words(m.Kind, pl.Payload), AtSeq: m.Seq, AtNum: m.Num, At: &at})
+					Standard: true, System: w.id == 0 || r.Kind == "group", Words: Words(m.Kind, pl.Payload), AtSeq: m.Seq, AtNum: m.Num, At: &at, Expires: m.Expires})
 				if err != nil && !db.NotFound(err) {
 					return err
 				}
@@ -786,6 +824,12 @@ func (s *Service) tellFollowers(ctx context.Context, room int64, but string, m f
 	} else {
 		up.Typing = m.Address
 	}
+	return s.tellAll(ctx, room, but, up)
+}
+
+// tellAll sends one word to the servers of a chat numbered here, but for
+// one, and not to those that are away.
+func (s *Service) tellAll(ctx context.Context, room int64, but string, up farUpdate) error {
 	followers, err := store.New(s.d.Pool).TalkFollowers(ctx, room)
 	errs := make([]error, len(followers))
 	var all sync.WaitGroup

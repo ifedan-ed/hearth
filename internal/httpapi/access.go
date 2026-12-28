@@ -587,7 +587,7 @@ func (s *Server) talkAccess(ctx huma.Context, p *Principal) (talk.Membership, er
 // servers are in it. All others are refused there (talk.ErrOnlyHere).
 var talkFar = map[string]bool{
 	"talk-room": true, "talk-messages": true, "talk-send": true, "talk-read": true, "talk-typing": true, "talk-unread": true,
-	"talk-mute": true, "talk-favourite": true, "talk-hide": true, "talk-delete-chat": true, "talk-remove-messages": true, "talk-removed-messages": true,
+	"talk-mute": true, "talk-expiry": true, "talk-favourite": true, "talk-hide": true, "talk-delete-chat": true, "talk-remove-messages": true, "talk-removed-messages": true,
 	"talk-thread": true, "talk-thread-read": true, "talk-media-page": true, "talk-pins": true, "talk-calls": true, "talk-link-preview": true,
 	"talk-schedule": true, "talk-scheduled": true, "talk-schedule-edit": true, "talk-schedule-now": true, "talk-schedule-delete": true,
 	"talk-copilot-draft": true, "talk-copilot-ask": true, "talk-put-attachment": true, "talk-attachment": true, "talk-remove-member": true,

@@ -272,8 +272,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </div>
         )}
         <ErrorText error={doCopilot.error} />
-        {/* The other server of a chat keeps its own copy of the messages. */}
-        {!room.far && <Suspense fallback={<div className="talk-details-row" />}><Expiry room={room} /></Suspense>}
+        <Suspense fallback={<div className="talk-details-row" />}><Expiry room={room} /></Suspense>
         <h2 className="talk-details-h">Members</h2>
         {d === null ? <Loading /> : (
           <ul className="talk-members">

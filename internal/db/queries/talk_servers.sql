@@ -154,7 +154,10 @@ ON CONFLICT (room_id, host_id) WHERE host_id <> 0 DO UPDATE SET host_id = EXCLUD
 SELECT host_id FROM talk_attachments WHERE id = $1 AND room_id = $2;
 
 -- name: TalkFillAttachment :exec
-UPDATE talk_attachments SET data = @data WHERE id = @id AND data = '';
+UPDATE talk_attachments a SET data = @data, expires_at = (
+    SELECT now() + interval '1 day' FROM talk_rooms r WHERE r.id = a.room_id AND (r.expire_secs > 0 OR r.expired > 0 OR EXISTS (
+        SELECT 1 FROM talk_messages m WHERE m.room_id = r.id AND m.expires_at IS NOT NULL)))
+WHERE a.id = @id AND a.data = '';
 
 -- name: TalkAddGone :exec
 INSERT INTO talk_gone (server, room) VALUES ($1, $2) ON CONFLICT DO NOTHING;
@@ -208,7 +211,7 @@ UPDATE talk_rooms SET last_seq = @seq WHERE id = @id AND host <> '' AND last_seq
 
 -- What a server lacks of a chat, in order.
 -- name: TalkMessagesFor :many
-SELECT m.seq, m.num, m.sender_id, m.client_id, m.kind, m.ref, m.body, m.created_at, coalesce(d.kind, '')::text AS media
+SELECT m.seq, m.num, m.sender_id, m.client_id, m.kind, m.ref, m.body, m.created_at, m.expires_at, coalesce(d.kind, '')::text AS media
 FROM talk_messages m LEFT JOIN talk_media d ON d.room_id = m.room_id AND d.seq = m.seq WHERE m.room_id = $1 AND m.seq > $2 ORDER BY m.seq LIMIT $3;
 
 -- The messages the person wrote in a chat, to send them in another.

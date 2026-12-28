@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 const talkExpire = `-- name: TalkExpire :many
@@ -52,9 +53,22 @@ func (q *Queries) TalkExpire(ctx context.Context, arg TalkExpireParams) ([]TalkE
 	return items, nil
 }
 
+const talkExpireCopies = `-- name: TalkExpireCopies :exec
+UPDATE talk_attachments a SET data = ''::bytea, expires_at = NULL
+WHERE a.host_id <> 0 AND a.expires_at IS NOT NULL AND a.expires_at <= now()
+  AND NOT EXISTS (SELECT 1 FROM legal_holds h WHERE h.user_id = a.uploader_id)
+`
+
+// Copies of another server's files, a day after they were fetched: what is
+// opened again is fetched again, while that server still has it.
+func (q *Queries) TalkExpireCopies(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, talkExpireCopies)
+	return err
+}
+
 const talkExpireFiles = `-- name: TalkExpireFiles :execrows
 DELETE FROM talk_attachments a
-WHERE a.expires_at IS NOT NULL AND a.expires_at <= now()
+WHERE a.host_id = 0 AND a.expires_at IS NOT NULL AND a.expires_at <= now()
   AND NOT EXISTS (SELECT 1 FROM legal_holds h WHERE h.user_id = a.uploader_id)
 `
 
@@ -228,8 +242,8 @@ SELECT (r.expire_secs > 0 OR r.expired > 0 OR EXISTS (
 FROM talk_rooms r WHERE r.id = $1
 `
 
-// Whether a chat's messages expire or did: people of other servers are not
-// added to it, their servers would keep what goes here.
+// Whether a chat's messages expire or did: people of a server that would
+// keep what goes here are not added to it.
 func (q *Queries) TalkExpires(ctx context.Context, id int64) (bool, error) {
 	row := q.db.QueryRow(ctx, talkExpires, id)
 	var column_1 bool
@@ -240,7 +254,7 @@ func (q *Queries) TalkExpires(ctx context.Context, id int64) (bool, error) {
 const talkFilesWith = `-- name: TalkFilesWith :exec
 UPDATE talk_attachments a SET expires_at = m.expires_at FROM talk_messages m
 WHERE m.room_id = $1 AND m.seq = $2 AND m.sender_id = $3::bigint AND m.kind = 1
-  AND a.room_id = m.room_id AND a.uploader_id = $3::bigint AND a.id = ANY($4::bigint[])
+  AND a.room_id = m.room_id AND a.host_id = 0 AND a.uploader_id = $3::bigint AND a.id = ANY($4::bigint[])
 `
 
 type TalkFilesWithParams struct {
@@ -258,6 +272,36 @@ func (q *Queries) TalkFilesWith(ctx context.Context, arg TalkFilesWithParams) er
 		arg.Seq,
 		arg.SenderID,
 		arg.Files,
+	)
+	return err
+}
+
+const talkPutExpired = `-- name: TalkPutExpired :exec
+WITH r AS (
+    UPDATE talk_rooms tr SET last_seq = $1, msgs = greatest($3::bigint, tr.msgs + 1), expired = tr.expired + 1
+    WHERE tr.id = $5 AND tr.host <> '' AND tr.last_seq < $1 RETURNING tr.id
+)
+INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, gen, body, num, created_at)
+SELECT r.id, $1, 0, $2, 0, 0, ''::bytea, $3::bigint, $4 FROM r ON CONFLICT DO NOTHING
+`
+
+type TalkPutExpiredParams struct {
+	Seq      int64
+	ClientID []byte
+	Num      int64
+	At       time.Time
+	RoomID   int64
+}
+
+// A message of a chat another server numbers that had expired before it came
+// here: only its place, as TalkExpire leaves one.
+func (q *Queries) TalkPutExpired(ctx context.Context, arg TalkPutExpiredParams) error {
+	_, err := q.db.Exec(ctx, talkPutExpired,
+		arg.Seq,
+		arg.ClientID,
+		arg.Num,
+		arg.At,
+		arg.RoomID,
 	)
 	return err
 }

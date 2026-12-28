@@ -198,6 +198,11 @@ test('a chat started by address', async ({ page, baseURL }, info) => {
     await room(page).getByRole('button', { name: 'Chat details' }).click()
     await expect(page.getByRole('complementary').getByText(there.ana)).toBeVisible()
     await shot(page, info, 'far8-group')
+    // Her server is an older Hearth, which would keep what expires.
+    const expire = page.getByRole('complementary').getByRole('combobox', { name: 'Messages expire' })
+    await expire.selectOption('86400')
+    await expect(page.getByRole('complementary').getByText('The other server cannot take away messages that expire yet')).toBeVisible()
+    await expect(expire).toHaveValue('0')
 
     // Somebody who declines takes nothing.
     const other = await talkServer(baseURL!)

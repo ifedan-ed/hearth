@@ -34,6 +34,10 @@ const TalkSealedType = "hearth-talk-encrypted"
 // people can take part in those of others.
 const TalkCallsType = "hearth-talk-calls"
 
+// TalkExpiryType is another: this server takes away the messages of its
+// copies when they expire.
+const TalkExpiryType = "hearth-talk-expiry"
+
 // callsAddress is a name and perhaps a port, and nothing else.
 var callsAddress = regexp.MustCompile(`^wss://([a-z0-9-]+\.)+[a-z][a-z0-9-]*(:[0-9]{1,5})?$`)
 
@@ -123,7 +127,7 @@ func (s *Service) Document(old bool) Discovery {
 		d.ResourceTypes = append(d.ResourceTypes, ResourceType{Name: name, ShareTypes: []string{"user"}, Protocols: protocols})
 	}
 	if s.talk && !old {
-		protocols := map[string]any{TalkType: "/ocm/talk", TalkSealedType: "/ocm/talk"}
+		protocols := map[string]any{TalkType: "/ocm/talk", TalkSealedType: "/ocm/talk", TalkExpiryType: "/ocm/talk"}
 		if s.calls {
 			protocols[TalkCallsType] = "/ocm/talk"
 		}

@@ -102,10 +102,10 @@ const sharedFiles = "/files/shared"
 // onlyHere says whether a message holds something of this server alone,
 // which nobody elsewhere could open: a card of something in Hearth but a
 // file shared with everybody in the chat, a poll, a sticker of this
-// server's packs, a notice of anything but a call.
+// server's packs, a notice farNotice does not name.
 func onlyHere(kind int16, payload []byte) bool {
 	if kind == KindNotice {
-		return !callNotice(payload)
+		return !farNotice(payload)
 	}
 	top := object(payload)
 	var c farCard
@@ -115,12 +115,22 @@ func onlyHere(kind int16, payload []byte) bool {
 	return top["poll"] != nil || object(top["sticker"]) != nil
 }
 
+// farNotice says whether a notice goes to other servers: a call's, or how
+// long messages stay.
+func farNotice(payload []byte) bool { return callNotice(payload) || noticeOf(payload) == "expiry" }
+
 // callNotice says whether a notice is a call's: its first, or a new key.
 func callNotice(payload []byte) bool {
+	n := noticeOf(payload)
+	return n == "call" || n == "callkey"
+}
+
+func noticeOf(payload []byte) string {
 	var n struct {
 		Notice string `json:"notice"`
 	}
-	return json.Unmarshal(payload, &n) == nil && (n.Notice == "call" || n.Notice == "callkey")
+	_ = json.Unmarshal(payload, &n)
+	return n.Notice
 }
 
 // farOut is a payload written by from (an address; "" for a guest, a bot)

@@ -192,7 +192,8 @@ WITH r AS (
     INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words, created_at, expires_at)
     SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs, sqlc.narg(words)::text, coalesce(sqlc.narg(at)::timestamptz, now()),
            CASE WHEN @kind::smallint = 1 THEN least(
-               CASE WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) END,
+               -- In a copy of another server's chat, when its host says.
+               CASE WHEN @at_seq::bigint > 0 THEN sqlc.narg(expires)::timestamptz WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) END,
                (SELECT rt.expires_at FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND @ref::bigint > 0)) END
     FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num

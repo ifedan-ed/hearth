@@ -3,8 +3,8 @@
 -- name: TalkSetExpiry :exec
 UPDATE talk_rooms SET expire_secs = $2 WHERE id = $1;
 
--- Whether a chat's messages expire or did: people of other servers are not
--- added to it, their servers would keep what goes here.
+-- Whether a chat's messages expire or did: people of a server that would
+-- keep what goes here are not added to it.
 -- name: TalkExpires :one
 SELECT (r.expire_secs > 0 OR r.expired > 0 OR EXISTS (
     SELECT 1 FROM talk_messages m WHERE m.room_id = r.id AND m.expires_at IS NOT NULL))::boolean
@@ -15,7 +15,7 @@ FROM talk_rooms r WHERE r.id = $1;
 -- name: TalkFilesWith :exec
 UPDATE talk_attachments a SET expires_at = m.expires_at FROM talk_messages m
 WHERE m.room_id = @room_id AND m.seq = @seq AND m.sender_id = @sender_id::bigint AND m.kind = 1
-  AND a.room_id = m.room_id AND a.uploader_id = @sender_id::bigint AND a.id = ANY(@files::bigint[]);
+  AND a.room_id = m.room_id AND a.host_id = 0 AND a.uploader_id = @sender_id::bigint AND a.id = ANY(@files::bigint[]);
 
 -- The chats with messages whose time has come. What somebody under a legal
 -- hold wrote stays until they are released.
@@ -80,8 +80,25 @@ SELECT m.user_id, (r.expired + (SELECT count(*) FROM talk_removed g WHERE g.user
        (m.read_msgs + (SELECT count(*) FROM talk_messages x WHERE x.room_id = r.id AND x.kind = 0 AND x.ref = 0 AND x.seq > m.read_seq AND x.num > m.read_msgs) >= r.msgs)::boolean AS read
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.room_id = $1;
 
+-- A message of a chat another server numbers that had expired before it came
+-- here: only its place, as TalkExpire leaves one.
+-- name: TalkPutExpired :exec
+WITH r AS (
+    UPDATE talk_rooms tr SET last_seq = @seq, msgs = greatest(@num::bigint, tr.msgs + 1), expired = tr.expired + 1
+    WHERE tr.id = @room_id AND tr.host <> '' AND tr.last_seq < @seq RETURNING tr.id
+)
+INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, gen, body, num, created_at)
+SELECT r.id, @seq, 0, @client_id, 0, 0, ''::bytea, @num::bigint, @at FROM r ON CONFLICT DO NOTHING;
+
+-- Copies of another server's files, a day after they were fetched: what is
+-- opened again is fetched again, while that server still has it.
+-- name: TalkExpireCopies :exec
+UPDATE talk_attachments a SET data = ''::bytea, expires_at = NULL
+WHERE a.host_id <> 0 AND a.expires_at IS NOT NULL AND a.expires_at <= now()
+  AND NOT EXISTS (SELECT 1 FROM legal_holds h WHERE h.user_id = a.uploader_id);
+
 -- Files whose time has come; a held person's stay.
 -- name: TalkExpireFiles :execrows
 DELETE FROM talk_attachments a
-WHERE a.expires_at IS NOT NULL AND a.expires_at <= now()
+WHERE a.host_id = 0 AND a.expires_at IS NOT NULL AND a.expires_at <= now()
   AND NOT EXISTS (SELECT 1 FROM legal_holds h WHERE h.user_id = a.uploader_id);

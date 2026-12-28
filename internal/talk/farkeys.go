@@ -527,6 +527,13 @@ func (s *Service) takeSealed(ctx context.Context, r store.TalkRoom, u farUpdate)
 			if m.Seq <= has.Seq {
 				continue
 			}
+			if m.gone() {
+				has.Seq = m.Seq
+				if err := takeGone(ctx, q, r.ID, m); err != nil {
+					return err
+				}
+				continue
+			}
 			got, err := s.takeSealedMessage(ctx, q, r, number, m, n, last)
 			if err != nil {
 				return err
@@ -674,7 +681,7 @@ func (s *Service) takeSealedMessage(ctx context.Context, q *store.Queries, r sto
 	}
 	at := m.At
 	row, err := q.TalkSend(ctx, store.TalkSendParams{RoomID: r.ID, Gen: h.Generation, SenderID: from, ClientID: h.Client, Kind: h.Kind, Ref: h.Ref,
-		Body: m.Body, System: true, AtSeq: m.Seq, AtNum: m.Num, At: &at})
+		Body: m.Body, System: true, AtSeq: m.Seq, AtNum: m.Num, At: &at, Expires: m.Expires})
 	if db.NotFound(err) {
 		return nil, nil
 	}

@@ -1997,7 +1997,8 @@ WITH r AS (
     INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words, created_at, expires_at)
     SELECT $5, r.last_seq, $4, $11, $2::smallint, $3::bigint, $9, $12, r.msgs, $13::text, coalesce($8::timestamptz, now()),
            CASE WHEN $2::smallint = 1 THEN least(
-               CASE WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) END,
+               -- In a copy of another server's chat, when its host says.
+               CASE WHEN $6::bigint > 0 THEN $14::timestamptz WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) END,
                (SELECT rt.expires_at FROM talk_messages rt WHERE rt.room_id = $5 AND rt.seq = $3::bigint AND $3::bigint > 0)) END
     FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
@@ -2058,6 +2059,7 @@ type TalkSendParams struct {
 	ClientID []byte
 	Body     []byte
 	Words    *string
+	Expires  *time.Time
 }
 
 type TalkSendRow struct {
@@ -2128,6 +2130,7 @@ func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow
 		arg.ClientID,
 		arg.Body,
 		arg.Words,
+		arg.Expires,
 	)
 	var i TalkSendRow
 	err := row.Scan(
