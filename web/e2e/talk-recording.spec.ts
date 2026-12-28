@@ -139,7 +139,7 @@ test('a Standard group\'s call is recorded into its owner\'s Files and linked in
   // Stopped after a while, the lock is back; recorded again, it goes.
   await a.page.waitForTimeout(6_000)
   await call(a.page).getByRole('button', { name: 'Stop recording' }).click()
-  for (const p of [a.page, b.page]) await expect(lock(p)).toBeVisible({ timeout: 45_000 })
+  for (const p of [a.page, b.page]) await expect(lock(p)).toBeVisible({ timeout: 10_000 })
   await shot(b.page, info, 'tr2-stopped')
   await record.click()
   for (const p of [a.page, b.page]) await expect(recorded(p)).toBeVisible({ timeout: 45_000 })

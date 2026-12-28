@@ -566,7 +566,7 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
         ) : !view.me ? (
           <GuestName base={base} onJoined={(s) => (localStorage.setItem(keyOf(token), s.token), setGuest(s.token))} />
         ) : turnedAway ? (
-          <p className="meet-ended" role="status">You were not let into this meeting</p>
+          <p className="meet-ended" role="status">{gone ? 'You were removed from this meeting' : 'You were not let into this meeting'}</p>
         ) : status ? (
           <div className="meet-form">
             <p className="meet-waiting" role="status"><span className="meet-spinner" aria-hidden="true" />{status === 'lobby' ? 'Waiting for someone to let you in' : `Opening ${providerName(view.provider)}`}</p>

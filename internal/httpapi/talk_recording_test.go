@@ -267,7 +267,7 @@ func TestTalkRecordingEncrypted(t *testing.T) {
 }
 
 func TestTalkRecordingInMeeting(t *testing.T) {
-	e, _, rec := recorderEnv(t, 2)
+	e, lk, rec := recorderEnv(t, 2)
 	a, b, c := newTalker(t, e, "alice"), newTalker(t, e, "bob"), newTalker(t, e, "carol")
 	e.setProfile("bob", "Bob Member", "bob@example.org")
 	cals := must(t, a.do("GET", "/api/v1/pim/collections?kind=calendar", nil), 200).body["collections"].([]any)
@@ -292,12 +292,34 @@ func TestTalkRecordingInMeeting(t *testing.T) {
 		t.Fatal("recording offered to a visitor")
 	}
 	must(t, c.do("POST", at, nil), 403)
+	// An interview's room is not recorded, not even by its organiser.
+	interview := func(is bool) {
+		if _, err := e.app.Pool.Exec(t.Context(), `UPDATE talk_meetings SET interview = $1`, is); err != nil {
+			t.Fatal(err)
+		}
+	}
+	interview(true)
+	must(t, a.do("POST", at, nil), 403)
+	if v := must(t, e.client().do("GET", meet, nil), 200).body; v["recording"] == true {
+		t.Fatalf("an interview's visitor reads that it may be recorded: %v", v)
+	}
+	interview(false)
 	// Bob lets people in, so he may record; the video is Alice's.
 	must(t, b.do("POST", at, nil), 204)
 	if j := must(t, e.client().do("POST", "/api/v1/talk/recorder", map[string]any{"token": recorderToken(fmt.Sprintf("hearth-call-%d", id), true, lkSecret)}), 200).body; j["key"] != nil {
 		t.Fatal("a meeting's call has no media key", j)
 	}
 	rec.finish(t, "EG_1", []byte("\x00\x00\x00\x18ftypmp42 meeting"))
+	// The recorder is taken out of the room, so the word Recording goes.
+	if st := hook(t, e.client(), lkSecret, fmt.Sprintf(`{"event":"egress_ended","egressInfo":{"egressId":"EG_1","roomName":"hearth-call-%d"}}`, id)); st != 204 {
+		t.Fatalf("webhook: %d", st)
+	}
+	lk.mu.Lock()
+	removed := fmt.Sprint(lk.removed)
+	lk.mu.Unlock()
+	if removed != fmt.Sprintf("[hearth-call-%d/EG_1]", id) {
+		t.Fatalf("removed from LiveKit: %s", removed)
+	}
 	runRecordings(t, e)
 	if got := recordedFiles(t, e, files.User{ID: a.p.User, Username: "alice"}); len(got) != 1 || !strings.HasPrefix(got[0], "Planning ") {
 		t.Fatalf("the organiser's recordings: %v", got)

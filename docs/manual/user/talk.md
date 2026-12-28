@@ -783,7 +783,7 @@ Breakout rooms are not recorded. When everybody has gone to one, the
 recording ends; select Record again when they are back.
 
 Calls in Encrypted chats have no Record: the server cannot see or hear
-them.
+them. Interviews have none either.
 
 If the server is already recording as many calls as it can, Hearth says
 so. Try again when one has ended.

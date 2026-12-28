@@ -487,6 +487,11 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 	if err != nil {
 		return err
 	}
+	// The recorder's browser is gone without a goodbye: LiveKit would keep
+	// it, and the word Recording, in the call for another 20 s.
+	if h.Event == "egress_ended" && h.Egress.ID != "" {
+		return s.d.LiveKit.remove(ctx, h.Egress.Room, h.Egress.ID)
+	}
 	if h.Room == nil {
 		return nil
 	}

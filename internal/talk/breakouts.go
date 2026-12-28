@@ -210,8 +210,9 @@ func (s *Service) MeetingCallSide(ctx context.Context, token string, v Visitor, 
 		return CallSide{}, ErrNoCall
 	}
 	hosts := append([]int64{m.OwnerID}, m.Invitees...)
+	// Interviews are not recorded (docs/interviews-plan.md).
 	return CallSide{call: row, me: v.identity(), name: v.Name, host: invited(m, v), meeting: true, hosts: hosts,
-		rec: recordingOf{may: invited(m, v), owner: m.OwnerID, meeting: &m.ID, title: m.Title}}, nil
+		rec: recordingOf{may: invited(m, v) && !m.Interview, owner: m.OwnerID, meeting: &m.ID, title: m.Title}}, nil
 }
 
 // BreakoutState is the call's breakout rooms as the asker sees them. A

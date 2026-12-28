@@ -540,7 +540,7 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 		} else if !db.NotFound(err) {
 			return MeetingView{}, err
 		}
-		out.Recording = s.RecorderOn()
+		out.Recording = s.RecorderOn() && !m.Interview
 		if out.DialIn, err = s.dialInOf(ctx, q, m.ID); err != nil {
 			return MeetingView{}, err
 		}

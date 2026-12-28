@@ -191,6 +191,12 @@ func (tk *talker) notice(t *testing.T, room int64, gen int32, ref int64, payload
 func hookAs(t *testing.T, c *client, secret, event string, call, user int64) int {
 	t.Helper()
 	body := fmt.Sprintf(`{"event":%q,"room":{"name":"hearth-call-%d"},"participant":{"identity":"%d"},"id":"EV_1","createdAt":"%d"}`, event, call, user, time.Now().Unix())
+	return hook(t, c, secret, body)
+}
+
+// hook sends Hearth a webhook as LiveKit does.
+func hook(t *testing.T, c *client, secret, body string) int {
+	t.Helper()
 	sum := sha256.Sum256([]byte(body))
 	tok, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"iss": lkKey, "exp": time.Now().Add(time.Minute).Unix(),
 		"sha256": base64.StdEncoding.EncodeToString(sum[:])}).SignedString([]byte(secret))

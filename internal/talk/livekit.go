@@ -200,6 +200,11 @@ type hook struct {
 	Participant *struct {
 		Identity string `json:"identity"`
 	} `json:"participant"`
+	// Egress is the recording an egress_ event is about (recording.go).
+	Egress struct {
+		ID   string `json:"egressId"`
+		Room string `json:"roomName"`
+	} `json:"egressInfo"`
 }
 
 // readHook checks a webhook's signature (signed) and reads it.
@@ -237,7 +242,11 @@ func (l *LiveKit) removeParticipant(ctx context.Context, call, user int64) error
 
 // removeFrom takes someone out of one LiveKit room (a breakout room too).
 func (l *LiveKit) removeFrom(ctx context.Context, room string, user int64) error {
-	_, err := l.twirp(ctx, "RemoveParticipant", room, map[string]string{"room": room, "identity": strconv.FormatInt(user, 10)})
+	return l.remove(ctx, room, strconv.FormatInt(user, 10))
+}
+
+func (l *LiveKit) remove(ctx context.Context, room, identity string) error {
+	_, err := l.twirp(ctx, "RemoveParticipant", room, map[string]string{"room": room, "identity": identity})
 	return err
 }
 
