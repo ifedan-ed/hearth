@@ -473,6 +473,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerTableImports()
 	s.registerArchives()
 	s.registerOffice()
+	s.registerOfficeMentions()
 	s.registerReader()
 	s.registerSigning()
 	s.registerPDF()

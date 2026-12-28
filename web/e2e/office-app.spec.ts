@@ -1,9 +1,8 @@
 // Office's screen inside the native apps (lib/inApp.ts) at phone width:
 // the app's own top bar already shows the file's name and the way back,
-// so the page draws neither its name line nor the "Best on a computer"
-// note under it, and the engine's own header (its blue bar over the
-// document) leaves the name out too: the name is seen once. In a phone's
-// browser both stay as they were: back, the name and the note on
+// so the page does not draw its name line, and the engine's own header
+// (its blue bar over the document) leaves the name out too: the name is
+// seen once. In a phone's browser both stay: back and the name on
 // Hearth's bar, the name in the engine's. The bar still comes back in the
 // app when it has a step to offer (Edit on a document opened to read).
 //
@@ -79,7 +78,6 @@ test.describe('in the native app', () => {
     // The app's bar reads the page's title for its own name line.
     await expect(page).toHaveTitle(`${NAME} - Hearth`)
     expect(await visibleNames(page), 'the name is not drawn again under the app bar').toBe(0)
-    await expect(page.getByText('Best on a computer')).toHaveCount(0)
     await expect(page.locator('.office-bar')).toHaveCount(0)
     // The editor starts at the top of the view, under the app's bar.
     expect((await page.locator('.office-stage').boundingBox())!.y).toBeLessThanOrEqual(1)
@@ -98,8 +96,8 @@ test.describe('in the native app', () => {
   })
 })
 
-test("in a phone's browser the bar stays: the name and the note", async ({ page, baseURL }, info) => {
-  test.skip(!/phone|iphone/.test(info.project.name), 'the note shows on phones only')
+test("in a phone's browser the bar stays, with the name", async ({ page, baseURL }, info) => {
+  test.skip(!/phone|iphone/.test(info.project.name), 'a phone only')
   const who = unique(info, 'ofb')
   const file = await setUp(baseURL!, who)
   const asked = await opened(page, file)
@@ -110,7 +108,6 @@ test("in a phone's browser the bar stays: the name and the note", async ({ page,
   // A browser's open keeps the engine's name: nothing asks it away.
   expect(asked.length).toBeGreaterThan(0)
   expect(asked.some((b) => 'app' in b), 'a browser does not say it is the app').toBe(false)
-  await expect(page.getByText('Best on a computer')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Back to files' })).toBeVisible()
   expect(await visibleNames(page)).toBe(1)
   await shot(page, info, 'office-app-03-browser')

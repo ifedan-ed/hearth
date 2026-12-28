@@ -38,7 +38,7 @@ for old in "$root"/server.*; do
   rm -rf "$old"
 done
 work=$(mktemp -d "$root/server.XXXXXX")
-trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-} ${archivebox_pid:-} ${telegram_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
+trap '[ -z "${recorder:-}" ] || docker rm -f "$recorder" >/dev/null 2>&1; rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-} ${archivebox_pid:-} ${telegram_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
 go build -o "$work/hearth" ./cmd/hearth
 # The jail, beside the binary as in the image (cmd/hearth-jail): it
 # confines Typst and sets every engine's limits before it starts.
@@ -131,6 +131,27 @@ YAML
   # signalling, where the pages come in.
   export CALLS_LIVEKIT_URL=ws://127.0.0.1:${E2E_CALLS_RELAY_PORT:-$E2E_CALLS_PORT} CALLS_LIVEKIT_API_URL=http://127.0.0.1:$E2E_CALLS_PORT
   export CALLS_LIVEKIT_KEY=e2e-calls CALLS_LIVEKIT_SECRET=$E2E_CALLS_SECRET
+  # E2E_RECORDER=1 (web/recorder.config.ts): calls recorded by LiveKit's
+  # real recorder, the deploy's image, in a container on the host's network
+  # as deployed (web/e2e/talk-recording.spec.ts). It writes as a user of its
+  # own in the shared folder, which is open to it.
+  if [ "${E2E_RECORDER:-}" = 1 ]; then
+    mkdir "$work/recordings"
+    chmod 777 "$work/recordings"
+    recorder=hearth-e2e-recorder-$E2E_RECORDER_PORT
+    docker rm -f "$recorder" >/dev/null 2>&1 || true
+    docker run -d --name "$recorder" --network host -v "$work/recordings:$work/recordings" -e EGRESS_CONFIG_BODY="
+api_key: e2e-calls
+api_secret: $E2E_CALLS_SECRET
+ws_url: ws://127.0.0.1:$E2E_CALLS_PORT
+insecure: true
+redis: $calls_redis
+template_port: $E2E_RECORDER_PORT
+cpu_cost: {room_composite_cpu_cost: 0.1, max_cpu_utilization: 1}
+logging: {level: info}
+" "$(sed -n 's/^FROM //p' deploy/egress/Dockerfile)" >/dev/null
+    export CALLS_RECORDINGS_DIR=$work/recordings
+  fi
 fi
 # The real LiteLLM, when a key file for it is given: Dictate's tests
 # (e2e/dictate.spec.ts, a few seconds of speech) and search by meaning.

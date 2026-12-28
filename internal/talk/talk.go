@@ -72,6 +72,9 @@ type Deps struct {
 	Xkcd XkcdSite
 	// LiveKit carries calls (calls.go); nil: no calls on this server.
 	LiveKit *LiveKit
+	// Recorder: LiveKit's recorder is set up, so hosts may record their
+	// calls (recording.go); nil: they cannot.
+	Recorder *Recorder
 	// PlugNmeet only handles meetings whose organiser selected this connection.
 	PlugNmeet     *plugnmeet.Service
 	BigBlueButton *bigbluebutton.Service

@@ -1,8 +1,10 @@
 // The Office API as the screens use it (internal/office).
 import { api, type Schemas } from '../../api/client'
 import { inApp } from '../../lib/inApp'
+import type { Place } from './place'
 
 export type OfficeSession = Schemas['OfficeSession']
+export type Mentioned = Schemas['Mentioned']
 export type Kind = 'document' | 'spreadsheet' | 'presentation'
 export type RepairResult = Schemas['OfficeRepairOutputBody']
 
@@ -11,8 +13,8 @@ export const officeApi = {
   // leaves the file's name out (internal/office, OpenRequest.App), as the
   // app's bar shows it. A fact of the page, so every open says it, the
   // early one Files starts (early.ts) as well as the editor's.
-  open: (fileId: number, mode: 'edit' | 'view', phone: boolean, dark: boolean, page = false) =>
-    api<OfficeSession>('POST', '/office/open', { fileId, mode, phone, dark, ...(page ? { page } : {}), ...(inApp ? { app: true } : {}) }),
+  open: (fileId: number, mode: 'edit' | 'view', phone: boolean, dark: boolean, page = false, at?: Place) =>
+    api<OfficeSession>('POST', '/office/open', { fileId, mode, phone, dark, at, ...(page ? { page } : {}), ...(inApp ? { app: true } : {}) }),
   openLink: (token: string, path: string, mode: 'edit' | 'view', visitor: string, name: string, phone: boolean, dark: boolean) =>
     api<OfficeSession>('POST', `/public/${encodeURIComponent(token)}/office/open`, { path, mode, visitor, name, phone, dark }),
   create: (folder: string, kind: Kind, name: string, templateId?: number) =>
@@ -21,6 +23,9 @@ export const officeApi = {
   // A picture of the person's, as a data: address the engine puts in the
   // document.
   picture: (id: number, signal?: AbortSignal) => api<Schemas['OfficePictureOutputBody']>('GET', `/office/pictures/${id}`, undefined, { signal }),
+  // People to offer after an @ in a comment, and those a comment names.
+  people: (file: number, q: string) => api<Schemas['OfficePeopleOutputBody']>('GET', `/office/files/${file}/people?q=${encodeURIComponent(q)}`),
+  mention: (file: number, addresses: string[], comment: string) => api<Mentioned>('POST', `/office/files/${file}/mentions`, { addresses, comment }),
   repair: (file: number) => api<RepairResult>('POST', '/office/repair', { file }),
 }
 

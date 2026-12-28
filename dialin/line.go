@@ -38,6 +38,7 @@ type line struct {
 	// the call's voices in the waiting room by their track's id there.
 	call    *lksdk.Room
 	toCall  *lksdk.LocalTrack
+	joining bool // a Speak under way
 	mirrors map[string]*lksdk.LocalTrackPublication
 }
 
@@ -173,17 +174,10 @@ func (l *line) Bridge(ctx context.Context, j Join) (<-chan struct{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	voice, err := opusTrack()
-	if err == nil {
-		_, err = call.LocalParticipant.PublishTrack(voice, &lksdk.TrackPublicationOptions{Name: "phone", Source: livekit.TrackSource_MICROPHONE})
-	}
-	if err != nil {
-		call.Disconnect()
-		return nil, err
-	}
 	l.mu.Lock()
-	l.call, l.toCall, l.mirrors = call, voice, map[string]*lksdk.LocalTrackPublication{}
+	l.call, l.mirrors = call, map[string]*lksdk.LocalTrackPublication{}
 	l.mu.Unlock()
+	l.Speak()
 	// Voices in the call before this one came: subscribed now.
 	for _, rp := range call.GetRemoteParticipants() {
 		for _, p := range rp.TrackPublications() {
@@ -193,6 +187,41 @@ func (l *line) Bridge(ctx context.Context, j Join) (<-chan struct{}, error) {
 		}
 	}
 	return over, nil
+}
+
+// Speak puts the caller's voice into the call: as they come in, and again
+// once a host muted them, or took the microphone from the call's others
+// and gave it back. LiveKit answers nothing while the call's host lets them
+// not speak, so it is tried beside the call they already hear.
+func (l *line) Speak() {
+	l.mu.Lock()
+	call := l.call
+	if call == nil || l.joining {
+		l.mu.Unlock()
+		return
+	}
+	if sent, ok := call.LocalParticipant.GetTrackPublication(livekit.TrackSource_MICROPHONE).(*lksdk.LocalTrackPublication); ok {
+		l.mu.Unlock()
+		sent.SetMuted(false)
+		return
+	}
+	l.joining = true
+	l.mu.Unlock()
+	go func() {
+		voice, err := opusTrack()
+		if err == nil {
+			_, err = call.LocalParticipant.PublishTrack(voice, &lksdk.TrackPublicationOptions{Name: "phone", Source: livekit.TrackSource_MICROPHONE})
+		}
+		if err != nil {
+			l.log.Info("dialin: the caller's voice is not in the call", "err", err)
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.joining = false
+		if err == nil && l.call == call {
+			l.toCall = voice
+		}
+	}()
 }
 
 // mirror sends one voice of the call into the waiting room.

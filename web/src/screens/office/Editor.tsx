@@ -7,22 +7,23 @@
 // are the editor's own, in the document: the details pane leaves Hearth's
 // out for Office files (screens/files/Details.tsx, paneSections).
 import { inApp } from '../../lib/inApp'
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { goBack, readdress } from '../../lib/router'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { goBack, readdress, useSearch } from '../../lib/router'
 import { useBackLabel } from '../../shell/back'
 import type { ScreenProps } from '../../shell/modules'
 import { AppFrame } from '../../ui/layout'
 import { NoAccess } from '../../shell/noaccess'
-import { IconButton, ErrorText, Button, PhoneNote } from '../../ui/ui'
+import { IconButton, ErrorText, Button } from '../../ui/ui'
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { SendFile } from '../files/SendFile'
 import { currentBoot } from '../../lib/boot'
 import { useTitle } from '../../lib/title'
-import { isDark, isPhone, type OfficeSession } from './api'
+import { isDark, isPhone, officeApi, type OfficeSession } from './api'
 import { preconnect, take } from './early'
 import { OfficeFrame } from './Frame'
+import { placeIn, type Place } from './place'
 import { claim, forget, type Claimed } from './standby'
 import '../files/files.css'
 import './office.css'
@@ -33,6 +34,11 @@ const LinkedFile = lazy(() => import('../files/LinkedFile'))
 
 export default function Editor({ path }: ScreenProps) {
   const id = Number(path.split('/')[2])
+  // The place the address names, while the address is this document's.
+  const search = useSearch()
+  const at = useRef<Place>(undefined)
+  if (location.pathname === path) at.current = placeIn(search)
+  const place = at.current
   // No Office for this person (an old link, or it was switched off): Files'
   // viewer shows what it can of the document, and closes to where it was
   // opened from, else into its folder.
@@ -41,10 +47,13 @@ export default function Editor({ path }: ScreenProps) {
   }
   // A screen of its own for each document: the apps' kept page goes from one
   // to the next (lib/inApp.ts), and the last one's name is not the next one's.
-  return <Document key={id} id={id} />
+  // A mention's link opens it again at the comment, also over the document.
+  return <Document key={id + (place ? place.type + place.data : '')} id={id} place={place} />
 }
 
-function Document({ id }: { id: number }) {
+function Document({ id, place }: { id: number; place?: Place }) {
+  // One for the screen's life (its key).
+  const [at] = useState(place)
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view') === '1')
   const [session, setSession] = useState<OfficeSession | null>(null)
   // The editor kept ready while the person was in Files, when it was kept
@@ -65,13 +74,15 @@ function Document({ id }: { id: number }) {
     setFailed(false)
     // The engine's connection opens while Hearth answers the open.
     preconnect(currentBoot()?.office?.origin)
-    take(id, view ? 'view' : 'edit', isPhone(), isDark()).then(
+    const mode = view ? 'view' : 'edit'
+    const opening = at ? officeApi.open(id, mode, isPhone(), isDark(), false, at) : take(id, mode, isPhone(), isDark())
+    opening.then(
       (s) => {
         if (!live) return
         // An editor kept ready for something else (another type, reading,
-        // still loading) is dropped: two editors would share the person's
+        // still loading, or at a place in the document) is dropped: two editors would share the person's
         // memory and processor, and Files keeps a new one ready.
-        const kept = claim(s)
+        const kept = at ? null : claim(s)
         if (!kept) forget()
         setStandby(kept)
         setSession(s)
@@ -80,7 +91,7 @@ function Document({ id }: { id: number }) {
       (e) => { if (live) setError(e) },
     )
     return () => { live = false }
-  }, [id, view])
+  }, [id, view, at])
   useTitle(name)
 
   const folder = session ? routeOf(parent(session.path)) : '/files'
@@ -96,8 +107,8 @@ function Document({ id }: { id: number }) {
     }
   }
   // In a native app (lib/inApp.ts) the app's own top bar has the way back
-  // and the file's name (from the page's title), so this bar's name and
-  // its "Best on a computer" note would only repeat it on a second line.
+  // and the file's name (from the page's title), so this bar's name
+  // would only repeat it on a second line.
   // There the bar shows only for a step the app's bar lacks: Edit on a
   // document opened to read, Repair a copy after a failed load. Versions
   // and Share stay reachable from the editor's own File menu (onVersions,
@@ -118,7 +129,6 @@ function Document({ id }: { id: number }) {
           {!inApp && <IconButton icon="back" label={backWords} onClick={back} />}
           {!inApp && <span className="office-name" title={name}>{name}</span>}
           {session?.mode === 'view' && <span className="office-badge">{session.secure ? 'Secure view' : 'Read only'}</span>}
-          {!inApp && session?.mode === 'edit' && <PhoneNote />}
           <span className="office-spacer" />
           {/* Named on the button itself: office.css hides the words on a
               phone, and the icon alone has no name. */}

@@ -1,0 +1,30 @@
+/* A call's reactions (Reactions.tsx): the row of emoji over its button, and
+   a reaction as it rises over a tile. */
+.call-react { position: relative; display: inline-flex; }
+.call-emoji {
+  position: absolute; z-index: 5; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: flex; padding: 4px;
+  background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: var(--radius-pill); box-shadow: var(--shadow-16);
+}
+.call-emoji button {
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: var(--font-size-600); line-height: 1; cursor: pointer;
+}
+.call-emoji button:is(:hover, :focus-visible) { background: var(--surface-2); }
+.call-reaction {
+  position: absolute; z-index: 1; right: 8px; bottom: 8px; font-size: 40px; line-height: 1; pointer-events: none; /* raw: a picture over the video, not text */
+  animation: call-reaction 4s ease-out both; /* raw: as long as it is shown (reactions.ts) */
+}
+.call-tile.small .call-reaction { font-size: 28px; } /* raw: as above, on a tile of the strip */
+@keyframes call-reaction {
+  from { opacity: 0; transform: translateY(24px) scale(.6); }
+  10%, 80% { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-16px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-reaction { animation: none; }
+}
+/* On a phone the button may stand at either edge: the row is over the bar. */
+@media (max-width: 720px) {
+  .call-controls { position: relative; }
+  .call-react { position: static; }
+  .call-emoji { bottom: 100%; }
+}

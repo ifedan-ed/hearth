@@ -1,0 +1,13 @@
+/* A host's people panel (People.tsx): a breakout rooms panel (extras.css)
+   with a line for each setting and each person. */
+.call-people-count { margin-left: 4px; color: var(--muted); font-size: var(--font-size-300); font-weight: 400; }
+.call-people-head { margin: 0 0 4px; font-size: var(--font-size-300); font-weight: 600; }
+.call-use { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: var(--font-size-300); }
+.call-panel-body > .actions { margin: 8px 0 16px; }
+.call-people { list-style: none; margin: 0 0 16px; padding: 0; }
+.call-people li { display: flex; align-items: center; gap: 4px; min-height: 48px; border-bottom: 1px solid var(--border); }
+.call-people li:last-child { border-bottom: 0; }
+.call-person { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.call-person .call-room-name { flex: none; }
+.call-person-more { color: var(--muted); font-size: var(--font-size-200); }
+.call-person-more > span { font-variant-numeric: tabular-nums; }

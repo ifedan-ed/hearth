@@ -1000,6 +1000,9 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	// Readers of a library under content approval open its documents as
 	// approved.
 	a.Office.SetApproved(a.Spaces)
+	// Mentions in documents' comments, and where a copy goes.
+	a.Office.SetMentions(a.Users, a.notes)
+	a.Office.SetHub(a.Hub)
 	a.Watermarks = watermark.New(a.PDF, a.Images)
 	// The sharing policy's watermark opens documents in secure view (O5).
 	a.Office.SetPolicy(a.PolicyCache)
@@ -1141,7 +1144,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		}
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
 			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet,
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Recorder: recorderOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet,
 			BigBlueButton: a.BigBlueButton, Jitsi: a.Jitsi, Grants: a.Conferences, Conferences: a.ConferenceRooms,
 			Links:  linkfetch.New(cfg.Files.LinkAllowPrivate),
 			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log,
@@ -1657,6 +1660,16 @@ func (a *App) registerTalkJobs() {
 		}
 		return err
 	}})
+	// The recordings of Talk's calls (internal/talk recording.go), only
+	// with a recorder set up.
+	if a.Talk.RecorderOn() {
+		a.Jobs.Register(jobs.Kind{Name: talk.RecordingsKind, Every: time.Minute, Timeout: recordingsJobTimeout, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.RunCallRecordings(ctx)
+		}})
+		a.Jobs.Register(jobs.Kind{Name: talk.RecordingsForgetKind, Every: time.Hour, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.Talk.ForgetRecordings(ctx)
+		}})
+	}
 	// LiveKit's SIP trunk and dispatch rule for phone dial-in kept as the
 	// settings say, each minute (dialin.go): set up again after LiveKit's
 	// Redis lost them, or removed until cleanup succeeds. Once off
@@ -1963,4 +1976,12 @@ func livekitOf(c config.Calls) *talk.LiveKit {
 		return nil
 	}
 	return &talk.LiveKit{URL: c.URL, APIURL: c.APIURL, Key: c.Key, Secret: c.Secret}
+}
+
+// recorderOf is LiveKit's recorder from the settings; nil without one.
+func recorderOf(c config.Calls) *talk.Recorder {
+	if c.RecordingsDir == "" {
+		return nil
+	}
+	return &talk.Recorder{Dir: c.RecordingsDir, Max: c.RecordingsMax}
 }

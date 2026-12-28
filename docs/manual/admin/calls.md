@@ -2,8 +2,9 @@
 
 Talk is Hearth's chat. Messages are encrypted on people's devices, and
 the server stores only sealed bytes. Voice and video calls in Talk run
-through a LiveKit server of your own, with media encrypted end to end
-under a key kept in the chat.
+through a LiveKit server of your own, with media encrypted under a key
+kept in the chat: end to end in an Encrypted chat, while the server can
+read a Standard chat's key.
 
 This page covers:
 
@@ -14,7 +15,8 @@ This page covers:
 - installing LiveKit for calls, with TURN and the firewall;
 - checking that calls work;
 - calls with people on other servers;
-- phone dial-in to meetings.
+- phone dial-in to meetings;
+- recording calls.
 
 > Warning: Talk's encryption has not been reviewed by an outside party
 > yet.
@@ -292,7 +294,7 @@ redis:
 - `ips.includes` lists the server's public addresses; without it LiveKit
   also offers each of the host's other addresses.
 - `enabled_codecs` is LiveKit's list without `audio/red`. Calls in chats
-  are encrypted end to end, and LiveKit cannot strip redundant audio from
+  are encrypted in the browser, and LiveKit cannot strip redundant audio from
   encrypted audio: with it on, a browser in a call with the Hearth
   apps heard nothing from them.
 - A meeting of 50 cameras takes about 1.2 GB and 2.3 cores.
@@ -401,12 +403,111 @@ Hearth adds the other server's calls address to the page's security policy,
 only for the people who have a chat there. If your proxy sets a
 `Content-Security-Policy` of its own, that address must be allowed in it.
 
+## Recording calls
+
+Hosts can record Talk meetings and calls in Standard chats once LiveKit's
+recorder runs beside LiveKit. Calls in Encrypted chats are encrypted end
+to end and cannot be recorded. Without the recorder nobody sees Record.
+What people see is in [Recording a call](../user/talk.md#recording-a-call).
+
+The recorder opens the call in a browser of its own, shown as Hearth's
+speaker view, and writes an MP4 video of it at 1280 by 720. Hearth
+takes the finished video from the folder they share, saves it in Files
+and deletes the recorder's copy.
+
+One recording takes about one processor core and 0.7 GB of memory
+(measured with four people in the call), and between 0.5 and 1.4 GB of
+storage an hour. Waiting, the recorder uses about 30 MB of memory. Its
+image takes about 4 GB of disk.
+
+1. On the server, make the shared folder. Hearth's user (65532) owns it
+   and the recorder's group (0) can write in it:
+
+   ```sh
+   sudo install -d -o 65532 -g 0 -m 2770 data/recordings
+   ```
+
+2. Give Hearth the folder. In the
+   [quick start](quick-start.md#writing-the-compose-file), remove the
+   comment marks from `CALLS_RECORDINGS_DIR` and from the
+   `./data/recordings` line under `volumes`. In your own compose file add:
+
+   ```yaml
+   services:
+     hearth:
+       environment:
+         CALLS_RECORDINGS_DIR: /data/recordings
+       volumes:
+         - ./data/recordings:/data/recordings
+   ```
+
+   If you run background work apart, do the same for that container.
+
+3. Add the recorder. The example compose file has it in the compose
+   profile `recorder`:
+
+   ```yaml
+     hearth-recorder:
+       image: livekit/egress:v1.16.0
+       restart: unless-stopped
+       network_mode: host
+       profiles: [recorder]
+       environment:
+         EGRESS_CONFIG_BODY: |
+           api_key: hearth-calls
+           api_secret: ${CALLS_LIVEKIT_SECRET}
+           ws_url: ws://127.0.0.1:7895
+           redis:
+             address: 127.0.0.1:7899
+             password: ${CALLS_REDIS_PASSWORD}
+           cpu_cost:
+             room_composite_cpu_cost: 2
+       volumes:
+         - ./data/recordings:/data/recordings
+       depends_on:
+         hearth-livekit-valkey: { condition: service_healthy }
+       mem_limit: 4g
+       cpus: 4
+   ```
+
+4. Set `COMPOSE_PROFILES=calls,recorder` in `.env` (with `dialin` too if
+   you use it) and run `docker compose up -d`.
+
+- The recorder must reach Hearth at its public address and LiveKit at
+  `CALLS_LIVEKIT_URL`, as a browser does.
+- LiveKit and the recorder find each other through
+  `hearth-livekit-valkey`. A LiveKit without the `redis` part in
+  `livekit.yaml` cannot record.
+- The recorder needs no port opened.
+- Use the version `deploy/egress/Dockerfile` names for your Hearth
+  version.
+
+### Recording several calls at the same time
+
+One call is recorded at a time. To allow more, set
+[`CALLS_RECORDINGS_MAX`](configuration.md#calls_recordings_max), and give
+`hearth-recorder` 2 more `cpus` and 1 GB more `mem_limit` for each.
+
+### Checking recording
+
+Start a call in a Standard chat you own, select Record, wait for
+Recording at the top, talk, and leave. Within two minutes the video is
+in Files under Recordings.
+
+- The recorder is not answering: `hearth-recorder` is not running,
+  cannot reach LiveKit's Valkey, or has too few processors. It takes a
+  recording only while two of its processor cores are free.
+- Recording never shows: the recorder cannot open Hearth's address or
+  LiveKit's. `docker compose logs hearth-recorder` says which.
+- Could not be saved: the folder is not writable for the recorder or
+  Hearth, or the person's storage is full.
+
 ## Phone dial-in to meetings
 
 People can join a Talk meeting by phone: they call a number, enter the
 meeting's PIN, wait in the lobby as "Phone ···1234" (the last four
 digits of their number) until someone lets them in, then talk in the
-call. Meetings only; chats' calls are encrypted end to end and a phone
+call. Meetings only; chats' calls are encrypted on each device and a phone
 cannot join them.
 
 You need a SIP trunk from a telephone provider with at least one phone

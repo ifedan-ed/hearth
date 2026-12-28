@@ -807,6 +807,12 @@ type Calls struct {
 	// webhooks. Required with the URL; the secret at least 32 characters.
 	Key    string
 	Secret string
+	// CALLS_RECORDINGS_DIR: the folder LiveKit's recorder (Egress) writes
+	// recordings in, which Hearth reaches at the same path. Empty: Talk's
+	// calls are not recorded.
+	RecordingsDir string
+	// CALLS_RECORDINGS_MAX: how many calls are recorded at the same time.
+	RecordingsMax int
 }
 
 // Enabled says whether Passwords is set up.
@@ -1370,6 +1376,9 @@ func (r *reader) calls() Calls {
 		}
 	}
 	if set == 0 {
+		if r.str("CALLS_RECORDINGS_DIR", "") != "" {
+			r.fail("CALLS_RECORDINGS_DIR: set CALLS_LIVEKIT_URL, CALLS_LIVEKIT_API_URL, CALLS_LIVEKIT_KEY and CALLS_LIVEKIT_SECRET too")
+		}
 		return Calls{}
 	}
 	c := Calls{URL: strings.TrimRight(r.required("CALLS_LIVEKIT_URL"), "/"), APIURL: strings.TrimRight(r.required("CALLS_LIVEKIT_API_URL"), "/"),
@@ -1383,6 +1392,10 @@ func (r *reader) calls() Calls {
 	if len(c.Secret) < 32 {
 		r.fail("CALLS_LIVEKIT_SECRET: at least 32 characters")
 	}
+	if c.RecordingsDir = r.str("CALLS_RECORDINGS_DIR", ""); c.RecordingsDir != "" && !filepath.IsAbs(c.RecordingsDir) {
+		r.fail("CALLS_RECORDINGS_DIR: an absolute path")
+	}
+	c.RecordingsMax = r.int("CALLS_RECORDINGS_MAX", 1, 1, 100)
 	return c
 }
 

@@ -1,0 +1,15 @@
+/* Choosing a background (Background.tsx): small pictures in rows, the
+   chosen one ringed. */
+.backgrounds { min-width: 0; margin: 0; padding: 0; border: 0; text-align: left; }
+.backgrounds legend { padding: 0; margin-bottom: 8px; font-size: var(--font-size-300); color: var(--muted); }
+.background-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.background-tiles label { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; cursor: pointer; }
+.background-tiles input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.background-tiles img, .background-none, .background-blur { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-2); color: var(--text); }
+.background-blur { background: radial-gradient(circle at 25% 30%, var(--accent), transparent 60%), radial-gradient(circle at 80% 70%, var(--muted), transparent 60%), var(--surface-2); }
+.background-tiles input:checked + * { outline: 2px solid var(--accent); outline-offset: 1px; }
+.background-tiles input:focus-visible + * { outline: 3px solid var(--accent); outline-offset: 2px; }
+.background-name { overflow: hidden; font-size: var(--font-size-200); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.background-own { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.meet-form .background-own .btn { width: auto; }
+.ready-choice > .backgrounds { grid-column: 2 / -1; }

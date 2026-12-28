@@ -27,6 +27,7 @@ type fakeLine struct {
 	keys    chan byte
 	gone    chan struct{}
 	bridged int
+	spoke   int
 	// over: the bridge's end, closed by the test.
 	over chan struct{}
 }
@@ -53,6 +54,11 @@ func (l *fakeLine) Bridge(ctx context.Context, j Join) (<-chan struct{}, error) 
 	}
 	l.bridged++
 	return l.over, nil
+}
+func (l *fakeLine) Speak() {
+	l.mu.Lock()
+	l.spoke++
+	l.mu.Unlock()
 }
 func (l *fakeLine) Hangup(context.Context) {
 	l.mu.Lock()
@@ -150,6 +156,24 @@ func TestSessionPinWaitIn(t *testing.T) {
 	}
 	if l.hung {
 		t.Error("hung up on a caller who hung up")
+	}
+}
+
+// In the call *6 lets the caller speak again; no other key does anything.
+func TestSessionSpeaksAgain(t *testing.T) {
+	l := newFakeLine()
+	h := &fakeHearth{pin: Reply{State: stateIn, Join: &Join{Token: "t"}}, waits: []Reply{{State: stateEnded}}}
+	done := run(t, l, h, fast)
+	l.press("123456789#16*16*6")
+	for deadline := time.Now().Add(3 * time.Second); len(l.keys) > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("keys not read")
+		}
+	}
+	close(l.over)
+	finished(t, done)
+	if l.spoke != 1 {
+		t.Errorf("spoke %d times", l.spoke)
 	}
 }
 

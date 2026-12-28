@@ -833,7 +833,7 @@ function Organiser({ base, view, onChange, onEnded }: { base: string; view: View
   }
   return (
     <section className="meet-organiser" aria-label="Organiser">
-      {(view.recorder || view.recording) && <>
+      {view.provider && (view.recorder || view.recording) && <>
         <div className="meet-door">
           <span>Allow recording</span>
           <Switch label="Allow recording" checked={!!view.recording} disabled={!view.recorder} onChange={(v) => void record(v)} />

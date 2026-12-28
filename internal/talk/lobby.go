@@ -201,15 +201,8 @@ func (s *Service) DecideLobby(ctx context.Context, token string, v Visitor, who 
 	changed := false
 	if !admit && len(who) > 0 {
 		who = slices.DeleteFunc(slices.Clone(who), func(id int64) bool { return invited(m, Visitor{User: max(id, 0)}) })
-		out, err := q.TalkMeetingRefuse(ctx, store.TalkMeetingRefuseParams{RoomID: *m.RoomID, Who: who})
-		if err != nil {
+		if err := s.turnAway(ctx, q, *m.RoomID, who); err != nil {
 			return err
-		}
-		if len(out) == 0 {
-			return ErrNotThere
-		}
-		for _, id := range out {
-			s.putOut(ctx, q, *m.RoomID, id)
 		}
 		changed = true
 	} else {
@@ -230,6 +223,22 @@ func (s *Service) DecideLobby(ctx context.Context, token string, v Visitor, who 
 				_ = s.d.Notify.ReadAt(ctx, m.OwnerID, notifications.KindCalendar, meetingPath(m), "")
 			}
 		}
+	}
+	return nil
+}
+
+// turnAway refuses named people the meeting and takes them out of its call;
+// ErrNotThere when it holds for none of them.
+func (s *Service) turnAway(ctx context.Context, q *store.Queries, room int64, who []int64) error {
+	out, err := q.TalkMeetingRefuse(ctx, store.TalkMeetingRefuseParams{RoomID: room, Who: who})
+	if err != nil {
+		return err
+	}
+	if len(out) == 0 {
+		return ErrNotThere
+	}
+	for _, id := range out {
+		s.putOut(ctx, q, room, id)
 	}
 	return nil
 }

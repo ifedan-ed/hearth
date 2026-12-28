@@ -1,0 +1,5 @@
+/* Why the camera went off by itself, over the call's controls. */
+.call-note {
+  position: absolute; z-index: 1; left: 50%; bottom: calc(96px + var(--safe-bottom)); transform: translateX(-50%); width: max-content; max-width: min(440px, calc(100% - 32px)); margin: 0;
+  padding: 12px 16px; text-align: center; background: var(--surface); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-16);
+}

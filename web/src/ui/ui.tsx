@@ -202,7 +202,7 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
 }
 
 // PhoneNote stands where editing is limited on a phone (the PDF
-// workspace's edit tools, Office's editor): two words, shown only on a
+// workspace's edit tools): a few words, shown only on a
 // touch phone (styles.css), never blocking anything and never on a screen
 // that only shows (docs/design.md, "Phone").
 export function PhoneNote() {

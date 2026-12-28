@@ -83,6 +83,9 @@ type PublicBoot struct {
 	// Interview: the page is somebody's own on an interview day
 	// (/interview/<token>), Token theirs; the page asks for the rest.
 	Interview bool `json:"interview,omitempty"`
+	// Recorder: the page LiveKit's recorder records a call from
+	// (talk.RecorderPage).
+	Recorder bool `json:"recorder,omitempty"`
 	// Notes: for a signed-in visitor of a notebook's link who has the
 	// notebook shared with them directly, where it opens in their Notes
 	// (with that share's rights); the page goes there at once.

@@ -31,9 +31,11 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/db/store"
+	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/jobs"
+	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
 	"hearth/internal/secretbox"
 	"hearth/internal/shares"
@@ -120,6 +122,13 @@ type Service struct {
 	// approved: what readers of a library under content approval open
 	// (approved.go; nil: none).
 	approved ApprovedFiles
+	// people and notes: whom a comment can name, and how they are told
+	// (mentions.go; nil: nobody).
+	people People
+	notes  *notifications.Service
+	// hub tells an open editor's page of its copies (copies.go; nil: not
+	// told).
+	hub *events.Hub
 	// proofing: start the Spelling and grammar add-in (Deps.Proofing).
 	proofing bool
 	log      *slog.Logger

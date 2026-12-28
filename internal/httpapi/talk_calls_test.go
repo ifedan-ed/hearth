@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -42,7 +44,13 @@ type liveKitStandIn struct {
 	deleted []string
 	sent    []string
 	rooms   map[string][]string
-	listed  func() // if set, pause the next reply after reading the participants
+	// tracks: what someone publishes ("room/identity"), as LiveKit lists it;
+	// may: the permission Hearth last gave them; muted: the tracks it muted.
+	tracks map[string][]map[string]any
+	may    map[string]map[string]any
+	muted  []string
+	listed func()                                                  // if set, pause the next reply after reading the participants
+	egress func(w http.ResponseWriter, method string, body []byte) // LiveKit's recorder, for its tests
 }
 
 // told gives the data messages Hearth sent so far.
@@ -83,16 +91,25 @@ func callsEnv(t *testing.T) (*env, *liveKitStandIn) {
 // withCalls is a LiveKit of a server's own, which browsers reach at
 // address, and the setting for it.
 func withCalls(t *testing.T, address string) (*liveKitStandIn, func(*config.Config)) {
-	lk := &liveKitStandIn{rooms: map[string][]string{}}
+	lk := &liveKitStandIn{rooms: map[string][]string{}, tracks: map[string][]map[string]any{}, may: map[string]map[string]any{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var c jwt.MapClaims
 		_, err := jwt.ParseWithClaims(r.Header.Get("Authorization")[len("Bearer "):], &c, func(*jwt.Token) (any, error) { return []byte(lkSecret), nil })
 		video, _ := c["video"].(map[string]any)
+		raw, _ := io.ReadAll(r.Body)
+		if method, ok := strings.CutPrefix(r.URL.Path, "/twirp/livekit.Egress/"); ok && err == nil && video["roomRecord"] == true && lk.egress != nil {
+			lk.egress(w, method, raw)
+			return
+		}
 		var in struct {
 			Room, Identity, Topic, Kind string
 			Data, Nonce                 []byte
+			TrackSid                    string `json:"track_sid"`
+			Muted                       bool
+			Permission                  map[string]any
+			To                          []string `json:"destination_identities"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&in)
+		_ = json.Unmarshal(raw, &in)
 		if err != nil || video["roomAdmin"] != true || video["room"] != in.Room {
 			http.Error(w, "refused", 401)
 			return
@@ -102,6 +119,21 @@ func withCalls(t *testing.T, address string) (*liveKitStandIn, func(*config.Conf
 		switch r.URL.Path {
 		case "/twirp/livekit.RoomService/RemoveParticipant":
 			lk.removed = append(lk.removed, in.Room+"/"+in.Identity)
+			_, _ = io.WriteString(w, "{}")
+		case "/twirp/livekit.RoomService/UpdateParticipant":
+			if !slices.Contains(lk.rooms[in.Room], in.Identity) {
+				w.WriteHeader(404)
+				_, _ = io.WriteString(w, `{"code":"not_found","msg":"participant does not exist"}`)
+				return
+			}
+			lk.may[in.Room+"/"+in.Identity] = in.Permission
+			_, _ = io.WriteString(w, "{}")
+		case "/twirp/livekit.RoomService/MutePublishedTrack":
+			if !in.Muted {
+				http.Error(w, "remote unmute not enabled", 400)
+				return
+			}
+			lk.muted = append(lk.muted, in.Room+"/"+in.Identity+"/"+in.TrackSid)
 			_, _ = io.WriteString(w, "{}")
 		case "/twirp/livekit.RoomService/DeleteRoom":
 			if video["roomCreate"] != true {
@@ -116,7 +148,7 @@ func withCalls(t *testing.T, address string) (*liveKitStandIn, func(*config.Conf
 				http.Error(w, "bad data", 400)
 				return
 			}
-			lk.sent = append(lk.sent, in.Room+"/"+in.Topic)
+			lk.sent = append(lk.sent, strings.Join(append([]string{in.Room, in.Topic}, in.To...), "/"))
 			_, _ = io.WriteString(w, "{}")
 		case "/twirp/livekit.RoomService/ListParticipants":
 			ids, ok := lk.rooms[in.Room]
@@ -131,9 +163,9 @@ func withCalls(t *testing.T, address string) (*liveKitStandIn, func(*config.Conf
 				_, _ = io.WriteString(w, `{"code":"not_found","msg":"requested room does not exist"}`)
 				return
 			}
-			out := []map[string]string{}
+			out := []map[string]any{}
 			for _, id := range ids {
-				out = append(out, map[string]string{"identity": id})
+				out = append(out, map[string]any{"identity": id, "tracks": lk.tracks[in.Room+"/"+id]})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"participants": out})
 		default:

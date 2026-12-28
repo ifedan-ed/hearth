@@ -152,8 +152,9 @@ type MeetingView struct {
 	// DialIn: the numbers and PIN to join by phone (dialin.go), while
 	// the meeting is open on a server with dial-in.
 	DialIn *DialIn `json:"dialIn,omitempty"`
-	// Recording: the organiser allows recording in this plugNmeet or BigBlueButton meeting
-	// (everyone is told; the provider's client shows when it records).
+	// Recording: the meeting may be recorded: the organiser allows it in
+	// this plugNmeet or BigBlueButton meeting, or its hosts can record it
+	// here (recording.go). Everyone is told; the call shows when it is.
 	// Recorder: the one asking may change that (the organiser, with a
 	// recorder on the provider).
 	Recording bool `json:"recording,omitempty"`
@@ -539,6 +540,7 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 		} else if !db.NotFound(err) {
 			return MeetingView{}, err
 		}
+		out.Recording = s.RecorderOn()
 		if out.DialIn, err = s.dialInOf(ctx, q, m.ID); err != nil {
 			return MeetingView{}, err
 		}
@@ -660,7 +662,7 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 	if err != nil {
 		return Joining{}, orNoCall(err)
 	}
-	tok, err := s.d.LiveKit.JoinToken(row.ID, v.identity(), v.Name)
+	tok, err := s.callToken(ctx, q, row.ID, 0, v.identity(), v.Name)
 	if err != nil {
 		return Joining{}, err
 	}

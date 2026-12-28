@@ -64,6 +64,9 @@ if (process.env.E2E_CALLS) {
   for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort(k === 'E2E_CALLS_UDP_PORT')))
   chosen('E2E_CALLS_SECRET', () => 'e2e-calls-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2))
 }
+// E2E_RECORDER=1 (recorder.config.ts): with it, LiveKit's recorder too; the
+// port its own templates are served on.
+if (process.env.E2E_RECORDER) chosen('E2E_RECORDER_PORT', () => String(freePort()))
 // Browser notifications (web-push.spec.ts): the stand-in push service's
 // port, which the server allows as PUSH_WEB_TEST_SERVICE, and a VAPID key
 // pair made for this run (scripts/e2e-server.sh gives both to the server).
@@ -169,7 +172,7 @@ export default defineConfig({
     // Firefox on 2026-12-10. (The iphone project above has it by its
     // name's end, "search".) And names as links (files-links.spec.ts):
     // Ctrl-click and the middle button are each engine's own.
-    { name: 'desktop-firefox', testMatch: /(notes-clipper|files-links|talk-files|talk-previews|e2ee-(links|open)|pdf-edit|pdf-print|pdf-textedit|pdf-forms|pdf-form-layer|pdf-ticks|signing-field|office-addins-close|office-address-change|office-paste|search|search-states|search-groups|search-found|mail-draft-search|web-push|talk-ready)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(notes-clipper|files-links|talk-files|talk-previews|e2ee-(links|open)|pdf-edit|pdf-print|pdf-textedit|pdf-forms|pdf-form-layer|pdf-ticks|signing-field|office-addins-close|office-address-change|office-paste|search|search-states|search-groups|search-found|mail-draft-search|web-push|talk-ready|talk-blur)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on

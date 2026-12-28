@@ -67,7 +67,8 @@
     {"path": "/admin/users", "says": "Only administrators can open this page"}
   ],
   "office": [
-    {"path": "/office/:file", "says": null}
+    {"path": "/office/:file", "says": null},
+    {"path": "/office/:file?comment=0a1b2c3d", "says": null}
   ],
   "copilot": [
     {"path": "/copilot/c/:none", "says": ["This chat doesn't exist", "Copilot isn't available to this account"]},

@@ -1,7 +1,7 @@
 # Hearth with its Postgres and Valkey on one server (docs/manual/admin/quick-start.md).
 # Copy this file and .env.example to a folder such as /srv/hearth,
 # rename .env.example to .env, fill it in, and replace hearth.example.org.
-# Hearth Office, calls and phone dial-in are off until their profiles are
+# Hearth Office, calls, phone dial-in and recording are off until their profiles are
 # named (COMPOSE_PROFILES in .env); replace calls.example.org and 203.0.113.10
 # (the server's public address) for them, here and in livekit.yaml.
 name: hearth
@@ -46,6 +46,9 @@ x-hearth-environment: &env
   # CALLS_LIVEKIT_URL: wss://calls.example.org
   # CALLS_LIVEKIT_API_URL: https://calls.example.org
   # CALLS_LIVEKIT_KEY: hearth-calls
+  # Recording calls, with the profile recorder below and the
+  # ./data/recordings mount (docs/manual/admin/calls.md, "Recording calls"):
+  # CALLS_RECORDINGS_DIR: /data/recordings
 
 services:
   hearth:
@@ -60,6 +63,7 @@ services:
       - backup-work:/data/backup-work
       - ./secrets/master.key:/run/hearth/master.key:ro
       # - ./data/office:/data/office
+      # - ./data/recordings:/data/recordings
     ports:
       - 127.0.0.1:8080:8080
     depends_on:
@@ -228,6 +232,32 @@ services:
       LIVEKIT_SECRET: ${CALLS_LIVEKIT_SECRET}
       HEARTH_URL: http://127.0.0.1:8080
     mem_limit: 320m
+
+  # Records Talk's calls (docs/manual/admin/calls.md, "Recording calls").
+  # Off unless the profile recorder is named with calls
+  # (COMPOSE_PROFILES=calls,recorder). ./data/recordings must be made first.
+  hearth-recorder:
+    image: livekit/egress:v1.16.0
+    restart: unless-stopped
+    network_mode: host
+    profiles: [recorder]
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: hearth-calls
+        api_secret: ${CALLS_LIVEKIT_SECRET}
+        ws_url: ws://127.0.0.1:7895
+        redis:
+          address: 127.0.0.1:7899
+          password: ${CALLS_REDIS_PASSWORD}
+        # Two cores must be free for a recording; it takes about one.
+        cpu_cost:
+          room_composite_cpu_cost: 2
+    volumes:
+      - ./data/recordings:/data/recordings
+    depends_on:
+      hearth-livekit-valkey: { condition: service_healthy }
+    mem_limit: 4g
+    cpus: 4
 
 volumes:
   office-engine-db:

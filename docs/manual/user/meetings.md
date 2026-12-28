@@ -135,6 +135,9 @@ page goes into its room by itself, and comes back when the time is over or you
 bring everyone back. Residents who came by the address you gave them are put
 into rooms too.
 
+To mute people, or to let only some speak, select People in the call: see
+[Hosting a call](talk.md#hosting-a-call).
+
 ### Keeping to the time
 
 At the top of the call an interviewer sees who they are talking to and the
@@ -363,8 +366,9 @@ open it: beside the list on a computer, in its place on a phone.
 ![A past meeting with its recording and who came.](../images/meetings-past.png)
 
 - Recordings lists the recordings Hearth saved. Select one to watch it.
-  Only BigBlueButton and plugNmeet meetings can be recorded into Hearth;
-  see [Recording a BigBlueButton meeting](talk.md#recording-a-bigbluebutton-meeting).
+  Hearth Talk, BigBlueButton and plugNmeet meetings can be recorded into
+  Hearth; see [Recording a call](talk.md#recording-a-call) and
+  [Recording a BigBlueButton meeting](talk.md#recording-a-bigbluebutton-meeting).
 - A video from BigBlueButton comes minutes to an hour or more after the
   meeting has ended. Until then a meeting that allowed recording says If
   it was recorded, the video is being made: the service does not tell

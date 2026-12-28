@@ -61,7 +61,7 @@ var (
 	ErrBreakoutsClosed = fault.New(409, "talk_breakouts_closed", "The breakout rooms are closed")
 )
 
-// CallSide is one person's place in a call, as the breakout routes see
+// CallSide is one person's place in a call, as the routes a host has see
 // them: the call, who they are in it (a person's id, a meeting guest's
 // negated), the name they show, and whether they host it. Made by
 // ChatCallSide or MeetingCallSide.
@@ -71,10 +71,14 @@ type CallSide struct {
 	name   string
 	host   bool
 	direct bool
+	// meeting: a meeting's call, whose guests came in by its lobby.
+	meeting bool
 	// hosts: who may host the call (the starter and the chat's owners, or
 	// the meeting's organiser and invitees), for the devices to honour a
 	// host's word (a broadcast, clearing the whiteboard) from them alone.
 	hosts []int64
+	// rec is what a recording of the call is made with (recording.go).
+	rec recordingOf
 }
 
 // BreakoutSeat is someone placed in a room: who, as the call knows them, and
@@ -173,7 +177,9 @@ func (s *Service) ChatCallSide(ctx context.Context, p Person, role string, room,
 		name = people[0].DisplayName
 	}
 	host := role == "owner" || (row.StartedBy != nil && *row.StartedBy == p.ID)
-	return CallSide{call: row, me: p.ID, name: name, host: host, direct: r.Kind == "direct", hosts: hosts}, nil
+	direct := r.Kind == "direct"
+	return CallSide{call: row, me: p.ID, name: name, host: host, direct: direct, hosts: hosts,
+		rec: recordingOf{may: role == "owner" || direct, sealed: !r.Standard, owner: p.ID, chat: &room, title: r.Name}}, nil
 }
 
 // MeetingCallSide is a visitor's place in a meeting's call going on: the
@@ -204,7 +210,8 @@ func (s *Service) MeetingCallSide(ctx context.Context, token string, v Visitor, 
 		return CallSide{}, ErrNoCall
 	}
 	hosts := append([]int64{m.OwnerID}, m.Invitees...)
-	return CallSide{call: row, me: v.identity(), name: v.Name, host: invited(m, v), hosts: hosts}, nil
+	return CallSide{call: row, me: v.identity(), name: v.Name, host: invited(m, v), meeting: true, hosts: hosts,
+		rec: recordingOf{may: invited(m, v), owner: m.OwnerID, meeting: &m.ID, title: m.Title}}, nil
 }
 
 // BreakoutState is the call's breakout rooms as the asker sees them. A
@@ -469,7 +476,7 @@ func (s *Service) BreakoutJoin(ctx context.Context, side CallSide, to int) (Join
 	default:
 		return Joining{}, ErrBadBreakout
 	}
-	tok, err := s.d.LiveKit.RoomToken(side.call.ID, to, side.me, side.name)
+	tok, err := s.callToken(ctx, store.New(s.d.Pool), side.call.ID, to, side.me, side.name)
 	if err != nil {
 		return Joining{}, err
 	}
@@ -509,16 +516,22 @@ func (s *Service) RelayTickets(ctx context.Context, side CallSide) (BreakoutRela
 // is not there in LiveKit, which answers that only after its own few
 // seconds (twirp "unavailable": no node holds the room), nothing to tell.
 func (s *Service) tellBreakouts(_ context.Context, b store.TalkBreakout) {
-	msg, _ := json.Marshal(map[string]int64{"v": b.Version})
-	for n := 0; n <= int(b.Rooms); n++ {
+	s.tellRooms(b.CallID, int(b.Rooms), BreakoutTopic, b.Version)
+}
+
+// tellRooms sends the version of something that changed, on its topic, to
+// the call's main room and its breakout rooms.
+func (s *Service) tellRooms(call int64, rooms int, topic string, version int64) {
+	msg, _ := json.Marshal(map[string]int64{"v": version})
+	for n := 0; n <= rooms; n++ {
 		go func(room string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			err := s.d.LiveKit.sendTo(ctx, room, BreakoutTopic, msg)
+			err := s.d.LiveKit.sendTo(ctx, room, topic, msg)
 			if err != nil && !errors.Is(err, errLiveKitUnavailable) {
-				s.d.Log.Warn("talk: breakout change not told", "room", room, "err", err)
+				s.d.Log.Warn("talk: a change not told", "topic", topic, "room", room, "err", err)
 			}
-		}(breakoutRoom(b.CallID, n))
+		}(breakoutRoom(call, n))
 	}
 }
 

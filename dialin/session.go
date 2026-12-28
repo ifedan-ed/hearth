@@ -28,6 +28,9 @@ type Line interface {
 	// Bridge joins the meeting's call as the caller and carries the audio
 	// both ways until the call's connection ends, when the channel closes.
 	Bridge(ctx context.Context, j Join) (<-chan struct{}, error)
+	// Speak puts the caller's voice into the call again, after a host of it
+	// muted them.
+	Speak()
 	// Hangup ends the phone call.
 	Hangup(ctx context.Context)
 }
@@ -220,7 +223,7 @@ func (s *Session) wait(ctx context.Context) (Reply, bool) {
 	}
 }
 
-// inCall carries the caller in the meeting's call until they hang up or
+// inCall carries the caller in the meeting's call (Line.Bridge) until they hang up or
 // the call's connection ends; then Hearth is asked again, so a call cut
 // by a passing fault is joined again, and one that is over ends here too.
 func (s *Session) inCall(ctx context.Context, r Reply) (Reply, bool) {
@@ -234,12 +237,22 @@ func (s *Session) inCall(ctx context.Context, r Reply) (Reply, bool) {
 		s.end(ctx, "trouble")
 		return Reply{}, false
 	}
-	select {
-	case <-ctx.Done():
-		return Reply{}, false
-	case <-s.Line.Gone():
-		return Reply{}, false
-	case <-over:
+	// *6 is a phone's way to speak again after a host muted it.
+	last := byte(0)
+	for on := true; on; {
+		select {
+		case <-ctx.Done():
+			return Reply{}, false
+		case <-s.Line.Gone():
+			return Reply{}, false
+		case <-over:
+			on = false
+		case k := <-s.Line.Keys():
+			if last == '*' && k == '6' {
+				s.Line.Speak()
+			}
+			last = k
+		}
 	}
 	next, err := s.Hearth.Wait(ctx, s.Caller)
 	if err != nil {

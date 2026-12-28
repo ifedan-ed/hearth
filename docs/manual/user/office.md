@@ -44,6 +44,18 @@ before leaving. Always save before closing the browser tab.
 > clients see it as locked, so no one overwrites your work from another
 > app.
 
+### Saving a copy in another folder
+
+On a computer you can save a copy under another name, in another folder
+or in another format, such as PDF, Word or OpenDocument.
+
+1. On the File tab, click Save Copy as and choose the format.
+2. Type a name and click OK.
+3. Choose the folder and click Save here.
+
+The copy has the changes you have made so far. If you cancel at the last
+step, the copy stays in the document's own folder.
+
 ## Sending the open document
 
 1. Click Send, at the right end of the bar. On a phone it is the paper
@@ -104,6 +116,20 @@ it in the editor's Chat. Everyone in the document sees them as they are
 written, and comments stay in the file when it is downloaded. Hearth's
 own comments are not offered for Office documents, so
 everything said about a document is in one place.
+
+### Mentioning someone
+
+On a computer you can call a colleague to a comment.
+
+1. In a comment or a reply, type @ and the first letters of the name.
+2. Click the person in the list, and finish the comment.
+
+They get a notification that opens the document at your comment, on a
+computer or a phone; on a phone, tap the two people in the editor's
+top bar, then Comments, to read it. The list starts with the people
+who can open the document. If you mention someone who cannot, Hearth
+tells you so and they are not notified: click Share to give them
+access, then mention them again.
 
 ## Comparing with an earlier version
 

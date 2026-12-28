@@ -1,0 +1,16 @@
+/* A call being recorded (Recording.tsx, recorded.tsx): the word in the top
+   bar beside the room line, the dot alone in the small call, and the
+   host's control, a red disc to begin and a square to stop. The lock
+   of an encrypted call stands where the word does. */
+.call-rec {
+  order: -1; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: var(--radius-pill);
+  background: var(--on-media-hover); font-size: var(--font-size-300); white-space: nowrap;
+}
+.call-rec-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--danger-fill); }
+.call-rec-start { width: 20px; height: 20px; border-radius: 50%; background: var(--danger-fill); box-shadow: 0 0 0 2px currentColor; }
+.call-rec-stop { width: 16px; height: 16px; border-radius: var(--radius-sm); background: currentColor; }
+.call-lock { order: -1; display: inline-flex; opacity: .8; }
+/* On a phone the top bar has no room for the word: it stands under it. */
+@media (max-width: 600px) {
+  .call-rec { position: absolute; z-index: 1; top: calc(var(--safe-top) + 72px); left: calc(var(--safe-left) + 16px); background: var(--media-bg); }
+}

@@ -79,7 +79,7 @@ func TestBreakoutTokens(t *testing.T) {
 		}
 		return c, c["video"].(map[string]any)
 	}
-	tok, err := l.RoomToken(42, 3, 5, "Ann")
+	tok, err := l.RoomToken(42, 3, 5, "Ann", allRights)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestBreakoutTokens(t *testing.T) {
 	if c["sub"] != "5" || c["name"] != "Ann" || v["room"] != "hearth-call-42-r3" || v["canPublish"] != true || v["hidden"] != nil {
 		t.Fatalf("room token: %v", c)
 	}
-	if tok, _ = l.JoinToken(42, 5, "Ann"); func() bool { _, v := read(tok); return v["room"] != "hearth-call-42" }() {
+	if tok, _ = l.RoomToken(42, 0, 5, "Ann", allRights); func() bool { _, v := read(tok); return v["room"] != "hearth-call-42" }() {
 		t.Fatal("JoinToken is not the main room's")
 	}
 	tok, _ = l.RelayToken(42, 0, 5, "Ann")

@@ -1,6 +1,6 @@
 // Package meetrec brings the recordings of meetings held on another server
-// (plugNmeet, BigBlueButton) into their organisers' Files, and then removes
-// them there. The organiser allows recording per meeting; a moderator starts
+// (plugNmeet, BigBlueButton), and those LiveKit's recorder makes of Talk's
+// calls, into their organisers' Files, and then removes them there. The organiser allows recording per meeting; a moderator starts
 // and stops it in the provider's client, which shows everyone that it
 // records. Each provider is a Source: it notes what it has (only for rooms
 // Hearth opened with recording allowed, whose owner comes from Hearth's own
@@ -38,6 +38,8 @@ type Kept struct {
 	RecordedAt time.Time
 	// Attempt counts the tries to save it, from 1.
 	Attempt int
+	// Room is where it was recorded, as its Source names rooms.
+	Room string
 }
 
 // Keeper writes a recording into the owner's Files and tells them
@@ -104,7 +106,7 @@ func (j Job) advance(ctx context.Context, r store.PlugnmeetRecording) error {
 		if err != nil {
 			return err
 		}
-		k := Kept{Owner: r.OwnerID, Meeting: r.MeetingID, Title: r.Title, RecordedAt: r.RecordedAt, Attempt: int(r.Attempts)}
+		k := Kept{Owner: r.OwnerID, Meeting: r.MeetingID, Title: r.Title, RecordedAt: r.RecordedAt, Attempt: int(r.Attempts), Room: r.RoomID}
 		file, name, err := j.Keep.Save(ctx, k, body, size)
 		body.Close()
 		if err != nil {

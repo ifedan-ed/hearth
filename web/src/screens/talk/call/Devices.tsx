@@ -3,17 +3,21 @@
 // and speakers) or the camera, and the Devices window, with the
 // microphone's level and the speaker's test sound, which a phone opens
 // from its bar and a computer from the microphone's menu.
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { RoomEvent, supportsAudioOutputSelection, Track } from 'livekit-client'
 import { useDismiss } from '../../../lib/dismiss'
 import { Icon } from '../../../ui/icons'
 import { Button, Dialog } from '../../../ui/ui'
+import { offered } from './background/choice'
 import { testSound } from './hear'
 import Level from './Level'
 import * as live from './live'
 import { keep } from './picks'
 import '../../../ui/rowmenu.css'
 import './devices.css'
+
+const InCall = lazy(() => import('./background/InCall'))
+const Background = lazy(() => import('./background/Background'))
 
 const NAMES = { audioinput: 'Microphone', videoinput: 'Camera', audiooutput: 'Speaker' } satisfies Record<MediaDeviceKind, string>
 
@@ -127,8 +131,7 @@ function Menu({ kinds, from, onClose, onMore }: { kinds: MediaDeviceKind[]; from
         <hr />
         <button type="button" role="menuitem" onClick={onMore}><span className="call-menu-tick" />{speaker ? 'Test microphone and speaker' : 'Test microphone'}</button>
       </>}
-      {/* The camera's other choices (what is behind the person) go here: a
-          <hr /> and a group of menuitemradio like the ones above. */}
+      {kinds[0] === 'videoinput' && offered() && <Suspense><InCall /></Suspense>}
     </div>
   )
 }
@@ -162,6 +165,9 @@ function Panel({ first, from, onClose }: { first: string; from: HTMLElement; onC
             {k === 'audioinput' && <Level track={mic} />}
           </div>
         ))}
+        {!first && list?.videoinput?.length && offered() ? (
+          <Suspense><Background onChange={() => void import('./background/sending').then((m) => m.change())} /></Suspense>
+        ) : null}
         {!speaker && <p className="muted">Use your device’s audio controls to switch speakers.</p>}
         {unavailable && <p role="status">{unavailable} unavailable. Check the connection or choose another device.</p>}
       </div>

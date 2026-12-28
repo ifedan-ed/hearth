@@ -206,6 +206,7 @@ func (s *Server) registerTalk() {
 	s.registerTalkStandard(need)
 	s.registerTalkMeetings(need)
 	s.registerTalkBreakouts(need)
+	s.registerTalkRecording(need)
 	s.registerTalkBots()
 	s.registerTalkFar(need)
 	s.registerServerInvites()

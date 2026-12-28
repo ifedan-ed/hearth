@@ -29,13 +29,13 @@
 .call-board-canvas .excalidraw .sidebar-trigger { display: none; }
 
 /* The room line stands after the call's title in its top bar. */
-.call-top > .call-title { order: -2; }
-.call-room-line { order: -1; }
+.call-top > .call-title { order: -3; }
+.call-room-line { order: -2; }
 .call-room-line {
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: var(--radius-pill);
   background: var(--on-media-hover); font-size: var(--font-size-300); white-space: nowrap;
 }
-.call-timer { order: -1; font-variant-numeric: tabular-nums; font-size: var(--font-size-300); opacity: .8; }
+.call-timer { order: -2; font-variant-numeric: tabular-nums; font-size: var(--font-size-300); opacity: .8; }
 .call-room-line .call-timer { order: 0; }
 
 /* Under the host's panel, which they sent it from. */
@@ -55,6 +55,9 @@
   background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
 }
 .call-said-text { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; font-size: var(--font-size-300); }
+
+/* What a host turned off here: a line of its own over the controls. */
+.call-held { order: -1; flex: 0 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: var(--font-size-300); }
 
 .call-panel {
   position: absolute; z-index: 4; right: max(16px, var(--safe-right)); top: calc(56px + var(--safe-top));

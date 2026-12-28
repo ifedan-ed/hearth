@@ -211,7 +211,7 @@ func (s *Service) joining(ctx context.Context, p Person, c Call) (Joining, error
 	if people, err := store.New(s.d.Pool).TalkNames(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
 		name = people[0].DisplayName
 	}
-	tok, err := s.d.LiveKit.JoinToken(c.ID, p.ID, name)
+	tok, err := s.callToken(ctx, store.New(s.d.Pool), c.ID, 0, p.ID, name)
 	if err != nil {
 		return Joining{}, err
 	}
@@ -250,6 +250,7 @@ func (s *Service) CallKey(ctx context.Context, p Person, room, call, seq int64) 
 	}
 	c := callOf(row)
 	s.tellCall(ctx, c, false, false)
+	s.tellRecorder(ctx, c)
 	return c, nil
 }
 
@@ -513,6 +514,9 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 			if refused {
 				return s.d.LiveKit.removeFrom(ctx, breakoutRoom(call, n), who)
 			}
+			if in, err := s.joinedModerated(ctx, q, call, n, who); err != nil || !in {
+				return err
+			}
 		}
 	}
 	if handled, err := s.breakoutHook(ctx, q, call, n, h, snap); handled {
@@ -752,7 +756,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 }
 
 // userOf reads who is in a call back from a LiveKit identity
-// (JoinToken's): a person's id, or a meeting's guest's id negated
+// (RoomToken's): a person's id, or a meeting's guest's id negated
 // (meetings.go). Only a meeting's call has guests.
 func userOf(identity string) (int64, bool) {
 	id, err := strconv.ParseInt(identity, 10, 64)

@@ -493,9 +493,9 @@ function Meeting({ f, set, saved, series, owned, services }: {
       <Switch label={label} checked={f.meeting === value} disabled={disabled} onChange={(on) => set('meeting', on ? value : '')} />
     </div>
   )
-  // Only plugNmeet and BigBlueButton meetings are recorded. With either set
-  // up the list is asked for, whichever of them the meeting was held with.
-  const recorded = currentBoot()?.plugNmeet === true || services.options.some((o) => o.provider === 'bigbluebutton')
+  // With any service set up that records, the list is asked for, whichever
+  // of them the meeting was held with.
+  const recorded = currentBoot()?.talkRecording === true || currentBoot()?.plugNmeet === true || services.options.some((o) => o.provider === 'bigbluebutton')
   if (saved) return (
     <>
       {row('Keep meeting link', saved)}

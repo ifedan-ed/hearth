@@ -4,18 +4,21 @@
 // a test sound for the speaker. What is open goes on into the call
 // (capture.ts). A chunk of its own: Join is there before it and does not
 // wait for it.
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { IconName } from '../../ui/icons'
 import { LineIcon as Icon } from '../../ui/lineIcons'
 import { Avatar, Button } from '../../ui/ui'
+import { offered } from '../talk/call/background/choice'
 import { testSound } from '../talk/call/hear'
 import Level from '../talk/call/Level'
 import { Capture, inputOf, type Kind, type Problem } from './capture'
 import './ready.css'
 
+const Background = lazy(() => import('../talk/call/background/Background'))
+
 // What is said when a device cannot be used. Joining works all the same.
-const MIC: Record<Problem, string> = {
+const MIC: Record<Exclude<Problem, 'background'>, string> = {
   blocked: 'The browser blocks the microphone. You can join and listen.',
   missing: 'No microphone was found. You can join and listen.',
   busy: 'The microphone could not start. Another app may be using it. You can join and listen.',
@@ -26,6 +29,7 @@ const CAMERA: Record<Problem, string> = {
   missing: 'No camera was found. You can join without one.',
   busy: 'The camera could not start. Another app may be using it. You can join without it.',
   gone: 'The camera was disconnected. You can join without it.',
+  background: 'The background could not start, so the camera is off.',
 }
 
 // choosesSpeaker: Chrome, Edge and Firefox let a page choose; in Safari
@@ -41,7 +45,7 @@ export default function Ready({ name, quiet, hold, under, onCamera }: {
   name: string; quiet: boolean; hold: RefObject<Capture | null>; under: HTMLElement | null; onCamera: (on: boolean) => void
 }) {
   const [capture] = useState(() => new Capture())
-  const { mic, camera } = useSyncExternalStore(capture.subscribe, capture.get)
+  const { mic, camera, picture: shown } = useSyncExternalStore(capture.subscribe, capture.get)
   const opening = useRef(quiet)
   useEffect(() => {
     hold.current = capture
@@ -57,16 +61,16 @@ export default function Ready({ name, quiet, hold, under, onCamera }: {
   }, [camera.on, onCamera])
   const picture = useRef<HTMLVideoElement>(null)
   useEffect(() => {
-    if (picture.current && camera.track) return showOn(picture.current, camera.track)
-  }, [camera.track])
+    if (picture.current && shown) return showOn(picture.current, shown)
+  }, [shown])
   return (
     <>
       <section className="meet-preview" aria-label="Your camera">
-        {camera.track
+        {shown
           ? <video ref={picture} autoPlay playsInline muted />
           : camera.problem
             ? <p role="status">{CAMERA[camera.problem]}</p>
-            : <><Avatar name={name} size={56} /><p>{camera.asking ? 'Starting the camera' : 'Camera is off'}</p></>}
+            : <><Avatar name={name} size={56} /><p>{camera.asking || camera.track ? 'Starting the camera' : 'Camera is off'}</p></>}
         <div className="ready-toggles">
           <Toggle icon={mic.on ? 'micOn' : 'micOff'} label={mic.on ? 'Mute' : 'Unmute'} on={mic.on} onClick={() => capture.toggle('mic')} />
           <Toggle icon={camera.on ? 'video' : 'videoOff'} label={camera.on ? 'Turn camera off' : 'Turn camera on'} on={camera.on} onClick={() => capture.toggle('camera')} />
@@ -155,12 +159,13 @@ function Choices({ capture }: { capture: Capture }) {
         {of('audioinput').length > 0 && pick('audioinput', 'Microphone', now('mic') || capture.chosen(inputOf.mic))}
         {mic.on && !mic.track && !mic.asking && <Button aria-label="Check microphone" onClick={() => capture.check()}>{of('audioinput').length ? 'Check' : 'Check microphone'}</Button>}
         {mic.track && <Level track={mic.track} />}
-        {mic.problem ? <p role="status">{MIC[mic.problem]}</p> : !mic.on && <p>Microphone is off</p>}
+        {mic.problem ? <p role="status">{MIC[mic.problem as keyof typeof MIC]}</p> : !mic.on && <p>Microphone is off</p>}
       </div>
       {of('videoinput').length > 0 && (
         <div className="ready-choice">
           <Icon name="video" size={20} />
           {pick('videoinput', 'Camera', now('camera') || capture.chosen(inputOf.camera))}
+          {offered() && <Suspense fallback={null}><Background onChange={() => void capture.background()} /></Suspense>}
         </div>
       )}
       {outputs.length > 0 && (

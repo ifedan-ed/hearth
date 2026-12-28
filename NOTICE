@@ -28,6 +28,8 @@ Parts of this repository keep their own licences:
   citeproc-js (used under CPAL-1.0) and models: their licence files sit
   beside them (typst/fonts, imageops/fonts, internal/slides/fonts,
   web/public/csl, ocr/LICENSE-MODELS, ocr/NOTICE).
+- What finds the person before a call's background (a model and
+  TensorFlow Lite, Apache-2.0): web/src/screens/talk/call/background/NOTICE.
 
 The image built from the Dockerfile also contains programs under their
 own licences, unchanged: libheif and libde265 (LGPL-3.0, linked

@@ -17,9 +17,13 @@ export const chromeArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-
 // Firefox leaves loopback addresses out of ICE unless told: the test LiveKit
 // offers only 127.0.0.1, so without this the Firefox call failed ("ICE
 // failed") on a GitHub runner, which has no other address LiveKit names.
+// And without a lasting permission for the microphone it tries only the
+// default route's address, which 127.0.0.1 does not answer: a guest in a
+// meeting never came in.
 export const firefoxPrefs = {
   'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.autoplay.default': 0,
   'media.peerconnection.ice.loopback': true,
+  'media.peerconnection.ice.default_address_only': false, 'media.peerconnection.ice.obfuscate_host_addresses': false,
 }
 
 // person is someone signed in, in a context of a browser this spec

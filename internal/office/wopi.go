@@ -147,8 +147,12 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		// people with Files of their own to pick from.
 		"EnableInsertRemoteImage":   canPick(a),
 		"HearthFileLinkPostMessage": canPick(a),
-		"BreadcrumbBrandName":       brand,
-		"BreadcrumbFolderName":      folderName(n.Path),
+		// Mentions in comments and links to a place in the document
+		// (mentions.go): Hearth's page answers both. Not for a link's
+		// visitor, whom the page can name nobody to.
+		"UserMentionPostMessage": a.Person != nil,
+		"BreadcrumbBrandName":    brand,
+		"BreadcrumbFolderName":   folderName(n.Path),
 	}
 	if secure, _ := s.secureView(ctx, a); secure {
 		// Secure view: nothing leaves the editor (the watermark itself
@@ -288,7 +292,8 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 		return reply(http.StatusBadRequest), nil
 	}
 	dir := path.Dir(a.Node.Path)
-	var name string
+	// name is the copy's here, wanted the one asked for.
+	var name, wanted string
 	if in.Suggested != "" {
 		sug, err := decodeUTF7(in.Suggested)
 		if err != nil {
@@ -299,6 +304,7 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 			sug = strings.TrimSuffix(a.Node.Name, path.Ext(a.Node.Name)) + sug
 		}
 		sug = path.Base("/" + sug)
+		wanted = sug
 		if name, err = s.files.FreeName(ctx, a.User, dir, sug); err != nil {
 			return Reply{}, err
 		}
@@ -307,7 +313,7 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 		if err != nil || rel != path.Base("/"+rel) || !validName(rel) {
 			return reply(http.StatusBadRequest, "X-WOPI-InvalidFileNameError", "Not a valid file name"), nil
 		}
-		name = rel
+		name, wanted = rel, rel
 		if existing, err := s.files.Stat(ctx, a.User, path.Join(dir, name)); err == nil {
 			if !in.Overwrite {
 				free, _ := s.files.FreeName(ctx, a.User, dir, name)
@@ -336,6 +342,7 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 	case err != nil:
 		return Reply{}, err
 	}
+	s.copied(ctx, a, n, wanted)
 	g := a.Grant
 	g.FileID = n.ID
 	token, _, err := s.issue(ctx, g)

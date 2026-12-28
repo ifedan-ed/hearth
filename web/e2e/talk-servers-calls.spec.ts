@@ -44,9 +44,10 @@ async function ben(info: TestInfo, baseURL: string, ask: (login: string) => Prom
   return { ...p, loads }
 }
 
-// media: each sees the other, and Ana is heard.
-async function media(page: Page, ana: { frames(): Promise<number> }) {
-  await expect(inCall(page).getByLabel('Encrypted end to end')).toBeVisible({ timeout: 30_000 })
+// media: each sees the other, and Ana is heard; the lock says what the
+// chat's kind makes true.
+async function media(page: Page, ana: { frames(): Promise<number> }, lock: 'Encrypted' | 'Encrypted end to end') {
+  await expect(inCall(page).getByLabel(lock, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect.poll(async () => (await framesOf(page, '501')).frames, { timeout: 30_000 }).toBeGreaterThan(5)
   await expect.poll(() => soundLevel(page), { timeout: 15_000 }).toBeGreaterThan(0.01)
   await expect.poll(() => ana.frames(), { timeout: 30_000 }).toBeGreaterThan(5)
@@ -71,7 +72,7 @@ test('calls: a call the other server carries, from here and from there', async (
     let ana = await goIn(chrome, there.calls.room(), notice.key)
     there.calls.act(there.ana, { do: 'join' })
     await there.told()
-    await media(page, ana)
+    await media(page, ana, 'Encrypted')
     await shot(page, info, 'fc2-in-call')
     await inCall(page).getByRole('button', { name: 'Leave' }).click()
     await expect(inCall(page)).toHaveCount(0)
@@ -116,7 +117,7 @@ test('calls: an Encrypted chat with somebody elsewhere', async ({ baseURL }, inf
     const ana = await goIn(chrome, there.calls.room(), key)
     there.calls.act(there.ana, { do: 'join' })
     await there.told()
-    await media(page, ana)
+    await media(page, ana, 'Encrypted end to end')
     await inCall(page).getByRole('button', { name: 'Leave' }).click()
     await expect(line(page)).toHaveText(/^Video call, \d/)
     await ana.close()

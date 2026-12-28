@@ -61,6 +61,8 @@ type OpenRequest struct {
 	// editor kept ready that will run it; only for editing on a computer.
 	// It locks the file as an open does: ask only when the document opens.
 	Page bool `json:"page,omitempty"`
+	// At: the place in the document to open it at (mentions.go).
+	At *OfficePlace `json:"at,omitempty"`
 }
 
 // OfficeSession is how the web app loads the editor: it posts Fields to Action
@@ -315,6 +317,9 @@ func (s *Service) open(ctx context.Context, a *Access, pers store.UserOffice, in
 	}
 	q := u.Query()
 	q.Set("WOPISrc", WOPISrc(set, a.Node.ID))
+	if in.At != nil {
+		q.Set("actionlink", in.At.actionLink())
+	}
 	u.RawQuery = q.Encode()
 	secure, text := s.secureView(ctx, a)
 	dark := pers.Theme == "dark" || pers.Theme == "hearth" && in.Dark
@@ -386,6 +391,9 @@ func (s *Service) docsAPIConfig(ctx context.Context, set OfficeSettings, pers st
 		"compactToolbar": pers.Interface == "compact",
 		"hideRightMenu":  true,
 		"feedback":       false,
+		// A mention shares nothing by itself, and the editor does not say
+		// it would.
+		"mentionShare": false,
 	}
 	if l.app {
 		// The app's own bar already shows the file's name (from the page's

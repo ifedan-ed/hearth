@@ -93,7 +93,8 @@ apps show them from the next version of Hearth Talk.
 #### Calls with people on other servers
 
 Call and Video call are in the chat's header when both servers have calls.
-They work as in any chat, without breakout rooms and End for everyone. The
+They work as in any chat, without breakout rooms, the host's
+[People](#hosting-a-call) and End for everyone. The
 first time, the page may load again before you are in the call. A message
 you have not sent yet is then gone, so send it first.
 
@@ -574,6 +575,7 @@ During a call you can:
 - Switch camera on a phone;
 - Share screen from a computer, and Stop sharing;
 - Raise hand and Lower hand;
+- React, to show an emoji over your picture for a few seconds;
 - choose the microphone, speaker and camera (see
   [Choosing the microphone, speaker and camera](#choosing-the-microphone-speaker-and-camera));
 - switch between Speaker view and Grid view (a large call's grid shows
@@ -587,7 +589,8 @@ During a call you can:
 
 On a computer, the arrow beside the microphone opens a menu of
 microphones and speakers, and the arrow beside the camera a menu of
-cameras. A tick shows the one in use. Select another to use it at once.
+cameras and backgrounds (see
+[Choosing a background](#choosing-a-background)). A tick shows the one in use. Select another to use it at once.
 
 To check them, select the arrow beside the microphone, then Test
 microphone and speaker. The Devices window opens. The bar under Microphone
@@ -640,7 +643,11 @@ The chat shows who is in a call. Select Answer while it rings or Join
 to enter a call already in progress. Afterwards, a line in the chat
 shows how long the call lasted or whether you missed it.
 
-In an Encrypted chat, sound and pictures are encrypted end to end.
+In an Encrypted chat, sound and pictures are encrypted end to end, and
+the lock at the top of the call says Encrypted end to end. In a Standard
+chat they are encrypted too, with a key the server also holds, and the
+lock says Encrypted.
+
 Removing someone from the chat also removes them from the call.
 
 ### When the connection drops
@@ -690,6 +697,34 @@ it.
 In an Encrypted chat the drawing is encrypted end to end, as the call
 is.
 
+### Hosting a call
+
+In a group call the hosts are the person who started it and the chat's
+owners. In a Talk meeting they are the organiser and invited Hearth
+members. A host selects People during the call to see everyone in it, how
+long each has spoken and whose hand is raised. While the call is split
+into breakout rooms, People lists those in the host's own room.
+
+- Select the microphone beside a person to mute them. They can unmute
+  themselves; nobody can do it for them.
+- Select Mute everyone to mute all but yourself, in every room.
+- Under Others may use, turn Microphone, Camera or Share screen off for
+  everyone who is not a host. It stops what they are sending, and holds
+  until a host turns it on again or the call ends.
+- To let one person use it all the same, select … beside them, then May
+  speak, May use the camera or May share the screen. They turn it on
+  themselves.
+- Select … beside a person, then Turn camera off or Stop sharing.
+- Select … beside a person, then Remove from the call. In a group call
+  they stay in the chat, but out of the call until a host selects Let back
+  in. In a meeting it does what the cross on a guest's picture does (see
+  [The lobby](#the-lobby)). To take somebody out of the chat
+  itself, see
+  [Removing and banning members](#removing-and-banning-members).
+
+Someone whose microphone, camera or screen a host turned off sees that in
+the call. They can still raise a hand.
+
 ### Splitting a call into breakout rooms
 
 In a group call or a Talk meeting, a host can split people into
@@ -719,6 +754,39 @@ room with the people in it:
 When the timer ends, everyone comes back to the Main room by itself.
 People other than the host stay in their own room. The Hearth Talk apps
 follow the rooms in the same way.
+
+### Recording a call
+
+When your server has a recorder, a call can be saved as a video:
+
+- in a Standard chat, by the group's owners, or by either person in a
+  direct chat;
+- in a Talk meeting, by the organiser and the invited Hearth members.
+
+1. Select Record during the call. It starts within some seconds.
+2. Select Stop recording to end it. The call goes on.
+
+Everyone in the call sees Recording at the top while it lasts, in the
+place of the lock. The chat, or the meeting's own chat, says who started
+it. The video shows whoever is speaking, or the shared screen, with
+everyone's sound. It goes on when the person who started it leaves, and
+ends with the call.
+
+A minute or two later the video is in Files under Recordings, named
+after the chat or meeting and when it began, and a notification links to
+it. For a meeting it is in the organiser's Files, and the meeting's page
+and [Meetings](meetings.md#sharing-a-recording) list it too. For a
+chat it is in the Files of the person who started it, and a message in
+the chat links to it, so that everyone there can watch it.
+
+Breakout rooms are not recorded. When everybody has gone to one, the
+recording ends; select Record again when they are back.
+
+Calls in Encrypted chats have no Record: the server cannot see or hear
+them.
+
+If the server is already recording as many calls as it can, Hearth says
+so. Try again when one has ended.
 
 ## Joining a meeting
 
@@ -774,8 +842,11 @@ the call will use. Nobody else sees or hears you until you join.
   the speaker. In Safari there is no Speaker: use the device's own audio
   controls.
 
+- Background, under Camera, changes what is behind you (see
+  [Choosing a background](#choosing-a-background)).
+
 The browser remembers these choices for your next meeting, and the
-devices for your calls too. You can
+devices and the background for your calls too. You can
 change them while you wait to be let in.
 
 If the browser blocks the camera or the microphone, or none is
@@ -784,6 +855,27 @@ in the call.
 
 The camera stops when you turn it off, leave the page or leave the
 call.
+
+### Choosing a background
+
+In Chrome, Edge and Firefox, on a computer or an Android phone, you can
+blur the room behind you or put a picture in its place. The others see you as your own picture
+shows you.
+
+1. On the meeting's page, find Background under Camera. In a call on a
+   computer, select the arrow beside the camera; on a phone, select
+   Devices.
+2. Select Blur, or one of Plain wall, Study, Bookshelf and Hills. Select
+   None to show the room as it is.
+
+To use a picture of your own, select Add picture and choose a file. It is
+cut to the shape of the camera's picture and kept in this browser. Select
+Change picture to use another one, or Remove picture to take it away.
+
+The background you choose stays for your next calls and meetings in this
+browser, until you choose another one. If it cannot start, the camera
+turns off and the page says so. Select Turn camera on to try again, or
+None first to go without it.
 
 ### Joining with Google Meet, Zoom, Microsoft Teams, Webex, BigBlueButton or Jitsi Meet
 
@@ -940,6 +1032,9 @@ meetings only.
 1. Call one of the numbers.
 2. When asked, enter the PIN, then press #.
 3. If the lobby is on, wait for someone to let you in.
+
+If a host mutes you, press *6 to speak again. When only some people may
+speak, press *6 once a host lets you.
 
 On a phone, tap the number to dial and send the PIN. Other participants
 see Phone and the last four digits of your number, or just Phone if

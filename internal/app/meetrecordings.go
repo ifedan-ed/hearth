@@ -1,7 +1,6 @@
 package app
 
-// Where a plugNmeet meeting's recording lands (internal/plugnmeet
-// recording.go): the organiser's Files, in a folder Recordings at the top,
+// Where a meeting's recording lands (internal/meetrec): the organiser's Files, in a folder Recordings at the top,
 // as "<meeting title> <date and time>.mp4", written as the organiser
 // through files.Service (quota, virus scan, index). A notification links
 // the file; one that could not be saved is said too.
@@ -21,6 +20,7 @@ import (
 	"hearth/internal/meetrec"
 	"hearth/internal/notifications"
 	"hearth/internal/pim"
+	"hearth/internal/shares"
 )
 
 // recordingsFolder is the folder recordings are saved in.
@@ -149,6 +149,62 @@ func meetingTitle(t string) string {
 // recordingsJobTimeout so a recording is never worked on twice at once.
 func (a *App) RunMeetingRecordings(ctx context.Context) error {
 	return a.PlugNmeet.Recordings(ctx, recordingKeeper{a}, a.Log)
+}
+
+// callRecordingKeeper keeps the recordings of Talk's own calls: one made in
+// a chat is also shared with the chat's people, who may view it, and
+// linked in a message there.
+type callRecordingKeeper struct{ recordingKeeper }
+
+func (k callRecordingKeeper) Save(ctx context.Context, r meetrec.Kept, body io.Reader, size int64) (int64, string, error) {
+	id, name, err := k.recordingKeeper.Save(ctx, r, body, size)
+	if err != nil || r.Room == "" {
+		return id, name, err
+	}
+	// The file is saved: whatever fails from here on must not have it
+	// saved a second time.
+	if err := k.post(ctx, r, id, name); err != nil {
+		k.a.Log.WarnContext(ctx, "talk: recording not linked in its chat", "room", r.Room, "err", err)
+	}
+	return id, name, nil
+}
+
+// post shares a saved recording with the chat's people and says so there.
+func (k callRecordingKeeper) post(ctx context.Context, r meetrec.Kept, file int64, name string) error {
+	room, err := strconv.ParseInt(r.Room, 10, 64)
+	if err != nil {
+		return err
+	}
+	u, err := k.owner(ctx, r.Owner)
+	if err != nil {
+		return err
+	}
+	q := store.New(k.a.Pool)
+	ids, err := q.TalkMemberIDs(ctx, room)
+	if err != nil {
+		return err
+	}
+	members, err := q.TalkPeople(ctx, ids)
+	if err != nil {
+		return err
+	}
+	at, view := path.Join(recordingsFolder, name), files.PermRead
+	for _, m := range members {
+		// People of other servers read the file's name (talk farOut).
+		if m.ID == r.Owner || m.Kind == "remote" {
+			continue
+		}
+		_, err := k.a.Shares.Create(ctx, u, shares.Request{Path: at, Type: shares.TypeUser, WithID: m.ID, Permissions: &view, ExpectedFileID: &file})
+		if err != nil {
+			k.a.Log.WarnContext(ctx, "talk: recording not shared", "user", m.ID, "err", err)
+		}
+	}
+	return k.a.Talk.RecordingMessage(ctx, room, r.Owner, file, name, at)
+}
+
+// RunCallRecordings is the minute job of Talk's own recordings.
+func (a *App) RunCallRecordings(ctx context.Context) error {
+	return a.Talk.Recordings(ctx, callRecordingKeeper{recordingKeeper{a}}, a.Log)
 }
 
 // recordingsJobTimeout bounds one run: two downloads of MaxRecording at a

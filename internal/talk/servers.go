@@ -232,7 +232,7 @@ func (s *Service) toldFar(ctx context.Context, user int64, f store.TalkFarChatRo
 var farRefusals = map[string]error{}
 
 func init() {
-	for _, f := range []*fault.Error{ErrNotYours, ErrNoThread, ErrBadMessage, ErrNoRoom, ErrOnlyHere, ErrStale, ErrCallsOff, ErrNoCall, ErrBadCall, ErrNotHost} {
+	for _, f := range []*fault.Error{ErrNotYours, ErrNoThread, ErrBadMessage, ErrNoRoom, ErrOnlyHere, ErrStale, ErrCallsOff, ErrNoCall, ErrBadCall, ErrNotHost, ErrPutOut} {
 		farRefusals[f.Code] = f
 	}
 }

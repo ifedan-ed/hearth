@@ -23,9 +23,9 @@ const Mini = lazy(() => import('./Mini'))
 // once the call is on.
 const Extras = lazy(() => import('./Extras'))
 
-// Whiteboard is in every call. Keep its place while connecting and
-// loading Extras so Leave cannot wrap to another row during a press.
-const waitingBoard = <Ctl big icon="sketch" label="Whiteboard" disabled />
+// Whiteboard and React are in every call. Keep their places while
+// connecting and loading Extras, so Leave does not move during a press.
+const extrasSoon = <><Ctl big icon="sketch" label="Whiteboard" disabled /><Ctl big icon="emoji" label="React" disabled /></>
 
 // screenShare: this browser can share a screen (computers; phones cannot).
 const screenShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'function' && !handheld()
@@ -59,7 +59,6 @@ export default function LiveView({ full, tools, aside, onTile, onLeave }: { full
     <div className="call-full" role="dialog" aria-modal="true" aria-label={`Call: ${title}`}>
       <header className="call-top">
         <span className="call-title">{title}</span>
-        {l.encrypted && <span className="call-lock" title="Encrypted end to end" aria-label="Encrypted end to end"><Icon name="lock" size={16} /></span>}
         <span className="call-top-gap" />
         {room && room.remoteParticipants.size > 1 && <Ctl icon={l.grid ? 'speakerView' : 'gridView'} label={l.grid ? 'Speaker view' : 'Grid view'} onClick={live.toggleGrid} />}
         {l.mini && <Ctl icon="shrink" label="Minimise the call" onClick={() => live.setFull(false)} />}
@@ -80,7 +79,7 @@ export default function LiveView({ full, tools, aside, onTile, onLeave }: { full
         {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={live.toggleScreen} disabled={off} />}
         <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={live.toggleHand} disabled={off} />
         {tools}
-        {off ? waitingBoard : <Suspense fallback={waitingBoard}><Extras /></Suspense>}
+        {off ? extrasSoon : <Suspense fallback={extrasSoon}><Extras /></Suspense>}
         {phone && <DevicesButton />}
         <Ctl big icon="hangUp" label="Leave" danger onClick={() => { onLeave?.(); void live.hangUp() }} />
       </footer>

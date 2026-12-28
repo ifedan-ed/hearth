@@ -10733,6 +10733,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/office/files/{id}/mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tell the people a document's comment names, those who can open it */
+        post: operations["office-mention"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/office/files/{id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People to mention in a comment of a document: those who can open it, then others you can find */
+        get: operations["office-mention-people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/office/new": {
         parameters: {
             query?: never;
@@ -17384,6 +17418,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/calls/{call}/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the others in the meeting's call may use (a host) */
+        get: operations["talk-meeting-call-moderation"];
+        put?: never;
+        /** Mute, allow or remove someone in the meeting's call, or set what the others may use (a host) */
+        post: operations["talk-meeting-call-moderate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the one asking may record the meeting's call */
+        get: operations["talk-meeting-call-recording"];
+        put?: never;
+        /** Record the meeting's call (a host) */
+        post: operations["talk-meeting-call-recording-start"];
+        /** Stop recording the meeting's call */
+        delete: operations["talk-meeting-call-recording-stop"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/conference": {
         parameters: {
             query?: never;
@@ -17616,6 +17687,23 @@ export interface paths {
         /** Say the person is away (idle) or back */
         put: operations["talk-presence"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/recorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** LiveKit's recorder: the call its page records, with the media key of a Standard chat's */
+        post: operations["talk-recorder-join"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17997,6 +18085,43 @@ export interface paths {
         /** Hang up: out of the call at once (in a direct chat, the call is over unless the page only went away) */
         post: operations["talk-call-leave"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the others in the call may use, and who is let or kept out (a host) */
+        get: operations["talk-call-moderation"];
+        put?: never;
+        /** Mute, allow or remove someone in the call, or set what the others may use (a host) */
+        post: operations["talk-call-moderate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the one asking may record the chat's call */
+        get: operations["talk-call-recording"];
+        put?: never;
+        /** Record the call of a Standard chat (the chat's owner; either person in a direct chat) */
+        post: operations["talk-call-recording-start"];
+        /** Stop recording the chat's call */
+        delete: operations["talk-call-recording-stop"];
         options?: never;
         head?: never;
         patch?: never;
@@ -20362,6 +20487,7 @@ export interface components {
             signedIn: boolean;
             sso?: components["schemas"]["SSOBoot"];
             talkMeetings?: boolean;
+            talkRecording?: boolean;
             theming?: components["schemas"]["Effective"];
             timeline?: boolean;
             token?: string;
@@ -25465,6 +25591,14 @@ export interface components {
             name: string;
             username: string;
         };
+        Mentioned: {
+            canShare: boolean;
+            noAccess: string[];
+        };
+        Mentions: {
+            addresses: string[];
+            comment: string;
+        };
         MergeInputBody: {
             /** @description The first is kept */
             contacts: components["schemas"]["ContactRef"][];
@@ -26135,6 +26269,14 @@ export interface components {
         OfficeFontsOutputBody: {
             fonts: components["schemas"]["Font"][];
         };
+        OfficeMentionable: {
+            address: string;
+            hasAccess: boolean;
+            name: string;
+        };
+        OfficePeopleOutputBody: {
+            people: components["schemas"]["OfficeMentionable"][];
+        };
         OfficePersonal: {
             /** @enum {string} */
             interface: "tabbed" | "compact";
@@ -26156,6 +26298,11 @@ export interface components {
         OfficePictureOutputBody: {
             /** @description The picture as a data: address (JPEG, PNG or GIF) */
             url: string;
+        };
+        OfficePlace: {
+            data: string;
+            /** @enum {string} */
+            type: "comment" | "bookmark" | "internallink";
         };
         OfficeRepairInputBody: {
             /**
@@ -26288,6 +26435,7 @@ export interface components {
         };
         OpenRequest: {
             app?: boolean;
+            at?: components["schemas"]["OfficePlace"];
             dark?: boolean;
             /**
              * Format: int64
@@ -27519,6 +27667,7 @@ export interface components {
             meetings?: boolean;
             needsPassword?: boolean;
             notes?: string;
+            recorder?: boolean;
             share?: components["schemas"]["PublicShare"];
             token: string;
         };
@@ -27594,6 +27743,7 @@ export interface components {
         };
         PublicOfficeInputBody: {
             app?: boolean;
+            at?: components["schemas"]["OfficePlace"];
             dark?: boolean;
             /**
              * Format: int64
@@ -27952,6 +28102,10 @@ export interface components {
             requests: number;
             /** Format: int64 */
             tookMs: number;
+        };
+        RecorderJoinInputBody: {
+            /** @description The token LiveKit's recorder made for the page */
+            token: string;
         };
         Rect: {
             /** Format: double */
@@ -30461,6 +30615,13 @@ export interface components {
             /** @description Video stickers can be converted (ffmpeg is set) */
             videos: boolean;
         };
+        TalkAllowed: {
+            camera: boolean;
+            mic: boolean;
+            screen: boolean;
+            /** Format: int64 */
+            who: number;
+        };
         TalkAnswerInputBody: {
             wraps: components["schemas"]["TalkGenWrap"][];
         };
@@ -30666,6 +30827,15 @@ export interface components {
              */
             seq: number;
         };
+        TalkCallName: {
+            name: string;
+            /** Format: int64 */
+            who: number;
+        };
+        TalkCallRecording: {
+            /** @description The one asking may start and stop a recording */
+            can: boolean;
+        };
         TalkCallStartInputBody: {
             /**
              * Format: int64
@@ -30834,6 +31004,21 @@ export interface components {
             name: string;
             title: string;
         };
+        TalkHostAct: {
+            /**
+             * @description mute: turn off a source of who, or everyone's microphone; set: whether the others may use a source (on); allow: whether who may use it all the same (on); remove who from the call; return: let who back in
+             * @enum {string}
+             */
+            do: "mute" | "set" | "allow" | "remove" | "return";
+            on?: boolean;
+            /** @enum {string} */
+            source?: "mic" | "camera" | "screen";
+            /**
+             * Format: int64
+             * @description As the call knows them; none with mute: everyone but the asker
+             */
+            who?: number;
+        };
         TalkIDOutputBody: {
             /** Format: int64 */
             id: number;
@@ -30992,6 +31177,14 @@ export interface components {
             seq: number;
             thread?: components["schemas"]["TalkThreadInfo"];
         };
+        TalkModeration: {
+            allowed: components["schemas"]["TalkAllowed"][];
+            hosts: number[];
+            others: components["schemas"]["TalkRights"];
+            removed: components["schemas"]["TalkCallName"][];
+            /** Format: int64 */
+            version: number;
+        };
         TalkMyThread: {
             /** Format: date-time */
             lastAt: string;
@@ -31133,6 +31326,13 @@ export interface components {
             /** Format: int64 */
             seq: number;
         };
+        TalkRecorderCall: {
+            call: components["schemas"]["TalkCall"];
+            key?: string;
+            /** Format: int64 */
+            n: number;
+            url: string;
+        };
         TalkRemoveInputBody: {
             /** @description The messages' sequence numbers; one removed before, or that there is no more, is passed over */
             seqs: number[];
@@ -31146,6 +31346,11 @@ export interface components {
         };
         TalkRemovedOutputBody: {
             seqs: number[];
+        };
+        TalkRights: {
+            camera: boolean;
+            mic: boolean;
+            screen: boolean;
         };
         TalkRoomKey: {
             commitment: string;
@@ -56861,6 +57066,77 @@ export interface operations {
             };
         };
     };
+    "office-mention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The document's file id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Mentions"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mentioned"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "office-mention-people": {
+        parameters: {
+            query?: {
+                /** @description What is typed after the @ */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The document's file id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficePeopleOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "office-new": {
         parameters: {
             query?: never;
@@ -72629,6 +72905,181 @@ export interface operations {
             };
         };
     };
+    "talk-meeting-call-moderation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkModeration"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-call-moderate": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkHostAct"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkModeration"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-call-recording": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkCallRecording"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-call-recording-start": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-call-recording-stop": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-meeting-conference": {
         parameters: {
             query?: never;
@@ -73086,6 +73537,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-recorder-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecorderJoinInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkRecorderCall"];
+                };
             };
             /** @description Error */
             default: {
@@ -74006,6 +74490,166 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkCall"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-call-moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkModeration"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-call-moderate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkHostAct"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkModeration"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-call-recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkCallRecording"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-call-recording-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-call-recording-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

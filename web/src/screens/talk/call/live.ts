@@ -70,6 +70,9 @@ export type Way = {
   // mini: the call may shrink to a corner (a chat's, while the person
   // reads on); a meeting's page is the call.
   mini: boolean
+  // endToEnd: only the people in the chat hold the call's key (an Encrypted
+  // chat's); a Standard chat's is in a notice the server can read.
+  endToEnd?: boolean
   // Keep the ticket before waiting for a key. Even when that key never
   // arrives, Leave can now tell the server which call to end.
   join(call?: Call): Promise<{ j: Joining; key: (() => Promise<Key>) | null }>
@@ -149,8 +152,9 @@ export type Live = {
   video: boolean
   // note: why it is over, or what failed ("No answer", "Declined").
   note?: string
-  // encrypted: LiveKit says our frames are encrypted.
+  // encrypted: LiveKit says our frames are encrypted; endToEnd as Way's.
   encrypted: boolean
+  endToEnd: boolean
   mic: boolean
   camera: boolean
   screen: boolean
@@ -200,6 +204,10 @@ const own = new Map<Track.Source, MediaStreamTrack>()
 const want = { mic: true, camera: false }
 // given: the tracks a Start brought that are not published yet.
 const given = new Map<Track.Source, MediaStreamTrack>()
+// barred: what a host turned off for this person (held.ts). LiveKit refuses
+// it; pressing its button then opens no device and no picker.
+let barred: (Device | 'screen')[] = []
+export const bar = (now: typeof barred) => { barred = now }
 function letGo(source: Track.Source) {
   given.get(source)?.stop()
   given.delete(source)
@@ -278,6 +286,8 @@ export function enter(o: { room: number; video: boolean; call?: Call }, ctl: Ctl
   by.elsewhere = chat?.elsewhere
   // The chat's own server alone could split it.
   if (chat?.far) by.breakouts = undefined
+  // Said only of a chat this device knows as Encrypted.
+  by.endToEnd = chat?.standard === false
   by.restore = restore
   return enterBy(o.room, o.video, by, o.call)
 }
@@ -384,7 +394,7 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
   }
   // Asked for beside the ticket, so the call waits no longer for it.
   choices = chosen.size ? availableChoices() : null
-  live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, ...want, screen: false, hand: false,
+  live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, endToEnd: !!by.endToEnd, ...want, screen: false, hand: false,
     grid: false, page: 0, facing: 'user', unread: 0, reconnecting: false, stalled: false, weak: false, muteAudio: false, part: 0, split: false, since: Date.now(), version: 0 }
   if (call) setLayer({ inCall: call.id })
   setLayer({ live: true, full: true })
@@ -728,8 +738,9 @@ async function open(j: Joining, first: (() => Promise<Key>) | null, kept: Kept) 
     if (reason === DisconnectReason.DUPLICATE_IDENTITY) return void end('', false)
     if (live?.phase === 'in' && !FINAL.has(reason)) void rejoin(room)
     // Anything else is the call closed (ended for everyone, the other
-    // hung up): said, never left to look like a lost connection.
-    else void end('Call ended')
+    // hung up) or the person taken out of it: said, never left to look like
+    // a lost connection.
+    else void end(reason === DisconnectReason.PARTICIPANT_REMOVED ? 'You were removed from the call' : 'Call ended')
   })
   room.on(RoomEvent.DataReceived, (payload: Uint8Array, p?: RemoteParticipant, _k?: unknown, topic?: string, _e?: unknown, from?: string) => {
     if (mine() && topic) data.get(topic)?.forEach((fn) => fn(payload, p?.identity ?? from ?? ''))
@@ -834,6 +845,8 @@ async function rejoin(was: Room) {
         if (way !== by) return
         // The call ended meanwhile: nothing to come back to.
         if (e instanceof ApiError && (e.status === 404 || e.status === 410)) return void end('The call ended')
+        // Removed by a host while away.
+        if (e instanceof ApiError && e.code === 'talk_call_removed') return void end(e.message)
       }
       await new Promise((r) => setTimeout(r, REJOIN_PAUSE))
     }
@@ -1019,6 +1032,12 @@ function adopt(source: Track.Source) {
   return track
 }
 
+// cover puts the background the person chose behind them, before their
+// camera is sent (background/sending.ts, fetched only when there is one).
+const cover = async (track?: LocalTrack) => {
+  if (picks().background && track?.kind === Track.Kind.Video) await (await import('./background/sending')).cover(track)
+}
+
 // Only one device request at a time for each source and room. A prompt
 // can outlive Leave or a press of Mute. Check again before publishing.
 async function applyDevice(room: Room, device: Device, up?: Promise<boolean>) {
@@ -1039,12 +1058,15 @@ async function applyDevice(room: Room, device: Device, up?: Promise<boolean>) {
         own.set(source, track.mediaStreamTrack)
         // Switching devices replaces the capture inside this publication.
         // On disconnect the publication can be gone before leaveRoom.
-        track.on(TrackEvent.Restarted, () => {
+        const now = () => {
           if (lk !== room) return track.stop()
           own.set(source, track.mediaStreamTrack)
-        })
+        }
+        track.on(TrackEvent.Restarted, now)
+        track.on(TrackEvent.TrackProcessorUpdate, now)
+        await cover(track)
         // Opened while connecting: sent once connected, if still wanted.
-        if (up && (!(await up) || !want[device])) return track.stop()
+        if ((up && !(await up)) || lk !== room || !want[device]) return track.stop()
         try {
           await lp.publishTrack(track, { source })
         } catch (e) {
@@ -1053,6 +1075,7 @@ async function applyDevice(room: Room, device: Device, up?: Promise<boolean>) {
         }
         if (lk !== room) return track.stop()
       } else if (existing) {
+        if (on) await cover(existing.track)
         const pub = device === 'mic' ? await lp.setMicrophoneEnabled(on) : await lp.setCameraEnabled(on, { facingMode })
         if (lk !== room) return pub?.track?.stop()
       }
@@ -1079,6 +1102,7 @@ async function applyDevice(room: Room, device: Device, up?: Promise<boolean>) {
 async function toggleDevice(device: Device) {
   if (!live || !way) return
   const on = !live[device]
+  if (on && barred.includes(device)) return
   want[device] = on
   const room = lk
   // Cut capture immediately, including while a publication is pending.
@@ -1132,7 +1156,7 @@ export async function toggleScreen() {
     await room?.localParticipant.setScreenShareEnabled(false).catch(() => {})
     return
   }
-  if (!lk || !live || sharing === lk) return
+  if (!lk || !live || sharing === lk || barred.includes('screen')) return
   const room = lk
   sharing = room
   const lp = room.localParticipant
@@ -1190,7 +1214,9 @@ export function tiles(): Tile[] {
   if (!lk) return []
   return [...lk.remoteParticipants.values(), lk.localParticipant].flatMap((p) => {
     const camera = { key: `${p.identity}/c`, p, screen: false }
-    return p.getTrackPublication(Track.Source.ScreenShare)?.track ? [camera, { key: `${p.identity}/s`, p, screen: true }] : [camera]
+    const screen = p.getTrackPublication(Track.Source.ScreenShare)
+    // Muted: a host stopped it, and an older app has not let go of it yet.
+    return screen?.track && !screen.isMuted ? [camera, { key: `${p.identity}/s`, p, screen: true }] : [camera]
   })
 }
 

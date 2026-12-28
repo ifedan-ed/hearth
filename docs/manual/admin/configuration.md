@@ -1156,6 +1156,22 @@ Required with `CALLS_LIVEKIT_URL`.
 That key's secret, at least 32 characters. It signs room tokens and
 LiveKit's webhooks to Hearth.
 
+### CALLS_RECORDINGS_DIR
+
+Default: empty (calls are not recorded).
+
+The folder LiveKit's recorder writes recordings in, as an absolute path.
+Hearth and the recorder must both have it at this path. With it, hosts
+can record Talk's calls. It needs the four settings above. See
+[Recording calls](calls.md#recording-calls).
+
+### CALLS_RECORDINGS_MAX
+
+Default: `1`.
+
+How many calls can be recorded at the same time, 1 to 100. The recorder
+needs processor time for each one.
+
 ### GIPHY_API_KEY
 
 Default: empty (no GIFs).

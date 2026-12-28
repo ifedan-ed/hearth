@@ -241,8 +241,9 @@ See [Meeting accounts](settings.md#meetings) for sign-in and approval.
 When an account or server changes while you edit, choose the service
 again to use the replacement. Choose None to save without a meeting.
 
-Once a plugNmeet or BigBlueButton meeting has been recorded, the event
-you organise lists its recordings under the meeting link. See
+Once a Talk, plugNmeet or BigBlueButton meeting has been recorded, the
+event you organise lists its recordings under the meeting link. See
+[Recording a call](talk.md#recording-a-call),
 [Recording a BigBlueButton meeting](talk.md#recording-a-bigbluebutton-meeting)
 and [Recording a plugNmeet meeting](talk.md#recording-a-plugnmeet-meeting).
 

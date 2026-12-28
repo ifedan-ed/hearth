@@ -83,10 +83,10 @@ function currentRoom() {
 }
 
 // ask asks the call's breakout rooms (path under them); askCall asks
-// the call itself (End for everyone).
+// the call itself (End for everyone, its moderation: people.ts).
 const ask = <T>(method: string, path: string, body?: unknown) => askCall<T>(method, '/breakouts' + path, body)
 
-function askCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+export function askCall<T>(method: string, path: string, body?: unknown): Promise<T> {
   const w = way()
   if (!w) return Promise.reject(new Error('Not in a call'))
   return api<T>(method, w.base + path, body, { headers: w.headers })

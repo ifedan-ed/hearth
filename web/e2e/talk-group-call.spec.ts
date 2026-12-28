@@ -108,7 +108,7 @@ for (const kind of ['Encrypted', 'Standard']) test(`three people in one call, ea
       await first.getByRole('button', { name: 'Video call' }).click()
       for (const p of rest) {
         await answer(p)
-        await expect(call(p).getByLabel('Encrypted end to end')).toBeVisible({ timeout: 30_000 })
+        await expect(call(p).getByLabel(kind === 'Encrypted' ? 'Encrypted end to end' : 'Encrypted', { exact: true })).toBeVisible({ timeout: 30_000 })
       }
       for (const i of order) {
         await expect.poll(() => tilesOf(pages[i]), { timeout: 30_000, message: `${names[i]} lists all three (${said})` }).toEqual([...ids].sort())

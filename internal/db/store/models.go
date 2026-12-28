@@ -3015,6 +3015,23 @@ type TalkCall struct {
 	ToldAt     *time.Time
 }
 
+type TalkCallPerson struct {
+	CallID  int64
+	Who     int64
+	Mic     bool
+	Camera  bool
+	Screen  bool
+	Removed bool
+}
+
+type TalkCallRule struct {
+	CallID  int64
+	Mic     bool
+	Camera  bool
+	Screen  bool
+	Version int64
+}
+
 type TalkContact struct {
 	UserID    int64
 	FarID     int64
@@ -3208,6 +3225,19 @@ type TalkPin struct {
 	Seq      int64
 	PinnedBy int64
 	PinnedAt time.Time
+}
+
+type TalkRecording struct {
+	ID        int64
+	CallID    int64
+	ChatID    *int64
+	MeetingID *int64
+	OwnerID   int64
+	Title     string
+	EgressID  string
+	StartedAt time.Time
+	StoppedAt *time.Time
+	Done      bool
 }
 
 type TalkRemoved struct {

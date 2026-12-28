@@ -77,8 +77,9 @@ var All = []App{
 		// Meetings are Calendar's and Appointments': their pages (/meet,
 		// /join) ask under /talk/meet and need no chat, so a server can
 		// have them without Talk, on LiveKit or another service. LiveKit
-		// and the phone line report to Talk's addresses for them.
-		API: []string{"/talk"}, Except: []string{"/talk/meet", "/talk/calls/hook", "/talk/dialin"}, Pages: []string{"/talk"},
+		// (its recorder too) and the phone line report to Talk's addresses for
+		// them.
+		API: []string{"/talk"}, Except: []string{"/talk/meet", "/talk/calls/hook", "/talk/dialin", "/talk/recorder"}, Pages: []string{"/talk"},
 		Bell:  []string{"talk"},
 		Stops: []string{"Chats and calls stop, and Hearth Talk on phones no longer connects", "Meeting links from Calendar and Appointments go on, whichever service holds them"},
 	},

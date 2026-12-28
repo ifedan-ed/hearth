@@ -20,6 +20,7 @@ import type { Claimed } from './standby'
 import { officeExit, type ExitState } from './closing'
 import type { Asked } from './FromHearth'
 
+const FromEditor = lazy(() => import('./FromEditor').then((m) => ({ default: m.FromEditor })))
 const FromHearth = lazy(() => import('./FromHearth').then((m) => ({ default: m.FromHearth })))
 
 export type FrameEvents = {
@@ -39,8 +40,9 @@ export type FrameEvents = {
 const LOAD_LIMIT = 30000
 
 // addins: answer the editor's add-ins (References, AI Tools, Spelling
-// and grammar, Speech input) for a signed-in person (bridge.ts), and its
-// requests for a picture or a file from Hearth; a link's visitor has none.
+// and grammar, Speech input) for a signed-in person (bridge.ts), its
+// requests for a picture or a file from Hearth, and what it asks about
+// people and copies (FromEditor.tsx); a link's visitor has none.
 export function OfficeFrame({ session, addins, standby, onClose, onShare, onVersions, onRename, onLoadFailed }:
   { session: OfficeSession; addins?: boolean; standby?: Claimed | null } & FrameEvents) {
   const name = 'office-' + useId().replace(/[^a-z0-9]/gi, '')
@@ -238,6 +240,7 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
           policy") and the menu's Paste fell back to the keyboard dialog. */}
       {!kept && <iframe ref={own} name={name} title={session.name} className="office-frame"
         allow={['clipboard-read', 'clipboard-write', 'microphone', 'fullscreen'].map((f) => `${f} ${session.engineOrigin}`).join('; ')} allowFullScreen />}
+      {addins && <Suspense fallback={null}><FromEditor editor={editor} post={post} session={session} onShare={onShare} /></Suspense>}
       {asked && (
         <Suspense fallback={null}>
           <FromHearth asked={asked} answer={post} onClose={() => {

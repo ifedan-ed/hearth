@@ -21,6 +21,7 @@ import (
 	"hearth/internal/orgpolicy"
 	"hearth/internal/pim"
 	"hearth/internal/tables"
+	"hearth/internal/talk"
 	"hearth/internal/theming"
 	"hearth/internal/users"
 )
@@ -102,6 +103,8 @@ type Boot struct {
 	// not a guest). It is the header's panel, not an app in Apps.
 	Copilot      bool `json:"copilot"`
 	TalkMeetings bool `json:"talkMeetings,omitempty"`
+	// TalkRecording: Talk's calls can be recorded (CALLS_RECORDINGS_DIR).
+	TalkRecording bool `json:"talkRecording,omitempty"`
 	// CallServers: where the calls of the person's chats with other servers
 	// are carried. This page's policy lets it reach them (allowCalls); one
 	// that came since is reached once the page is loaded again.
@@ -344,6 +347,10 @@ func (s *Server) linkBoot(r *http.Request) (Boot, bool) {
 			}
 		}
 		return b, true
+	}
+	if r.URL.Path == talk.RecorderPage && s.talk != nil && s.talk.RecorderOn() {
+		// The recorder's page of a call: it brings a token of its own.
+		return Boot{Apps: []App{}, Public: &PublicBoot{Recorder: true}}, true
 	}
 	if token, ok := interviews.PageToken(r.URL.Path); ok && s.interviews != nil {
 		// An interview day's page: whoever holds the link, never as the
@@ -812,6 +819,7 @@ func (s *Server) registerAuth() {
 func (s *Server) meetingOptions(ctx context.Context, b *Boot, u *users.User) {
 	if s.talk != nil && u.Kind != users.KindGuest {
 		b.TalkMeetings = s.talk.CallsOn()
+		b.TalkRecording = s.talk.RecorderOn()
 		b.PlugNmeet = s.talk.PlugNmeetConnectionID() != ""
 		var err error
 		if b.CallServers, err = s.talk.CallServers(ctx, u.ID); err != nil {

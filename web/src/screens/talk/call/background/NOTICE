@@ -1,0 +1,14 @@
+selfie_segmentation_landscape.tflite is Google's MediaPipe Selfie
+Segmentation model (landscape, 256 x 144, float16), unchanged, under the
+Apache License, Version 2.0.
+SHA-256 4aafe6223bb8dac6fac8ca8ed56852870a33051ef3f6238822d282a109962894
+
+tflite-simd.wasm is TensorFlow Lite (Google) with MediaPipe's transposed
+convolution, built to WebAssembly by the Volcomix virtual-background
+project's tflite.cc, unchanged, all under the Apache License, Version 2.0.
+SHA-256 2f94d03bec242991db8e34be18802dcd136125f036370a76a050c940c4a07498
+
+Both are the files of Jitsi Meet (Apache License, Version 2.0):
+https://github.com/jitsi/jitsi-meet/tree/e37ff0c06773725b303e2df7815dc7831064546b/react/features/stream-effects/virtual-background/vendor
+Hearth starts the WebAssembly itself (person.ts); the loader that comes
+with it is not used. The pictures in rooms/ are Hearth's own.

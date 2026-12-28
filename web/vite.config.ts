@@ -185,6 +185,9 @@ export default defineConfig({
             // and what each loads later share (size.mjs, notesShared).
             { name: 'notes', test: /src[\\/]screens[\\/]notes[\\/](napi\.ts|notes\.css)$/ },
             { name: 'viewer', test: /src[\\/]screens[\\/]files[\\/]viewerFocus\.ts$/ },
+            // A call's kept choices and its workers, which the call and what
+            // draws a background both have.
+            { name: 'picks', test: /src[\\/]screens[\\/]talk[\\/]call[\\/](picks|e2ee)\.ts$/ },
             // The built-ins older browsers lack, a chunk of its own that
             // the screens needing it import first (src/lib/compat).
             { name: 'compat', test: /src[\\/]lib[\\/]compat[\\/]/ },

@@ -7,15 +7,18 @@
 // go of at once, so the camera's light tells the truth.
 import { keep, picks } from '../talk/call/picks'
 import type { Start } from '../talk/call/live'
+import { chosen } from '../talk/call/background/choice'
+import type { Cover } from '../talk/call/background/cover'
 
 export type Kind = 'mic' | 'camera'
 // Problem: refused by the person or the browser, no such device, held by
-// another app, or pulled out.
-export type Problem = 'blocked' | 'missing' | 'busy' | 'gone'
+// another app, or pulled out; or the chosen background could not start.
+export type Problem = 'blocked' | 'missing' | 'busy' | 'gone' | 'background'
 // on: the call starts with it. An open one has its track; one that is on
-// without a track (leave not given yet) is asked for on joining.
+// without a track (leave not given yet) is asked for on joining. picture
+// is the camera as others will see it, with the chosen background.
 export type Device = { on: boolean; asking: boolean; track?: MediaStreamTrack; problem?: Problem }
-export type State = { mic: Device; camera: Device; list: MediaDeviceInfo[]; speaker: string }
+export type State = { mic: Device; camera: Device; list: MediaDeviceInfo[]; speaker: string; picture?: MediaStreamTrack }
 
 const KINDS: Kind[] = ['mic', 'camera']
 export const inputOf = { mic: 'audioinput', camera: 'videoinput' } as const
@@ -52,6 +55,7 @@ export class Capture {
   state: State = { mic: { on: picks().mic ?? true, asking: false }, camera: { on: false, asking: false }, list: [], speaker: picks().audiooutput ?? '' }
   private listeners = new Set<() => void>()
   private closed = true
+  private cover?: Cover
   // The latest opening of each device; an older answer is let go of.
   private turn = { mic: 0, camera: 0 }
 
@@ -95,12 +99,50 @@ export class Capture {
     if (!on) {
       this.turn[kind]++
       this.state[kind].track?.stop()
+      if (kind === 'camera') this.uncover()
       this.put(kind, { on: false, asking: false, track: undefined, problem: undefined })
       return
     }
     this.put(kind, { on: true })
     const { mic } = this.state
     void this.open(kind === 'camera' && mic.on && !mic.track && !mic.asking ? KINDS : [kind])
+  }
+
+  // background follows the choice (background/choice.ts). A camera that
+  // went off for want of it stays off until a press.
+  async background() {
+    const { track, problem } = this.state.camera
+    const now = chosen()
+    if (this.cover && now) return this.cover.change(now).catch(() => this.failed(track))
+    this.uncover()
+    if (track) return this.show(track)
+    if (problem === 'background') this.put('camera', { problem: undefined })
+  }
+  // show makes the picture of an open camera.
+  private async show(track: MediaStreamTrack) {
+    if (!chosen()) return this.set({ picture: track })
+    let cover: Cover | undefined
+    try {
+      const { Cover } = await import('../talk/call/background/cover')
+      const background = chosen()
+      if (this.closed || this.cover || !background || this.state.camera.track !== track) return
+      cover = this.cover = new Cover(background, () => this.failed(track))
+      await cover.start(track)
+      if (this.cover === cover) this.set({ picture: cover.track })
+    } catch {
+      if (!cover || this.cover === cover) this.failed(track)
+    }
+  }
+  private failed(track?: MediaStreamTrack) {
+    if (this.closed || !track || this.state.camera.track !== track) return
+    track.stop()
+    this.uncover()
+    this.fail('camera', 'background')
+  }
+  private uncover() {
+    this.cover?.end()
+    this.cover = undefined
+    this.set({ picture: undefined })
   }
 
   // check opens the microphone to hear it, when it is on without leave.
@@ -117,6 +159,7 @@ export class Capture {
     const { track } = this.state[own]
     if (!track) return this.set({})
     track.stop()
+    if (own === 'camera') this.uncover()
     await this.open([own], true)
   }
 
@@ -136,6 +179,7 @@ export class Capture {
         }
         track.addEventListener('ended', () => void this.ended(k, track))
         this.put(k, { asking: false, track })
+        if (k === 'camera') void this.show(track)
       }
     } catch (e) {
       const left = kinds.filter(mine)
@@ -168,8 +212,10 @@ export class Capture {
   // waits for a press.
   private async ended(kind: Kind, track: MediaStreamTrack) {
     if (this.closed || this.state[kind].track !== track) return
-    if (kind === 'camera') this.fail(kind, 'gone')
-    else {
+    if (kind === 'camera') {
+      this.uncover()
+      this.fail(kind, 'gone')
+    } else {
       await this.open(['mic'])
       if (this.state.mic.problem === 'missing') this.fail('mic', 'gone')
     }
@@ -201,6 +247,7 @@ export class Capture {
   take(): Start {
     const { mic, camera } = this.state
     this.closed = true
+    this.uncover()
     this.stop()
     return { mic: mic.on, camera: camera.on, tracks: [mic.track, camera.track].filter((t) => !!t) }
   }
@@ -212,6 +259,7 @@ export class Capture {
       this.state[k].track?.stop()
       this.put(k, { asking: false, track: undefined })
     }
+    this.uncover()
     this.put('camera', { on: false })
   }
   close() {

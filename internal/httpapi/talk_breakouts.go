@@ -31,6 +31,24 @@ type breakoutsSeatsBody struct {
 	Seats []talk.BreakoutSeat `json:"seats" minItems:"1" maxItems:"5000"`
 }
 
+// Moderation (internal/talk moderation.go) is a host's as well: what it is,
+// and one thing done.
+
+type moderationOutput struct{ Body talk.Moderation }
+
+type chatModerateInput struct {
+	Room int64 `path:"room"`
+	Call int64 `path:"call"`
+	Body talk.HostAct
+}
+
+type meetModerateInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Call  int64  `path:"call"`
+	TalkGuestAuth
+	Body talk.HostAct
+}
+
 type breakoutsRelayOutput struct{ Body talk.BreakoutRelay }
 
 // The chat's call's inputs (each with its path's fields: Huma reads no
@@ -289,5 +307,48 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 			}
 			c, err := s.talk.EndCall(ctx, side)
 			return &talkCallOutput{Body: c}, err
+		})
+
+	// Moderation, the same way: what the call's others may use, who may all
+	// the same, and what a host does about someone.
+	register(s, huma.Operation{OperationID: "talk-call-moderation", Method: http.MethodGet, Path: "/talk/rooms/{room}/calls/{call}/moderation", Tags: tags,
+		Summary: "What the others in the call may use, and who is let or kept out (a host)"}, TalkRoom,
+		func(ctx context.Context, in *chatBreakoutsInput) (*moderationOutput, error) {
+			side, err := chat(ctx, in.Room, in.Call)
+			if err != nil {
+				return nil, err
+			}
+			m, err := s.talk.ModerationOf(ctx, side)
+			return &moderationOutput{Body: m}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-call-moderate", Method: http.MethodPost, Path: "/talk/rooms/{room}/calls/{call}/moderation", Tags: tags,
+		Summary: "Mute, allow or remove someone in the call, or set what the others may use (a host)"}, TalkRoom,
+		func(ctx context.Context, in *chatModerateInput) (*moderationOutput, error) {
+			side, err := chat(ctx, in.Room, in.Call)
+			if err != nil {
+				return nil, err
+			}
+			m, err := s.talk.Moderate(ctx, side, in.Body)
+			return &moderationOutput{Body: m}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-meeting-call-moderation", Method: http.MethodGet, Path: "/talk/meet/{token}/calls/{call}/moderation", Tags: tags,
+		Summary: "What the others in the meeting's call may use (a host)"}, Public,
+		func(ctx context.Context, in *meetBreakoutsInput) (*moderationOutput, error) {
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
+			if err != nil {
+				return nil, err
+			}
+			m, err := s.talk.ModerationOf(ctx, side)
+			return &moderationOutput{Body: m}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-meeting-call-moderate", Method: http.MethodPost, Path: "/talk/meet/{token}/calls/{call}/moderation", Tags: tags,
+		Summary: "Mute, allow or remove someone in the meeting's call, or set what the others may use (a host)"}, Public,
+		func(ctx context.Context, in *meetModerateInput) (*moderationOutput, error) {
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
+			if err != nil {
+				return nil, err
+			}
+			m, err := s.talk.Moderate(ctx, side, in.Body)
+			return &moderationOutput{Body: m}, err
 		})
 }

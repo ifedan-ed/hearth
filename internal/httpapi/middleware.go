@@ -12,6 +12,7 @@ import (
 	"hearth/internal/interviews"
 	"hearth/internal/ocm"
 	"hearth/internal/pim"
+	"hearth/internal/talk"
 )
 
 // ClientIP is the address a request came from: the connection's, or, when
@@ -161,8 +162,8 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 				// Trusted Types: no HTML or script from strings anywhere; the one
 				// policies are the PDF viewer's worker URL (web/src/screens/files/PdfView.tsx),
 				// the encryption worker's (web/src/crypt/client.ts), the call
-				// frame encryption worker's (hearth-livekit-worker, web/src/screens/
-				// talk/call/e2ee.ts), the Typst
+				// frame encryption and background workers' (hearth-livekit-worker,
+				// web/src/screens/talk/call/e2ee.ts), the Typst
 				// preview's (web/src/screens/files/typst/preview.ts) and the
 				// picture tools' (web/src/screens/files/image/worker.ts).
 				// hearth-sw registers Hearth's service
@@ -202,7 +203,7 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 		path := r.URL.Path
 		_, meeting := pim.MeetingPageToken(path)
 		if strings.HasPrefix(path, "/p/") || meeting ||
-			strings.HasPrefix(path, "/s/") || strings.HasPrefix(path, interviews.PagePrefix) || strings.HasPrefix(path, Prefix+"/talk/meet/") {
+			strings.HasPrefix(path, "/s/") || strings.HasPrefix(path, interviews.PagePrefix) || path == talk.RecorderPage || strings.HasPrefix(path, Prefix+"/talk/meet/") {
 			referrer = "no-referrer"
 			h.Set("Cache-Control", "no-store")
 		}
