@@ -416,7 +416,6 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
     }
     await open(j, key, {})
     if (way !== by) return
-    set({ phase: 'in', since: Date.now() })
     rememberCall()
   } catch (e) {
     if (way !== by) return
@@ -744,12 +743,23 @@ async function open(j: Joining, first: (() => Promise<Key>) | null, kept: Kept) 
   }
   if (keys) await room.setE2EEEnabled(true)
   if (!mine()) return
-  await room.connect(j.url, j.token)
+  // The microphone and camera open while LiveKit connects, side by side:
+  // each is sent the moment both are there. A failed connection is
+  // open's to report, not a device's.
+  const connecting = room.connect(j.url, j.token)
+  const up = connecting.then(mine, () => false)
+  const devices = Promise.all((['mic', 'camera'] as const).map((d) => want[d] && applyDevice(room, d, up)))
+  await connecting
   if (!mine()) return room.disconnect().catch(() => {})
+  // In the call from here: a device still opening, or its permission
+  // prompt, holds back neither the others' sound nor the controls.
+  if (live?.phase === 'connecting') set({ phase: 'in', since: Date.now() })
   // Playback can wait on another press. Start it now, but let the
   // microphone and camera open and await their own permission prompts.
   void hearSound()
+  await devices
   if (!mine()) return
+  // Turned off and on again while connecting: open it now.
   if (want.mic) await applyDevice(room, 'mic')
   if (!mine()) return
   if (want.camera) await applyDevice(room, 'camera')
@@ -1011,7 +1021,7 @@ function adopt(source: Track.Source) {
 
 // Only one device request at a time for each source and room. A prompt
 // can outlive Leave or a press of Mute. Check again before publishing.
-async function applyDevice(room: Room, device: Device) {
+async function applyDevice(room: Room, device: Device, up?: Promise<boolean>) {
   if (changing[device] === room) return
   changing[device] = room
   const lp = room.localParticipant
@@ -1033,6 +1043,8 @@ async function applyDevice(room: Room, device: Device) {
           if (lk !== room) return track.stop()
           own.set(source, track.mediaStreamTrack)
         })
+        // Opened while connecting: sent once connected, if still wanted.
+        if (up && (!(await up) || !want[device])) return track.stop()
         try {
           await lp.publishTrack(track, { source })
         } catch (e) {

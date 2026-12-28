@@ -58,7 +58,7 @@ export function CallStrip({ room, me }: { room: Room; me: number }) {
         {c.people.slice(0, 5).map((u) => <Avatar key={u} name={nameOf(u) || '?'} size={24} />)}
         <span className="talk-call-count">{c.people.length ? c.people.map(nameOf).filter(Boolean).slice(0, 3).join(', ') + (c.people.length > 3 ? ` +${c.people.length - 3}` : '') : 'Calling'}</span>
       </span>
-      {!inIt && !ringsHere && <Button kind="primary" onPointerEnter={warm(loadCall)} onClick={() => void loadCall().then((m) => m.startCall(room.id, c.video, c))}>Join</Button>}
+      {!inIt && !ringsHere && <Button kind="primary" onPointerEnter={warm(() => loadCall().then((m) => m.loadLive()))} onClick={() => void loadCall().then((m) => m.startCall(room.id, c.video, c))}>Join</Button>}
     </div>
   )
 }

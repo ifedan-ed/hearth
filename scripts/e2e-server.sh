@@ -127,7 +127,9 @@ YAML
     kill -0 "$livekit_pid" || { echo "e2e-server: LiveKit stopped during startup" >&2; exit 1; }
     sleep 0.1
   done
-  export CALLS_LIVEKIT_URL=ws://127.0.0.1:$E2E_CALLS_PORT CALLS_LIVEKIT_API_URL=http://127.0.0.1:$E2E_CALLS_PORT
+  # E2E_CALLS_RELAY_PORT: calls-speed.spec.ts's relay in front of the
+  # signalling, where the pages come in.
+  export CALLS_LIVEKIT_URL=ws://127.0.0.1:${E2E_CALLS_RELAY_PORT:-$E2E_CALLS_PORT} CALLS_LIVEKIT_API_URL=http://127.0.0.1:$E2E_CALLS_PORT
   export CALLS_LIVEKIT_KEY=e2e-calls CALLS_LIVEKIT_SECRET=$E2E_CALLS_SECRET
 fi
 # The real LiteLLM, when a key file for it is given: Dictate's tests

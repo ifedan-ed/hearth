@@ -73,6 +73,7 @@ const Making = named(loadPanels, (m) => m.Making)
 // when a call button is pressed (warmed when one is pointed at), never
 // with Talk.
 const loadCall = () => import('./call')
+const warmCall = () => loadCall().then((c) => c.loadLive())
 // A call's line in the chat and the strip of a call going on: a chunk of
 // their own, fetched by the first chat that has a call.
 const loadLines = () => import('./call/lines')
@@ -470,8 +471,8 @@ export function RoomPane({ room, me, copilot, calls }: { room: Room; me: number;
         </div>
         {room.copilot && <span className="talk-copilot-mark" title="Copilot is in this chat"><Badge tone="accent"><Icon name="sparkles" size={14} />Copilot</Badge></span>}
         {calls && room.kind !== 'self' && !room.call && <span className="talk-call-pill">
-          <IconButton icon="video" label="Video call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
-          <IconButton icon="phone" label="Call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
+          <IconButton icon="video" label="Video call" {...warmOn(warmCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
+          <IconButton icon="phone" label="Call" {...warmOn(warmCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
         </span>}
         <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" {...warmOn(loadBars)} onClick={() => setFinding(finding === null ? '' : null)} />
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}

@@ -19,6 +19,7 @@
 //               their pages for the timetable
 //   phone       a real page of Hearth at a phone's size, its processor
 //               slowed four times, in a call with 39 others
+//   computer    the same page at a computer's size, in a call with 8 others
 //
 // It prints CALLS lines and holds nothing to a budget.
 import { spawn, type ChildProcess, execFileSync } from 'node:child_process'
@@ -252,23 +253,25 @@ test('45 people ask Hearth at once', async ({ baseURL }, info) => {
   expect(calls.filter((c) => c.status !== 200)).toEqual([])
 })
 
-for (const cameras of [39, 3]) {
-  test(`a phone in a call of 40, ${cameras} cameras on`, async ({ browser, baseURL }, info) => {
+// The page: a phone among 39 others, or a computer in a call of nine.
+for (const { on, others, cameras } of [{ on: 'phone', others: 39, cameras: 39 }, { on: 'phone', others: 39, cameras: 3 }, { on: 'computer', others: 8, cameras: 8 }]) {
+  test(`a ${on} in a call of ${others + 1}, ${cameras} cameras on`, async ({ browser, baseURL }, info) => {
     test.setTimeout(240_000)
     const s: Server = { pid: Number(execFileSync('pgrep', ['-f', 'livekit-server --config .*/server\\.']).toString().split('\n')[0]), url: `ws://127.0.0.1:${process.env.E2E_CALLS_PORT}`, key: 'e2e-calls', secret: process.env.E2E_CALLS_SECRET!, stop: () => {} }
     const day = await aDay(baseURL!, unique(info, 'cm'), 1, true)
-    const { defaultBrowserType: _, ...pixel } = devices['Pixel 7']
-    const ctx = await browser.newContext({ ...pixel, viewport: { width: 390, height: 844 }, baseURL })
+    const phone = on === 'phone'
+    const { defaultBrowserType: _, ...device } = devices[phone ? 'Pixel 7' : 'Desktop Chrome']
+    const ctx = await browser.newContext({ ...device, viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, baseURL })
     const page = await ctx.newPage()
     await page.goto(new URL(day.applicants[0].link).pathname)
     await page.getByRole('button', { name: 'Join', exact: true }).click()
     const call = page.getByRole('dialog', { name: 'Call: Welcome' })
     await expect(call.getByRole('button', { name: 'Raise hand' })).toBeEnabled({ timeout: 40_000 })
     const cdp = await ctx.newCDPSession(page)
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    if (phone) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
     const room = await page.evaluate(() => (window as unknown as { hearthCall: { name: string } }).hearthCall.name)
-    const run = people(s, room, { video: cameras, audio: cameras, view: 39 - cameras, seconds: 80, rate: 5 })
-    await expect.poll(() => page.evaluate(() => (window as unknown as { hearthCall: { remoteParticipants: Map<string, unknown> } }).hearthCall.remoteParticipants.size), { timeout: 60_000 }).toBeGreaterThanOrEqual(39)
+    const run = people(s, room, { video: cameras, audio: cameras, view: others - cameras, seconds: 80, rate: 5 })
+    await expect.poll(() => page.evaluate(() => (window as unknown as { hearthCall: { remoteParticipants: Map<string, unknown> } }).hearthCall.remoteParticipants.size), { timeout: 60_000 }).toBeGreaterThanOrEqual(others)
     await wait(5000)
     const look = () => page.evaluate(async () => {
       const w = window as unknown as { hearthCall: { engine: { pcManager?: { subscriber?: { getStats(): Promise<RTCStatsReport> }; publisher: { getStats(): Promise<RTCStatsReport> } } } }; long?: number }
@@ -292,10 +295,10 @@ for (const cameras of [39, 3]) {
     const cost = await sampled(30_000, s.pid)
     const b = await look()
     const sec = (b.at - a.at) / 1000
-    await page.screenshot({ path: `screenshots/calls-measure/phone-${cameras}.png` })
+    await page.screenshot({ path: `screenshots/calls-measure/${on}-${cameras}.png` })
     const pressed = Date.now()
     await call.getByRole('button', { name: /^(Mute|Unmute)$/ }).first().click()
-    say(`phone-${cameras}`, { tiles: b.tiles, playing: b.playing, mbitsIn: Math.round((b.bytes - a.bytes) * 80 / sec / 1e6) / 10, framesASecond: Math.round((b.decoded - a.decoded) / sec), framesDropped: b.dropped - a.dropped,
+    say(`${on}-${cameras}`, { tiles: b.tiles, playing: b.playing, mbitsIn: Math.round((b.bytes - a.bytes) * 80 / sec / 1e6) / 10, framesASecond: Math.round((b.decoded - a.decoded) / sec), framesDropped: b.dropped - a.dropped,
       frozenSeconds: Math.round((b.frozen - a.frozen) * 10) / 10, soundMadeUpPercent: Math.round(1000 * (b.concealed - a.concealed) / Math.max(1, b.samples - a.samples)) / 10, longTasksPercent: Math.round((b.long - a.long) / (sec * 10)), heapMB: Math.round(b.heap / 1e6), pressMs: Date.now() - pressed, ...cost })
     run.p.kill('SIGINT')
     await run.out

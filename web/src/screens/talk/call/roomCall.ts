@@ -7,6 +7,9 @@ import { applyCall, hasCallEnded, ready, roomOf, sealGen } from '../store'
 
 export { enter, onEvent, resumeChat } from './live'
 
+// The call's picture (Layer.tsx) comes with it, not after the press.
+import('./LiveView').catch(() => {})
+
 // sendCallNotice seals and sends a call's notice with a new media key
 // made in the worker (call: a call's first, ref 0; callkey: the next,
 // ref the first's seq), making the room's next key generation first when

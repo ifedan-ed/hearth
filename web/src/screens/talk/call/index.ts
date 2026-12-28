@@ -65,10 +65,15 @@ function ready(): Promise<void> {
   return talk.open(me())
 }
 
-// A ring needs only the list. The code to send a call notice travels
-// with the media client on the first start, answer or resume.
+// The media client, with the code to send a call notice, comes ahead of
+// the press: as a call rings, or as the pointer reaches Call. A fetch cut
+// off is tried again by the next.
 let livePromise: Promise<typeof import('./roomCall')> | null = null
-const loadLive = () => (livePromise ??= import('./roomCall'))
+export const loadLive = () => (livePromise ??= import('./roomCall').catch((e) => {
+  livePromise = null
+  throw e
+}))
+const quiet = () => {}
 const controls = (talk: import('./live').Talk) => ({ layer: setState, ringFor: RING_FOR, talk })
 
 // Before live.ts takes ownership, a newer press or the page going away
@@ -95,7 +100,7 @@ export async function resume() {
 // decline says no to a ringing call; the person's other tabs stop too.
 export function decline(c: Call) {
   stopRinging(c.id)
-  void api('POST', `/talk/rooms/${c.room}/calls/${c.id}/decline`).catch(() => {})
+  void api('POST', `/talk/rooms/${c.room}/calls/${c.id}/decline`).catch(quiet)
 }
 
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -120,7 +125,7 @@ export async function onEvent(ev: TalkEvent) {
   // another tab: it stops ringing.
   const stopped = c.endedAt || c.people.includes(me()) || ev.declined === me()
   if (stopped) stopRinging(c.id)
-  if (livePromise) void livePromise.then((l) => l.onEvent(ev))
+  livePromise?.then((l) => l.onEvent(ev)).catch(quiet)
   if (!ev.ring || stopped || c.startedBy === me() || timers.has(c.id)) return
   const until = Date.parse(c.startedAt) + RING_FOR
   const left = Math.min(RING_FOR, until - Date.now())
@@ -129,6 +134,7 @@ export async function onEvent(ev: TalkEvent) {
   // shell shares the wait and a hang-up or answer can cancel it.
   const timer = setTimeout(() => stopRinging(c.id), left)
   timers.set(c.id, timer)
+  loadLive().catch(quiet)
   const freshList = talk.state.status === 'idle' || talk.state.status === 'error'
   await ready()
   if (timers.get(c.id) !== timer) return
