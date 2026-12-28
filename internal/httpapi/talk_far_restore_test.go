@@ -2,10 +2,13 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"hearth/internal/talk"
 )
 
 // TestTalkHostRestored: the server a chat is numbered on is put back from
@@ -126,6 +129,95 @@ func TestTalkKeysAfterRestore(t *testing.T) {
 	must(t, dan.send(t, garden, 1, "After", fps), 200)
 	if _, rooms := has(held); len(rooms) != 1 || rooms[0] != garden {
 		t.Errorf("Ana's device, which has the keys up to %d, is given those of chats %v, not of %d", held, rooms, garden)
+	}
+}
+
+// TestEncryptedHostRestored: the server an Encrypted chat is numbered on is
+// put back from a backup of before the chat's last key. Both go on writing
+// under a new one, whoever makes it, and each opens what the other wrote
+// with the key their own server has for them.
+func TestEncryptedHostRestored(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		follower, swept bool
+	}{{"a new key by the host", false, true}, {"a new key by the follower", true, true}, {"the follower writes before it is asked", true, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			here, there, _ := twoServers(t, talkOn)
+			dan, ana := newTalker(t, here, "dan"), newTalker(t, there, "ana")
+			at := startSealed(t, dan.client, "ana@"+there.base)
+			in := acceptFar(t, ana.client, "dan@"+here.base)
+			soon(t, "accepted", func() bool { return peerOf(listRoom(t, dan, at))["state"] == nil })
+			d, a := sealedAt(t, dan, at), sealedAt(t, ana, in)
+
+			// The test's wraps hold no key: a device has the one its server
+			// names by its commitment.
+			made := map[string][]byte{}
+			has := func(s *farDevice) map[int32][]byte {
+				keys := map[int32][]byte{}
+				for _, k := range must(t, s.do("GET", "/api/v1/talk/rooms", nil), 200).body["keys"].([]any) {
+					if k := k.(map[string]any); int64(k["room"].(float64)) == s.room {
+						keys[int32(k["gen"].(float64))] = made[k["commitment"].(string)]
+					}
+				}
+				return keys
+			}
+			write := func(s *farDevice, words string, renew bool) {
+				t.Helper()
+				var r resp
+				for range 5 {
+					v, keys := listRoom(t, s.talker, s.room), has(s)
+					gen := int32(v["gen"].(float64))
+					anew := renew || v["rotate"] == true || keys[gen] == nil
+					r = s.write(t, keys, words, anew)
+					if anew {
+						made[base64.StdEncoding.EncodeToString(talk.Commitment(keys[gen+1], s.number, gen+1))] = keys[gen+1]
+					}
+					if r.status == 200 {
+						return
+					}
+					time.Sleep(300 * time.Millisecond)
+				}
+				t.Fatalf("%q is not taken: %d %s", words, r.status, r.raw)
+			}
+			write(d, "Kept", true)
+			soon(t, "Ana has the first key", func() bool { return a.holds(t) == 1 })
+			write(d, "Lost", true)
+			soon(t, "Ana has the second key", func() bool { return a.holds(t) == 2 })
+			sameSealed(t, here, at, there, in)
+
+			// The database as it was after the first message.
+			for _, q := range []string{"DELETE FROM talk_messages WHERE seq > 1", "DELETE FROM talk_room_keys WHERE gen > 1", "DELETE FROM talk_generations WHERE gen > 1",
+				"UPDATE talk_rooms SET last_seq = 1, msgs = 1, gen = 1",
+				"UPDATE talk_followers SET sent_seq = 1, sent_gen = 1, sent_keys = coalesce((SELECT max(n) FROM talk_room_keys), 0)"} {
+				if _, err := here.app.Pool.Exec(ctx, q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := here.app.Feed.NewEpoch(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if c.swept {
+				if err := here.app.Talk.FarSweep(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			one, other := d, a
+			if c.follower {
+				one, other = a, d
+			}
+			write(one, "Under a new key", false)
+			soon(t, "it is read by the other", func() bool { return strings.HasSuffix(other.read(t, has(other)), "Under a new key") })
+			write(other, "And an answer", false)
+			for _, s := range []*farDevice{d, a} {
+				var got string
+				soon(t, "both are read on both sides", func() bool {
+					got = s.read(t, has(s))
+					return strings.HasSuffix(got, "Under a new key | And an answer")
+				})
+				t.Logf("read by %d: %s", s.me, got)
+			}
+		})
 	}
 }
 

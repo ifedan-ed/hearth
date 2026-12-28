@@ -371,6 +371,7 @@ type person struct {
 	id   int64
 	hc   *http.Client
 	csrf string
+	talk talktest.Person // their Talk keys
 }
 
 func (p *person) at() string { return p.name + "@" + p.s.host }
@@ -397,10 +398,10 @@ func (s *server) person(name, display string, flags ...string) (*person, error) 
 	if err := p.signin(); err != nil {
 		return nil, err
 	}
-	keys := talktest.NewPerson(p.id)
+	p.talk = talktest.NewPerson(p.id)
 	unlock := make([]byte, 32)
 	_, _ = rand.Read(unlock)
-	_, err = p.call(200, "POST", "/talk/keys", map[string]any{"public": keys.Public, "sealed": talktest.SealedIdentity(1), "unlock": unlock})
+	_, err = p.call(200, "POST", "/talk/keys", map[string]any{"public": p.talk.Public, "sealed": talktest.SealedIdentity(1), "unlock": unlock})
 	return p, err
 }
 

@@ -309,6 +309,32 @@ func (s *Service) farSenderKey(ctx context.Context, far store.TalkFarPersonRow, 
 	return key, err
 }
 
+// keysAhead is the most keys another server may be ahead of a chat's host.
+const keysAhead = 100
+
+// keysThere hears which key of a chat numbered here another server has last.
+// It is later than this server's own only when this one was put back from a
+// backup: a key with a number that was given before would be another on each
+// side, so the next one follows theirs. Only in chats of two: in a group
+// the servers may have come differently far.
+func (s *Service) keysThere(ctx context.Context, r store.TalkRoom, gen int32) error {
+	if !between(r) || r.Host != "" || r.Kind != "direct" || gen <= r.Gen {
+		return nil
+	}
+	n, err := store.New(s.d.Pool).TalkKeysMovedOn(ctx, store.TalkKeysMovedOnParams{ID: r.ID, Theirs: gen, Most: keysAhead})
+	if err == nil && n > 0 {
+		s.d.Log.InfoContext(ctx, "talk: a chat's keys go on from the other server's", "room", r.ID, "from", r.Gen, "to", gen)
+	}
+	return err
+}
+
+// asksKeys says whether another server is asked for the last key it has,
+// with an update that holds nothing: this server's numbers have moved on
+// since, as they do when it is put back from a backup (MoveTalkNumbers).
+func asksKeys(r store.TalkRoom, sent int64) bool {
+	return between(r) && r.Kind == "direct" && r.LastSeq-sent >= 1_000_000
+}
+
 // keysFor puts in an update what a server lacks of a chat's keys: the
 // generations, then its own people's wraps. It says whether that is all of
 // them, so that messages can follow.

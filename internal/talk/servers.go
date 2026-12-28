@@ -328,10 +328,8 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 	if err := s.mayAny(ctx, locals); err != nil {
 		return nil, err
 	}
-	if follower.Tries > 0 { // it was away, and is back
-		if err := q.TalkServerBack(ctx, far.Server); err != nil {
-			return nil, err
-		}
+	if err := s.keysThere(ctx, r, in.Gen); err != nil {
+		return nil, err
 	}
 	out := farSaid{}
 	if !r.Standard {
@@ -922,7 +920,8 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 		if err != nil || r.LastSeq <= f.SentSeq && !u.news() {
 			return err
 		}
-		if !u.news() {
+		asks := !u.news() && asksKeys(r, f.SentSeq)
+		if !u.news() && !asks {
 			// Numbers nobody has a message of any more.
 			return q.TalkFollowerHas(ctx, store.TalkFollowerHasParams{RoomID: room, Server: server, Seq: r.LastSeq, Rev: f.SentRev, Gen: f.SentGen, Keys: f.SentKeys})
 		}
@@ -933,10 +932,13 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 			return s.leftFar(ctx, room, server)
 		case err != nil:
 			err = errors.Join(ErrAway, err)
+		case status >= http.StatusBadGateway && status <= http.StatusGatewayTimeout:
+			// Its proxy is there, its Hearth is not.
+			err = fmt.Errorf("%w: answered %d", ErrAway, status)
 		case status != http.StatusOK:
 			err = fmt.Errorf("answered %d", status)
 		default:
-			if err = json.Unmarshal(data, &has); err == nil && has == sent {
+			if err = json.Unmarshal(data, &has); err == nil && has == sent && !asks {
 				err = errors.New("took nothing")
 			}
 		}
@@ -950,10 +952,11 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 			}
 			return errors.Join(err, q.TalkFollowerAway(ctx, store.TalkFollowerAwayParams(key)))
 		}
-		if f.Tries > 0 {
-			if err := q.TalkServerBack(ctx, server); err != nil {
-				return err
-			}
+		if err := s.keysThere(ctx, r, has.Gen); err != nil {
+			return err
+		}
+		if asks {
+			return q.TalkFollowerHas(ctx, store.TalkFollowerHasParams{RoomID: room, Server: server, Seq: r.LastSeq, Rev: f.SentRev, Gen: max(f.SentGen, has.Gen), Keys: f.SentKeys})
 		}
 		// A server put back from a copy says it has less than it had, and
 		// is sent the rest again, with all its keys.

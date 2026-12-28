@@ -15,6 +15,7 @@ import (
 	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/db"
+	"hearth/internal/kv"
 	"hearth/internal/ocm"
 	"hearth/internal/shares"
 	"hearth/internal/testenv"
@@ -40,17 +41,28 @@ func twoServers(t *testing.T, tweak ...func(*config.Config)) (here, there *env, 
 	return here, there, admins
 }
 
-// anotherServer is one with a database and a cache (kv, its number) of its
+// anotherServer is one with a database and a cache (by number) of its
 // own.
-func anotherServer(t *testing.T, kv int, tweak ...func(*config.Config)) *env {
+func anotherServer(t *testing.T, number int, tweak ...func(*config.Config)) *env {
 	t.Helper()
 	pool, url := testenv.FreshDatabase(t)
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)
 	}
+	cache := strings.TrimSuffix(os.Getenv("TEST_VALKEY_URL"), "/0") + "/" + strconv.Itoa(number)
+	// Emptied, as newEnv does the first one's: how many offers somebody had
+	// (publink.Limiter) is kept there, and would count for the next test.
+	vk, err := kv.Open(context.Background(), cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vk.Close()
+	if err := vk.Do(context.Background(), vk.B().Flushdb().Build()).Error(); err != nil {
+		t.Fatal(err)
+	}
 	return newEnv(t, append(tweak, federated, func(c *config.Config) {
 		c.DatabaseURL = url
-		c.ValkeyURL = strings.TrimSuffix(os.Getenv("TEST_VALKEY_URL"), "/0") + "/" + strconv.Itoa(kv)
+		c.ValkeyURL = cache
 	})...)
 }
 

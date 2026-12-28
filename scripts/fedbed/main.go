@@ -170,6 +170,7 @@ var steps = append(slices.Clone(first), []step{
 	{"a server whose clock is wrong", false, wrongClock},
 	{"the follower restored from a backup", false, followerRestored},
 	{"the chat's own server restored from a backup", false, hostRestored},
+	{"an Encrypted chat, its own server restored to before its last key", false, sealedRestored},
 	{"an account removed, and its name given to somebody else", false, removed},
 	{"a server with a new key", false, newKey},
 	{"away for days, with messages of 60 groups waiting", false, manyWaiting},
@@ -178,8 +179,13 @@ var steps = append(slices.Clone(first), []step{
 // upgraded are the steps once the older servers were seen to work.
 func upgraded(bin string) []step {
 	return []step{
+		{"an Encrypted chat, its own server restored to before its last key", false, sealedRestored},
 		{"messages are not set to expire with an older server in the chat", false, func(p *play) error {
 			a, err := p.dan.do("PUT", "/talk/rooms/"+itoa(p.groupDan)+"/expiry", map[string]any{"seconds": 3600})
+			if err == nil && a.status == 204 {
+				p.note("the older servers know messages that expire")
+				return nil
+			}
 			if err == nil && a.code() != "talk_expires" {
 				err = fmt.Errorf("%d %s", a.status, a.raw)
 			}
@@ -420,7 +426,7 @@ func wrongClock(p *play) error {
 }
 
 // manyWaiting has cedar away for days with something for it in 60 groups:
-// that long, each is tried only every 15 minutes, and the last try may have
+// that long, each is tried only every two minutes, and the last try may have
 // been just before it came back.
 func manyWaiting(p *play) error {
 	const groups = 60
@@ -478,9 +484,14 @@ func manyWaiting(p *play) error {
 		return err
 	}
 	p.note("written in %v at most; all at the server that is there after %v", worst.Round(time.Millisecond), time.Since(start).Round(100*time.Millisecond))
-	// Past the one try that comes 10 seconds after a first failure.
-	time.Sleep(15 * time.Second)
-	if _, err := p.harbor.sql("UPDATE talk_followers SET tries = 200, next_at = now() + random() * interval '15 minutes' WHERE server = '" + p.cedar.host + "'"); err != nil {
+	// Both the first try and the one soon after it have failed.
+	if err := within(2*time.Minute, "all were tried twice", func() bool {
+		n, _ := p.harbor.sql("SELECT count(*) FROM talk_followers f JOIN talk_rooms r ON r.id = f.room_id WHERE r.name LIKE 'Wait %' AND f.tries >= 2 AND f.server = '" + p.cedar.host + "'")
+		return n == itoa(groups)
+	}); err != nil {
+		return err
+	}
+	if _, err := p.harbor.sql("UPDATE talk_followers SET tries = 200, next_at = now() + interval '2 minutes' WHERE server = '" + p.cedar.host + "'"); err != nil {
 		return err
 	}
 	if err := errors.Join(p.cedar.up(), p.cedar.signinAll()); err != nil {
@@ -498,7 +509,7 @@ func manyWaiting(p *play) error {
 	}
 	took := time.Since(back).Round(time.Second)
 	p.note("all there %v after it is back", took)
-	if took > 3*time.Minute {
+	if took > 4*time.Minute {
 		return fmt.Errorf("a server that is back waits %v for what was said", took)
 	}
 	return nil

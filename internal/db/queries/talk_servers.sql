@@ -189,14 +189,12 @@ DELETE FROM talk_followers WHERE room_id = $1 AND server = $2;
 -- name: TalkFollowerHas :exec
 UPDATE talk_followers SET sent_seq = @seq, sent_rev = @rev, sent_gen = @gen, sent_keys = @keys, tries = 0, next_at = now() WHERE room_id = @room_id AND server = @server;
 
--- Tried again after 10 seconds, doubling to a quarter of an hour.
+-- Tried again after 10 seconds, doubling to two minutes. No longer: that is
+-- how long everything may wait once the server is back, and one that is away
+-- costs one request a round, however many chats wait for it (bringAll).
 -- name: TalkFollowerAway :exec
-UPDATE talk_followers SET tries = tries + 1, next_at = now() + make_interval(secs => least(900, 10 * power(2, least(tries, 7))))
+UPDATE talk_followers SET tries = tries + 1, next_at = now() + make_interval(secs => least(120, 10 * power(2, least(tries, 4))))
 WHERE room_id = $1 AND server = $2;
-
--- A server that was away is back: what waits for it goes at the next sweep.
--- name: TalkServerBack :exec
-UPDATE talk_followers SET next_at = now() WHERE server = $1 AND next_at > now();
 
 -- The chats a server has not all of, and may be tried now: the one waiting
 -- longest of each server first, so that a server that is away with many

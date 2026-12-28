@@ -423,6 +423,13 @@ example `--place Office`. Without it they stop and list the names.
 > `serviceAccountName` set to the release's. `restore-key` needs neither.
 > Never restore the guard's ConfigMap.
 
+> Note: Encrypted chats with people on other servers: if a group's key
+> changed after the backup was made, for example because somebody left,
+> start a new group. A chat of two people goes on by itself about a minute
+> after the start, if the other server can be reached. Messages sent there
+> before that may not open, and what the backup lacks stays on the other
+> server only.
+
 ## Looking back at an earlier day
 
 For an audit, a dispute or a legal request you can see Hearth as it was

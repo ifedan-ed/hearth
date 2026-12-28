@@ -128,6 +128,13 @@ INSERT INTO talk_generations (room_id, gen, creator_id, creator_pgen, commitment
 -- name: TalkSetGeneration :exec
 UPDATE talk_rooms SET gen = $2, rotate = false WHERE id = $1;
 
+-- The host of a chat of two was put back from a backup, and the other server
+-- has later keys: the next key follows theirs.
+-- name: TalkKeysMovedOn :execrows
+UPDATE talk_rooms SET gen = sqlc.arg(theirs), rotate = true
+WHERE id = sqlc.arg(id) AND host = '' AND far AND NOT standard AND kind = 'direct'
+  AND gen < sqlc.arg(theirs) AND gen + sqlc.arg(most)::integer >= sqlc.arg(theirs);
+
 -- A wrap once given is never replaced (another member cannot spoil it).
 -- name: TalkInsertRoomKey :exec
 INSERT INTO talk_room_keys (room_id, gen, user_id, wrap) VALUES ($1, $2, $3, $4)

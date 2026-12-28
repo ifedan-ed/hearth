@@ -747,6 +747,28 @@ func (q *Queries) TalkKeyedRoom(ctx context.Context, directKey *string) (int64, 
 	return id, err
 }
 
+const talkKeysMovedOn = `-- name: TalkKeysMovedOn :execrows
+UPDATE talk_rooms SET gen = $1, rotate = true
+WHERE id = $2 AND host = '' AND far AND NOT standard AND kind = 'direct'
+  AND gen < $1 AND gen + $3::integer >= $1
+`
+
+type TalkKeysMovedOnParams struct {
+	Theirs int32
+	ID     int64
+	Most   int32
+}
+
+// The host of a chat of two was put back from a backup, and the other server
+// has later keys: the next key follows theirs.
+func (q *Queries) TalkKeysMovedOn(ctx context.Context, arg TalkKeysMovedOnParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkKeysMovedOn, arg.Theirs, arg.ID, arg.Most)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const talkMarkRead = `-- name: TalkMarkRead :one
 WITH target AS (
     SELECT least($3::bigint, r.last_seq) AS seq, r.far FROM talk_rooms r WHERE r.id = $1

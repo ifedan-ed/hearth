@@ -712,7 +712,7 @@ func (q *Queries) TalkFollower(ctx context.Context, arg TalkFollowerParams) (Tal
 }
 
 const talkFollowerAway = `-- name: TalkFollowerAway :exec
-UPDATE talk_followers SET tries = tries + 1, next_at = now() + make_interval(secs => least(900, 10 * power(2, least(tries, 7))))
+UPDATE talk_followers SET tries = tries + 1, next_at = now() + make_interval(secs => least(120, 10 * power(2, least(tries, 4))))
 WHERE room_id = $1 AND server = $2
 `
 
@@ -721,7 +721,9 @@ type TalkFollowerAwayParams struct {
 	Server string
 }
 
-// Tried again after 10 seconds, doubling to a quarter of an hour.
+// Tried again after 10 seconds, doubling to two minutes. No longer: that is
+// how long everything may wait once the server is back, and one that is away
+// costs one request a round, however many chats wait for it (bringAll).
 func (q *Queries) TalkFollowerAway(ctx context.Context, arg TalkFollowerAwayParams) error {
 	_, err := q.db.Exec(ctx, talkFollowerAway, arg.RoomID, arg.Server)
 	return err
@@ -1582,16 +1584,6 @@ func (q *Queries) TalkSeat(ctx context.Context, arg TalkSeatParams) (TalkSeatRow
 		&i.Number,
 	)
 	return i, err
-}
-
-const talkServerBack = `-- name: TalkServerBack :exec
-UPDATE talk_followers SET next_at = now() WHERE server = $1 AND next_at > now()
-`
-
-// A server that was away is back: what waits for it goes at the next sweep.
-func (q *Queries) TalkServerBack(ctx context.Context, server string) error {
-	_, err := q.db.Exec(ctx, talkServerBack, server)
-	return err
 }
 
 const talkSetContact = `-- name: TalkSetContact :exec
