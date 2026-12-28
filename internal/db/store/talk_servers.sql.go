@@ -1584,6 +1584,16 @@ func (q *Queries) TalkSeat(ctx context.Context, arg TalkSeatParams) (TalkSeatRow
 	return i, err
 }
 
+const talkServerBack = `-- name: TalkServerBack :exec
+UPDATE talk_followers SET next_at = now() WHERE server = $1 AND next_at > now()
+`
+
+// A server that was away is back: what waits for it goes at the next sweep.
+func (q *Queries) TalkServerBack(ctx context.Context, server string) error {
+	_, err := q.db.Exec(ctx, talkServerBack, server)
+	return err
+}
+
 const talkSetContact = `-- name: TalkSetContact :exec
 UPDATE talk_contacts SET state = $1, room = $2, told = $3, sealed = $4 WHERE user_id = $5 AND far_id = $6
 `

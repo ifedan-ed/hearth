@@ -328,6 +328,11 @@ func (s *Service) Said(ctx context.Context, from ocm.Request) (any, error) {
 	if err := s.mayAny(ctx, locals); err != nil {
 		return nil, err
 	}
+	if follower.Tries > 0 { // it was away, and is back
+		if err := q.TalkServerBack(ctx, far.Server); err != nil {
+			return nil, err
+		}
+	}
 	out := farSaid{}
 	if !r.Standard {
 		if out.Sent, err = s.saidSealed(ctx, far, in); err != nil {
@@ -944,6 +949,11 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 				})
 			}
 			return errors.Join(err, q.TalkFollowerAway(ctx, store.TalkFollowerAwayParams(key)))
+		}
+		if f.Tries > 0 {
+			if err := q.TalkServerBack(ctx, server); err != nil {
+				return err
+			}
 		}
 		// A server put back from a copy says it has less than it had, and
 		// is sent the rest again, with all its keys.

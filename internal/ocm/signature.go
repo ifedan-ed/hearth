@@ -29,9 +29,11 @@ import (
 var covered = []string{"@method", "@target-uri", "content-digest", "content-length"}
 
 const (
-	// maxAge and maxAhead bound the time a signature says it was made.
+	// maxAge and maxAhead bound the time a signature says it was made. The
+	// same both ways: two servers whose clocks differ hear each other or
+	// neither does.
 	maxAge   = 5 * time.Minute
-	maxAhead = time.Minute
+	maxAhead = 5 * time.Minute
 )
 
 // JWK is a public key as servers publish them (RFC 7517).

@@ -71,6 +71,7 @@ type server struct {
 	bin    string // the folder with its hearth
 	port   string // Caddy's, on this machine
 	people map[string]*person
+	clock  time.Duration // how wrong its Hearth's clock is
 }
 
 // docker runs a docker command and gives what it says.
@@ -251,6 +252,9 @@ func (s *server) start() error {
 		"VALKEY_URL=redis://" + s.name + "-kv:6379/0", "MASTER_KEY_FILE=/bed/master.key", "STORAGE=local", "STORAGE_DIR=/bed/files", "SYNC_LINEAGE_DIR=/bed/lineage",
 		"TALK=true", "TALK_SEALED_COPY_DEFAULT=true", "SIGNIN_FAILURES_PER_IP=10000", "TRUSTED_PROXIES=" + s.b.block, "SSL_CERT_FILE=/ca.crt"} {
 		args = append(args, "-e", kv)
+	}
+	if s.clock != 0 {
+		args = append(args, "-e", fmt.Sprintf("FEDBED_CLOCK=%d", int(s.clock.Seconds())))
 	}
 	if s.b.livekit == "" {
 		args = append(args, "-e", "WEB_DIR=/bed/web")

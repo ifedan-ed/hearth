@@ -194,6 +194,10 @@ UPDATE talk_followers SET sent_seq = @seq, sent_rev = @rev, sent_gen = @gen, sen
 UPDATE talk_followers SET tries = tries + 1, next_at = now() + make_interval(secs => least(900, 10 * power(2, least(tries, 7))))
 WHERE room_id = $1 AND server = $2;
 
+-- A server that was away is back: what waits for it goes at the next sweep.
+-- name: TalkServerBack :exec
+UPDATE talk_followers SET next_at = now() WHERE server = $1 AND next_at > now();
+
 -- The chats a server has not all of, and may be tried now: the one waiting
 -- longest of each server first, so that a server that is away with many
 -- does not keep the others' out.

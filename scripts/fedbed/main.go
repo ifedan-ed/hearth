@@ -160,10 +160,12 @@ var steps = append(slices.Clone(first), []step{
 	{"messages expire on all three, one of them away meanwhile", false, expiry},
 	{"a share taken back while the other server is away", false, withdrawnAway},
 	{"a share accepted while its own server is away", false, acceptedAway},
+	{"a server whose clock is wrong", false, wrongClock},
 	{"the follower restored from a backup", false, followerRestored},
 	{"the chat's own server restored from a backup", false, hostRestored},
 	{"an account removed, and its name given to somebody else", false, removed},
 	{"a server with a new key", false, newKey},
+	{"away for days, with messages of 60 groups waiting", false, manyWaiting},
 }...)
 
 // upgraded are the steps once the older servers were seen to work.
@@ -372,6 +374,127 @@ func expiry(p *play) error {
 	}
 	_, err = p.ana.has(p.groupAna, "This stays", time.Minute)
 	return err
+}
+
+// wrongClock sets cedar's clock wrong, by a little, by minutes and by much
+// (its Hearth's; its database keeps the right time). What was said meanwhile
+// is in both copies once the clock is right.
+func wrongClock(p *play) error {
+	set := func(by time.Duration) error {
+		p.cedar.clock = by
+		return errors.Join(p.cedar.stop(), p.cedar.up(), p.cedar.signinAll())
+	}
+	var errs []error
+	for _, by := range []time.Duration{30 * time.Second, 4 * time.Minute, -4 * time.Minute, 20 * time.Minute, -20 * time.Minute} {
+		if err := set(by); err != nil {
+			return err
+		}
+		text := fmt.Sprintf("to a clock wrong by %v", by)
+		if err := p.dan.say(p.chatDan, text); err != nil {
+			return err
+		}
+		_, there := p.ana.has(p.chatAna, text, 5*time.Second)
+		at := time.Now()
+		a, err := p.ana.do("POST", "/talk/rooms/"+itoa(p.chatAna)+"/messages", p.ana.message(p.chatAna, "from it"))
+		if err != nil {
+			return err
+		}
+		p.note("wrong by %v: a message to it arrives: %v; one from it: %d %s after %v", by, there == nil, a.status, a.code(), time.Since(at).Round(time.Millisecond))
+		if by.Abs() < 5*time.Minute && (there != nil || a.status != 200) {
+			errs = append(errs, fmt.Errorf("a clock wrong by %v stops the chat", by))
+		}
+	}
+	if err := set(0); err != nil {
+		return err
+	}
+	took, err := p.ana.has(p.chatAna, "to a clock wrong by -20m0s", 5*time.Minute)
+	p.note("all there %v after the clock is right", took)
+	return errors.Join(append(errs, err, p.same())...)
+}
+
+// manyWaiting has cedar away for days with something for it in 60 groups:
+// that long, each is tried only every 15 minutes, and the last try may have
+// been just before it came back.
+func manyWaiting(p *play) error {
+	const groups = 60
+	var joiners []map[string]any
+	for _, who := range []*person{p.ana, p.cy} {
+		id, err := p.harbor.sql("SELECT id FROM users WHERE username = '@" + who.at() + "'")
+		if err != nil {
+			return err
+		}
+		joiners = append(joiners, map[string]any{"user": json.Number(id)})
+	}
+	var rooms []int64
+	for i := range groups {
+		if i%25 == 0 {
+			// So many offers to one person at once are refused otherwise.
+			for _, s := range []*server{p.cedar, p.birch} {
+				if _, err := docker("", "exec", s.c("kv"), "valkey-cli", "eval", "for _,k in ipairs(redis.call('keys','*:rl:*')) do redis.call('del',k) end return 1", "0"); err != nil {
+					return err
+				}
+			}
+		}
+		a, err := p.dan.call(200, "POST", "/talk/rooms", map[string]any{"kind": "group", "name": fmt.Sprintf("Wait %d", i), "members": []int64{}, "standard": true})
+		if err != nil {
+			return err
+		}
+		if _, err := p.dan.call(204, "POST", "/talk/rooms/"+itoa(a.id())+"/members", map[string]any{"joiners": joiners}); err != nil {
+			return err
+		}
+		rooms = append(rooms, a.id())
+	}
+	arrived := func(s *server) string {
+		n, _ := s.sql("SELECT count(DISTINCT m.room_id) FROM talk_messages m JOIN talk_rooms r ON r.id = m.room_id WHERE m.kind = 1 AND r.name LIKE 'Wait %'")
+		return n
+	}
+	all := func(s *server) func() bool { return func() bool { return arrived(s) == itoa(groups) } }
+	if err := within(time.Minute, "the groups are at cedar", func() bool {
+		n, _ := p.cedar.sql("SELECT count(*) FROM talk_rooms WHERE name LIKE 'Wait %' AND calls_url IS NOT NULL")
+		return n == itoa(groups)
+	}); err != nil {
+		return err
+	}
+	if err := p.cedar.stop(); err != nil {
+		return err
+	}
+	var worst time.Duration
+	start := time.Now()
+	for _, room := range rooms {
+		at := time.Now()
+		if err := p.dan.say(room, "While cedar is away"); err != nil {
+			return err
+		}
+		worst = max(worst, time.Since(at))
+	}
+	if err := within(time.Minute, "all are at birch", all(p.birch)); err != nil {
+		return err
+	}
+	p.note("written in %v at most; all at the server that is there after %v", worst.Round(time.Millisecond), time.Since(start).Round(100*time.Millisecond))
+	// Past the one try that comes 10 seconds after a first failure.
+	time.Sleep(15 * time.Second)
+	if _, err := p.harbor.sql("UPDATE talk_followers SET tries = 200, next_at = now() + random() * interval '15 minutes' WHERE server = '" + p.cedar.host + "'"); err != nil {
+		return err
+	}
+	if err := errors.Join(p.cedar.up(), p.cedar.signinAll()); err != nil {
+		return err
+	}
+	back := time.Now()
+	for _, share := range []time.Duration{time.Minute, 5 * time.Minute, 11 * time.Minute} {
+		if within(share, "", all(p.cedar)) == nil {
+			break
+		}
+		p.note("%v after it is back: %s of %d", time.Since(back).Round(time.Second), arrived(p.cedar), groups)
+	}
+	if !all(p.cedar)() {
+		return fmt.Errorf("only %s of %d groups have theirs", arrived(p.cedar), groups)
+	}
+	took := time.Since(back).Round(time.Second)
+	p.note("all there %v after it is back", took)
+	if took > 3*time.Minute {
+		return fmt.Errorf("a server that is back waits %v for what was said", took)
+	}
+	return nil
 }
 
 // startChat has one person ask another to chat, and the other accept.
@@ -627,6 +750,7 @@ func hostAway(p *play) error {
 		}()
 		// Meanwhile, Ana's own server.
 		var worst time.Duration
+		var slowest string
 		var err error
 		for err == nil && len(done) == 0 || time.Since(at) < 2*time.Second {
 			for _, path := range []string{"/talk/rooms", "/files/list?path=%2F", "/talk/rooms/" + itoa(p.chatAna) + "/messages"} {
@@ -634,7 +758,9 @@ func hostAway(p *play) error {
 				if _, err = p.ana.call(200, "GET", path, nil); err != nil {
 					break
 				}
-				worst = max(worst, time.Since(one))
+				if took := time.Since(one); took > worst {
+					worst, slowest = took, fmt.Sprintf("%s, %v after the start", path, one.Sub(at).Round(time.Millisecond))
+				}
 			}
 		}
 		err = errors.Join(err, <-done, how.on())
@@ -646,7 +772,7 @@ func hostAway(p *play) error {
 			return fmt.Errorf("%s: she waited %v to be told", how.name, refused)
 		}
 		if worst > time.Second {
-			return fmt.Errorf("%s: her own server took %v", how.name, worst)
+			return fmt.Errorf("%s: her own server took %v for %s", how.name, worst, slowest)
 		}
 	}
 	return p.harbor.signinAll()

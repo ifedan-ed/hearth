@@ -20,7 +20,30 @@ old=
 
 work=$(mktemp -d "${TMPDIR:?a folder on disk}/fedbed.XXXXXX")
 mkdir -p "$work/bin" "$work/bed"
-go build -o "$work/bin/" ./cmd/hearth ./cmd/hearth-jail
+# This tree's Hearth is built with a time.Now that can be set wrong for one
+# server (FEDBED_CLOCK, seconds): containers share their machine's clock.
+now=$(go env GOROOT)/src/time/time.go
+sed -e 's/^\tsec, nsec, mono := runtimeNow()$/&\n\tsec += wrongBy/' -e '0,/^import (/s//import (\n\t"syscall"/' "$now" >"$work/time.go"
+cat >>"$work/time.go" <<'GO'
+
+var wrongBy = func() (n int64) {
+	s, _ := syscall.Getenv("FEDBED_CLOCK")
+	back := len(s) > 0 && s[0] == '-'
+	if back {
+		s = s[1:]
+	}
+	for _, c := range []byte(s) {
+		n = n*10 + int64(c-'0')
+	}
+	if back {
+		n = -n
+	}
+	return n
+}()
+GO
+grep -q '^	sec += wrongBy$' "$work/time.go"
+printf '{"Replace":{"%s":"%s"}}' "$now" "$work/time.go" >"$work/overlay.json"
+go build -overlay "$work/overlay.json" -o "$work/bin/" ./cmd/hearth ./cmd/hearth-jail
 go build -o "$work/fedbed" ./scripts/fedbed
 args=(-dir "$work/bed" -bin "$work/bin")
 if [ -n "$old" ]; then
