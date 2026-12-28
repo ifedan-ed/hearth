@@ -573,7 +573,9 @@ FROM unnest(ARRAY[
     -- Other servers know chats, their files and calls by these numbers.
     pg_get_serial_sequence('talk_rooms', 'id'),
     pg_get_serial_sequence('talk_attachments', 'id'),
-    pg_get_serial_sequence('talk_calls', 'id')
+    pg_get_serial_sequence('talk_calls', 'id'),
+    -- A device asks for the chat keys after the last number it has.
+    'talk_change_seq'
 ]::text[]) AS s
 `
 

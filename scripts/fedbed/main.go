@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,6 +14,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"hearth/internal/sealstream"
+	"hearth/internal/talk"
 )
 
 // play is the servers and the people of a run: Dan at harbor, Ana at
@@ -157,6 +163,7 @@ var steps = append(slices.Clone(first), []step{
 	{"the follower away: 250 messages wait and arrive", false, followerAway},
 	{"the chat's own server away: refused fast, nothing else is slowed", false, hostAway},
 	{"one server of a group hangs: the other gets its messages", false, hanging},
+	{"files in a group of three servers, its own server away", false, chatFiles},
 	{"messages expire on all three, one of them away meanwhile", false, expiry},
 	{"a share taken back while the other server is away", false, withdrawnAway},
 	{"a share accepted while its own server is away", false, acceptedAway},
@@ -807,6 +814,163 @@ func hanging(p *play) error {
 	took, err := p.cy.has(p.groupCy, "birch hangs 4", 5*time.Minute)
 	p.note("at the one that hung %v after it is back", took)
 	return err
+}
+
+// chatFiles: a file goes to the group's own server and is fetched from there
+// where it is first opened. What was opened once opens without that server.
+func chatFiles(p *play) error {
+	type place struct {
+		who  *person
+		room int64
+	}
+	dan, ana, cy := place{p.dan, p.groupDan}, place{p.ana, p.groupAna}, place{p.cy, p.groupCy}
+	attach := func(at place, size int) ([]byte, answer, error) {
+		data, err := sealedBytes(size)
+		if err != nil {
+			return nil, answer{}, err
+		}
+		a, err := at.who.do("POST", "/talk/rooms/"+itoa(at.room)+"/attachments", string(data))
+		return data, a, err
+	}
+	send := func(at place, name string, size int) ([]byte, error) {
+		data, a, err := attach(at, size)
+		if err != nil {
+			return nil, err
+		}
+		if a.status != 200 {
+			return nil, fmt.Errorf("%s attached: %d %.300s", name, a.status, a.raw)
+		}
+		m := at.who.payload(at.room, fmt.Sprintf(`{"v":1,"text":%q,"file":{"id":%d,"key":"a","mime":"application/pdf","name":%q,"size":%d}}`, name, a.id(), name, size))
+		m["media"] = "file"
+		_, err = at.who.call(200, "POST", "/talk/rooms/"+itoa(at.room)+"/messages", m)
+		return data, err
+	}
+	open := func(at place, name string) (int, []byte, time.Duration, error) {
+		if _, err := at.who.has(at.room, name, time.Minute); err != nil {
+			return 0, nil, 0, err
+		}
+		id, err := at.who.fileNamed(at.room, name)
+		if err != nil {
+			return 0, nil, 0, err
+		}
+		start := time.Now()
+		res, err := at.who.raw("GET", "/talk/rooms/"+itoa(at.room)+"/attachments/"+itoa(id), nil)
+		if err != nil {
+			return 0, nil, 0, err
+		}
+		defer res.Body.Close()
+		got, err := io.ReadAll(res.Body)
+		return res.StatusCode, got, time.Since(start).Round(time.Millisecond), err
+	}
+	opens := func(at place, name string, want []byte) (time.Duration, error) {
+		status, got, took, err := open(at, name)
+		if err == nil && (status != 200 || !bytes.Equal(got, want)) {
+			err = fmt.Errorf("%s opened by %s: %d, %d bytes of %d", name, at.who.at(), status, len(got), len(want))
+		}
+		return took, err
+	}
+	const big = 25 << 20
+	start := time.Now()
+	film, err := send(ana, "film.pdf", big)
+	if err != nil {
+		return err
+	}
+	p.note("25 MB attached and sent from a follower in %v", time.Since(start).Round(time.Millisecond))
+	for _, at := range []place{dan, cy, cy} {
+		took, err := opens(at, "film.pdf", film)
+		if err != nil {
+			return err
+		}
+		p.note("opened by %s in %v", at.who.at(), took)
+	}
+	later, err := send(dan, "later.pdf", 1<<20)
+	if err != nil {
+		return err
+	}
+	// Its message is at the others before their server's host goes.
+	for _, at := range []place{ana, cy} {
+		if _, err := at.who.has(at.room, "later.pdf", time.Minute); err != nil {
+			return err
+		}
+	}
+	for _, how := range []struct {
+		name     string
+		off, on  func() error
+		patience time.Duration
+	}{{"stopped", p.harbor.stop, p.harbor.up, 5 * time.Second}, {"hanging", p.harbor.hang, p.harbor.wake, 25 * time.Second}} {
+		if err := how.off(); err != nil {
+			return err
+		}
+		again, err := opens(cy, "film.pdf", film)
+		status, said, refused, oerr := open(cy, "later.pdf")
+		if oerr == nil && (status != 409 || !bytes.Contains(said, []byte("talk_server_away"))) {
+			oerr = fmt.Errorf("%s: a file not fetched yet: %d %.200s", how.name, status, said)
+		}
+		at := time.Now()
+		_, a, aerr := attach(ana, 1<<20)
+		unsent := time.Since(at).Round(time.Millisecond)
+		if aerr == nil && (a.status != 409 || a.code() != "talk_server_away") {
+			aerr = fmt.Errorf("%s: a file attached: %d %.200s", how.name, a.status, a.raw)
+		}
+		p.note("%s: one opened before opens in %v; a new one is refused after %v, attaching after %v", how.name, again, refused, unsent)
+		if err := errors.Join(err, oerr, aerr, how.on()); err != nil {
+			return err
+		}
+		if worst := max(refused, unsent); worst > how.patience {
+			return fmt.Errorf("%s: somebody waited %v to be told", how.name, worst)
+		}
+	}
+	if err := p.harbor.signinAll(); err != nil {
+		return err
+	}
+	for _, at := range []place{ana, cy, dan} {
+		took, err := opens(at, "later.pdf", later)
+		if err != nil {
+			return fmt.Errorf("after it is back: %w", err)
+		}
+		p.note("after it is back, opened by %s in %v", at.who.at(), took)
+	}
+	return nil
+}
+
+// sealedBytes is a file as a device seals it, near enough: random bytes.
+func sealedBytes(size int) ([]byte, error) {
+	plain, key := make([]byte, size), make([]byte, 32)
+	_, _ = rand.Read(plain)
+	_, _ = rand.Read(key)
+	var salt [16]byte
+	_, _ = rand.Read(salt[:])
+	h, err := sealstream.NewHeader(16, salt)
+	if err != nil {
+		return nil, err
+	}
+	r, err := sealstream.Encrypt(bytes.NewReader(plain), h, key)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(r)
+}
+
+// fileNamed is the number a file of a chat has on the person's server.
+func (p *person) fileNamed(room int64, name string) (int64, error) {
+	out, err := p.s.sql("SELECT encode(body, 'hex') FROM talk_messages WHERE kind = 1 AND room_id = " + itoa(room) + " ORDER BY seq DESC LIMIT 50")
+	if err != nil {
+		return 0, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		body, _ := hex.DecodeString(line)
+		pl, _ := talk.ParsePlain(body)
+		var m struct {
+			File struct {
+				ID   int64
+				Name string
+			}
+		}
+		if _ = json.Unmarshal(pl.Payload, &m); m.File.Name == name {
+			return m.File.ID, nil
+		}
+	}
+	return 0, fmt.Errorf("%s has no file %s", p.at(), name)
 }
 
 func withdrawnAway(p *play) error {

@@ -86,6 +86,49 @@ func TestTalkRestoredHere(t *testing.T) {
 	}
 }
 
+// TestTalkKeysAfterRestore: a device asks for the chat keys after the last
+// it has. A key made after a restore reaches it, though the device has had
+// some the restore lost.
+func TestTalkKeysAfterRestore(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, talkOn)
+	dan, ana := newTalker(t, e, "dan"), newTalker(t, e, "ana")
+	fps := map[int64]string{dan.p.User: dan.p.Fingerprint(), ana.p.User: ana.p.Fingerprint()}
+	room := createRoom(t, dan, "direct", "", ana.p.User)
+	must(t, dan.send(t, room, 1, "Kept", fps), 200)
+	var before int64
+	if err := e.app.Pool.QueryRow(ctx, "SELECT last_value FROM talk_change_seq").Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	// A key more after the backup, which Ana's device takes.
+	rota := createRoom(t, dan, "group", "Rota", ana.p.User)
+	must(t, dan.send(t, rota, 1, "Lost", fps), 200)
+	has := func(after int64) (keysTo int64, rooms []int64) {
+		b := must(t, ana.do("GET", "/api/v1/talk/rooms?keysAfter="+itoa(after), nil), 200).body
+		for _, k := range b["keys"].([]any) {
+			rooms = append(rooms, int64(k.(map[string]any)["room"].(float64)))
+		}
+		return int64(b["keysTo"].(float64)), rooms
+	}
+	held, _ := has(0)
+
+	// The database as it was before that chat.
+	if _, err := e.app.Pool.Exec(ctx, "DELETE FROM talk_rooms WHERE id = $1", rota); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool.Exec(ctx, "SELECT setval('talk_change_seq', $1)", before); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Feed.NewEpoch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	garden := createRoom(t, dan, "group", "Garden", ana.p.User)
+	must(t, dan.send(t, garden, 1, "After", fps), 200)
+	if _, rooms := has(held); len(rooms) != 1 || rooms[0] != garden {
+		t.Errorf("Ana's device, which has the keys up to %d, is given those of chats %v, not of %d", held, rooms, garden)
+	}
+}
+
 // TestShareWordsArrive: that a share was taken back is said again by a job
 // when the other server is away.
 func TestShareWordsArrive(t *testing.T) {

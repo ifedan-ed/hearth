@@ -58,3 +58,42 @@ test('a chat pressed while Talk opens is fetched meanwhile and misses nothing', 
   await by.dispose()
   await ctx.close()
 })
+
+test('a chat pressed while Talk opens whose messages fail then is asked for again', async ({ browser, baseURL }, info) => {
+  const a = unique(info, 'ga')
+  const b = unique(info, 'gb')
+  const ua = await makeUser(baseURL!, a, { displayName: `Ada ${a}` })
+  const ub = await makeUser(baseURL!, b, { displayName: `Ben ${b}` })
+  const by = await api(baseURL!, b, password)
+  const room = (await by.call('POST', '/talk/rooms', { kind: 'group', name: 'Second try', description: '', members: [ua.id], standard: true })).id as number
+  const say = (text: string, n: number) => by.call('POST', `/talk/rooms/${room}/messages`, { body: plain(room, ub.id, text, n) })
+  await say('Said before', 1)
+
+  const { ctx, page } = await person(browser, info, a)
+  // The number of keys this browser thinks it holds is wrong, so Talk asks
+  // for the list a second time before it is open: that answer is held.
+  await page.addInitScript((k) => localStorage.setItem(k, '99999'), `hearth-talk-keys-to:${ua.id}`)
+  let release = () => {}
+  const held = new Promise<void>((done) => { release = done })
+  let waiting = false
+  await page.route((u) => u.pathname === '/api/v1/talk/rooms' && u.searchParams.get('keysAfter') !== '99999', async (route) => {
+    waiting = true
+    await held
+    await route.continue()
+  })
+  let failed = 0
+  await page.route((u) => u.pathname === `/api/v1/talk/rooms/${room}/messages`, (route) => (failed++ ? route.continue() : route.abort()))
+  await page.goto('/talk')
+  const row = page.getByRole('list', { name: 'Chats' }).getByRole('listitem').filter({ hasText: 'Second try' }).getByRole('link')
+  await expect(row).toBeVisible()
+  await expect.poll(() => waiting).toBe(true)
+  await row.click()
+  await expect.poll(() => failed).toBe(1)
+  await page.waitForTimeout(500)
+  release()
+  const messages = page.locator('.talk-messages')
+  await expect(messages).toContainText('Said before')
+  await expect(messages.locator('.talk-msg')).toHaveCount(1)
+  await by.dispose()
+  await ctx.close()
+})

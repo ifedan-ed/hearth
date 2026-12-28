@@ -603,6 +603,7 @@ const pageOf = (id: number, which: string) => api<Schemas['TalkPage']>('GET', `/
 const lastPage = (id: number) => pageOf(id, 'limit=50')
 // early: the page of the chat clicked last while Talk still opens. Let go
 // if the stream had news meanwhile, which nobody took: it may lack them.
+// One that failed is let go of too, and asked for again.
 let early: ReturnType<typeof lastPage> | null = null
 
 // openRoom loads a room's last page (once) and catches up after.
@@ -611,7 +612,7 @@ export async function openRoom(id: number) {
   // A chat clicked while the keystore still opens waits for it; its page
   // is fetched meanwhile.
   const asked = state.status === 'opening' ? early = lastPage(id) : null
-  asked?.catch(() => {})
+  asked?.catch(() => { early = null })
   await startPromise
   const rs = roomState(id)
   if (rs.version >= 0 && rs.messages.length && !rs.loading) {

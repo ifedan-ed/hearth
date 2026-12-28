@@ -20,38 +20,16 @@
 //
 // It prints SPEED lines (medians, and the least and most) and holds
 // nothing to a budget.
-import { mkdtempSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { chromium, expect, test, type Browser, type Page } from '@playwright/test'
+import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { chromeArgs, openTalk, person, startWith } from './calls'
+import { clear, myId, note, P, probe, report, voice, when } from './calls-probe'
 import { isPhone, makeUser, unique } from './helpers'
 
 test.skip(!process.env.E2E_CALLS_RELAY_PORT, 'E2E_CALLS=1 and --project calls-speed run it')
 
 const CALLS = 8
 const FAR = 100
-
-// voice is what the stand-in microphone says: a tone that changes ten
-// times a second, never silent, so first sound waits for no beep and the
-// noise suppression does not take it for a hum.
-function voice(): string {
-  const rate = 48_000, n = rate * 10
-  const b = Buffer.alloc(44 + n * 2)
-  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16)
-  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28)
-  b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
-  let at = 0
-  for (let i = 0; i < n; i++) {
-    const step = Math.floor(i / (rate / 10))
-    at += (2 * Math.PI * (300 + ((step * 7) % 11) * 90)) / rate
-    b.writeInt16LE(Math.round(12_000 * Math.sin(at)), 44 + i * 2)
-  }
-  const file = join(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'voice-')), 'voice.wav')
-  writeFileSync(file, b)
-  return file
-}
 
 // relay carries LiveKit's signalling, each piece held back by half of
 // delay in each direction; a new connection waits for a whole one, as
@@ -78,136 +56,6 @@ function relay(): Server {
   return s
 }
 
-// The probe runs in each page from its start. marks are the moments seen
-// since the last clear, by name, the first time each, on the wall clock.
-type Probe = { marks: Record<string, number>; clear(): void; loud: number; when(what: string, arg?: string): Promise<number> }
-function probe() {
-  const now = () => performance.timeOrigin + performance.now()
-  // The track last seen in each element: the large tile keeps its element
-  // when a shared screen takes the place of a camera.
-  const seen = new WeakMap<object, string>()
-  let ears: { el: HTMLAudioElement; an: AnalyserNode; buf: Float32Array<ArrayBuffer> }[] = []
-  let ctx: AudioContext | undefined
-  const p: Probe = {
-    marks: {}, loud: 0,
-    clear() { p.marks = {}; ears = []; p.loud = 0 },
-    // when waits for one thing to be so on the page.
-    when(what, arg = '') {
-      const is: Record<string, () => boolean> = {
-        button: () => !!document.querySelector(`.call-full button[aria-label="${arg}"]:not(:disabled)`),
-        muted: () => !!document.querySelector('.call-tile:not([data-identity="' + arg + '"]) .call-tile-name [aria-label="Muted"]'),
-        heard: () => now() - p.loud < 40,
-        silent: () => p.loud > 0 && now() - p.loud > 200,
-        picture: () => !!document.querySelector(`.call-tile[data-identity="${arg}"]:not([data-screen]) video`),
-        noPicture: () => !document.querySelector(`.call-tile[data-identity="${arg}"]:not([data-screen]) video`),
-        shown: () => !!document.querySelector(arg),
-        gone: () => !document.querySelector(arg),
-      }
-      return new Promise((done, no) => {
-        const from = now()
-        const t = setInterval(() => {
-          if (is[what]()) { clearInterval(t); done(what === 'silent' ? p.loud : now()) }
-          else if (now() - from > 20_000) { clearInterval(t); no(new Error(`never: ${what} ${arg}`)) }
-        }, 4)
-      })
-    },
-  }
-  ;(window as unknown as { probe: Probe }).probe = p
-  const mark = (name: string, at = now()) => { p.marks[name] ??= at }
-  addEventListener('click', (e) => {
-    const b = (e.target as Element).closest?.('button')
-    if (b) mark('press ' + (b.getAttribute('aria-label') ?? b.textContent), performance.timeOrigin + e.timeStamp)
-  }, true)
-  const md = navigator.mediaDevices
-  if (md) {
-    const open = md.getUserMedia.bind(md)
-    md.getUserMedia = async (c) => {
-      const kind = [c?.audio && 'mic', c?.video && 'camera'].filter(Boolean).join('+')
-      mark(`${kind} asked`)
-      const s = await open(c)
-      // Chromium's stand-ins open in a few ms. A real microphone and camera
-      // do not: the round "devices" takes 250 and 500 ms (assumed figures).
-      if ((window as unknown as { slowDevices?: boolean }).slowDevices) await new Promise((r) => setTimeout(r, c?.video ? 500 : 250))
-      mark(`${kind} open`)
-      return s
-    }
-    // The screen picker answers at once with a moving picture.
-    md.getDisplayMedia = async () => {
-      mark('screen asked')
-      const canvas = document.createElement('canvas')
-      canvas.width = 1280; canvas.height = 720
-      const g = canvas.getContext('2d')!
-      let n = 0
-      const draw = () => { g.fillStyle = `hsl(${(n += 7) % 360} 60% 50%)`; g.fillRect(0, 0, 1280, 720) }
-      draw()
-      setInterval(draw, 40)
-      return canvas.captureStream(25)
-    }
-  }
-  const PC = window.RTCPeerConnection
-  let pcs = 0
-  window.RTCPeerConnection = class extends PC {
-    constructor(c?: RTCConfiguration) {
-      super(c)
-      const name = `link ${(pcs++ % 2) + 1}`
-      mark(`${name} made`)
-      this.addEventListener('connectionstatechange', () => this.connectionState === 'connected' && mark(`${name} up`))
-    }
-  }
-  setInterval(() => {
-    if (document.querySelector('.call-ring')) mark('ring shown')
-    const full = document.querySelector('.call-full')
-    if (!full) return
-    mark('call shown')
-    if (full.querySelector('button[aria-label="Mute"]:not(:disabled), button[aria-label="Unmute"]:not(:disabled)')) mark('controls')
-    const me = String((window as unknown as { hearthCall?: { localParticipant?: { identity?: string } } }).hearthCall?.localParticipant?.identity ?? '')
-    for (const v of full.querySelectorAll<HTMLVideoElement>('.call-tile video')) {
-      const track = (v.srcObject as MediaStream | null)?.getVideoTracks()[0]?.id
-      if (!track || seen.get(v) === track) continue
-      seen.set(v, track)
-      const tile = v.closest<HTMLElement>('.call-tile')!
-      const whose = tile.dataset.identity === me ? 'own' : 'their'
-      const name = `${whose} ${tile.dataset.screen ? 'screen' : 'picture'}`
-      // LiveKit's server fills a stopped track with pictures of 8 by 8.
-      const frame = (_: number, m: VideoFrameCallbackMetadata) => {
-        if (seen.get(v) !== track) return
-        if (m.width > 8) mark(name)
-        else v.requestVideoFrameCallback(frame)
-      }
-      v.requestVideoFrameCallback(frame)
-    }
-    for (const el of document.querySelectorAll<HTMLAudioElement>('audio[data-call-audio="microphone"]')) {
-      const stream = el.srcObject as MediaStream | null
-      if (!stream?.getAudioTracks().length || ears.some((x) => x.el === el)) continue
-      ctx ??= new AudioContext()
-      const an = ctx.createAnalyser()
-      an.fftSize = 1024
-      ctx.createMediaStreamSource(stream).connect(an)
-      ears.push({ el, an, buf: new Float32Array(an.fftSize) })
-    }
-    for (const { el, an, buf } of ears) {
-      an.getFloatTimeDomainData(buf)
-      if (el.paused || !buf.some((x) => Math.abs(x) > 0.02)) continue
-      p.loud = now()
-      mark('sound')
-    }
-  }, 8)
-}
-const P = (page: Page) => page.evaluate(() => (window as unknown as { probe: Probe }).probe.marks)
-const when = (page: Page, what: string, arg = '') => page.evaluate(([w, a]) => (window as unknown as { probe: Probe }).probe.when(w, a), [what, arg])
-const clear = (page: Page) => page.evaluate(() => (window as unknown as { probe: Probe }).probe.clear())
-const myId = (page: Page) => page.evaluate(() => (window as unknown as { hearthCall: { localParticipant: { identity: string } } }).hearthCall.localParticipant.identity)
-
-const all: Record<string, number[]> = {}
-const note = (what: string, ms: number) => { (all[what] ??= []).push(Math.round(ms)) }
-function report(round: string) {
-  for (const [what, l] of Object.entries(all)) {
-    const s = [...l].sort((a, b) => a - b)
-    console.log('SPEED', round, what.padEnd(46), `${s[Math.floor((s.length - 1) / 2)]}`.padStart(6), `(${s[0]} to ${s.at(-1)}, ${s.length})`)
-    delete all[what]
-  }
-}
-
 let chrome: Browser
 let server: Server
 test.beforeAll(async () => {
@@ -222,12 +70,19 @@ test.afterAll(async () => {
 // trial is two calls, to see that the spec itself works (-g trial, which
 // needs no machine alone); -g 'near|far|devices' measures: no delay, FAR,
 // and FAR with devices that take their time to open.
-for (const round of ['trial', 'near', 'far', 'devices']) {
-  const calls = round === 'trial' ? 2 : CALLS
+// -g compare: the same calls with end-to-end encryption and without, in
+// the order with, without, without, with, so a machine growing slower
+// weighs on both alike. The app has no such switch: without is this
+// spec's own change to the call's script on its way to the page (bare).
+// The call's key is made and sent all the same; what that takes is the
+// lines about the key and "Call to the call asked for".
+for (const [n, round] of ['trial', 'near', 'far', 'devices', 'trial bare', 'compare 1 with', 'compare 2 bare', 'compare 3 bare', 'compare 4 with'].entries()) {
+  const calls = round.startsWith('trial') ? 2 : CALLS
+  const compare = round.startsWith('compare') || round === 'trial bare'
   test(`a call of two, press by press, ${round}`, async ({ baseURL }, info) => {
     test.setTimeout(600_000)
     delay = round === 'near' ? 0 : FAR
-    const a = unique(info, `v${round[0]}a`), b = unique(info, `v${round[0]}b`)
+    const a = unique(info, `v${n}a`), b = unique(info, `v${n}b`)
     const [adaName, benName] = [`Ada ${a}`, `Ben ${b}`]
     await makeUser(baseURL!, a, { displayName: adaName })
     await makeUser(baseURL!, b, { displayName: benName })
@@ -242,6 +97,7 @@ for (const round of ['trial', 'near', 'far', 'devices']) {
       if (delay) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: delay, downloadThroughput: 20e6 / 8, uploadThroughput: 10e6 / 8 })
       if (isPhone(info)) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
     }
+    const changed = compare ? [await bare(ada.ctx, round.endsWith('bare')), await bare(ben.ctx, round.endsWith('bare'))] : []
     await openTalk(ben.page)
     await openTalk(ada.page)
     await startWith(ada.page, b, benName)
@@ -267,6 +123,22 @@ for (const round of ['trial', 'near', 'far', 'devices']) {
       for (const { page } of [ada, ben]) await expect.poll(async () => { const m = await P(page); return !!m.sound && !!m['their picture'] }, { timeout: 30_000 }).toBe(true)
       const A = await P(ada.page), B = await P(ben.page)
       const call = A['press Video call'], answer = B['press Answer']
+      if (compare) {
+        // The lock says LiveKit's frames are encrypted; without, it is not there.
+        for (const { page } of [ada, ben]) await expect(page.locator('.call-full .call-lock')).toHaveCount(round.endsWith('bare') ? 0 : 1)
+        if (round.endsWith('bare')) for (const c of changed) expect([...c].sort()).toEqual(['off', 'options'])
+        // The key's notice goes to the chat first; the call is asked for after it.
+        const [sent, took, asked] = await ada.page.evaluate((from) => {
+          const l = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((r) => performance.timeOrigin + r.startTime >= from)
+          const of = (end: RegExp) => l.find((r) => end.test(new URL(r.name).pathname + new URL(r.name).search))
+          const key = of(/\/talk\/rooms\/\d+\/messages$/), start = of(/\/talk\/rooms\/\d+\/calls$/)
+          return [key && performance.timeOrigin + key.startTime, key?.duration, start && performance.timeOrigin + start.startTime]
+        }, call)
+        if (!sent || !took || !asked) throw new Error('the key and the call were not seen being sent')
+        note(`${kind}Call to the key made, on its way`, sent - call)
+        note(`${kind}Sending the key`, took)
+        note(`${kind}Call to the call asked for`, asked - call)
+      }
       note(`${kind}Call to the call's screen`, A['call shown'] - call)
       note(`${kind}Call to the other's ring`, B['ring shown'] - call)
       note(`${kind}Call to controls (Connecting gone)`, A.controls - call)
@@ -317,13 +189,27 @@ for (const round of ['trial', 'near', 'far', 'devices']) {
         at = await press(ada.page, 'Stop sharing')
         note('Stop sharing to gone at the other', (await seen) - at)
       }
-      heard = when(ada.page, 'shown', '#call-audioinput')
-      at = await press(ada.page, 'Devices')
-      note(`${kind}Devices to its panel, filled`, (await heard) - at)
+      // On a computer the devices are in the microphone's own menu, and the
+      // dialog behind its last line; a phone has the Devices button.
+      let opens = 'Devices'
+      if (isPhone(info)) {
+        heard = when(ada.page, 'shown', '#call-audioinput')
+        at = await press(ada.page, opens)
+      } else {
+        heard = when(ada.page, 'shown', '[role="menuitemradio"]')
+        at = await press(ada.page, 'Choose microphone')
+        note(`${kind}Choose microphone to its menu, filled`, (await heard) - at)
+        opens = 'Test microphone and speaker'
+        heard = when(ada.page, 'shown', '#call-audioinput')
+        await clear(ada.page)
+        await ada.page.getByRole('menuitem', { name: opens }).click()
+        at = (await P(ada.page))[`press ${opens}`]
+      }
+      note(`${kind}${opens} to the devices, filled`, (await heard) - at)
       await ada.page.keyboard.press('Escape')
       await expect(ada.page.getByRole('dialog', { name: 'Devices' })).toHaveCount(0)
 
-      if (i === calls - 1) await cost(ada.page, round, round === 'trial' ? 1000 : 10_000)
+      if (i === calls - 1) await cost(ada.page, round, round.startsWith('trial') ? 1000 : compare ? 20_000 : 10_000)
 
       const gone = when(ben.page, 'gone', '.call-full button[aria-label="Mute"]:not(:disabled), .call-full button[aria-label="Unmute"]:not(:disabled)')
       const left = when(ada.page, 'gone', '.call-full')
@@ -343,6 +229,24 @@ for (const round of ['trial', 'near', 'far', 'devices']) {
     await ada.ctx.close()
     await ben.ctx.close()
   })
+}
+
+// bare passes the app's scripts to a context's pages, without the call's
+// frame encryption when off. It gives the names of the changes made: a
+// build whose script reads otherwise fails the round, never measures the
+// wrong thing.
+async function bare(ctx: BrowserContext, off: boolean) {
+  const changed = new Set<string>()
+  await ctx.route('**/assets/*.js', async (route) => {
+    const res = await route.fetch()
+    let body = await res.text()
+    if (off) {
+      body = body.replace(/encryption:[\w$]+\?(\{keyProvider:)/g, (_, rest: string) => { changed.add('options'); return `encryption:0?${rest}` })
+        .replace(/[\w$]+\.setE2EEEnabled\(!0\)/g, () => { changed.add('off'); return '0' })
+    }
+    await route.fulfill({ response: res, body })
+  })
+  return changed
 }
 
 // cost is what a steady call of two with both cameras takes: the page's

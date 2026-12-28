@@ -109,6 +109,10 @@ const callsMeasure = process.env.E2E_CALLS_MEASURE === '1'
 if (process.argv.some((a) => /(^|=)calls-speed(-phone)?$/.test(a))) process.env.E2E_CALLS_SPEED = '1'
 const callsSpeed = process.env.E2E_CALLS_SPEED === '1'
 if (callsSpeed) chosen('E2E_CALLS_RELAY_PORT', () => String(freePort(false)))
+// And for how fast its chats do (chats-speed.spec.ts: --project
+// chats-speed, --project chats-speed-phone).
+if (process.argv.some((a) => /(^|=)chats-speed(-phone)?$/.test(a))) process.env.E2E_CHATS_SPEED = '1'
+const chatsSpeed = process.env.E2E_CHATS_SPEED === '1'
 // And for how every app opens (apps-measure.spec.ts: --project apps-measure,
 // --project apps-measure-phone).
 if (process.argv.some((a) => /(^|=)apps-measure(-phone)?$/.test(a))) process.env.E2E_APPS_MEASURE = '1'
@@ -142,8 +146,8 @@ export default defineConfig({
   // regression checks: iPhone 15, the 375 px iPhone SE, and the 320 px
   // first iPhone SE as the narrowest phone still in use.
   projects: [
-    { name: 'desktop', testIgnore: /(mobile|old-engine|calls-measure|calls-speed|apps-measure)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'phone', testIgnore: /(mobile|old-engine|calls-measure|calls-speed|apps-measure)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    { name: 'desktop', testIgnore: /(mobile|old-engine|calls-measure|(calls|chats)-speed|apps-measure)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', testIgnore: /(mobile|old-engine|calls-measure|(calls|chats)-speed|apps-measure)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     // Photos, PDF detection and form fields, the Copilot's chat, Typst
     // documents, selecting by touch and the Connect a device page (the
     // one press that gives a device the person's files) on an iPhone
@@ -205,6 +209,10 @@ export default defineConfig({
     ...(callsSpeed ? [
       { name: 'calls-speed', testMatch: /calls-speed\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
       { name: 'calls-speed-phone', testMatch: /calls-speed\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    ] : []),
+    ...(chatsSpeed ? [
+      { name: 'chats-speed', testMatch: /chats-speed\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+      { name: 'chats-speed-phone', testMatch: /chats-speed\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     ] : []),
     ...(callsMeasure ? [
       { name: 'calls-measure', testMatch: /calls-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },

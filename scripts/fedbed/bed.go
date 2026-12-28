@@ -490,10 +490,14 @@ func within(d time.Duration, what string, ok func() bool) error {
 
 // message is a written one for a Standard chat.
 func (p *person) message(room int64, text string) map[string]any {
+	words, _ := json.Marshal(text)
+	return p.payload(room, `{"v":1,"text":`+string(words)+`}`)
+}
+
+func (p *person) payload(room int64, payload string) map[string]any {
 	client := make([]byte, 16)
 	_, _ = rand.Read(client)
-	words, _ := json.Marshal(text)
-	return map[string]any{"body": talk.PlainMessage(talk.Head{Kind: talk.KindMessage, Room: room, Sender: p.id, Client: client}, []byte(`{"v":1,"text":`+string(words)+`}`))}
+	return map[string]any{"body": talk.PlainMessage(talk.Head{Kind: talk.KindMessage, Room: room, Sender: p.id, Client: client}, []byte(payload))}
 }
 
 func (p *person) say(room int64, text string) error {
