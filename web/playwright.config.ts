@@ -113,6 +113,10 @@ if (callsSpeed) chosen('E2E_CALLS_RELAY_PORT', () => String(freePort(false)))
 // --project apps-measure-phone).
 if (process.argv.some((a) => /(^|=)apps-measure(-phone)?$/.test(a))) process.env.E2E_APPS_MEASURE = '1'
 const appsMeasure = process.env.E2E_APPS_MEASURE === '1'
+// And for calls between three whole servers (servers-calls.spec.ts:
+// --project servers).
+if (process.argv.some((a) => /(^|=)servers$/.test(a))) process.env.E2E_SERVERS = '1'
+const servers = process.env.E2E_SERVERS === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -194,6 +198,9 @@ export default defineConfig({
     ...(appsMeasure ? [
       { name: 'apps-measure', testMatch: /apps-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
       { name: 'apps-measure-phone', testMatch: /apps-measure\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    ] : []),
+    ...(servers ? [
+      { name: 'servers', testMatch: /servers-calls\.spec\.ts/, testIgnore: /talk-servers-calls/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     ] : []),
     ...(callsSpeed ? [
       { name: 'calls-speed', testMatch: /calls-speed\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },

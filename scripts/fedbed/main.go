@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -38,17 +39,54 @@ func main() {
 	dir := flag.String("dir", "", "an empty folder for the servers")
 	bin := flag.String("bin", "", "the folder with this tree's hearth")
 	old := flag.String("old", "", "the folder with an earlier one: cedar and birch start with it, and cedar is upgraded in the middle")
+	livekit := flag.String("livekit", "", "deploy/livekit, for a LiveKit for each server and calls from browsers: the program then needs the web app in it")
+	hold := flag.Bool("hold", false, "only start the servers, say on one line how to reach them, and take them away once standard input ends")
 	flag.Parse()
-	b, err := newBed(*dir)
+	b, err := newBed(*dir, *livekit)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fedbed:", err)
 		os.Exit(1)
 	}
-	failed := run(b, *bin, *old)
+	var failed int
+	if *hold {
+		failed = held(b, *bin)
+	} else {
+		failed = run(b, *bin, *old)
+	}
 	b.close()
 	if failed > 0 {
 		os.Exit(1)
 	}
+}
+
+// held keeps the servers for a browser test, with somebody on each whose
+// browser has not been there yet.
+func held(b *bed, bin string) (failed int) {
+	type reached struct {
+		Host  string `json:"host"`
+		Port  string `json:"port"`
+		App   string `json:"app"`
+		Caddy string `json:"caddy"`
+	}
+	said := struct {
+		Password string             `json:"password"`
+		Servers  map[string]reached `json:"servers"`
+	}{password, map[string]reached{}}
+	for _, who := range [][3]string{{"harbor", "ben", "Ben Okafor"}, {"cedar", "ivy", "Ivy Marsh"}, {"birch", "kai", "Kai Lindqvist"}} {
+		s, err := b.add(who[0], bin)
+		if err == nil {
+			err = s.account(who[1], who[2])
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fedbed:", err)
+			return 1
+		}
+		said.Servers[s.name] = reached{s.host, s.port, s.c("app"), s.c("caddy")}
+	}
+	line, _ := json.Marshal(said)
+	fmt.Println("READY", string(line))
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	return 0
 }
 
 func run(b *bed, bin, old string) (failed int) {

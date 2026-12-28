@@ -32,6 +32,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,8 @@ type bed struct {
 	caKey               *ecdsa.PrivateKey
 	roots               *x509.CertPool
 	servers             []*server
+	// livekit is deploy/livekit, for a LiveKit for each server; "": no calls.
+	livekit string
 }
 
 // server is one Hearth.
@@ -82,8 +85,8 @@ func docker(stdin string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-func newBed(dir string) (*bed, error) {
-	b := &bed{id: strconv.Itoa(os.Getpid()), dir: dir}
+func newBed(dir, livekit string) (*bed, error) {
+	b := &bed{id: strconv.Itoa(os.Getpid()), dir: dir, livekit: livekit}
 	b.net = "hearth-fedbed-" + b.id
 	var err error
 	for _, b.block = range blocks {
@@ -111,7 +114,7 @@ func newBed(dir string) (*bed, error) {
 func (b *bed) close() {
 	for _, s := range b.servers {
 		s.keepLog()
-		for _, part := range []string{"caddy", "app", "kv", "pg"} {
+		for _, part := range []string{"caddy", "app", "lk", "kv", "pg"} {
 			_, _ = docker("", "rm", "-f", "-v", s.c(part))
 		}
 	}
@@ -141,6 +144,9 @@ func (b *bed) add(name, bin string) (*server, error) {
 	}
 	page := `<html data-theme="system"><head><link rel="icon" href="/favicon.svg" type="image/svg+xml" /><!--hearth:boot--></head></html>`
 	caddy := "{\n\tadmin off\n\tauto_https disable_redirects\n}\nhttps://" + s.host + " {\n\ttls /certs/server.crt /certs/server.key\n\tencode zstd gzip\n\treverse_proxy " + s.name + "-app:8080\n}\n"
+	if b.livekit != "" {
+		caddy += "https://calls." + s.host + " {\n\ttls /certs/server.crt /certs/server.key\n\treverse_proxy " + s.name + "-lk:7880\n}\n"
+	}
 	if err := errors.Join(s.newKey(), s.certificate(), os.WriteFile(filepath.Join(s.dir(), "web/index.html"), []byte(page), 0o644),
 		os.WriteFile(filepath.Join(s.dir(), "Caddyfile"), []byte(caddy), 0o644)); err != nil {
 		return s, err
@@ -158,14 +164,63 @@ func (b *bed) add(name, bin string) (*server, error) {
 	}); err != nil {
 		return s, err
 	}
-	if err := s.start(); err != nil {
+	if err := errors.Join(s.calls(), s.start()); err != nil {
 		return s, err
 	}
-	if _, err := docker("", "run", "-d", "--name", s.c("caddy"), "--network", b.net, "--network-alias", s.host, "-p", "127.0.0.1::443",
+	if _, err := docker("", "run", "-d", "--name", s.c("caddy"), "--network", b.net, "--network-alias", s.host, "--network-alias", "calls."+s.host, "-p", "127.0.0.1::443",
 		"-v", filepath.Join(s.dir(), "Caddyfile")+":/etc/caddy/Caddyfile:ro", "-v", filepath.Join(s.dir(), "certs")+":/certs:ro", caddyImage); err != nil {
 		return s, err
 	}
 	return s, s.ready()
+}
+
+// lkSecret signs the calls' tokens, on every server of the bed.
+const lkSecret = "fedbed-calls-0123456789abcdef0123456789"
+
+// calls starts the server's LiveKit. Its signalling goes through Caddy, at
+// wss://calls.NAME.test; sound and pictures come to a port of this
+// machine, where the browsers are (web/e2e/servers-calls.spec.ts).
+func (s *server) calls() error {
+	if s.b.livekit == "" {
+		return nil
+	}
+	image, room, err := deployed(s.b.livekit)
+	if err != nil {
+		return err
+	}
+	free, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	_, port, _ := net.SplitHostPort(free.LocalAddr().String())
+	_ = free.Close()
+	conf := "port: 7880\nrtc: {tcp_port: 7881, udp_port: " + port + ", node_ip: 127.0.0.1, use_external_ip: false}\nkeys: {fedbed: " + lkSecret + "}\n" +
+		"webhook: {api_key: fedbed, urls: [\"http://" + s.name + "-app:8080/api/v1/talk/calls/hook\"]}\n" + room + "logging: {level: warn}\n"
+	if err := os.WriteFile(filepath.Join(s.dir(), "livekit.yaml"), []byte(conf), 0o644); err != nil {
+		return err
+	}
+	_, err = docker("", "run", "-d", "--name", s.c("lk"), "--network", s.b.net, "--network-alias", s.name+"-lk", "-p", "127.0.0.1:"+port+":"+port+"/udp",
+		"-v", filepath.Join(s.dir(), "livekit.yaml")+":/livekit.yaml:ro", image, "--config", "/livekit.yaml")
+	return err
+}
+
+// deployed is the image Hearth's own LiveKit is made from, and how its
+// rooms are set (times and codecs), from deploy/livekit.
+func deployed(dir string) (image, room string, err error) {
+	docker, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
+	if err != nil {
+		return "", "", err
+	}
+	conf, err := os.ReadFile(filepath.Join(dir, "livekit.yaml"))
+	if err != nil {
+		return "", "", err
+	}
+	from := regexp.MustCompile(`(?m)^FROM (\S+)`).FindSubmatch(docker)
+	rooms := regexp.MustCompile(`(?m)^room:\n(?:[ ].*\n)+`).Find(conf)
+	if from == nil || rooms == nil {
+		return "", "", errors.New("deploy/livekit has no image or no room settings")
+	}
+	return string(from[1]), string(rooms), nil
 }
 
 // newKey gives the server a master key, another than before.
@@ -177,7 +232,7 @@ func (s *server) newKey() error {
 
 func (s *server) certificate() error {
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), DNSNames: []string{s.host}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), DNSNames: []string{s.host, "calls." + s.host}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, s.b.ca, &key.PublicKey, s.b.caKey)
 	if err != nil {
@@ -194,8 +249,15 @@ func (s *server) start() error {
 		"-v", filepath.Join(s.b.dir, "ca.crt") + ":/ca.crt:ro", "--entrypoint", "/bin/fedbed/hearth"}
 	for _, kv := range []string{"PUBLIC_URL=https://" + s.host, "LISTEN=:8080", "DATABASE_URL=postgres://postgres:fedbed@" + s.name + "-pg:5432/hearth?sslmode=disable",
 		"VALKEY_URL=redis://" + s.name + "-kv:6379/0", "MASTER_KEY_FILE=/bed/master.key", "STORAGE=local", "STORAGE_DIR=/bed/files", "SYNC_LINEAGE_DIR=/bed/lineage",
-		"WEB_DIR=/bed/web", "TALK=true", "TALK_SEALED_COPY_DEFAULT=true", "SIGNIN_FAILURES_PER_IP=10000", "TRUSTED_PROXIES=" + s.b.block, "SSL_CERT_FILE=/ca.crt"} {
+		"TALK=true", "TALK_SEALED_COPY_DEFAULT=true", "SIGNIN_FAILURES_PER_IP=10000", "TRUSTED_PROXIES=" + s.b.block, "SSL_CERT_FILE=/ca.crt"} {
 		args = append(args, "-e", kv)
+	}
+	if s.b.livekit == "" {
+		args = append(args, "-e", "WEB_DIR=/bed/web")
+	} else {
+		// Browsers come: the web app built into the program.
+		args = append(args, "-e", "CALLS_LIVEKIT_URL=wss://calls."+s.host, "-e", "CALLS_LIVEKIT_API_URL=http://"+s.name+"-lk:7880",
+			"-e", "CALLS_LIVEKIT_KEY=fedbed", "-e", "CALLS_LIVEKIT_SECRET="+lkSecret)
 	}
 	_, err := docker("", append(args, appImage, "serve")...)
 	return err
@@ -309,10 +371,16 @@ type person struct {
 
 func (p *person) at() string { return p.name + "@" + p.s.host }
 
+// account makes one, not signed in anywhere yet.
+func (s *server) account(name, display string, flags ...string) error {
+	args := append([]string{"exec", "-i", s.c("app"), "/bin/fedbed/hearth", "user", "create", "--username", name, "--display-name", display}, flags...)
+	_, err := docker(password+"\n", args...)
+	return err
+}
+
 // person makes an account and signs it in.
 func (s *server) person(name, display string, flags ...string) (*person, error) {
-	args := append([]string{"exec", "-i", s.c("app"), "/bin/fedbed/hearth", "user", "create", "--username", name, "--display-name", display}, flags...)
-	if _, err := docker(password+"\n", args...); err != nil {
+	if err := s.account(name, display, flags...); err != nil {
 		return nil, err
 	}
 	id, err := s.sql("SELECT id FROM users WHERE username = '" + name + "'")

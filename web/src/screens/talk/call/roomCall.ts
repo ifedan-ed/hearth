@@ -1,9 +1,9 @@
 // Opening a call from a chat loads this adapter together with the media
 // client. Meeting guests use live.ts directly and never load the store.
-import { api, type Schemas } from '../../../api/client'
+import { api, ApiError, type Schemas } from '../../../api/client'
 import { call } from '../crypt'
 import { generationSent, makeGeneration } from '../generation'
-import { applyCall, hasCallEnded, ready, roomOf, sealGen } from '../store'
+import { applyCall, hasCallEnded, ready, refresh, roomOf, sealGen } from '../store'
 
 export { enter, onEvent, resumeChat } from './live'
 
@@ -16,7 +16,20 @@ import('./LiveView').catch(() => {})
 // it must (a new chat, someone left): the key goes only to who is in the
 // room now. Gives the notice's seq and client id, which the worker keeps
 // the key under.
-async function sendCallNotice(id: number, ref: number, payload: { notice: 'call' | 'callkey'; video?: boolean; n?: number }) {
+type Notice = { notice: 'call' | 'callkey'; video?: boolean; n?: number }
+async function sendCallNotice(id: number, ref: number, payload: Notice) {
+  try {
+    return await seal(id, ref, payload)
+  } catch (e) {
+    // The room's keys moved on, or a server has only now learned those of
+    // people elsewhere (a chat just made): once more, as a message is.
+    if (!(e instanceof ApiError) || e.code !== 'talk_stale_keys') throw e
+    await refresh()
+    return seal(id, ref, payload)
+  }
+}
+
+async function seal(id: number, ref: number, payload: Notice) {
   await ready()
   const room = roomOf(id)
   if (!room) throw new Error('That chat is not there')
