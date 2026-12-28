@@ -74,7 +74,7 @@ func (m module) make() *tool.Tool {
 		Kind:        tool.Read,
 		Description: description,
 		Params: `{"type":"object","properties":{"subject":{"type":"string","description":"What it is about, in the person's words"},` +
-			`"slides":{"type":"integer","minimum":3,"maximum":30,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, tone, what to stress"},` +
+			`"slides":{"type":"integer","minimum":3,"maximum":32,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, tone, what to stress"},` +
 			`"theme":{"type":"string","enum":[` + themes + `],"description":"Only a look the person names; leave out otherwise"},"files":{"type":"array","items":{"type":"string"},"maxItems":10},` +
 			`"pictures":{"type":"array","items":{"type":"string"},"maxItems":12,"description":"Paths of pictures or folders of pictures to show"},` +
 			`"from_answer":{"type":"boolean","description":"Make it from your last answer"}},"required":["subject"]}`,
@@ -219,7 +219,7 @@ func (m module) revise() *tool.Tool {
 		Kind:        tool.Read,
 		Description: reviseDescription,
 		Params: `{"type":"object","properties":{"presentation":{"type":"string"},"action":{"type":"string","enum":["redo","add","remove","picture","outline"]},` +
-			`"slide":{"type":"integer","minimum":0,"maximum":30},"request":{"type":"string","description":"What to change, in the person's words"},` +
+			`"slide":{"type":"integer","minimum":0,"maximum":32},"request":{"type":"string","description":"What to change, in the person's words"},` +
 			`"picture_prompt":{"type":"string","maxLength":4000},"change_picture":{"type":"boolean"},"picture_path":{"type":"string"}},"required":["action"]}`,
 		Access: tool.Access{Area: "files", Check: "the chat's own presentation, made, of the person; a picture named read as the person through files.Service (end-to-end folders refused)"},
 		Needs:  func() bool { return m.Files != nil },

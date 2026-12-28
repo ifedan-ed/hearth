@@ -170,7 +170,7 @@ func (sl Slide) withPicture() spec.Slide {
 }
 
 // Most slides an outline may have; lines past it are left out.
-const MaxSlides = 30
+const MaxSlides = 32
 
 // Deck is the presentation the state holds: its slides in order (those
 // not yet written left out), the sources and the theme of job.

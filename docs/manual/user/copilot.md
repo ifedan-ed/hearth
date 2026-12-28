@@ -155,11 +155,13 @@ makes it with the file. A folder you did not name is not made.
 - Presentations: ask "make a presentation about ...". The outline
   appears within seconds, then each slide. Ask for changes in the chat
   ("make slide 4 a timeline", "take out slide 6"). Click Save to Files,
-  then Open in Office, or Download.
+  then Open in Office, or Download. A presentation has 3 to 32 slides.
+  It can use up to 10 of your files and 12 of your pictures, and reads
+  about 10,000 words from them together.
 - Workbooks: "make a budget for my trip as a spreadsheet" makes an Excel
   workbook with sheets and formulas and saves it in your Copilot folder.
 - Reports: "write a report on ..." makes a Word document with numbered
-  headings, tables, figures and references.
+  headings, tables, figures and references, in up to 20 sections.
 - Infographics: "make an infographic of ..." makes a poster you can save
   as a PNG.
 - Figures: charts (pies, histograms and heat maps among them),
