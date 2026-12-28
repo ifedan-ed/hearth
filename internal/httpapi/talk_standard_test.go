@@ -8,11 +8,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/llm/llmtest"
 	"hearth/internal/talk"
@@ -586,6 +588,68 @@ func TestTalkStandardWriterNames(t *testing.T) {
 		if m, err := e.app.Talk.MessageText(ctx, group, seq); err != nil || m.From != want {
 			t.Fatalf("message %d's writer: %q, want %q (%v)", seq, m.From, want, err)
 		}
+	}
+}
+
+// writersOf is the name a room's details give the writer of each message
+// in it, "?" for none.
+func writersOf(t *testing.T, tk *talker, room int64) string {
+	t.Helper()
+	people := must(t, tk.do("GET", roomPath(room, ""), nil), 200).body["people"].(map[string]any)
+	names := []string{}
+	for _, m := range must(t, tk.do("GET", roomPath(room, "/messages?limit=100"), nil), 200).body["messages"].([]any) {
+		name, _ := people[itoa(int64(m.(map[string]any)["sender"].(float64)))].(string)
+		if name == "" {
+			name = "?"
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
+}
+
+// TestTalkNamesOfWhoLeft: the messages of someone who left, was taken out
+// or banned keep their name, in both kinds of room and for a guest by
+// link; a deleted account's say so. Nobody is a member again by it.
+func TestTalkNamesOfWhoLeft(t *testing.T) {
+	e := talkEnv(t)
+	a, b, c, d := newTalker(t, e, "alice"), newTalker(t, e, "bob"), newTalker(t, e, "carol"), newTalker(t, e, "dora")
+	e.setProfile("bob", "Bob Builder", "bob@example.org")
+	all := map[int64]string{}
+	for _, tk := range []*talker{a, b, c, d} {
+		all[tk.p.User] = tk.p.Fingerprint()
+	}
+	plain := createStandard(t, a, "group", "Picnic", b.p.User, c.p.User, d.p.User)
+	sealed := createRoom(t, a, "group", "Board", b.p.User, c.p.User, d.p.User)
+	must(t, a.send(t, sealed, 1, "first", all), 200)
+	for _, tk := range []*talker{b, c, d} {
+		tk.keys[roomKeyName(sealed, 1)] = a.keys[roomKeyName(sealed, 1)]
+		must(t, tk.send(t, sealed, 1, "hello", nil), 200)
+	}
+	for _, tk := range []*talker{a, b, c, d} {
+		tk.say(t, plain, "hello")
+	}
+	link := must(t, a.do("PUT", roomPath(plain, "/access"), map[string]any{"open": map[string]any{}, "link": "new"}), 200).body["link"].(string)
+	for _, room := range []int64{plain, sealed} {
+		must(t, b.do("DELETE", roomPath(room, "/members/"+itoa(b.p.User)), nil), 204)
+		must(t, a.do("PUT", roomPath(room, "/bans/"+itoa(c.p.User)), nil), 204)
+	}
+	if err := e.app.Users.DeleteNow(context.Background(), audit.Actor{Name: "test"}, d.p.User); err != nil {
+		t.Fatal(err)
+	}
+	for _, room := range []int64{plain, sealed} {
+		if got := writersOf(t, a, room); got != "Bob Builder, Deleted account, alice, carol" {
+			t.Errorf("the writers: %s", got)
+		}
+		if m := must(t, a.do("GET", roomPath(room, ""), nil), 200).body["members"].([]any); len(m) != 1 {
+			t.Errorf("the members: %v", m)
+		}
+	}
+	guest := must(t, e.client().do("POST", "/api/v1/talk/guest/"+link, map[string]any{"name": "Gwen"}), 200).body["room"].(map[string]any)["people"].(map[string]any)
+	if guest[itoa(b.p.User)] != "Bob Builder" || guest[itoa(c.p.User)] != "carol" || guest[itoa(d.p.User)] != "Deleted account" {
+		t.Errorf("the names a guest is given: %v", guest)
 	}
 }
 

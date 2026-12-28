@@ -383,12 +383,21 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     // lets them in, and the guest's page joins by itself.
     await guest.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(guest.getByRole('status').filter({ hasText: 'Waiting for someone to let you in' })).toBeVisible()
+    // Cancelled, or the page closed: off the organiser's list with its next
+    // look (every 3 seconds), not when they have been quiet for a while.
+    const lobby = page.getByRole('region', { name: 'Waiting to join' })
+    await expect(lobby).toBeVisible({ timeout: 15_000 })
     await guest.getByRole('button', { name: 'Cancel' }).click()
+    await expect(lobby).toHaveCount(0, { timeout: 8_000 })
     await expect(guest.getByRole('alert')).toHaveCount(0)
+    await guest.getByRole('button', { name: 'Join', exact: true }).click()
+    await expect(lobby).toBeVisible({ timeout: 15_000 })
+    await guest.goto('about:blank')
+    await expect(lobby).toHaveCount(0, { timeout: 8_000 })
+    await guest.goto(`/meet/${ev.talkMeeting}`)
     await guest.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(guest.getByText('Waiting for someone to let you in')).toBeVisible()
     await shot(guest, info, 'm4-guest-waiting')
-    const lobby = page.getByRole('region', { name: 'Waiting to join' })
     await expect(lobby.getByRole('button', { name: 'Let Gail Guest in' })).toBeVisible({ timeout: 15_000 })
     await shot(page, info, 'm5-organiser-lobby')
     await lobby.getByRole('button', { name: 'Let Gail Guest in' }).click()

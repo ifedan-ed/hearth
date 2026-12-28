@@ -129,6 +129,11 @@ type talkRemoveOutput struct {
 	}
 }
 
+type talkRemovedInput struct {
+	Room int64   `path:"room"`
+	Of   []int64 `query:"of" maxItems:"500" doc:"Only these messages: which of them are gone (expired, deleted or removed)"`
+}
+
 type talkRemovedOutput struct {
 	Body struct {
 		Seqs []int64 `json:"seqs"`
@@ -195,11 +200,11 @@ func (s *Server) registerTalkThreads(need func() error) {
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "talk-removed-messages", Method: http.MethodGet, Path: "/talk/rooms/{room}/removed", Tags: tags,
-		Summary: "The sequence numbers of the chat's messages the person removed for themselves, for a device catching up"}, TalkRoom,
-		func(ctx context.Context, in *talkRoomPath) (*talkRemovedOutput, error) {
+		Summary: "The sequence numbers of the chat's messages the person removed for themselves, for a device catching up; with of, which of those are gone (expired, deleted or removed), for the quotes of replies"}, TalkRoom,
+		func(ctx context.Context, in *talkRemovedInput) (*talkRemovedOutput, error) {
 			out := &talkRemovedOutput{}
 			var err error
-			out.Body.Seqs, err = s.talk.Removed(ctx, principal(ctx).User.ID, in.Room)
+			out.Body.Seqs, err = s.talk.Removed(ctx, principal(ctx).User.ID, in.Room, in.Of)
 			return out, err
 		})
 

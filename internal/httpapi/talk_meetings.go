@@ -164,6 +164,19 @@ func (s *Server) registerTalkMeetings(need func() error) {
 			return &talkJoiningOutput{Body: j}, err
 		})
 
+	register(s, huma.Operation{OperationID: "talk-meeting-stop-waiting", Method: http.MethodPost, Path: "/talk/meet/{token}/stop-waiting", Tags: tags,
+		Summary: "Stop waiting to be let into the meeting"}, Public,
+		func(ctx context.Context, in *meetInput) (*empty, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			v, err := s.meetVisitor(ctx, in.Token, in.Guest)
+			if err != nil {
+				return nil, err
+			}
+			return &empty{}, s.talk.StopWaiting(ctx, in.Token, v)
+		})
+
 	// Both routes re-read the session and admission around provider I/O.
 	// Keep guest links out of HTTP caches and referring requests.
 	joinProvider := func(managed bool) func(context.Context, *meetInput) (*meetProviderOutput, error) {

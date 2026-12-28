@@ -89,6 +89,15 @@ for (const kind of ['Encrypted', 'Standard']) test(`three people in one call, ea
     const able = await ben.evaluate(() => 'RTCRtpScriptTransform' in window)
     if (!able) {
       expect(process.platform, 'only the Linux build lacks encoded transforms').toBe('linux')
+      // A call of his own says so too, and rings nobody.
+      await ben.getByRole('button', { name: 'Video call' }).click()
+      await expect(call(ben).getByRole('status')).toHaveText('This browser cannot make encrypted calls')
+      await shot(ben, info, `gc-${kind}-cannot-start`)
+      // There long enough to be read, then gone.
+      await ben.waitForTimeout(3500)
+      await expect(call(ben).getByRole('status')).toBeVisible()
+      await expect(call(ben)).toHaveCount(0, { timeout: 15_000 })
+      await expect(ada.getByRole('alertdialog')).toHaveCount(0)
       await ada.getByRole('button', { name: 'Video call' }).click()
       await answer(pages[2])
       await answer(ben)

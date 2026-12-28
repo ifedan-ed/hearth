@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -182,25 +183,18 @@ func (s *Service) GuestByToken(ctx context.Context, token string) (GuestOf, erro
 }
 
 // GuestView is the room as its guest sees it: name, description and the
-// names of the people in it (members and guests).
+// names of the people in it or who wrote in it (members and guests).
 func (s *Service) GuestView(ctx context.Context, g GuestOf) (GuestRoom, error) {
 	q := store.New(s.d.Pool)
 	r, err := q.TalkRoom(ctx, g.Room)
 	if err != nil {
 		return GuestRoom{}, orNoRoomIfMissing(err)
 	}
-	out := GuestRoom{ID: r.ID, Name: r.Name, Description: r.Description, People: map[int64]string{}}
 	d, err := s.RoomDetails(ctx, g.Room)
 	if err != nil {
 		return GuestRoom{}, err
 	}
-	for _, m := range d.Members {
-		out.People[m.User] = displayName(m.DisplayName, m.Username)
-	}
-	for _, x := range d.Guests {
-		out.People[-x.ID] = x.Name
-	}
-	return out, nil
+	return GuestRoom{ID: r.ID, Name: r.Name, Description: r.Description, People: d.People}, nil
 }
 
 func displayName(display, username string) string {
@@ -235,7 +229,7 @@ func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after in
 		for i, r := range rows {
 			add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt, r.ExpiresAt)
 		}
-		return out, nil
+		return out, s.cutQuotes(ctx, g.Room, out.Messages)
 	}
 	rows, err := q.TalkGuestMessagesBefore(ctx, store.TalkGuestMessagesBeforeParams{RoomID: g.Room, Seq: before, Lim: int32(limit + 1)})
 	if err != nil {
@@ -244,7 +238,57 @@ func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after in
 	for i, r := range rows {
 		add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt, r.ExpiresAt)
 	}
-	return out, nil
+	return out, s.cutQuotes(ctx, g.Room, out.Messages)
+}
+
+// cutQuotes takes out of replies the quotes of messages that are gone
+// (expired or deleted). A guest's page cannot ask which are, as a member's
+// device does (Removed).
+func (s *Service) cutQuotes(ctx context.Context, room int64, ms []Message) error {
+	type quoting struct {
+		at      int
+		seq     int64
+		head    Head
+		payload map[string]json.RawMessage
+	}
+	var found []quoting
+	var seqs []int64
+	for i, m := range ms {
+		pl, ok := ParsePlain(m.Body)
+		if !ok || m.Kind != KindMessage {
+			continue
+		}
+		f := quoting{at: i, head: pl.Head}
+		var quote struct {
+			Seq int64 `json:"seq"`
+		}
+		if json.Unmarshal(pl.Payload, &f.payload) != nil || f.payload["reply"] == nil {
+			continue
+		}
+		// A quote that names no message counts as one of a message gone.
+		_ = json.Unmarshal(f.payload["reply"], &quote)
+		f.seq = quote.Seq
+		found, seqs = append(found, f), append(seqs, f.seq)
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	gone, err := store.New(s.d.Pool).TalkGoneOf(ctx, store.TalkGoneOfParams{RoomID: room, Seqs: seqs})
+	if err != nil {
+		return err
+	}
+	for _, f := range found {
+		if !slices.Contains(gone, f.seq) {
+			continue
+		}
+		delete(f.payload, "reply")
+		b, err := json.Marshal(f.payload)
+		if err != nil {
+			return err
+		}
+		ms[f.at].Body = PlainMessage(f.head, b)
+	}
+	return nil
 }
 
 // GuestSend writes a guest's message into their room: text, and a reply's

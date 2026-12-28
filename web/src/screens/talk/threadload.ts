@@ -4,9 +4,20 @@
 // screen; the state it fills is store.ts's.
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
-import { applyDeletes, fold, mergeThread, openPage, ready, refresh, roomState, setRoom, setThread, setThreadInfo, subscribe, threadStates, tkey, viewThread, type ThreadState } from './store'
+import { applyDeletes, fold, hooks, kept, mergeThread, openPage, ready, refresh, roomState, setRoom, setThread, setThreadInfo, subscribe, threadStates, tkey, viewThread, type ThreadState } from './store'
 
 const noThread: ThreadState = { messages: [], loading: true, more: false, maxSeq: 0, version: -1 }
+
+hooks.threads = (id) => {
+  for (const [k, t] of threadStates) {
+    const [room, root] = k.split('/').map(Number)
+    if (room !== id) continue
+    const messages = kept(id, t.messages)
+    const top = t.root && kept(id, [t.root])[0]
+    // The thread's own message deleted: the open panel says so.
+    if (messages !== t.messages || top !== t.root) setThread(id, root, { messages, root: top, error: t.root && !top ? 'This message was deleted' : t.error })
+  }
+}
 
 // useThread is one thread's state.
 export function useThread(id: number, root: number): ThreadState {
@@ -33,7 +44,7 @@ export async function openThread(id: number, root: number) {
       const b = await openPage(id, page)
       if (b.reactions.length) setRoom(id, { reacts: fold(id, b.reactions, roomState(id).reacts) })
       applyDeletes(id, b.deletes, b.edits)
-      const top = b.msgs.find((m) => m.seq === root)
+      const top = kept(id, b.msgs).find((m) => m.seq === root)
       if (top) setThread(id, root, { root: { ...top, thread: { replies: page.replies, lastAt: top.thread?.lastAt ?? top.at, unread: 0 } } })
       mergeThread(id, root, b.replies.filter((m) => m.ref === root))
       after = b.max || after

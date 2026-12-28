@@ -216,6 +216,9 @@ type Member struct {
 type Details struct {
 	Members []Member `json:"members"`
 	Guests  []Guest  `json:"guests"`
+	// People names everyone who is in the room or wrote in it, by sender
+	// id (guests' negated), so the messages of who left keep their name.
+	People map[int64]string `json:"people"`
 }
 
 // RoomDetails gives a room's members.
@@ -224,17 +227,30 @@ func (s *Service) RoomDetails(ctx context.Context, room int64) (Details, error) 
 	if err != nil {
 		return Details{}, err
 	}
-	out := Details{Members: make([]Member, len(rows)), Guests: []Guest{}}
+	out := Details{Members: make([]Member, len(rows)), Guests: []Guest{}, People: map[int64]string{}}
+	ids := make([]int64, len(rows))
 	for i, r := range rows {
 		if r.DisplayName == "" {
 			r.DisplayName = addressIn(r.Username)
 		}
 		out.Members[i] = Member{User: r.UserID, Username: r.Username, DisplayName: r.DisplayName, Guest: r.Kind == "guest",
 			Role: r.Role, ReadSeq: r.ReadSeq, Pending: !r.HasKeys && (r.Kind != "remote" || !r.Standard)}
+		ids[i], out.People[r.UserID] = r.UserID, displayName(r.DisplayName, r.Username)
+	}
+	others, err := store.New(s.d.Pool).TalkOtherWriters(ctx, store.TalkOtherWritersParams{RoomID: room, Members: ids})
+	if err != nil {
+		return Details{}, err
+	}
+	for _, w := range others {
+		out.People[w.SenderID] = "Deleted account"
+		if w.Found {
+			out.People[w.SenderID] = displayName(displayName(w.DisplayName, addressIn(w.Username)), w.Username)
+		}
 	}
 	guests, err := store.New(s.d.Pool).TalkGuests(ctx, store.TalkGuestsParams{RoomID: room, Limit: 500})
 	for _, g := range guests {
 		out.Guests = append(out.Guests, Guest{ID: g.ID, Name: g.Name})
+		out.People[-g.ID] = g.Name
 	}
 	return out, err
 }

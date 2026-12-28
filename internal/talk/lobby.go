@@ -26,9 +26,10 @@ import (
 // The waiting page knocks every few seconds by asking for the call
 // (MeetingCall): the knock is the request that gets them in the moment
 // they are let in, and one gone quiet for twenty seconds is no longer
-// listed. Those in the call hear of a newcomer over LiveKit's data
-// channel (topic "hearth.lobby"), so their page asks for the list at once
-// instead of polling.
+// listed (at once when they cancel or close the page, StopWaiting). Those
+// in the call hear of a change over LiveKit's data channel (topic
+// "hearth.lobby"), so their page asks for the list at once instead of
+// polling.
 
 // Refusals of the lobby.
 var (
@@ -117,6 +118,21 @@ func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeeti
 		s.tellInPlugNmeet(ctx, m, v.shown())
 	}
 	return ErrLobby
+}
+
+// StopWaiting takes a visitor who gave up waiting off the lobby's list.
+// Whoever was let in or turned away meanwhile stays so.
+func (s *Service) StopWaiting(ctx context.Context, token string, v Visitor) error {
+	q := store.New(s.d.Pool)
+	m, err := s.openMeeting(ctx, q, token)
+	if err != nil {
+		return err
+	}
+	n, err := q.TalkMeetingUnknock(ctx, store.TalkMeetingUnknockParams{RoomID: *m.RoomID, Who: v.identity()})
+	if n > 0 {
+		s.tellLobby(ctx, q, *m.RoomID)
+	}
+	return err
 }
 
 // heardInside: someone who may let people in is in the meeting's Talk

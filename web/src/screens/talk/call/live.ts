@@ -321,8 +321,8 @@ function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, t
     talk, hasCallEnded: talk.hasCallEnded,
     breakouts: direct ? undefined : { base: (c) => `/talk/rooms/${o.room}/calls/${c.id}`, headers: () => ({}) },
     async join(again?: Call) {
-      if (!isE2EESupported()) throw new Error('This browser cannot join encrypted calls')
       const call = again ?? o.call
+      if (!isE2EESupported()) throw new Error(`This browser cannot ${call ? 'join' : 'make'} encrypted calls`)
       if (call) {
         const j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls/${call.id}/join`)
         return { j, key: () => talk.callKey(o.room, j.call.keySeq, j.call.startSeq) }
@@ -434,7 +434,8 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
     rememberCall()
   } catch (e) {
     if (way !== by) return
-    await end(e instanceof ApiError || e instanceof Error ? e.message : 'The call could not start')
+    // Long enough to be read: it says why pressing Call did nothing.
+    await end(e instanceof ApiError || e instanceof Error ? e.message : 'The call could not start', true, 6000)
     return
   }
   // A direct chat's call that nobody answers ends by itself.
@@ -1329,7 +1330,8 @@ export function hangUp() {
 // come back (Maintainer, 2026-12-13).
 const LEAVE_WAIT = 2_000
 let ending: Promise<void> | null = null
-function end(note: string, tell = true): Promise<void> {
+// stay is how long the note shows before the call's screen goes.
+function end(note: string, tell = true, stay = 2500): Promise<void> {
   // Retire this attempt synchronously. A late rejection cannot end its
   // successor, even during the wait for the server to acknowledge Leave.
   if (ending) return ending
@@ -1342,11 +1344,11 @@ function end(note: string, tell = true): Promise<void> {
   if (Reflect.get(globalThis, 'hearthCall')) Reflect.deleteProperty(globalThis, 'hearthCall')
   callKeyNow = null
   readingKey = null
-  ending = finish(by, note, tell).finally(() => { ending = null })
+  ending = finish(by, note, tell, stay).finally(() => { ending = null })
   return ending
 }
 
-async function finish(by: Way | null, note: string, tell: boolean) {
+async function finish(by: Way | null, note: string, tell: boolean, stay: number) {
   clearTimeout(noAnswer)
   clearTimeout(alone)
   clearPlayback()
@@ -1372,7 +1374,7 @@ async function finish(by: Way | null, note: string, tell: boolean) {
     const was = live
     setTimeout(() => {
       if (live === was) close()
-    }, 2500)
+    }, stay)
   } else close()
 }
 

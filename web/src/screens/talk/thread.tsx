@@ -75,7 +75,7 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
   useEffect(() => {
     if (box.current && (!last || last.sender === me || t.version < 3)) box.current.scrollTop = box.current.scrollHeight
   }, [last, me, t.version])
-  const nameOf = (m: Msg) => (room.kind !== 'direct' ? names.get(m.sender) ?? '' : m.sender === me ? '' : roomName(room))
+  const nameOf = (m: Msg) => (room.kind !== 'direct' ? names[m.sender] ?? '' : m.sender === me ? '' : roomName(room))
   const rows = useMemo(() => {
     let prev: Msg | undefined
     return t.messages.map((m) => {

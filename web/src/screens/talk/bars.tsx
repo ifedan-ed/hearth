@@ -24,7 +24,7 @@ export function FindBar({ value, onChange }: { value: string; onChange: (v: stri
 export function ScheduledBar({ n, onClick }: { n: number; onClick: () => void }) {
   return (
     <button type="button" className="talk-scheduled-bar" onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={onClick}>
-      <Icon name="scheduled" size={16} />{n === 1 ? '1 scheduled message' : `${n} scheduled messages`}
+      <Icon name="scheduled" size={16} /><span>{n === 1 ? '1 scheduled message' : `${n} scheduled messages`}</span>
     </button>
   )
 }

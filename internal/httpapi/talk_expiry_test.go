@@ -2,8 +2,11 @@ package httpapi_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,6 +144,11 @@ func TestTalkExpiry(t *testing.T) {
 				if pnum(r["removed"]) != 4 || r["pinned"] == true || r["threadUnread"].(float64) != 0 || pnum(r["last"].(map[string]any)["seq"]) != never {
 					t.Fatalf("after: %v", r)
 				}
+				// Of the messages replies quote: these are gone, the others not.
+				of := must(t, tk.do("GET", roomPath(room, fmt.Sprintf("/removed?of=1,%d,%d,%d", root, short, never)), nil), 200).body["seqs"].([]any)
+				if len(of) != 2 || pnum(of[0]) != root || pnum(of[1]) != short {
+					t.Fatalf("gone of those asked: %v", of)
+				}
 				if got := removedOf(t, tk, room); !slices.Equal(got, []int64{root, reply, short, reply2}) {
 					t.Fatalf("the set: %v", got)
 				}
@@ -262,6 +270,43 @@ func TestTalkExpiryGroup(t *testing.T) {
 	res, raw := anon.raw("GET", "/api/v1/talk/guest/messages", nil, map[string]string{"X-Talk-Guest": g})
 	if res.StatusCode != 200 || !bytes.Contains(raw, []byte(`"expires":"`)) {
 		t.Fatalf("a guest's page: %d %s", res.StatusCode, raw)
+	}
+
+	// Nor does a guest read the words of one that is gone in the replies
+	// that quote it: expired, or deleted by its writer.
+	must(t, a.expiry(room, 0), 204)
+	all := seqs(t, a, room, "?limit=1")
+	expired, taken, stays := all[0], a.say(t, room, "taken back"), a.say(t, room, "stays")
+	for i, q := range []int64{expired, taken, stays} {
+		payload := fmt.Sprintf(`{"v":1,"text":"answer %d","reply":{"seq":%d,"from":"Alice","text":"quoted %d"}}`, i, q, i)
+		must(t, b.do("POST", roomPath(room, "/messages"), map[string]any{"body": plainBody(room, b.p.User, 1, 0, payload)}), 200)
+	}
+	quoted := func() string {
+		t.Helper()
+		_, raw := anon.raw("GET", "/api/v1/talk/guest/messages", nil, map[string]string{"X-Talk-Guest": g})
+		var page struct {
+			Messages []struct{ Body []byte }
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, m := range page.Messages {
+			if pl, ok := talk.ParsePlain(m.Body); ok && bytes.Contains(pl.Payload, []byte("answer")) {
+				out = append(out, string(regexp.MustCompile(`quoted \d|$`).Find(pl.Payload)))
+			}
+		}
+		slices.Sort(out)
+		return strings.Join(out, ",")
+	}
+	if got := quoted(); got != "quoted 0,quoted 1,quoted 2" {
+		t.Fatalf("a guest reads the quotes: %q", got)
+	}
+	must(t, a.do("POST", roomPath(room, "/messages"), map[string]any{"body": plainBody(room, a.p.User, 3, taken, `{"v":1}`)}), 200)
+	moveOn(t, e, 2*time.Hour)
+	expireNow(t, e)
+	if got := quoted(); got != ",,quoted 2" {
+		t.Fatalf("a guest reads the quotes of messages gone: %q", got)
 	}
 }
 

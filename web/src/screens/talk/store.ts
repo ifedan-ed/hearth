@@ -328,10 +328,6 @@ export function fold(id: number, reactions: Batch['reactions'], into: Map<number
 // ANYONE for one the person removed for themselves (./removing).
 export const ANYONE = Infinity
 export const removed = new Map<number, Map<number, number>>()
-const isGone = (r: Map<number, number> | undefined, m: Msg) => {
-  const by = m.seq && r?.get(m.seq)
-  return by === ANYONE || by === m.sender
-}
 
 // hooks.edited gives messages their writers' edits (kind 2: the apps'
 // Edit). Set by ./edits, which is loaded with the first edit read: edits
@@ -340,16 +336,22 @@ const isGone = (r: Map<number, number> | undefined, m: Msg) => {
 // card puts the card of a link into what is sent, and gives what seals the
 // card's picture into the room when the message's turn comes (./previews,
 // loaded with the first link written).
+// threads applies kept to a room's loaded threads (./threadload, without
+// which none is loaded).
 export const hooks: {
+  threads?: (id: number) => void
   edited?: (id: number, msgs: Msg[]) => Msg[]
   card?: (id: number, thread: number, text: string, extra: Rich) => ((shown: Msg) => Promise<void>) | undefined
 } = {}
 
-// kept is msgs without the ones deleted, with their edits (the same array
-// when the room has neither).
-function kept(id: number, msgs: Msg[]): Msg[] {
+// kept is msgs without the ones deleted or the quotes of them, with their
+// edits (the same array when the room has neither).
+export function kept(id: number, msgs: Msg[]): Msg[] {
   const r = removed.get(id)
-  const out = r?.size ? msgs.filter((m) => !isGone(r, m)) : msgs
+  const out = r?.size ? msgs.flatMap((m) => {
+    const by = r.get(m.seq)
+    return by === ANYONE || by === m.sender ? [] : r.has(m.reply?.seq ?? 0) ? { ...m, reply: undefined } : m
+  }) : msgs
   return hooks.edited ? hooks.edited(id, out) : out
 }
 
@@ -361,25 +363,17 @@ export function applyDeletes(id: number, ds: Batch['deletes'], es: Batch['edits'
   let r = removed.get(id)
   if (!r) removed.set(id, (r = new Map()))
   for (const d of ds) r.set(d.ref, d.sender)
-  rekeep(id, r)
+  rekeep(id)
 }
 
-// rekeep applies kept to a room and its loaded threads (r: the room's
-// deletions, to close a thread whose own message went).
-export function rekeep(id: number, r = removed.get(id)) {
+// rekeep applies kept to a room and its loaded threads.
+export function rekeep(id: number) {
   const rs = roomStates.get(id)
   if (rs) {
     const ms = kept(id, rs.messages)
     if (ms !== rs.messages) setRoom(id, { messages: ms })
   }
-  for (const [k, t] of threadStates) {
-    const [room, root] = k.split('/').map(Number)
-    if (room !== id) continue
-    const ms = kept(id, t.messages)
-    if (ms !== t.messages) setThread(id, root, { messages: ms })
-    // The thread's own message deleted: the open panel says so.
-    if (t.root && isGone(r, t.root)) setThread(id, root, { root: undefined, error: 'This message was deleted' })
-  }
+  hooks.threads?.(id)
 }
 
 // take puts a batch into a room: written messages in order (merge), the
@@ -418,7 +412,7 @@ function staleCalls(rooms: RoomView[]) {
 
 async function fetchCalls(id: number, seqs: number[]) {
   if (!seqs.length) return
-  const got = await api<Schemas['TalkCallsOutputBody']>('GET', `/talk/rooms/${id}/calls?seqs=${seqs.join(',')}`).catch(() => null)
+  const got = await api<Schemas['TalkCallsOutputBody']>('GET', `/talk/rooms/${id}/calls?seqs=${seqs}`).catch(() => null)
   if (!got?.calls.length) return
   const calls = new Map(roomState(id).calls)
   for (const c of got.calls) calls.set(c.startSeq, c)
@@ -655,7 +649,10 @@ export function closeRoom(id: number) {
 export async function openPage(room: number, page: Schemas['TalkPage']): Promise<Batch> {
   if (page.signers.length) await call('signers', { signers: page.signers })
   if (!page.messages.length) return batch([], [])
-  return batch(page.messages, await call('open', { room, messages: page.messages }))
+  const b = batch(page.messages, await call('open', { room, messages: page.messages }))
+  // Before it shows: quotes of messages that expired go with them.
+  if (roomOf(room)?.removed) await import('./removing').then((m) => m.quotes(room, b))
+  return b
 }
 
 // older loads the page before the first message shown.

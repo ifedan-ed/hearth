@@ -228,6 +228,36 @@ test('calls: a call missed offline rings soon after the network is back', async 
   const took = Date.now() - back
   console.log(`calls: rang ${took} ms after the network was back`)
   expect(took).toBeLessThan(3000)
+  // And can be answered: what opens the call's key was not there to load.
+  await ring.getByRole('button', { name: 'Answer' }).click()
+  await expect.poll(async () => (await framesOf(B.page, await A.page.evaluate(() => (window as unknown as { hearthCall: { localParticipant: { identity: string } } }).hearthCall.localParticipant.identity))).frames, { timeout: 20_000 }).toBeGreaterThan(0)
+  await A.page.locator('.call-full').getByRole('button', { name: 'Leave', exact: true }).click()
+  await A.ctx.close()
+  await B.ctx.close()
+})
+
+// The worker's part for calls' keys could not be fetched as a call rang
+// (the network went at that moment): the call is answered all the same
+// once it can be.
+test('calls: answered though the code for its key failed to load as it rang', async ({ baseURL }, info) => {
+  const a = unique(info, 'ka'), b = unique(info, 'kb')
+  const bea = `Bea ${b}`
+  await makeUser(baseURL!, a, { displayName: `Ann ${a}` })
+  await makeUser(baseURL!, b, { displayName: bea })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const A = await person(chrome, baseURL!, a, use), B = await person(chrome, baseURL!, b, use)
+  let failed = 0
+  await B.ctx.route(/\/callcrypt-/, (r) => { failed++; return r.abort('internetdisconnected') })
+  await openTalk(B.page)
+  await openTalk(A.page)
+  await startWith(A.page, b, bea)
+  await A.page.getByRole('button', { name: 'Video call' }).click()
+  const ring = B.page.getByRole('alertdialog')
+  await expect(ring).toBeVisible({ timeout: 20_000 })
+  await expect.poll(() => failed, { timeout: 10_000 }).toBeGreaterThan(0)
+  await B.ctx.unroute(/\/callcrypt-/)
+  await ring.getByRole('button', { name: 'Answer' }).click()
+  await expect.poll(async () => (await framesOf(B.page, await A.page.evaluate(() => (window as unknown as { hearthCall: { localParticipant: { identity: string } } }).hearthCall.localParticipant.identity))).frames, { timeout: 20_000 }).toBeGreaterThan(0)
   await A.page.locator('.call-full').getByRole('button', { name: 'Leave', exact: true }).click()
   await A.ctx.close()
   await B.ctx.close()

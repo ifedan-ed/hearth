@@ -284,6 +284,7 @@ func TestTalkGroupsBetweenServers(t *testing.T) {
 	}
 
 	// Bo leaves, Eve is taken out while a server is away: all hear of it.
+	bo.say(t, in, "Bye")
 	must(t, bo.do("DELETE", roomPath(in, "/members/"+itoa(bo.p.User)), nil), 204)
 	soon(t, "Bo left", func() bool { return inGroup(t, cy, cin) == "ana member, cy member, dan owner, eve member" })
 	start = third.stop(t)
@@ -292,6 +293,12 @@ func TestTalkGroupsBetweenServers(t *testing.T) {
 	start()
 	soon(t, "Eve left", func() bool { sweepFar(t, here); return inGroup(t, cy, cin) == "ana member, cy member, dan owner" })
 	copies("written meanwhile", "Eve has gone")
+	// What they wrote keeps their name, on the host and at the others.
+	for tk, room := range map[*talker]int64{dan: at, cy: cin} {
+		if got := writersOf(t, tk, room); !strings.Contains(got, "bo") || !strings.Contains(got, "eve") || strings.Contains(got, "?") {
+			t.Errorf("the writers' names once two left: %s", got)
+		}
+	}
 
 	// Ana is taken out: nothing of it stays there, and she comes back to all
 	// of it.

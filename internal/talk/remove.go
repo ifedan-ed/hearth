@@ -66,6 +66,12 @@ func (s *Service) Remove(ctx context.Context, p Person, room int64, seqs []int64
 
 // Removed gives the numbers of all the messages of the room the person
 // removed for themselves, in order.
-func (s *Service) Removed(ctx context.Context, user, room int64) ([]int64, error) {
+// With of, instead which of those messages are gone for them in any way
+// (expired, deleted, removed): a reply's quote goes with the message it
+// quotes, and in an Encrypted chat only a device sees which that is.
+func (s *Service) Removed(ctx context.Context, user, room int64, of []int64) ([]int64, error) {
+	if len(of) > 0 {
+		return store.New(s.d.Pool).TalkGoneOf(ctx, store.TalkGoneOfParams{UserID: user, RoomID: room, Seqs: of})
+	}
 	return store.New(s.d.Pool).TalkRemovedSeqs(ctx, store.TalkRemovedSeqsParams{UserID: user, RoomID: room})
 }

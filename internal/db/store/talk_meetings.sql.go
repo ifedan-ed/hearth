@@ -619,6 +619,27 @@ func (q *Queries) TalkMeetingTell(ctx context.Context, arg TalkMeetingTellParams
 	return result.RowsAffected(), nil
 }
 
+const talkMeetingUnknock = `-- name: TalkMeetingUnknock :execrows
+UPDATE talk_meeting_waits SET seen_at = now() - interval '20 seconds'
+WHERE room_id = $1 AND who = $2 AND state = 'waiting' AND seen_at > now() - interval '20 seconds'
+`
+
+type TalkMeetingUnknockParams struct {
+	RoomID int64
+	Who    int64
+}
+
+// A visitor who stopped waiting: off the list at once, as one gone quiet
+// is after 20 seconds. Their row stays, so knocking again within the
+// minute does not notify the organiser twice.
+func (q *Queries) TalkMeetingUnknock(ctx context.Context, arg TalkMeetingUnknockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkMeetingUnknock, arg.RoomID, arg.Who)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const talkMeetingUntil = `-- name: TalkMeetingUntil :one
 UPDATE talk_meetings SET until_at = $1,
     plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND until_at IS DISTINCT FROM $1

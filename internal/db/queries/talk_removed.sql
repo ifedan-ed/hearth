@@ -49,3 +49,15 @@ SELECT (r.expired + (SELECT count(*) FROM talk_removed g WHERE g.user_id = @user
 -- name: TalkRemovedSeqs :many
 SELECT g.seq FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id
 UNION SELECT x.seq FROM talk_messages x WHERE x.room_id = @room_id AND x.kind = 0 ORDER BY 1;
+
+-- Which of the messages named are gone for the person (0: a guest, who
+-- removes nothing): expired, deleted by their writer, or removed by the
+-- person. A device asks it of the messages quoted by replies.
+-- name: TalkGoneOf :many
+SELECT s.seq::bigint FROM unnest(@seqs::bigint[]) AS s(seq)
+WHERE NOT EXISTS (
+    SELECT 1 FROM talk_messages m WHERE m.room_id = @room_id AND m.seq = s.seq AND m.kind IN (1, 5)
+      AND NOT EXISTS (SELECT 1 FROM talk_messages d
+                      WHERE d.room_id = m.room_id AND d.ref = m.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = m.sender_id))
+  OR EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id AND g.seq = s.seq)
+ORDER BY 1;

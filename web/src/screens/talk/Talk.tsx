@@ -592,7 +592,7 @@ function Messages({ room, me, msgs, through, calls, reacts, more, loading, onMor
   const names = useNames(room)
   // Who asked the Copilot for an answer (its message is sent by their
   // device), as its line says.
-  const askedBy = (m: Msg) => (m.sender === me ? 'you' : room.kind !== 'direct' ? names.get(m.sender) ?? '' : roomName(room))
+  const askedBy = (m: Msg) => (m.sender === me ? 'you' : room.kind !== 'direct' ? names[m.sender] ?? '' : roomName(room))
   return (
     <div ref={box} className="talk-messages" role="log" aria-label="Messages" aria-live="polite">
       <div ref={inner} className="talk-messages-inner">
@@ -602,7 +602,7 @@ function Messages({ room, me, msgs, through, calls, reacts, more, loading, onMor
         {!loading && !msgs.length && !find && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
         {!hold && rows.map(({ m, first, last, day, grid }) => (
           <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
-            name={m.sender <= 0 ? m.botName || m.from || '' : m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''}
+            name={m.sender <= 0 ? m.botName || m.from || '' : m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names[m.sender] ?? '' : ''}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
             call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
             read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined}
@@ -648,15 +648,15 @@ function MessagesSkeleton() {
 // start of its words (all sealed inside the reply).
 export type Quote = { seq: number; from: string; text: string }
 
-// useNames gives the display names of a group's members, for the names
-// above their messages.
-export function useNames(room: Room): Map<number, string> {
-  const [names, setNames] = useState(new Map<number, string>())
+// useNames gives the names of a group's people by id, those who left and
+// wrote in it too, for the names above their messages.
+export function useNames(room: Room) {
+  const [names, setNames] = useState<Record<number, string>>({})
   useEffect(() => {
     if (room.kind === 'direct') return
     let live = true
     void api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room.id}`).then((d) => {
-      if (live) setNames(new Map(d.members.map((x) => [x.user, x.displayName || x.username])))
+      if (live) setNames(d.people)
     }).catch(() => {})
     return () => {
       live = false
@@ -768,7 +768,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             {card && media}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
-                <Icon name="comment" size={16} />{m.thread.replies} {m.thread.replies === 1 ? 'reply' : 'replies'}
+                <Icon name="comment" size={16} /><span>{`${m.thread.replies} ${m.thread.replies === 1 ? 'reply' : 'replies'}`}</span>
                 {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
               </button>
             )}

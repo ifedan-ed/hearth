@@ -109,6 +109,19 @@ FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id JOIN users u ON u.id =
 LEFT JOIN talk_accounts a ON a.user_id = m.user_id
 WHERE m.room_id = $1 ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)) LIMIT $2;
 
+-- Everyone else who wrote in the room: those who left or were taken out,
+-- members past the first page, and accounts since deleted (found false).
+-- One step in the index per writer, however many messages there are.
+-- name: TalkOtherWriters :many
+WITH RECURSIVE w AS (
+    (SELECT m.sender_id FROM talk_messages m WHERE m.room_id = @room_id AND m.sender_id > 0 ORDER BY m.sender_id LIMIT 1)
+    UNION ALL
+    SELECT n.sender_id FROM w CROSS JOIN LATERAL (
+        SELECT m.sender_id FROM talk_messages m WHERE m.room_id = @room_id AND m.sender_id > w.sender_id ORDER BY m.sender_id LIMIT 1) n
+)
+SELECT w.sender_id, coalesce(u.username, '')::text AS username, coalesce(u.display_name, '')::text AS display_name, (u.id IS NOT NULL)::boolean AS found
+FROM w LEFT JOIN users u ON u.id = w.sender_id WHERE w.sender_id <> ALL(@members::bigint[]);
+
 -- name: TalkInsertGeneration :exec
 INSERT INTO talk_generations (room_id, gen, creator_id, creator_pgen, commitment, signature) VALUES ($1, $2, $3, $4, $5, $6);
 

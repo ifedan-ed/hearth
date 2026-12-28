@@ -9,6 +9,45 @@ import (
 	"context"
 )
 
+const talkGoneOf = `-- name: TalkGoneOf :many
+SELECT s.seq::bigint FROM unnest($1::bigint[]) AS s(seq)
+WHERE NOT EXISTS (
+    SELECT 1 FROM talk_messages m WHERE m.room_id = $2 AND m.seq = s.seq AND m.kind IN (1, 5)
+      AND NOT EXISTS (SELECT 1 FROM talk_messages d
+                      WHERE d.room_id = m.room_id AND d.ref = m.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = m.sender_id))
+  OR EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $3 AND g.room_id = $2 AND g.seq = s.seq)
+ORDER BY 1
+`
+
+type TalkGoneOfParams struct {
+	Seqs   []int64
+	RoomID int64
+	UserID int64
+}
+
+// Which of the messages named are gone for the person (0: a guest, who
+// removes nothing): expired, deleted by their writer, or removed by the
+// person. A device asks it of the messages quoted by replies.
+func (q *Queries) TalkGoneOf(ctx context.Context, arg TalkGoneOfParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkGoneOf, arg.Seqs, arg.RoomID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var s_seq int64
+		if err := rows.Scan(&s_seq); err != nil {
+			return nil, err
+		}
+		items = append(items, s_seq)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkRemove = `-- name: TalkRemove :many
 
 INSERT INTO talk_removed (user_id, room_id, seq)

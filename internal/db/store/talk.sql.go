@@ -1290,6 +1290,57 @@ func (q *Queries) TalkOpenRooms(ctx context.Context, arg TalkOpenRoomsParams) ([
 	return items, nil
 }
 
+const talkOtherWriters = `-- name: TalkOtherWriters :many
+WITH RECURSIVE w AS (
+    (SELECT m.sender_id FROM talk_messages m WHERE m.room_id = $2 AND m.sender_id > 0 ORDER BY m.sender_id LIMIT 1)
+    UNION ALL
+    SELECT n.sender_id FROM w CROSS JOIN LATERAL (
+        SELECT m.sender_id FROM talk_messages m WHERE m.room_id = $2 AND m.sender_id > w.sender_id ORDER BY m.sender_id LIMIT 1) n
+)
+SELECT w.sender_id, coalesce(u.username, '')::text AS username, coalesce(u.display_name, '')::text AS display_name, (u.id IS NOT NULL)::boolean AS found
+FROM w LEFT JOIN users u ON u.id = w.sender_id WHERE w.sender_id <> ALL($1::bigint[])
+`
+
+type TalkOtherWritersParams struct {
+	Members []int64
+	RoomID  int64
+}
+
+type TalkOtherWritersRow struct {
+	SenderID    int64
+	Username    string
+	DisplayName string
+	Found       bool
+}
+
+// Everyone else who wrote in the room: those who left or were taken out,
+// members past the first page, and accounts since deleted (found false).
+// One step in the index per writer, however many messages there are.
+func (q *Queries) TalkOtherWriters(ctx context.Context, arg TalkOtherWritersParams) ([]TalkOtherWritersRow, error) {
+	rows, err := q.db.Query(ctx, talkOtherWriters, arg.Members, arg.RoomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkOtherWritersRow{}
+	for rows.Next() {
+		var i TalkOtherWritersRow
+		if err := rows.Scan(
+			&i.SenderID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Found,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkOwnIdentities = `-- name: TalkOwnIdentities :many
 SELECT pgen, public_bundle, sealed_identity FROM talk_identities WHERE user_id = $1 ORDER BY pgen
 `

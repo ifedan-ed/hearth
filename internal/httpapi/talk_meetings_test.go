@@ -173,6 +173,28 @@ func TestTalkMeetings(t *testing.T) {
 	if v := must(t, c.do("GET", meet, nil), 200).body; v["lobby"] != "waiting" || v["admits"] != false || v["waiting"] != nil {
 		t.Fatalf("carol's view: %v", v)
 	}
+	// The guest cancels: off the list at once, and those in the call hear
+	// of it; not a second time. They ask again and are back.
+	stop := func() {
+		if res, raw := anon.raw("POST", meet+"/stop-waiting", nil, guest); res.StatusCode != 204 {
+			t.Fatalf("stop waiting: %d %s", res.StatusCode, raw)
+		}
+	}
+	stop()
+	stop()
+	if w := must(t, a.do("GET", meet, nil), 200).body["waiting"].([]any); len(w) != 1 || w[0].(map[string]any)["name"] != "Carol Outsider" {
+		t.Fatalf("waiting after the guest cancelled: %v", w)
+	}
+	if got := lk.told(); strings.Count(got, lobbyNote) != 3 {
+		t.Fatalf("LiveKit told %s, want three of %s", got, lobbyNote)
+	}
+	knock()
+	if w := must(t, a.do("GET", meet, nil), 200).body["waiting"].([]any); len(w) != 2 {
+		t.Fatalf("waiting after the guest asked again: %v", w)
+	}
+	if res, _ := e.client().raw("POST", meet+"/stop-waiting", nil, nil); res.StatusCode != 204 {
+		t.Fatalf("stop waiting by nobody: %d", res.StatusCode)
+	}
 	// Only the organiser and the event's people let others in.
 	must(t, c.do("POST", meet+"/lobby", map[string]any{"who": []int64{-gid}, "admit": true}), 403)
 	if res, _ := anon.raw("POST", meet+"/lobby", bytes.NewReader([]byte(`{"admit":true}`)), guest); res.StatusCode != 401 && res.StatusCode != 403 {
@@ -187,6 +209,11 @@ func TestTalkMeetings(t *testing.T) {
 	st, raw0 := knock()
 	if st != 200 || !strings.Contains(raw0, fmt.Sprintf(`"id":%d`, callID)) {
 		t.Fatalf("guest's join %d %s", st, raw0)
+	}
+	// Let in: a late cancel changes nothing.
+	stop()
+	if st, _ := knock(); st != 200 {
+		t.Fatalf("guest's join after a late cancel: %d", st)
 	}
 	raw = []byte(raw0)
 	var gj struct{ Token string }

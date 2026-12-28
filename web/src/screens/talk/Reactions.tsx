@@ -28,6 +28,10 @@ export async function react(id: number, seq: number, emoji: string) {
   }
 }
 
+// A number that changes is the only thing in an element of its own, here and
+// in Talk's other rows: a browser that translates the page puts each text in
+// elements of its own, and React then writes to the text it no longer shows,
+// unless it sets the element's whole text.
 export default function Reactions({ room, seq, viewer, reactions }: {
   room: number; seq: number; viewer: number; reactions: Reaction[]
 }) {
@@ -37,7 +41,7 @@ export default function Reactions({ room, seq, viewer, reactions }: {
         const given = r.users.includes(viewer)
         return (
           <button key={r.emoji} type="button" className="talk-react" aria-pressed={given} aria-label={`${r.emoji} ${r.users.length}`} onClick={() => void react(room, seq, r.emoji)}>
-            <span className="talk-react-e">{r.emoji}</span>{r.users.length}
+            <span className="talk-react-e">{r.emoji}</span><span>{r.users.length}</span>
           </button>
         )
       })}

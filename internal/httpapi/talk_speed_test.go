@@ -148,6 +148,15 @@ func TestTalkSpeedBudgets(t *testing.T) {
 	if !raceOn && (pp > 30*time.Millisecond || sp > 30*time.Millisecond) {
 		t.Fatalf("over budget (30 ms): page p95 %v, send p95 %v", pp, sp)
 	}
+	// The details name everyone who wrote in the room: a step in the index
+	// for each writer, not a read of the messages.
+	t0 := time.Now()
+	d, err := e.app.Talk.RoomDetails(ctx, big)
+	took := time.Since(t0)
+	t.Logf("room of %d messages: details %v", n, took)
+	if err != nil || len(d.People) != 2 || !raceOn && took > 30*time.Millisecond {
+		t.Fatalf("the details in %v: %v, %v", took, d.People, err)
+	}
 	// The page's plan is the primary key's range, never a scan.
 	var plan string
 	rows, err := e.app.Pool.Query(ctx, `EXPLAIN SELECT seq, sender_id, kind, ref, gen, body, created_at FROM talk_messages

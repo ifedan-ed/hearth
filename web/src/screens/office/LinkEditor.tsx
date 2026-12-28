@@ -72,7 +72,7 @@ export default function LinkEditor({ token, path, name, editable, onClose }: { t
       {!who && (
         <form className="office-name-form" onSubmit={named}>
           <Field label="Your name" autoFocus required maxLength={64} value={typed} onChange={(e) => setTyped(e.target.value)} />
-          <Button kind="primary" type="submit" className="wide">Open</Button>
+          <Button kind="primary" type="submit" className="wide" disabled={!typed.trim()}>Open</Button>
         </form>
       )}
       <ErrorText error={error} />

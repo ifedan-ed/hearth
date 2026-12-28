@@ -380,7 +380,8 @@ reach you.
 It applies to messages sent after you set it, and counts from the moment
 each one is sent. The message then goes for everyone, with its reactions
 and the files uploaded with it. Files shared from Files stay in Files. A
-reply in a thread goes no later than the message that began the thread.
+reply in a thread goes no later than the message that began the thread. A
+reply that quotes an expired or deleted message stays, without the quote.
 
 In a direct chat either person can set it, in a group its owner. A line
 in the chat says who changed it. A message you send later starts its time
@@ -990,7 +991,8 @@ them.
 
 If you see Waiting for someone to let you in, leave the page open.
 You join when someone lets you in. Reloading the page keeps your place.
-Select Cancel to stop waiting.
+Select Cancel to stop waiting: you are off the organiser's list within
+a few seconds, as when you close the page.
 
 People who wait are listed under Waiting to join, at the top of the
 Hearth page and at the top of a Talk call.
@@ -1239,3 +1241,6 @@ A group's owner can take someone out:
 Someone who is banned cannot come back by the link or from Browse
 conversations, and nobody can add them. To let them in again, open Banned
 in Chat details and select Unban.
+
+Messages of someone who left or was removed stay in the chat under their
+name. Once their account is deleted, the name is Deleted account.

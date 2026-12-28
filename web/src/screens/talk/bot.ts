@@ -37,7 +37,7 @@ function local(iso: string) {
 
 // window is what the Copilot is given: the written messages up to the
 // question, oldest first, each named by its sender.
-function window(msgs: Msg[], upTo: number, names: Map<number, string>) {
+function window(msgs: Msg[], upTo: number, names: Record<number, string>) {
   const out: Array<{ from: string; at: string; text: string }> = []
   let chars = 0
   for (let i = msgs.length - 1; i >= 0 && out.length < MAX_LINES; i--) {
@@ -46,7 +46,7 @@ function window(msgs: Msg[], upTo: number, names: Map<number, string>) {
     const text = m.text.slice(0, MAX_LINE)
     if (chars + text.length > MAX_CHARS) break
     chars += text.length
-    out.push({ from: m.bot ? 'Copilot' : names.get(m.sender) ?? 'Someone', at: local(m.at), text })
+    out.push({ from: m.bot ? 'Copilot' : names[m.sender] ?? 'Someone', at: local(m.at), text })
   }
   return out.reverse()
 }
@@ -57,7 +57,6 @@ export async function answer(room: number, question: string, seq: number) {
   const r = roomOf(room)
   if (!r?.copilot) return
   const details = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`)
-  const names = new Map(details.members.map((x) => [x.user, x.displayName || x.username]))
   const client = newClient()
   const draft: Msg = { seq: 0, sender: me(), at: new Date().toISOString(), kind: 1, client, text: '', ok: true, pending: true, bot: 'copilot' }
   showDraft(room, draft)
@@ -66,7 +65,7 @@ export async function answer(room: number, question: string, seq: number) {
   try {
     await streamTurn(`/talk/rooms/${room}/copilot/ask`, {
       question: question.replace(/^\s*@copilot\b[\s,:]*/i, '').trim() || 'summarise',
-      messages: window(roomState(room).messages, seq, names),
+      messages: window(roomState(room).messages, seq, details.people),
     }, (e) => {
       if (e.type === 'text' && e.text) {
         text += e.text

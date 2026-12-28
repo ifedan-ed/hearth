@@ -24,15 +24,14 @@ const myName = () => (mine ??= api<{ user: { displayName?: string; username: str
 
 // writerOf is whose the message was, as its mark names them: the first
 // writer of a message forwarded again, one's own name, a server message's
-// own name, the other person of a direct chat, a group member's name.
+// own name, the other person of a direct chat, a group's writer's name.
 async function writerOf(m: Msg, room: number, r: Room | undefined, mineMsg: boolean): Promise<string> {
   if (m.fwd) return m.fwd
   if (mineMsg) return myName()
   if (m.sender <= 0) return m.botName || m.from || ''
   if (r?.kind === 'direct') return roomName(r)
   const d = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`).catch(() => null)
-  const p = d?.members.find((x) => x.user === m.sender)
-  return p ? p.displayName || p.username : ''
+  return d?.people[m.sender] ?? ''
 }
 
 // openForward shows the chats to send the message to.

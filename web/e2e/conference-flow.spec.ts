@@ -49,6 +49,7 @@ function standIn() {
     if (action === '/end') { s.ended = true; return route.fulfill({ status: 204 }) }
     if (action === '/door') { s.door = r.postDataJSON().open; if (s.door) s.lobby = 'admitted'; return now() }
     if (action === '/lobby') { s.lobby = r.postDataJSON().admit ? 'admitted' : 'refused'; return now() }
+    if (action === '/stop-waiting') { s.seen = 0; return route.fulfill({ status: 204 }) }
     if (s.ended) return route.fulfill({ status: 410, json: { code: 'talk_meeting_ended' } })
     if (!organising && !s.door && s.lobby !== 'admitted') {
       if (s.lobby === 'refused') return route.fulfill({ status: 403, json: { code: 'talk_meeting_turned_away' } })

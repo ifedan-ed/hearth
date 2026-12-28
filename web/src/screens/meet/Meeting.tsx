@@ -40,7 +40,8 @@ type View = Schemas['TalkMeetingView']
 type Joining = Schemas['TalkJoining']
 type Call = Schemas['TalkCall']
 type Waiter = Schemas['TalkWaiter']
-type Round = { attempt: string; tickets: Set<number>; provider?: string; stop: AbortController }
+// waits: it knocks, and nobody has let it in yet.
+type Round = { attempt: string; tickets: Set<number>; provider?: string; stop: AbortController; waits: boolean }
 
 const LiveView = lazy(() => import('../talk/call/LiveView'))
 // Before Join: the person's own picture, microphone and speaker, for
@@ -331,17 +332,25 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
     }
     leaving.current.set(id, leave(id, true, attempt, true).finally(() => { leaving.current.delete(id) }))
   }, [leave])
+  // stopWaiting takes the visitor off the organiser's list at once, also
+  // as the page closes.
+  const stopWaiting = useCallback(() => {
+    void fetch(`/api/v1${base}/stop-waiting`, {
+      method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-CSRF-Token': csrfToken(), ...headers() },
+    }).catch(() => {})
+  }, [base, headers])
   const finish = useCallback(() => {
     const round = knock.current
     if (!round) return
     knock.current = null
+    if (round.waits) stopWaiting()
     round.stop.abort()
     pendingTab.current?.close()
     pendingTab.current = null
     round.tickets.forEach((id) => release(id, round.attempt))
     setStatus('')
     setJoining(null)
-  }, [release])
+  }, [release, stopWaiting])
   useEffect(() => {
     const provider = knock.current?.provider
     if (provider && (!view?.me || view.provider !== provider || providerNotice(view) || view.ended || view.lobby === 'refused')) finish()
@@ -388,11 +397,13 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
     const ticket = () => api<Joining>('POST', `${base}/call`, { video }, { headers: { 'X-Talk-Attempt': round.attempt, ...headers() } })
     let first: Joining | null = null
     while (!first) {
+      round.waits = true
       try {
         if (service) {
           const action = round.provider === 'plugnmeet' ? 'plugnmeet' : 'conference'
           const result = await api<{ url: string }>('POST', `${base}/${action}`, undefined, { headers: headers(), signal: round.stop.signal })
           if (knock.current !== round) return
+          round.waits = false
           if (tab) {
             tab.launch(result.url)
             pendingTab.current = null
@@ -409,9 +420,17 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
           return
         }
         first = await ticket()
+        round.waits = false
       } catch (e) {
-        if (knock.current !== round) return
-        if (e instanceof ApiError && e.code === 'talk_meeting_lobby') {
+        const lobby = e instanceof ApiError && e.code === 'talk_meeting_lobby'
+        if (knock.current !== round) {
+          // Cancelled while this knock was on its way: it came after the
+          // word that the visitor stopped waiting.
+          if (lobby && !knock.current) stopWaiting()
+          return
+        }
+        round.waits = lobby
+        if (lobby) {
           // Someone who may no longer let people in waits here too.
           tab?.close()
           tab = pendingTab.current = null
@@ -487,7 +506,7 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
     // Overlapping retries in this tab can claim the very same ticket.
     // Separate tabs share the guest's name and identity, never this id.
     const attempt = view?.provider ? '' : pending.current.values().next().value?.attempt ?? crypto.randomUUID()
-    const round: Round = { attempt, tickets: new Set(), provider: view?.provider, stop: new AbortController() }
+    const round: Round = { attempt, tickets: new Set(), provider: view?.provider, stop: new AbortController(), waits: false }
     pending.current.add(round)
     knock.current = round
     setJoinError(null)

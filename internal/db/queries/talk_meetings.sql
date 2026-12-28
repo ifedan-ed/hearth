@@ -255,6 +255,13 @@ ON CONFLICT (room_id, who) DO UPDATE SET name = EXCLUDED.name, seen_at = now(),
     told = w.told AND w.seen_at >= now() - interval '1 minute'
 RETURNING state, (asked_at = seen_at)::boolean AS fresh, told;
 
+-- A visitor who stopped waiting: off the list at once, as one gone quiet
+-- is after 20 seconds. Their row stays, so knocking again within the
+-- minute does not notify the organiser twice.
+-- name: TalkMeetingUnknock :execrows
+UPDATE talk_meeting_waits SET seen_at = now() - interval '20 seconds'
+WHERE room_id = $1 AND who = $2 AND state = 'waiting' AND seen_at > now() - interval '20 seconds';
+
 -- The organiser is to be notified of this visitor: marked, unless they
 -- were already told of someone who still waits. No row: they were.
 -- name: TalkMeetingTell :execrows

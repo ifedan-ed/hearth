@@ -17591,6 +17591,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/stop-waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop waiting to be let into the meeting */
+        post: operations["talk-meeting-stop-waiting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/until": {
         parameters: {
             query?: never;
@@ -18531,7 +18548,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The sequence numbers of the chat's messages the person removed for themselves, for a device catching up */
+        /** The sequence numbers of the chat's messages the person removed for themselves, for a device catching up; with of, which of those are gone (expired, deleted or removed), for the quotes of replies */
         get: operations["talk-removed-messages"];
         put?: never;
         /** Remove messages of the chat, anyone's, for the person alone, on all their devices */
@@ -30890,6 +30907,9 @@ export interface components {
         TalkDetails: {
             guests: components["schemas"]["TalkGuest"][];
             members: components["schemas"]["TalkMember"][];
+            people: {
+                [key: string]: string;
+            };
         };
         TalkDialIn: {
             numbers: components["schemas"]["TalkDialNumber"][];
@@ -73352,6 +73372,38 @@ export interface operations {
             };
         };
     };
+    "talk-meeting-stop-waiting": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-meeting-until": {
         parameters: {
             query?: never;
@@ -75517,7 +75569,10 @@ export interface operations {
     };
     "talk-removed-messages": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only these messages: which of them are gone (expired, deleted or removed) */
+                of?: number[];
+            };
             header?: never;
             path: {
                 room: number;
