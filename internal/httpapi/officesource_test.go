@@ -61,6 +61,11 @@ func TestOfficeSources(t *testing.T) {
 	if status, _ := fetchSource(t, u[:len(u)-4]+"AAAA"); status != 401 {
 		t.Fatalf("another key: %d", status)
 	}
+	// A list Excel saved in Windows letters comes as UTF-8, whole.
+	ansi := upload(t, al, "/windows.csv", "Name\nJ\xfcrgen\n")
+	if status, body := fetchSource(t, ask(al, ansi, "spreadsheet", 200).body["url"].(string)); status != 200 || body != "Name\nJürgen\n" {
+		t.Fatalf("a list in Windows letters: %d %q", status, body)
+	}
 	ask(al, letter, "document", 200)
 	ask(al, letter, "spreadsheet", 422)
 	ask(al, list, "document", 422)

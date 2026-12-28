@@ -394,6 +394,10 @@ func (s *Service) docsAPIConfig(ctx context.Context, set OfficeSettings, pers st
 		// A mention shares nothing by itself, and the editor does not say
 		// it would.
 		"mentionShare": false,
+		// The editor's own X: Hearth's page has it send the last changes
+		// before it goes (screens/office/closing.ts), so it does not ask
+		// whether to drop them.
+		"close": map[string]any{"hostSaves": true},
 	}
 	if l.app {
 		// The app's own bar already shows the file's name (from the page's

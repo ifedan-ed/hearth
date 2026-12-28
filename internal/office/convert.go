@@ -442,7 +442,13 @@ func (s *Service) ConvertSource(ctx context.Context, key string, ip netip.Addr,
 	if err != nil {
 		return Reply{}, err
 	}
+	length := node.Size
+	if strings.EqualFold(path.Ext(node.Name), ".csv") && length <= csvMost {
+		if r, length, err = csvText(r); err != nil {
+			return Reply{}, err
+		}
+	}
 	out := reply(http.StatusOK, "Content-Type", "application/octet-stream")
-	out.Body, out.Length = r, node.Size
+	out.Body, out.Length = r, length
 	return out, nil
 }
