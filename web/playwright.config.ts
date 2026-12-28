@@ -106,6 +106,7 @@ const callsMeasure = process.env.E2E_CALLS_MEASURE === '1'
 // And for how fast a call answers each press (calls-speed.spec.ts:
 // --project calls-speed, --project calls-speed-phone). The pages reach
 // LiveKit's signalling through the spec's own relay, which can delay it.
+if (process.argv.some((a) => /(^|=)calls-slow$/.test(a))) process.env.E2E_CALLS_SLOW = '1'
 if (process.argv.some((a) => /(^|=)calls-speed(-phone)?$/.test(a))) process.env.E2E_CALLS_SPEED = '1'
 const callsSpeed = process.env.E2E_CALLS_SPEED === '1'
 if (callsSpeed) chosen('E2E_CALLS_RELAY_PORT', () => String(freePort(false)))
@@ -146,8 +147,8 @@ export default defineConfig({
   // regression checks: iPhone 15, the 375 px iPhone SE, and the 320 px
   // first iPhone SE as the narrowest phone still in use.
   projects: [
-    { name: 'desktop', testIgnore: /(mobile|old-engine|calls-measure|(calls|chats)-speed|apps-measure)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'phone', testIgnore: /(mobile|old-engine|calls-measure|(calls|chats)-speed|apps-measure)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    { name: 'desktop', testIgnore: /(mobile|old-engine|calls-measure|(calls|chats)-speed|calls-slow|apps-measure)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', testIgnore: /(mobile|old-engine|calls-measure|(calls|chats)-speed|calls-slow|apps-measure)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     // Photos, PDF detection and form fields, the Copilot's chat, Typst
     // documents, selecting by touch and the Connect a device page (the
     // one press that gives a device the person's files) on an iPhone
@@ -213,6 +214,9 @@ export default defineConfig({
     ...(chatsSpeed ? [
       { name: 'chats-speed', testMatch: /chats-speed\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
       { name: 'chats-speed-phone', testMatch: /chats-speed\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    ] : []),
+    ...(process.argv.some((a) => /(^|=)calls-slow$/.test(a)) || process.env.E2E_CALLS_SLOW ? [
+      { name: 'calls-slow', testMatch: /calls-slow\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     ] : []),
     ...(callsMeasure ? [
       { name: 'calls-measure', testMatch: /calls-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },

@@ -112,9 +112,9 @@ in a presentation, click in a text box first.
 
 ## Writing one letter to many people
 
-You need a spreadsheet in your Files (.xlsx, .xls, .ods or .csv with
-commas) with one row per person. Its first row names the columns, such as
-First name.
+You need a spreadsheet in your Files (.xlsx, .xls, .ods or .csv) with one
+row per person. Its first row names the columns, such as First name. Blank
+rows are left out.
 
 1. Open the letter. On the Collaboration tab, click Mail Merge, then From
    Hearth.
@@ -128,8 +128,8 @@ First name.
 
 The letters are saved as one file named after the letter: Letter
 (merged).docx. Hearth asks which folder it goes in; Cancel leaves it next
-to the letter. One save takes up to 100 people. For more, enter 1 to
-100 next to From, save, then 101 to 200.
+to the letter. One save takes up to 500 people. For a longer list the
+editor says so before it saves, and which numbers to enter next to From.
 
 ## Comparing two documents
 

@@ -88,8 +88,9 @@ export function probe() {
       let n = 0
       const draw = () => { g.fillStyle = `hsl(${(n += 7) % 360} 60% 50%)`; g.fillRect(0, 0, 1280, 720) }
       draw()
-      setInterval(draw, 40)
-      return canvas.captureStream(25)
+      const stream = canvas.captureStream(25)
+      const t = setInterval(() => (stream.getVideoTracks()[0].readyState === 'live' ? draw() : clearInterval(t)), 40)
+      return stream
     }
   }
   const PC = window.RTCPeerConnection
@@ -102,10 +103,15 @@ export function probe() {
       this.addEventListener('connectionstatechange', () => this.connectionState === 'connected' && mark(`${name} up`))
       // The steps of the connection, for a trace of it (golive/calls-trace.spec.ts).
       if (!(window as unknown as { traced?: boolean }).traced) return
+      ;((window as unknown as { links?: RTCPeerConnection[] }).links ??= []).push(this)
+      this.addEventListener('track', (e) => mark(`${name} ${e.track.kind} track came`))
       this.addEventListener('iceconnectionstatechange', () => mark(`${name} ice ${this.iceConnectionState}`))
       for (const fn of ['setLocalDescription', 'setRemoteDescription', 'addIceCandidate'] as const) {
         const was = (this[fn] as (...a: unknown[]) => Promise<void>).bind(this)
-        ;(this as unknown as Record<string, unknown>)[fn] = (...a: unknown[]) => { mark(`${name} ${fn}`); return was(...a) }
+        ;(this as unknown as Record<string, unknown>)[fn] = (...a: unknown[]) => {
+          mark(`${name} ${fn}`)
+          return was(...a).then((v) => { mark(`${name} ${fn} done`); return v })
+        }
       }
       const poll = setInterval(() => {
         if (this.connectionState === 'closed') return clearInterval(poll)
@@ -143,7 +149,9 @@ export function probe() {
       const frame = (_: number, m: VideoFrameCallbackMetadata) => {
         if (seen.get(v) !== track) return
         if (m.width > 8) mark(name)
-        else v.requestVideoFrameCallback(frame)
+        // A shared screen is followed on to its full size: sizes are marked.
+        if (tile.dataset.screen && m.width > 8) mark(`${name} ${m.width} wide`)
+        if (m.width <= 8 || (tile.dataset.screen && m.width < 1920 && now() - p.marks[name] < 20_000)) v.requestVideoFrameCallback(frame)
       }
       v.requestVideoFrameCallback(frame)
     }
@@ -164,6 +172,30 @@ export function probe() {
     }
   }, 8)
 }
+// watchVideo marks, for a trace, when a picture not there before is first
+// encoded and sent, or received and decoded, with its size (needs traced).
+export const watchVideo = (page: Page) => page.evaluate(async () => {
+  const w = window as unknown as { links: RTCPeerConnection[]; probe: Probe }
+  const marks = w.probe.marks
+  type S = { type: string; kind?: string; id: string; rid?: string; frameWidth?: number; framesEncoded?: number; packetsSent?: number; framesReceived?: number; framesDecoded?: number; packetsReceived?: number }
+  const all = async () => {
+    const out: S[] = []
+    for (const pc of w.links) if (pc.connectionState !== 'closed') (await pc.getStats()).forEach((x: S) => { if (/^(in|out)bound-rtp$/.test(x.type) && x.kind === 'video') out.push(x) })
+    return out
+  }
+  const old = new Set((await all()).filter((x) => x.packetsSent || x.packetsReceived).map((x) => x.id))
+  const until = performance.now() + 4000
+  void (async () => {
+    while (performance.now() < until) {
+      const at = performance.timeOrigin + performance.now()
+      for (const x of await all()) {
+        if (old.has(x.id)) continue
+        for (const k of ['framesEncoded', 'packetsSent', 'packetsReceived', 'framesReceived', 'framesDecoded'] as const) if (x[k]) marks[`first ${k}${x.rid ? ' ' + x.rid : ''}`] ??= at
+      }
+      await new Promise((d) => setTimeout(d, 10))
+    }
+  })()
+})
 export const P = (page: Page) => page.evaluate(() => (window as unknown as { probe: Probe }).probe.marks)
 export const when = (page: Page, what: string, arg = '') => page.evaluate(([w, a]) => (window as unknown as { probe: Probe }).probe.when(w, a), [what, arg])
 export const clear = (page: Page) => page.evaluate(() => (window as unknown as { probe: Probe }).probe.clear())

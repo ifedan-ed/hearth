@@ -20,22 +20,26 @@ test.afterEach(() => expect(bad, 'no policy violations on Hearth\'s pages').toEq
 const FIRST = ['Ann', 'Ben', 'Cleo', 'Dan', 'Eve', 'Finn', 'Gia', 'Hal'], LAST = ['Moss', 'Núñez', 'O\'Hara', 'Price', 'Quinn']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 // Forty people, each with a visit five days after the last one's.
-const people = Array.from({ length: 40 }, (_, i) => {
+const people = Array.from({ length: 40 }, (_, i) => person(FIRST[i % 8], LAST[Math.floor(i / 8)], i))
+function person(first: string, last: string, i: number) {
   const d = new Date(Date.UTC(2027, 0, 4 + i * 5))
-  return { first: FIRST[i % 8], last: LAST[Math.floor(i / 8)], serial: Math.round(d.getTime() / 86_400_000) + 25569,
+  return { first, last, serial: Math.round(d.getTime() / 86_400_000) + 25569,
     iso: d.toISOString().slice(0, 10), visit: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` }
-})
+}
+// The most letters one file holds (the editor's maxRecords).
+const MOST = 500
 const HEAD = ['First name', 'Last name', 'Visit']
 const letterTo = (p: (typeof people)[number]) => `Dear ${p.first} ${p.last}, your visit is on ${p.visit}.`
 const xml = (s: string) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + s
 const part = (name: string, s: string) => ({ name, data: Buffer.from(s) })
 
-// xlsx is the list as a spreadsheet, its visits real dates shown in words.
-function xlsx(): Buffer {
+// xlsx is the list as a spreadsheet, its visits real dates shown in words;
+// null is a blank row.
+function xlsx(list: (typeof people[number] | null)[] = people): Buffer {
   const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
   const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', PKG = 'http://schemas.openxmlformats.org/package/2006'
   const text = (ref: string, s: string) => `<c r="${ref}" t="inlineStr"><is><t>${s}</t></is></c>`
-  const rows = people.map((p, i) => `<row r="${i + 2}">${text('A' + (i + 2), p.first)}${text('B' + (i + 2), p.last)}<c r="C${i + 2}" s="1"><v>${p.serial}</v></c></row>`)
+  const rows = list.map((p, i) => !p ? `<row r="${i + 2}">${text('A' + (i + 2), '')}</row>` : `<row r="${i + 2}">${text('A' + (i + 2), p.first)}${text('B' + (i + 2), p.last)}<c r="C${i + 2}" s="1"><v>${p.serial}</v></c></row>`)
   return zip([
     part('[Content_Types].xml', xml(`<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${TYPE}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${TYPE}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${TYPE}styles+xml"/></Types>`)),
     part('_rels/.rels', xml(`<Relationships xmlns="${PKG}/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`)),
@@ -47,11 +51,11 @@ function xlsx(): Buffer {
 }
 
 // ods is the same list as LibreOffice's kind.
-function ods(): Buffer {
+function ods(list = people): Buffer {
   const NS = 'urn:oasis:names:tc:opendocument:xmlns:', TYPE = 'application/vnd.oasis.opendocument.spreadsheet'
   const text = (s: string) => `<table:table-cell office:value-type="string"><text:p>${s}</text:p></table:table-cell>`
   const row = (cells: string) => `<table:table-row>${cells}</table:table-row>`
-  const rows = people.map((p) => row(text(p.first) + text(p.last) + `<table:table-cell table:style-name="ce1" office:value-type="date" office:date-value="${p.iso}"><text:p>${p.visit}</text:p></table:table-cell>`))
+  const rows = list.map((p) => row(text(p.first) + text(p.last) + `<table:table-cell table:style-name="ce1" office:value-type="date" office:date-value="${p.iso}"><text:p>${p.visit}</text:p></table:table-cell>`))
   return zip([
     part('mimetype', TYPE),
     part('META-INF/manifest.xml', xml(`<manifest:manifest xmlns:manifest="${NS}manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${TYPE}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`)),
@@ -59,7 +63,7 @@ function ods(): Buffer {
   ])
 }
 
-const csv = () => Buffer.from([HEAD.join(','), ...people.map((p) => [p.first, p.last, p.visit].join(','))].join('\r\n'))
+const csv = (list = people) => Buffer.from([HEAD.join(','), ...list.map((p) => [p.first, p.last, p.visit].join(','))].join('\r\n'))
 
 // says is a blank Word file with one paragraph of words in it.
 const says = (blank: Buffer, words: string) =>
@@ -190,13 +194,14 @@ test('forty letters from a list in Hearth, saved as one file beside the letter',
   await stranger.ctx.dispose()
 })
 
-for (const kind of ['ods', 'csv']) {
+for (const kind of ['xlsx', 'ods', 'csv']) {
   test(`letters from a list as ${kind}`, async ({ page, baseURL }, info) => {
     test.skip(info.project.name !== 'desktop', 'the desktop editor')
-    const who = unique(info, 'om' + kind[0])
+    const who = unique(info, 'om' + kind)
     await makeUser(baseURL!, who)
     const api = await session(baseURL!, who)
-    await api.put(`/Patients.${kind}`, kind === 'ods' ? ods() : csv())
+    const list = [person('😀 Emo', '𠮷野', 0), ...people.slice(1)]
+    await api.put(`/Patients.${kind}`, kind === 'xlsx' ? xlsx(list) : kind === 'ods' ? ods(list) : csv(list))
     const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Letter' })
     await signIn(page, who, password)
     await signedIn(page)
@@ -209,7 +214,132 @@ for (const kind of ['ods', 'csv']) {
     let words = ''
     expect(await until(async () => (words = docText(await api.bytes('/Letter (merged).docx').catch(() => Buffer.alloc(0)))) !== '', 90_000)).toBe(true)
     writeFileSync(info.outputPath('merged.docx'), await api.bytes('/Letter (merged).docx'))
-    for (const p of [people[0], people[39]]) expect(words).toContain(letterTo(p))
+    for (const p of [list[0], list[8], list[39]]) expect(words).toContain(letterTo(p))
+    await api.ctx.dispose()
+  })
+}
+
+// merge saves the letters of the panel's list as a Word file and gives its words.
+async function merge(ed: Frame, api: Awaited<ReturnType<typeof session>>) {
+  await toWord(ed)
+  await ed.locator('#mmerge-button-portal').click()
+  let words = ''
+  expect(await until(async () => (words = docText(await api.bytes('/Letter (merged).docx').catch(() => Buffer.alloc(0)))) !== '', 120_000), 'the letters are in Files').toBe(true)
+  return words
+}
+async function toWord(ed: Frame) {
+  await ed.locator('#mmerge-combo-merge-to button').first().click()
+  await ed.locator('#mmerge-combo-merge-to li', { hasText: /docx/i }).click()
+}
+// begin opens a new letter beside one list.
+async function begin(page: Page, baseURL: string, info: TestInfo, name: string, list: Buffer) {
+  const who = unique(info, 'omn')
+  await makeUser(baseURL, who)
+  const api = await session(baseURL, who)
+  await api.put(`/${name}`, list)
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Letter' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await open(page, doc.id)
+  await chooseList(page, ed, /Patients/)
+  return { api, ed }
+}
+const letters = (words: string) => words.match(/Dear /g)?.length ?? 0
+
+test('250 people and a blank row: a letter for each person, and From past To is said', async ({ page, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the desktop editor')
+  const many = Array.from({ length: 250 }, (_, i) => person(FIRST[i % 8], 'Moss' + i, i % 40))
+  const { api, ed } = await begin(page, baseURL!, info, 'Patients.xlsx', xlsx([...many.slice(0, 10), null, ...many.slice(10)]))
+  await writeLetter(page, ed, info)
+  // Soft, so that each fault shows by itself.
+  const words = await merge(ed, api)
+  expect.soft(many.filter((p) => !words.includes(letterTo(p))).length, 'people without a letter').toBe(0)
+  expect.soft(words, 'a letter to nobody').not.toContain('Dear  ,')
+  expect.soft(letters(words)).toBe(250)
+  await page.getByRole('dialog', { name: 'Save Letter (merged).docx in' }).getByRole('button', { name: 'Cancel' }).click()
+  await expect(ed.locator('.asc-loadmask:visible')).toHaveCount(0)
+
+  await ed.locator('#mmerge-radio-from-to').click()
+  const to = ed.locator('#mmerge-field-to input'), from = ed.locator('#mmerge-field-from input')
+  await expect.soft(to).toHaveValue('250')
+  await from.fill('200')
+  await from.press('Tab')
+  await to.fill('150')
+  await to.press('Tab')
+  await ed.locator('#mmerge-button-portal').click()
+  await expect(ed.locator('.asc-window.alert:visible')).toContainText('"From" value must be less than "To" value')
+  await shot(page, info, 'office-merge-from-to')
+  await api.ctx.dispose()
+})
+
+test('a list longer than one file holds is told before anything is saved', async ({ page, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the desktop editor')
+  const list = [HEAD.join(','), ...Array.from({ length: MOST + 1 }, (_, i) => `Ann,Moss${i},soon`)].join('\n')
+  const { api, ed } = await begin(page, baseURL!, info, 'Patients.csv', Buffer.from(list))
+  await toWord(ed)
+  await ed.locator('#mmerge-button-portal').click()
+  await expect(ed.locator('.asc-window.alert:visible')).toContainText(`You chose ${MOST + 1} people, and one file holds letters for ${MOST} at most. Nothing was saved. Choose From 1 To ${MOST} and save, then go on from ${MOST + 1}.`)
+  await shot(page, info, 'office-merge-too-many')
+  await page.waitForTimeout(5000)
+  await expect(api.bytes('/Letter (merged).docx')).rejects.toThrow()
+  await api.ctx.dispose()
+})
+
+for (const [name, mark] of [['semicolons', ';'], ['tabs', '\t']]) {
+  test(`letters from a .csv with ${name}`, async ({ page, baseURL }, info) => {
+    test.skip(info.project.name !== 'desktop', 'the desktop editor')
+    const list = [HEAD.join(mark), ...people.slice(0, 5).map((p) => [p.first, p.last, p.visit].join(mark))].join('\r\n')
+    const { api, ed } = await begin(page, baseURL!, info, 'Patients.csv', Buffer.from(list))
+    await writeLetter(page, ed, info)
+    const words = await merge(ed, api)
+    for (const p of people.slice(0, 5)) expect(words).toContain(letterTo(p))
+    expect(letters(words)).toBe(5)
+    await api.ctx.dispose()
+  })
+}
+
+// drop takes the editor's own connection to the engine away for five seconds.
+const drop = (ed: Frame) => ed.evaluate(() => {
+  const socket = (window as any).editor.CoAuthoringApi._CoAuthoringApi.socketio
+  socket.io.reconnectionDelay(5000)
+  socket.io.reconnectionDelayMax(5000)
+  socket.io.engine.close()
+})
+const cover = (ed: Frame) => ed.locator('.asc-loadmask:visible')
+
+test('the connection drops as merged letters are saved: they are in Files and the cover goes', async ({ page, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the desktop editor')
+  const { api, ed } = await begin(page, baseURL!, info, 'Patients.csv', csv())
+  await writeLetter(page, ed, info)
+  await toWord(ed)
+  await ed.locator('#mmerge-button-portal').click()
+  await drop(ed)
+  expect(await until(async () => (await api.bytes('/Letter (merged).docx').catch(() => null)) !== null, 60_000), 'the letters are in Files').toBe(true)
+  await expect(cover(ed)).toHaveCount(0, { timeout: 30_000 })
+  await api.ctx.dispose()
+})
+
+for (const when of ['before', 'after']) {
+  test(`the connection drops just ${when} OK in Save Copy as: the copy is in Files and the cover goes`, async ({ page, baseURL }, info) => {
+    test.skip(info.project.name !== 'desktop', 'the desktop editor')
+    const who = unique(info, 'omd' + when[0])
+    await makeUser(baseURL!, who)
+    const api = await session(baseURL!, who)
+    const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Report' })
+    await signIn(page, who, password)
+    await signedIn(page)
+    const ed = await open(page, doc.id)
+    await write(page, 'Some words')
+    await tab(ed, 'File')
+    await ed.locator('#fm-btn-save-copy').click()
+    await ed.locator('.btn-doc-format[format-ext=".odt"]:visible').first().click()
+    const ask = ed.locator('.asc-window:visible').last()
+    await ask.locator('input[type=text]').first().fill('Copy')
+    if (when === 'before') await drop(ed)
+    await ask.getByRole('button', { name: 'OK' }).click()
+    if (when === 'after') await drop(ed)
+    expect(await until(async () => (await api.bytes('/Copy.odt').catch(() => null)) !== null, 60_000), 'the copy is in Files').toBe(true)
+    await expect(cover(ed)).toHaveCount(0, { timeout: 30_000 })
     await api.ctx.dispose()
   })
 }

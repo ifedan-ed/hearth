@@ -1009,8 +1009,9 @@ func (s *Service) FarSweep(ctx context.Context) error {
 	return nil
 }
 
-// sweptAtOnce is how many servers FarSweep sends to at once.
-const sweptAtOnce = 16
+// sweptAtOnce is how many servers FarSweep sends to at once. One that takes
+// the connection and never answers holds a place for 40 seconds.
+const sweptAtOnce = 64
 
 // bringAll sends the servers what they lack, several servers at once. One
 // that does not answer is left alone until the next time.

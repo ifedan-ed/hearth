@@ -95,6 +95,8 @@ if [ -n "${E2E_CALLS_PORT:-}" ]; then
       username: decodeURIComponent(url.username), password: decodeURIComponent(url.password)
     }))
   ')
+  # The deploy's own, or others being tried (calls-slow.spec.ts).
+  calls_cc=$(cat web/e2e/livekit-cc.yaml 2>/dev/null || printf '    enabled: true\n    allow_pause: true')
   cat > "$work/livekit.yaml" <<YAML
 port: $E2E_CALLS_PORT
 bind_addresses: ["127.0.0.1"]
@@ -106,8 +108,7 @@ rtc:
   use_external_ip: false
   enable_loopback_candidate: true
   congestion_control:
-    enabled: true
-    allow_pause: true
+$calls_cc
 keys:
   e2e-calls: $E2E_CALLS_SECRET
 webhook:
