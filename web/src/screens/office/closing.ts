@@ -19,6 +19,12 @@ declare global {
 export type ExitState = 'waiting' | 'failed' | null
 let serial = 0
 
+const nothing = () => Promise.resolve(true)
+/** sendChanges has the open editor send its last changes to the Office
+ * server, and stays (Send in the bar, saveOpen.ts): false when it did not
+ * confirm, which the caller says. */
+export let sendChanges = nothing
+
 export function officeExit(frame: () => HTMLIFrameElement | null, origin: string, notice: (state: ExitState) => void) {
   let supported = false
   let pending: { id: number; pop: boolean; finish: (ok: boolean, warn?: boolean) => void } | undefined
@@ -28,7 +34,8 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
   const address = location.href
   const previous = history.state
 
-  const check = (pop = false) => {
+  // quiet: the person is not leaving, so there is no choice to offer.
+  const check = (pop = false, quiet = false) => {
     if (pending || stopped) return Promise.resolve(false)
     if (!supported) return Promise.resolve(true)
     const target = frame()
@@ -39,14 +46,14 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
       // Blur commits an active text input. A second edit must not land
       // between the last check and the reply, including in a kept frame.
       target.inert = true
-      const show = setTimeout(() => notice('waiting'), 250)
+      const show = setTimeout(() => { if (!quiet) notice('waiting') }, 250)
       const timeout = setTimeout(() => finish(false, true), 13500)
       const finish = (ok: boolean, warn = false) => {
         clearTimeout(timeout)
         clearTimeout(show)
         target.inert = false
         pending = undefined
-        if (!stopped) notice(warn ? 'failed' : null)
+        if (!stopped) notice(warn && !quiet ? 'failed' : null)
         resolve(ok)
       }
       pending = { id, pop, finish }
@@ -60,8 +67,10 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
     })
   }
 
+  const send = () => check(false, true)
   const stop = () => {
     stopped = true
+    if (sendChanges === send) sendChanges = nothing
     pending?.finish(false)
     if (window.hearthOfficeClose === check) {
       delete window.hearthOfficeClose
@@ -70,6 +79,7 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
   }
 
   window.hearthOfficeClose = check
+  sendChanges = send
   return {
     enable() {
       if (supported) return

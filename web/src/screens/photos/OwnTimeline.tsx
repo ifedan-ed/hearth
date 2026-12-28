@@ -1,34 +1,29 @@
-// Files' Timeline view (Maintainer, 2026-12-04): the pictures and videos of
-// the open folder and its subfolders, or of all of Files at the top, by
-// the date they were taken, with the scrubber, blurred previews and the
-// full-screen viewer (videos play there). It is Photos' timeline
-// (timeline/, viewer/), narrowed to a folder; Photos as an app of its own
-// is gone and its addresses open this view.
+// Hearth's own timeline: the pictures and videos of a folder and its
+// subfolders, or of all of Files ("/"), by the date they were taken, with
+// the scrubber, blurred previews and the full-screen viewer (videos play
+// there). Photos draws it over everything (Photos.tsx), and a folder in
+// Files as its Timeline view (files/Browser.tsx).
 //
-// A small bar above it: the view (All, Archived, Hidden: archived and
+// A small bar above it: what the screen around it puts there (Photos: the
+// two sides, Upload), the view (All, Archived, Hidden: archived and
 // hidden photos are the person's own marks, the files untouched; Hidden
 // asks to confirm it is you first, as Passwords does), the external and
 // network mounts in the folder (left out until included), a quiet note
 // naming a mount that did not answer, and Select: the timeline keeps its
-// own selection (Files' head's Select picks rows of the list, not
-// photos), so without it a phone could start selecting only by a hold.
+// own selection, so without it a phone could start selecting only by a
+// hold.
 //
-// With an Immich connected, the timeline of all of Files has a switch,
-// "Hearth | Immich", kept on the device: Immich's side
-// (screens/immich/ImmichPhotos.tsx) is a chunk of its own, fetched when it
-// is chosen, and draws with this side's timeline and viewer.
-//
-// Loaded only when the view is chosen, with its own styles.
+// Loaded only when it is shown, with its own styles.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { on } from '../../lib/events'
 import { goBack, navigate, useSearch } from '../../lib/router'
+import { useUsable } from '../../lib/usable'
 import { Button, Empty, ErrorText, IconButton, Loading, ask, toast } from '../../ui/ui'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
 import { download, urls } from '../files/fapi'
-import { lazyScreen } from '../../shell/modules'
 import { F, Library, photosApi, type View } from './api'
 import { Timeline } from './timeline/Timeline'
 import { OwnViewer } from './viewer/OwnViewer'
@@ -39,27 +34,9 @@ type Mode = '' | 'archive' | 'hidden'
 const MODES: { id: Mode; label: string }[] = [{ id: '', label: 'All' }, { id: 'archive', label: 'Archived' }, { id: 'hidden', label: 'Hidden' }]
 type Mark = 'archive' | 'unarchive' | 'hide' | 'unhide'
 
-const ImmichPhotos = lazyScreen(() => import('../immich/ImmichPhotos'))
-// Which side was used last on this device.
-const SIDE = 'photos.immich'
-
-export default function FilesTimeline({ dir }: { dir: string }) {
-  const [immich, setImmich] = useState(() => { try { return localStorage.getItem(SIDE) === '1' } catch { return false } })
-  if (dir !== '/' || !currentBoot()?.immich) return <OwnTimeline dir={dir} />
-  const pick = (on: boolean) => {
-    try { localStorage.setItem(SIDE, on ? '1' : '0') } catch { /* private window */ }
-    navigate(`${location.pathname}?view=timeline`, true)
-    setImmich(on)
-  }
-  const sides = (
-    <div className="segmented ft-sides" role="tablist" aria-label="Photos from">
-      {['Hearth', 'Immich'].map((name, i) => <button key={name} type="button" role="tab" aria-selected={immich === !!i} onClick={() => pick(!!i)}>{name}</button>)}
-    </div>
-  )
-  return immich ? <ImmichPhotos sides={sides} /> : <OwnTimeline dir={dir} sides={sides} />
-}
-
-function OwnTimeline({ dir, sides }: { dir: string; sides?: ReactNode }) {
+// lead and tail: the bar's first and last parts, empty: what stands under
+// "No photos or videos", from the screen around the timeline.
+export default function OwnTimeline({ dir, lead, tail, empty }: { dir: string; lead?: ReactNode; tail?: ReactNode; empty?: ReactNode }) {
   const [mode, setMode] = useState<Mode>('')
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [lib, setLib] = useState<Library | null>(null)
@@ -160,6 +137,9 @@ function OwnTimeline({ dir, sides }: { dir: string; sides?: ReactNode }) {
     { label: 'Delete', icon: 'trash', danger: true, run: () => act('delete', '{n} moved to the trash') },
   ]
 
+  // With photos the timeline says so itself, when its first rows are laid out.
+  useUsable(lib?.count === 0)
+
   const index = open !== null ? Number(open) : -1
   const viewer = lib && index >= 0 && index < lib.count && (
     <OwnViewer lib={lib} index={index} onIndex={(i) => navigate(`${here()}?photo=${i}`, true)}
@@ -168,7 +148,7 @@ function OwnTimeline({ dir, sides }: { dir: string; sides?: ReactNode }) {
   let content
   if (!lib) content = error ? <div className="ph-page-body"><ErrorText error={error} /></div> : <Loading />
   else if (lib.count === 0) content = <Empty icon={mode === 'hidden' ? 'hidden' : mode === 'archive' ? 'archive' : 'photos'}
-    text={mode === 'hidden' ? 'Nothing hidden' : mode === 'archive' ? 'Nothing archived' : 'No photos or videos'} />
+    text={mode === 'hidden' ? 'Nothing hidden' : mode === 'archive' ? 'Nothing archived' : 'No photos or videos'}>{!mode && empty}</Empty>
   else content = <Timeline lib={lib} sel={sel} scrollToRef={scrollTo} stepRef={stepTo} onOpen={(i) => navigate(`${here()}?photo=${i}`)} />
   // The external and network mounts in this folder: each a check in the
   // menu (shown or left out); the offline ones also in the note.
@@ -190,13 +170,16 @@ function OwnTimeline({ dir, sides }: { dir: string; sides?: ReactNode }) {
   return (
     <div className={`ph-page ft-page${sel.selecting ? ' selecting' : ''}`} data-folder={dir}>
       <div className="ft-bar">
-        {sides}
+        {lead}
         <Button kind="ghost" icon="chevronDown" className="ft-mode" aria-haspopup="menu"
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }) }}>
           {MODES.find((m) => m.id === mode)!.label}
         </Button>
         {offline.length > 0 && <span className="ft-note muted" role="status">{offline.map((m) => m.name).join(', ')} offline</span>}
-        {lib && lib.count > 0 && <IconButton icon="select" label="Select" className="icon-btn ft-select" onClick={sel.enter} />}
+        <span className="ft-end">
+          {lib && lib.count > 0 && <IconButton icon="select" label="Select" onClick={sel.enter} />}
+          {tail}
+        </span>
       </div>
       {menu && <RowMenu at={menu} close={() => setMenu(null)} actions={menuActions} />}
       <SelectionBar sel={sel} actions={actions} label="Selection" />

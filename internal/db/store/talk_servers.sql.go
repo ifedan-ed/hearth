@@ -1448,7 +1448,7 @@ func (q *Queries) TalkRetireFarPerson(ctx context.Context, id int64) error {
 }
 
 const talkRoomByHost = `-- name: TalkRoomByHost :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url FROM talk_rooms WHERE host = $1 AND host_room = $2
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url, expire_secs, expired FROM talk_rooms WHERE host = $1 AND host_room = $2
 `
 
 type TalkRoomByHostParams struct {
@@ -1486,6 +1486,8 @@ func (q *Queries) TalkRoomByHost(ctx context.Context, arg TalkRoomByHostParams) 
 		&i.Far,
 		&i.Rev,
 		&i.CallsUrl,
+		&i.ExpireSecs,
+		&i.Expired,
 	)
 	return i, err
 }

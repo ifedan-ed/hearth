@@ -33,8 +33,8 @@ func Connect(c *Client, pool *pgxpool.Pool) *Service {
 // for that same server must still allow the old rooms to be closed.
 func (s *Service) ConnectionID() string { return s.client.ConnectionID() }
 
-// NewRoomID gives each revision its own provider room. The invitation
-// token never goes to the provider.
+// NewRoomID gives each revision its own provider room, which says nothing
+// of the invitation.
 func NewRoomID() string {
 	var id [16]byte
 	rand.Read(id[:])
@@ -49,6 +49,10 @@ type Occurrence struct {
 	ExpiresAt            time.Time
 	Title                string
 	Limit                int
+	// Leave is the meeting's own page at Hearth, where people are sent when
+	// they leave. It holds the invitation, which everyone in the meeting
+	// came by; the administrator's own server learns it too.
+	Leave string
 	// Recorder: moderators may record the meeting.
 	Recorder bool
 }
@@ -160,7 +164,7 @@ func (s *Service) prepare(ctx context.Context, o Occurrence) (Session, int64, er
 			return Session{}, 0, err
 		}
 	}
-	session, err := s.client.EnsureRoom(ctx, o.RoomID, o.Title, o.Limit, o.Recorder, o.ExpiresAt)
+	session, err := s.client.EnsureRoom(ctx, o.RoomID, o.Title, o.Leave, o.Limit, o.Recorder, o.ExpiresAt)
 	if err != nil {
 		return Session{}, 0, err
 	}

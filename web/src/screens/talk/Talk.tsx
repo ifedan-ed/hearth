@@ -79,6 +79,7 @@ const warmCall = () => loadCall().then((c) => c.loadLive())
 const loadLines = () => import('./call/lines')
 const CallStrip = named(loadLines, (m) => m.CallStrip)
 const CallLine = named(loadLines, (m) => m.CallLine)
+const ExpiryLine = lazy(() => import('./expiryline'))
 
 // GIFs, stickers and xkcd: the picker and the drawing of media in
 // messages are chunks of their own (media/), fetched on first use.
@@ -713,6 +714,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
       <>
         {separator}
         {m.notice === 'copilot' && <div className="talk-notice" role="note" data-anchor><Icon name="sparkles" size={14} />{`${who} turned Copilot ${m.on ? 'on' : 'off'}`}</div>}
+        {m.notice === 'expiry' && <Suspense fallback={<div className="talk-notice">&nbsp;</div>}><ExpiryLine who={who} secs={m.secs} /></Suspense>}
         {byServer && m.text && <div className="talk-notice" role="note" data-anchor><Icon name="bot" size={14} />{m.text}</div>}
         {/* The line's chunk loads with the first call in a chat: until
             then the same line without its state, so nothing moves. */}

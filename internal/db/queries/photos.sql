@@ -14,12 +14,6 @@ SELECT * FROM photo_libraries WHERE user_id = $1;
 -- name: PhotoLibraryVersion :one
 SELECT version FROM photo_libraries WHERE user_id = $1;
 
--- Whether a person uses Photos: a library already, or a folder called
--- Photos at the top of their own files.
--- name: UsesPhotos :one
-SELECT EXISTS (SELECT 1 FROM photo_libraries WHERE user_id = sqlc.arg(user_id)::bigint
-    UNION ALL SELECT 1 FROM fs_entries WHERE storage_key = sqlc.arg(home)::text AND path = 'Photos' AND is_dir);
-
 -- ------------------------------------------------------------- sources --
 
 -- name: PhotoSources :many

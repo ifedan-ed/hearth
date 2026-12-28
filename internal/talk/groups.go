@@ -59,6 +59,9 @@ func (s *Service) addFar(ctx context.Context, p Person, room int64, people []sto
 	case !r.Standard && (r.OpenOrg || r.OpenTeam != nil || r.LinkToken != nil):
 		return ErrOnlyHere
 	}
+	if err := notExpiring(ctx, q, room); err != nil {
+		return err
+	}
 	ids := make([]int64, len(people))
 	for i, f := range people {
 		ids[i] = f.ID
@@ -67,6 +70,9 @@ func (s *Service) addFar(ctx context.Context, p Person, room int64, people []sto
 				return err
 			}
 		}
+	}
+	if err := noneBanned(ctx, q, room, ids, ErrBannedPerson); err != nil {
+		return err
 	}
 	fp := map[int64]string{}
 	if !r.Standard {
@@ -134,6 +140,13 @@ func (s *Service) addFar(ctx context.Context, p Person, room int64, people []sto
 		}
 		if !now.Standard && !now.Far && now.Gen > 0 {
 			return ErrStandardOnly
+		}
+		// Banned, or its messages set to expire, meanwhile.
+		if err := notExpiring(ctx, q, room); err != nil {
+			return err
+		}
+		if err := noneBanned(ctx, q, room, ids, ErrBannedPerson); err != nil {
+			return err
 		}
 		if err := check(now.Gen); err != nil {
 			return err

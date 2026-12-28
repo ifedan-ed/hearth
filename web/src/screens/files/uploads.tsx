@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { Icon } from '../../ui/icons'
-import { Button, Dialog, IconButton } from '../../ui/ui'
+import { Button, Dialog, IconButton, toast } from '../../ui/ui'
 import type { Captured, DirHandle } from './dropcapture'
 import { filesApi, type Item } from './fapi'
 import { join, parent, size, uniqueName } from './paths'
@@ -352,9 +352,15 @@ export function useUploader(onDone: () => void) {
   const uploads = useUploads(onDone)
   const [conflict, setConflict] = useState<{ names: string[]; folders: boolean; resolve: (r: Resolution | null) => void } | null>(null)
 
-  const send = useCallback(async (src: Source, into: string, listed?: Item[] | null) => {
+  const send = useCallback(async function start(src: Source, into: string, listed?: Item[] | null): Promise<void> {
     if (!src.tops.length) return
-    const here = listed ?? (await filesApi.list(into)).children ?? []
+    let here: Item[]
+    try {
+      here = listed ?? (await filesApi.list(into)).children ?? []
+    } catch (e) {
+      const why = e instanceof ApiError ? e.message : 'Hearth could not be reached'
+      return toast(`Nothing was uploaded: ${why}`, { label: 'Try again', run: () => void start(src, into) })
+    }
     const existing = new Map(here.map((i) => [i.name.toLowerCase(), i]))
     const clash = src.tops.filter((t) => existing.has(t.name.toLowerCase()))
     let answer: Resolution = 'keep'

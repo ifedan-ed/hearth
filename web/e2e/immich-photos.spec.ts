@@ -54,7 +54,7 @@ test('Without an Immich, Photos has no switch, asks nothing of it and offers to 
   const asked: string[] = []
   page.on('request', (r) => { if (/ImmichPhotos|\/api\/v1\/immich/.test(r.url())) asked.push(r.url()) })
   const { who } = await person(page, baseURL!, info, 'imno', '')
-  await page.goto('/files?view=timeline')
+  await page.goto('/photos')
   await expect(page.locator('.ft-mode')).toBeVisible()
   await expect(page.getByText('No photos or videos')).toBeVisible()
   await expect(page.getByRole('tablist', { name: 'Photos from' })).toHaveCount(0)
@@ -104,6 +104,12 @@ test('The timeline by month, the scrubber, and the side remembered', async ({ pa
   await shot(page, info, 'imp-4-hearth-side')
   await page.reload()
   await expect(side(page, 'Hearth')).toHaveAttribute('aria-selected', 'true')
+  // What Hearth sends Immich comes from Files: Upload is on its own side only.
+  await expect(page.getByRole('button', { name: 'Upload', exact: true }).first()).toBeVisible()
+  await side(page, 'Immich').click()
+  await drawn(page, 6)
+  await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0)
+  await side(page, 'Hearth').click()
   // A folder's timeline is the folder's: no switch there.
   await who.call('POST', '/files/folder', { path: '/Trip' })
   await page.goto('/files/all/Trip?view=timeline')
@@ -482,7 +488,7 @@ test('A key that may only read offers no change and no people; words where smart
 
   const { defaultUrl } = await who.call('GET', '/immich')
   await who.call('PUT', '/immich', { url: defaultUrl, key: NO_SMART })
-  await page.goto('/files?view=timeline&im=search')
+  await page.goto('/photos?im=search')
   const by = page.getByRole('combobox', { name: 'Search by' })
   await expect(by).toHaveValue('name')
   await expect(by.locator('option')).toHaveText(['File name', 'Description'])

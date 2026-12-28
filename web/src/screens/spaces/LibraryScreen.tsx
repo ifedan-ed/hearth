@@ -321,7 +321,7 @@ function DocTable({ folder, docs, columns, view, names, openName, rows, request,
   const chosen = found.filter((d) => sel.keys.has(d.id))
   const actions: BarAction[] = [
     { label: 'Download', icon: 'download', hidden: chosen.length !== 1 || chosen[0].isDir, run: () => { location.href = docURL(space, lib, chosen[0], true) } },
-    { label: 'Request signatures', icon: 'send', hidden: chosen.length !== 1 || !request(chosen[0]), run: () => navigate(requestHref(chosen[0].id)) },
+    { label: 'Request signatures', icon: 'signature', hidden: chosen.length !== 1 || !request(chosen[0]), run: () => navigate(requestHref(chosen[0].id)) },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !edit, run: async () => {
       if (!(await ask(`Delete ${chosen.length === 1 ? chosen[0].name : `${chosen.length} items`}?`, 'Delete'))) return
       let failed = 0
@@ -546,7 +546,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, on
             {onOpen && <Button icon="eye" onClick={onOpen}>Open</Button>}
             {/* Nothing here shows it: Download is what there is to do. */}
             <a className={`btn ${onOpen ? 'btn-secondary' : 'btn-primary'}`} href={docURL(space, lib.id, doc, true)} download><Icon name="download" size={18} /><span>Download</span></a>
-            {mayRequest(ctx, lib, doc) && <Button icon="send" onClick={() => navigate(requestHref(doc.id))}>Request signatures</Button>}
+            {mayRequest(ctx, lib, doc) && <Button icon="signature" onClick={() => navigate(requestHref(doc.id))}>Request signatures</Button>}
             {edit && !doc.checkedOutBy && <Button icon="checkOut" onClick={() => act.run(() => post('checkout'), 'Checked out')}>Check out</Button>}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="checkIn" onClick={() => setDialog('checkin')}>Check in</Button> : null}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="discard" onClick={() => act.run(async () => {

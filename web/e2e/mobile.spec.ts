@@ -1166,11 +1166,11 @@ test('photos and deck', async ({ page, baseURL }, info) => {
     await expect(page.locator('.ph-tile img.in').first()).toBeVisible()
     await w.step('photos-immich')
     for (const im of ['albums', 'people', 'search&q=beach']) {
-      await page.goto(`/files?view=timeline&im=${im}`)
+      await page.goto(`/photos?im=${im}`)
       await page.waitForTimeout(1200)
       await w.step(`photos-immich-${im.split('&')[0]}`)
     }
-    await page.goto('/files?view=timeline&photo=1')
+    await page.goto('/photos?photo=1')
     await expect(page.getByRole('dialog', { name: 'Photo' })).toBeVisible()
     await w.step('photos-immich-photo')
   })

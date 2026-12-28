@@ -40,7 +40,7 @@ import { delivery, fromList, receipt } from './counts'
 import { takePrf } from '../../lib/prf'
 import { toast } from '../../ui/ui'
 import { call, csrf, TalkCryptError } from './crypt'
-import { mediaKind, type Rich } from './media/types'
+import type { Marks, Rich } from './media/types'
 import { pollOf, type PollData } from './bots/poll'
 import { sayTyping, typingSent } from './typing'
 import type { Opened, Payload } from './worker'
@@ -82,6 +82,8 @@ export type Msg = {
   poll?: PollData
   notice?: string
   on?: boolean
+  // secs: how long messages stay, on the line that says it changed.
+  secs?: number
   // rich: a GIF, a sealed picture or a comic (media/types.ts).
   rich?: Rich
   // video: a call's line ("call"), a video call.
@@ -228,6 +230,7 @@ export function toMsg(w: { seq: number; sender: number; at: string; kind: number
   if (w.kind === KIND_NOTICE && p?.notice) {
     m.notice = p.notice
     m.on = p.on === true
+    m.secs = p.seconds
     if (p.notice === 'call') m.video = p.video === true
   }
   return m
@@ -804,8 +807,10 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
       const gen = sealGen(now)
       const generation = gen !== 0 && gen !== now.gen ? await (await generations()).makeGeneration(id, gen) : undefined
       const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
-      await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media: rich && mediaKind(rich) })
-      return await deliver(id, client, sealed.body, generation, thread, rich && mediaKind(rich))
+      // Fetched with a message that carries something, never for words.
+      const media = rich && (await import('./media/types')).marks(rich)
+      await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media })
+      return await deliver(id, client, sealed.body, generation, thread, media)
     } catch (e) {
       fail(id, client, e, thread)
       return undefined
@@ -866,9 +871,9 @@ const generations = () => import('./generation')
 // event did it first) and leaves the outbox. again: what sends it once
 // more when the room's keys moved on (a written message is sent again
 // from what the room shows of it).
-export async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0, media?: string, again?: () => void): Promise<number | undefined> {
+export async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0, media?: string | Marks, again?: () => void): Promise<number | undefined> {
   try {
-    const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body, ...(generation ? { generation } : {}), ...(media ? { media } : {}) })
+    const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body, ...(generation ? { generation } : {}), ...(typeof media === 'string' ? { media } : media) })
     await call('outboxDelete', { client })
     const pending = messageList(id, thread).find((m) => m.pending && m.client === client)
     if (pending && thread) mergeThread(id, thread, [{ ...pending, pending: false, seq: sent.seq, at: sent.at }])

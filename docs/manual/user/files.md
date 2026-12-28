@@ -44,11 +44,11 @@ as it was. A path that does not exist shows "Not found" and keeps what
 you typed. You can also paste a Files address from the browser. This
 is on a computer; on a phone the path stays as it is.
 
-The view buttons next to Select show your files as a List, a Grid or a
-Timeline of pictures; the one in use is highlighted. On a phone they are
-in the menu at the top right. List or Grid is kept for every folder;
-Timeline is kept only for the folder you chose it in (see
-[Photos](photos.md)). In the list, click a column heading to sort by
+The view buttons next to Select show your files as a List or a Grid,
+and a folder's pictures as a Timeline; the one in use is highlighted. On
+a phone they are in the menu at the top right. List or Grid is kept for every folder;
+Timeline is kept only for the folder you chose it in. All your pictures
+together are in [Photos](photos.md). In the list, click a column heading to sort by
 name, size or date.
 
 ## Opening files
@@ -385,6 +385,9 @@ To talk about a file, put it into a chat in [Talk](talk.md):
 The file is shared with everyone in the chat, who can view it, and
 appears there as a card that opens it. Change or end that access in the
 file's Sharing, as for any [share](sharing.md).
+
+An open Office document or PDF has [Send](office.md#sending-the-open-document)
+in its own bar.
 
 Send to a chat is there for files you may share. Folders and files in
 end-to-end encrypted folders cannot be sent.

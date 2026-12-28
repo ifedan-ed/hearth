@@ -16,6 +16,7 @@ import { whenText } from './when'
 import { cidName, escapeHtml, htmlBodyOf, htmlText, looksLikeHtml, picturesIn, prepareText, quoteHtml, toFragment } from './html'
 import { parseMailto } from './mailto'
 import { holdPage } from '../../../lib/stale'
+import { cameFrom, goBack, navigate } from '../../../lib/router'
 
 export const composer = observable({
   open: false,
@@ -274,7 +275,9 @@ export function sendWithUndo(draft: Draft, answering: Answering | null) {
     dismiss(toastId)
     try {
       const info = await send(copy, answering)
-      showSuccess('Sent')
+      const from = copy.sentFrom
+      if (from) showAction('Sent', 'Back to the file', () => cameFrom() === from ? goBack(from) : navigate(from), 8000)
+      else showSuccess('Sent')
       await setReminder(copy, info)
     } catch (e) {
       showError(errorText(e))

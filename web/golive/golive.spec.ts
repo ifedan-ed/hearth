@@ -381,13 +381,16 @@ test('Photos: uploaded and viewed', async ({ browser }, info) => {
   const dir = fileURLToPath(new URL('../e2e/fixtures/', import.meta.url))
   // The same pictures under this project's names (a second upload of
   // equal bytes is still a file of its own).
-  await page.locator('input[type=file]').first().setInputFiles(['sunset.png', 'photo.png', 'bg-light.jpg'].map((f) => ({
+  await page.getByRole('button', { name: 'Upload', exact: true }).first().click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('menuitem', { name: 'Upload to Files › Photos' }).click()
+  await (await chooser).setFiles(['sunset.png', 'photo.png', 'bg-light.jpg'].map((f) => ({
     name: `golive-${tag(info).replace(' ', '-')}-${f}`, mimeType: f.endsWith('.png') ? 'image/png' : 'image/jpeg', buffer: readFileSync(dir + f),
   })))
-  // Photos is Files' Timeline: the three uploads are done in its Transfers panel.
+  // The three uploads are done in the Transfers panel.
   await expect(page.getByRole('region', { name: 'Transfers' }).locator('li.done')).toHaveCount(3, { timeout: 60_000 })
   await expect.poll(async () => {
-    // Opened again from /photos (a reload of Files keeps its own view, not the Timeline); its tiles drawn first.
+    // Opened again, its tiles drawn first.
     await page.goto('/photos')
     await page.locator('.ph-tile').first().waitFor({ timeout: 15_000 }).catch(() => {})
     return page.locator('.ph-tile').count()

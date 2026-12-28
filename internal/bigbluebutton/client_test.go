@@ -74,6 +74,7 @@ func joinReply(id, token, target string) string {
 }
 
 func TestBigBlueButtonLifecycle(t *testing.T) {
+	const leave = "https://hearth.example.org/join/abc-DEF_1?left=1"
 	var creates, joins, endings atomic.Int32
 	c := provider(t, func(w http.ResponseWriter, r *http.Request, action string, q url.Values) {
 		switch action {
@@ -89,8 +90,9 @@ func TestBigBlueButtonLifecycle(t *testing.T) {
 			creates.Add(1)
 			if q.Get("name") != "R&D + planning" || q.Get("maxParticipants") != "25" || q.Get("duration") != "91" ||
 				q.Get("guestPolicy") != "ALWAYS_ACCEPT" || q.Get("allowRequestsWithoutSession") != "true" ||
-				q.Get("record") != "false" || q.Get("autoStartRecording") != "false" || q.Get("allowStartStopRecording") != "false" {
-				t.Error("incorrect room policy, expiration or title")
+				q.Get("record") != "false" || q.Get("autoStartRecording") != "false" || q.Get("allowStartStopRecording") != "false" ||
+				q.Get("logoutURL") != leave {
+				t.Error("incorrect room policy, expiration, title or way out")
 			}
 			respond(w, success+identity+"<moderatorPW>unused</moderatorPW><attendeePW>unused</attendeePW>")
 		case "join":
@@ -125,7 +127,7 @@ func TestBigBlueButtonLifecycle(t *testing.T) {
 	expiry := time.Now().Add(90*time.Minute + 45*time.Second)
 	start := func() Session {
 		t.Helper()
-		s, err := c.EnsureRoom(ctx, roomID, "R&D + planning", 25, false, expiry)
+		s, err := c.EnsureRoom(ctx, roomID, "R&D + planning", leave, 25, false, expiry)
 		if err != nil || s.ID != sessionID || s.RoomID != roomID || s.CreateTime != 1715261728123 {
 			t.Fatal("missing or incorrect session", err)
 		}
@@ -181,7 +183,7 @@ func TestBigBlueButtonConcurrentStart(t *testing.T) {
 	for range 24 {
 		wg.Go(func() {
 			<-start
-			s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", 10, false, expiry)
+			s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", "", 10, false, expiry)
 			if err != nil || s.ID != sessionID {
 				t.Error("missed the accepted create", err)
 			}
@@ -220,7 +222,7 @@ func TestBigBlueButtonCancellation(t *testing.T) {
 	expiry := time.Now().Add(time.Hour)
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.EnsureRoom(ctx, roomID, "Meeting", 10, false, expiry)
+		_, err := c.EnsureRoom(ctx, roomID, "Meeting", "", 10, false, expiry)
 		done <- err
 	}()
 	select {
@@ -232,7 +234,7 @@ func TestBigBlueButtonCancellation(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal("lost caller cancellation", err)
 	}
-	if s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", 10, false, expiry); err != nil || s.ID != sessionID {
+	if s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", "", 10, false, expiry); err != nil || s.ID != sessionID {
 		t.Fatal("leader cancellation affected a fresh caller", err)
 	}
 }
@@ -282,7 +284,7 @@ func TestBigBlueButtonPreflight(t *testing.T) {
 		{"", "Meeting", 10, later}, {"x&other", "Meeting", 10, later}, {roomID, "Bad\nname", 10, later},
 		{roomID, "\xff", 10, later}, {roomID, "Meeting", 0, later}, {roomID, "Meeting", 10, time.Now()},
 	} {
-		if _, err := c.EnsureRoom(ctx, bad.room, bad.title, bad.limit, false, bad.end); err == nil {
+		if _, err := c.EnsureRoom(ctx, bad.room, bad.title, "", bad.limit, false, bad.end); err == nil {
 			t.Error("accepted invalid meeting")
 		}
 	}
@@ -320,7 +322,7 @@ func TestBigBlueButtonRejectsAmbiguousLookup(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, body)
 		})
-		_, err := c.EnsureRoom(t.Context(), roomID, "Planning", 10, false, time.Now().Add(time.Hour))
+		_, err := c.EnsureRoom(t.Context(), roomID, "Planning", "", 10, false, time.Now().Add(time.Hour))
 		if err == nil || strings.Contains(err.Error(), testSecret) {
 			t.Fatal("malformed status accepted or leaked the response")
 		}

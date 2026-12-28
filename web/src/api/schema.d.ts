@@ -10835,6 +10835,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/office/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write an open document's changes to Files now (answers once they are there) */
+        post: operations["office-save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/office/standby": {
         parameters: {
             query?: never;
@@ -17709,6 +17726,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/bans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The people banned from a group, by name, a page at a time (its owner) */
+        get: operations["talk-bans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/bans/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take someone out of a group and keep them out (its owner) */
+        put: operations["talk-ban"];
+        post?: never;
+        /** Let someone banned from a group join it again (its owner) */
+        delete: operations["talk-unban"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/bots": {
         parameters: {
             query?: never;
@@ -18029,6 +18081,23 @@ export interface paths {
         put?: never;
         /** A draft reply to a message of a Standard chat the Copilot is in, streamed to the person only (nothing sent or kept) */
         post: operations["talk-copilot-draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/expiry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set how long messages sent from now on stay in a chat (either person of a direct chat, a group's owner) */
+        put: operations["talk-expiry"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -26100,9 +26169,17 @@ export interface components {
             intact: boolean;
             lost: string[];
         };
+        OfficeSaveInputBody: {
+            /**
+             * Format: int64
+             * @description The document's file id
+             */
+            file: number;
+        };
         OfficeSession: {
             action: string;
             canEdit: boolean;
+            canShare: boolean;
             engineOrigin: string;
             fields: {
                 [key: string]: string;
@@ -27439,6 +27516,7 @@ export interface components {
             error?: string;
             interview?: boolean;
             meeting?: boolean;
+            meetings?: boolean;
             needsPassword?: boolean;
             notes?: string;
             share?: components["schemas"]["PublicShare"];
@@ -30401,6 +30479,17 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        TalkBannedPage: {
+            people: components["schemas"]["TalkBannedPerson"][];
+            /** Format: int64 */
+            total: number;
+        };
+        TalkBannedPerson: {
+            displayName: string;
+            /** Format: int64 */
+            user: number;
+            username: string;
+        };
         TalkBotRoomsOutputBody: {
             rooms: components["schemas"]["TalkBotsRoom"][];
         };
@@ -30666,6 +30755,14 @@ export interface components {
              */
             seq: number;
         };
+        TalkExpiryInputBody: {
+            /**
+             * Format: int32
+             * @description 0: never
+             * @enum {integer}
+             */
+            seconds: 0 | 3600 | 28800 | 86400 | 604800 | 2419200;
+        };
         TalkFarStartInputBody: {
             /** @description name@server */
             address: string;
@@ -30879,6 +30976,8 @@ export interface components {
             /** Format: date-time */
             at: string;
             body: string;
+            /** Format: date-time */
+            expires?: string;
             /** Format: int32 */
             gen: number;
             /** Format: int32 */
@@ -31069,6 +31168,8 @@ export interface components {
             copilot: boolean;
             description?: string;
             elsewhere?: boolean;
+            /** Format: int32 */
+            expire?: number;
             far?: boolean;
             favourite: boolean;
             /** Format: int32 */
@@ -31170,6 +31271,8 @@ export interface components {
         TalkSendInputBody: {
             /** @description The sealed message (HRTM) */
             body: string;
+            /** @description The attachments (talk-put-attachment) this message carries: they go when it expires */
+            files?: number[];
             /** @description A new room key generation made with this message */
             generation?: components["schemas"]["TalkNewGeneration"];
             /**
@@ -56951,6 +57054,37 @@ export interface operations {
             };
         };
     };
+    "office-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficeSaveInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "office-standby": {
         parameters: {
             query?: never;
@@ -73226,6 +73360,99 @@ export interface operations {
             };
         };
     };
+    "talk-bans": {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBannedPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-ban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                user: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-unban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                user: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-room-bots": {
         parameters: {
             query?: never;
@@ -73950,6 +74177,39 @@ export interface operations {
                 content: {
                     "text/event-stream": components["schemas"]["TurnEvent"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-expiry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkExpiryInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

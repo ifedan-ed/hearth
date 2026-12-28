@@ -247,6 +247,10 @@ dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--
 @media (max-width: 720px) {
   .pdf-acc, .pdf-outline-title { min-height: 44px; }
   .pdf-bar .btn span, .pdf-link span, .pdf-verify span { display: none; }
+  .pdf-bar { padding-right: 16px; }
+  /* Send's menu, over the phone's tools (41). */
+  body > .menu-scrim { z-index: 41; }
+  body > .rowmenu { z-index: 42; }
   .pdf-panel { position: fixed; left: 0; right: 0; bottom: var(--kb); padding-bottom: var(--safe-bottom); z-index: 40; width: auto; max-height: 62dvh; border-left: 0; border-top: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28); }
   /* While a tool takes clicks or boxes on the page, the sheet keeps to
      the bottom third so the page stays reachable (the pages end above

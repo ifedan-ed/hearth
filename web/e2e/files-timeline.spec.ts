@@ -105,29 +105,19 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
   if (!isPhone(info)) {
     const views = page.getByRole('group', { name: 'View' })
     await expect(views.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(views.getByRole('button', { name: 'Timeline', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    // At the top there is no Timeline: that is Photos (Maintainer, 2026-12-28).
+    await expect(views.getByRole('button')).toHaveCount(2)
     await shot(page, info, 'ftl-1b-views')
   }
-  // The Photos entry opens the timeline of all of Files, for that visit
-  // only. The address keeps the view, so a reload (or a tab the browser
-  // dropped) is still the Timeline (review 2026-12-15, U1); choosing
-  // List takes it out, and Files from the menu afterwards is the list.
+  // Photos is the timeline of everything, also after a reload, and leaves
+  // Files as it was.
   await page.goto('/photos')
-  await expect(page).toHaveURL(/\/files\?view=timeline$/)
-  await waitTiles(page, Math.min(shown + 1, 8))
   await expect.poll(async () => page.locator('.ph-tile').count()).toBe(shown + 1)
   await page.reload()
-  await waitTiles(page, Math.min(shown + 1, 8))
   await expect.poll(async () => page.locator('.ph-tile').count()).toBe(shown + 1)
+  await expect(page).toHaveURL(/\/photos$/)
   await shotThemes(page, info, 'ftl-1c-photos-reloaded')
   await page.goto('/files')
-  await expect(page.getByRole('grid', { name: 'Files' })).toBeVisible()
-  await expect(page.locator('.ph-tile')).toHaveCount(0)
-  await page.goto('/photos')
-  await waitTiles(page, Math.min(shown + 1, 8))
-  await chooseView(page, 'List')
-  await expect(page).toHaveURL(/\/files$/)
-  await page.reload()
   await expect(page.getByRole('grid', { name: 'Files' })).toBeVisible()
   await expect(page.locator('.ph-tile')).toHaveCount(0)
   // The folder chosen as a Timeline stays one.

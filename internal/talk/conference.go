@@ -3,6 +3,7 @@ package talk
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"hearth/internal/bigbluebutton"
@@ -465,6 +466,8 @@ func (s *Service) joinConference(ctx context.Context, token string, visitor func
 				RoomID: *current.BigbluebuttonRoomID, ConnectionID: *current.BigbluebuttonConnectionID,
 				OwnerID: current.OwnerID, ExpiresAt: *current.ExpiresAt, Title: current.Title, Limit: plugNmeetParticipants,
 				Recorder: current.BigbluebuttonRecording,
+				// The page reads ?left (web/src/screens/meet/Meeting.tsx).
+				Leave: strings.TrimRight(s.d.Origin, "/") + meetingPath(current) + "?left=1",
 			}
 			out.UserID, out.GuestID = v.User, v.Guest
 			if v.Guest != 0 {

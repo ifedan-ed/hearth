@@ -37,14 +37,6 @@ func TestImmichPhotos(t *testing.T) {
 		t.Fatalf("status: %v", st)
 	}
 
-	// Photos is in the app menu for someone with an Immich, photos in Files
-	// or not; for nobody else.
-	for c, want := range map[*client]bool{ada: true, ben: false} {
-		if r := must(t, c.do("GET", "/api/v1/auth/me", nil), 200); strings.Contains(string(r.raw), `"id":"photos"`) != want {
-			t.Fatalf("Photos in the app menu: want %v", want)
-		}
-	}
-
 	// The opening: every month, and the first ones' photos.
 	open := must(t, ada.do("GET", base+"/timeline", nil), 200).body
 	months, first := open["months"].([]any), open["first"].([]any)

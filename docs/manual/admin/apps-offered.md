@@ -85,7 +85,7 @@ need, they are turned off with it, and come back with it as they were.
 | Copilot | `copilot` | The panel, its chats and drafted replies. The assistant inside Office has its own switch. |
 | Library and reader | `reader` | Books are only downloaded from Files. Look up and reading aloud stay for PDFs. |
 | Saved pages | `saved` | The view in Files and its settings. People's own ArchiveBox and their connection to it stay. |
-| Photos | `photos` | Pictures stay in Files, without the timeline. People keep their own Immich connection. |
+| Photos | `photos` | Pictures stay in Files, without the Timeline view of a folder. People keep their own Immich connection. |
 | Notes | `notes` | Pages stay in Files as Markdown files, attachments beside them. |
 | References | `references` | No new citations. The ones already in documents stay. |
 | Deck | `deck` | No reminders for cards, and no cards in Calendar and Tasks. |

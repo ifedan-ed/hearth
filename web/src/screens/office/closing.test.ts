@@ -5,7 +5,7 @@
 // leave() existed, a stalled editor refused every navigation for good.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { navigate } from '../../lib/router'
-import { officeExit, type ExitState } from './closing'
+import { officeExit, sendChanges, type ExitState } from './closing'
 
 const origin = 'https://office.test'
 let notices: ExitState[]
@@ -73,4 +73,26 @@ test('a frame that is gone does not hold the navigation', async () => {
   await vi.advanceTimersByTimeAsync(0)
   expect(location.pathname).toBe('/files')
   expect(notices).not.toContain('failed')
+})
+
+test('sending has the editor send its changes and stays', async () => {
+  const sending = sendChanges()
+  expect(sent).toHaveLength(1)
+  exit.reply(sent[0].Values.Request, true)
+  expect(await sending).toBe(true)
+  expect(location.pathname).toBe('/office/1')
+})
+
+test('sending while the editor is stalled says so, with no choice to leave', async () => {
+  const sending = sendChanges()
+  await vi.advanceTimersByTimeAsync(13_500)
+  expect(await sending).toBe(false)
+  expect(notices.filter(Boolean)).toEqual([])
+  expect(frame!.inert).toBe(false)
+})
+
+test('with no document open there is nothing to send', async () => {
+  exit.stop()
+  expect(await sendChanges()).toBe(true)
+  expect(sent).toHaveLength(0)
 })

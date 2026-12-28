@@ -1,6 +1,7 @@
 // What a message can carry beside its text (docs/talk-format.md,
-// "Pictures, GIFs and comics"): types only, so the screen's chunk gains
-// nothing; the code that draws and sends them is media/'s own chunks.
+// "Pictures, GIFs and comics"): types, and what a send says of them; the
+// screen's chunk gains nothing, and the code that draws and sends them is
+// media/'s own chunks.
 
 // Gif is a GIF or sticker from GIPHY, named by GIPHY's own addresses
 // (GIPHY's rules: its media are loaded from GIPHY, unchanged).
@@ -59,10 +60,17 @@ export type LinkPreview = { url: string; title?: string; text?: string; site?: s
 
 // mediaKind is the chat details' section a message with this media is
 // listed in (talk_media), or none.
-export function mediaKind(r: Rich): 'media' | 'file' | 'voice' | undefined {
-  if (r.voice) return 'voice'
-  if (r.pic && !r.sticker && !r.xkcd) return 'media'
-  if (r.file) return /^(image|video)\//.test(r.file.mime) ? 'media' : 'file'
-  if (r.card && (r.card.kind === 'file' || r.card.kind === 'document' || r.card.kind === 'sketch')) return 'file'
-  return undefined
+export function mediaKind({ voice, pic, sticker, xkcd, file, card }: Rich): 'media' | 'file' | 'voice' | undefined {
+  if (voice) return 'voice'
+  if ((pic && !sticker && !xkcd) || /^(image|video)\//.test(file?.mime ?? '')) return 'media'
+  if (file || /^(file|document|sketch)$/.test(card?.kind ?? '')) return 'file'
+}
+
+/** Marks is what a send tells the server of a message's media: the section
+ * that lists it, and the files sealed into the chat for it, which go when
+ * the message expires. */
+export type Marks = { media?: string; files?: number[] }
+
+export function marks(r: Rich): Marks {
+  return { media: mediaKind(r), files: [r.pic, r.file, r.voice, r.preview?.pic].flatMap((f) => f?.id || []) }
 }

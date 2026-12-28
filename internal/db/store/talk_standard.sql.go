@@ -91,7 +91,7 @@ func (q *Queries) TalkGuestByToken(ctx context.Context, tokenHash []byte) (TalkG
 }
 
 const talkGuestMessagesAfter = `-- name: TalkGuestMessagesAfter :many
-SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+SELECT seq, sender_id, kind, ref, body, created_at, expires_at FROM talk_messages
 WHERE room_id = $1 AND seq > $2 AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq LIMIT $3
 `
 
@@ -108,6 +108,7 @@ type TalkGuestMessagesAfterRow struct {
 	Ref       int64
 	Body      []byte
 	CreatedAt time.Time
+	ExpiresAt *time.Time
 }
 
 func (q *Queries) TalkGuestMessagesAfter(ctx context.Context, arg TalkGuestMessagesAfterParams) ([]TalkGuestMessagesAfterRow, error) {
@@ -126,6 +127,7 @@ func (q *Queries) TalkGuestMessagesAfter(ctx context.Context, arg TalkGuestMessa
 			&i.Ref,
 			&i.Body,
 			&i.CreatedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -139,7 +141,7 @@ func (q *Queries) TalkGuestMessagesAfter(ctx context.Context, arg TalkGuestMessa
 
 const talkGuestMessagesBefore = `-- name: TalkGuestMessagesBefore :many
 
-SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+SELECT seq, sender_id, kind, ref, body, created_at, expires_at FROM talk_messages
 WHERE room_id = $1 AND seq < $2 AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq DESC LIMIT $3
 `
 
@@ -156,6 +158,7 @@ type TalkGuestMessagesBeforeRow struct {
 	Ref       int64
 	Body      []byte
 	CreatedAt time.Time
+	ExpiresAt *time.Time
 }
 
 // Guests by a link (guests.go).
@@ -179,6 +182,7 @@ func (q *Queries) TalkGuestMessagesBefore(ctx context.Context, arg TalkGuestMess
 			&i.Ref,
 			&i.Body,
 			&i.CreatedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}

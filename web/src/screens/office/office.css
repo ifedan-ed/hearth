@@ -28,6 +28,7 @@
 .pub-office .office-stage { flex: 1; }
 @media (max-width: 720px) {
   .office-bar .btn span { display: none; }
+  .office-bar { padding-right: 16px; }
 }
 /* A phone (the same test as api.ts's isPhone): the editor has the screen.
    - Hearth's header hides: the engine's phone editor has its own top bar,

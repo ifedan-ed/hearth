@@ -169,7 +169,11 @@ func (s *Server) registerTalkStandard(need func() error) {
 			if err := need(); err != nil {
 				return nil, err
 			}
-			g, err := s.talk.GuestJoin(ctx, in.Token, in.Body.Name)
+			var user int64
+			if sess := cookieSession(ctx); sess != nil {
+				user = sess.UserID
+			}
+			g, err := s.talk.GuestJoin(ctx, in.Token, in.Body.Name, user)
 			return &talkGuestSessionOutput{Body: g}, err
 		})
 

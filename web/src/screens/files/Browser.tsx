@@ -42,7 +42,7 @@ import { stickyHead } from './sticky'
 
 // An end-to-end folder has its own view, loaded only when one is opened.
 const E2EEBrowser = lazy(() => import('./E2EEBrowser'))
-const FilesTimeline = lazyScreen(() => import('../photos/FilesTimeline'))
+const FolderTimeline = lazyScreen(() => import('../photos/OwnTimeline'))
 // The path as text in place of the crumbs (Ctrl+L, a press on the bar;
 // computers only): its own chunk, fetched the first time it is opened.
 const PathField = lazy(() => import('./PathField'))
@@ -59,7 +59,7 @@ const FOUND_MS = 1600
 
 type SortKey = 'name' | 'size' | 'mtime'
 // timeline: the pictures and videos of the folder and its subfolders by
-// the date taken (photos/FilesTimeline, loaded when chosen).
+// the date taken (photos/OwnTimeline, loaded when chosen).
 type View = 'list' | 'grid' | 'timeline'
 const VIEWS: { id: View; label: string; icon: 'listView' | 'gridView' | 'photos' }[] = [
   { id: 'list', label: 'List', icon: 'listView' },
@@ -117,20 +117,21 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // person's way of seeing folders, kept for every folder; Timeline is
   // chosen for a folder of pictures and kept for that folder only, so
   // Files opened from the menu (or any other folder) shows the list or
-  // grid as before. ?view=timeline (the Photos entry, Photos' old
-  // addresses, a link) opens that one visit in Timeline and keeps nothing.
-  // The address keeps it while the visit lasts, so a reload (or a tab
-  // the browser dropped and brought back) is the Timeline again; choosing
-  // another view takes it out. Timeline only where the server offers it
-  // (not to guests, nor with the photo index off).
-  const views = useMemo(() => VIEWS.filter((v) => v.id !== 'timeline' || currentBoot()?.timeline), [])
+  // grid as before. ?view=timeline (a link to a folder) opens that one
+  // visit in Timeline and keeps nothing. The address keeps it while the
+  // visit lasts, so a reload (or a tab the browser dropped and brought
+  // back) is the Timeline again; choosing another view takes it out.
+  // Timeline only where the server offers it (not to guests, nor with the
+  // photo index off), and never at the top: the timeline of everything is
+  // Photos.
+  const timelineOn = !!currentBoot()?.timeline && dir !== '/'
+  const views = useMemo(() => VIEWS.filter((v) => v.id !== 'timeline' || timelineOn), [timelineOn])
   const [base, setBase] = useState<'list' | 'grid'>(() => (stored<string>('hearth-files-view', 'list') === 'grid' ? 'grid' : 'list'))
   const [timelines, setTimelines] = useState(loadMarks)
   const [visit, setVisit] = useState<string | null>(() => {
     const asked = new URLSearchParams(location.search).get('view')
-    return asked === 'timeline' && views.some((v) => v.id === 'timeline') ? path : null
+    return asked === 'timeline' && timelineOn ? path : null
   })
-  const timelineOn = views.some((v) => v.id === 'timeline')
   // The open folder's id once its listing is in (Timeline is kept by id:
   // timelines.ts); the path alone before that.
   const openID = folder && listed === dir ? folder.id : null
@@ -731,7 +732,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => work.archive('compress', selected) },
     { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => work.archive('extract', selected) },
     ...[...makeOfPictures(selected), ...more.filter((a) => a.order >= 70)].map(starts(selected)),
-    { label: 'Request signatures', icon: 'send', hidden: selected.length !== 1 || !mayRequest(selected[0]), run: () => navigate(requestHref(selected[0].id)) },
+    { label: 'Request signatures', icon: 'signature', hidden: selected.length !== 1 || !mayRequest(selected[0]), run: () => navigate(requestHref(selected[0].id)) },
     { label: 'Rename', icon: 'pencil', hidden: selected.length < 2 || !deletable, run: () => withNow(selected, setRenaming) },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !deletable, run: () => void work.remove(selected) },
     { label: 'Details', icon: 'info', hidden: selected.length !== 1, run: () => pane(selected[0]) },
@@ -834,7 +835,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       </div>
 
       {view === 'timeline' ? (
-        <FilesTimeline dir={dir} />
+        <FolderTimeline dir={dir} />
       ) : items === null ? (
         <div className="flist" aria-busy="true" aria-label="Loading">
           {Array.from({ length: 8 }, (_, i) => <div key={i} className="frow skeleton-row"><span /><span className="ficon skel" /><span className="skel-line" /></div>)}

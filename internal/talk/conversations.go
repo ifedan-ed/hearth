@@ -326,7 +326,8 @@ func (s *Service) OpenRooms(ctx context.Context, p Person, guest bool, q string)
 
 // joinable reads a room as someone who may join it sees it: by its id
 // (open to them) or by its link's token. ErrNotJoinable when they may
-// not, the same answer as a room that is not there. A member always may.
+// not, the same answer as a room that is not there; ErrBanned when only a
+// ban (bans.go) keeps them out. A member always may.
 func (s *Service) joinable(ctx context.Context, q *store.Queries, p Person, guest bool, room int64, token string) (store.TalkJoinableRow, error) {
 	if token != "" {
 		id, err := q.TalkRoomByLink(ctx, &token)
@@ -347,6 +348,9 @@ func (s *Service) joinable(ctx context.Context, q *store.Queries, p Person, gues
 	}
 	byLink := token != "" && r.LinkToken != nil && *r.LinkToken == token && !guest
 	if r.Member || (r.Kind == "group" && (byLink || (r.OpenOrg && !guest) || r.InTeam)) {
+		if r.Banned && !r.Member {
+			return r, ErrBanned
+		}
 		return r, nil
 	}
 	return r, ErrNotJoinable
@@ -407,6 +411,10 @@ func (s *Service) Join(ctx context.Context, p Person, guest bool, room int64, to
 			return err
 		}
 		if !r.Member {
+			// Banned since joinable looked.
+			if err := noneBanned(ctx, q, r.ID, []int64{p.ID}, ErrBanned); err != nil {
+				return err
+			}
 			if locked.Far {
 				if err := s.canFar(ctx, p.ID); err != nil {
 					return err

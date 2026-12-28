@@ -33,7 +33,8 @@ import { FilePicker } from './FilePicker'
 import type { Layout } from './Mail'
 import { AccountDot, AttachmentChip, LinksNote, useShareGate, WhenDialog } from './parts'
 import { Recipients } from './Recipients'
-import { takeFiles } from '../../lib/handover'
+import { cameFrom, goBack } from '../../lib/router'
+import type { Item } from '../files/fapi'
 import '../../ui/shared.css'
 
 const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
@@ -131,6 +132,11 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
     settled.current = true
     if (composer.draft === draft) composer.open = false
   }
+  // Closed without sending: back to the open file it was begun from.
+  const leaveUnsent = () => {
+    leave()
+    if (draft.sentFrom && draft.sentFrom === cameFrom()) goBack(draft.sentFrom)
+  }
   // Everything a save writes, but the text, which `edits` counts.
   const fields = JSON.stringify([draft.to, draft.cc, draft.bcc, draft.subject, draft.account, draft.identityId, draft.attachments.map((a) => a.state + a.mode), edits])
   const opened = useRef(fields)
@@ -149,13 +155,13 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
       showError('The draft could not be saved, so it stays here.')
       return
     }
-    leave()
+    leaveUnsent()
   }
   const discard = async () => {
     clearTimeout(timer.current)
     await saver.settled()
     try { await discardDraft(draft) } catch (e) { showError(errorText(e)) }
-    leave()
+    leaveUnsent()
   }
   // Too-big files become links, pictures from elsewhere become parts, then
   // the draft is saved; false when something failed.
@@ -224,11 +230,16 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
     const files = dropped.flatMap((d) => (d.entry?.isDirectory || !d.file ? [] : [d.file]))
     if (files.length) addLocalFiles(draft.attachments, files, draft.account)
   })
-  // Files another screen sent here (a photo from Photos).
+  // Files another screen sent here (a photo from Photos, an open document).
+  const given = draft.given
   useEffect(() => {
-    const given = takeFiles()
-    if (given.length) addLocalFiles(draft.attachments, given, draft.account)
-  }, [])
+    draft.given = undefined
+    if (given?.files) addLocalFiles(draft.attachments, given.files, draft.account)
+    if (given?.item) attach([given.item], 'attach')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given])
+  const attach = (list: Item[], mode: 'attach' | 'link') =>
+    addHearthFiles(draft.attachments, list.map((f) => ({ path: f.path, basename: f.name, size: f.size, mime: f.mime })), mode, draft.account)
   const remove = (key: string) => {
     const i = draft.attachments.findIndex((a) => a.key === key)
     if (i !== -1) draft.attachments.splice(i, 1)
@@ -310,7 +321,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
       }} /></Suspense>}
       {files && <FilePicker onClose={() => setFiles(false)} onPick={(list, mode) => {
         setFiles(false)
-        addHearthFiles(draft.attachments, list.map((f) => ({ path: f.path, basename: f.name, size: f.size, mime: f.mime })), mode, draft.account)
+        attach(list, mode)
       }} />}
     </div>
   )

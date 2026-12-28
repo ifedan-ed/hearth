@@ -2,9 +2,10 @@
 // connection), sent now in the order they were written. Its own chunk,
 // fetched when there are any.
 import { call } from './crypt'
+import type { Marks } from './media/types'
 import { deliver, fail, inOrder, KIND_MESSAGE, me, messageList, replaceList, roomState, toMsg } from './store'
 
-type Waiting = { room: number; client: string; body: string; at: number; media?: string }
+type Waiting = { room: number; client: string; body: string; at: number; media?: string | Marks }
 
 // again sends a sealed message that was kept, as it was sealed: its server
 // may have had it before (sealed anew it would be another message). False

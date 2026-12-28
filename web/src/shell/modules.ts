@@ -364,8 +364,7 @@ export class Registry {
     let best: HearthModule | undefined
     for (const m of this.modules) {
       if (!m.route || !m.screen) continue
-      const hit = m.route === '/' ? path === '/' : path === m.route || path.startsWith(m.route + '/')
-      if (!hit || (best?.route && best.route.length >= m.route.length)) continue
+      if (!(path === m.route || path.startsWith(m.route + '/')) || (best?.route && best.route.length >= m.route.length)) continue
       if (m.kind === 'app' && !boot.apps.some((a) => a.id === m.id) && !(m.reach && path.startsWith(m.reach))) continue
       if (m.visible && !(boot.user && m.visible(boot.user))) continue
       if (m.available && !m.available(boot)) continue

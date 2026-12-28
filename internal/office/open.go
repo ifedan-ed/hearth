@@ -82,6 +82,8 @@ type OfficeSession struct {
 	Mode string `json:"mode" enum:"edit,view"`
 	// CanEdit: the person could edit, had they asked.
 	CanEdit bool `json:"canEdit"`
+	// CanShare: the person may share the file with others.
+	CanShare bool `json:"canShare"`
 	// Secure: secure view (watermark, nothing leaves the editor).
 	Secure bool `json:"secure"`
 	// Page is the engine's edit page for this open, when asked for
@@ -326,7 +328,8 @@ func (s *Service) open(ctx context.Context, a *Access, pers store.UserOffice, in
 		mode = "edit"
 	}
 	sess := OfficeSession{Action: u.String(), Fields: fields, EngineOrigin: engineOrigin(d.public),
-		FileID: a.Node.ID, Name: a.Node.Name, Path: a.Node.Path, Mode: mode, CanEdit: canEdit, Secure: secure}
+		FileID: a.Node.ID, Name: a.Node.Name, Path: a.Node.Path, Mode: mode, CanEdit: canEdit,
+		CanShare: a.Person != nil && !a.User.Guest && a.Node.Perm.Has(files.PermShare), Secure: secure}
 	if in.Page && edit && !in.Phone {
 		// Without the page the open still works (the browser fetches it,
 		// one round trip later), so a failure here is logged, not returned.

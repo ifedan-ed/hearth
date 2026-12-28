@@ -2952,6 +2952,13 @@ type TalkAttachment struct {
 	Data       []byte
 	CreatedAt  time.Time
 	HostID     int64
+	ExpiresAt  *time.Time
+}
+
+type TalkBan struct {
+	RoomID   int64
+	UserID   int64
+	BannedAt time.Time
 }
 
 type TalkBot struct {
@@ -3187,6 +3194,7 @@ type TalkMessage struct {
 	CreatedAt time.Time
 	Num       int64
 	Words     *string
+	ExpiresAt *time.Time
 }
 
 type TalkNumber struct {
@@ -3234,6 +3242,8 @@ type TalkRoom struct {
 	Far         bool
 	Rev         int64
 	CallsUrl    string
+	ExpireSecs  int32
+	Expired     int64
 }
 
 type TalkRoomCopy struct {

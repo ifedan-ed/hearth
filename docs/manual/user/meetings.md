@@ -29,6 +29,9 @@ until the meeting is due. The meeting opens in a new tab.
 Select a meeting's name to see who was invited, copy its link, or open
 it in Calendar.
 
+When you leave a Talk or BigBlueButton meeting, or end one you organise,
+you come back to Meetings.
+
 > Note: If you joined a meeting by its link without being invited, it is
 > not in your list.
 

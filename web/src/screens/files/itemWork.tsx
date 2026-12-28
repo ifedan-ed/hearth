@@ -201,7 +201,7 @@ export function useItemWork(host: ItemHost) {
     // A PDF's pages as pictures: the workspace's tool, open at once.
     { label: 'Make pictures', icon: 'pictures', hidden: !currentBoot()?.pdf || !!it.crypt || it.mime !== 'application/pdf', run: () => navigate(`/pdf/${it.id}?tool=images`) },
     { label: 'Sign', icon: 'signature', hidden: !maySign(it), run: () => navigate(`/pdf/signing/sign?file=${it.id}`) },
-    { label: 'Request signatures', icon: 'send', hidden: !mayRequest(it), run: () => navigate(requestHref(it.id)) },
+    { label: 'Request signatures', icon: 'signature', hidden: !mayRequest(it), run: () => navigate(requestHref(it.id)) },
     // Pictures' actions and the modules' on one file (Office's Repair a copy).
     ...[...editPictures([it]), ...makeOfPictures([it]), ...registry.selectionActions([it])].map(starts([it])),
     { label: it.mount === 'share' || it.mount === 'remote' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },

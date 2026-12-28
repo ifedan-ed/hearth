@@ -126,7 +126,9 @@ func (s *Service) LinkRoom(ctx context.Context, link string) (OpenRoom, error) {
 
 // GuestJoin lets a visitor with a Standard group's link in under the
 // name they typed, and gives them their token.
-func (s *Service) GuestJoin(ctx context.Context, link, name string) (GuestSession, error) {
+// user is the account signed in to in their browser, 0 for none: banned
+// from the group (bans.go), it does not come in this way either.
+func (s *Service) GuestJoin(ctx context.Context, link, name string, user int64) (GuestSession, error) {
 	name = strings.Join(strings.Fields(plaintext.Typed(name)), " ")
 	if name == "" || utf8.RuneCountInString(name) > MaxGuestName {
 		return GuestSession{}, ErrBadGuestName
@@ -134,6 +136,11 @@ func (s *Service) GuestJoin(ctx context.Context, link, name string) (GuestSessio
 	room, err := s.LinkRoom(ctx, link)
 	if err != nil {
 		return GuestSession{}, err
+	}
+	if user > 0 {
+		if err := noneBanned(ctx, store.New(s.d.Pool), room.ID, []int64{user}, ErrBanned); err != nil {
+			return GuestSession{}, err
+		}
 	}
 	if err := s.guestAllow(ctx, "join:"+strconv.FormatInt(room.ID, 10)); err != nil {
 		return GuestSession{}, err
@@ -213,12 +220,12 @@ func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after in
 	q := store.New(s.d.Pool)
 	out := Page{Messages: []Message{}, Signers: []Signer{}}
 	// add takes one row more than the page holds as the sign of more.
-	add := func(i int, seq, sender int64, kind int16, ref int64, body []byte, at time.Time) {
+	add := func(i int, seq, sender int64, kind int16, ref int64, body []byte, at time.Time, expires *time.Time) {
 		if i == limit {
 			out.More = true
 			return
 		}
-		out.Messages = append(out.Messages, Message{Room: g.Room, Seq: seq, Sender: sender, Kind: kind, Ref: ref, At: at, Body: body})
+		out.Messages = append(out.Messages, Message{Room: g.Room, Seq: seq, Sender: sender, Kind: kind, Ref: ref, At: at, Body: body, Expires: expires})
 	}
 	if after >= 0 {
 		rows, err := q.TalkGuestMessagesAfter(ctx, store.TalkGuestMessagesAfterParams{RoomID: g.Room, Seq: after, Lim: int32(limit + 1)})
@@ -226,7 +233,7 @@ func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after in
 			return Page{}, err
 		}
 		for i, r := range rows {
-			add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt)
+			add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt, r.ExpiresAt)
 		}
 		return out, nil
 	}
@@ -235,7 +242,7 @@ func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after in
 		return Page{}, err
 	}
 	for i, r := range rows {
-		add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt)
+		add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt, r.ExpiresAt)
 	}
 	return out, nil
 }

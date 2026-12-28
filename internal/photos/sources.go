@@ -40,13 +40,6 @@ var (
 	ErrNotAFolder = fault.Invalid("not_folder", "Choose a folder")
 )
 
-// UsesPhotos reports whether Photos belongs in a person's app menu: they
-// have opened it already, or they have a folder called Photos at the top
-// of their own files (docs/photos.md 4.15, defined simply).
-func (s *Service) UsesPhotos(ctx context.Context, userID int64) (bool, error) {
-	return store.New(s.pool).UsesPhotos(ctx, store.UsesPhotosParams{UserID: userID, Home: "home:" + itoa(userID)})
-}
-
 // Open makes sure a person's library exists: the library row and the
 // source of their whole tree, scanned the first time (and again after the
 // migration that made the tree the source). Called on every timeline

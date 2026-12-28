@@ -166,6 +166,13 @@ func TestMeetingRemoveGuest(t *testing.T) {
 	if removed() != 2 {
 		t.Fatal("back in with the old ticket")
 	}
+	// The same visitor with a new token is somebody new, in the lobby.
+	again := e.client()
+	anew := must(t, again.do("POST", meet+"/guest", map[string]any{"name": "Gail"}), 200)
+	again.extra = http.Header{"X-Talk-Guest": {anew.body["token"].(string)}}
+	if r := must(t, again.do("POST", meet+"/call", map[string]any{"video": false}), 409); r.code() != "talk_meeting_lobby" {
+		t.Fatalf("coming anew: %s", r.code())
+	}
 	// An open door does not let them back either.
 	must(t, host.do("PUT", meet+"/door", map[string]any{"open": true}), 200)
 	ask(403)

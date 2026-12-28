@@ -1468,22 +1468,3 @@ func (q *Queries) SyncPhotoItems(ctx context.Context, fileID int64) error {
 	_, err := q.db.Exec(ctx, syncPhotoItems, fileID)
 	return err
 }
-
-const usesPhotos = `-- name: UsesPhotos :one
-SELECT EXISTS (SELECT 1 FROM photo_libraries WHERE user_id = $1::bigint
-    UNION ALL SELECT 1 FROM fs_entries WHERE storage_key = $2::text AND path = 'Photos' AND is_dir)
-`
-
-type UsesPhotosParams struct {
-	UserID int64
-	Home   string
-}
-
-// Whether a person uses Photos: a library already, or a folder called
-// Photos at the top of their own files.
-func (q *Queries) UsesPhotos(ctx context.Context, arg UsesPhotosParams) (bool, error) {
-	row := q.db.QueryRow(ctx, usesPhotos, arg.UserID, arg.Home)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}

@@ -167,7 +167,6 @@ func TestPageFor(t *testing.T) {
 	}{
 		{nil, "Files, folder /Accounts", "Files, folder /Accounts"},
 		{off(tool.AreaFiles), "Files, folder /Accounts", ""},
-		{off(tool.AreaFiles), "Files, the timeline", ""},
 		{off(tool.AreaFiles), "Files", ""},
 		{off(tool.AreaFiles), "Deck, board 3", "Deck, board 3"},
 		{off(tool.AreaNotes), "Files, folder /Accounts", "Files, folder /Accounts"},

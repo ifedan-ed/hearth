@@ -25,6 +25,9 @@ type Message struct {
 	Gen    int32     `json:"gen"`
 	At     time.Time `json:"at"`
 	Body   []byte    `json:"body"`
+	// Expires: when the message goes, given to a guest's page (guests.go),
+	// which hears of nothing by itself.
+	Expires *time.Time `json:"expires,omitempty"`
 	// Thread: a thread's root, its replies so far (threads.go).
 	Thread *ThreadInfo `json:"thread,omitempty"`
 }
@@ -317,6 +320,12 @@ func (s *Service) resent(ctx context.Context, p Person, room int64, h Head, body
 	}
 	if db.IsUniqueViolation(cause) {
 		return Sent{}, cause
+	}
+	// About a message that has expired (expiry.go).
+	if h.Ref > 0 {
+		if m, err := q.TalkMessageAt(ctx, store.TalkMessageAtParams{RoomID: room, Seq: h.Ref}); err == nil && m.Kind == kindExpired {
+			return Sent{}, ErrNoMessage
+		}
 	}
 	// A reply whose root is not a written message of the chat.
 	if h.Kind == KindMessage && h.Ref > 0 {

@@ -27,13 +27,12 @@ test('Photos: a large library opens and scrolls smoothly', async ({ page }, info
   const phone = info.project.name !== 'desktop'
   await signIn(page, 'photobench', adminPassword())
   await signedIn(page)
-  // A fresh page load of Files' Timeline view of all of Files, as
-  // opening it from a bookmark. A
+  // A fresh page load of Photos, as opening it from a bookmark. A
   // shared machine's load can slow one load: over budget, it is measured
   // once more and the better kept (a slower screen is slow both times).
   const budget = phone ? 600 : 500
   const measure = async () => {
-    await page.goto('/files?view=timeline')
+    await page.goto('/photos')
     await page.waitForFunction(() => performance.getEntriesByName('hearth-usable').length > 0)
     return page.evaluate(() => {
       const mark = performance.getEntriesByName('hearth-usable')[0].startTime
@@ -55,11 +54,10 @@ test('Photos: a large library opens and scrolls smoothly', async ({ page }, info
   }
   console.log(`[${info.project.name}] ${count} photos: usable in ${first.usableMs} ms, ${first.requests} requests (${first.api} to the API), ${first.tiles} tiles`)
   expect.soft(first.usableMs).toBeLessThan(budget)
-  // Two API requests before it is usable, made at once: the folder's
-  // listing (Files' own) and the timeline's spine with its first window
-  // (first=true). Photos' own screen had its data in the page (none);
-  // the Timeline view lives in Files, whose page carries no folder's data.
-  expect.soft(first.api).toBeLessThanOrEqual(2)
+  // One API request before it is usable: the timeline's spine with its
+  // first window (first=true). As a view of Files it waited beside the
+  // folder's listing too.
+  expect.soft(first.api).toBeLessThanOrEqual(1)
 
   // A fling: the scroll box moved a screen a frame (sixty screens a
   // second, faster than a thumb), 120 frames, with the tile count read

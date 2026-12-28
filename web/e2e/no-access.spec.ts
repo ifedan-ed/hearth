@@ -204,7 +204,7 @@ test('an app that is off for the person says so at every address of it', async (
     await route.fulfill({ response: res, body: html })
   })
   // These open by address without the app (HearthModule.reach).
-  const reached = ['home', 'spaces', 'photos']
+  const reached = ['home', 'spaces']
   const theirs = all.filter((x) => names[x.id] && !reached.includes(x.id))
   expect(theirs.length).toBeGreaterThan(10)
   for (const c of theirs) {

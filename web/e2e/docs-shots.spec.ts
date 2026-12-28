@@ -563,17 +563,38 @@ test('PDF, signing and the reader', async ({ page, baseURL }) => {
 })
 
 test('photos', async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
   await asAlex(page, baseURL!)
+  const alex = await api(baseURL!, 'alex', password)
+  // CC0 photos, as on sign-in (src/screens/signin/photos/LICENCES.md).
+  const landscapes = { '/Photos': ['alpine-valley', 'azure-lake', 'blue-folds', 'lapland-aurora'], '/Holiday photos': ['aoraki-sunrise', 'big-sur-fog', 'mountain-reflection'] }
+  for (const [folder, names] of Object.entries(landscapes)) {
+    await alex.call('POST', '/files/folder', { path: folder }).catch(() => {})
+    for (const name of names) await uploadFile(baseURL!, 'alex', `${folder}/${name}.jpg`, readFileSync(join(import.meta.dirname, `../src/screens/signin/photos/${name}-1600.jpg`)))
+  }
+  const drawn = async (folder: string) => {
+    const n = async () => (await alex.call('GET', `/photos/timeline?folder=${encodeURIComponent(folder)}`)).count as number
+    await expect.poll(n, { timeout: 60_000 }).toBeGreaterThanOrEqual(folder === '/' ? 7 : 3)
+    await expect(page.locator('.ph-tile img.in')).toHaveCount(await n(), { timeout: 60_000 })
+  }
   await shot(page, 'photos-timeline', async () => {
     await page.goto('/photos')
-    await page.waitForTimeout(3000)
+    await drawn('/')
   })
+  await shot(page, 'photos-upload', async () => {
+    await page.getByRole('button', { name: 'Upload', exact: true }).click()
+    await expect(page.getByRole('menuitem', { name: 'Choose folder…' })).toBeVisible()
+  })
+  await page.keyboard.press('Escape')
   await shot(page, 'photos-viewer', async () => {
     await page.locator('.ph-tile .ph-open').first().click()
     await page.waitForTimeout(1500)
   })
+  await shot(page, 'photos-folder', async () => {
+    await page.goto('/files/all/Holiday%20photos?view=timeline')
+    await drawn('/Holiday photos')
+  })
   // A connected Immich: the stand-in's large library.
-  const alex = await api(baseURL!, 'alex', password)
   const { defaultUrl } = await alex.call('GET', '/immich')
   await alex.call('PUT', '/immich', { url: defaultUrl, key: 'standin-immich-large' })
   await shot(page, 'photos-immich', async () => {

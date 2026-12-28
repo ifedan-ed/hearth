@@ -11,6 +11,7 @@
 // in a browser window of its own (its "Open in a new window").
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Boot } from '../../api/client'
+import { takeFiles } from '../../lib/handover'
 import { cameFrom, goBack, navigate, readdress, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { lazyScreen } from '../../shell/modules'
@@ -134,7 +135,14 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
         return
       }
       if (link) composeFromMailto(link)
-      else if (!composer.open) compose()
+      else {
+        // An open document or PDF goes in a mail of its own, never in one
+        // left open (that is in Drafts); a photo may join it.
+        const given = takeFiles()
+        if (given.item || !composer.open) compose()
+        composer.draft.given = given
+        if (given.item) composer.draft.sentFrom = cameFrom()
+      }
       waitingLink = null
       navigate('/mail', true)
     } else if (waitingLink && live) {

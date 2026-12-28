@@ -24,11 +24,11 @@ describe('the links of every module', () => {
     expect(ownerOf(registry.modules, '/decks')).toBeUndefined()
   })
 
-  // Spaces, Photos and a form's way through sign-in are asked of the
+  // Spaces and a form's way through sign-in are asked of the
   // server also for someone whose launcher does not list the app.
   it('opens what an app says it reaches without being listed', () => {
     const none = { apps: [], user: { isAdmin: false } } as never
-    for (const [path, id] of [['/spaces/garden/lists/31', 'spaces'], ['/photos', 'photos'], ['/forms/answer/abc', 'forms']]) expect(registry.moduleFor(path, none)?.id, path).toBe(id)
-    for (const path of ['/forms/3', '/deck/board/1', '/mail', '/admin/users']) expect(registry.moduleFor(path, none), path).toBeUndefined()
+    for (const [path, id] of [['/spaces/garden/lists/31', 'spaces'], ['/forms/answer/abc', 'forms']]) expect(registry.moduleFor(path, none)?.id, path).toBe(id)
+    for (const path of ['/forms/3', '/photos', '/deck/board/1', '/mail', '/admin/users']) expect(registry.moduleFor(path, none), path).toBeUndefined()
   })
 })

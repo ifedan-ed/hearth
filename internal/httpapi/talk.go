@@ -129,6 +129,20 @@ type talkMemberPath struct {
 	User int64 `path:"user"`
 }
 
+type talkBansInput struct {
+	Room int64 `path:"room"`
+	Page int   `query:"page" minimum:"1" maximum:"100000" default:"1"`
+}
+
+type talkBansOutput struct{ Body talk.BannedPage }
+
+type talkExpiryInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		Seconds int32 `json:"seconds" enum:"0,3600,28800,86400,604800,2419200" doc:"0: never"`
+	}
+}
+
 type talkAnswerInput struct {
 	Room int64 `path:"room"`
 	User int64 `path:"user"`
@@ -152,6 +166,7 @@ type talkSendInput struct {
 		Body       []byte              `json:"body" maxLength:"88000" doc:"The sealed message (HRTM)"`
 		Generation *talk.NewGeneration `json:"generation,omitempty" doc:"A new room key generation made with this message"`
 		Media      string              `json:"media,omitempty" enum:"media,file,voice" doc:"The chat details' section that lists this message (it carries pictures or videos, a file, a voice message)"`
+		Files      []int64             `json:"files,omitempty" maxItems:"20" doc:"The attachments (talk-put-attachment) this message carries: they go when it expires"`
 	}
 }
 
@@ -321,6 +336,29 @@ func (s *Server) registerTalk() {
 			return nil, s.talk.RemoveMember(ctx, talkPerson(principal(ctx)), talkRole(ctx), in.Room, in.User)
 		})
 
+	register(s, huma.Operation{OperationID: "talk-bans", Method: http.MethodGet, Path: "/talk/rooms/{room}/bans", Tags: tags,
+		Summary: "The people banned from a group, by name, a page at a time (its owner)"}, TalkRoom,
+		func(ctx context.Context, in *talkBansInput) (*talkBansOutput, error) {
+			p, err := s.talk.Bans(ctx, talkRole(ctx), in.Room, in.Page)
+			return &talkBansOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-ban", Method: http.MethodPut, Path: "/talk/rooms/{room}/bans/{user}", Tags: tags,
+		Summary: "Take someone out of a group and keep them out (its owner)"}, TalkRoom,
+		func(ctx context.Context, in *talkMemberPath) (*empty, error) {
+			return nil, s.talk.Ban(ctx, talkPerson(principal(ctx)), talkRole(ctx), in.Room, in.User)
+		})
+	register(s, huma.Operation{OperationID: "talk-unban", Method: http.MethodDelete, Path: "/talk/rooms/{room}/bans/{user}", Tags: tags,
+		Summary: "Let someone banned from a group join it again (its owner)"}, TalkRoom,
+		func(ctx context.Context, in *talkMemberPath) (*empty, error) {
+			return nil, s.talk.Unban(ctx, talkRole(ctx), in.Room, in.User)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-expiry", Method: http.MethodPut, Path: "/talk/rooms/{room}/expiry", Tags: tags,
+		Summary: "Set how long messages sent from now on stay in a chat (either person of a direct chat, a group's owner)"}, TalkRoom,
+		func(ctx context.Context, in *talkExpiryInput) (*empty, error) {
+			return nil, s.talk.SetExpiry(ctx, talkRole(ctx), in.Room, in.Body.Seconds)
+		})
+
 	register(s, huma.Operation{OperationID: "talk-answer-keys", Method: http.MethodPost, Path: "/talk/rooms/{room}/keys/{user}", Tags: tags,
 		Summary: "Give a pending member every room key generation, wrapped for them"}, TalkRoom,
 		func(ctx context.Context, in *talkAnswerInput) (*empty, error) {
@@ -351,6 +389,9 @@ func (s *Server) registerTalk() {
 			}
 			if err == nil && in.Body.Media != "" {
 				err = s.talk.MarkMedia(ctx, p, in.Room, sent.Seq, in.Body.Media)
+			}
+			if err == nil && len(in.Body.Files) > 0 {
+				err = s.talk.FilesWith(ctx, p, in.Room, sent.Seq, in.Body.Files)
 			}
 			return &talkSentOutput{Body: sent}, err
 		})

@@ -395,7 +395,7 @@ func (q *Queries) TalkThread(ctx context.Context, arg TalkThreadParams) (TalkThr
 const talkThreadMessages = `-- name: TalkThreadMessages :many
 
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_messages m
-WHERE m.room_id = $1 AND m.seq > $2::bigint
+WHERE m.room_id = $1 AND m.seq > $2::bigint AND m.kind <> 0
   AND $3::bigint > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $1 AND cm.user_id = $4), 0)
   AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $4 AND g.room_id = $1 AND g.seq IN ($3::bigint, m.seq, m.ref)) AND (
     m.seq = $3::bigint

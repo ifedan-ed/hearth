@@ -77,6 +77,9 @@ type PublicBoot struct {
 	// Meeting: the page is a Talk meeting's (/meet/<token>), Token its
 	// token; the page asks for the rest (talk-meeting).
 	Meeting bool `json:"meeting,omitempty"`
+	// Meetings: the visitor is signed in and has the Meetings app, where
+	// the page sends them when they leave the meeting.
+	Meetings bool `json:"meetings,omitempty"`
 	// Interview: the page is somebody's own on an interview day
 	// (/interview/<token>), Token theirs; the page asks for the rest.
 	Interview bool `json:"interview,omitempty"`

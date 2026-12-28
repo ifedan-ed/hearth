@@ -18,6 +18,7 @@ import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
 import { download, filesApi, urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
+import { SendFile } from '../files/SendFile'
 import { ApiError } from '../../api/client'
 import type { Needs } from './needs'
 import { pdfApi, type Agreed, type PDFDoc, type PDFInfo, type PDFOp, type PDFUndo } from './api'
@@ -1188,13 +1189,13 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
       recount()
     }
   }
-  // The file as it is stored is what downloads: what is not in it yet is
-  // saved first, on a yes, as for Print.
+  // The file as it is stored is what downloads and what is sent: what is
+  // not in it yet is saved first, on a yes, as for Print.
+  const savedFor = async (doing: string, yes: string) =>
+    !(pending || dirtyNow.current) || ((await ask(`Save your changes to this PDF before ${doing}?`, yes, false)) && await saveAll())
   const downloadFile = async () => {
     if (!info || working) return
-    if (canEdit && (pending || dirtyNow.current)) {
-      if (!(await ask('Save your changes to this PDF before downloading?', 'Save and download', false)) || !(await saveAll())) return
-    }
+    if (canEdit && !(await savedFor('downloading', 'Save and download'))) return
     download(urls.content(info.path, true))
   }
   // Preserve the usual browser action for opening a link in another tab.
@@ -1327,7 +1328,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
     ] : []),
     ...(canCopy ? [{ label: 'Save as a copy', icon: 'copy' as IconName, disabled: copyOff, run: () => void saveCopy() }] : []),
     ...(signInMore ? [sign] : []),
-    ...(info?.canShare ? [{ label: 'Request signatures', icon: 'send' as IconName, run: () => void openNext(requesting) }] : []),
+    ...(info?.canShare ? [{ label: 'Request signatures', icon: 'signature' as IconName, run: () => void openNext(requesting) }] : []),
     ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
     ...(offered('reader') ? [{ label: 'Read', icon: 'read' as IconName, run: () => void openNext(`/reader/${id}`) }] : []),
     ...(info && !inApp ? [{ label: 'Print', icon: 'print' as IconName, off: off(noPrint), run: () => void print() }] : []),
@@ -1370,11 +1371,12 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
             <span className="pdf-spacer" />
             {!narrow && info && offered('reader') && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`}><Icon name="read" size={20} /><span>Read</span></Link>}
             {!narrow && info && maySign && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`}><Icon name="signature" size={20} /><span>Sign</span></Link>}
-            {!narrow && info?.canShare && <Link onClick={follow} className="btn btn-ghost pdf-link pdf-request" aria-label="Request signatures" title="Request signatures" href={requesting}><Icon name="send" size={20} /><span>Request signatures</span></Link>}
+            {!narrow && info?.canShare && <Link onClick={follow} className="btn btn-ghost pdf-link pdf-request" aria-label="Request signatures" title="Request signatures" href={requesting}><Icon name="signature" size={20} /><span>Request signatures</span></Link>}
             {!narrow && saveButton}
             {!narrow && copyButton}
             {!narrow && info && !inApp && <IconButton icon="print" label="Print" disabled={!doc} onClick={() => void print()} {...off(noPrint)} />}
             {!narrow && info && <IconButton icon="download" label="Download" onClick={() => void downloadFile()} />}
+            {info?.path && <SendFile id={id} chat={info.canShare} mail disabled={working} saved={() => savedFor('sending', 'Save and send')} />}
           </div>
         )}
         {narrow ? (

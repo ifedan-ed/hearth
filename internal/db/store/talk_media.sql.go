@@ -191,7 +191,10 @@ func (q *Queries) TalkMediaMessages(ctx context.Context, arg TalkMediaMessagesPa
 }
 
 const talkPutAttachment = `-- name: TalkPutAttachment :one
-INSERT INTO talk_attachments (room_id, uploader_id, data, host_id) VALUES ($1, $2, $3, $4) RETURNING id
+INSERT INTO talk_attachments (room_id, uploader_id, data, host_id, expires_at)
+SELECT $1, $2, $3, $4,
+       (SELECT CASE WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) + interval '1 day' END FROM talk_rooms r WHERE r.id = $1)
+RETURNING id
 `
 
 type TalkPutAttachmentParams struct {
@@ -201,6 +204,8 @@ type TalkPutAttachmentParams struct {
 	HostID     int64
 }
 
+// In a chat whose messages expire, a file whose message does not name it
+// (TalkFilesWith) goes a day after such a message sent now would.
 func (q *Queries) TalkPutAttachment(ctx context.Context, arg TalkPutAttachmentParams) (int64, error) {
 	row := q.db.QueryRow(ctx, talkPutAttachment,
 		arg.RoomID,

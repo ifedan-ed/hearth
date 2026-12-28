@@ -359,19 +359,23 @@ test('ready: the picture goes on into the call, and the camera is let go of afte
   const gail = await page.evaluate(() => (globalThis as unknown as { hearthCall: { localParticipant: { identity: string } } }).hearthCall.localParticipant.identity)
   await expect.poll(async () => (await framesOf(other, gail)).frames, { timeout: 20_000 }).toBeGreaterThan(3)
 
-  // In the call: the arrows (a computer) and Devices, with the level.
+  // In the call: the arrows' menus (a computer) and Devices, with the level.
   if (!isPhone(info)) {
     await shot(page, info, 'rd7-call')
     await call.getByRole('button', { name: 'Choose camera' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Devices' })
-    await expect(dialog.getByLabel('Camera')).toBeFocused()
-    await expect(dialog.getByLabel('Speaker')).toBeVisible()
-    await dialog.getByRole('button', { name: 'Test' }).click()
+    const cameras = page.getByRole('menu', { name: 'Camera' })
+    await expect(cameras.getByRole('menuitemradio').first()).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-  } else await expect(call.getByRole('button', { name: 'Choose camera' })).toHaveCount(0)
-  await call.getByRole('button', { name: 'Devices' }).click()
+    await expect(cameras).toHaveCount(0)
+    await call.getByRole('button', { name: 'Choose microphone' }).click()
+    await page.getByRole('menuitem', { name: 'Test microphone and speaker' }).click()
+  } else {
+    await expect(call.getByRole('button', { name: 'Choose camera' })).toHaveCount(0)
+    await call.getByRole('button', { name: 'Devices' }).click()
+  }
   const dialog = page.getByRole('dialog', { name: 'Devices' })
+  await expect(dialog.getByLabel('Speaker')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Test' }).click()
   await expect.poll(() => loudest(page), { timeout: 10_000 }).toBeGreaterThan(20)
   await shotThemes(page, info, 'rd8-devices')
   await page.keyboard.press('Escape')
@@ -384,6 +388,7 @@ test('ready: the picture goes on into the call, and the camera is let go of afte
   await expect.poll(async () => (await media(page)).live).toEqual(['audio', 'video'])
   await call.getByRole('button', { name: 'Leave' }).click()
   await expect(call).toHaveCount(0)
+  await page.getByRole('button', { name: 'Join again' }).click()
   await expect(camera.getByRole('button', { name: 'Turn camera on' })).toBeVisible()
   await page.waitForTimeout(500)
   expect((await media(page)).live).toEqual([])

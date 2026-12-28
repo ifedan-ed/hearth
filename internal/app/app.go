@@ -1635,6 +1635,14 @@ func (a *App) registerTalkJobs() {
 		}
 		return err
 	}})
+	// Chats' messages whose time has come (internal/talk expiry.go).
+	a.Jobs.Register(jobs.Kind{Name: talk.ExpireKind, Every: time.Minute, Timeout: 5 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := a.Talk.Expire(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "talk: messages expired", "messages", n)
+		}
+		return err
+	}})
 	// Calls LiveKit has nobody in any more (a webhook lost, a caller's
 	// page gone before it connected) ended each minute (calls.go).
 	// Chats with other servers: what one of them has not heard yet

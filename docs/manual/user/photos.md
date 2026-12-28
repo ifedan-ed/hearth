@@ -1,26 +1,22 @@
 # Photos
 
-Files has a Timeline view: the pictures and videos of a folder and its
-subfolders, newest first, by the day each was taken. At the top of
-Files it shows all of them. Photos are ordinary files: the timeline reads
-them where they are and never copies or moves them.
+Photos shows all the pictures and videos in your files, newest first, by
+the day each was taken. Photos are ordinary files: the timeline reads
+them where they are and never copies or moves them. A folder in Files
+can show its own pictures the same way.
 
 If you connect your own Immich, you can also look through it here, pick
 its photos in Talk, Mail, Notes and Spaces, and send pictures from Files
 to it (see [Immich](#immich)).
 
-## The Timeline view
+## The timeline
 
-1. Open a folder in Files, or stay at the top for all of Files.
-2. Select Timeline at the top right, beside List and Grid. On a phone
-   it is in the menu at the top right.
+Open Photos from the app menu.
 
-Files remembers Timeline for that folder only, on that device, also
-after the folder is renamed or moved: other folders, and Files itself,
-keep showing your list or grid, and so does a new folder given its old
-name. Photos' old address shows the
-timeline of all of Files for that visit. Each picture is placed by the date
-and time it was taken, in the time zone where it was taken.
+![Photos, with the pictures in Files by day.](../images/photos-timeline.png)
+
+Each picture is placed by the date and time it was taken, in the time
+zone where it was taken.
 
 Scroll to move through time, or drag the scrubber of years and months
 down the side to jump. Blurred previews show first and sharpen as the
@@ -35,6 +31,33 @@ Each such pair is deleted and restored together.
 
 A new picture shows at the date it was taken as soon as it is uploaded,
 whether from the browser, the desktop or phone app, or WebDAV.
+
+## Uploading photos and videos
+
+1. In Photos, select Upload. On a phone it is the arrow at the top
+   right.
+2. Select Upload to Files › Photos to put them in the Photos folder at
+   the top of your files, or Choose folder… for another folder.
+3. Pick the photos and videos on your device.
+
+![Upload in Photos, with the folder it goes to.](../images/photos-upload.png)
+
+If you have no Photos folder, Upload asks for the folder first. The
+transfers show at the bottom of the page, and each photo appears at the
+date it was taken.
+
+## A folder's pictures as a timeline
+
+1. Open a folder in Files.
+2. Select Timeline at the top right, beside List and Grid. On a phone
+   it is in the menu at the top right.
+
+![A folder in Files shown as a timeline.](../images/photos-folder.png)
+
+Files remembers Timeline for that folder only, on that device, also
+after the folder is renamed or moved. Other folders keep showing your
+list or grid, and so does a new folder given its old name. New makes and
+uploads files in that folder, as it does in the list.
 
 ## What a folder's timeline holds
 
@@ -309,7 +332,7 @@ Disconnect, on the same page, forgets the key.
 
 ### Looking through your Immich
 
-1. Open Photos (or Timeline at the top of Files).
+1. Open Photos.
 2. Select Immich at the top left. Select Hearth to go back to the
    pictures in Files.
 
@@ -325,9 +348,10 @@ Files. The menu beside the switch has:
 - Albums: your own and those shared with you.
 - People, when your key allows it. Hidden people are left out.
 
-With an Immich connected, Photos is in the app menu even if you keep no
-pictures in Files. If you have no Immich connected, there is no switch. Connect Immich in the
-menu at the top left opens the settings.
+If you have no Immich connected, there is no switch. Connect Immich in the
+menu at the top left opens the settings. Upload is on Hearth's side only.
+To put a picture from Files in Immich, see
+[Sending a picture to Immich](#sending-a-picture-to-immich).
 
 > Note: Photos in Immich's locked folder, archive or hidden never appear.
 
@@ -395,9 +419,9 @@ them, the buttons do not appear and Settings, Immich says what is missing.
 ### Sending a picture to Immich
 
 In Files, open a picture's or video's actions and select Send to
-Immich. In Timeline, open the picture and select More, Send to Immich.
+Immich. In Photos, open the picture and select More, Send to Immich.
 If the same file is already there, Hearth shows Already in Immich.
-Immich keeps one copy. When you send several pictures from Timeline,
+Immich keeps one copy. When you send several pictures from Photos,
 Hearth counts new pictures, duplicates and failed transfers separately.
 Each file can be up to 20 GiB.
 

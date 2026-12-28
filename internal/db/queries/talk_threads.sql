@@ -8,7 +8,7 @@
 -- chat with the root in it, or removed the root.
 -- name: TalkThreadMessages :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_messages m
-WHERE m.room_id = @room_id AND m.seq > @after::bigint
+WHERE m.room_id = @room_id AND m.seq > @after::bigint AND m.kind <> 0
   AND @root::bigint > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
   AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id AND g.seq IN (@root::bigint, m.seq, m.ref)) AND (
     m.seq = @root::bigint

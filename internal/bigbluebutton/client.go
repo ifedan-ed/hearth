@@ -104,8 +104,8 @@ func meetingTitle(title string) string {
 	return string(runes[:min(len(runes), 64)])
 }
 
-// Hearth supplies opaque identifiers, never external URLs or invitation
-// tokens. BigBlueButton accepts ASCII letters, digits, dash and underscore.
+// Hearth names rooms and people with opaque identifiers, never an
+// invitation's token. BigBlueButton accepts ASCII letters, digits, dash and underscore.
 func identifier(s string) bool {
 	if len(s) == 0 || len(s) > 256 {
 		return false
@@ -181,7 +181,9 @@ func (c *Client) Active(ctx context.Context, room string) (bool, error) {
 
 // EnsureRoom is called after authorizing a visit to an immutable room
 // revision. A cancelled leader lets the remaining callers try a new lookup.
-func (c *Client) EnsureRoom(ctx context.Context, room, title string, limit int, record bool, expiresAt time.Time) (Session, error) {
+// leave is where the client sends people who leave or whose meeting ends
+// ("": the server's own page).
+func (c *Client) EnsureRoom(ctx context.Context, room, title, leave string, limit int, record bool, expiresAt time.Time) (Session, error) {
 	if !identifier(room) || len(title) > 8192 || !utf8.ValidString(title) || strings.IndexFunc(title, unicode.IsControl) >= 0 ||
 		limit < 1 || limit > 1<<31-1 || !expiresAt.After(time.Now()) {
 		return Session{}, errors.New("invalid BigBlueButton meeting")
@@ -198,7 +200,7 @@ func (c *Client) EnsureRoom(ctx context.Context, room, title string, limit int, 
 		if err != nil || found {
 			return s, err
 		}
-		return c.create(ctx, room, title, limit, record, expiresAt)
+		return c.create(ctx, room, title, leave, limit, record, expiresAt)
 	}
 	for retry := false; ; retry = true {
 		if err := ctx.Err(); err != nil {
@@ -222,7 +224,7 @@ func (c *Client) EnsureRoom(ctx context.Context, room, title string, limit int, 
 	}
 }
 
-func (c *Client) create(ctx context.Context, room, title string, limit int, record bool, expiresAt time.Time) (Session, error) {
+func (c *Client) create(ctx context.Context, room, title, leave string, limit int, record bool, expiresAt time.Time) (Session, error) {
 	remaining := time.Until(expiresAt)
 	if remaining <= 0 {
 		return Session{}, context.DeadlineExceeded
@@ -234,13 +236,17 @@ func (c *Client) create(ctx context.Context, room, title string, limit int, reco
 	// Nobody else can join, as only Hearth can sign one.
 	// Only the provider's browser session crosses origins. The browser
 	// cannot present the cookie from Hearth's server-side join request.
-	r, err := c.call(ctx, "create", room, url.Values{
+	q := url.Values{
 		"name": {title}, "maxParticipants": {strconv.Itoa(limit)},
 		"duration":    {duration(remaining)},
 		"guestPolicy": {"ALWAYS_ACCEPT"}, "allowRequestsWithoutSession": {"true"},
 		"record": {strconv.FormatBool(record)}, "allowStartStopRecording": {strconv.FormatBool(record)},
 		"autoStartRecording": {"false"}, "notifyRecordingIsOn": {strconv.FormatBool(record)},
-	})
+	}
+	if leave != "" {
+		q.Set("logoutURL", leave)
+	}
+	r, err := c.call(ctx, "create", room, q)
 	if err == nil {
 		return c.session(room, r)
 	}

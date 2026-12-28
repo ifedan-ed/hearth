@@ -39,15 +39,13 @@
 .call-hand { display: inline-flex; }
 
 .call-controls {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; padding: 12px 16px 16px;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 16px 16px;
 }
 .call-ctl {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
   background: var(--on-media-hover); color: var(--on-colour);
 }
-.call-ctl.big { width: 56px; height: 56px; }
-/* The arrow that chooses a device, against its button. */
-.call-controls > .call-ctl:not(.big) { width: 24px; height: 56px; margin-left: -8px; border-radius: var(--radius-lg); }
+.call-ctl.big { width: 48px; height: 48px; }
 .call-ctl.off { background: var(--on-colour); color: var(--media-bg); }
 .call-ctl.active { background: var(--accent); color: var(--accent-text); }
 .call-ctl.danger { background: var(--danger-fill); color: var(--on-colour); }

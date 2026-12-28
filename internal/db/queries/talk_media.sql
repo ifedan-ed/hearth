@@ -30,8 +30,13 @@ DELETE FROM talk_stickers WHERE id = $1;
 -- name: TalkSticker :one
 SELECT mime, data FROM talk_stickers WHERE id = $1;
 
+-- In a chat whose messages expire, a file whose message does not name it
+-- (TalkFilesWith) goes a day after such a message sent now would.
 -- name: TalkPutAttachment :one
-INSERT INTO talk_attachments (room_id, uploader_id, data, host_id) VALUES ($1, $2, $3, $4) RETURNING id;
+INSERT INTO talk_attachments (room_id, uploader_id, data, host_id, expires_at)
+SELECT @room_id, @uploader_id, @data, @host_id,
+       (SELECT CASE WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) + interval '1 day' END FROM talk_rooms r WHERE r.id = @room_id)
+RETURNING id;
 
 -- name: TalkAttachment :one
 SELECT data, host_id FROM talk_attachments WHERE id = $1 AND room_id = $2;

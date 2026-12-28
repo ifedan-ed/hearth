@@ -49,7 +49,9 @@ type scalelite struct {
 	// tokens not used yet, cookies given, recordings still there.
 	tokens, cookies map[string]bool
 	kept            bool
-	calls           []string
+	// leave is the last created meeting's logoutURL.
+	leave string
+	calls []string
 }
 
 func (s *scalelite) sign(host, action, raw string) string {
@@ -103,6 +105,7 @@ func (s *scalelite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.on[room] == "" {
 			s.on[room] = s.next
 		}
+		s.leave = q.Get("logoutURL")
 		respond(w, info(""))
 	case "join":
 		if s.on[room] == "" {
@@ -222,13 +225,14 @@ func balanced(t *testing.T, hosts string) (*scalelite, *Client) {
 // server it is on, at that server's name, and ends.
 func TestBalancedMeeting(t *testing.T) {
 	ctx := t.Context()
+	const wayOut = "https://hearth.example.net/join/abc-DEF_1?left=1"
 	s, c := balanced(t, "*.example.net")
 	for i, host := range []string{"bbb1.example.net", "bbb2.example.net"} {
 		room := strings.Repeat(fmt.Sprint(i), 32)
 		s.next = host
-		session, err := c.EnsureRoom(ctx, room, "Planning", 10, false, time.Now().Add(time.Hour))
-		if err != nil {
-			t.Fatal(err)
+		session, err := c.EnsureRoom(ctx, room, "Planning", wayOut, 10, false, time.Now().Add(time.Hour))
+		if err != nil || s.leave != wayOut {
+			t.Fatal(s.leave, err)
 		}
 		link, err := c.JoinURL(ctx, session, "visitor", "Ada Obi & Co", false)
 		if err != nil || link != "https://"+host+"/html5client/?sessionToken=browser" {
@@ -242,7 +246,7 @@ func TestBalancedMeeting(t *testing.T) {
 		}
 	}
 	s.none = true
-	if _, err := c.EnsureRoom(ctx, roomID, "Planning", 10, false, time.Now().Add(time.Hour)); !Busy(err) {
+	if _, err := c.EnsureRoom(ctx, roomID, "Planning", "", 10, false, time.Now().Add(time.Hour)); !Busy(err) {
 		t.Fatal("no free server is not told apart", err)
 	}
 }
@@ -277,7 +281,7 @@ func TestBalancedJoinRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, c := balanced(t, tt.hosts)
 			s.to = tt.to
-			session, err := c.EnsureRoom(ctx, roomID, "Planning", 10, false, time.Now().Add(time.Hour))
+			session, err := c.EnsureRoom(ctx, roomID, "Planning", "", 10, false, time.Now().Add(time.Hour))
 			if err != nil {
 				t.Fatal(err)
 			}

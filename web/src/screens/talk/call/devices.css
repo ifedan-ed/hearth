@@ -1,0 +1,10 @@
+/* The menu over an arrow of the call's bar (Devices.tsx): the shared row
+   menu's look (ui/rowmenu.css), standing on its button. */
+.rowmenu.call-menu {
+  position: absolute; z-index: 5; left: 0; bottom: calc(100% + 8px); width: max-content; min-width: 260px; max-width: min(360px, calc(100vw - 32px));
+  max-height: calc(100 * var(--dvh) - 160px); outline: 0;
+}
+.call-menu-head { padding: 8px 8px 4px; color: var(--muted); font-size: var(--font-size-200); font-weight: 600; }
+.call-menu-tick { display: inline-flex; flex: none; width: 18px; color: var(--accent); }
+.call-menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-menu-none { margin: 0; padding: 4px 8px 8px 32px; color: var(--text); font-size: var(--font-size-300); }

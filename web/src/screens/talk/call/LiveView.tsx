@@ -2,7 +2,7 @@
 // sharing large, or a grid), the controls, and the small call that stays
 // in a corner while the person reads other chats. Draws what live.ts and
 // LiveKit's room hold; redraws on their changes only.
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { ConnectionQuality, Track, type Participant, type RemoteTrack, type VideoTrack as LkVideo } from 'livekit-client'
 import { handheld } from '../../../lib/viewport'
 import type { IconName } from '../../../ui/icons'
@@ -12,9 +12,10 @@ import * as live from './live'
 import { guestMark } from './names'
 import './live.css'
 
-// Devices: choosing the microphone, camera and speaker, its own chunk
-// loaded on the first press. The large grid's pages are one too.
-const Devices = lazy(() => import('./Devices'))
+// DevicesButton: the arrows by the microphone and the camera, or a phone's
+// Devices, its own chunk, which the view waits for, so the bar is drawn
+// once and does not move. The large grid's pages are one too.
+const DevicesButton = lazy(() => import('./DevicesButton'))
 const Pages = lazy(() => import('./Pages'))
 // Mini: the call in a corner, for a chat's call that was made small.
 const Mini = lazy(() => import('./Mini'))
@@ -32,13 +33,12 @@ const screenShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'fu
 // tools are a page's own controls among the call's (a meeting's Chat),
 // and aside what it shows over the call (the meeting's chat): passed in,
 // so the call's view carries nothing of them. So does what may be done
-// with one person, on their tile (the meeting's Remove).
+// with one person, on their tile (the meeting's Remove). onLeave hears
+// Leave pressed, which a call that ends otherwise never says.
 type OnTile = (who: number, name: string) => ReactNode
 
-export default function LiveView({ full, tools, aside, onTile }: { full: boolean; tools?: ReactNode; aside?: ReactNode; onTile?: OnTile }) {
+export default function LiveView({ full, tools, aside, onTile, onLeave }: { full: boolean; tools?: ReactNode; aside?: ReactNode; onTile?: OnTile; onLeave?: () => void }) {
   const l = useSyncExternalStore(live.subscribe, live.getLive)
-  // devices: the kind whose arrow, or '' when Devices itself, was pressed.
-  const [devices, setDevices] = useState<string | null>(null)
   if (!l) return null
   const room = live.lkRoom()
   const title = l.title
@@ -50,8 +50,7 @@ export default function LiveView({ full, tools, aside, onTile }: { full: boolean
   // ends the call, "Call ended"), then the ring.
   const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting || l.stalled ? 'Reconnecting'
     : l.waitingFor ? `Waiting for ${l.waitingFor} to reconnect` : waiting ? 'Calling' : ''
-  // The arrow beside the microphone and the camera, on computers.
-  const arrow = (kind: string) => !handheld() && <Ctl icon="chevronDown" label={`Choose ${kind}`} onClick={() => setDevices(kind)} />
+  const phone = handheld()
   // The others' sound goes on whichever view is shown, from the same
   // elements: only the full view had it, and a call made small was silent.
   const sounds = room && [...room.remoteParticipants.values()].map((p) => <Sounds key={p.identity} p={p} />)
@@ -69,20 +68,23 @@ export default function LiveView({ full, tools, aside, onTile }: { full: boolean
       {l.muteAudio && <button type="button" className="btn btn-primary call-sound" onClick={() => void live.hearSound()}>Turn on sound</button>}
       <Stage tiles={tiles} grid={l.grid} onTile={onTile} />
       <footer className="call-controls" role="toolbar" aria-label="Call controls">
-        <Ctl big icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={live.toggleMic} disabled={off} />
-        {arrow('microphone')}
-        <Ctl big icon={l.camera ? 'video' : 'videoOff'} label={l.camera ? 'Turn camera off' : 'Turn camera on'} on={!l.camera} onClick={live.toggleCamera} disabled={off} />
-        {arrow('camera')}
-        {handheld() && l.camera && <Ctl big icon="cameraFlip" label="Switch camera" onClick={live.flipCamera} />}
+        <span className="call-split">
+          <Ctl big icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={live.toggleMic} disabled={off} />
+          {!phone && <DevicesButton kind="microphone" />}
+        </span>
+        <span className="call-split">
+          <Ctl big icon={l.camera ? 'video' : 'videoOff'} label={l.camera ? 'Turn camera off' : 'Turn camera on'} on={!l.camera} onClick={live.toggleCamera} disabled={off} />
+          {!phone && <DevicesButton kind="camera" />}
+        </span>
+        {phone && l.camera && <Ctl big icon="cameraFlip" label="Switch camera" onClick={live.flipCamera} />}
         {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={live.toggleScreen} disabled={off} />}
         <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={live.toggleHand} disabled={off} />
         {tools}
         {off ? waitingBoard : <Suspense fallback={waitingBoard}><Extras /></Suspense>}
-        <Ctl big icon="devices" label="Devices" onClick={() => setDevices('')} />
-        <Ctl big icon="hangUp" label="Leave" danger onClick={live.hangUp} />
+        {phone && <DevicesButton />}
+        <Ctl big icon="hangUp" label="Leave" danger onClick={() => { onLeave?.(); void live.hangUp() }} />
       </footer>
       {aside}
-      {devices !== null && <Suspense><Devices first={devices} onClose={() => setDevices(null)} /></Suspense>}
     </div>
   </>
 }

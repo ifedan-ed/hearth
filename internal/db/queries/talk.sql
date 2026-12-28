@@ -168,6 +168,10 @@ SELECT seq, created_at FROM talk_messages WHERE room_id = $1 AND sender_id = $2 
 -- an earlier generation than the last one. Its count never goes back: the
 -- other server's does when it is restored from a backup, and what came then
 -- would not be unread here.
+--
+-- A written message of a chat whose messages expire gets its time here
+-- (expiry.go), and a reply goes no later than its thread's first message.
+-- Nothing is said about a message that has expired (kind 0).
 -- name: TalkSend :one
 WITH r AS (
     UPDATE talk_rooms tr SET last_seq = CASE WHEN @at_seq::bigint > 0 THEN @at_seq::bigint ELSE tr.last_seq + 1 END,
@@ -181,10 +185,16 @@ WITH r AS (
           SELECT 1 FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND rt.kind = 1 AND rt.ref = 0))
       AND (@kind::smallint NOT IN (2, 3) OR EXISTS (
           SELECT 1 FROM talk_messages own WHERE own.room_id = @room_id AND own.seq = @ref::bigint AND own.sender_id = @sender_id))
-    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name, tr.far
+      AND (@ref::bigint = 0 OR NOT EXISTS (
+          SELECT 1 FROM talk_messages ex WHERE ex.room_id = @room_id AND ex.seq = @ref::bigint AND ex.kind = 0))
+    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name, tr.far, tr.expire_secs
 ), ins AS (
-    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words, created_at)
-    SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs, sqlc.narg(words)::text, coalesce(sqlc.narg(at)::timestamptz, now()) FROM r
+    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words, created_at, expires_at)
+    SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs, sqlc.narg(words)::text, coalesce(sqlc.narg(at)::timestamptz, now()),
+           CASE WHEN @kind::smallint = 1 THEN least(
+               CASE WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) END,
+               (SELECT rt.expires_at FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND @ref::bigint > 0)) END
+    FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
     UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins), unread_mark = false
@@ -255,7 +265,7 @@ WHERE m.room_id = @room_id AND m.seq < @seq
   AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0))
   AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id AND g.seq IN (m.seq, m.ref))
-  AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT @lim;
+  AND m.kind <> 0 AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT @lim;
 
 -- The chat's messages after a sequence number, oldest first (catching
 -- up), as TalkMessagesBefore.
@@ -275,18 +285,19 @@ WHERE m.room_id = @room_id AND m.seq > @seq
   AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0))
   AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id AND g.seq IN (m.seq, m.ref))
-  AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT @lim;
+  AND m.kind <> 0 AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT @lim;
 
 -- Clamp the device's request to the visible end of the room. A writer
 -- may wait for a newer receipt, so take both maxima on the member being
--- updated. The message at the resulting point carries the written count.
+-- updated. The last message up to the resulting point carries the written
+-- count (what hung on an expired message leaves no row).
 -- name: TalkMarkRead :one
 WITH target AS (
     SELECT least(@seq::bigint, r.last_seq) AS seq, r.far FROM talk_rooms r WHERE r.id = @room_id
 )
 UPDATE talk_members m SET unread_mark = false, read_seq = greatest(m.read_seq, target.seq),
     read_msgs = greatest(m.read_msgs, coalesce((SELECT x.num FROM talk_messages x
-        WHERE x.room_id = m.room_id AND x.seq = greatest(m.read_seq, target.seq)), 0))
+        WHERE x.room_id = m.room_id AND x.seq <= greatest(m.read_seq, target.seq) ORDER BY x.seq DESC LIMIT 1), 0))
 FROM target WHERE m.room_id = @room_id AND m.user_id = @user_id RETURNING m.read_seq, m.read_msgs, target.far;
 
 -- The person's rooms, most recent first, each with its last message (a
@@ -310,9 +321,12 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale,
        EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id AND tp.seq > m.cleared_seq
            AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq = tp.seq))::boolean AS pinned,
-       (SELECT count(*) FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id)::bigint AS removed,
-       (SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
-        WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs)::bigint AS removed_unread
+       r.expire_secs,
+       -- Those they removed, and those that expired for everyone.
+       (r.expired + (SELECT count(*) FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id))::bigint AS removed,
+       ((SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
+        WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs)
+        + (SELECT count(*) FROM talk_messages x WHERE x.room_id = r.id AND x.kind = 0 AND x.ref = 0 AND x.seq > m.read_seq AND x.num > m.read_msgs))::bigint AS removed_unread
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
@@ -339,7 +353,8 @@ ORDER BY m.favourite DESC, r.last_at DESC, r.id DESC;
 -- name: TalkUnreadTotal :one
 SELECT coalesce(sum(greatest(r.msgs - m.read_msgs
     - (SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
-       WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs),
+       WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs)
+    - (SELECT count(*) FROM talk_messages x WHERE x.room_id = r.id AND x.kind = 0 AND x.ref = 0 AND x.seq > m.read_seq AND x.num > m.read_msgs),
     m.unread_mark::int, 0)), 0)::bigint
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 WHERE m.user_id = @user_id AND NOT m.muted AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
@@ -457,6 +472,7 @@ FROM (
 JOIN talk_rooms r ON r.id = o.id
 LEFT JOIN teams t ON t.id = r.open_team
 WHERE NOT EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = @user_id)
+  AND NOT EXISTS (SELECT 1 FROM talk_bans b WHERE b.room_id = r.id AND b.user_id = @user_id)
   AND (@q::text = '' OR strpos(lower(r.name), lower(@q::text)) > 0)
 ORDER BY r.last_at DESC, r.id DESC
 LIMIT @lim;
@@ -465,7 +481,8 @@ LIMIT @lim;
 -- name: TalkJoinable :one
 SELECT r.id, r.kind, r.name, r.description, r.members, r.picture_at, r.gen, r.open_org, r.open_team, r.link_token, r.standard,
        (r.open_team IS NOT NULL AND EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = r.open_team AND tm.user_id = @user_id))::boolean AS in_team,
-       EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = @user_id)::boolean AS member
+       EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = @user_id)::boolean AS member,
+       EXISTS (SELECT 1 FROM talk_bans b WHERE b.room_id = r.id AND b.user_id = @user_id)::boolean AS banned
 FROM talk_rooms r WHERE r.id = @id;
 
 -- name: TalkRoomByLink :one
@@ -545,7 +562,7 @@ DELETE FROM talk_scheduled WHERE room_id = $1 AND sender_id = $2;
 -- nothing (TalkMessagesBefore).
 -- name: TalkAllCleared :one
 SELECT (r.kind IN ('direct', 'self') AND NOT EXISTS (
-    SELECT 1 FROM talk_members m JOIN users u ON u.id = m.user_id JOIN talk_messages x ON x.room_id = m.room_id AND x.seq > m.cleared_seq
+    SELECT 1 FROM talk_members m JOIN users u ON u.id = m.user_id JOIN talk_messages x ON x.room_id = m.room_id AND x.seq > m.cleared_seq AND x.kind <> 0
     WHERE m.room_id = r.id AND u.kind <> 'remote' AND (x.ref = 0 OR x.ref > m.cleared_seq))
     -- Somebody of another server reads their own server's copy, once it has all.
     AND (NOT r.far OR r.host <> '' OR EXISTS (SELECT 1 FROM talk_followers f WHERE f.room_id = r.id AND f.sent_seq >= r.last_seq)))::boolean
@@ -558,8 +575,9 @@ SELECT EXISTS (SELECT 1 FROM legal_holds h WHERE EXISTS (SELECT 1 FROM talk_memb
 
 -- What a chat holds, when nobody can read it any more: the messages and
 -- what hangs on them. The room, its keys and its count stay, so it goes
--- on where it was.
+-- on where it was; none that expired is left to tell of.
 -- name: TalkEmptyMessages :exec
+WITH r AS (UPDATE talk_rooms SET expired = 0 WHERE id = $1)
 DELETE FROM talk_messages WHERE room_id = $1;
 
 -- name: TalkEmptyAttachments :exec

@@ -51,8 +51,8 @@ Across the top of the workspace are:
 
 - Back, which names where it leads (Back to Files, Back to Talk): to where
   you opened the PDF, as you left it. Then the file's name, and on the right
-  Read (opens the PDF in the [Reader](reader.md)), Sign, Save, Print and
-  Download. The arrow next to Save has Save as a copy.
+  Read (opens the PDF in the [Reader](reader.md)), Sign, Save, Print,
+  Download and Send. The arrow next to Save has Save as a copy.
 - The toolbar. Its first group sets what a click on a page does: Select
   and fill in, Highlight, Draw, Text box, Stamp, Comment and Tick or cross.
   The second group opens a panel on the right with Pages, Search, Edit text and
@@ -63,7 +63,8 @@ Across the top of the workspace are:
 On a phone the tools fit in one row: Select and fill in, Edit text and
 pictures, Annotate (Highlight, Draw, Text box, Stamp, Comment and Tick or cross), Sign,
 Pages, More and Save. More holds the other panels, Undo and Redo, Save
-as a copy, the page number and zoom, Read, Print and Download. The page you are on and the
+as a copy, the page number and zoom, Read, Print and Download. Send stays
+at the right end of the top bar. The page you are on and the
 page count show in the corner of the pages. Panels open as sheets from
 the bottom of the screen. In the Hearth app, the app's own bar shows the
 file's name.
@@ -157,6 +158,27 @@ the folder and change them. With one PDF shared with you as a guest, you can onl
 the file itself.
 
 ![Save as a copy, under the arrow next to Save.](../images/pdf-save-copy.png)
+
+## Sending the open PDF
+
+1. Click Send, at the right end of the top bar. On a phone it is the
+   paper plane.
+2. Choose Send to a chat, then the chat in [Talk](talk.md). Everyone in
+   it can view the PDF.
+3. Or choose Send by mail. A new mail opens in [Mail](mail.md) with the
+   PDF attached.
+
+If you have changes that are not saved, Hearth asks to save them first.
+Click Save and send. With Cancel nothing is sent, and your changes stay on
+the page.
+
+After sending to a chat you are still in the PDF. Closing the mail without
+sending takes you back to it, and after sending, click Back to the file.
+
+Each choice is there only while you have that app, and Send to a chat only
+for a PDF you may share.
+
+> Note: Send is on the web, not in the Hearth apps.
 
 ## Adding comments and markup
 

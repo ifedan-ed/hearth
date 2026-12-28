@@ -277,7 +277,7 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   // raised hand and the keyboard focus ring use its light foreground.
   const foreground = await benCall.evaluate((el) => getComputedStyle(el).color)
   await expect(adaTile.getByLabel('Hand raised')).toHaveCSS('color', foreground)
-  await benCall.getByRole('button', { name: 'Devices' }).press('Tab')
+  await benCall.getByRole('button', { name: isPhone(info) ? 'Devices' : 'Whiteboard' }).press('Tab')
   const leave = benCall.getByRole('button', { name: 'Leave' })
   await expect(leave).toBeFocused()
   await expect(leave).toHaveCSS('outline-width', '2px')

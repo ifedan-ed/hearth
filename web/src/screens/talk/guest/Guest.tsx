@@ -19,7 +19,7 @@ type GuestRoom = Schemas['TalkGuestRoom']
 type Wire = Schemas['TalkMessage']
 
 // Line is one message as the page draws it.
-type Line = { seq: number; sender: number; at: string; text: string; name: string; guest: boolean; bot: boolean; reply?: { from: string; text: string } }
+type Line = { expires?: string; seq: number; sender: number; at: string; text: string; name: string; guest: boolean; bot: boolean; reply?: { from: string; text: string } }
 
 // POLL is how often the page asks for new messages while it is in view.
 const POLL = 4000
@@ -93,7 +93,7 @@ function lineOf(m: Wire, people: Record<string, string>): Line | null {
   const pl = p.payload
   const reply = pl.reply && typeof pl.reply === 'object' ? (pl.reply as { from?: string; text?: string }) : undefined
   const name = m.sender === 0 ? String(pl.botName || 'Bot') : m.sender < 0 ? String(pl.from || people[m.sender] || 'Guest') : people[m.sender] || ''
-  return { seq: m.seq, sender: m.sender, at: m.at, text: String(pl.text), name, guest: m.sender < 0, bot: m.sender === 0, reply: reply && { from: String(reply.from ?? ''), text: String(reply.text ?? '') } }
+  return { expires: m.expires, seq: m.seq, sender: m.sender, at: m.at, text: String(pl.text), name, guest: m.sender < 0, bot: m.sender === 0, reply: reply && { from: String(reply.from ?? ''), text: String(reply.text ?? '') } }
 }
 
 // apply puts a page of messages into the lines: written ones added,
@@ -130,7 +130,8 @@ function Chat({ token, room, onOut }: { token: string; room: GuestRoom; onOut: (
       const page = await api<Schemas['TalkPage']>('GET', `/talk/guest/messages?limit=100${after ? `&after=${after}` : ''}`, undefined, { headers: { 'X-Talk-Guest': token } })
       const msgs = page.messages ?? []
       for (const m of msgs) last.current = Math.max(last.current, m.seq)
-      setLines((ls) => apply(ls, msgs, people))
+      // Nothing tells a guest that a message expired: its own time does.
+      setLines((ls) => apply(ls, msgs, people).filter((l) => !l.expires || Date.parse(l.expires) > Date.now()))
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onOut()
     } finally {

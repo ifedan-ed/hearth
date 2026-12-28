@@ -247,6 +247,9 @@ func (s *Service) MessageText(ctx context.Context, room, seq int64) (ChatLine, e
 	if err != nil {
 		return ChatLine{}, err
 	}
+	if r.Kind == kindExpired {
+		return ChatLine{}, ErrNoMessage
+	}
 	pl, ok := ParsePlain(r.Body)
 	if !ok {
 		return ChatLine{}, ErrNotStandard

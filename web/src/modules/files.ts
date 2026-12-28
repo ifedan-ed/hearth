@@ -69,7 +69,7 @@ export const files: HearthModule = {
     newFile: [
       { id: 'upload', label: 'Upload files', icon: 'upload', order: 10, run: (c) => c.uploadFiles() },
       // Only where the browser can pick a folder (not iOS Safari).
-      { id: 'upload-folder', label: 'Upload folder', icon: 'folderUp', order: 20, run: (c) => c.uploadFolder(), visible: () => canPickFolders() },
+      { id: 'upload-folder', label: 'Upload folder', icon: 'folderUp', order: 20, run: (c) => c.uploadFolder(), visible: canPickFolders },
       // Downloaded by the server in the background (internal/linkupload).
       { id: 'link', label: 'From a link…', icon: 'link', order: 25, dialog: lazyNamed(() => import('../screens/files/LinkDialog'), 'LinkFromFiles'), visible: (b) => b.user?.kind !== 'guest' },
       { id: 'folder', label: 'New folder', icon: 'folderPlus', order: 30, run: (c) => c.mkdir() },

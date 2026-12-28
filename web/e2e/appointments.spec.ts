@@ -441,7 +441,9 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   await Promise.all([ended(page), ended(guest), cancel()])
   await Promise.all(participants.map(async (p) => {
     await expect(dialog(p)).toHaveCount(0, { timeout: 20_000 })
-    await expect(p.getByText('This meeting has ended', { exact: true })).toBeVisible()
+    // The owner has Meetings to go to; a visitor reads it on the page.
+    if (p === page) await expect(p).toHaveURL(/\/meetings$/)
+    else await expect(p.getByText('This meeting has ended', { exact: true })).toBeVisible()
   }))
 
   // An old copy of the invitation is unusable even in a fresh browser.
@@ -499,7 +501,7 @@ test('ending a Talk invitation while a visitor changes time keeps the original b
     await page.goto(link)
     await page.getByRole('button', { name: 'End meeting' }).click()
     await page.getByRole('button', { name: 'End for everyone' }).click()
-    await expect(page.getByText('This meeting has ended')).toBeVisible()
+    await expect(page).toHaveURL(/\/meetings$/)
     await move.click()
     await expect(bp.getByText(/The video invitation is closed/)).toBeVisible()
     await expect(move).toHaveCount(0)

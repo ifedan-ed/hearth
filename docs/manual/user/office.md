@@ -21,7 +21,7 @@ Hearth's header, with a slim bar above the editor:
 
 - Back, on the left, to where you opened the document (Back to Files, Back
   to Talk);
-- Versions (the file's earlier versions) and Share, on the right.
+- Versions (the file's earlier versions), Share and Send, on the right.
 
 When a document opens for reading only, the bar has Edit. Click Edit to
 start editing. A file shared with you read only stays read only.
@@ -43,6 +43,28 @@ before leaving. Always save before closing the browser tab.
 > Note: While a document is open in the editor, the sync apps and WebDAV
 > clients see it as locked, so no one overwrites your work from another
 > app.
+
+## Sending the open document
+
+1. Click Send, at the right end of the bar. On a phone it is the paper
+   plane.
+2. Choose Send to a chat, then the chat in [Talk](talk.md). Everyone in
+   it can view the file.
+3. Or choose Send by mail. A new mail opens in [Mail](mail.md) with the
+   file attached.
+
+Hearth saves your latest changes to the file first, as the editor's Save
+does. If they cannot be saved, nothing is sent and Hearth says so.
+
+After sending to a chat you are still in the document. Closing the mail
+without sending takes you back to it, and after sending, click Back to the
+file.
+
+Each choice is there only while you have that app. Send to a chat needs a
+file you may share. Send by mail is not there for a document shown with a
+watermark.
+
+> Note: Send is on the web, not in the Hearth apps.
 
 ## Creating a new document
 

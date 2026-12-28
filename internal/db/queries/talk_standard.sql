@@ -62,11 +62,11 @@ SELECT id, username, display_name FROM users WHERE id = ANY(@ids::bigint[]);
 -- but only written messages and their edits and deletions: a reaction or
 -- a notice (a call's carries its media key) is never read out to a guest.
 -- name: TalkGuestMessagesBefore :many
-SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+SELECT seq, sender_id, kind, ref, body, created_at, expires_at FROM talk_messages
 WHERE room_id = @room_id AND seq < @seq AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq DESC LIMIT @lim;
 
 -- name: TalkGuestMessagesAfter :many
-SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+SELECT seq, sender_id, kind, ref, body, created_at, expires_at FROM talk_messages
 WHERE room_id = @room_id AND seq > @seq AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq LIMIT @lim;
 
 -- name: TalkGuestAdd :one

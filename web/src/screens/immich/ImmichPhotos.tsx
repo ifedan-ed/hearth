@@ -40,12 +40,13 @@ function placeOf(search: string): Place {
   return { im: (p.get('im') ?? '') as View, id: p.get('id') ?? '', q: p.get('q') ?? '', by: (p.get('by') ?? '') as By | '', photo: photo === null ? -1 : Number(photo) }
 }
 
-// The address of a place. The view is kept in it, so a reload is Photos.
+// The address of a place.
 function hrefOf(p: Partial<Place>): string {
-  const q = new URLSearchParams({ view: 'timeline' })
+  const q = new URLSearchParams()
   for (const k of ['im', 'id', 'q', 'by'] as const) if (p[k]) q.set(k, p[k])
   if (p.photo !== undefined && p.photo >= 0) q.set('photo', String(p.photo))
-  return `${location.pathname}?${q}`
+  const query = q.toString()
+  return '/photos' + (query && '?' + query)
 }
 
 const nameOf = (it: Shown) => `${it.flags & FLAG.video ? 'Video' : 'Photo'}, ${dayLabel(Math.floor(it.taken / 86400))}`

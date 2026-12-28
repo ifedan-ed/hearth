@@ -370,6 +370,22 @@ reach you.
 
 > Note: A deleted message cannot be brought back.
 
+### Messages that expire
+
+1. Open Chat details from the chat's header.
+2. Under Messages expire, choose 1 hour, 8 hours, 1 day, 1 week or
+   4 weeks. Never turns it off.
+
+It applies to messages sent after you set it, and counts from the moment
+each one is sent. The message then goes for everyone, with its reactions
+and the files uploaded with it. Files shared from Files stay in Files. A
+reply in a thread goes no later than the message that began the thread.
+
+In a direct chat either person can set it, in a group its owner. A line
+in the chat says who changed it. A message you send later starts its time
+when it is sent. Chats with people on other servers do not have this
+setting.
+
 ## Deleting a chat
 
 1. Open the chat's menu in the list, or its Chat details.
@@ -558,19 +574,31 @@ During a call you can:
 - Switch camera on a phone;
 - Share screen from a computer, and Stop sharing;
 - Raise hand and Lower hand;
-- choose the microphone and camera under Devices, or on a computer with
-  the arrow beside each one. The bar under Microphone moves when it hears
-  you. Hearth remembers your choice in this browser and starts the next
-  call with it. If that device is not connected, the call uses the
-  browser's own choice. If the browser supports speaker selection, choose the speaker
-  there too, and select Test to hear it. In Safari use the device’s
-  audio controls to change speakers.
+- choose the microphone, speaker and camera (see
+  [Choosing the microphone, speaker and camera](#choosing-the-microphone-speaker-and-camera));
 - switch between Speaker view and Grid view (a large call's grid shows
   a page at a time: Next page and Previous page, with whoever speaks
   always on the first page);
 - Minimise the call, to keep it in a corner while you read other chats
   or use other apps, and Open the call to bring it back;
 - Leave.
+
+### Choosing the microphone, speaker and camera
+
+On a computer, the arrow beside the microphone opens a menu of
+microphones and speakers, and the arrow beside the camera a menu of
+cameras. A tick shows the one in use. Select another to use it at once.
+
+To check them, select the arrow beside the microphone, then Test
+microphone and speaker. The Devices window opens. The bar under Microphone
+moves when it hears you, and Test plays a sound on the speaker.
+
+On a phone, select Devices, which has the same choices and the test.
+
+Hearth remembers your choice in this browser and starts the next call with
+it. If that device is not connected, the call uses the browser's own
+choice. In Safari there is no speaker to choose: use the device’s audio
+controls.
 
 ### Ending a call
 
@@ -584,7 +612,8 @@ select End for everyone at the top of the call.
 In a Talk meeting, the organiser and invited Hearth members can also
 select End for everyone. This closes the current call. People can
 still use the meeting link until it expires or the organiser
-[ends the meeting](#organising-a-meeting).
+[ends the meeting](#organising-a-meeting). Where you go after a meeting
+is in [Leaving a meeting](#leaving-a-meeting).
 
 ### Sharing your screen with its sound
 
@@ -715,6 +744,20 @@ before signing in. Share it only with people you want to invite.
 Select Cancel on the Hearth page to stop joining, including while you
 wait in the lobby. If joining fails, the page shows an error. You can
 try again. Once you are in a Talk call, select Leave to hang up.
+
+### Leaving a meeting
+
+After you leave a Talk or BigBlueButton meeting, or its organiser ends it:
+
+- With a Hearth account you go to [Meetings](meetings.md). To return, join
+  from there or open the link again.
+- As a visitor you see the meeting's page, which says that you left. Select
+  Join again to return. If the meeting is over, the page says so.
+
+> Note: If your administrator turned Meetings off, you see the meeting's
+> page too.
+
+If the connection drops or you reload the page, you have not left.
 
 ### Checking your microphone and camera
 
@@ -870,7 +913,9 @@ To put a guest out of a Talk call again:
 1. In the call, select the cross on the guest's picture.
 2. Select Remove.
 
-The guest leaves the call and cannot come back in as that guest.
+The guest leaves the call and cannot come back in as that guest: opening
+the link anew puts them back in the lobby, and someone signed in to Hearth
+cannot come back at all.
 
 > Warning: While Let people in directly is on, anyone with the link can
 > join under a new name. Turn it off to decide who comes in.
@@ -1086,4 +1131,16 @@ says "Waiting for a member to share the keys".
 
 Open Chat details from the chat's header to see the Members, rename a
 group, change a conversation's picture or description, Add people, or
-Leave. A group's owner can remove members with Remove.
+Leave.
+
+### Removing and banning members
+
+A group's owner can take someone out:
+
+1. In Chat details, under Members, select the cross next to the person.
+2. To keep them out, turn on Ban from this conversation.
+3. Select Remove.
+
+Someone who is banned cannot come back by the link or from Browse
+conversations, and nobody can add them. To let them in again, open Banned
+in Chat details and select Unban.

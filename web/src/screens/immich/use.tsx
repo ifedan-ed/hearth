@@ -57,7 +57,7 @@ export function useOriginals() {
   const mail = async (ids: string[]) => {
     setDoing('Attaching')
     try {
-      handOver(await originals(ids))
+      handOver({ files: await originals(ids) })
       navigate('/mail/compose')
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Immich did not send the photo')

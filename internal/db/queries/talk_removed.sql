@@ -22,7 +22,7 @@ DELETE FROM talk_thread_members WHERE room_id = @room_id AND user_id = @user_id 
 UPDATE talk_thread_members tm SET read_replies = tm.read_replies + (
     SELECT count(*) FROM talk_messages y
     WHERE y.room_id = tm.room_id AND y.ref = tm.root_seq AND y.kind = 1 AND y.seq = ANY(@seqs::bigint[])
-      AND (SELECT count(*) FROM talk_messages z WHERE z.room_id = y.room_id AND z.ref = y.ref AND z.kind = 1 AND z.seq <= y.seq) > tm.read_replies)
+      AND (SELECT count(*) FROM talk_messages z WHERE z.room_id = y.room_id AND z.ref = y.ref AND z.kind IN (0, 1) AND z.seq <= y.seq) > tm.read_replies)
 WHERE tm.room_id = @room_id AND tm.user_id = @user_id
   AND tm.root_seq IN (SELECT x.ref FROM talk_messages x WHERE x.room_id = @room_id AND x.seq = ANY(@seqs::bigint[]) AND x.kind = 1 AND x.ref > 0);
 
@@ -37,13 +37,15 @@ SELECT g.root, g.seqs,
                              WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id)
              AND NOT EXISTS (SELECT 1 FROM talk_removed rm WHERE rm.user_id = @user_id AND rm.room_id = y.room_id AND rm.seq = y.seq)
        ) END)::bigint AS replies
-FROM (SELECT (CASE WHEN x.kind = 1 THEN x.ref ELSE 0 END)::bigint AS root, array_agg(x.seq ORDER BY x.seq)::bigint[] AS seqs
+FROM (SELECT (CASE WHEN x.kind IN (0, 1) THEN x.ref ELSE 0 END)::bigint AS root, array_agg(x.seq ORDER BY x.seq)::bigint[] AS seqs
       FROM talk_messages x WHERE x.room_id = @room_id AND x.seq = ANY(@seqs::bigint[]) GROUP BY 1) g
 ORDER BY g.root;
 
 -- name: TalkRemovedCount :one
-SELECT count(*) FROM talk_removed WHERE user_id = $1 AND room_id = $2;
+SELECT (r.expired + (SELECT count(*) FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = r.id))::bigint FROM talk_rooms r WHERE r.id = @room_id;
 
--- What the person removed of a chat, for a device catching up.
+-- What the person removed of a chat, and what expired in it (its emptied
+-- place, kind 0), for a device catching up.
 -- name: TalkRemovedSeqs :many
-SELECT seq FROM talk_removed WHERE user_id = $1 AND room_id = $2 ORDER BY seq;
+SELECT g.seq FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id
+UNION SELECT x.seq FROM talk_messages x WHERE x.room_id = @room_id AND x.kind = 0 ORDER BY 1;

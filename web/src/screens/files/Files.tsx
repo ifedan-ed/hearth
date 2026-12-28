@@ -8,7 +8,7 @@ import { HostedNav } from '../../shell/HostedNav'
 import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem, NavSettings } from '../../ui/layout'
-import { navigate } from '../../lib/router'
+import { navigate, useSearch } from '../../lib/router'
 import { NoAccess } from '../../shell/noaccess'
 import { Copy, Dialog, Loading } from '../../ui/ui'
 import { Browser } from './Browser'
@@ -44,6 +44,18 @@ export default function Files(props: ScreenProps) {
     const q = new URLSearchParams(location.search)
     return !q.has('open') && !q.has('details') && !q.has('select')
   }, [guest, path])
+  // The timeline of everything is Photos: its address while it was a view
+  // of Files (?view=timeline at the top) goes there, a photo or an Immich
+  // album with it.
+  const search = useSearch()
+  const photos = boot.timeline && (path === '/files' || path === '/files/all') && new URLSearchParams(search).get('view') === 'timeline'
+  useEffect(() => {
+    if (!photos) return
+    const rest = new URLSearchParams(search)
+    rest.delete('view')
+    const query = rest.toString()
+    navigate('/photos' + (query && '?' + query), true)
+  }, [photos, search])
   const section = guestHome ? 'shared' : path === '/files' || seg === 'all' ? 'all' : seg
   // The uploader is the frame's, not the folder view's: what goes up keeps
   // going (and stays in the panel) while one moves to Recent or another
@@ -57,6 +69,7 @@ export default function Files(props: ScreenProps) {
   // Files dropped on "All files" in the navigation go to the top of one's files.
   const places = useFileDrop((dt) => void uploader.send(fromDrop(captureDrop(dt)), '/'), !guest)
   const browse = (p: string) => <Browser path={p} setQuota={setQuota} uploader={uploader} onReloadable={(f) => { reloadView.current = f }} />
+  if (photos) return <Loading />
   let view
   if (hosted) view = <hosted.view {...props} />
   else switch (section) {

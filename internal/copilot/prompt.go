@@ -86,7 +86,7 @@ func names(n []string) string {
 }
 
 // The web app's words for where a person is in Files (web/src/modules:
-// files.ts "Files, folder /Projects", photos.ts "Files, the timeline").
+// files.ts "Files, folder /Projects").
 // No other app's line carries anything of the person's four areas: Mail,
 // Calendar and Notes name nothing, Deck and References give ids.
 const (

@@ -138,7 +138,7 @@ func (c *Client) Check(ctx context.Context) (Checked, error) {
 	var id [8]byte
 	rand.Read(id[:])
 	room := probeRoom + "-" + hex.EncodeToString(id[:])
-	s, err := c.create(ctx, room, "Connection test", 2, false, time.Now().Add(time.Minute))
+	s, err := c.create(ctx, room, "Connection test", "", 2, false, time.Now().Add(time.Minute))
 	if err != nil {
 		return Checked{}, err
 	}

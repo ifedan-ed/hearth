@@ -34,7 +34,7 @@ const (
 type calendarBBB struct {
 	t                      *testing.T
 	mu                     sync.Mutex
-	room, hostID           string
+	room, hostID, leave    string
 	active                 bool
 	created, joined, ended int64
 }
@@ -65,8 +65,8 @@ func (p *calendarBBB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/xml")
 	switch action {
 	case "create":
-		if p.active || q.Get("name") != bbbTitle || q.Get("maxParticipants") != "100" || q.Get("record") != "false" {
-			p.t.Error("duplicate create or incorrect room policy")
+		if p.active || q.Get("name") != bbbTitle || q.Get("maxParticipants") != "100" || q.Get("record") != "false" || q.Get("logoutURL") != p.leave {
+			p.t.Error("duplicate create, incorrect room policy or way out", q.Get("logoutURL"))
 		}
 		p.created++
 		p.active = true
@@ -141,6 +141,7 @@ func TestBigBlueButtonCalendarAndJoin(t *testing.T) {
 	ev := must(t, host.do("POST", events, in), 201)
 	tok := ev.body["talkMeeting"].(string)
 	link := e.base + "/join/" + tok
+	api.leave = link + "?left=1"
 	if len(tok) != 22 || ev.body["url"] != link || ev.body["location"] != link || ev.body["description"] != "Draft.\n\n"+pim.ConferenceLine("bigbluebutton", link) {
 		t.Fatal("calendar invitation missing the provider or Hearth link")
 	}

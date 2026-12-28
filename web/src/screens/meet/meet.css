@@ -25,6 +25,7 @@
 .meet-when { font-weight: 600; }
 .meet-muted { color: var(--muted); }
 .meet-card .meet-ended { margin-top: 12px; padding: 10px 16px; border-radius: var(--radius); background: var(--surface-3); font-weight: 600; }
+.meet-card .meet-form > .meet-ended { margin-top: 0; text-align: center; }
 .meet-in { font-weight: 500; }
 /* The way in and the organiser's part: the card's width, one under the other. */
 .meet-form, .meet-organiser { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 12px; text-align: left; }

@@ -47,7 +47,7 @@ test('Immich: first screen, a jump, scrolling, a picture', async ({ page, baseUR
   await page.evaluate(() => localStorage.setItem('photos.immich', '1'))
   const cdp = await page.context().newCDPSession(page)
   await slow(cdp)
-  const url = '/files?view=timeline'
+  const url = '/photos'
   const first: number[] = []
   let api_: string[] = []
   for (let i = 0; i < 6; i++) {
@@ -156,7 +156,7 @@ test('Hearth, without an Immich: first screen', async ({ page, baseURL }, info) 
     const first: number[] = []
     let calls = 0, scripts: string[] = []
     for (let i = 0; i < 8; i++) {
-      const { ms, got } = await firstScreen(page, '/files?view=timeline')
+      const { ms, got } = await firstScreen(page, '/photos')
       if (i > 0) first.push(ms)
       calls = got.length
       scripts = got.map((g) => g.url).filter((u) => /\.(js|css)$/.test(u))

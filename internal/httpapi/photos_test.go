@@ -202,9 +202,15 @@ func TestPhotosTimelineAndAccess(t *testing.T) {
 	must(t, al.signin("alice", pw), 200)
 	must(t, bo.signin("bob", pw), 200)
 
-	// Before any Photos folder, Photos is not in Alice's apps.
-	if strings.Contains(string(must(t, al.do("GET", "/api/v1/auth/me", nil), 200).raw), `"id":"photos"`) {
-		t.Fatal("Photos listed before it is used")
+	// Photos is among a member's apps before there is a photo, and not
+	// among a guest's.
+	e.user("gus", false, "guest")
+	gu := e.client()
+	must(t, gu.signin("gus", pw), 200)
+	for c, want := range map[*client]bool{al: true, gu: false} {
+		if strings.Contains(string(must(t, c.do("GET", "/api/v1/auth/me", nil), 200).raw), `"id":"photos"`) != want {
+			t.Fatalf("Photos in the app menu: want %v", want)
+		}
 	}
 	// Three photos taken on three days in three zones, a video, and a
 	// text file that is not a photo.
@@ -212,9 +218,6 @@ func TestPhotosTimelineAndAccess(t *testing.T) {
 	must(t, al.putBytes("/Photos/2024/b.jpg", metatest.Photo{W: 300, H: 400, Seed: 2, Taken: june.AddDate(0, 0, -1), Offset: "-05:00"}.JPEG()), 200)
 	must(t, al.putBytes("/Photos/old/c.jpg", metatest.Photo{W: 600, H: 200, Seed: 3, Taken: june.AddDate(-3, 0, 0)}.JPEG()), 200)
 	must(t, al.putBytes("/Photos/notes.txt", []byte("not a photo")), 200)
-	if !strings.Contains(string(must(t, al.do("GET", "/api/v1/auth/me", nil), 200).raw), `"id":"photos"`) {
-		t.Fatal("Photos not listed for someone with a Photos folder")
-	}
 	sp := waitIndexed(t, e, al, 3)
 	days := sp.body["days"].([]any)
 	if len(days) != 3 || days[0].(float64) <= days[1].(float64) {

@@ -1,0 +1,10 @@
+/* The microphone and the camera with their arrow (DevicesButton.tsx): one button
+   in two parts, a line of the ground between them, on or off together. */
+.call-split { position: relative; display: flex; gap: 1px; }
+.call-ctl.big:has(+ .call-arrow) { border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
+.call-ctl.call-arrow { width: 32px; height: 48px; border-radius: 0 var(--radius-pill) var(--radius-pill) 0; }
+.off + .call-ctl.call-arrow { background: var(--on-colour); color: var(--media-bg); }
+/* On a computer a space sets apart what the person sends, what they do in
+   the call, and Leave, which is wider. */
+.call-split:has(.call-arrow) + .call-ctl, .call-split:has(.call-arrow) ~ .danger { margin-left: 16px; }
+.call-split:has(.call-arrow) ~ .danger { width: 72px; border-radius: var(--radius-pill); }

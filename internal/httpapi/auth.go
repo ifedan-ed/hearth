@@ -117,8 +117,8 @@ type Boot struct {
 	// thumbnails of every picture kind, the editor, batch actions and
 	// the SVG tools. Without it pictures show as the browser can.
 	Pictures bool `json:"pictures,omitempty"`
-	// Timeline: Files offers its Timeline view (the photo index is on,
-	// and the person is not a guest).
+	// Timeline: Files offers a folder's Timeline view (the photo index is
+	// on, and the person is not a guest).
 	Timeline bool `json:"timeline,omitempty"`
 	// Documents: .typ and Markdown files export to PDF on the server
 	// (Typst is set up). The browser's preview of .typ files needs none.
@@ -265,21 +265,9 @@ func (s *Server) appsOf(ctx context.Context, u *users.User) []App {
 	if s.passwords != nil && u.Kind != users.KindGuest {
 		out = append(out, App{ID: "passwords", Name: "Passwords", Path: "/passwords"})
 	}
-	// Photos, for people who use it: they opened it already, or keep a
-	// Photos folder at the top of their files (docs/photos.md 4.15), or
-	// have their Immich connected, which shows there too. It opens Files'
-	// Timeline view of all of Files.
+	// Photos: members (its index has none of a guest's files).
 	if s.photos != nil && u.Kind != users.KindGuest {
-		on, err := s.photos.UsesPhotos(ctx, u.ID)
-		if err != nil {
-			s.log.ErrorContext(ctx, "photos: app menu check failed", "err", err)
-		}
-		if !on && s.immich != nil {
-			on, _ = s.immich.Capabilities(ctx, u.ID)
-		}
-		if on {
-			out = append(out, App{ID: "photos", Name: "Photos", Path: "/photos"})
-		}
+		out = append(out, App{ID: "photos", Name: "Photos", Path: "/photos"})
 	}
 	return out
 }
@@ -352,6 +340,7 @@ func (s *Server) linkBoot(r *http.Request) (Boot, bool) {
 		if c, err := r.Cookie(s.cookieName); err == nil {
 			if sess, err := s.auth.Sessions().GetBrowser(r.Context(), c.Value); err == nil && sess != nil {
 				b.CSRF = sess.CSRF
+				b.Public.Meetings = sess.State == session.Full && !slices.Contains(s.switches.All(r.Context()), "meetings")
 			}
 		}
 		return b, true

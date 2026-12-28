@@ -126,7 +126,7 @@ test('Photos and Immich', async ({ page, baseURL }, info) => {
   const tile = () => page.locator('.ph-tile').nth(8)
   const kept = () => expect(page.locator('.ph-tile').first()).toBeVisible()
   await walk(page, info, [
-    { place: 'Photos', at: '/files?view=timeline', opens: 'a photo', open: tile, shown: photo, back: leave, escape: 'back', kept },
+    { place: 'Photos', at: '/photos', opens: 'a photo', open: tile, shown: photo, back: leave, escape: 'back', kept },
     { place: 'A folder as a timeline', at: '/files/all/Trip?view=timeline', opens: 'a photo', open: tile, shown: photo, back: leave, escape: 'back', kept },
   ])
   const { defaultUrl } = await a.call('GET', '/immich')
@@ -136,8 +136,8 @@ test('Photos and Immich', async ({ page, baseURL }, info) => {
   await immich.click()
   await expect(page.locator('.ph-tile img.in').first()).toBeVisible({ timeout: 30_000 })
   await walk(page, info, [
-    { place: 'Immich', at: '/files?view=timeline', opens: 'a photo', open: tile, shown: photo, back: leave, escape: 'back', kept },
-    { place: 'Immich, albums', at: '/files?view=timeline&im=albums', opens: 'an album', open: () => page.locator('.ip-page').getByRole('link').or(page.locator('.ip-page li button')).first(), shown: () => /im=albums&id=/,
+    { place: 'Immich', at: '/photos', opens: 'a photo', open: tile, shown: photo, back: leave, escape: 'back', kept },
+    { place: 'Immich, albums', at: '/photos?im=albums', opens: 'an album', open: () => page.locator('.ip-page').getByRole('link').or(page.locator('.ip-page li button')).first(), shown: () => /im=albums&id=/,
       back: () => button(page, 'Albums').first().click(), escape: 'stays' },
   ])
 })

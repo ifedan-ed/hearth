@@ -13,6 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"hearth/internal/appointments"
+	"hearth/internal/config"
 	"hearth/internal/talk"
 )
 
@@ -340,5 +341,28 @@ func TestTalkMeetings(t *testing.T) {
 	}
 	if !ended(mt) {
 		t.Fatal("a cancelled booking's meeting goes on")
+	}
+}
+
+// TestMeetingPageWayBack: the meeting's page knows whether whoever opened
+// it goes to Meetings afterwards: signed in, and Meetings is offered.
+func TestMeetingPageWayBack(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) { c.Talk.Enabled = true })
+	e.user("ada", true, "")
+	admin, visitor := e.client(), e.client()
+	must(t, admin.signin("ada", pw), 200)
+	back := func(c *client) bool {
+		_, page := c.get("/join/abcdefghijklmnopqrstuv?left=1")
+		if !strings.Contains(page, `"meeting":true`) {
+			t.Fatal("not a meeting's page")
+		}
+		return strings.Contains(page, `"meetings":true`)
+	}
+	if !back(admin) || back(visitor) {
+		t.Fatal("Meetings is for the signed-in only")
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/apps/meetings", map[string]any{"on": false}), 200)
+	if back(admin) {
+		t.Fatal("sent to Meetings, which is off")
 	}
 }

@@ -260,6 +260,8 @@ test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Jo
   expect(await leave.boundingBox(), 'Leave stays under the finger as Whiteboard loads').toEqual(target)
   await leave.click()
   await expect(call).toBeHidden()
+  await page.getByRole('button', { name: 'Join again' }).click()
+  await expect(join).toBeEnabled()
   expect(leaves).toHaveLength(3)
   expect(await current()).toBeUndefined()
 
@@ -463,10 +465,11 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await expect(queue).toHaveCount(0, { timeout: 15_000 })
 
     // "Let people in directly": a late guest comes straight in and finds
-    // what was said so far in the chat. The organiser leaves the call for
-    // the meeting's page (a reload would bring them back into the call).
+    // what was said so far in the chat. The organiser leaves the call, which
+    // is Meetings for them, and opens the meeting's page again.
     await adaCall.getByRole('button', { name: 'Leave' }).click()
-    await expect(adaCall).toBeHidden()
+    await expect(page).toHaveURL(/\/meetings$/)
+    await page.goto(`/meet/${ev.talkMeeting}`)
     await page.getByRole('switch', { name: 'Let people in directly' }).click()
     await expect(page.getByRole('switch', { name: 'Let people in directly' })).toHaveAttribute('aria-checked', 'true')
     await shot(page, info, 'm8-door-open')
@@ -499,7 +502,7 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await expect(adaCall.getByText('Hal Late')).toHaveCount(0, { timeout: 20_000 })
     await expect(adaCall.getByText('Gail Guest (guest)')).toBeVisible()
     await adaCall.getByRole('button', { name: 'Leave' }).click()
-    await expect(adaCall).toBeHidden()
+    await expect(page).toHaveURL(/\/meetings$/)
     await lateCtx.close()
     // On a phone the chat covers the call: closed first.
     await gailChat.getByRole('button', { name: 'Close the chat' }).click()
@@ -515,7 +518,7 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
   await page.goto(`/meet/${ev.talkMeeting}`)
   await page.getByRole('button', { name: 'End meeting' }).click()
   await page.getByRole('button', { name: 'End for everyone' }).click()
-  await expect(page.getByText('This meeting has ended')).toBeVisible()
+  await expect(page).toHaveURL(/\/meetings$/)
   await guest.reload()
   await expect(guest.getByText('This meeting has ended')).toBeVisible()
   await a.dispose()

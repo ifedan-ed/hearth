@@ -73,7 +73,7 @@ func (q *Queries) TalkAddMember(ctx context.Context, arg TalkAddMemberParams) er
 
 const talkAllCleared = `-- name: TalkAllCleared :one
 SELECT (r.kind IN ('direct', 'self') AND NOT EXISTS (
-    SELECT 1 FROM talk_members m JOIN users u ON u.id = m.user_id JOIN talk_messages x ON x.room_id = m.room_id AND x.seq > m.cleared_seq
+    SELECT 1 FROM talk_members m JOIN users u ON u.id = m.user_id JOIN talk_messages x ON x.room_id = m.room_id AND x.seq > m.cleared_seq AND x.kind <> 0
     WHERE m.room_id = r.id AND u.kind <> 'remote' AND (x.ref = 0 OR x.ref > m.cleared_seq))
     -- Somebody of another server reads their own server's copy, once it has all.
     AND (NOT r.far OR r.host <> '' OR EXISTS (SELECT 1 FROM talk_followers f WHERE f.room_id = r.id AND f.sent_seq >= r.last_seq)))::boolean
@@ -292,7 +292,7 @@ func (q *Queries) TalkCreateGroup(ctx context.Context, arg TalkCreateGroupParams
 }
 
 const talkCreateRoom = `-- name: TalkCreateRoom :one
-INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, $6, NOT $6::boolean) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url
+INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, $6, NOT $6::boolean) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url, expire_secs, expired
 `
 
 type TalkCreateRoomParams struct {
@@ -341,6 +341,8 @@ func (q *Queries) TalkCreateRoom(ctx context.Context, arg TalkCreateRoomParams) 
 		&i.Far,
 		&i.Rev,
 		&i.CallsUrl,
+		&i.ExpireSecs,
+		&i.Expired,
 	)
 	return i, err
 }
@@ -458,12 +460,13 @@ func (q *Queries) TalkEmptyMedia(ctx context.Context, roomID int64) error {
 }
 
 const talkEmptyMessages = `-- name: TalkEmptyMessages :exec
+WITH r AS (UPDATE talk_rooms SET expired = 0 WHERE id = $1)
 DELETE FROM talk_messages WHERE room_id = $1
 `
 
 // What a chat holds, when nobody can read it any more: the messages and
 // what hangs on them. The room, its keys and its count stay, so it goes
-// on where it was.
+// on where it was; none that expired is left to tell of.
 func (q *Queries) TalkEmptyMessages(ctx context.Context, roomID int64) error {
 	_, err := q.db.Exec(ctx, talkEmptyMessages, roomID)
 	return err
@@ -669,7 +672,8 @@ func (q *Queries) TalkInsertRoomKey(ctx context.Context, arg TalkInsertRoomKeyPa
 const talkJoinable = `-- name: TalkJoinable :one
 SELECT r.id, r.kind, r.name, r.description, r.members, r.picture_at, r.gen, r.open_org, r.open_team, r.link_token, r.standard,
        (r.open_team IS NOT NULL AND EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = r.open_team AND tm.user_id = $1))::boolean AS in_team,
-       EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = $1)::boolean AS member
+       EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = $1)::boolean AS member,
+       EXISTS (SELECT 1 FROM talk_bans b WHERE b.room_id = r.id AND b.user_id = $1)::boolean AS banned
 FROM talk_rooms r WHERE r.id = $2
 `
 
@@ -692,6 +696,7 @@ type TalkJoinableRow struct {
 	Standard    bool
 	InTeam      bool
 	Member      bool
+	Banned      bool
 }
 
 // What a joiner may see of a room before joining, and whether they may.
@@ -712,6 +717,7 @@ func (q *Queries) TalkJoinable(ctx context.Context, arg TalkJoinableParams) (Tal
 		&i.Standard,
 		&i.InTeam,
 		&i.Member,
+		&i.Banned,
 	)
 	return i, err
 }
@@ -747,7 +753,7 @@ WITH target AS (
 )
 UPDATE talk_members m SET unread_mark = false, read_seq = greatest(m.read_seq, target.seq),
     read_msgs = greatest(m.read_msgs, coalesce((SELECT x.num FROM talk_messages x
-        WHERE x.room_id = m.room_id AND x.seq = greatest(m.read_seq, target.seq)), 0))
+        WHERE x.room_id = m.room_id AND x.seq <= greatest(m.read_seq, target.seq) ORDER BY x.seq DESC LIMIT 1), 0))
 FROM target WHERE m.room_id = $1 AND m.user_id = $2 RETURNING m.read_seq, m.read_msgs, target.far
 `
 
@@ -765,7 +771,8 @@ type TalkMarkReadRow struct {
 
 // Clamp the device's request to the visible end of the room. A writer
 // may wait for a newer receipt, so take both maxima on the member being
-// updated. The message at the resulting point carries the written count.
+// updated. The last message up to the resulting point carries the written
+// count (what hung on an expired message leaves no row).
 func (q *Queries) TalkMarkRead(ctx context.Context, arg TalkMarkReadParams) (TalkMarkReadRow, error) {
 	row := q.db.QueryRow(ctx, talkMarkRead, arg.RoomID, arg.UserID, arg.Seq)
 	var i TalkMarkReadRow
@@ -991,7 +998,7 @@ WHERE m.room_id = $2 AND m.seq > $3
   AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0))
   AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $1 AND g.room_id = $2 AND g.seq IN (m.seq, m.ref))
-  AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT $4
+  AND m.kind <> 0 AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT $4
 `
 
 type TalkMessagesAfterParams struct {
@@ -1068,7 +1075,7 @@ WHERE m.room_id = $2 AND m.seq < $3
   AND m.seq > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0)
   AND (m.ref = 0 OR m.ref > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = $2 AND cm.user_id = $1), 0))
   AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = $1 AND g.room_id = $2 AND g.seq IN (m.seq, m.ref))
-  AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT $4
+  AND m.kind <> 0 AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT $4
 `
 
 type TalkMessagesBeforeParams struct {
@@ -1221,6 +1228,7 @@ FROM (
 JOIN talk_rooms r ON r.id = o.id
 LEFT JOIN teams t ON t.id = r.open_team
 WHERE NOT EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = $2)
+  AND NOT EXISTS (SELECT 1 FROM talk_bans b WHERE b.room_id = r.id AND b.user_id = $2)
   AND ($3::text = '' OR strpos(lower(r.name), lower($3::text)) > 0)
 ORDER BY r.last_at DESC, r.id DESC
 LIMIT $4
@@ -1608,7 +1616,7 @@ func (q *Queries) TalkRequestKeys(ctx context.Context, userID int64) ([]int64, e
 }
 
 const talkRoom = `-- name: TalkRoom :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url FROM talk_rooms WHERE id = $1
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url, expire_secs, expired FROM talk_rooms WHERE id = $1
 `
 
 func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1640,6 +1648,8 @@ func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
 		&i.Far,
 		&i.Rev,
 		&i.CallsUrl,
+		&i.ExpireSecs,
+		&i.Expired,
 	)
 	return i, err
 }
@@ -1667,7 +1677,7 @@ func (q *Queries) TalkRoomCopilot(ctx context.Context, id int64) (bool, error) {
 }
 
 const talkRoomForUpdate = `-- name: TalkRoomForUpdate :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url FROM talk_rooms WHERE id = $1 FOR UPDATE
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard, host, host_room, far, rev, calls_url, expire_secs, expired FROM talk_rooms WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1699,6 +1709,8 @@ func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, er
 		&i.Far,
 		&i.Rev,
 		&i.CallsUrl,
+		&i.ExpireSecs,
+		&i.Expired,
 	)
 	return i, err
 }
@@ -1788,9 +1800,12 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale,
        EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id AND tp.seq > m.cleared_seq
            AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq = tp.seq))::boolean AS pinned,
-       (SELECT count(*) FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id)::bigint AS removed,
-       (SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
-        WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs)::bigint AS removed_unread
+       r.expire_secs,
+       -- Those they removed, and those that expired for everyone.
+       (r.expired + (SELECT count(*) FROM talk_removed g WHERE g.user_id = m.user_id AND g.room_id = r.id))::bigint AS removed,
+       ((SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
+        WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs)
+        + (SELECT count(*) FROM talk_messages x WHERE x.room_id = r.id AND x.kind = 0 AND x.ref = 0 AND x.seq > m.read_seq AND x.num > m.read_msgs))::bigint AS removed_unread
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
@@ -1852,6 +1867,7 @@ type TalkRoomListRow struct {
 	Scheduled       int64
 	ScheduledStale  int64
 	Pinned          bool
+	ExpireSecs      int32
 	Removed         int64
 	RemovedUnread   int64
 }
@@ -1916,6 +1932,7 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.Scheduled,
 			&i.ScheduledStale,
 			&i.Pinned,
+			&i.ExpireSecs,
 			&i.Removed,
 			&i.RemovedUnread,
 		); err != nil {
@@ -1973,10 +1990,16 @@ WITH r AS (
           SELECT 1 FROM talk_messages rt WHERE rt.room_id = $5 AND rt.seq = $3::bigint AND rt.kind = 1 AND rt.ref = 0))
       AND ($2::smallint NOT IN (2, 3) OR EXISTS (
           SELECT 1 FROM talk_messages own WHERE own.room_id = $5 AND own.seq = $3::bigint AND own.sender_id = $4))
-    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name, tr.far
+      AND ($3::bigint = 0 OR NOT EXISTS (
+          SELECT 1 FROM talk_messages ex WHERE ex.room_id = $5 AND ex.seq = $3::bigint AND ex.kind = 0))
+    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name, tr.far, tr.expire_secs
 ), ins AS (
-    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words, created_at)
-    SELECT $5, r.last_seq, $4, $11, $2::smallint, $3::bigint, $9, $12, r.msgs, $13::text, coalesce($8::timestamptz, now()) FROM r
+    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words, created_at, expires_at)
+    SELECT $5, r.last_seq, $4, $11, $2::smallint, $3::bigint, $9, $12, r.msgs, $13::text, coalesce($8::timestamptz, now()),
+           CASE WHEN $2::smallint = 1 THEN least(
+               CASE WHEN r.expire_secs > 0 THEN now() + make_interval(secs => r.expire_secs) END,
+               (SELECT rt.expires_at FROM talk_messages rt WHERE rt.room_id = $5 AND rt.seq = $3::bigint AND $3::bigint > 0)) END
+    FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
     UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins), unread_mark = false
@@ -2086,6 +2109,10 @@ type TalkSendRow struct {
 // an earlier generation than the last one. Its count never goes back: the
 // other server's does when it is restored from a backup, and what came then
 // would not be unread here.
+//
+// A written message of a chat whose messages expire gets its time here
+// (expiry.go), and a reply goes no later than its thread's first message.
+// Nothing is said about a message that has expired (kind 0).
 func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow, error) {
 	row := q.db.QueryRow(ctx, talkSend,
 		arg.Standard,
@@ -2347,7 +2374,8 @@ func (q *Queries) TalkUnhideAll(ctx context.Context, roomID int64) error {
 const talkUnreadTotal = `-- name: TalkUnreadTotal :one
 SELECT coalesce(sum(greatest(r.msgs - m.read_msgs
     - (SELECT count(*) FROM talk_removed g JOIN talk_messages x ON x.room_id = g.room_id AND x.seq = g.seq
-       WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs),
+       WHERE g.user_id = m.user_id AND g.room_id = r.id AND g.seq > m.read_seq AND x.kind = 1 AND x.ref = 0 AND x.num > m.read_msgs)
+    - (SELECT count(*) FROM talk_messages x WHERE x.room_id = r.id AND x.kind = 0 AND x.ref = 0 AND x.seq > m.read_seq AND x.num > m.read_msgs),
     m.unread_mark::int, 0)), 0)::bigint
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 WHERE m.user_id = $1 AND NOT m.muted AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)

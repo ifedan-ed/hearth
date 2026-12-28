@@ -2,6 +2,7 @@
  * Building outgoing mail as JMAP objects. Pure functions, so the exact wire
  * format is covered by unit tests.
  */
+import type { Given } from '../../../lib/handover'
 import type { Email, EmailAddress, Identity } from './types'
 import { baseSubject, fileSize, longDate } from './format'
 import { displayName, formatAddress } from './address'
@@ -64,6 +65,10 @@ export interface Draft {
   remindAt: number | null
   /** New mail or an answer: which signature choice applies when From changes. */
   kind: MessageKind
+  /** The address of the open file it was begun from (Send by mail there): the way back to it. */
+  sentFrom?: string
+  /** What another screen gave it to attach, until the composer has. */
+  given?: Given
 }
 
 export function emptyDraft(account: string, identity: Identity | null): Draft {

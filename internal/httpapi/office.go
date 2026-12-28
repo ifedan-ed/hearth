@@ -58,6 +58,13 @@ type officePersonalInput struct{ Body office.OfficePersonalInput }
 
 type officeNewInput struct{ Body office.NewDocument }
 
+// officeSaveInput names the open document.
+type officeSaveInput struct {
+	Body struct {
+		File int64 `json:"file" doc:"The document's file id"`
+	}
+}
+
 // officeRepairInput names the damaged file.
 type officeRepairInput struct {
 	Body struct {
@@ -286,6 +293,12 @@ func (s *Server) registerOffice() {
 			}
 			it, err := s.item(ctx, fuser(p), n)
 			return &itemOutput{Body: it}, err
+		})
+
+	register(s, huma.Operation{OperationID: "office-save", Method: http.MethodPost, Path: "/office/save", Tags: tags, DefaultStatus: 204,
+		Summary: "Write an open document's changes to Files now (answers once they are there)"}, Browser,
+		func(ctx context.Context, in *officeSaveInput) (*struct{}, error) {
+			return nil, s.office.SaveOpen(ctx, principal(ctx).User, in.Body.File)
 		})
 
 	register(s, huma.Operation{OperationID: "office-repair", Method: http.MethodPost, Path: "/office/repair", Tags: tags, DefaultStatus: 201,

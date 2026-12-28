@@ -971,7 +971,9 @@ Default: empty (Office files are not converted to PDF).
 
 Hearth Office's JWT secret: the same value as the engine's own
 `JWT_SECRET`, at least 32 characters. It signs Convert to PDF's requests
-to the engine.
+to the engine, and the save of an open document before it is sent. Without
+it, Send in a document being edited says that the changes could not be
+saved.
 
 ### OFFICE_ENGINE_KEY
 
@@ -1431,14 +1433,14 @@ an https address. It is shown in the Passwords settings.
 
 ## Photos
 
-The index behind Files' Timeline view: each picture's date, shape and
+The index behind Photos and a folder's Timeline view in Files: each picture's date, shape and
 small copies, made in the background.
 
 ### PHOTOS
 
 Default: `on`.
 
-`on` or `off`: the Timeline view and its index.
+`on` or `off`: Photos, the Timeline view and their index.
 
 ### PHOTOS_RATE_DAY
 

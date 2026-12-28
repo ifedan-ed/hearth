@@ -9,14 +9,16 @@
 .ph-bar-actions { display: flex; align-items: center; gap: 4px; }
 .ph-page > .selbar:not(.foot) { min-height: 52px; border-radius: 0; flex: none; }
 .ph-uploading { color: var(--muted); font-size: var(--font-size-300); margin-right: 6px; }
-/* Files' Timeline view: the view menu and the quiet note above the
+/* The timeline's bar: the view menu and the quiet note above the
    timeline; while selecting, the selection bar takes its place. */
 .ft-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; flex: none; }
 .ft-mode { font-weight: 600; }
 /* The two sides of Photos (ui/shared.css draws the switch). */
 .ft-sides { flex: none; flex-wrap: nowrap; }
 .ft-note { font-size: var(--font-size-300); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ft-select { margin-left: auto; }
+.ft-end { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+/* In the app itself the bar is the page's first row. */
+.photos-app .ft-bar { min-height: 52px; padding: 0 16px 0 8px; }
 .ft-page.selecting > .ft-bar { display: none; }
 /* The timeline scrolls in its own box down to the window's edge: the room
    Files keeps under its lists would be an empty band there. */
@@ -136,7 +138,9 @@
   .ph-day { right: 0; padding: 0 16px; height: 40px; }
   /* The view menu (All) on the same 16 px edge: at 8 px its button sat
      inside the phone's gutter (mobile audit, gutter-under-16px). */
-  .ft-bar { padding: 0 16px; }
+  .ft-bar, .photos-app .ft-bar { padding: 0 16px; }
+  /* The arrow alone, as Files' New is on a phone. */
+  .ph-upload { font-size: 0; gap: 0; padding: 0; width: 44px; flex: none; }
   .ph-day h3 { font-size: var(--font-size-300); }
   .ph-scrubber { width: 28px; }
   .ph-year { display: none; }

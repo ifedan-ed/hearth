@@ -276,7 +276,12 @@ test('calls: selected devices last through a rejoin and into the next call', asy
     // disallows setSinkId on Safari even when outputs are enumerated.
     const systemSpeaker = info.project.name.includes('webkit') || info.project.name === 'iphone'
     const choose = async () => {
-      await button('Devices').click()
+      // The window with every kind of device (the arrows' menus are call-bar.spec's).
+      if (isPhone(info)) await button('Devices').click()
+      else {
+        await button('Choose microphone').click()
+        await page.getByRole('menuitem', { name: /^Test microphone/ }).click()
+      }
       const panel = page.getByRole('dialog', { name: 'Devices' })
       const choices = [['Microphone', 'audioinput', 'qa-mic'], ['Camera', 'videoinput', 'qa-camera']]
       if (!systemSpeaker) choices.push(['Speaker', 'audiooutput', 'qa-speaker'])

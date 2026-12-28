@@ -72,7 +72,7 @@ type PublicItem = Schemas['PublicItem']
 export default function Public({ boot }: { boot: PublicBoot }) {
   if (boot.interview && boot.token.startsWith('dates/')) return <Suspense fallback={null}><Dates token={boot.token.slice(6)} /></Suspense>
   if (boot.interview) return <Suspense fallback={null}><MyDay token={boot.token} /></Suspense>
-  if (boot.meeting) return <Suspense fallback={null}><Meeting token={boot.token} /></Suspense>
+  if (boot.meeting) return <Suspense fallback={null}><Meeting token={boot.token} meetings={!!boot.meetings} /></Suspense>
   // A notebook shared with this signed-in visitor directly opens in their
   // own Notes, with that share's rights (the server says where).
   if (boot.notes) return <GoTo href={boot.notes} />

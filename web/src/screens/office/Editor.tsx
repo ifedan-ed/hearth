@@ -17,6 +17,7 @@ import { IconButton, ErrorText, Button, PhoneNote } from '../../ui/ui'
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
+import { SendFile } from '../files/SendFile'
 import { currentBoot } from '../../lib/boot'
 import { useTitle } from '../../lib/title'
 import { isDark, isPhone, type OfficeSession } from './api'
@@ -125,6 +126,8 @@ function Document({ id }: { id: number }) {
           {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" aria-label="Edit" title="Edit" onClick={editNow}>Edit</Button>}
           {session?.path && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
           {session?.path && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
+          {session?.path && <SendFile id={id} chat={session.canShare} mail={!session.secure}
+            saved={async () => { if (session.mode === 'edit') await (await import('./saveOpen')).saveOpen(id) }} />}
         </div>}
         {error && !session ? <NoAccess what="file" error={error} /> : <ErrorText error={error} />}
         {session && <OfficeFrame session={session} standby={standby} addins onClose={back} onShare={() => void details('sharing')}

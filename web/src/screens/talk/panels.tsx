@@ -15,7 +15,7 @@ import { NoAccess } from '../../shell/noaccess'
 import { Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { deleteChat, leaveChat } from './deletechat'
 import { addMembers, join, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
-import { canWrite, deliver, inOrder, refresh, state, type Room } from './store'
+import { canWrite, deliver, inOrder, refresh, sealGen, state, type Room } from './store'
 import { call } from './crypt'
 import { RoomAvatar, roomName, type MakingWhat } from './Talk'
 import '../../ui/shared.css'
@@ -37,18 +37,20 @@ async function startFar(address: string, encrypted: boolean) {
   return r.id
 }
 
-// sendNotice sends a line about the room (kind 5, docs/talk-format.md)
-// in the room's current generation; nothing when the next message must
-// make a new one first. Here, with the one control that sends it (the
-// Copilot's switch), not in the store: the chat's first use stays small.
-async function sendNotice(id: number, payload: Record<string, unknown>) {
+// sendNotice sends a line about the room (kind 5, docs/talk-format.md),
+// making the room's next key first when a message would. Here, with the
+// controls that send one (the Copilot's switch, how long messages stay),
+// not in the store: the chat's first use stays small.
+export async function sendNotice(id: number, payload: Record<string, unknown>) {
   // After the room's messages written before it (inOrder).
   await inOrder(id, async () => {
     const room = state.rooms.find((r) => r.id === id)
-    if (!room || !canWrite(room)) return
-    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: 5, ref: 0, payload: { v: 1, ...payload } })
+    if (!room) return
+    const gen = sealGen(room)
+    const generation = canWrite(room) ? undefined : await (await import('./generation')).makeGeneration(id, gen)
+    const sealed = await call('seal', { room: id, gen, kind: 5, ref: 0, payload: { v: 1, ...payload } })
     await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-    await deliver(id, sealed.client, sealed.body)
+    await deliver(id, sealed.client, sealed.body, generation, 0, undefined, () => void sendNotice(id, payload))
   })
 }
 
@@ -83,6 +85,11 @@ export async function hide(id: number, away = true) {
 const MediaSections = lazy(() => import('./media/Sections'))
 // A Standard chat's bots (bots/RoomBots.tsx).
 const RoomBots = lazy(() => import('./bots/RoomBots'))
+// How long messages stay (expiry.tsx), and who a group's owner takes out
+// and bans (bans.tsx).
+const Expiry = lazy(() => import('./expiry'))
+const Bans = lazy(() => import('./bans'))
+const TakeOut = lazy(() => import('./bans').then((m) => ({ default: m.TakeOut })))
 
 type Person = Schemas['Person']
 type Openness = Schemas['TalkOpenness']
@@ -188,9 +195,12 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
   })
   const [d, setD] = useState<Schemas['TalkDetails'] | null>(null)
   const [adding, setAdding] = useState(false)
+  const [out, setOut] = useState<{ user: number; name: string } | null>(null)
   const [name, setName] = useState(room.name)
   const [description, setDescription] = useState(room.description ?? '')
   const owner = room.role === 'owner'
+  // A group of another server is looked after there.
+  const mayRemove = owner && room.kind === 'group' && !room.elsewhere
   useEffect(() => {
     let live = true
     void api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room.id}`).then((x) => live && setD(x))
@@ -262,6 +272,8 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </div>
         )}
         <ErrorText error={doCopilot.error} />
+        {/* The other server of a chat keeps its own copy of the messages. */}
+        {!room.far && <Suspense fallback={<div className="talk-details-row" />}><Expiry room={room} /></Suspense>}
         <h2 className="talk-details-h">Members</h2>
         {d === null ? <Loading /> : (
           <ul className="talk-members">
@@ -273,6 +285,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
                 {x.pending && <span className="talk-member-note">Not set up yet</span>}
                 {x.guest && <span className="talk-member-note">Guest</span>}
                 {x.role === 'owner' && room.kind === 'group' && <span className="talk-member-note">Owner</span>}
+                {mayRemove && x.user !== me && <IconButton icon="x" label={`Remove ${x.displayName || x.username}`} onClick={() => setOut({ user: x.user, name: x.displayName || x.username })} />}
               </li>
             ))}
             {(d.guests ?? []).map((g) => (
@@ -286,6 +299,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </ul>
         )}
         <Suspense fallback={<Loading />}><MediaSections room={room.id} /></Suspense>
+        {mayRemove && <Suspense fallback={null}><Bans room={room} /></Suspense>}
         {room.standard && !room.far && room.kind !== 'self' && <Suspense fallback={null}><RoomBots room={room} /></Suspense>}
         {room.kind === 'group' && (
           <div className="actions">
@@ -306,6 +320,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           await addMembers(room, people.map((p) => p.id))
           setAdding(false)
         }} />
+      {out && <Suspense fallback={null}><TakeOut room={room} who={out} onClose={() => setOut(null)} /></Suspense>}
     </AppSidebar>
   )
 }

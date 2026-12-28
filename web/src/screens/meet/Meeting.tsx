@@ -17,7 +17,9 @@
 // in the lobby, the page asking every few seconds (each ask is a knock,
 // and the one that is let in joins), unless the organiser turned on "Let
 // people in directly". The organiser sees when the link stops, may change
-// it, and may end the meeting for everyone.
+// it, and may end the meeting for everyone. After leaving, or a meeting
+// ended, someone with Meetings in their account goes there; anyone else
+// reads here that they left, with a way back in, or that it has ended.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
 import { connect, disconnect, on } from '../../lib/events'
@@ -166,8 +168,21 @@ const providerError = (provider?: string, blocked = false) => new ApiError(0, 'm
   ? 'Allow pop-ups for Hearth, then try again.'
   : `Could not open ${providerName(provider) ?? 'the meeting'}. Try again.`)
 
-export default function Meeting({ token }: { token: string }) {
+// meetings: whoever opened the page has Hearth's Meetings to go back to
+// (PublicBoot.meetings).
+export default function Meeting({ token, meetings }: { token: string; meetings: boolean }) {
   useUsable()
+  // gone: how this person came out of the meeting: left it, or its call was
+  // ended for everyone. ?left is on the address another service sends them
+  // back to (internal/talk conference.go); a lost connection is neither.
+  const [gone, setGone] = useState<'' | 'left' | 'over'>(() => new URLSearchParams(location.search).has('left') ? 'left' : '')
+  const leftBy = useRef<typeof gone>('')
+  useEffect(() => {
+    if (!gone) return
+    if (meetings) location.replace('/meetings')
+    // Off the address, so a reload opens the meeting's page as it is.
+    else if (location.search) history.replaceState(history.state, '', location.pathname)
+  }, [gone, meetings])
   const [guest, setGuest] = useState(() => localStorage.getItem(keyOf(token)) ?? '')
   const [view, setView] = useState<View | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -427,12 +442,19 @@ export default function Meeting({ token }: { token: string }) {
     const live = await import('../talk/call/live')
     if (knock.current !== round) return
     if (!watching.current) {
+      let wasIn = false
       watching.current = live.subscribe(() => {
         const l = live.getLive()
         setInCall(!!l)
         if (l) setQuiet(true)
         setUnread(l?.unread ?? 0)
+        if (l?.phase === 'in') wasIn = true
+        // The call closed for everyone; Connection lost says otherwise.
+        else if (wasIn && l?.note === 'Call ended') leftBy.current = 'over'
         if (!l) {
+          wasIn = false
+          setGone(leftBy.current)
+          leftBy.current = ''
           handed.current = 0
           setChatOpen(false)
         }
@@ -505,6 +527,8 @@ export default function Meeting({ token }: { token: string }) {
     finish()
   }
 
+  // On the way to Meetings.
+  if (gone && meetings) return <Frame><Loading /></Frame>
   if (error && !view) {
     // 422: the address cannot be a meeting's (a letter lost in copying).
     const gone = error instanceof ApiError && (error.status === 404 || error.status === 422)
@@ -512,7 +536,8 @@ export default function Meeting({ token }: { token: string }) {
   }
   if (!view) return <Frame><Loading /></Frame>
   const notice = providerNotice(view)
-  const preparing = view.provider === undefined && !notice && view.calls && !!view.me && !view.ended && !refused && view.lobby !== 'refused'
+  const turnedAway = refused || view.lobby === 'refused'
+  const preparing = view.provider === undefined && !notice && view.calls && !!view.me && !view.ended && !turnedAway && !gone
   return (
     <Frame>
       <div className="meet-card">
@@ -529,13 +554,18 @@ export default function Meeting({ token }: { token: string }) {
         )}
         {view.ended ? (
           <p className="meet-ended" role="status">This meeting has ended</p>
+        ) : gone && !turnedAway ? (
+          <div className="meet-form">
+            <p className="meet-ended" role="status">{gone === 'left' ? 'You left the meeting' : 'The call has ended'}</p>
+            <Button kind="primary" onClick={() => setGone('')}>Join again</Button>
+          </div>
         ) : notice ? (
           <p className="meet-muted" role="status">{notice}</p>
         ) : !view.calls ? (
           <p className="meet-muted">Calls are not set up on this server</p>
         ) : !view.me ? (
           <GuestName base={base} onJoined={(s) => (localStorage.setItem(keyOf(token), s.token), setGuest(s.token))} />
-        ) : refused || view.lobby === 'refused' ? (
+        ) : turnedAway ? (
           <p className="meet-ended" role="status">You were not let into this meeting</p>
         ) : status ? (
           <div className="meet-form">
@@ -548,12 +578,12 @@ export default function Meeting({ token }: { token: string }) {
         {preparing && <div ref={setDevices} className="meet-form" />}
         {view.organising && !view.ended && <Door base={base} view={view} onChange={update} />}
         {view.provider === undefined && !notice && view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
-        {view.organising && !view.ended && <Organiser base={base} view={view} onChange={update} />}
+        {view.organising && !view.ended && <Organiser base={base} view={view} onChange={update} onEnded={() => setGone('over')} />}
         {view.organising && (view.recorder || view.recording) && <Recordings base={base} />}
       </div>
       {inCall && (
         <Suspense fallback={null}>
-          <LiveView full
+          <LiveView full onLeave={() => { leftBy.current = 'left' }}
             tools={<ChatButton open={chatOpen} unread={unread} onClick={() => setChatOpen(!chatOpen)} />}
             aside={chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
             onTile={(who, name) => view.admits && who < 0 && (
@@ -776,7 +806,7 @@ function Door({ base, view, onChange }: { base: string; view: View; onChange: (v
 
 // Organiser is the organiser's part: when the link stops (the event's end
 // and an hour, or a time of their own), and ending it for everyone.
-function Organiser({ base, view, onChange }: { base: string; view: View; onChange: (v: View) => void }) {
+function Organiser({ base, view, onChange, onEnded }: { base: string; view: View; onChange: (v: View) => void; onEnded: () => void }) {
   const [until, setUntil] = useState(view.until ? local(view.until) : '')
   const [sure, setSure] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -792,6 +822,7 @@ function Organiser({ base, view, onChange }: { base: string; view: View; onChang
     try {
       await api('POST', `${base}/end`)
       onChange({ ...view, ended: true, call: undefined })
+      onEnded()
     } catch (err) { setError(err) }
   }
   const record = async (allow: boolean) => {

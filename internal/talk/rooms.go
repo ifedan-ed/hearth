@@ -333,6 +333,9 @@ func (s *Service) AddMembers(ctx context.Context, p Person, room int64, joiners 
 		if r.Kind != "group" {
 			return ErrNotAllowed
 		}
+		if err := noneBanned(ctx, q, room, ids, ErrBannedPerson); err != nil {
+			return err
+		}
 		if reach = r.Far; reach {
 			for _, id := range ids {
 				if err := s.canFar(ctx, id); err != nil {
@@ -377,6 +380,12 @@ func (s *Service) RemoveMember(ctx context.Context, p Person, role string, room,
 	if uid != p.ID && role != "owner" {
 		return ErrNotAllowed
 	}
+	return s.takeOut(ctx, p, room, uid, false)
+}
+
+// takeOut is RemoveMember and Ban once allowed: with ban, a group of this
+// server keeps them out from then on (bans.go).
+func (s *Service) takeOut(ctx context.Context, p Person, room, uid int64, ban bool) error {
 	var everyone []int64
 	var r store.TalkRoom
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
@@ -388,9 +397,17 @@ func (s *Service) RemoveMember(ctx context.Context, p Person, role string, room,
 		if r.Kind != "group" {
 			return ErrNotAllowed
 		}
+		if ban && r.Host != "" {
+			return ErrOnlyHere
+		}
 		n, err := q.TalkRemoveMember(ctx, store.TalkRemoveMemberParams{RoomID: room, UserID: uid})
 		if err != nil || n == 0 {
 			return orNoRoom(err)
+		}
+		if ban {
+			if err := q.TalkBan(ctx, store.TalkBanParams{RoomID: room, UserID: uid}); err != nil {
+				return err
+			}
 		}
 		if err := q.TalkDeleteRequest(ctx, store.TalkDeleteRequestParams{RoomID: room, UserID: uid}); err != nil {
 			return err
@@ -542,10 +559,13 @@ type RoomView struct {
 	// marked it unread; Unread is then at least 1.
 	Cleared    int64 `json:"cleared,omitempty"`
 	UnreadMark bool  `json:"unreadMark,omitempty"`
-	// Removed: how many of the room's messages the person removed for
-	// themselves (remove.go); a device that knows of another number takes
-	// the set again.
+	// Removed: how many of the room's messages are gone for the person:
+	// those they removed for themselves (remove.go) and those that expired
+	// (expiry.go); a device that knows of another number takes the set
+	// again. Expire: how many seconds after they are sent messages expire
+	// (absent: never).
 	Removed        int64 `json:"removed,omitempty"`
+	Expire         int32 `json:"expire,omitempty"`
 	PeerRead       int64 `json:"peerRead,omitempty"`
 	ThreadUnread   int64 `json:"threadUnread"`
 	Scheduled      int64 `json:"scheduled"`
@@ -643,7 +663,7 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs-r.RemovedUnread), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
 			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned, Far: r.Far, Elsewhere: r.Elsewhere}
-		v.Cleared, v.UnreadMark, v.Removed = r.ClearedSeq, r.UnreadMark, r.Removed
+		v.Cleared, v.UnreadMark, v.Removed, v.Expire = r.ClearedSeq, r.UnreadMark, r.Removed, r.ExpireSecs
 		if r.UnreadMark {
 			v.Unread = max(1, v.Unread)
 		}
