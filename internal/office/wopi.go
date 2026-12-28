@@ -147,6 +147,8 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		// people with Files of their own to pick from.
 		"EnableInsertRemoteImage":   canPick(a),
 		"HearthFileLinkPostMessage": canPick(a),
+		// The same for a mail merge's list and a document to compare with.
+		"HearthFilePostMessage": canPick(a) && s.givesSources(),
 		// Mentions in comments and links to a place in the document
 		// (mentions.go): Hearth's page answers both. Not for a link's
 		// visitor, whom the page can name nobody to.
@@ -155,6 +157,8 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		"BreadcrumbFolderName":   folderName(n.Path),
 	}
 	if secure, _ := s.secureView(ctx, a); secure {
+		// A merge's letters could not be saved.
+		info["HearthFilePostMessage"] = false
 		// Secure view: nothing leaves the editor (the watermark itself
 		// goes with the open request, open.go).
 		info["DisablePrint"], info["HidePrintOption"], info["DisableExport"], info["HideExportOption"] = true, true, true, true
@@ -299,11 +303,7 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 		if err != nil {
 			return reply(http.StatusBadRequest), nil
 		}
-		if strings.HasPrefix(sug, ".") {
-			// Only an extension: the file's own name with it.
-			sug = strings.TrimSuffix(a.Node.Name, path.Ext(a.Node.Name)) + sug
-		}
-		sug = path.Base("/" + sug)
+		sug = copyName(sug, a.Node.Name)
 		wanted = sug
 		if name, err = s.files.FreeName(ctx, a.User, dir, sug); err != nil {
 			return Reply{}, err
@@ -356,6 +356,28 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 		"HostEditUrl": s.origin + "/office/" + itoa(n.ID),
 		"HostViewUrl": s.origin + "/office/" + itoa(n.ID) + "?view=1",
 	}}, nil
+}
+
+// maxCopyName is the longest name a copy is given, in bytes: what validName
+// takes, less room for FreeName's number.
+const maxCopyName = 250 - len(" (999)")
+
+// copyName makes a file name of what was typed in Save Copy as. The engine
+// can only say that saving failed, never why, so a name that cannot be is
+// mended rather than refused: slashes become dashes (as in a mount's name),
+// one with nothing before the extension takes own, the document's name, and
+// one too long is cut before its extension.
+func copyName(typed, own string) string {
+	name := strings.TrimSpace(strings.NewReplacer("/", "-", `\`, "-", "\x00", "").Replace(typed))
+	if strings.HasPrefix(name, ".") {
+		name = strings.TrimSuffix(own, path.Ext(own)) + name
+	}
+	ext := path.Ext(name)
+	base := strings.TrimSpace(strings.TrimSuffix(name, ext))
+	if room := max(0, maxCopyName-len(ext)); len(base) > room {
+		base = strings.TrimSpace(strings.ToValidUTF8(base[:room], ""))
+	}
+	return base + ext
 }
 
 // validName refuses what no file may be called.

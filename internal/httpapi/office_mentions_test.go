@@ -216,6 +216,19 @@ func TestOfficeCopyTold(t *testing.T) {
 	if got.Path != "/notes (2).pdf" || got.Name != "notes.pdf" || got.Session == "" || !strings.HasSuffix(token, got.Session) || got.Session == token {
 		t.Fatalf("told of %+v", got)
 	}
+	// A page whose stream was down asks, and only the person's own does.
+	ask := "/api/v1/office/copies/" + got.Session
+	if c := must(t, al.do("GET", ask, nil), 200).body["copy"].(map[string]any); c["path"] != got.Path || c["name"] != got.Name || c["id"] != float64(got.ID) {
+		t.Fatalf("asked, it is %v", c)
+	}
+	o.user("bob", false, "user")
+	bob := o.client()
+	must(t, bob.signin("bob", pw), 200)
+	for who, at := range map[*client]string{bob: ask, al: "/api/v1/office/copies/anothertab12"} {
+		if r := must(t, who.do("GET", at, nil), 200); r.body["copy"] != nil {
+			t.Fatalf("somebody else's copy: %v", r.body)
+		}
+	}
 }
 
 // copyOn waits for the event of a copy on a stream.

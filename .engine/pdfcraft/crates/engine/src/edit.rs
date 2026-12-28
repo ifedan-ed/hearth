@@ -394,6 +394,12 @@ pub enum Edit {
         settings: PrinterMarks,
         replace: bool,
     },
+    /// Draw, with embedded fonts, the text a browser's editor (pdf.js) stored without an appearance
+    /// because the standard fonts have no letters for it: its text boxes, and form fields' values
+    /// (`flag_new`: it set `/NeedAppearances` for those itself; `pdfcraft_forms::draw_undrawn_values`).
+    DrawTyped {
+        flag_new: bool,
+    },
     /// Print production ▸ Fix hairlines: strokes narrower than `settings.narrower_than` points on
     /// the page (after every transformation; zero-width lines always) get `settings.width`.
     FixHairlines {

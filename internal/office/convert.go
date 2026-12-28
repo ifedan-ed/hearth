@@ -249,17 +249,29 @@ type convertReply struct {
 	Error      int    `json:"error"`
 }
 
-// hearthOfficePDF converts through Hearth Office's ConvertService.
-func (s *Service) hearthOfficePDF(ctx context.Context, set OfficeSettings, src convertSource, n files.Node) (io.ReadCloser, error) {
+// keepSource keeps src under a new random key for convertSourceTTL and
+// returns the key.
+func (s *Service) keepSource(ctx context.Context, src convertSource) (string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
-		return nil, err
+		return "", err
 	}
-	// The key is both the source's address and the engine's job key
-	// (letters, digits, - and _ only, as the engine wants it).
 	key := base64.RawURLEncoding.EncodeToString(b)
 	raw, _ := json.Marshal(src)
-	if err := s.kv.Do(ctx, s.kv.B().Set().Key(convertKey(key)).Value(string(raw)).Ex(convertSourceTTL).Build()).Error(); err != nil {
+	return key, s.kv.Do(ctx, s.kv.B().Set().Key(convertKey(key)).Value(string(raw)).Ex(convertSourceTTL).Build()).Error()
+}
+
+// sourceURL is where the engine fetches the source kept under key.
+func sourceURL(set OfficeSettings, key string) string {
+	return wopiOrigin(set.WOPIURL) + "/api/v1/office/convert/" + key
+}
+
+// hearthOfficePDF converts through Hearth Office's ConvertService.
+func (s *Service) hearthOfficePDF(ctx context.Context, set OfficeSettings, src convertSource, n files.Node) (io.ReadCloser, error) {
+	// The key is both the source's address and the engine's job key
+	// (letters, digits, - and _ only, as the engine wants it).
+	key, err := s.keepSource(ctx, src)
+	if err != nil {
 		return nil, err
 	}
 	// The source goes when the conversion ends, read or not.
@@ -267,7 +279,7 @@ func (s *Service) hearthOfficePDF(ctx context.Context, set OfficeSettings, src c
 
 	ext := strings.TrimPrefix(strings.ToLower(path.Ext(n.Name)), ".")
 	body := convertRequest{Async: true, FileType: ext, Key: key, OutputType: "pdf", Title: "document." + ext,
-		URL: wopiOrigin(set.WOPIURL) + "/api/v1/office/convert/" + key}
+		URL: sourceURL(set, key)}
 	if workbooks[ext] {
 		body.SpreadsheetLayout = &spreadsheetLayout{IgnorePrintArea: false}
 	}
@@ -376,8 +388,8 @@ func (s *Service) engineFile(ctx context.Context, internal, fileURL string) (io.
 	return resp.Body, nil
 }
 
-// ConvertSource is the engine fetching a conversion's source: the key
-// from ToPDF, from an address the WOPI settings allow. The file is read
+// ConvertSource is the engine fetching a conversion's source, or a file
+// chosen for an open document (source.go): the key, from an address the WOPI settings allow. The file is read
 // as the person who asked, so their access is checked again.
 func (s *Service) ConvertSource(ctx context.Context, key string, ip netip.Addr,
 	library func(context.Context, files.User, LibrarySource) (io.ReadCloser, files.Node, error)) (Reply, error) {

@@ -663,8 +663,8 @@ redaction labels and new PDFs from text. The image ships them in
 `/usr/local/share/typst/fonts`, beside Typst's fonts:
 `Inter-Regular.ttf`, `IBMPlexSansArabic-Regular.ttf`,
 `NotoSansArabic-Regular.ttf`, `NotoSansHebrew-Regular.ttf`,
-`NotoSansDevanagari-Regular.ttf`, `NotoSansCJKsc-Regular.otf` and
-`NotoEmoji.ttf`. A missing file is reported at start.
+`NotoSansDevanagari-Regular.ttf`, `NotoSansCJKsc-Regular.otf`,
+`NotoEmoji.ttf` and `NotoSansSymbols2-Regular.ttf`. A missing file is reported at start.
 
 ### PDF_SERVER_FONTS_DIR
 

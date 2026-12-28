@@ -40,6 +40,34 @@ pub(crate) fn draw_appearance(doc: &mut Document, r: ObjRef) -> Result<(), Annot
     apply_appearance(doc, r, &d, built)
 }
 
+/// The text boxes a browser's editor (pdf.js) stored without drawing them, because the standard
+/// fonts have no letters for their text ([`appearance::typed_in_browser`]).
+pub fn undrawn_text_boxes(doc: &Document) -> Vec<ObjRef> {
+    let mut found = Vec::new();
+    for r in page_refs(doc).unwrap_or_default().iter().flat_map(|p| annots(doc, *p)).filter_map(|a| a.as_ref()) {
+        let d = annot_dict(doc, r);
+        let drawn = || d.get(b"AP").is_some_and(|ap| doc.resolve(ap).as_dict().is_some_and(|ap| ap.contains(b"N")));
+        let beyond = || {
+            d.get(b"Contents")
+                .map(|c| doc.resolve(c))
+                .and_then(|c| c.as_string().map(|s| pdfcraft_fonts::shaped_text::first_undrawable(&s.to_text()).is_some()))
+                .unwrap_or_default()
+        };
+        if d.name(b"Subtype") == Some(b"FreeText") && appearance::typed_in_browser(&d) && !drawn() && beyond() && !found.contains(&r) {
+            found.push(r);
+        }
+    }
+    found
+}
+
+/// Draw the [`undrawn_text_boxes`] with embedded fonts, so that every viewer shows them. Returns
+/// how many there were.
+pub fn draw_undrawn_text_boxes(doc: &mut Document) -> Result<usize, AnnotError> {
+    let found = undrawn_text_boxes(doc);
+    found.iter().try_for_each(|r| draw_appearance(doc, *r))?;
+    Ok(found.len())
+}
+
 /// Whether [`set_appearance`] can draw the annotation `d`: read as the display reads it, with
 /// references followed and the same fallback. Edits check this before changing anything.
 pub(crate) fn can_draw(doc: &Document, d: &Dict) -> bool {

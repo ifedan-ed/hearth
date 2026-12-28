@@ -335,7 +335,8 @@ func (s *Server) homeData(ctx context.Context, p *Principal, layout string, hidd
 	out.Started, out.UploadFolder = started, folder
 	// What the page's own parts already show needs no second look.
 	out.Started.Events = out.Started.Events || len(out.Events) > 0
-	out.Started.Files = out.Started.Files || len(out.RecentFiles) > 0
+	// A file of size nothing counts too; what others shared does not.
+	out.Started.Files = out.Started.Files || slices.ContainsFunc(out.RecentFiles, func(f RecentFile) bool { return !f.Foreign })
 	return out
 }
 

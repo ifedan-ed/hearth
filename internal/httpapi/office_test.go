@@ -416,6 +416,35 @@ func TestOfficeWOPIPermissions(t *testing.T) {
 	}
 }
 
+// TestOfficeCopyNames: what is typed in Save Copy as becomes a name Files
+// takes, since the engine cannot say what is wrong with one.
+func TestOfficeCopyNames(t *testing.T) {
+	o := newOfficeEnv(t, false)
+	o.user("alice", false, "user")
+	al := o.client()
+	must(t, al.signin("alice", pw), 200)
+	id := upload(t, al, "/notes.docx", "notes")
+	token, _ := o.open(t, al, id, "edit")
+	long := strings.Repeat("a", 240)
+	for _, c := range []struct{ typed, want string }{
+		// Spaces only, as UTF-7 may write them ("+ACAAIA-" is two).
+		{"+ACAAIA-.pdf", "notes.pdf"},
+		{"a/b:c*?.pdf", "a-b:c*?.pdf"},
+		{"a+AFw-b.pdf", "a-b.pdf"},
+		{"+ACA-plan +ACA-.pdf", "plan.pdf"},
+		{strings.Repeat("a", 260) + ".pdf", long + ".pdf"},
+		// Taken: the number still fits.
+		{strings.Repeat("a", 261) + ".pdf", long + " (2).pdf"},
+		// Cut between letters, never inside one (é is two bytes).
+		{"b" + strings.Repeat("+AOk-", 130) + ".pdf", "b" + strings.Repeat("é", 119) + ".pdf"},
+	} {
+		r := wantStatus(t, c.typed, o.wopi(t, "POST", id, "", token, map[string]string{"X-WOPI-Override": "PUT_RELATIVE", "X-WOPI-SuggestedTarget": c.typed}, []byte("%PDF")), 200).json()
+		if r["Name"] != c.want {
+			t.Errorf("%q became %q, want %q", c.typed, r["Name"], c.want)
+		}
+	}
+}
+
 // TestOfficeSaveAsAndRename: PutRelativeFile with suggested and exact
 // names, and RenameFile keeping the extension and the lock.
 func TestOfficeSaveAsAndRename(t *testing.T) {

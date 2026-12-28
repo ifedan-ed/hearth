@@ -37,9 +37,10 @@ export const pdfApi = {
   // A page of the PDFs used last, only those with q in their names.
   recent: (q = '', page = 1) => api<Schemas['PdfRecentOutputBody']>('GET', `/pdf/recent?q=${encodeURIComponent(q)}&page=${page}`),
   // save stores the file pdf.js wrote; with appendAt, data is only what
-  // pdf.js added after the file's appendAt bytes (appended.ts).
-  save: (id: number, etag: string, data: Uint8Array, appendAt = 0) =>
-    api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}${appendAt ? `&append=${appendAt}` : ''}`, undefined,
+  // pdf.js added after the file's appendAt bytes (appended.ts); letters:
+  // it holds typed letters only the server can draw (beyondLatin).
+  save: (id: number, etag: string, data: Uint8Array, appendAt = 0, letters = false) =>
+    api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}${appendAt ? `&append=${appendAt}` : ''}${letters ? '&letters=true' : ''}`, undefined,
       { raw: data as BodyInit, type: appendAt ? 'application/octet-stream' : 'application/pdf' }),
   // copy makes "name (copy).pdf" next to the version etag names.
   copy: (id: number, etag: string) => api<PDFDoc>('POST', `/pdf/${id}/copy`, { etag }),

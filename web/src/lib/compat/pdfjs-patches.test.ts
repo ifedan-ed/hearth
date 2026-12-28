@@ -7,9 +7,23 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error: a plain .mjs module, shared with the build
+import { patchWorker } from '../../../scripts/pdfjs-worker-patches.mjs'
+// @ts-expect-error: a plain .mjs module, shared with the build
 import { linkRegexUSource, linkRegexV, pagePatchFor, patchPage } from '../../../scripts/pdfjs-page-patches.mjs'
 
 const dist = (f: string) => readFileSync(new URL(`../../../node_modules/pdfjs-dist/${f}`, import.meta.url), 'utf8')
+
+describe('pdf.js worker patches', () => {
+  // A font description kept from one file for the next left text out of
+  // every later file's pages.
+  it('apply to this pdf.js, and keep nothing of one file for the next', () => {
+    for (const [f, flavour] of [['build/pdf.worker.min.mjs', 'min'], ['legacy/build/pdf.worker.mjs', 'legacy']]) {
+      const out: string = patchWorker(dist(f), flavour)
+      expect(out).not.toMatch(/FakeUnicodeFont\._fontDescriptorRef\s*=\s*this/)
+      expect(out).not.toMatch(/return FakeUnicodeFont\._fontDescriptorRef/)
+    }
+  })
+})
 
 describe('pdf.js page patches', () => {
   it('apply to this pdf.js', () => {

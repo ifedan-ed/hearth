@@ -1,7 +1,8 @@
-// Pictures from Hearth's Files in the Office editor, against the
-// real engine: "Image from storage" in Insert, Image opens Hearth's picker,
-// the chosen picture is in the document, saved and there when it is opened
-// again, in all three editors; a link's visitor has no such entry. Skipped without the
+// Pictures and links from Hearth's Files in the Office editor, against the
+// real engine: "From Hearth" in Insert, Image opens Hearth's picker, the
+// chosen pictures are in the document, saved and there when it is opened
+// again, in all three editors; the Hearth file button puts in a link with
+// the file's name; a link's visitor has neither. Skipped without the
 // engine (E2E_OFFICE_URL). What may not go in: internal/httpapi
 // officepictures_test.go.
 import { execFileSync } from 'node:child_process'
@@ -11,7 +12,7 @@ import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { expect, test, type Frame, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { dismiss, editor, loaded, session, until } from './office-helpers'
+import { dismiss, editor, loaded, session, type, until, zipPart } from './office-helpers'
 
 test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engine (scripts/office-engines.sh up)')
 test.setTimeout(240_000)
@@ -68,11 +69,11 @@ const IMAGE = '.slot-insertimage button:visible, #slot-btn-insimage button:visib
 const insertTab = (ed: Frame) => ed.locator('.ribtab', { hasText: /^\s*Insert\s*$/ }).click()
 const picker = (page: Page, name: string) => page.getByRole('dialog', { name })
 
-// fromHearth opens Insert, Image, Image from storage and the picker's folders.
+// fromHearth opens Insert, Image, From Hearth and the picker's folders.
 async function fromHearth(page: Page, ed: Frame, info: TestInfo, name?: string) {
   await insertTab(ed)
   await ed.locator(IMAGE).first().click()
-  const entry = ed.locator('.dropdown-menu li:visible', { hasText: /from storage/i })
+  const entry = ed.locator('.dropdown-menu li:visible', { hasText: /from hearth/i })
   await expect(entry).toBeVisible()
   if (name) await shot(page, info, name)
   await entry.click()
@@ -82,12 +83,12 @@ async function fromHearth(page: Page, ed: Frame, info: TestInfo, name?: string) 
 }
 
 const editors = [
-  { kind: 'document', file: 'Report.docx' },
-  { kind: 'spreadsheet', file: 'Figures.xlsx' },
-  { kind: 'presentation', file: 'Slides.pptx' },
+  { kind: 'document', file: 'Report.docx', rels: 'word/_rels/document.xml.rels' },
+  { kind: 'spreadsheet', file: 'Figures.xlsx', rels: 'xl/worksheets/_rels/sheet1.xml.rels' },
+  { kind: 'presentation', file: 'Slides.pptx', rels: 'ppt/slides/_rels/slide1.xml.rels' },
 ]
-for (const { kind, file } of editors) {
-  test(`pictures from Hearth in a ${kind}`, async ({ page, baseURL }, info) => {
+for (const { kind, file, rels } of editors) {
+  test(`pictures and a link from Hearth in a ${kind}`, async ({ page, baseURL }, info) => {
     test.skip(info.project.name !== 'desktop', 'the desktop editors; the phone ones have a test of their own')
     const who = unique(info, 'ofp' + kind[0])
     await makeUser(baseURL!, who, { displayName: 'Alex Morgan' })
@@ -109,11 +110,14 @@ for (const { kind, file } of editors) {
     }
     let ed = await open()
 
-    // Pictures only; a click puts one in.
+    // Pictures only, and two at once.
     let dlg = await fromHearth(page, ed, info, `office-pictures-${kind}-menu`)
     await expect(dlg.getByRole('option', { name: /Pink\.png/ })).toBeVisible()
     await expect(dlg.getByRole('option', { name: /Notes\.txt|Budget\.pdf|Report|Figures|Slides/ })).toHaveCount(0)
+    await dlg.getByRole('option', { name: /Pink\.png/ }).click()
     await dlg.getByRole('option', { name: /Teal\.png/ }).click()
+    await shot(page, info, `office-pictures-${kind}-picker`)
+    await dlg.getByRole('button', { name: 'Insert 2' }).click()
     await expect(dlg).toHaveCount(0)
     await expect.poll(() => drawn(ed, TEAL), { timeout: 30_000 }).toBeGreaterThan(5_000)
     await shot(page, info, `office-pictures-${kind}-inserted`)
@@ -121,13 +125,13 @@ for (const { kind, file } of editors) {
     // A kind office programs do not show goes in as one they do.
     dlg = await fromHearth(page, ed, info)
     await dlg.getByRole('option', { name: /Photo\.heic/ }).click()
+    await dlg.getByRole('button', { name: 'Insert', exact: true }).click()
     await expect(dlg).toHaveCount(0, { timeout: 30_000 })
-    const at = (await page.locator('.office-frame').boundingBox())!
-    await page.mouse.click(at.x + at.width * 0.8, at.y + at.height * 0.85)
+    // Ctrl+S goes to the editor: the keyboard is back in the document.
     expect(await until(async () => {
       await page.keyboard.press('Control+s')
-      return media(await api.bytes('/' + file)).length >= 2
-    }, 90_000), 'both pictures in the saved file').toBe(true)
+      return media(await api.bytes('/' + file)).length >= 3
+    }, 90_000), 'three pictures in the saved file').toBe(true)
     expect(media(await api.bytes('/' + file)).join(' ')).not.toMatch(/heic/i)
 
     // Opened again, they are there.
@@ -135,6 +139,26 @@ for (const { kind, file } of editors) {
     await expect.poll(async () => await drawn(ed, TEAL) + await drawn(ed, MAGENTA), { timeout: 30_000 }).toBeGreaterThan(5_000)
     await shot(page, info, `office-pictures-${kind}-reopened`)
 
+    // Any other file goes in as a link with its name, where the editor's
+    // own Link may.
+    if (kind === 'presentation') await expect(ed.locator('#slot-btn-smartpicker button')).toHaveClass(/disabled/)
+    const pdf = await api.json('GET', '/files/stat?path=/Budget.pdf')
+    if (kind === 'presentation') {
+      // A link needs a place for text: the title's box.
+      const box = (await page.locator('.office-frame').boundingBox())!
+      await page.mouse.dblclick(box.x + box.width * 0.55, box.y + box.height * 0.42)
+    }
+    await insertTab(ed)
+    await ed.locator('#slot-btn-smartpicker button').click()
+    dlg = picker(page, 'Link to a file')
+    await dlg.getByRole('tab', { name: 'Folders' }).click()
+    await dlg.getByRole('option', { name: /Budget\.pdf/ }).click()
+    await expect(dlg).toHaveCount(0)
+    expect(await until(async () => {
+      await page.keyboard.press('Control+s')
+      return zipPart(await api.bytes('/' + file), rels).includes(`/files/id/${pdf.id}"`)
+    }, 90_000), 'the link in the saved file').toBe(true)
+    await shot(page, info, `office-pictures-${kind}-link`)
     await api.ctx.dispose()
   })
 }
@@ -186,15 +210,41 @@ test('a picture from Hearth in the phone editor', async ({ page, baseURL }, info
   await tap(icon('.navbar', 'plus'))
   await tap(icon('.modal-in', 'icon-add-other'))
   await tap(ed.locator('.modal-in li:visible', { hasText: /^\s*Image\s*$/ }).first())
-  await tap(ed.locator('.modal-in li:visible', { hasText: /from storage/i }).first())
+  await tap(ed.locator('.modal-in li:visible', { hasText: /from hearth/i }).first())
   const dlg = picker(page, 'Image from Hearth')
   await dlg.getByRole('tab', { name: 'Folders' }).click()
   await dlg.getByRole('option', { name: /Teal\.png/ }).click()
+  await shot(page, info, 'office-pictures-phone-picker')
+  await dlg.getByRole('button', { name: 'Insert', exact: true }).click()
   await expect(dlg).toHaveCount(0)
   await expect.poll(() => drawn(ed, TEAL), { timeout: 30_000 }).toBeGreaterThan(5_000)
   await shot(page, info, 'office-pictures-phone-inserted')
   // The engine writes the file back once the editor is closed.
   await page.getByRole('button', { name: /back to files/i }).first().click()
   expect(await until(async () => media(await api.bytes('/Slides.pptx')).length > 0, 90_000)).toBe(true)
+  await api.ctx.dispose()
+})
+
+// The manual's picture of it (docs/manual/images, web/scripts/docs-images.mjs).
+test('the manual\'s picture', async ({ page, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the manual shows the computer layout')
+  const who = unique(info, 'ofpm')
+  await makeUser(baseURL!, who, { displayName: 'Alex Morgan' })
+  const api = await session(baseURL!, who)
+  const fx = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name))
+  await api.put('/Evening on the coast.png', fx('sunset.png'))
+  await api.put('/Reception.jpg', fx('bg-light.jpg'))
+  await api.put('/Waiting room.jpg', fx('bg-busy.jpg'))
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Newsletter' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto(`/office/${doc.id}`)
+  await loaded(page)
+  const ed = await editor(page)
+  await dismiss(page)
+  await type(page, 'Our new waiting room is open')
+  const dlg = await fromHearth(page, ed, info)
+  await dlg.getByRole('option', { name: /Waiting room/ }).click()
+  await shot(page, info, 'office-from-hearth')
   await api.ctx.dispose()
 })

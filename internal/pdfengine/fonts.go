@@ -21,6 +21,7 @@ var SignatureFonts = []string{
 	"NotoSansDevanagari-Regular.ttf",
 	"NotoSansCJKsc-Regular.otf",
 	"NotoEmoji.ttf",
+	"NotoSansSymbols2-Regular.ttf",
 }
 
 // CountFaces is how many .ttf and .otf files the top of dir holds (the

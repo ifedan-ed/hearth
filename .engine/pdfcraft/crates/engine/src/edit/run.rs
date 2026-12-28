@@ -107,6 +107,14 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
                 Err(EditError::NotPermitted("filling in form fields"))
             }
         }
+        // What was typed is stored already, under a permission to comment or to fill in.
+        Edit::DrawTyped { .. } => {
+            if p.annotate() || p.fill_forms() {
+                Ok(())
+            } else {
+                Err(EditError::NotPermitted("comments"))
+            }
+        }
         Edit::Protect(_) | Edit::RemoveProtection => {
             if unrestricted(p) {
                 Ok(())
@@ -726,6 +734,10 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         }
         Edit::EraseInk { page, index, path, radius } => {
             pdfcraft_annot::erase_ink(doc, *page, *index, path, *radius, &cx.meta())?;
+        }
+        Edit::DrawTyped { flag_new } => {
+            pdfcraft_annot::draw_undrawn_text_boxes(doc)?;
+            pdfcraft_forms::draw_undrawn_values(doc, *flag_new)?;
         }
         Edit::FixHairlines { pages, settings } => {
             let fixed = pdfcraft_edit::fix_hairlines(doc, pages, settings)?;

@@ -10,7 +10,7 @@ import { mdiTune } from '../glyphs'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import type { LayoutProps } from '../load'
-import { daysOff, dueDate, FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, useUpload } from '../parts'
+import { daysOff, dueDate, FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, isGuest, longDate, setHomeZone, Slot, useUpload } from '../parts'
 import './today.css'
 
 // The question "Summarise my day" puts to the Copilot.
@@ -27,7 +27,7 @@ export function counted(data: LayoutProps['data'], unread: number, now = new Dat
 export default function TodayLayout({ boot, data, sections, steps, reload, customize }: LayoutProps) {
   // Dates and times in the person's Hearth zone (parts.tsx).
   setHomeZone(data.zone)
-  const upload = useUpload(reload)
+  const upload = useUpload(reload, !isGuest(boot))
   const now = new Date()
   const slot = (name: string) => <Slot name={name} sections={sections} boot={boot} data={data} reload={reload} />
   return (
@@ -46,7 +46,7 @@ export default function TodayLayout({ boot, data, sections, steps, reload, custo
         {upload.field}
         {upload.overlay}
         <div className="hmc-grid">
-          <div className="hmc-col">{fresh(steps, data) && <div className="hmc-card" data-surface="card"><FirstSteps steps={steps} data={data} title="Start here" pick={upload.pick} /></div>}{slot('lead')}</div>
+          <div className="hmc-col">{fresh(boot, steps, data) && <div className="hmc-card" data-surface="card"><FirstSteps steps={steps} data={data} title="Start here" pick={upload.pick} /></div>}{slot('lead')}</div>
           <div className="hmc-col">{slot('mid')}</div>
           <div className="hmc-col">{slot('side')}</div>
         </div>

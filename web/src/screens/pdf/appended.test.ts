@@ -1,7 +1,7 @@
 // What a save sends (appended.ts): only what pdf.js added after the
 // file's own bytes, and the whole file when it was written anew.
 import { describe, expect, it } from 'vitest'
-import { appended } from './appended'
+import { appended, beyondLatin } from './appended'
 
 const bytes = (s: string) => new TextEncoder().encode(s)
 
@@ -30,5 +30,14 @@ describe('appended', () => {
     expect(appended(big, shifted)).toBeNull()
     saved[4097] ^= 1
     expect(appended(big, saved)).toBeNull()
+  })
+})
+
+describe('beyondLatin', () => {
+  it('finds typed letters pdf.js stores without drawing, in boxes and fields', () => {
+    expect(beyondLatin([{ value: 'plain é' }, { value: true }, { outlines: [] }, null])).toBe(false)
+    expect(beyondLatin(undefined)).toBe(false)
+    expect(beyondLatin([{ value: 'plain' }, { value: 'Check ✓' }])).toBe(true)
+    expect(beyondLatin([{ value: ['one', 'Привет'] }])).toBe(true)
   })
 })

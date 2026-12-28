@@ -42,6 +42,9 @@ type PDFDoc struct {
 	// back to the version before it (Service.Undo); absent when the edit
 	// had to rewrite the file in full.
 	Undo *PDFUndo `json:"undo,omitempty"`
+	// MissingLetters, after a Save of typed text, are the letters no font
+	// here has, each once: the file keeps them, and shows ? for each.
+	MissingLetters string `json:"missingLetters,omitempty"`
 }
 
 // PDFUndo names the version before an edit by what it was: the first
@@ -183,10 +186,16 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (PDFInfo, er
 // book sends a few kilobytes, not the book again. appendAt must be the
 // file's present size (the version the page has, etag). Such a save is
 // an undoable step like an Edit's: its Undo is that prefix.
-func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, appendAt int64, body io.Reader) (PDFDoc, error) {
+//
+// letters says that what was typed has letters past Western European
+// ones, which pdf.js stores without drawing them (saveTyped).
+func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, appendAt int64, letters bool, body io.Reader) (PDFDoc, error) {
 	n, err := s.editable(ctx, u, id, etag)
 	if err != nil {
 		return PDFDoc{}, err
+	}
+	if letters {
+		return s.saveTyped(ctx, u, n, appendAt, body)
 	}
 	if appendAt != 0 {
 		return s.saveAppended(ctx, u, n, appendAt, body)
@@ -237,6 +246,76 @@ func (s *Service) saveAppended(ctx context.Context, u files.User, n files.Node, 
 	d := s.doc(ctx, u, out)
 	d.Undo = &PDFUndo{Length: n.Size, Hash: hex.EncodeToString(h.Sum(nil))}
 	return d, nil
+}
+
+// saveTyped is Save for text the PDF standard fonts have no letters for
+// (日本, Привет, a tick mark, Yoruba): pdf.js writes such a text box or
+// field without an appearance and leaves drawing it to each program, most
+// of which lose those letters. The engine draws them, with its fonts
+// embedded, before the one new version is written.
+func (s *Service) saveTyped(ctx context.Context, u files.User, n files.Node, appendAt int64, body io.Reader) (PDFDoc, error) {
+	if appendAt != 0 && appendAt != n.Size {
+		return PDFDoc{}, ErrAppendAt
+	}
+	j, err := s.job()
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return PDFDoc{}, err
+	}
+	// flagNew: the flag that asks every program to draw the form's fields
+	// itself is pdf.js's own, for the fields it could not draw; else the
+	// form had it.
+	flagNew := false
+	if appendAt != 0 {
+		added, err := io.ReadAll(atMost(body, MaxInput))
+		if err != nil {
+			return PDFDoc{}, err
+		}
+		if len(added) == 0 {
+			return PDFDoc{}, ErrNoChange
+		}
+		flagNew = bytes.Contains(added, []byte("/NeedAppearances true"))
+		in, err := j.Open("in.pdf")
+		if err != nil {
+			return PDFDoc{}, err
+		}
+		defer in.Close()
+		body = io.MultiReader(in, bytes.NewReader(added))
+	}
+	// Only a PDF replaces a PDF: the first bytes say so.
+	head := make([]byte, 5)
+	k, _ := io.ReadFull(body, head)
+	if string(head[:k]) != "%PDF-" {
+		return PDFDoc{}, ErrNotPDF
+	}
+	if err := j.Put("typed.pdf", io.MultiReader(bytes.NewReader(head), body), MaxInput); err != nil {
+		return PDFDoc{}, err
+	}
+	var drawn struct {
+		Drawn   int    `json:"drawn"`
+		Missing string `json:"missing"`
+	}
+	rep, err := run(ctx, j, step("doc_open", map[string]any{"path": "typed.pdf"}), step("doc_draw_typed", map[string]any{"doc": 1, "flag_new": flagNew}), saveStep("out.pdf"))
+	if err == nil {
+		err = rep.First(1, &drawn)
+	}
+	out := "out.pdf"
+	if ctx.Err() != nil {
+		return PDFDoc{}, ctx.Err()
+	}
+	if err != nil {
+		// What was typed is kept all the same, as pdf.js wrote it.
+		s.log.Warn("pdf: typed text not drawn", "file", n.ID, "err", err)
+	}
+	if err != nil || drawn.Drawn == 0 {
+		out = "typed.pdf"
+	}
+	d, err := s.keepStep(ctx, u, j, n, out)
+	d.MissingLetters = drawn.Missing
+	return d, err
 }
 
 // atMost reads r, failing with ErrTooLarge once more than limit bytes
@@ -460,10 +539,10 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 			return PDFDoc{}, err
 		}
 	}
-	return s.keepStep(ctx, u, j, n)
+	return s.keepStep(ctx, u, j, n, "out.pdf")
 }
 
-// keepStep stores the job's out.pdf, made from in.pdf (n's content), as
+// keepStep stores the job's file name (out.pdf), made from in.pdf (n's content), as
 // n's next version and answers it with the way back (Undo):
 //
 //   - an incremental update (out begins with in byte for byte) goes back
@@ -475,15 +554,15 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 //   - out the same as in (a flatten with nothing to flatten) is no
 //     change: nothing is written, and the version stays as it was, so
 //     the screen's undo steps stay as they were.
-func (s *Service) keepStep(ctx context.Context, u files.User, j *pdfengine.Job, n files.Node) (PDFDoc, error) {
-	undo, same, err := undoOf(j, "in.pdf", "out.pdf")
+func (s *Service) keepStep(ctx context.Context, u files.User, j *pdfengine.Job, n files.Node, name string) (PDFDoc, error) {
+	undo, same, err := undoOf(j, "in.pdf", name)
 	if err != nil {
 		return PDFDoc{}, err
 	}
 	if same {
 		return s.doc(ctx, u, n), nil
 	}
-	out, err := s.writeBack(ctx, u, j, "out.pdf", n)
+	out, err := s.writeBack(ctx, u, j, name, n)
 	if err != nil {
 		return PDFDoc{}, err
 	}
@@ -1088,6 +1167,11 @@ func opStep(i int, op PDFOp, author string, other otherFile) (pdfengine.Step, er
 		a["page"], a["path"] = op.Page, name
 		if len(op.Rect) == 4 {
 			a["rect"] = op.Rect
+			// A signature drawn or typed in the browser (Fill & Sign) keeps
+			// its shape in the box, as the page showed it.
+			if len(op.PNG) > 0 {
+				a["rect"] = pdfengine.FitPNG(op.PNG, op.Rect)
+			}
 		}
 		return step("page_add_image", a), nil
 	case "add_field":

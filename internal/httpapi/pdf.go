@@ -52,6 +52,9 @@ type pdfSaveInput struct {
 	// Append: the body is only what comes after the file's present bytes
 	// (pdf.js's incremental update), which number this many.
 	Append int64 `query:"append" minimum:"0" doc:"The body is what follows the file's present bytes, this many (an incremental update)"`
+	// Letters: a text box or field holds letters the PDF standard fonts
+	// lack; the server draws them (pdfops Save).
+	Letters bool `query:"letters" doc:"What was typed has letters past Western European ones: draw them with embedded fonts"`
 	streamBody
 }
 
@@ -296,7 +299,7 @@ func (s *Server) registerPDF() {
 		})
 	register(s, op("pdf-save", http.MethodPut, "/pdf/{id}/content", "Save the PDF the browser wrote (comments, drawings, form values) as a new version"), Browser,
 		func(ctx context.Context, in *pdfSaveInput) (*pdfDocOutput, error) {
-			d, err := t.Save(ctx, fuser(principal(ctx)), in.FileID, in.ETag, in.Append, in.body)
+			d, err := t.Save(ctx, fuser(principal(ctx)), in.FileID, in.ETag, in.Append, in.Letters, in.body)
 			return &pdfDocOutput{Body: d}, err
 		})
 	register(s, op("pdf-copy", http.MethodPost, "/pdf/{id}/copy", "Copy the PDF as it was loaded to a new file next to it, to go on in"), Browser,

@@ -205,6 +205,26 @@ impl FaceSet {
         Err(TextError::Undrawable(g.chars().find(|c| !ignorable(*c)).unwrap_or('\u{fffd}')))
     }
 
+    /// Every character of `text` no face can draw, each once, in the order they come: what to tell
+    /// the person who typed it. Line breaks and characters that draw nothing are not counted.
+    pub fn missing(&self, text: &str) -> String {
+        let mut out = String::new();
+        for g in text.graphemes(true).filter(|g| !g.chars().all(|c| matches!(c, '\n' | '\r') || ignorable(c))) {
+            if self.face_for(g).is_ok() {
+                continue;
+            }
+            let alone = |c: char| ignorable(c) || self.face_for(c.encode_utf8(&mut [0; 4])).is_ok();
+            // A letter and a mark that no one face has together: both are named.
+            let all = g.chars().all(alone);
+            for c in g.chars().filter(|c| !ignorable(*c) && (all || !alone(*c))) {
+                if !out.contains(c) {
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
     fn face(&self, i: usize) -> Result<&Face, TextError> {
         self.slots.get(i).ok_or_else(|| TextError::Font("no such face".into()))?.face().map_err(TextError::Font)
     }
@@ -406,6 +426,8 @@ pub struct UnicodeWriter<'a> {
     tags: HashMap<usize, String>,
     /// Names already taken in the resources the fonts go into.
     taken: Vec<String>,
+    /// A cluster no face has is drawn as `?` instead of refused ([`Self::standing_in`]).
+    stand_in: bool,
 }
 
 impl<'a> UnicodeWriter<'a> {
@@ -425,7 +447,17 @@ impl<'a> UnicodeWriter<'a> {
             codes: HashMap::new(),
             tags: HashMap::new(),
             taken: taken.iter().map(|s| s.to_string()).collect(),
+            stand_in: false,
         }
+    }
+
+    /// The writer drawing `?` for each grapheme cluster no face has, instead of refusing the line:
+    /// for text already stored (a form field's value, a text box), whose other letters must not be
+    /// lost with it. The `?` still copies as what was typed. [`FaceSet::missing`] says which
+    /// letters those are, for the caller to report.
+    pub fn standing_in(mut self) -> Self {
+        self.stand_in = true;
+        self
     }
 
     /// Check that every character of `text` can be drawn, without laying anything out: the first
@@ -459,7 +491,7 @@ impl<'a> UnicodeWriter<'a> {
         if self.chars > self.limit.saturating_mul(4) || line.chars().count() > self.limit {
             return Err(TextError::TooLong);
         }
-        let shaped = shape_line(self.set, line, rtl)?;
+        let shaped = shape_line(self.set, line, rtl, self.stand_in)?;
         self.cache.insert((line.to_string(), rtl), shaped.clone());
         Ok(shaped)
     }
@@ -715,7 +747,8 @@ fn inline_dict(doc: &Document, d: &Dict, depth: usize) -> Dict {
 
 /// Lay out one line: directional runs in drawing order, each split into face runs and shaped.
 /// `base` is the paragraph's direction; `None` takes the line's own.
-fn shape_line(set: &FaceSet, line: &str, base: Option<bool>) -> Result<ShapedLine, TextError> {
+/// With `stand_in`, a cluster no face has is a `?` of the first face that has one.
+fn shape_line(set: &FaceSet, line: &str, base: Option<bool>, stand_in: bool) -> Result<ShapedLine, TextError> {
     let rtl = base.unwrap_or_else(|| right_to_left(line));
     let mut glyphs = Vec::new();
     let mut x = 0.0;
@@ -728,7 +761,7 @@ fn shape_line(set: &FaceSet, line: &str, base: Option<bool>) -> Result<ShapedLin
     let clusters: Vec<(usize, bool)> = line.grapheme_indices(true).map(|(at, g)| (at, g == " ")).collect();
     for run in runs {
         let run_rtl = levels.get(run.start).is_some_and(Level::is_rtl);
-        let mut pieces = face_runs(set, line, run)?;
+        let mut pieces = face_runs(set, line, run, stand_in)?;
         // A right-to-left run is drawn from its logical end: its face runs too.
         if run_rtl {
             pieces.reverse();
@@ -736,7 +769,10 @@ fn shape_line(set: &FaceSet, line: &str, base: Option<bool>) -> Result<ShapedLin
         for (face, range) in pieces {
             let first = glyphs.len();
             let start = range.start;
-            shape_run(set.face(face)?, face, line, range, run_rtl, &mut x, &mut glyphs)?;
+            match face {
+                Some(face) => shape_run(set.face(face)?, face, line, range, run_rtl, &mut x, &mut glyphs)?,
+                None => stand_in_run(set, line, range, run_rtl, &mut x, &mut glyphs)?,
+            }
             for g in glyphs.iter_mut().skip(first) {
                 // `grapheme` holds the glyph's byte offset in the run (its HarfRust cluster) until here.
                 let at = start + g.grapheme;
@@ -751,20 +787,27 @@ fn shape_line(set: &FaceSet, line: &str, base: Option<bool>) -> Result<ShapedLin
     Ok(ShapedLine { glyphs, advance: x, rtl, text: line.to_string() })
 }
 
+/// A stretch of a line and the face that draws it; `None` where no face does.
+type FaceRun = (Option<usize>, Range<usize>);
+
 /// `range` of `line` (one directional run) split into runs of one face each, in logical order.
-fn face_runs(set: &FaceSet, line: &str, range: Range<usize>) -> Result<Vec<(usize, Range<usize>)>, TextError> {
+/// With `stand_in`, clusters no face has are runs without a face; else they are refused.
+fn face_runs(set: &FaceSet, line: &str, range: Range<usize>, stand_in: bool) -> Result<Vec<FaceRun>, TextError> {
     let text = line.get(range.clone()).unwrap_or_default();
-    let mut out: Vec<(usize, Range<usize>)> = Vec::new();
+    let mut out: Vec<FaceRun> = Vec::new();
     for (at, g) in text.grapheme_indices(true) {
         let start = range.start + at;
         let end = start + g.len();
         let letter = g.chars().any(char::is_alphabetic);
         // Neither letters nor emoji: stay with the face before when it has the grapheme.
-        let prev = out.last().map(|(f, _)| *f);
+        let prev = out.last().and_then(|(f, _)| *f);
         let face = match prev {
-            Some(f) if !letter && set.face(f).is_ok_and(|face| g.chars().all(|c| ignorable(c) || face.has(c))) => f,
-            _ if g.chars().all(ignorable) => prev.unwrap_or(0),
-            _ => set.face_for(g)?,
+            Some(f) if !letter && set.face(f).is_ok_and(|face| g.chars().all(|c| ignorable(c) || face.has(c))) => Some(f),
+            _ if g.chars().all(ignorable) => Some(prev.unwrap_or(0)),
+            _ => match set.face_for(g) {
+                Err(TextError::Undrawable(_)) if stand_in => None,
+                found => Some(found?),
+            },
         };
         match out.last_mut() {
             Some((f, r)) if *f == face => r.end = end,
@@ -772,6 +815,25 @@ fn face_runs(set: &FaceSet, line: &str, range: Range<usize>) -> Result<Vec<(usiz
         }
     }
     Ok(out)
+}
+
+/// A `?` for each grapheme cluster of `line[range]`, which no face has, at pen `x` (ems); each
+/// stands for its cluster as typed.
+fn stand_in_run(set: &FaceSet, line: &str, range: Range<usize>, rtl: bool, x: &mut f64, out: &mut Vec<Placed>) -> Result<(), TextError> {
+    let index = set.face_for("?")?;
+    let face = set.face(index)?;
+    let gid = face.font.charmap().map('?').and_then(|g| u16::try_from(g.to_u32()).ok()).ok_or(TextError::Undrawable('?'))?;
+    let advance = face.width(gid) / 1000.0;
+    let mut clusters: Vec<(usize, &str)> = line.get(range).unwrap_or_default().grapheme_indices(true).collect();
+    if rtl {
+        clusters.reverse();
+    }
+    for (at, g) in clusters {
+        let text = if rtl { g.chars().rev().collect() } else { g.to_string() };
+        out.push(Placed { face: index, gid, text, x: *x, y: 0.0, grapheme: at, space: false, rtl });
+        *x += advance;
+    }
+    Ok(())
 }
 
 /// Shape `line[range]` in one face and direction, appending its glyphs at pen `x` (ems).

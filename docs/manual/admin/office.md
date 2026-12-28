@@ -71,12 +71,13 @@ The two settings:
   to the container user, 65532.
 - `OFFICE_JWT_SECRET` is the engine's `JWT_SECRET`, the same value, at
   least 32 characters (`openssl rand -hex 32`). Hearth signs Convert to
-  PDF's requests with it, and the save of an open document before it is
-  sent.
+  PDF's requests with it, the save of an open document before it is sent,
+  and the addresses of files chosen in the editor for Mail Merge and
+  Compare.
 
 > Note: Without `OFFICE_JWT_SECRET`, Office still edits but does not
-> convert to PDF, and a document being edited cannot be sent from the
-> editor.
+> convert to PDF, a document being edited cannot be sent from the editor,
+> and Mail Merge and Compare do not offer files from Hearth.
 
 ### Configuring the proxy for the engine
 

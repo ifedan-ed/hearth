@@ -16,7 +16,6 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Loading } from '../../ui/ui'
 import type { OfficeSession } from './api'
-import { kindOf } from './prime'
 import type { Claimed } from './standby'
 import { officeExit, type ExitState } from './closing'
 import type { Asked } from './FromHearth'
@@ -54,12 +53,8 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
   const [kept, setKept] = useState(!!standby)
   // The editor's window, whichever frame holds it.
   const editor = () => (kept && standby ? standby.frame : own.current)?.contentWindow
-  const post = (id: string, values: Record<string, unknown> = {}) => {
-    // The engine's spreadsheet editor stops with an error when it is given
-    // the keyboard back (mended in its change 26).
-    if (id === 'Grab_Focus' && kindOf(session.name) === 'cell') return
+  const post = (id: string, values: Record<string, unknown> = {}) =>
     editor()?.postMessage(JSON.stringify({ MessageId: id, SendTime: Date.now(), Values: values }), session.engineOrigin)
-  }
   const [loadedIn, setLoadedIn] = useState<number | null>(null)
   const [slow, setSlow] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -131,6 +126,10 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
           break
         case 'Hearth_RequestFileLink':
           if (addins) setAsked({ what: 'link' })
+          break
+        // The list of a mail merge, or a document to compare with.
+        case 'Hearth_RequestFile':
+          if (addins) setAsked({ what: 'file', kind: m.Values?.Kind === 'spreadsheet' ? 'spreadsheet' : 'document', use: String(m.Values?.For) })
           break
         case 'File_Rename':
           if (typeof m.Values?.NewName === 'string') h.onRename?.(m.Values.NewName)
@@ -252,7 +251,7 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
             setAsked(null)
             // The keyboard goes back to the document. An engine that does not
             // say whether it takes several fails on this in spreadsheets.
-            if (asked.what === 'link' || asked.multiple !== undefined) post('Grab_Focus')
+            if (asked.what !== 'picture' || asked.multiple !== undefined) post('Grab_Focus')
           }} />
         </Suspense>
       )}

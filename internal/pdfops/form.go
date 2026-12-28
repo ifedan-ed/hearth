@@ -295,7 +295,7 @@ func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag str
 	if err := fillJob(ctx, j, values); err != nil {
 		return PDFDoc{}, err
 	}
-	return s.keepStep(ctx, u, j, n)
+	return s.keepStep(ctx, u, j, n, "out.pdf")
 }
 
 // fillJob fills the job's in.pdf into out.pdf (FillForm's work, and the

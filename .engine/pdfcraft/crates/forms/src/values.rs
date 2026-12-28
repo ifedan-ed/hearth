@@ -654,6 +654,11 @@ pub(crate) fn merged_appearance(doc: &Document, widget: ObjRef, fresh: &Dict) ->
     apd
 }
 
+/// Draw `found` (text and choice fields) from the values they hold.
+pub(crate) fn redraw_values(doc: &mut Document, found: &[Field]) -> Result<(), FormError> {
+    found.iter().try_for_each(|f| redraw(doc, f, &f.value, &mut NoScripts))
+}
+
 /// Regenerate the normal appearance of every widget of a text or choice field.
 fn redraw(doc: &mut Document, f: &Field, values: &[String], scripts: &mut dyn Scripts) -> Result<(), FormError> {
     let shown = match values {

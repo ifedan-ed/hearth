@@ -12,7 +12,7 @@ import { mdiTune } from '../glyphs'
 import { device } from '../../lib/format'
 import { Link } from '../../lib/router'
 import type { LayoutProps } from '../load'
-import { bytes, FileMenus, FirstSteps, fresh, Glyph, kindNames, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
+import { bytes, FileMenus, FirstSteps, fresh, Glyph, isGuest, kindNames, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
 import './overview.css'
 
 // A guest's way to a full account, under the rest (Settings, Account).
@@ -22,16 +22,17 @@ export default function OverviewLayout({ boot, data, sections, steps, reload, cu
   // Dates and times in the person's Hearth zone (parts.tsx).
   setHomeZone(data.zone)
   const me = boot.user!
-  const upload = useUpload(reload, !embedded, data.uploadFolder)
-  const isNew = fresh(steps, data)
-  const st = data.storage, sh = data.sharing, devices = data.devices
+  const guest = isGuest(boot)
+  const upload = useUpload(reload, !embedded && !guest, data.uploadFolder)
+  const isNew = fresh(boot, steps, data)
+  const st = data.storage, sh = guest ? undefined : data.sharing, devices = data.devices
   const pct = st && st.limit > 0 ? Math.round((st.used / st.limit) * 100) : null
   const files = st?.kinds.reduce((n, k) => n + k.files, 0) ?? 0
   // A new account sees its first steps and what is already true, not a
   // page of empty panels: only the sections with something in them.
   const has: Record<string, boolean> = { storage: !!st && st.used > 0, activity: !!data.activity?.length, sharing: !!sh?.newest.length, devices: true,
     'upcoming-events': !!data.events?.length, tasks: !!data.tasks?.length, teams: !!data.teams?.length }
-  const shown = (isNew ? sections.filter((s) => has[s.id] ?? true) : sections).filter((s) => !embedded || s.id !== 'devices')
+  const shown = (isNew ? sections.filter((s) => has[s.id] ?? true) : sections).filter((s) => !(embedded && s.id === 'devices') && !(guest && s.id === 'sharing'))
   return (
     <FileMenus reload={reload}>
     <div className={`hm hmb${embedded ? ' embedded' : ''}`} {...upload.area}>
@@ -39,7 +40,7 @@ export default function OverviewLayout({ boot, data, sections, steps, reload, cu
         {!embedded && <>
           <header className="hmb-top">
             <div><h1>Overview</h1><p className="hm-sub">{me.displayName || me.username}{me.email ? ` · ${me.email}` : ''}</p></div>
-            <UploadButton upload={upload} />
+            {!guest && <UploadButton upload={upload} />}
             <button type="button" className="hm-icon-btn" aria-label="Customize" onClick={customize}><Glyph d={mdiTune} /></button>
           </header>
           {upload.field}

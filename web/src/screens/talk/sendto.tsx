@@ -6,6 +6,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Button, Dialog, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { reached } from '../files/fapi'
 import { sendDeviceFile } from './attach'
 import { Chats } from './forward'
 import { open, useTalk, wire, type Room } from './store'
@@ -20,7 +21,7 @@ export function ChatSend({ title, send, onClose, children, only }: { title: stri
     void open(currentBoot()?.user?.id ?? 0)
   }, [])
   const go = useAction(async (r: Room) => {
-    await send(r)
+    try { await send(r) } catch (e) { throw reached(e) }
     toast(`Sent to ${roomName(r)}`)
     onClose()
   })

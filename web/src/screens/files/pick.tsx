@@ -9,7 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { arraySource, SelectBox, useSelection } from '../../ui/selection'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Loading } from '../../ui/ui'
-import { can, filesApi, P, type Item } from './fapi'
+import { can, filesApi, P, reached, type Item } from './fapi'
 import { FileTile } from './FileIcon'
 import { folderWords, parent } from './paths'
 import { PickSearchField, useNameSearch } from './PickSearch'
@@ -31,7 +31,7 @@ export function useFolder(path: string) {
       setItems(list)
       setWritable(can(r.folder, P.create))
       setError(null)
-    }, (e) => !gone && setError(e))
+    }, (e) => !gone && setError(reached(e)))
     return () => { gone = true }
   }, [path])
   return { items, writable, error }

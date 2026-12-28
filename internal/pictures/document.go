@@ -1,7 +1,12 @@
 package pictures
 
 import (
+	"bytes"
 	"context"
+	"image"
+	_ "image/gif" // the kinds readable knows
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"strings"
 
@@ -20,6 +25,13 @@ const svgDocumentWidth = 2048
 
 // ErrSealed refuses a picture the server cannot read.
 var ErrSealed = fault.Invalid("sealed_picture", "This picture is in an end-to-end encrypted folder, so it cannot be put in a document")
+
+// readable says whether b begins as a JPEG, PNG or GIF does.
+func readable(b []byte) bool {
+	// Other packages teach image more kinds (WebP).
+	_, kind, _ := image.DecodeConfig(bytes.NewReader(b))
+	return kind == "jpeg" || kind == "png" || kind == "gif"
+}
 
 // ForDocument is a picture's bytes and type as every office program shows
 // them: a JPEG, PNG or GIF as it is, anything else (HEIC, WebP, AVIF,
@@ -44,7 +56,12 @@ func (s *Service) ForDocument(ctx context.Context, u files.User, n files.Node) (
 		if err == nil && len(b) > MaxDocumentBytes {
 			err = files.ErrPrecondition
 		}
-		return b, mime, err
+		if err != nil || readable(b) {
+			return b, mime, err
+		}
+		// Not what its name says: the picture engine finds out what it is,
+		// or refuses it in words, where the editor would warn on its own
+		// (a spreadsheet twice).
 	}
 	if !s.Enabled() {
 		return nil, "", imageops.ErrOff

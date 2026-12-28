@@ -105,7 +105,7 @@ export function withParts(b: Buffer, change: Record<string, (text: string) => st
 
 // zip writes files as a zip: each entry's local header and deflated
 // bytes, then the central directory and its end record.
-function zip(files: { name: string; data: Buffer }[]): Buffer {
+export function zip(files: { name: string; data: Buffer }[]): Buffer {
   const parts: Buffer[] = [], central: Buffer[] = []
   let offset = 0
   for (const f of files) {

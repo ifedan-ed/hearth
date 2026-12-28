@@ -13,9 +13,10 @@ import './pick.css'
  * link uploads, the PDF tools. New folder (NewFolder.tsx) makes one in the
  * folder shown, where one may add, and opens it, so it is the one picked.
  * `extra` is shown above the buttons (Save all's "Always save from this
- * sender here").
+ * sender here"). `failed` is why the folder picked could not be used; one
+ * reason shows at a time, the folder's own first.
  */
-export function PickFolder({ title, action, start = '/', onClose, onPick, extra }: { title: string; action: string; start?: string; onClose: () => void; onPick: (folder: string) => void; extra?: ReactNode }) {
+export function PickFolder({ title, action, start = '/', onClose, onPick, extra, failed }: { title: string; action: string; start?: string; onClose: () => void; onPick: (folder: string) => void; extra?: ReactNode; failed?: unknown }) {
   const [path, setPath] = useState(start)
   const [naming, setNaming] = useState(false)
   const { items, writable, error } = useFolder(path)
@@ -23,9 +24,9 @@ export function PickFolder({ title, action, start = '/', onClose, onPick, extra 
   return (
     <Dialog open title={title} onClose={onClose}>
       <Crumbs path={path} go={setPath} className="pick-crumbs" />
-      <ErrorText error={error} />
+      <ErrorText error={error ?? failed} />
       <ul className="pick pick-folders" aria-label="Folders">
-        {folders === null ? <li className="pick-line"><Loading /></li> : folders.length === 0 ? <li className="muted pick-line">No folders inside</li> : folders.map((it) => (
+        {folders === null ? !error && <li className="pick-line"><Loading /></li> : folders.length === 0 ? <li className="muted pick-line">No folders inside</li> : folders.map((it) => (
           <li key={it.path}><button type="button" className="pick-row" onClick={() => setPath(it.path)}><Icon name="folder" size={20} /><span className="pick-name">{it.name}</span><Icon name="chevron" size={16} /></button></li>
         ))}
       </ul>

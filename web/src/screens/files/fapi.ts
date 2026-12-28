@@ -1,5 +1,5 @@
 // The Files API as the screens use it.
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 
 export type Item = Schemas['FileItem']
 export type Quota = Schemas['Quota']
@@ -65,6 +65,11 @@ export const urls = {
 
 // download starts a download without leaving the page (lib/download.ts).
 export { download } from '../../lib/download'
+
+/** What to say of a request that failed: the server's words, or that it
+ *  was not reached: fetch then rejects with a TypeError, in each browser's
+ *  words ("Failed to fetch", "Load failed", "NetworkError when…"). */
+export const reached = (e: unknown) => (e instanceof TypeError && /fetch|load failed|network/i.test(e.message) ? new ApiError(0, 'network', 'No connection') : e)
 
 // Permission bits (as the server's files.Perm).
 export const P = { read: 1, update: 2, create: 4, delete: 8, share: 16 }

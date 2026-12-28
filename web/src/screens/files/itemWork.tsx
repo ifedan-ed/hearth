@@ -179,8 +179,8 @@ export function useItemWork(host: ItemHost) {
     // (Browser.tsx, ?select=).
     { label: 'Open in folder', icon: 'folder', hidden: host.dir !== undefined, run: () => withNow([it], ([x]) => navigate(`${routeOf(parent(x.path))}?select=${x.id}`)) },
     { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
-    // On a phone the row has no Share button of its own.
-    { label: 'Share', icon: 'userPlus', run: () => pane(it, 'sharing') },
+    // On a phone the row has no Share button of its own. Guests share nothing.
+    { label: 'Share', icon: 'userPlus', hidden: currentBoot()?.user?.kind === 'guest', run: () => pane(it, 'sharing') },
     { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
     { label: 'Tags', icon: 'tag', run: () => pane(it, 'tags') },
     { label: 'Details', icon: 'info', run: () => pane(it) },

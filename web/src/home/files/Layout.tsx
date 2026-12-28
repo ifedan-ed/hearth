@@ -6,13 +6,14 @@
 // column, under the files on a phone.
 import { mdiCloudUploadOutline, mdiTune } from '../glyphs'
 import type { LayoutProps } from '../load'
-import { FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
+import { FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, isGuest, longDate, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
 import './files.css'
 
 export default function FilesLayout({ boot, data, sections, steps, reload, customize }: LayoutProps) {
   // Dates and times in the person's Hearth zone (parts.tsx).
   setHomeZone(data.zone)
-  const upload = useUpload(reload, true, data.uploadFolder)
+  const guest = isGuest(boot)
+  const upload = useUpload(reload, !guest, data.uploadFolder)
   const slot = (name: string) => <Slot name={name} sections={sections} boot={boot} data={data} reload={reload} />
   return (
     <FileMenus reload={reload}>
@@ -22,15 +23,15 @@ export default function FilesLayout({ boot, data, sections, steps, reload, custo
           <div><h1>{greeting()}, {firstName(boot)}</h1><p className="hm-sub">{longDate(new Date())}</p></div>
           <button type="button" className="hm-icon-btn" aria-label="Customize" onClick={customize}><Glyph d={mdiTune} /></button>
         </header>
-        <div className="hm-actions hma-actions">
+        {!guest && <div className="hm-actions hma-actions">
           <UploadButton upload={upload} />
-        </div>
+        </div>}
         {upload.field}
         {upload.overlay}
         <div className="hma-cols">
           <div className="hma-main">
-            {fresh(steps, data) && <FirstSteps steps={steps} data={data} title="Get started" pick={upload.pick} />}
-            {!data.recentFiles?.length && !data.started.files && (
+            {fresh(boot, steps, data) && <FirstSteps steps={steps} data={data} title="Get started" pick={upload.pick} />}
+            {!guest && !data.recentFiles?.length && !data.started.files && (
               <button type="button" className={`hma-drop${upload.over ? ' over' : ''}`} onClick={upload.pick}>
                 <Glyph d={mdiCloudUploadOutline} size={40} />
                 <span className="hm-name">Drop files here</span>

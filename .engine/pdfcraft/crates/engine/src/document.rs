@@ -185,6 +185,8 @@ pub struct TextNotice {
     /// The page (0-based) of the comment or of the field's widget.
     pub page: usize,
     pub ch: char,
+    /// Every character of its text that no font at hand can draw, `ch` among them, each once.
+    pub letters: String,
     /// Other PDF viewers redraw it from the stored text (a form field, with `/NeedAppearances`
     /// set); otherwise the `?` shows in every viewer.
     pub redrawn_elsewhere: bool,
@@ -231,7 +233,7 @@ impl std::fmt::Display for TextNotice {
 pub(crate) fn undrawn_notices(prev: &pdfcraft_cos::Document, next: &pdfcraft_cos::Document) -> Vec<TextNotice> {
     let Ok(pages) = pdfcraft_annot::page_refs(next) else { return Vec::new() };
     let redrawn_elsewhere = pdfcraft_forms::need_appearances(next);
-    let mut names: Option<std::collections::HashMap<pdfcraft_cos::ObjRef, String>> = None;
+    let mut names: Option<std::collections::HashMap<pdfcraft_cos::ObjRef, (String, String)>> = None;
     let mut out: Vec<TextNotice> = Vec::new();
     for (page, p) in pages.iter().enumerate() {
         let annots = next.get(*p).as_dict().and_then(|d| d.get(b"Annots").cloned()).map(|a| next.resolve(&a));
@@ -248,15 +250,23 @@ pub(crate) fn undrawn_notices(prev: &pdfcraft_cos::Document, next: &pdfcraft_cos
                 let names = names.get_or_insert_with(|| {
                     pdfcraft_forms::fields(next)
                         .into_iter()
-                        .flat_map(|f| f.widgets.iter().map(|w| (w.obj, f.name.clone())).collect::<Vec<_>>())
+                        .flat_map(|f| f.widgets.iter().map(|w| (w.obj, (f.name.clone(), f.value.join("\n")))).collect::<Vec<_>>())
                         .collect()
                 });
                 names.get(&r).cloned().unwrap_or_default()
             });
+            let (field, text) = match field {
+                Some((name, value)) => (Some(name), value),
+                None => (None, d.get(b"Contents").map(|c| next.resolve(c)).and_then(|c| c.as_string().map(|s| s.to_text())).unwrap_or_default()),
+            };
             if field.is_some() && out.iter().any(|n| n.field == field) {
                 continue;
             }
-            out.push(TextNotice { redrawn_elsewhere: redrawn_elsewhere && field.is_some(), field, page, ch });
+            let mut letters = pdfcraft_fonts::unicode_text::faces().missing(&text);
+            if !letters.contains(ch) {
+                letters.insert(0, ch);
+            }
+            out.push(TextNotice { redrawn_elsewhere: redrawn_elsewhere && field.is_some(), field, page, ch, letters });
         }
     }
     out

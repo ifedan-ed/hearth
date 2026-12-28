@@ -56,7 +56,7 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// lacks; then Noto Sans for Hebrew, Devanagari and Chinese, Japanese and
 /// Korean, then Noto Emoji (monochrome). A file is read only when a
 /// character needs it; one that is missing is named in the refusal.
-const FACES: [&str; 7] = [
+const FACES: [&str; 8] = [
     "Inter-Regular.ttf",
     "IBMPlexSansArabic-Regular.ttf",
     "NotoSansArabic-Regular.ttf",
@@ -64,6 +64,7 @@ const FACES: [&str; 7] = [
     "NotoSansDevanagari-Regular.ttf",
     "NotoSansCJKsc-Regular.otf",
     "NotoEmoji.ttf",
+    "NotoSansSymbols2-Regular.ttf",
 ];
 
 /// Make the fonts in `HEARTH_PDF_FONTS` the ones drawn appearances use.

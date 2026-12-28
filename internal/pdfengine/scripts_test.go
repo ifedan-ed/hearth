@@ -1,12 +1,15 @@
 package pdfengine
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf16"
 
 	"hearth/internal/pdfengine/pdftest"
 )
@@ -24,6 +27,7 @@ var scriptTexts = []struct{ name, text string }{
 	{"rtl-digits", "لاغوس 2026 رقم 15"},
 	{"mixed", "سري Ọ̀rọ̀ àṣírí"},
 	{"rtl-devanagari", "محمد किरण"},
+	{"marks", "Check ✓ 日本 Привет ☐ é"},
 }
 
 // TestToolsInEveryScript runs every tool that writes text of its own
@@ -255,4 +259,105 @@ func letters(s string) string {
 	}
 	slices.Sort(r)
 	return string(r)
+}
+
+// typedPDF is a page as pdf.js saves it with a text box and a field that
+// hold text its standard fonts have no letters for: neither is drawn, and
+// the form asks every program to draw its fields itself.
+func typedPDF(text string) []byte {
+	var hex strings.Builder
+	for _, u := range utf16.Encode([]rune(text)) {
+		fmt.Fprintf(&hex, "%04X", u)
+	}
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /DR << /Font << /Helv 6 0 R >> >> /DA (/Helv 12 Tf 0 g) /NeedAppearances true >> >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>",
+		"<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [4 0 R 5 0 R] >>",
+		"<< /Type /Annot /Subtype /FreeText /Rect [72 700 520 720] /F 4 /Border [0 0 0] /Rotate 0 /DA (/Helv 12 Tf 0 g) /Contents <FEFF" + hex.String() + "> >>",
+		"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [72 600 520 624] /F 4 /P 3 0 R /MK << >> /DA (/Helv 12 Tf 0 g) /V <FEFF" + hex.String() + "> >>",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+	}
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.7\n")
+	var at []int
+	for i, o := range objs {
+		at = append(at, b.Len())
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for _, n := range at {
+		fmt.Fprintf(&b, "%010d 00000 n \n", n)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref)
+	return b.Bytes()
+}
+
+// TestTypedTextIsDrawn: a text box and a field pdf.js stored without
+// drawing them are drawn with embedded fonts, as an addition to the file,
+// so Poppler shows both in full (it drew them in Helvetica, without the
+// letters Helvetica lacks). A letter no font here has is named, and takes
+// none of the others with it.
+func TestTypedTextIsDrawn(t *testing.T) {
+	fonts := os.Getenv("TEST_PDF_FONTS")
+	if fonts == "" {
+		t.Skip("TEST_PDF_FONTS not set (typst/fonts)")
+	}
+	e := engine(t, func(c *Config) { c.FontsDir = fonts })
+	files := map[string][]byte{}
+	texts := []string{"plain ক text"}
+	for _, sc := range scriptTexts {
+		texts = append(texts, sc.text)
+	}
+	for _, text := range texts {
+		j := job(t, e)
+		in := typedPDF(text)
+		if err := j.PutBytes("in.pdf", in); err != nil {
+			t.Fatal(err)
+		}
+		rep, err := j.Run(context.Background(), []Step{
+			{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}},
+			{Tool: "doc_draw_typed", Args: map[string]any{"doc": 1, "flag_new": true}},
+			{Tool: "doc_save", Args: map[string]any{"doc": 1, "path": "out.pdf", "full": false}},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		var drawn struct {
+			Drawn   int    `json:"drawn"`
+			Missing string `json:"missing"`
+		}
+		missing := ""
+		if strings.Contains(text, "ক") {
+			missing = "ক"
+		}
+		if err := rep.First(1, &drawn); err != nil || drawn.Drawn != 2 || drawn.Missing != missing {
+			t.Errorf("%s: %+v, %v", text, drawn, err)
+		}
+		out, err := j.ReadFile("out.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(out, in) {
+			t.Errorf("%s: the file was written anew", text)
+		}
+		if len(out)-len(in) > 200<<10 {
+			t.Errorf("%s: %d KB added", text, (len(out)-len(in))>>10)
+		}
+		files[text] = out
+	}
+	for text, r := range pdftest.ReadAll(t, files) {
+		if !r.Clean {
+			t.Errorf("%s: not clean in qpdf or pdfinfo:\n%s", text, r.Strict)
+		}
+		// The box's words, then as many of the field's (Poppler may put a
+		// word of either on a row of its own).
+		words := strings.Fields(r.Poppler)
+		half := len(words) / 2
+		for where, got := range map[string]string{"text box": strings.Join(words[:half], " "), "field": strings.Join(words[half:], " ")} {
+			if !readsAs("poppler", got, text) {
+				t.Errorf("%s: Poppler read %q in the %s", text, got, where)
+			}
+		}
+	}
 }

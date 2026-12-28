@@ -89,6 +89,17 @@ func TestOfficePictureKinds(t *testing.T) {
 		t.Fatal("an SVG's transparent part was filled")
 	}
 
+	// A broken picture is refused here, in words, not sent to the editor;
+	// one with another kind's name goes in as what it is.
+	id2, _ := putPicture(t, c, "/broken.png", []byte("not a picture"))
+	if r := must(t, c.do("GET", fmt.Sprintf("/api/v1/office/pictures/%d", id2), nil), 422); r.body["message"] == "" {
+		t.Fatalf("a broken picture: %v", r.body)
+	}
+	id2, _ = putPicture(t, c, "/webp.png", testPicture(t, "scene.webp"))
+	if _, b := officePicture(t, c, id2); !bytes.HasPrefix(b, []byte("\xff\xd8")) && !bytes.HasPrefix(b, []byte("\x89PNG")) {
+		t.Fatal("a WebP named .png went in as it was")
+	}
+
 	txt, _ := putPicture(t, c, "/a.txt", []byte("hello"))
 	must(t, c.do("GET", fmt.Sprintf("/api/v1/office/pictures/%d", txt), nil), 422)
 	e.user("bob", false, "")

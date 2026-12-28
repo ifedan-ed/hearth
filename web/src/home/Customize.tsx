@@ -4,9 +4,11 @@
 // leaves the person's choice for the others' sections as it was
 // (arrange.ts, saved). Under the sections, the upload folder (Settings,
 // Files, too): its row is a chunk of its own, fetched when Customize
-// opens, and saved with Save.
+// opens, and saved with Save. A guest has no upload folder and shares
+// nothing: neither is listed.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, type Schemas } from '../api/client'
+import { currentBoot } from '../lib/boot'
 import type { HomeSection } from '../shell/modules'
 import { Icon, useMoreIcons } from '../ui/icons'
 import { Button, Dialog, ErrorText, IconButton, Switch, useAction } from '../ui/ui'
@@ -17,13 +19,15 @@ const folderRow = () => import('../screens/files/UploadFolder')
 const UploadFolderRow = lazy(() => folderRow().then((m) => ({ default: m.UploadFolderRow })))
 type Folder = Schemas['UploadFolder']
 
-export function Customize({ sections, custom, onClose, onSaved }: { sections: HomeSection[]; custom: Custom; onClose: () => void; onSaved: (c: Custom) => void }) {
+export function Customize({ sections: all, custom, onClose, onSaved }: { sections: HomeSection[]; custom: Custom; onClose: () => void; onSaved: (c: Custom) => void }) {
+  const guest = currentBoot()?.user?.kind === 'guest'
+  const sections = guest ? all.filter((s) => s.id !== 'sharing') : all
   const [order, setOrder] = useState(() => ordered(sections, custom).map((s) => s.id))
   const [hidden, setHidden] = useState(() => new Set(custom.custom ? custom.hidden : []))
   // The upload folder as it is, and the one chosen here (saved with Save).
   const [folder, setFolder] = useState<Folder | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
-  useEffect(() => { void uploadFolder().then(setFolder, () => {}) }, [])
+  useEffect(() => { if (!guest) void uploadFolder().then(setFolder, () => {}) }, [guest])
   const save = useAction(async () => {
     if (chosen !== null) setUploadFolder(await (await folderRow()).saveUploadFolder(chosen))
     const here = sections.map((s) => s.id)
@@ -60,9 +64,9 @@ export function Customize({ sections, custom, onClose, onSaved }: { sections: Ho
           )
         })}
       </ul>
-      <Suspense fallback={null}>
+      {!guest && <Suspense fallback={null}>
         <UploadFolderRow value={chosen === null ? folder : { id: 0, path: chosen }} onPick={setChosen} />
-      </Suspense>
+      </Suspense>}
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" busy={save.busy} onClick={() => void save.run()}>Save</Button></div>
     </Dialog>

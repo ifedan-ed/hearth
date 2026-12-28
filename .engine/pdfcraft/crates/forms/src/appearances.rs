@@ -1,6 +1,6 @@
 use super::read::{acroform, fields};
 use super::values::merged_appearance;
-use super::{Dict, Document, FieldKind, ObjRef, Object, Widget, appearance, name_bytes};
+use super::{Dict, Document, Field, FieldKind, FormError, ObjRef, Object, Widget, appearance, name_bytes};
 
 /// Whether the form asks viewers to draw its fields' appearances themselves (`/NeedAppearances`).
 pub fn need_appearances(doc: &Document) -> bool {
@@ -103,6 +103,56 @@ pub fn with_field_appearances_cached(doc: &Document, cache: &mut FieldAppearance
         }
     }
     copy
+}
+
+/// The text fields and combo and list boxes whose value a browser's form filler (pdf.js) stored
+/// without drawing it, because the field's font has no letters for it: a widget has no normal
+/// appearance, and the value holds a character past WinAnsiEncoding.
+pub fn undrawn_values(doc: &Document) -> Vec<Field> {
+    let beyond = |f: &Field| f.value.iter().any(|v| !pdfcraft_fonts::fits_win_ansi(&v.replace(['\n', '\r', '\t'], " ")));
+    let undrawn = |w: &Widget| {
+        let widget = doc.get(w.obj);
+        let normal =
+            widget.as_dict().and_then(|d| d.get(b"AP")).and_then(|ap| doc.resolve(ap).as_dict().and_then(|ap| ap.get(b"N").map(|n| doc.resolve(n))));
+        !shows_stream(doc, normal.as_deref(), w.state.as_deref())
+    };
+    fields(doc)
+        .into_iter()
+        .filter(|f| matches!(f.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List) && beyond(f) && f.widgets.iter().any(undrawn))
+        .collect()
+}
+
+/// Draw the [`undrawn_values`] with embedded fonts, and clear `/NeedAppearances`: while it is set,
+/// other viewers draw every field themselves, in fonts of theirs that lose such letters again.
+/// `flag_new`: the filler set that flag itself, for these fields alone. Otherwise the form had it
+/// before, and every field is drawn from its value first, as the flag asks ([`with_field_appearances`]).
+/// Returns how many fields it found to draw; with none nothing changes.
+pub fn draw_undrawn_values(doc: &mut Document, flag_new: bool) -> Result<usize, FormError> {
+    let found = undrawn_values(doc);
+    if found.is_empty() {
+        return Ok(0);
+    }
+    super::values::redraw_values(doc, &found)?;
+    if !need_appearances(doc) {
+        return Ok(found.len());
+    }
+    if !flag_new && let Some(drawn) = with_field_appearances(doc) {
+        *doc = drawn;
+        super::values::redraw_values(doc, &found)?;
+    }
+    let Some(root) = doc.root() else { return Ok(found.len()) };
+    let form = doc.get(root).as_dict().and_then(|c| c.get(b"AcroForm").cloned());
+    match form {
+        Some(Object::Ref(r)) => doc.update_dict(r, |d| {
+            d.remove(b"NeedAppearances");
+        })?,
+        Some(Object::Dict(mut af)) => {
+            af.remove(b"NeedAppearances");
+            doc.update_dict(root, |c| c.set(b"AcroForm".to_vec(), Object::Dict(af)))?;
+        }
+        _ => {}
+    }
+    Ok(found.len())
 }
 
 /// Whether a widget's normal appearance `normal` (`/AP /N`, resolved) gives a stream to draw: the

@@ -48,6 +48,18 @@ type officePictureOutput struct {
 // watermark only: in a document it would leave without one.
 var errViewOnlyPicture = fault.New(403, "view_only", "This picture is shared with you to view only, so it cannot be put in a document")
 
+type officeSourceInput struct {
+	Body struct {
+		FileID int64  `json:"fileId" doc:"The chosen file"`
+		Kind   string `json:"kind" enum:"spreadsheet,document" doc:"What the editor asked for"`
+	}
+}
+
+type officeSourceOutput struct{ Body office.OfficeSource }
+
+// errViewOnlyFile is errViewOnlyPicture for a list or a document.
+var errViewOnlyFile = fault.New(403, "view_only", "This file is shared with you to view only, so it cannot be used in a document")
+
 type officeAdminOutput struct{ Body office.AdminView }
 
 type officeAdminInput struct{ Body office.OfficeSettings }
@@ -62,6 +74,17 @@ type officeNewInput struct{ Body office.NewDocument }
 type officeSaveInput struct {
 	Body struct {
 		File int64 `json:"file" doc:"The document's file id"`
+	}
+}
+
+// officeCopyInput names the tab: the end of its access token.
+type officeCopyInput struct {
+	Session string `path:"session" minLength:"12" maxLength:"12" doc:"The end of the open document's access token"`
+}
+
+type officeCopyOutput struct {
+	Body struct {
+		Copy *office.Copy `json:"copy,omitempty"`
 	}
 }
 
@@ -283,6 +306,32 @@ func (s *Server) registerOffice() {
 			return out, nil
 		})
 
+	// "From Hearth" in the editor's mail merge and Compare: the engine
+	// fetches the file itself (internal/office source.go).
+	register(s, huma.Operation{OperationID: "office-source", Method: http.MethodPost, Path: "/office/sources", Tags: tags,
+		Summary: "Let the editor fetch one of your files for a mail merge or to compare with"}, Browser,
+		func(ctx context.Context, in *officeSourceInput) (*officeSourceOutput, error) {
+			p := principal(ctx)
+			u := fuser(p)
+			nodes, err := s.files.ByIDs(ctx, u, []int64{in.Body.FileID})
+			if err != nil {
+				return nil, err
+			}
+			if len(nodes) == 0 {
+				return nil, files.ErrNotFound
+			}
+			n := nodes[0]
+			if markOfViewer(p, n, time.Now()) != nil {
+				return nil, errViewOnlyFile
+			}
+			out, err := s.office.SourceFor(ctx, u, n, in.Body.Kind)
+			if err != nil {
+				return nil, err
+			}
+			s.reads.File(ctx, u.ID, n.ID, n.Name, readaudit.Downloaded)
+			return &officeSourceOutput{Body: out}, nil
+		})
+
 	register(s, huma.Operation{OperationID: "office-new", Method: http.MethodPost, Path: "/office/new", Tags: tags, DefaultStatus: 201,
 		Summary: "Make a new document, spreadsheet or presentation (blank or from a shared template)"}, Browser,
 		func(ctx context.Context, in *officeNewInput) (*itemOutput, error) {
@@ -299,6 +348,15 @@ func (s *Server) registerOffice() {
 		Summary: "Write an open document's changes to Files now (answers once they are there)"}, Browser,
 		func(ctx context.Context, in *officeSaveInput) (*struct{}, error) {
 			return nil, s.office.SaveOpen(ctx, principal(ctx).User, in.Body.File)
+		})
+
+	register(s, huma.Operation{OperationID: "office-copy", Method: http.MethodGet, Path: "/office/copies/{session}", Tags: tags,
+		Summary: "The copy last made with Save Copy as in an open document, for a few minutes (a page whose event stream was down asks)"}, Browser,
+		func(ctx context.Context, in *officeCopyInput) (*officeCopyOutput, error) {
+			c, err := s.office.LastCopy(ctx, principal(ctx).User.ID, in.Session)
+			out := &officeCopyOutput{}
+			out.Body.Copy = c
+			return out, err
 		})
 
 	register(s, huma.Operation{OperationID: "office-repair", Method: http.MethodPost, Path: "/office/repair", Tags: tags, DefaultStatus: 201,
@@ -440,7 +498,7 @@ func (s *Server) registerOffice() {
 	// --- Conversion to PDF's source (Hearth Office's server) --------------
 
 	register(s, huma.Operation{OperationID: "office-convert-source", Method: http.MethodGet, Path: "/office/convert/{key}", Tags: wopiTags, Responses: stream,
-		Summary: "The file a conversion to PDF reads: the one-use key from the conversion, from an address the WOPI settings allow"}, Public,
+		Summary: "The file a conversion to PDF, a mail merge or a comparison reads: a random key kept for minutes, from an address the WOPI settings allow"}, Public,
 		func(ctx context.Context, in *struct {
 			Key string `path:"key" maxLength:"64"`
 		}) (*huma.StreamResponse, error) {

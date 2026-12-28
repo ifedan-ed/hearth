@@ -121,6 +121,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // visit in Timeline and keeps nothing. The address keeps it while the
   // visit lasts, so a reload (or a tab the browser dropped and brought
   // back) is the Timeline again; choosing another view takes it out.
+  const guest = currentBoot()?.user?.kind === 'guest'
   // Timeline only where the server offers it (not to guests, nor with the
   // photo index off), and never at the top: the timeline of everything is
   // Photos.
@@ -705,23 +706,27 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     quiet.current = setTimeout(() => { setDragging(false); setDropOn(null) }, 300)
   }
   useEffect(() => () => clearTimeout(quiet.current), [])
+  // A folder takes what is dropped on it when one may add there. A folder
+  // above is known by its path only: a guest's top takes nothing, and one in
+  // between has the rights of the folder open, as both are in the one share.
+  const takes = (it: Item | { path: string; isDir: true }) => it.isDir && ('permissions' in it ? can(it, P.create) : !guest || (writable && it.path !== '/'))
   const dropTarget = (it: Item | { path: string; isDir: true }) => ({
     onDragOver: (e: DragEvent) => {
-      if (!it.isDir) return
+      if (!takes(it)) return
       e.preventDefault()
       e.stopPropagation()
       setDropOn(it.path)
       if (writable) filesOver(e)
     },
     onDragLeave: () => setDropOn((d) => (d === it.path ? null : d)),
-    onDrop: (e: DragEvent) => (it.isDir ? void onDrop(e, it.path) : undefined),
+    onDrop: (e: DragEvent) => (takes(it) ? void onDrop(e, it.path) : undefined),
   })
 
   // The selection bar's actions: Files' own around the modules' (Edit pictures).
   const deletable = selected.length > 0 && selected.every((s) => can(s, P.delete))
   const more = registry.selectionActions(selected)
   const barActions: BarAction[] = [
-    { label: 'Share', icon: 'userPlus', hidden: selected.length !== 1, run: () => pane(selected[0], 'sharing') },
+    { label: 'Share', icon: 'userPlus', hidden: guest || selected.length !== 1, run: () => pane(selected[0], 'sharing') },
     { label: 'Download', icon: 'download', run: () => download(selected.length === 1 && !selected[0].isDir ? urls.content(selected[0].path, true) : urls.zip(selected.map((s) => s.path), basename(dir) || 'files')) },
     // Pictures' and the modules' actions (Edit pictures) next: a phone shows the first
     // four and puts the rest in More, where the danger item goes last
@@ -873,7 +878,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
               </span>
               <span className="fmeta c-size" role="gridcell">{size(it.size)}</span>
               <span className="fmeta c-date" role="gridcell" title={when(it.mtime)}>{ago(it.mtime)}</span>
-              <IconButton icon="userPlus" label={`Share ${it.name}`} tabIndex={-1} className="icon-btn c-share" onClick={(e) => { e.stopPropagation(); pane(it, 'sharing') }} />
+              {guest ? <span className="c-share" /> : <IconButton icon="userPlus" label={`Share ${it.name}`} tabIndex={-1} className="icon-btn c-share" onClick={(e) => { e.stopPropagation(); pane(it, 'sharing') }} />}
               <button className={`fav c-fav${it.favourite ? ' on' : ''}`} tabIndex={-1} aria-label={it.favourite ? `Unfavourite ${it.name}` : `Favourite ${it.name}`} aria-pressed={it.favourite}
                 onClick={(e) => { e.stopPropagation(); void work.favourite(it) }}><Icon name="star" size={18} filled={it.favourite} /></button>
               <IconButton icon="more" label={`Actions for ${it.name}`} tabIndex={-1} onClick={(e) => rowMenu(e, it)} />

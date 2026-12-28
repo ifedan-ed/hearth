@@ -247,7 +247,7 @@ func (s *Service) stamp(ctx context.Context, doc, png []byte, box PageBox) ([]by
 	var out []byte
 	err := s.run(ctx, map[string][]byte{"in.pdf": doc, "mark.png": png}, []pdfengine.Step{
 		{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}},
-		{Tool: "page_add_image", Args: map[string]any{"doc": 1, "page": box.Page, "path": "mark.png", "rect": box.rect()}},
+		{Tool: "page_add_image", Args: map[string]any{"doc": 1, "page": box.Page, "path": "mark.png", "rect": pdfengine.FitPNG(png, box.rect())}},
 		{Tool: "doc_save", Args: map[string]any{"doc": 1, "path": "out.pdf"}},
 	}, func(j *pdfengine.Job, _ *pdfengine.Report) error {
 		var err error

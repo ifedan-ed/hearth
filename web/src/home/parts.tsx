@@ -46,6 +46,11 @@ export function None({ text }: { text: string }) {
   return <p className="hm-none">{text}</p>
 }
 
+// isGuest: a guest has no files of their own and shares nothing, so Home
+// offers them neither an upload nor the first steps (each is a thing
+// guests cannot do).
+export const isGuest = (boot: Boot) => boot.user?.kind === 'guest'
+
 export const firstName = (boot: Boot) => (boot.user!.displayName || boot.user!.username).split(' ')[0]
 
 export function greeting(now = new Date()) {
@@ -485,8 +490,8 @@ export function useUnread(boot: Boot, limit: number) {
 
 // fresh: a new account's first steps show until two of them are done
 // (a first file and a first event make an account lived in), each
-// ticked as it is done.
-export const fresh = (steps: Step[], d: HomeData) => steps.length > 0 && steps.filter((s) => s.done(d.started)).length < 2
+// ticked as it is done. Never to a guest.
+export const fresh = (boot: Boot, steps: Step[], d: HomeData) => !isGuest(boot) && steps.length > 0 && steps.filter((s) => s.done(d.started)).length < 2
 
 // FirstSteps is what a new account sees in place of empty sections: what
 // to do first, each one line and one click, ticked as it is done.

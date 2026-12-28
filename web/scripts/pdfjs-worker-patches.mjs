@@ -24,10 +24,29 @@
 //    again) showed nothing ticked. A widget turned on now sets the
 //    field's /V even when another widget saved the field first; one
 //    turned off never overwrites it.
+// 5. Text a file's own fonts have no letters for (a text box or a field in
+//    Yoruba, or with a tick mark, that has no appearance) is drawn with a
+//    font pdf.js makes up. It kept that font's description from the first
+//    file that needed one, for every later file of the same worker, where
+//    it named nothing: such text was missing from the page after a save,
+//    and on the signing page, until a reload. Each file makes its own.
+// 6. A saved text box changed again: pdf.js left its old appearance when
+//    it could not draw the new text itself, so the file went on showing
+//    the old. The old one goes; the server draws the new (pdfops, Save).
+// 7. The text of a saved box, opened to change it: pdf.js reads it off the
+//    page, which can put the words of a line in two directions in another
+//    order. Where the box's own text has the same letters on as many
+//    lines, that is what was typed, and is used.
 //
 // Each change names the exact code it replaces and how often it must
 // occur; a pdf.js whose code no longer matches stops the build, so the
 // changes are looked at again on every upgrade.
+
+// typedText is change 7, for the lines read off the page in the variable read.
+const typedText = (read) =>
+  'const typed=this instanceof FreeTextAnnotation?this._contents.str.split(/\\r\\n?|\\n/):[],' +
+  'full=e=>e.filter(e=>e.trim()),letters=e=>[...e.join("").replace(/\\s+/g,"")].sort().join("");' +
+  `this.data.textContent=full(typed).length===full(${read}).length&&letters(typed)===letters(${read})?typed:${read};`
 
 const patches = {
   min: [
@@ -36,6 +55,10 @@ const patches = {
     ['if(!this._hasValueFromXFA&&void 0===o&&void 0===r)return;', 'if(void 0===o&&void 0===r)return;', 1],
     ['if(void 0===o&&!this._hasValueFromXFA&&Array.isArray(i)', 'if(void 0===o&&Array.isArray(i)', 1],
     ['n.put(r,{data:e});return e}}else e.set("V",t);return null}', 'n.put(r,{data:e});return e}t!==Name.get("Off")&&n.get(r)?.data instanceof Dict&&n.get(r).data.set("V",t)}else e.set("V",t);return null}', 1],
+    ['get fontDescriptorRef(){if(!FakeUnicodeFont._fontDescriptorRef){const e=', 'get fontDescriptorRef(){{const e=', 1],
+    ['FakeUnicodeFont._fontDescriptorRef=this.xref.getNewPersistentRef(e)}return FakeUnicodeFont._fontDescriptorRef}', 'return this.xref.getNewPersistentRef(e)}}', 1],
+    ['o&&u.delete("RC");', 'if(o){u.delete("RC");u.delete("AP")}', 1],
+    ['this.data.textContent=s}}_transformPoint(', `${typedText('s')}}}_transformPoint(`, 1],
   ],
   legacy: [
     ['    if (mk.size > 0) {\n      dict.set("MK", mk);\n    } else {\n      dict.delete("MK");\n    }',
@@ -45,6 +68,11 @@ const patches = {
     ['if (rotation === undefined && !this._hasValueFromXFA && Array.isArray(value)', 'if (rotation === undefined && Array.isArray(value)', 1],
     ['      return newParentDict;\n    }\n    return null;\n  }',
       '      return newParentDict;\n    } else if (value !== Name.get("Off") && changes.get(parentRef)?.data instanceof Dict) {\n      changes.get(parentRef).data.set("V", value);\n    }\n    return null;\n  }', 1],
+    ['    if (!FakeUnicodeFont._fontDescriptorRef) {\n', '    {\n', 1],
+    ['      FakeUnicodeFont._fontDescriptorRef = this.xref.getNewPersistentRef(fontDescriptor);\n    }\n    return FakeUnicodeFont._fontDescriptorRef;\n',
+      '      return this.xref.getNewPersistentRef(fontDescriptor);\n    }\n', 1],
+    ['      freetext.delete("RC");\n', '      freetext.delete("RC");\n      freetext.delete("AP");\n', 1],
+    ['      this.data.textContent = text;\n', `      ${typedText('text')}\n`, 1],
   ],
 }
 

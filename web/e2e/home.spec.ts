@@ -60,6 +60,68 @@ async function open(page: Page, name: string) {
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 
+// A guest uploads nothing to files of their own and shares nothing, so
+// Home does not offer it, also when something is shared with them; into a
+// folder shared Can edit they go on uploading.
+for (const layout of ['files', 'overview', 'today'] as const) {
+  test(`a guest's Home on ${layout} offers only what a guest can do`, async ({ page, baseURL }, info) => {
+    const host = unique(info, 'hgo'), name = unique(info, 'hgg')
+    await makeUser(baseURL!, host, { displayName: 'Hana Host' })
+    const guest = await makeUser(baseURL!, name, { displayName: 'Gil Guest', kind: 'guest' })
+    const g = await api(baseURL!, name, password)
+    await g.call('PUT', '/me/theming', { ...(await g.call('GET', '/me/theming')), homeLayout: layout })
+    await g.dispose()
+    const nothing = async () => {
+      await expect(page.locator('.hm h1')).toBeVisible()
+      await expect(page.getByRole('button', { name: /^(Upload|Drop files here)/ })).toHaveCount(0)
+      await expect(page.locator('.hm-steps')).toHaveCount(0)
+      await expect(page.locator('.hm')).not.toContainText('Shared by you')
+      // Files dragged over Home are not asked for.
+      const files = await page.evaluateHandle(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'x.txt')); return d })
+      await page.locator('.hm').dispatchEvent('dragenter', { dataTransfer: files })
+      await page.locator('.hm').dispatchEvent('dragover', { dataTransfer: files })
+      await page.waitForTimeout(300)
+      await expect(page.getByText(/^Upload/)).toHaveCount(0)
+    }
+    await open(page, name)
+    await nothing()
+    await page.getByRole('button', { name: 'Customize' }).click()
+    const custom = page.getByRole('dialog', { name: 'Customize' })
+    await expect(custom.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(custom).not.toContainText(/Upload folder|Shared by you/)
+    await custom.getByRole('button', { name: 'Close' }).click()
+
+    const h = await api(baseURL!, host, password)
+    for (const [path, permissions] of [['/Ours', 31], ['/Look', 1]] as const) {
+      await h.call('POST', '/files/folder', { path })
+      await h.call('POST', '/files/folder', { path: path + '/Inner' })
+      await h.call('POST', '/shares', { path, type: 'user', withId: guest.id, permissions })
+    }
+    await h.dispose()
+    await putFile(baseURL!, host, password, '/Ours/Plan.txt', 'the plan')
+    await page.goto('/')
+    await nothing()
+    await shot(page, info, `home-${layout}-guest`)
+    if (layout !== 'files') return
+
+    // Files: no Share, and Upload only where they may add.
+    await page.goto('/files/all/Look')
+    await expect(page.getByRole('row', { name: /Inner/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(New|Upload|Share)/ })).toHaveCount(0)
+    await page.goto('/files/all/Ours')
+    await page.getByRole('button', { name: 'New', exact: true }).click()
+    await expect(page.getByRole('menuitem', { name: 'Upload files' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: /^Share/ })).toHaveCount(0)
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'Mine.txt', mimeType: 'text/plain', buffer: Buffer.from('mine') })
+    await expect(page.getByRole('row', { name: /Mine\.txt/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Actions for Mine.txt' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Details' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Share' })).toHaveCount(0)
+    await shot(page, info, 'files-guest-menu')
+  })
+}
+
 // Notes keeps its pages as files under /Notebooks, but they are Notes'
 // own: Home's Recent (and Files' Recent and the apps', which read the
 // same list) leave them out, and Home's Notes section lists them.

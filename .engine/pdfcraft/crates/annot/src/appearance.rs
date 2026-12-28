@@ -551,7 +551,16 @@ pub fn undrawable_text(d: &Dict) -> Option<(&'static str, char)> {
     let text = |key: &[u8]| d.get(key).and_then(Object::as_string).map(PdfString::to_text);
     let (what, text) = match d.name(b"Subtype")? {
         // A text box draws Thai too.
-        b"FreeText" => return Some(("the comment's text", shaped_text::first_undrawable(&text(b"Contents")?)?)),
+        // In a box a browser wrote ([`typed_in_browser`]), so are the letters of the faces installed.
+        b"FreeText" => {
+            let text = text(b"Contents")?;
+            let first = shaped_text::first_undrawable(&text)?;
+            let missing = match pdfcraft_fonts::unicode_text::installed().filter(|_| typed_in_browser(d)) {
+                Some(faces) => faces.missing(&text).chars().next()?,
+                None => first,
+            };
+            return Some(("the comment's text", missing));
+        }
         b"Line" if !d.contains(b"PCMeasureValue") => ("the line's caption", line_caption(d)?),
         b"Line" | b"PolyLine" | b"Polygon" => ("the measurement label", text(b"PCMeasureValue")?),
         b"Stamp" if matches!(d.get(b"PCStamp"), Some(Object::Bool(true))) || d.contains(b"PCPicture") => {
@@ -1450,7 +1459,65 @@ fn shaped_border(
     Some(rect)
 }
 
+/// Whether a FreeText annotation is a text box pdf.js wrote (a browser's editor, Hearth's among
+/// them), new or over another program's: its own turn is in `/Rotate`, which nothing else writes
+/// on an annotation, and it has no rich text (pdf.js takes that away).
+pub(crate) fn typed_in_browser(d: &Dict) -> bool {
+    d.contains(b"Rotate") && ![&b"CL"[..], b"RC", b"PCTextRotate"].iter().any(|k| d.contains(k))
+}
+
+/// The appearance of a text box pdf.js wrote ([`typed_in_browser`]) whose text the standard fonts
+/// can't draw. pdf.js then writes none and leaves it to each viewer, most of which lose those
+/// letters. Drawn as pdf.js draws the boxes it can (each typed line on a row of its own, 1.35 of
+/// the size high, from the box's top), but from the installed faces, embedded; a line the box is
+/// too narrow for, having been measured in the browser's font, is set tighter, so the size stays the one
+/// chosen. `None` when the text needs none of it, or no faces are installed.
+fn draw_typed_box(context: &AppearanceContext<'_>, drawing: &AppearanceDrawing) -> Option<Stream> {
+    const ROW: f64 = 1.35;
+    let d = context.dict;
+    let faces = pdfcraft_fonts::unicode_text::installed().filter(|_| typed_in_browser(d))?;
+    let text = d.get(b"Contents")?.as_string()?.to_text().replace("\r\n", "\n").replace('\r', "\n").replace('\t', " ");
+    shaped_text::first_undrawable(&text)?;
+    let (color, size) = parse_da(d);
+    let [x0, y0, x1, y1] = context.rect;
+    let turn = d.int(b"Rotate").unwrap_or(0).rem_euclid(360) / 90 * 90;
+    // The turned axes, and the box's width, height and top-left corner on them.
+    let (axes, w, h, left, top) = match turn {
+        90 => ("0 1 -1 0", y1 - y0, x1 - x0, y0, -x0),
+        180 => ("-1 0 0 -1", x1 - x0, y1 - y0, -x1, -y0),
+        270 => ("0 -1 1 0", y1 - y0, x1 - x0, -y1, x1),
+        _ => ("1 0 0 1", x1 - x0, y1 - y0, x0, y1),
+    };
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut writer = pdfcraft_fonts::unicode_text::UnicodeWriter::with_limit(faces, &[], text.chars().count()).standing_in();
+    let shaped: Vec<_> = lines.iter().map(|l| writer.shape(l)).collect::<Result<_, _>>().ok()?;
+    let height = lines.len() as f64 * ROW * size;
+    // (A hair's difference is rounding in what the browser wrote.)
+    let size = if height > h * 1.01 { size * h / height } else { size };
+    let mut out = drawing.content.clone().into_bytes();
+    out.extend(format!("q\n{axes} 0 0 cm\n{} {} {} {} re W n\nBT\n{}", n(left), n(top - h), n(w), n(h), rg(color)).bytes());
+    for (i, line) in shaped.iter().enumerate() {
+        let wide = line.advance * size;
+        let squeeze = if wide > w { w / wide } else { 1.0 };
+        let x = if line.rtl { left + w - wide * squeeze } else { left };
+        out.extend(format!("{} Tz\n", n(squeeze * 100.0)).bytes());
+        out.extend(writer.show(line, size, x, top - size - i as f64 * ROW * size).ok()?);
+    }
+    out.extend_from_slice(b"ET\nQ\n");
+    let mut fonts = Dict::new();
+    writer.embed_direct(&mut fonts).ok()?;
+    let mut resources = drawing.resources.clone();
+    resources.set(b"Font".to_vec(), Object::Dict(fonts));
+    Some(form(context.rect, &out, resources))
+}
+
 fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawing, dr_face: Option<pdfcraft_fonts::Std14>) -> Option<Stream> {
+    if let Some(typed) = draw_typed_box(context, &drawing) {
+        return Some(typed);
+    }
     let d = context.dict;
     let parts = context.parts;
     let rect = context.rect;

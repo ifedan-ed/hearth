@@ -191,6 +191,10 @@ the whole box, select it and choose Delete text box beside the colour
 control. On a phone, the controls can move above a box near the bottom
 of the page.
 
+Text boxes and form fields take letters of any language. Hearth has no
+font for a few, such as Bengali, Tamil and Thai: when you save, it names
+the letters it cannot write, and they show as "?".
+
 1. Choose Highlight, Draw, Text box, Stamp, Comment or Tick or cross.
 2. Use it on the page. For Comment, click where the comment belongs,
    type it, and click Comment.

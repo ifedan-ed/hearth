@@ -12029,7 +12029,7 @@ fn undo_and_redo_roll_back_on_a_refresh_panic_or_error() {
 fn rolls_back_metadata_scope(s: &mut Session, id: DocId) {
     // 5. Metadata scope: a panic after `doc.info.title` was written rolls back `info.title` and keeps `edit_notices`.
     s.apply(id, Edit::SetInfo { key: "Title".into(), value: "Draft".into() }).unwrap();
-    let notice = TextNotice { field: None, page: 0, ch: '☺', redrawn_elsewhere: false };
+    let notice = TextNotice { field: None, page: 0, ch: '☺', letters: "☺".into(), redrawn_elsewhere: false };
     s.doc_mut(id).unwrap().edit_notices.push(EditNotice::Undrawn(notice.clone()));
     panic_on_refresh(1);
     assert_eq!(s.undo(id), Err(EditError::Reopen("injected refresh panic".into())));

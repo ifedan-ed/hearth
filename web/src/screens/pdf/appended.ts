@@ -29,3 +29,15 @@ function samePrefix(a: Uint8Array, b: Uint8Array): boolean {
   for (; i < n; i++) if (a[i] !== b[i]) return false
   return true
 }
+
+// beyondLatin says whether a typed text box or field value among held
+// (what pdf.js's editors and form hold) has a letter past Western European
+// ones: pdf.js stores such text without drawing it, and the server draws
+// it (pdfops Save, letters). Plain text costs nothing.
+export function beyondLatin(held: Iterable<unknown> | undefined): boolean {
+  for (const v of held ?? []) {
+    const value = (v as { value?: unknown } | null)?.value
+    if ([value].flat().some((s) => typeof s === 'string' && /[\u0100-\uffff]/.test(s))) return true
+  }
+  return false
+}

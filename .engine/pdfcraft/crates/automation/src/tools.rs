@@ -154,6 +154,8 @@ pub fn tools() -> Vec<ToolDef> {
                 "dpi": {"type":"number","minimum":72,"maximum":600},
                 "language": {"type":"string"}, "skip_text_pages": {"type":"boolean"}
             }), &["paths","out_dir","steps"])),
+        t("doc_draw_typed", "Draw typed text", "Draw, with embedded fonts, the text a browser's PDF editor (pdf.js) stored without drawing it because the standard fonts have no letters for it: its text boxes and form fields' values. Other viewers lose those letters otherwise. flag_new: the editor set the form's NeedAppearances flag itself, for these fields alone (default false: the form had it, and all its fields are drawn first); the flag is cleared. Returns drawn (0: nothing to draw, no edit) and missing, the letters no font at hand has, drawn as ?. Undoable.")
+            .with(schema(json!({ "doc": doc(), "flag_new": { "type": "boolean" } }), &["doc"])),
         t("doc_fix_hairlines", "Fix hairlines", "Print production: strokes narrower than narrower_than points on the page (after every transformation; zero-width lines always) are given width points, in page content and form XObjects; Type 3 glyphs and tiling patterns only when asked, changed in place wherever they are used. Both widths at most 10. Returns fixed (strokes), pages, and elsewhere (glyphs and patterns changed that something outside pages also uses); nothing to fix gives 0 and no edit.")
             .cmd("prepress.hairlines")
             .with(schema(

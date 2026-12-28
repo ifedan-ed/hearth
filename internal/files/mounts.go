@@ -396,6 +396,10 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		if !sh.IsDir {
 			perm &^= PermCreate | PermDelete
 		}
+		if u.Guest {
+			// Guests share nothing (shares.ErrGuest), whatever the share says.
+			perm &^= PermShare
+		}
 		owner := displayOr(sh.OwnerDisplay, sh.OwnerName)
 		qk := quotaKeyOf(sh.StorageKey, sh.OwnerID)
 		// Writes in a share of a person's files count against that

@@ -23,9 +23,13 @@ export const officeApi = {
   // A picture of the person's, as a data: address the engine puts in the
   // document.
   picture: (id: number, signal?: AbortSignal) => api<Schemas['OfficePictureOutputBody']>('GET', `/office/pictures/${id}`, undefined, { signal }),
+  // Where the engine fetches a file of the person's, for a few minutes.
+  source: (fileId: number, kind: 'spreadsheet' | 'document', signal?: AbortSignal) => api<Schemas['OfficeSource']>('POST', '/office/sources', { fileId, kind }, { signal }),
   // People to offer after an @ in a comment, and those a comment names.
   people: (file: number, q: string) => api<Schemas['OfficePeopleOutputBody']>('GET', `/office/files/${file}/people?q=${encodeURIComponent(q)}`),
   mention: (file: number, addresses: string[], comment: string) => api<Mentioned>('POST', `/office/files/${file}/mentions`, { addresses, comment }),
+  // The copy last made in a tab (the end of its access token).
+  lastCopy: (session: string) => api<Schemas['OfficeCopyOutputBody']>('GET', `/office/copies/${encodeURIComponent(session)}`),
   repair: (file: number) => api<RepairResult>('POST', '/office/repair', { file }),
 }
 

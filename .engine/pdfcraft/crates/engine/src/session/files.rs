@@ -214,6 +214,12 @@ impl Session {
         pdfcraft_edit::fix_hairlines(&mut cos, pages, settings).unwrap_or_default()
     }
 
+    /// How many text boxes and form fields [`Edit::DrawTyped`] would draw in `id`.
+    pub fn count_undrawn_typed(&self, id: DocId) -> usize {
+        let Some(editor) = self.get(id).and_then(|doc| doc.editor.as_ref()) else { return 0 };
+        guard(|| pdfcraft_annot::undrawn_text_boxes(&editor.cos).len() + pdfcraft_forms::undrawn_values(&editor.cos).len()).unwrap_or_default()
+    }
+
     /// XFDF with these comments (0-based page, position in the page's `/Annots`) and their
     /// replies: what Copy puts on the clipboard; [`Edit::PasteComments`] takes it back in.
     pub fn export_comments(&self, id: DocId, which: &[(usize, usize)]) -> Result<String, EditError> {

@@ -135,8 +135,8 @@ function Document({ id, place }: { id: number; place?: Place }) {
           {failed && <Button kind="primary" icon="repair" aria-label="Repair a copy" title="Repair a copy" onClick={() => setRepairing(true)}>Repair a copy</Button>}
           {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" aria-label="Edit" title="Edit" onClick={editNow}>Edit</Button>}
           {session?.path && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
-          {session?.path && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
-          {session?.path && <SendFile id={id} chat={session.canShare} mail={!session.secure}
+          {session?.path && currentBoot()?.user?.kind !== 'guest' && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
+          {session?.path && <SendFile id={id} chat={session.canShare} mail={!session.secure} quiet
             saved={async () => { if (session.mode === 'edit') await (await import('./saveOpen')).saveOpen(id) }} />}
         </div>}
         {error && !session ? <NoAccess what="file" error={error} /> : <ErrorText error={error} />}

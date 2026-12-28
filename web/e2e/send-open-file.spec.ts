@@ -194,9 +194,9 @@ test('a document goes to a chat, saved first', async ({ browser, baseURL }, info
   expect(doc.order).toEqual([])
   await page.getByRole('menuitem', { name: 'Send to a chat' }).click()
   await expect(chats(page).getByText('Everyone in the chat can view Quarterly plan.docx')).toBeVisible()
+  await toChat(page, benName)
   expect(doc.order).toEqual(['saved'])
   expect(await doc.stored()).toBe('as it is on screen')
-  await toChat(page, benName)
   await expect(page).toHaveURL(new RegExp(`/office/${doc.id}$`))
   await expect(page.locator('.office-stage')).toBeVisible()
   await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Quarterly plan.docx' })).toBeVisible()
@@ -212,21 +212,24 @@ test('a document goes to a chat, saved first', async ({ browser, baseURL }, info
   for (const p of [ada, ben]) await p.ctx.close()
 })
 
-test('a document whose changes cannot be saved is not sent', async ({ page, baseURL }, info) => {
-  const who = unique(info, 'sox')
-  await makeUser(baseURL!, who)
-  await signIn(page, who, password)
-  await signedIn(page)
-  const doc = await standIn(page, baseURL!, who, 'Stuck.docx', true)
+test('a document whose changes cannot be saved is not sent', async ({ browser, baseURL }, info) => {
+  const { ada, ben, a, benName } = await pair(browser, baseURL!, info, 'sox')
+  const page = ada.page
+  const doc = await standIn(page, baseURL!, a, 'Stuck.docx', true)
   await page.goto('/office/' + doc.id)
   await loaded(page)
   await send(page).click()
   await page.getByRole('menuitem', { name: 'Send to a chat' }).click()
-  await expect(page.getByText('The latest changes could not be saved.')).toBeVisible()
-  await expect(chats(page)).toHaveCount(0)
+  // The chats are listed at once; choosing one says why nothing goes.
+  await chats(page).getByRole('button', { name: benName, exact: true }).click()
+  await expect(chats(page).getByText('The latest changes could not be saved.')).toBeVisible()
+  await shot(page, info, 'send-office-not-saved')
+  await chats(page).getByRole('button', { name: 'Close' }).click()
+  await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Stuck.docx' })).toHaveCount(0)
   expect(doc.order).toEqual([])
   await expect(send(page)).toBeEnabled()
   await doc.done()
+  for (const p of [ada, ben]) await p.ctx.close()
 })
 
 test('a document goes by mail, and closing the mail leads back to it', async ({ page, baseURL }, info) => {
@@ -267,7 +270,7 @@ test('the real editor: what was typed a moment ago is what goes', async ({ page,
     await send(page).click()
     await page.getByRole('menuitem', { name: 'Send to a chat' }).click()
     await expect(chats(page)).toBeVisible({ timeout: 40_000 })
-    expect(docText(await s.bytes('/Typed.docx')), 'in the file, with the document still open').toContain(line)
+    await expect.poll(async () => docText(await s.bytes('/Typed.docx')), { message: 'in the file, with the document still open', timeout: 40_000 }).toContain(line)
     await chats(page).getByRole('button', { name: 'Cancel' }).click()
   }
   // Nothing typed since: it goes all the same.

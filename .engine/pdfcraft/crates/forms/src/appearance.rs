@@ -24,7 +24,7 @@
 use pdfcraft_cos::{Dict, Document, Object, Stream};
 use pdfcraft_fonts::pdf::Metrics;
 use pdfcraft_fonts::shaped_text::{self, Piece, ShapedFonts};
-use pdfcraft_fonts::unicode_text::UnicodeWriter;
+use pdfcraft_fonts::unicode_text::{TextError, UnicodeWriter};
 use pdfcraft_fonts::{UnicodeCMap, cjk_width, helvetica_width, literal, win_ansi, wrap_with};
 
 use crate::{Field, FieldKind, Widget, acroform, flags};
@@ -1102,10 +1102,17 @@ fn unicode_writer(
     // The field's own text bounds the work (a long multiline value, a long list).
     let limit = texts.iter().map(|t| t.chars().count()).sum();
     let checker = UnicodeWriter::with_limit(faces, &[], limit);
-    if !needed || texts.iter().any(|t| checker.check(t).is_err()) {
+    if !needed {
         return None;
     }
-    Some(std::cell::RefCell::new(UnicodeWriter::with_limit(faces, &[font_name], limit)))
+    let writer = UnicodeWriter::with_limit(faces, &[font_name], limit);
+    match texts.iter().find_map(|t| checker.check(t).err()) {
+        None => Some(std::cell::RefCell::new(writer)),
+        // A letter none of the installed faces has must not take the others with it: it alone is
+        // drawn as `?` and reported (draw_unicode_lines).
+        Some(TextError::Undrawable(_)) if pdfcraft_fonts::unicode_text::installed().is_some() => Some(std::cell::RefCell::new(writer.standing_in())),
+        Some(_) => None,
+    }
 }
 
 /// [`draw_lines`], or with `writer` the text drawn from the installed faces: each line shaped in
@@ -1139,7 +1146,8 @@ fn draw_unicode_lines(
     if writer.embed_direct(&mut fonts).is_err() {
         return draw_lines(shown, size, font_name, font, enc, thai, latin);
     }
-    (body, fonts, None)
+    let missing = shown.iter().find_map(|(_, _, text)| pdfcraft_fonts::unicode_text::faces().missing(text).chars().next());
+    (body, fonts, missing)
 }
 
 /// On/Off appearances for a check box or radio button that has none (a check mark or a dot,

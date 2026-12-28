@@ -24,6 +24,7 @@ fn faces() -> bool {
             "NotoSansDevanagari-Regular.ttf",
             "NotoSansCJKsc-Regular.otf",
             "NotoEmoji.ttf",
+            "NotoSansSymbols2-Regular.ttf",
         ];
         assert!(pdfcraft_fonts::unicode_text::install(pdfcraft_fonts::unicode_text::FaceSet::from_paths(files.iter().map(|f| dir.join(f)))));
     });
@@ -221,4 +222,53 @@ fn comb_fields_and_list_boxes_draw_other_scripts() {
     set_value(&mut western, "code", &FieldValue::Text("AB12".into())).unwrap();
     assert_eq!(appearance(&western, "city").1, ["Helvetica"]);
     assert_eq!(appearance(&western, "code").1, ["Helvetica"]);
+}
+
+/// A value a browser's form filler (pdf.js) stored without an appearance, asking viewers to draw
+/// it (`/NeedAppearances`), is drawn from the installed faces and the flag it set is cleared, so a
+/// viewer that draws such a field in Helvetica no longer loses its letters. A letter no face has
+/// takes none of the others with it.
+#[test]
+fn values_a_browser_left_undrawn_are_drawn() {
+    if !faces() {
+        return;
+    }
+    let mut doc = form(&[("name", false, false), ("plain", false, false)]);
+    let flag = |doc: &mut Document| {
+        let form = doc.get(doc.root().unwrap()).as_dict().unwrap().reference(b"AcroForm").unwrap();
+        doc.update_dict(form, |d| d.set(b"NeedAppearances".to_vec(), Object::Bool(true))).unwrap();
+    };
+    let put = |doc: &mut Document, i: usize, v: &str| {
+        let f = fields(doc)[i].obj;
+        doc.update_dict(f, |d| {
+            d.set(b"V".to_vec(), pdfcraft_cos::PdfString::text(v));
+            d.remove(b"AP");
+        })
+        .unwrap();
+    };
+    let shown = |doc: &Document, i: usize| {
+        let d = doc.get(fields(doc)[i].obj);
+        let ap = d.as_dict().unwrap().get(b"AP").map(|a| doc.resolve(a).as_dict().unwrap().get(b"N").cloned().unwrap())?;
+        let Object::Stream(s) = &*doc.resolve(&ap) else { panic!("no stream") };
+        Some(s.dict.get(b"Resources").unwrap().as_dict().unwrap().get(b"Font").unwrap().as_dict().unwrap().iter().count())
+    };
+    put(&mut doc, 1, "plain é");
+    flag(&mut doc);
+    assert_eq!(pdfcraft_forms::draw_undrawn_values(&mut doc, true).unwrap(), 0, "Latin text is the browser's to draw");
+    assert!(need_appearances(&doc));
+
+    put(&mut doc, 0, "Check ✓ 日本 Привет ك ☐ é ক");
+    assert_eq!(pdfcraft_forms::draw_undrawn_values(&mut doc, true).unwrap(), 1);
+    assert!(!need_appearances(&doc), "a viewer asked to draw the field loses its letters again");
+    assert!(shown(&doc, 0).unwrap() > 3, "the letters' fonts are not embedded");
+    assert_eq!(shown(&doc, 1), None, "another field was changed");
+    assert_eq!(undrawn_fields(&doc), [("name".to_string(), 'ক')]);
+    assert_eq!(pdfcraft_fonts::unicode_text::faces().missing("Check ✓ ক日본 ক"), "ক");
+    assert_eq!(pdfcraft_forms::draw_undrawn_values(&mut doc, true).unwrap(), 0, "drawn twice");
+
+    // The form had the flag of its own: every field is drawn, as it asks, before it goes.
+    put(&mut doc, 0, "Привет ✓");
+    flag(&mut doc);
+    assert_eq!(pdfcraft_forms::draw_undrawn_values(&mut doc, false).unwrap(), 1);
+    assert!(!need_appearances(&doc) && shown(&doc, 1).is_some() && undrawn_fields(&doc).is_empty());
 }

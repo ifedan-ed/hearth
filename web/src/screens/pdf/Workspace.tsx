@@ -22,7 +22,7 @@ import { SendFile } from '../files/SendFile'
 import { ApiError } from '../../api/client'
 import type { Needs } from './needs'
 import { pdfApi, type Agreed, type PDFDoc, type PDFInfo, type PDFOp, type PDFUndo } from './api'
-import { appended } from './appended'
+import { appended, beyondLatin } from './appended'
 import { Overlay, type Shape } from './Overlay'
 import { MAX_SCALE, MIN_SCALE } from './scale'
 import { editorButtons, EditorType, lockForm, makeSurface, openPdf, pageAt, visibleCentre, type Box, type Doc, type Surface } from './viewer'
@@ -65,8 +65,18 @@ const loadEngine = () => import('./textedit/engine').then((m) => m.makeEngine())
 // server edit is one (text edited in place, pictures, pages, fields,
 // marks), and so is a Save of what pdf.js's editors and the form hold.
 type Step = { undo: PDFUndo; redo: PDFOp[] | Appended; agreed: Agreed; after: string }
-// Appended is a Save's redo: the bytes added after the file's first at.
-type Appended = { tail: Uint8Array; at: number }
+// Appended is a Save's redo: the bytes added after the file's first at,
+// and whether the server draws letters in them (beyondLatin).
+type Appended = { tail: Uint8Array; at: number; letters: boolean }
+
+// typedLetters says whether what doc holds unsaved has such letters.
+const typedLetters = (doc: Doc) =>
+  beyondLatin((doc.annotationStorage.serializable as unknown as { map?: Map<string, unknown> }).map?.values())
+
+// sayMissing names the letters a save could not draw.
+const sayMissing = (d: PDFDoc) => {
+  if (d.missingLetters) toast(`No font here has these letters, so they show as "?": ${[...d.missingLetters].join(' ')}`, { label: 'OK', run: () => {} })
+}
 
 // Mode is what a click or drag on a page does. edit is the one Edit mode:
 // a click on text edits it in place, on a picture selects it, on an
@@ -811,7 +821,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
   // resave adds a Save's bytes again (its redo), as an undoable step.
   const resave = async (a: Appended): Promise<boolean> => {
     let made: PDFDoc | null = null
-    const ok = await apply(async (etag) => (made = await pdfApi.save(file.current, etag, a.tail, a.at)))
+    const ok = await apply(async (etag) => (made = await pdfApi.save(file.current, etag, a.tail, a.at, a.letters)))
     const d = made as PDFDoc | null
     if (ok && d?.undo) setUndos((u) => [...u, { undo: d.undo!, redo: a, agreed: {}, after: d.etag }])
     return ok
@@ -875,6 +885,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
       // pdf.js's drawing mode is left first, as a tool change does: a
       // drawing under way is finished and written with the rest.
       await leaveEditing()
+      const letters = typedLetters(doc)
       const data = await doc.saveDocument()
       keepView()
       await target()
@@ -883,18 +894,19 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
       const at = docETag.current ?? info.etag
       const original = await doc.getData()
       const tail = appended(original, data)
-      const d = tail ? await pdfApi.save(file.current, at, tail, original.length) : await pdfApi.save(file.current, at, data)
+      const d = tail ? await pdfApi.save(file.current, at, tail, original.length, letters) : await pdfApi.save(file.current, at, data, 0, letters)
       latest.current = d.etag
       // What the editors held is in the file now (and its step is the
       // server's to undo).
       forgetMarks()
       // Undoable when only added to; a file pdf.js wrote anew ends what
       // can be undone (an undo writes back the bytes before a change).
-      if (d.undo && tail) setUndos((u) => [...u, { undo: d.undo!, redo: { tail: tail.slice(), at: original.length }, agreed: {}, after: d.etag }])
+      if (d.undo && tail) setUndos((u) => [...u, { undo: d.undo!, redo: { tail: tail.slice(), at: original.length, letters }, agreed: {}, after: d.etag }])
       else setUndos(() => [])
       setRedos(() => [])
       setInfo({ ...info, ...d })
       if (!o.quiet && !copying.current) toast('Saved')
+      sayMissing(d)
       setError(null)
       return true
     } catch (e) {
@@ -1515,9 +1527,12 @@ async function carry(id: number, from: Doc, d: PDFDoc): Promise<PDFDoc> {
     if (!appended(await from.getData(), base)) throw new ApiError(0, 'file_changed', 'This PDF has a new version. Your unsaved changes are only on this screen.')
     const held = (from.annotationStorage.serializable as unknown as { map?: Map<string, object> }).map
     for (const [k, v] of held ?? []) to.annotationStorage.setValue(k, v)
+    const letters = typedLetters(to)
     const data = await to.saveDocument()
     const tail = appended(base, data)
-    return await (tail ? pdfApi.save(id, d.etag, tail, base.length) : pdfApi.save(id, d.etag, data))
+    const saved = await (tail ? pdfApi.save(id, d.etag, tail, base.length, letters) : pdfApi.save(id, d.etag, data, 0, letters))
+    sayMissing(saved)
+    return saved
   } finally {
     void task.destroy()
   }

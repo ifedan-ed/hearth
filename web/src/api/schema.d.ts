@@ -10723,8 +10723,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The file a conversion to PDF reads: the one-use key from the conversion, from an address the WOPI settings allow */
+        /** The file a conversion to PDF, a mail merge or a comparison reads: a random key kept for minutes, from an address the WOPI settings allow */
         get: operations["office-convert-source"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/office/copies/{session}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The copy last made with Save Copy as in an open document, for a few minutes (a page whose event stream was down asks) */
+        get: operations["office-copy"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10880,6 +10897,23 @@ export interface paths {
         put?: never;
         /** Write an open document's changes to Files now (answers once they are there) */
         post: operations["office-save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/office/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let the editor fetch one of your files for a mail merge or to compare with */
+        post: operations["office-source"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21356,6 +21390,13 @@ export interface components {
         CopilotWebSearchInputBody: {
             tool: string;
         };
+        Copy: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            path: string;
+            session: string;
+        };
         CopyInputBody: {
             move: boolean;
             /** Format: int64 */
@@ -26283,6 +26324,9 @@ export interface components {
             /** @description Names of the apps that go off with it */
             with?: string[];
         };
+        OfficeCopyOutputBody: {
+            copy?: components["schemas"]["Copy"];
+        };
         OfficeFontsOutputBody: {
             fonts: components["schemas"]["Font"][];
         };
@@ -26368,6 +26412,26 @@ export interface components {
             watermark: components["schemas"]["Watermark"];
             wopiAllow: string[];
             wopiUrl: string;
+        };
+        OfficeSource: {
+            /** @description The file's type, as its extension */
+            fileType: string;
+            /** @description The address and type, signed for the engine */
+            token: string;
+            /** @description The address the engine fetches the file at, for a few minutes */
+            url: string;
+        };
+        OfficeSourceInputBody: {
+            /**
+             * Format: int64
+             * @description The chosen file
+             */
+            fileId: number;
+            /**
+             * @description What the editor asked for
+             * @enum {string}
+             */
+            kind: "spreadsheet" | "document";
         };
         OfficeStatus: {
             assistant: boolean;
@@ -26597,6 +26661,7 @@ export interface components {
             etag: string;
             /** Format: int64 */
             id: number;
+            missingLetters?: string;
             name: string;
             path: string;
             /** Format: int64 */
@@ -26646,6 +26711,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             locked: boolean;
+            missingLetters?: string;
             name: string;
             ocr: boolean;
             /** Format: int64 */
@@ -57086,6 +57152,38 @@ export interface operations {
             };
         };
     };
+    "office-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The end of the open document's access token */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeCopyOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "office-mention": {
         parameters: {
             query?: never;
@@ -57369,6 +57467,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "office-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficeSourceInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeSource"];
+                };
             };
             /** @description Error */
             default: {
@@ -58273,6 +58404,8 @@ export interface operations {
                 etag?: string;
                 /** @description The body is what follows the file's present bytes, this many (an incremental update) */
                 append?: number;
+                /** @description What was typed has letters past Western European ones: draw them with embedded fonts */
+                letters?: boolean;
             };
             header?: never;
             path: {

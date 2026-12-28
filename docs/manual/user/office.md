@@ -54,7 +54,9 @@ or in another format, such as PDF, Word or OpenDocument.
 3. Choose the folder and click Save here.
 
 The copy has the changes you have made so far. If you cancel at the last
-step, the copy stays in the document's own folder.
+step, the copy stays in the document's own folder. Slashes in the name
+become dashes, a very long name is shortened, and without a name the copy
+takes the document's.
 
 ## Sending the open document
 
@@ -89,16 +91,54 @@ watermark.
 New files use the format your administrator chose: Office Open XML
 (.docx, .xlsx, .pptx) or OpenDocument (.odt, .ods, .odp).
 
-## Adding a picture from Hearth
+## Adding pictures and files from Hearth
 
-To put a picture from your Files in a document, spreadsheet or
+To put pictures from your Files in a document, spreadsheet or
 presentation:
 
-1. On the Insert tab, click Image, then Image from storage.
-2. Find the picture, in Folders or with the search, and click it.
+1. On the Insert tab, click Image, then Image from Hearth.
+2. Choose one or more pictures, in Folders or with the search.
+3. Click Insert.
+
+![Choosing pictures from Hearth for a document.](../images/office-from-hearth.png)
 
 iPhone photos (HEIC) and other kinds that office programs do not show
 are converted as they go in.
+
+To add any other file, click Hearth file on the Insert tab, choose the
+file and click Insert. Its name goes in as a link, which opens for people
+who have access to the file. In a spreadsheet, select an empty cell first;
+in a presentation, click in a text box first.
+
+## Writing one letter to many people
+
+You need a spreadsheet in your Files (.xlsx, .xls, .ods or .csv with
+commas) with one row per person. Its first row names the columns, such as
+First name.
+
+1. Open the letter. On the Collaboration tab, click Mail Merge, then From
+   Hearth.
+2. Choose the spreadsheet. The mail merge panel opens beside the letter.
+3. Click in the letter where a name goes, click Insert merge field and
+   choose the column.
+4. Turn on Preview results to see the letters one by one.
+5. Under Merge to, choose PDF or Docx, then click Save.
+
+![A letter with the mail merge panel, showing the second person.](../images/office-mail-merge.png)
+
+The letters are saved as one file named after the letter: Letter
+(merged).docx. Hearth asks which folder it goes in; Cancel leaves it next
+to the letter. One save takes up to 100 people. For more, enter 1 to
+100 next to From, save, then 101 to 200.
+
+## Comparing two documents
+
+1. Open the first document. On the Collaboration tab, click Compare, then
+   Document from Hearth.
+2. Choose the other document.
+
+The differences are shown as tracked changes, to accept or reject one by
+one. Combine, next to it, brings two people's copies together the same way.
 
 ## Editing together
 
@@ -121,8 +161,12 @@ everything said about a document is in one place.
 
 On a computer you can call a colleague to a comment.
 
-1. In a comment or a reply, type @ and the first letters of the name.
+1. In the comment's bubble beside the text, type @ and the first letters
+   of the name, in a new comment or a reply.
 2. Click the person in the list, and finish the comment.
+
+The reply box of the Comments panel on the left offers no names. Click the
+comment in the panel to open its bubble, and reply there.
 
 They get a notification that opens the document at your comment, on a
 computer or a phone; on a phone, tap the two people in the editor's

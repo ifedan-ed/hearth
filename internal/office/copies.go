@@ -2,9 +2,14 @@ package office
 
 import (
 	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/events"
 	"hearth/internal/files"
+	"hearth/internal/kv"
 )
 
 // EventCopy tells the page of an open editor that its Save Copy as made a
@@ -17,6 +22,8 @@ const EventCopy = "files.copy"
 
 // Copy is a copy just made.
 type Copy struct {
+	// ID is the copy's file id: told twice, it is one copy.
+	ID int64 `json:"id"`
 	// Session is the end of the access token the copy was made with, so
 	// only the tab it was made in asks where it goes.
 	Session string `json:"session"`
@@ -24,6 +31,28 @@ type Copy struct {
 	// Name is the name asked for: the copy may have a number after it
 	// here, where the name is taken, and none in another folder.
 	Name string `json:"name"`
+}
+
+// copyKept: how long a tab's last copy is kept for its page to ask for. An
+// event sent while the page's stream was down never came (LastCopy).
+const copyKept = 5 * time.Minute
+
+func copyKey(person int64, session string) string {
+	return kv.Prefix + "office:copy:" + itoa(person) + ":" + session
+}
+
+// LastCopy is the copy last made in a tab, by the end of its access token;
+// nil when there was none lately.
+func (s *Service) LastCopy(ctx context.Context, person int64, session string) (*Copy, error) {
+	raw, err := s.kv.Do(ctx, s.kv.B().Get().Key(copyKey(person, session)).Build()).AsBytes()
+	if valkey.IsValkeyNil(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c Copy
+	return &c, json.Unmarshal(raw, &c)
 }
 
 // SetHub gives the Service the event stream. Called at start-up only;
@@ -37,7 +66,15 @@ func (s *Service) copied(ctx context.Context, a *Access, n files.Node, name stri
 		return
 	}
 	end := a.Token[max(0, len(a.Token)-12):]
-	if err := s.hub.Publish(context.WithoutCancel(ctx), []int64{a.Person.ID}, nil, EventCopy, Copy{Session: end, Path: n.Path, Name: name}); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	c := Copy{ID: n.ID, Session: end, Path: n.Path, Name: name}
+	raw, _ := json.Marshal(c)
+	// Kept before it is told, so a page asking in between finds it.
+	err := s.kv.Do(ctx, s.kv.B().Set().Key(copyKey(a.Person.ID, end)).Value(string(raw)).Ex(copyKept).Build()).Error()
+	if told := s.hub.Publish(ctx, []int64{a.Person.ID}, nil, EventCopy, c); told != nil {
+		err = told
+	}
+	if err != nil {
 		s.log.WarnContext(ctx, "office: the page was not told of a copy", "file", n.ID, "err", err)
 	}
 }

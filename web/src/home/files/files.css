@@ -3,6 +3,8 @@
    column of the day; one column on a phone. */
 .hma-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .hma-top p { margin: 2px 0 0; }
+/* No Upload under it (a guest's Home). */
+.hma-top:not(:has(~ .hma-actions)) { margin-bottom: 28px; }
 
 .hma-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 48px; align-items: start; }
 .hma-main, .hma-side { display: flex; flex-direction: column; gap: 32px; min-width: 0; }

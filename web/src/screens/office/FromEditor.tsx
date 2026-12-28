@@ -6,16 +6,16 @@
 // for all this are in its WOPI page (editor-wopi.ejs). Loaded with the
 // editor, for a signed-in person only (Frame.tsx).
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { on } from '../../lib/events'
-import { Button, Dialog, ErrorText, toast } from '../../ui/ui'
-import { filesApi } from '../files/fapi'
+import { on, onCatchUp } from '../../lib/events'
+import { Button, Dialog, toast } from '../../ui/ui'
+import { filesApi, reached } from '../files/fapi'
 import { folderWords, join, parent, uniqueName } from '../files/paths'
 import { officeApi, type Mentioned, type OfficeSession } from './api'
 import { linkTo, type Place } from './place'
 
 const PickFolder = lazy(() => import('../files/PickFolder').then((m) => ({ default: m.PickFolder })))
 
-type Copy = { session: string; path: string; name: string }
+type Copy = { id: number; session: string; path: string; name: string }
 
 export function FromEditor({ editor, post, session, onShare }: {
   editor: () => Window | null | undefined
@@ -76,12 +76,21 @@ export function FromEditor({ editor, post, session, onShare }: {
       }
     }
     addEventListener('message', onMessage)
-    const off = on('files.copy', (c: Copy) => {
-      if (session.fields.access_token.endsWith(c.session)) setCopies((all) => [...all, c])
-    })
+    const token = session.fields.access_token
+    // One copy may be told and asked for.
+    const seen = new Set<number>()
+    const made = (c?: Copy) => {
+      if (!c || seen.has(c.id) || !token.endsWith(c.session)) return
+      seen.add(c.id)
+      setCopies((all) => [...all, c])
+    }
+    const off = on('files.copy', made)
+    // A copy made while the event stream was down was never told of.
+    const offBack = onCatchUp(() => void officeApi.lastCopy(token.slice(-12)).then((r) => made(r.copy), () => {}))
     return () => {
       removeEventListener('message', onMessage)
       off()
+      offBack()
     }
   }, [session])
 
@@ -103,7 +112,7 @@ export function FromEditor({ editor, post, session, onShare }: {
       placed(folder, name)
     } catch (e) {
       // The chooser stays, for another folder.
-      setError(e)
+      setError(reached(e))
     } finally {
       moving.current = false
     }
@@ -117,8 +126,7 @@ export function FromEditor({ editor, post, session, onShare }: {
     <>
       {copy && (
         <Suspense fallback={null}>
-          <PickFolder key={copy.path} title={`Save ${copy.name} in`} action="Save here" start={parent(copy.path)} onClose={stay} onPick={(f) => void place(f)}
-            extra={<ErrorText error={error} />} />
+          <PickFolder key={copy.path} title={`Save ${copy.name} in`} action="Save here" start={parent(copy.path)} onClose={stay} onPick={(f) => void place(f)} failed={error} />
         </Suspense>
       )}
       <Dialog open={!!refused} title="Not told of your comment" onClose={done}>

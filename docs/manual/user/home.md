@@ -49,6 +49,9 @@ They go to the upload folder.
 > Note: Browsers on iPhone and iPad cannot pick folders, so Upload a
 > folder is not offered there.
 
+A guest has no upload folder, so Home has no Upload for them. Guests
+upload in Files, in a folder shared with them as Can edit.
+
 ## Changing the upload folder
 
 The upload folder is the top of your files until you change it. Its
@@ -82,7 +85,7 @@ question ready to send. Nothing is sent until you press Send.
 
 A new account sees its first steps instead of empty sections, such as
 "Upload your first files" and "Share a folder with someone". Each step is
-marked done once you have done it.
+marked done once you have done it. Guests do not see them.
 
 ## Using a file's menu
 

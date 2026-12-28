@@ -81,6 +81,32 @@ func TestHomeLayoutChoice(t *testing.T) {
 	}
 }
 
+// What others share is no upload of one's own: the first step stays open.
+// A guest may share nothing, whatever the share they have allows, so no
+// screen offers it them.
+func TestHomeStartedShares(t *testing.T) {
+	e := newEnv(t)
+	e.user("ada", false, "user")
+	cleo, greta := e.user("cleo", false, "user"), e.user("greta", false, "guest")
+	ada, c, g := e.client(), e.client(), e.client()
+	must(t, ada.signin("ada", pw), 200)
+	must(t, c.signin("cleo", pw), 200)
+	must(t, g.signin("greta", pw), 200)
+	must(t, ada.do("PUT", "/api/v1/files/content?path=/Plan.txt", []byte("the plan")), 200)
+	for _, id := range []int64{cleo.ID, greta.ID} {
+		must(t, ada.do("POST", "/api/v1/shares", map[string]any{"path": "/Plan.txt", "type": "user", "withId": id, "permissions": 19}), 201)
+	}
+	got := must(t, c.do("GET", "/api/v1/home?layout=files", nil), 200).body
+	if s := got["started"].(map[string]any); got["recentFiles"] == nil || s["files"] != false {
+		t.Fatalf("a file shared with cleo: %v, started %v", got["recentFiles"], s)
+	}
+	for who, want := range map[*client]float64{c: 19, g: 3} {
+		if it := must(t, who.do("GET", "/api/v1/files/stat?path=/Plan.txt", nil), 200).body; it["permissions"] != want {
+			t.Fatalf("permissions %v, want %v", it["permissions"], want)
+		}
+	}
+}
+
 // What each layout's one answer holds, whose it is, and Customize: a
 // hidden section is neither sent nor read.
 func TestHomeData(t *testing.T) {

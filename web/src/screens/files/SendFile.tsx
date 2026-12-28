@@ -18,6 +18,9 @@ export type SendFileProps = {
   // saved writes what is on screen and not in the file yet. false: it was
   // not, and the person knows why; nothing is sent.
   saved: () => Promise<boolean | void>
+  // saved asks the person nothing: the chats are listed while it runs, and
+  // only the sending waits for it.
+  quiet?: boolean
 }
 
 export function SendFile({ disabled, ...file }: SendFileProps & { disabled?: boolean }) {

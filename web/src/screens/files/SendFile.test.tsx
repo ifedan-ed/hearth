@@ -7,12 +7,13 @@ import { takeFiles } from '../../lib/handover'
 import { SendFile } from './SendFile'
 import type { Item } from './fapi'
 
-const had = vi.hoisted(() => ({ apps: [] as string[], byId: vi.fn(), navigate: vi.fn(), toast: vi.fn() }))
+const had = vi.hoisted(() => ({ apps: [] as string[], byId: vi.fn(), navigate: vi.fn(), toast: vi.fn(), sent: vi.fn() }))
 vi.mock('../../lib/boot', () => ({ currentBoot: () => ({ apps: had.apps.map((id) => ({ id })) }) }))
 vi.mock('../../lib/router', () => ({ navigate: had.navigate }))
 vi.mock('../../ui/ui', () => ({ toast: had.toast, Button: ({ icon: _, busy: __, ...rest }: Record<string, unknown>) => <button {...rest} /> }))
-vi.mock('./fapi', () => ({ filesApi: { byId: had.byId } }))
-vi.mock('../talk/SendToChat', () => ({ default: ({ items }: { items: Item[] }) => <p>chat for {items[0].name}</p> }))
+vi.mock('./fapi', async (real) => ({ ...await real<object>(), filesApi: { byId: had.byId } }))
+vi.mock('../talk/SendToChat', () => ({ default: ({ items, fresh }: { items: Item[]; fresh?: () => Promise<Item> }) =>
+  <p>chat for {items[0].name}<button onClick={() => void (fresh ? fresh() : Promise.resolve(items[0])).then((it) => had.sent(it.size), (e) => had.sent(e.message))}>Ben</button></p> }))
 
 let root: Root
 let host: HTMLElement
@@ -22,6 +23,7 @@ beforeEach(() => {
   had.byId.mockReset().mockResolvedValue({ id: 5, name: 'Report.docx' })
   had.navigate.mockReset()
   had.toast.mockReset()
+  had.sent.mockReset()
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
 })
@@ -84,4 +86,36 @@ test('not saved: nothing goes', async () => {
   expect(had.navigate).not.toHaveBeenCalled()
   expect(had.toast.mock.calls).toEqual([['The latest changes could not be saved']])
   expect(button()!.textContent).toBe('Send')
+})
+
+test('a quiet save: the chats are listed at once, and the sending waits for it', async () => {
+  const ben = () => act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Ben')!.click())
+  let finish = () => {}
+  let fail = (_: Error) => {}
+  const saved = vi.fn(() => new Promise<void>((ok, no) => { finish = ok; fail = no }))
+  had.byId.mockResolvedValueOnce({ id: 5, name: 'Report.docx', size: 1 }).mockResolvedValue({ id: 5, name: 'Report.docx', size: 2 })
+  await draw({ quiet: true, saved })
+  await open()
+  await choose('Send to a chat')
+  await vi.waitFor(() => expect(host.textContent).toContain('chat for Report.docx'))
+  expect(saved).toHaveBeenCalledTimes(1)
+  await ben()
+  expect(had.sent).not.toHaveBeenCalled()
+  // Not saved: it says so, and nothing old goes. Tried again, it saves again.
+  await act(async () => fail(new Error('not saved')))
+  expect(had.sent.mock.calls).toEqual([['not saved']])
+  await ben()
+  expect(saved).toHaveBeenCalledTimes(2)
+  await act(async () => finish())
+  expect(had.sent.mock.calls).toEqual([['not saved'], [2]])
+})
+
+test('no connection is said in words', async () => {
+  await draw({ quiet: true, saved: async () => { throw new TypeError('Load failed') } })
+  had.byId.mockRejectedValue(new TypeError('Failed to fetch'))
+  for (const way of ['Send to a chat', 'Send by mail']) {
+    await open()
+    await choose(way)
+  }
+  expect(had.toast.mock.calls).toEqual([['No connection'], ['No connection']])
 })
