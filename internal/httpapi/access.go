@@ -596,12 +596,12 @@ var talkFar = map[string]bool{
 
 // talkFarOwn are those that work besides on the server the chat was
 // started on: who is in a group and what it is called, taking away what was
-// there before people of other servers were, and moderating its calls, which
-// that server carries.
+// there before people of other servers were, banning, and moderating its
+// calls, which that server carries.
 var talkFarOwn = map[string]bool{
 	"talk-about": true, "talk-put-picture": true, "talk-delete-picture": true, "talk-add-members": true, "talk-access": true, "talk-remove-guest": true,
 	"talk-room-bots": true, "talk-room-delete-hook": true, "talk-room-remove-bot": true, "talk-unpin": true,
-	"talk-call-moderation": true, "talk-call-moderate": true,
+	"talk-call-moderation": true, "talk-call-moderate": true, "talk-bans": true, "talk-ban": true, "talk-unban": true,
 }
 
 // talkRole is the member's role in the room a TalkRoom operation names.

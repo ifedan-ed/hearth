@@ -157,6 +157,7 @@ var steps = append(slices.Clone(first), []step{
 	{"the follower away: 250 messages wait and arrive", false, followerAway},
 	{"the chat's own server away: refused fast, nothing else is slowed", false, hostAway},
 	{"one server of a group hangs: the other gets its messages", false, hanging},
+	{"messages expire on all three, one of them away meanwhile", false, expiry},
 	{"a share taken back while the other server is away", false, withdrawnAway},
 	{"a share accepted while its own server is away", false, acceptedAway},
 	{"the follower restored from a backup", false, followerRestored},
@@ -168,6 +169,13 @@ var steps = append(slices.Clone(first), []step{
 // upgraded are the steps once the older servers were seen to work.
 func upgraded(bin string) []step {
 	return []step{
+		{"messages are not set to expire with an older server in the chat", false, func(p *play) error {
+			a, err := p.dan.do("PUT", "/talk/rooms/"+itoa(p.groupDan)+"/expiry", map[string]any{"seconds": 3600})
+			if err == nil && a.code() != "talk_expires" {
+				err = fmt.Errorf("%d %s", a.status, a.raw)
+			}
+			return err
+		}},
 		{"cedar upgraded in the middle: the chat and the group go on", false, func(p *play) error {
 			if err := p.cedar.stop(); err != nil {
 				return err
@@ -285,6 +293,85 @@ func folder(p *play) error {
 		return err
 	}
 	return within(20*time.Second, "gone at Ana's", func() bool { s, err := p.offered("Trip"); return err == nil && s == nil })
+}
+
+// expiry has the group's messages go after an hour. An hour passes by
+// moving the times in each database; each server's own sweep, once a
+// minute, does the rest.
+func expiry(p *play) error {
+	at := "/talk/rooms/" + itoa(p.groupDan) + "/expiry"
+	if _, err := p.dan.call(204, "PUT", at, map[string]any{"seconds": 3600}); err != nil {
+		return err
+	}
+	if err := errors.Join(p.ana.say(p.groupAna, "Gone in an hour, from cedar"), p.dan.say(p.groupDan, "Gone in an hour, from harbor")); err != nil {
+		return err
+	}
+	for who, room := range map[*person]int64{p.ana: p.groupAna, p.cy: p.groupCy} {
+		if _, err := who.has(room, "Gone in an hour, from harbor", time.Minute); err != nil {
+			return err
+		}
+	}
+	if err := p.birch.stop(); err != nil {
+		return err
+	}
+	if err := p.dan.say(p.groupDan, "Birch never has this"); err != nil {
+		return err
+	}
+	if _, err := p.ana.has(p.groupAna, "Birch never has this", time.Minute); err != nil {
+		return err
+	}
+	hour := func(servers ...*server) error {
+		var errs []error
+		for _, s := range servers {
+			_, err := s.sql("UPDATE talk_messages SET expires_at = expires_at - interval '61 minutes' WHERE expires_at IS NOT NULL")
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
+	}
+	// left is how many of these messages a server still has the text of, and
+	// how many places of expired ones.
+	left := func(s *server, room int64) string {
+		n, err := s.sql("SELECT count(*) FILTER (WHERE expires_at IS NOT NULL) || ' ' || count(*) FILTER (WHERE kind = 0 AND length(body) = 0) FROM talk_messages WHERE room_id = " + itoa(room))
+		if err != nil {
+			return err.Error()
+		}
+		return n
+	}
+	if err := hour(p.harbor, p.cedar); err != nil {
+		return err
+	}
+	start := time.Now()
+	if err := within(3*time.Minute, "gone on harbor and cedar", func() bool {
+		return left(p.harbor, p.groupDan) == "0 3" && left(p.cedar, p.groupAna) == "0 3"
+	}); err != nil {
+		return fmt.Errorf("%w: %s, %s", err, left(p.harbor, p.groupDan), left(p.cedar, p.groupAna))
+	}
+	p.note("swept %v after their time", time.Since(start).Round(time.Second))
+	// Birch comes back with the first two still in it, an hour too late.
+	if err := errors.Join(hour(p.birch), p.birch.up(), p.birch.signinAll()); err != nil {
+		return err
+	}
+	if err := within(4*time.Minute, "gone on birch, and the place of the one it missed", func() bool { return left(p.birch, p.groupCy) == "0 3" }); err != nil {
+		return fmt.Errorf("%w: %s", err, left(p.birch, p.groupCy))
+	}
+	texts, err := p.cy.chat(p.groupCy)
+	if err != nil {
+		return err
+	}
+	for _, text := range texts {
+		if strings.HasPrefix(text, "Gone in an hour") || text == "Birch never has this" {
+			return fmt.Errorf("Cy still reads %q", text)
+		}
+	}
+	// Off again; what is written now stays and arrives everywhere.
+	if _, err := p.dan.call(204, "PUT", at, map[string]any{"seconds": 0}); err != nil {
+		return err
+	}
+	if err := p.cy.say(p.groupCy, "This stays"); err != nil {
+		return err
+	}
+	_, err = p.ana.has(p.groupAna, "This stays", time.Minute)
+	return err
 }
 
 // startChat has one person ask another to chat, and the other accept.

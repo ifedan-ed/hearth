@@ -16,6 +16,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Loading } from '../../ui/ui'
 import type { OfficeSession } from './api'
+import { kindOf } from './prime'
 import type { Claimed } from './standby'
 import { officeExit, type ExitState } from './closing'
 import type { Asked } from './FromHearth'
@@ -53,8 +54,12 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
   const [kept, setKept] = useState(!!standby)
   // The editor's window, whichever frame holds it.
   const editor = () => (kept && standby ? standby.frame : own.current)?.contentWindow
-  const post = (id: string, values: Record<string, unknown> = {}) =>
+  const post = (id: string, values: Record<string, unknown> = {}) => {
+    // The engine's spreadsheet editor stops with an error when it is given
+    // the keyboard back (mended in its change 26).
+    if (id === 'Grab_Focus' && kindOf(session.name) === 'cell') return
     editor()?.postMessage(JSON.stringify({ MessageId: id, SendTime: Date.now(), Values: values }), session.engineOrigin)
+  }
   const [loadedIn, setLoadedIn] = useState<number | null>(null)
   const [slow, setSlow] = useState(false)
   const [failed, setFailed] = useState(false)

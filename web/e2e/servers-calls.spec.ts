@@ -1,9 +1,9 @@
 // Group calls between three whole Hearths (scripts/fedbed), each with its
 // own name, certificate, database and LiveKit, with a browser at each: the
 // call starts at a server that does not carry it, everybody sees and hears
-// both others, somebody is taken out during it and comes back in, and the
-// servers go away for a while. Only when asked for by name (--project
-// servers), as on the test machine: it starts fifteen containers.
+// both others, somebody is taken out during it and comes back in, the host
+// moderates, and the servers go away for a while. Only when asked for by
+// name (--project servers), as on the test machine: it starts fifteen containers.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -194,6 +194,35 @@ for (const kind of ['Standard', 'Encrypted']) test(`a group call of three server
     console.log(`${kind}: added during the call, offered it after ${Date.now() - at} ms`)
     await join.click()
     await flows('three again', all)
+  })
+
+  await test.step('the host moderates people of other servers', async () => {
+    // Ivy started it, but only the server that carries it hears its hosts.
+    for (const p of [ivy, kai]) await expect(call(p).getByRole('button', { name: 'People', exact: true })).toHaveCount(0)
+    await expect(call(ben).getByRole('button', { name: 'Breakout rooms' })).toHaveCount(0)
+    await call(ben).getByRole('button', { name: 'People', exact: true }).click()
+    const panel = ben.getByRole('region', { name: 'People' })
+    const his = panel.locator('li[data-who]').filter({ hasText: 'Kai Lindqvist' })
+    await expect(panel.locator('li[data-who]')).toHaveCount(3)
+    await panel.getByRole('switch', { name: 'Microphone' }).click()
+    await expect(call(kai).getByText('The host turned off your microphone')).toBeVisible({ timeout: 15_000 })
+    await expect(call(kai).getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
+    await shot(ben, info, `sc-${kind}-people`)
+    await panel.getByRole('switch', { name: 'Microphone' }).click()
+    await expect(call(kai).getByText('The host turned off your microphone')).toHaveCount(0)
+    await call(kai).getByRole('button', { name: 'Unmute', exact: true }).click()
+    await his.getByRole('button', { name: 'Actions for Kai Lindqvist' }).click()
+    await ben.getByRole('menuitem', { name: 'Remove from the call' }).click()
+    await expect(call(kai)).toHaveCount(0, { timeout: 30_000 })
+    await flows('one removed by the host', { Ben: ben, Ivy: ivy })
+    const join = kai.getByRole('status', { name: 'Video call going on' }).getByRole('button', { name: 'Join' })
+    await join.click()
+    await expect(call(kai).getByText('The host removed you from this call')).toBeVisible({ timeout: 15_000 })
+    await expect(call(kai)).toHaveCount(0, { timeout: 15_000 })
+    await panel.getByRole('button', { name: 'Let Kai Lindqvist back in' }).click()
+    await join.click()
+    await flows('let back in', all)
+    await panel.getByRole('button', { name: 'Close' }).click()
   })
 
   await test.step('a server hangs, and one starts again: the call goes on', async () => {

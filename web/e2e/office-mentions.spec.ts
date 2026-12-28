@@ -6,7 +6,7 @@
 // server refuses: internal/httpapi office_mentions_test.go.
 import { expect, test, type Browser, type Frame, type Page } from '@playwright/test'
 import { isPhone, makeUser, password, placeShare, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { dismiss, editor, loaded, session, type } from './office-helpers'
+import { dismiss, editor, loaded, session, type, until, zipPart } from './office-helpers'
 
 test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engine (scripts/office-engines.sh up)')
 test.setTimeout(300_000)
@@ -198,3 +198,31 @@ test('a copy is saved into the folder chosen, in the format chosen', async ({ pa
   expect(await names('/Work')).toEqual(['Beside.pdf', 'Report.docx'])
   await api.ctx.dispose()
 })
+
+// The spreadsheet editor stopped with an error as Hearth's window closed,
+// and what was typed after it was lost.
+for (const [kind, ext, part] of [['spreadsheet', 'xlsx', 'xl/sharedStrings.xml'], ['presentation', 'pptx', 'ppt/slides/slide1.xml']]) {
+  test(`a ${kind} goes on after a copy of it was saved`, async ({ page, baseURL }, info) => {
+    test.skip(isPhone(info), 'the phone editor has no Save copy as')
+    const who = unique(info, 'omg')
+    await makeUser(baseURL!, who)
+    const api = await session(baseURL!, who)
+    const doc = await api.json('POST', '/office/new', { folder: '/', kind, name: 'Budget' })
+    const ed = await open(page, who, doc.id)
+    await ed.locator('.ribtab', { hasText: /^\s*File\s*$/ }).click()
+    await ed.locator('#fm-btn-save-copy').click()
+    await ed.locator(`.btn-doc-format[format-ext=".${ext}"]:visible`).first().click()
+    const ask = ed.locator('.asc-window:visible').last()
+    await ask.locator('input[type=text]').first().fill('Second')
+    await ask.getByRole('button', { name: 'OK' }).click()
+    await page.getByRole('dialog', { name: `Save Second.${ext} in` }).getByRole('button', { name: 'Cancel' }).click({ timeout: 60_000 })
+    await expect(page.getByText(`Second.${ext} saved in`)).toBeVisible()
+    await page.waitForTimeout(1500)
+    await type(page, 'Written after')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(1500)
+    await page.getByRole('button', { name: 'Back to files' }).click()
+    expect(await until(async () => zipPart(await api.bytes(`/Budget.${ext}`), part).includes('Written after')), 'the words typed after the copy are in the file').toBe(true)
+    await api.ctx.dispose()
+  })
+}

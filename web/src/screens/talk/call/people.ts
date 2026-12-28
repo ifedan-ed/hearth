@@ -3,7 +3,8 @@
 // who may all the same, who was removed, and how long each has spoken.
 // Hearth and LiveKit enforce it; this asks, and reads it again when Hearth
 // says on the data channel that another host changed it. Part of the call's
-// extras (Extras.tsx), followed only by a host.
+// extras (Extras.tsx), followed by a host, and by everyone on the server that
+// carries a call with people of other servers: only a host gets an answer.
 import { RoomEvent, type Participant } from 'livekit-client'
 import type { Schemas } from '../../../api/client'
 import { askCall } from './breakouts'

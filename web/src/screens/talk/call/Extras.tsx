@@ -45,7 +45,11 @@ export default function Extras() {
   const l = useSyncExternalStore(live.subscribe, live.getLive)
   const b = useSyncExternalStore(board.subscribe, board.getBoard)
   const plan = useSyncExternalStore(bo.subscribe, bo.getBreakouts)
-  const splittable = !!live.breakoutWay()
+  // hosted: this server hears the call's hosts. One with people of other
+  // servers is not split; who hosts it is told by its moderation.
+  const hosted = !!live.breakoutWay()
+  const splittable = hosted && !live.isWhole()
+  const { mod } = useSyncExternalStore(people.subscribe, people.getPeople)
   const view = b.view
   const off = useSyncExternalStore(held.subscribe, held.getHeld)
   // panel: the host's panel that is open, one at a time.
@@ -66,8 +70,9 @@ export default function Extras() {
   // The host clears the board and splits the call; a direct call has no
   // host, so either person may clear its board.
   const host = splittable ? !!p?.host : true
-  const hosting = splittable && host
-  useEffect(() => { if (hosting) people.follow() }, [l?.call?.id, hosting])
+  const hosting = splittable ? host : hosted && !!mod
+  const ask = splittable ? host : hosted
+  useEffect(() => { if (ask) people.follow() }, [l?.call?.id, ask])
   const part = l?.part ?? 0
   const openBoard = () => {
     if (view !== 'off') return board.setView('off')
@@ -79,12 +84,12 @@ export default function Extras() {
       <Ctl big icon="sketch" label={view === 'off' ? 'Whiteboard' : 'Hide the whiteboard'} active={view !== 'off'} onClick={openBoard} />
       <Reactions full={parts.full} />
       {hosting && <Ctl big icon="users" label="People" active={panel === 'people'} onClick={() => setPanel(panel === 'people' ? null : 'people')} />}
-      {hosting && <Ctl big icon="people" label="Breakout rooms" active={panel === 'rooms'} onClick={() => setPanel(panel === 'rooms' ? null : 'rooms')} />}
+      {splittable && host && <Ctl big icon="people" label="Breakout rooms" active={panel === 'rooms'} onClick={() => setPanel(panel === 'rooms' ? null : 'rooms')} />}
       {parts.bar && off && createPortal(<div className="call-held" role="status"><Icon name="lock" size={16} />{off}</div>, parts.bar)}
       <Suspense fallback={null}><Recording top={parts.top} /></Suspense>
       {parts.top && l && (live.lkRoom()?.remoteParticipants.size ?? 0) > 0 && createPortal(<Clock at={l.since} />, parts.top)}
       {parts.top && p && (p.open || part !== 0) && createPortal(<RoomLine part={part} endsAt={p.open ? p.endsAt : undefined} />, parts.top)}
-      {parts.top && splittable && p?.host && createPortal(
+      {parts.top && hosting && createPortal(
         <button type="button" className="btn call-end-all" onClick={() => void bo.endForAll()}>End for everyone</button>, parts.top)}
       {parts.full && plan.said.length > 0 && createPortal(<Said said={plan.said} />, parts.full)}
       {parts.full && view !== 'off' && createPortal(
@@ -93,7 +98,7 @@ export default function Extras() {
             <Board board={board} full={view === 'full'} host={host} onView={board.setView} />
           </Suspense>
         </div>, parts.full)}
-      {parts.full && hosting && panel === 'rooms' && createPortal(<Panel onClose={() => setPanel(null)} />, parts.full)}
+      {parts.full && splittable && host && panel === 'rooms' && createPortal(<Panel onClose={() => setPanel(null)} />, parts.full)}
       {parts.full && hosting && panel === 'people' && createPortal(<Suspense><People onClose={() => setPanel(null)} /></Suspense>, parts.full)}
     </>
   )

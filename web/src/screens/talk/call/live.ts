@@ -101,6 +101,9 @@ export type Way = {
   // (breakouts.ts: its breakout rooms, End for everyone), and the headers
   // the asking takes; absent where a call has no host (a direct chat's).
   breakouts?: { base(c: Call): string; headers(): Record<string, string> }
+  // whole: people of other servers may be in it, so it has no breakout
+  // rooms; its hosts moderate it all the same.
+  whole?: boolean
 }
 
 // Start is a call's beginning as chosen before it: the microphone and
@@ -243,6 +246,7 @@ export const getLive = () => live
 export const lkRoom = () => lk
 // breakoutWay: where this call's breakout rooms are asked, if it has any.
 export const breakoutWay = () => way?.breakouts
+export const isWhole = () => !!way?.whole
 // setSplit: breakouts.ts says whether the call is split now.
 export const setSplit = (split: boolean) => live?.split !== split && set({ split })
 
@@ -284,8 +288,9 @@ export function enter(o: { room: number; video: boolean; call?: Call }, ctl: Ctl
   const title = chat ? (chat.kind === 'direct' ? chat.peer?.displayName || chat.peer?.username || 'Call' : chat.name || 'Call') : 'Call'
   const by = chatWay(talk, o, title, chat?.kind === 'direct', ctl)
   by.elsewhere = chat?.elsewhere
-  // The chat's own server alone could split it.
-  if (chat?.far) by.breakouts = undefined
+  by.whole = chat?.far
+  // Only the server that carries a call hears its hosts.
+  if (chat?.elsewhere) by.breakouts = undefined
   // Said only of a chat this device knows as Encrypted.
   by.endToEnd = chat?.standard === false
   by.restore = restore

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"time"
 
 	"hearth/internal/db"
@@ -290,12 +291,13 @@ func (s *Service) callNames(ctx context.Context, q *store.Queries, who []int64) 
 	}
 	out := make(map[int64]string, len(who))
 	if len(people) > 0 {
-		rows, err := q.TalkPeople(ctx, people)
+		// TalkNames: people of other servers are disabled accounts here.
+		rows, err := q.TalkNames(ctx, people)
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
-			out[r.ID] = displayName(r.DisplayName, r.Username)
+			out[r.ID] = displayName(r.DisplayName, strings.TrimPrefix(r.Username, "@"))
 		}
 	}
 	if len(guests) > 0 {
