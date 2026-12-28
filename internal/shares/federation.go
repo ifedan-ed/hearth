@@ -158,6 +158,9 @@ func (s *Service) sendRemote(ctx context.Context, actor files.User, item files.N
 		}
 		_ = json.Unmarshal(data, &msg)
 		s.log.WarnContext(ctx, "OCM share refused", "status", status, "message", msg.Message)
+		if status == http.StatusTooManyRequests {
+			return ocm.ErrTooMany
+		}
 		return fault.New(502, "remote_refused", "The other server refused the share")
 	}
 	return nil

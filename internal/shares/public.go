@@ -150,8 +150,9 @@ func (s *Service) OpenLink(ctx context.Context, token, cookie string) (*Link, er
 // OpenByID opens a link by its id, for a document opened through it
 // earlier (internal/office checks every request of the editor again): the
 // link must still exist, be a link and be live. Its password was given
-// when the document was opened.
-func (s *Service) OpenByID(ctx context.Context, id int64) (*Link, error) {
+// when the document was opened: mark is its PasswordMark then, and one set
+// or changed since ends what was opened before it ("" asks nothing).
+func (s *Service) OpenByID(ctx context.Context, id int64, mark string) (*Link, error) {
 	sh, err := store.New(s.pool).GetShare(ctx, id)
 	if db.NotFound(err) {
 		return nil, ErrLinkGone
@@ -168,7 +169,18 @@ func (s *Service) OpenByID(ctx context.Context, id int64) (*Link, error) {
 		}
 		return nil, ErrLinkGone
 	}
+	if sh.PasswordHash != nil && mark != "" && mark != PasswordMark(sh) {
+		return nil, ErrPasswordNeeded
+	}
 	return s.open(ctx, sh)
+}
+
+// PasswordMark tells one password of a link from the next, and from none.
+func PasswordMark(sh store.Share) string {
+	if sh.PasswordHash == nil {
+		return "none"
+	}
+	return hashText(*sh.PasswordHash)
 }
 
 // open makes the scoped user of a share.

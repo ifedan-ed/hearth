@@ -332,6 +332,41 @@ func TestOfficeLinkEnds(t *testing.T) {
 	}
 }
 
+// TestOfficeLinkPasswordEnds: a password set or changed on a link ends what
+// was opened before it; taking it away, or another change, does not.
+func TestOfficeLinkPasswordEnds(t *testing.T) {
+	o, de := newDropEnv(t)
+	o.user("alice", false, "user")
+	al, visitor := o.client(), o.client()
+	must(t, al.signin("alice", pw), 200)
+	id := upload(t, al, "/memo.docx", "memo")
+	l := must(t, al.do("POST", "/api/v1/shares", map[string]any{"path": "/memo.docx", "type": "link", "permissions": 3}), 201)
+	link, token := int64(l.body["id"].(float64)), l.body["token"].(string)
+	change := func(what map[string]any) {
+		t.Helper()
+		must(t, al.do("PATCH", fmt.Sprintf("/api/v1/shares/%d", link), what), 200)
+	}
+	open := func() {
+		t.Helper()
+		must(t, visitor.do("POST", "/api/v1/public/"+token+"/office/open", map[string]any{"mode": "edit", "path": "/", "visitor": "visitor-123456", "name": "Ann"}), 200)
+	}
+	for _, word := range []string{"first secret 1", "second secret 2"} {
+		open()
+		sub, stop := o.app.Office.VisitorEnded(link, "visitor-123456")
+		change(map[string]any{"label": "for " + word})
+		change(map[string]any{"password": word})
+		if e := toldEnded(t, "link", sub); e.File != id || e.View {
+			t.Fatalf("%s: told %+v", word, e)
+		}
+		stop()
+		de.dropped(t, "link", fmt.Sprintf("%d link-%d-visitor-123456", id, link))
+		must(t, visitor.do("POST", "/api/v1/public/"+token+"/office/open", map[string]any{"mode": "edit", "path": "/", "visitor": "visitor-123456", "name": "Ann"}), 401)
+		must(t, visitor.do("POST", "/api/v1/public/"+token+"/unlock", map[string]any{"password": word}), 200)
+	}
+	// Opened with the password as it is now.
+	open()
+}
+
 // endedAgo moves the end of a token's access back in time.
 func (o *officeEnv) endedAgo(t *testing.T, token string, d time.Duration) {
 	t.Helper()

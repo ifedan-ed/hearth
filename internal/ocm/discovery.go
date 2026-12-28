@@ -59,6 +59,10 @@ const capSigned = "http-sig"
 // from the server it names, whatever is wrong with it (the log says).
 var ErrNotProven = fault.New(http.StatusUnauthorized, "ocm_signature", "The request is not signed by the server it names")
 
+// ErrTooMany is another server taking no more offers for one person for now;
+// a Hearth takes 30 in ten minutes (publink.Limit).
+var ErrTooMany = fault.New(http.StatusTooManyRequests, "remote_too_many", "Too many invitations went to this person. Try again in ten minutes.")
+
 var errUnreachable = fault.New(http.StatusBadGateway, "remote_unreachable", "The other server could not be reached")
 
 // Discovery is the document a server describes itself with.

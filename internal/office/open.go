@@ -261,7 +261,7 @@ func (s *Service) OpenForLink(ctx context.Context, l *shares.Link, item, visitor
 	}
 	in.FileID = n.ID
 	a := &Access{Link: l, User: l.User, Node: n, Settings: set,
-		Grant: Grant{FileID: n.ID, ShareID: l.Share.ID, Visitor: visitor, Name: name + " (guest)"}}
+		Grant: Grant{FileID: n.ID, ShareID: l.Share.ID, Pass: shares.PasswordMark(l.Share), Visitor: visitor, Name: name + " (guest)"}}
 	sess, err := s.open(ctx, a, store.UserOffice{Interface: "tabbed", Theme: "hearth"}, in)
 	sess.Path = ""
 	return sess, err

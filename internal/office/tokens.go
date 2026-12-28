@@ -42,6 +42,8 @@ type Grant struct {
 	UserID int64 `json:"u,omitempty"`
 	// ShareID is the public link the document was opened through.
 	ShareID int64 `json:"s,omitempty"`
+	// Pass is the link's shares.PasswordMark at the open.
+	Pass string `json:"p,omitempty"`
 	// Visitor is a link visitor's per-browser id, so co-editors can tell
 	// two guests apart.
 	Visitor string `json:"v,omitempty"`

@@ -115,7 +115,7 @@ func (s *Service) reach(ctx context.Context, set OfficeSettings, g Grant) (*Acce
 			return nil, err
 		}
 	case g.ShareID != 0:
-		l, err := s.shares.OpenByID(ctx, g.ShareID)
+		l, err := s.shares.OpenByID(ctx, g.ShareID, g.Pass)
 		if err != nil {
 			if _, refused := fault.As(err); !refused {
 				return nil, err

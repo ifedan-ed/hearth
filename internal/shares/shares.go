@@ -612,7 +612,7 @@ func (s *Service) MailLink(ctx context.Context, actor files.User, id int64, to s
 	if err != nil {
 		return err
 	}
-	if _, err := s.OpenByID(ctx, id); err != nil {
+	if _, err := s.OpenByID(ctx, id, ""); err != nil {
 		return err
 	}
 	if err := s.sendMail(ctx, actor, item, row, addr); err != nil {
@@ -741,6 +741,9 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 		// Fewer rights: what its recipients shared on is held to them
 		// (derived.go).
 		s.settle(ctx, row, who)
+		s.ended(row)
+	} else if p.PasswordHash != nil && (row.PasswordHash == nil || *p.PasswordHash != *row.PasswordHash) {
+		// A password set or changed: whoever has not given it is out.
 		s.ended(row)
 	}
 	return s.get(ctx, actor, row.ID)

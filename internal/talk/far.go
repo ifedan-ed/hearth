@@ -421,6 +421,9 @@ func (s *Service) offerChat(ctx context.Context, user int64, to ocm.CloudID, roo
 	status, _, err := s.d.Servers.Post(ctx, to.BaseURL(), "/shares", o)
 	if err != nil || status >= 300 {
 		s.d.Log.WarnContext(ctx, "talk: a chat not offered", "room", room, "status", status, "err", err)
+		if status == http.StatusTooManyRequests {
+			return ocm.ErrTooMany
+		}
 		return ErrAway
 	}
 	return nil
