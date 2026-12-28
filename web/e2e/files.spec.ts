@@ -70,6 +70,33 @@ async function usable(page: Page) {
 
 const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
 
+// A video larger than the window fits it, its controls with it.
+test('a tall video fits the window, and next is a video', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'fv')
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openFiles(page)
+  await page.getByLabel('Choose files').setInputFiles([fx('clip.webm'), fx('doc.pdf'), fx('tall.webm')])
+  for (const n of ['clip.webm', 'doc.pdf', 'tall.webm']) await expect(row(page, n)).toBeVisible()
+  await page.getByRole('link', { name: 'clip.webm', exact: true }).click()
+  await page.getByRole('dialog', { name: 'clip.webm' }).getByRole('button', { name: 'Next' }).click()
+  const video = page.getByRole('dialog', { name: 'tall.webm' }).locator('video')
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoHeight)).toBe(1920)
+  await expect(video).toHaveJSProperty('controls', true)
+  await expect(video).toBeInViewport({ ratio: 1 })
+  await shot(page, info, '62-viewer-video-tall')
+  // The arrows wind a player that has the focus, and else move on.
+  const back = page.getByRole('dialog', { name: 'clip.webm' })
+  await video.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(video).toBeVisible()
+  await expect(back).toHaveCount(0)
+  await video.evaluate((v: HTMLVideoElement) => v.blur())
+  await page.keyboard.press('ArrowLeft')
+  await expect(back).toBeVisible()
+})
+
 test('upload and view', async ({ page, baseURL }, info) => {
   const name = unique(info, 'fu')
   await makeUser(baseURL!, name)
@@ -85,7 +112,7 @@ test('upload and view', async ({ page, baseURL }, info) => {
   await page.getByRole('region', { name: 'Transfers' }).getByRole('button', { name: 'Close' }).click()
   await shot(page, info, '61-files-list')
 
-  // The viewers, one after another with "Next".
+  // The viewers, one after another.
   await page.getByRole('link', { name: 'clip.webm', exact: true }).click()
   const viewer = page.getByRole('dialog', { name: 'clip.webm' })
   await expect(viewer.locator('video')).toBeVisible()
@@ -96,7 +123,8 @@ test('upload and view', async ({ page, baseURL }, info) => {
   // the folder. Without the engine it opens in the plain viewer, as
   // modules/pdf.ts says, and the run notes the workspace untested.
   const engine = await page.evaluate(() => !!JSON.parse(document.getElementById('boot')!.textContent!).pdf)
-  await viewer.getByRole('button', { name: 'Next' }).click()
+  await viewer.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('link', { name: 'doc.pdf', exact: true }).click()
   if (engine) {
     await expect(page).toHaveURL(/\/pdf\/\d+/)
     await expect(page.getByText('Hearth test PDF page 1')).toBeVisible()

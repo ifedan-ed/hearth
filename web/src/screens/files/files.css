@@ -130,6 +130,9 @@
 .viewer-stage { flex: 1; min-height: 0; display: grid; place-items: center; position: relative; overflow: auto; }
 .viewer-stage img.fit { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
 .viewer-stage img.full { cursor: zoom-out; max-width: none; }
+/* The one track is the stage's size, not the file's: a video larger than the
+   window had its controls below the edge. */
+.viewer-stage:has(> video, > img.fit) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .viewer-stage video { max-width: 100%; max-height: 100%; }
 .viewer-stage audio { width: min(520px, 90vw); }
 .viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--overlay); color: var(--on-colour); cursor: pointer; display: grid; place-items: center; }

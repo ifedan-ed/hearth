@@ -34,7 +34,7 @@ self.addEventListener('fetch', (e) => {
 function player() {
   const nonce = crypto.randomUUID()
   return new Response(`<!doctype html><html lang="en" data-relay="player"><meta charset="utf-8"><title>Player</title><style nonce="${nonce}">
-html,body{margin:0;height:100%}body{display:grid;place-items:center;overflow:hidden}
+html,body{margin:0;height:100%}body{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden}
 video{max-width:100%;max-height:100%}audio{width:min(520px,90%)}</style><body></body></html>`, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',

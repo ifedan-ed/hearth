@@ -121,7 +121,9 @@ function Sealed({ folder, items, item, name, kind, large, onOpen, onClose, onDow
   }, [])
 
   const tooLarge = large && whole
-  const cannot = media ? 'This browser cannot play it' : 'This browser cannot show it'
+  // What the relay said of the file stays: a player only learns that it failed.
+  const cannot = () => setState((now) => (now && 'error' in now ? now
+    : { error: new ApiError(0, 'crypt', media ? 'This browser cannot play it' : 'This browser cannot show it') }))
   if (state && 'data' in state) return <DocumentView name={entry.name} data={state.data} onClose={onClose} />
   return (
     <ViewerFrame name={entry.name} ground={tooLarge || (state !== null && 'error' in state)} onClose={onClose} prev={prev && (() => onOpen(prev))} next={next && (() => onOpen(next))} actions={<>
@@ -136,10 +138,10 @@ function Sealed({ folder, items, item, name, kind, large, onOpen, onClose, onDow
             <Button kind="primary" icon="download" onClick={() => onDownload(item)}>Download</Button>
           </div>
         ) : !state ? <Loading />
-          : 'frame' in state ? <FramedPlayer kind={media!} src={state.frame} name={entry.name} onError={() => failed(cannot)}
+          : 'frame' in state ? <FramedPlayer kind={media!} src={state.frame} name={entry.name} onError={cannot}
             onMissing={() => { setState(null); setWhole(true) }} />
-          : 'url' in state && media ? <Player kind={media} src={state.url} name={entry.name} onError={() => failed(cannot)} />
-          : 'url' in state && <img src={state.url} alt={entry.name} className={zoom ? 'full' : 'fit'} onClick={() => setZoom(!zoom)} onError={() => failed(cannot)} />}
+          : 'url' in state && media ? <Player kind={media} src={state.url} name={entry.name} onError={cannot} />
+          : 'url' in state && <img src={state.url} alt={entry.name} className={zoom ? 'full' : 'fit'} onClick={() => setZoom(!zoom)} onError={cannot} />}
     </ViewerFrame>
   )
 }

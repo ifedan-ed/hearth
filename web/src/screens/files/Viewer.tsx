@@ -34,10 +34,13 @@ export function Viewer(p: ViewerProps) {
   return <MediaViewer {...p} />
 }
 
+const kindOfFile = (i: Item) => (isPDF(i.name, i.mime) ? 'pdf' : kindOf(i.mime))
+
 function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
-  const kind = isPDF(item.name, item.mime) ? 'pdf' : kindOf(item.mime)
-  // Next and previous move through the viewable files around this one.
-  const ring = items.filter((i) => !i.isDir && viewable(i))
+  const kind = kindOfFile(item)
+  // Next and previous move through the files of its kind around this one: a
+  // video to a video, as a picture to a picture.
+  const ring = items.filter((i) => !i.isDir && viewable(i) && kindOfFile(i) === kind)
   const at = ring.findIndex((i) => i.id === item.id)
   const prev = at > 0 ? ring[at - 1] : null
   const next = at >= 0 && at < ring.length - 1 ? ring[at + 1] : null
@@ -60,6 +63,8 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
       // A dialog over the viewer (Send to a chat, Print) keeps its keys.
       if (document.querySelector('dialog[open]')) return
       if (e.key === 'Escape') onClose()
+      // A player that was pressed winds with the arrows.
+      else if (e.target instanceof HTMLMediaElement) return
       else if (e.key === 'ArrowLeft' && prev && moves) onOpen(prev)
       else if (e.key === 'ArrowRight' && next && moves) onOpen(next)
     }
