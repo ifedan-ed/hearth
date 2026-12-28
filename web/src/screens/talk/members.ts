@@ -2,7 +2,7 @@
 // generation of the room's keys, wrapped for them by this device in the same
 // request, so they read the history from before they joined (Maintainer,
 // 2026-11-28); someone without Talk keys yet is added with none and is given
-// them by a member's device once they have keys (store.ts, answerRequests).
+// them by a member's device once they have keys (generation.ts, answerRequests).
 // Conversations (docs/plans/talk.md, section 4a): making one with nobody
 // in it, Note to self, joining an open one, who can find it, its picture.
 // In the panels' chunk with them: nothing here is on a chat's first draw.

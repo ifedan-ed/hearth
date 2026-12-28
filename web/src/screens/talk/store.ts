@@ -566,7 +566,8 @@ async function take(list: List) {
   const behind = rooms.filter((r) => roomStates.has(r.id) && r.removed !== prev.get(r.id)?.removed)
   if (behind.length) void import('./removing').then((m) => m.catchUp(behind)).catch(() => {})
   staleCalls(rooms)
-  void answerRequests(list.requests)
+  // Members waiting for keys get those this device holds.
+  if (list.requests.length) void generations().then((g) => g.answerRequests(list.requests)).catch(() => {})
   // Messages to send later whose room's keys moved on: this device seals
   // them again (later.ts, its own chunk, fetched only then).
   const stale = rooms.filter((r) => r.scheduledStale > 0).map((r) => r.id)
@@ -596,23 +597,21 @@ export function refresh(): Promise<void> {
   return refreshing
 }
 
-// answerRequests gives pending members the keys this device holds.
-async function answerRequests(reqs: List['requests']) {
-  for (const q of reqs) {
-    const room = roomOf(q.room)
-    if (!room || room.gen < 1) continue
-    const wraps = await call('wrapAll', { room: q.room, gens: room.gen, public: q.public })
-    if (!wraps) continue
-    await api('POST', `/talk/rooms/${q.room}/keys/${q.user}`, { wraps }).catch(() => {})
-  }
-}
-
 // ------------------------------------------------------------ messages --
+
+const pageOf = (id: number, which: string) => api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?${which}`)
+const lastPage = (id: number) => pageOf(id, 'limit=50')
+// early: the page of the chat clicked last while Talk still opens. Let go
+// if the stream had news meanwhile, which nobody took: it may lack them.
+let early: ReturnType<typeof lastPage> | null = null
 
 // openRoom loads a room's last page (once) and catches up after.
 export async function openRoom(id: number) {
   opened = id
-  // A chat clicked while the keystore still opens waits for it.
+  // A chat clicked while the keystore still opens waits for it; its page
+  // is fetched meanwhile.
+  const asked = state.status === 'opening' ? early = lastPage(id) : null
+  asked?.catch(() => {})
   await startPromise
   const rs = roomState(id)
   if (rs.version >= 0 && rs.messages.length && !rs.loading) {
@@ -621,7 +620,7 @@ export async function openRoom(id: number) {
   }
   setRoom(id, { loading: true })
   try {
-    const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?limit=50`)
+    const page = await (asked && asked === early ? asked : lastPage(id))
     const b = await openPage(id, page)
     b.msgs.reverse()
     const now = roomState(id)
@@ -661,7 +660,7 @@ export async function older(id: number) {
   if (rs.loading || !rs.more || !rs.minSeq) return
   setRoom(id, { loading: true })
   try {
-    const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?before=${rs.minSeq}&limit=50`)
+    const page = await pageOf(id, `before=${rs.minSeq}&limit=50`)
     const b = await openPage(id, page)
     const now = roomState(id)
     applyDeletes(id, b.deletes, b.edits)
@@ -679,7 +678,7 @@ async function catchUp(id: number) {
   for (;;) {
     const rs = roomState(id)
     if (!rs.maxSeq) return
-    const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?after=${rs.maxSeq}&limit=200`)
+    const page = await pageOf(id, `after=${rs.maxSeq}&limit=200`)
     if (!page.messages.length) return
     take1(id, await openPage(id, page))
     if (!page.more) return
@@ -1150,6 +1149,7 @@ export function wire() {
     // key given to this person meanwhile must not be missed).
     if (state.status !== 'ready') {
       missed = true
+      early = null
       return
     }
     switch (ev.t) {
@@ -1183,6 +1183,7 @@ export function wire() {
   // seemed to live on (its news may have come while nothing could be
   // fetched): whatever was missed comes from the API.
   const back = () => {
+    early = null
     if (state.status !== 'ready') return
     void refresh().then(async () => {
       if (opened !== null) await catchUp(opened)

@@ -1,10 +1,10 @@
 // A room's key generations: making the next one, for the members who have
 // keys, and what follows once it is sent. Its own chunk, fetched with a
-// chat's first message, the next after somebody left, a call's key or a
-// change of who can join.
+// chat's first message, the next after somebody left, a call's key,
+// a change of who can join or a member waiting for keys.
 import { api, type Schemas } from '../../api/client'
 import { call, csrf } from './crypt'
-import { keepsSealedCopy, updateRoom, type Room } from './store'
+import { keepsSealedCopy, roomOf, updateRoom, type Room } from './store'
 
 type RoomView = Schemas['TalkRoomView']
 
@@ -26,4 +26,15 @@ export function generationSent(room: Room, gen: number) {
   const id = room.id
   updateRoom(id, (r) => ({ ...r, gen, rotate: false }))
   if (joinable(room) && keepsSealedCopy()) void call('putCopies', { room: id, gens: [gen], csrf: csrf() }).catch(() => {})
+}
+
+// answerRequests gives pending members the keys this device holds.
+export async function answerRequests(reqs: Schemas['TalkList']['requests']) {
+  for (const q of reqs) {
+    const room = roomOf(q.room)
+    if (!room || room.gen < 1) continue
+    const wraps = await call('wrapAll', { room: q.room, gens: room.gen, public: q.public })
+    if (!wraps) continue
+    await api('POST', `/talk/rooms/${q.room}/keys/${q.user}`, { wraps }).catch(() => {})
+  }
 }
