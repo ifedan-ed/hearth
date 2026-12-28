@@ -13,8 +13,8 @@
 // that token. Every WOPI request is checked in one place (Authorize): the
 // signed token, the engine's network address, the engine's proof-key
 // signature, and the person's current access to the file through
-// internal/files, so a share removed or an account disabled stops an open
-// editor at its next request.
+// internal/files, so an account disabled stops an open editor at its next
+// request; a share removed or lowered closes it at once (ended.go).
 package office
 
 import (

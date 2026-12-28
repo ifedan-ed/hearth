@@ -5,6 +5,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button, ErrorText, Field, IconButton, PhoneNote } from '../../ui/ui'
 import { isDark, isPhone, officeApi, type OfficeSession } from './api'
+import { lastWords, VIEW_ONLY, type Ended } from './ended'
 import { OfficeFrame } from './Frame'
 import './office.css'
 
@@ -45,15 +46,32 @@ export default function LinkEditor({ token, path, name, editable, onClose }: { t
   const [typed, setTyped] = useState('')
   const [session, setSession] = useState<OfficeSession | null>(null)
   const [error, setError] = useState<unknown>(null)
+  // The link was deleted, or lets nobody edit any more, while the document
+  // was open (ended.ts).
+  const [ended, setEnded] = useState<'gone' | 'view' | null>(null)
+  const edit = editable && !ended
   useEffect(() => {
-    if (!who) return
+    if (!who || ended === 'gone') return
     let live = true
-    officeApi.openLink(token, path, editable ? 'edit' : 'view', visitorID(), who, isPhone(), isDark()).then(
+    officeApi.openLink(token, path, edit ? 'edit' : 'view', visitorID(), who, isPhone(), isDark()).then(
       (s) => { if (live) setSession(s) },
       (e) => { if (live) setError(e) },
     )
     return () => { live = false }
-  }, [token, path, editable, who])
+  }, [token, path, edit, who, ended])
+  // Nobody is signed in here, so the page has no event stream but this one.
+  useEffect(() => {
+    if (!session) return
+    const es = new EventSource(`/api/v1/public/${encodeURIComponent(token)}/office/ended?visitor=${visitorID()}`)
+    es.addEventListener('files.ended', async (m) => {
+      const e = JSON.parse(m.data) as Ended
+      if (e.file !== session.fileId || (e.view && session.mode !== 'edit')) return
+      await lastWords()
+      setSession(null)
+      setEnded(e.view ? 'view' : 'gone')
+    })
+    return () => es.close()
+  }, [session, token])
   const named = (e: FormEvent) => {
     e.preventDefault()
     const n = typed.trim()
@@ -75,6 +93,8 @@ export default function LinkEditor({ token, path, name, editable, onClose }: { t
           <Button kind="primary" type="submit" className="wide" disabled={!typed.trim()}>Open</Button>
         </form>
       )}
+      {ended === 'view' && session && <p className="office-ended" role="status">{VIEW_ONLY}</p>}
+      {ended === 'gone' && <div className="empty"><p role="status">This document isn't shared any more</p></div>}
       <ErrorText error={error} />
       {session && <OfficeFrame session={session} onClose={close} />}
     </div>

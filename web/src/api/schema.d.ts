@@ -12425,6 +12425,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/{token}/office/ended": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hear that a link's document may no longer be open, or no longer be changed (server-sent events) */
+        get: operations["public-office-ended"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/{token}/office/open": {
         parameters: {
             query?: never;
@@ -60745,6 +60762,37 @@ export interface operations {
             };
         };
     };
+    "public-office-ended": {
+        parameters: {
+            query?: {
+                visitor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description text/event-stream: files.ended, its data {file, view}; and ping */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "public-office-open": {
         parameters: {
             query?: never;
@@ -77962,6 +78010,8 @@ export interface operations {
                 "X-WOPI-RelativeTarget"?: string;
                 "X-WOPI-OverwriteRelativeTarget"?: boolean;
                 "X-WOPI-RequestedName"?: string;
+                "X-LOOL-WOPI-IsExitSave"?: string;
+                "X-LOOL-WOPI-IsModifiedByUser"?: string;
             };
             path: {
                 id: number;
@@ -78004,6 +78054,8 @@ export interface operations {
                 "X-WOPI-RelativeTarget"?: string;
                 "X-WOPI-OverwriteRelativeTarget"?: boolean;
                 "X-WOPI-RequestedName"?: string;
+                "X-LOOL-WOPI-IsExitSave"?: string;
+                "X-LOOL-WOPI-IsModifiedByUser"?: string;
             };
             path: {
                 id: number;
@@ -78046,6 +78098,8 @@ export interface operations {
                 "X-WOPI-RelativeTarget"?: string;
                 "X-WOPI-OverwriteRelativeTarget"?: boolean;
                 "X-WOPI-RequestedName"?: string;
+                "X-LOOL-WOPI-IsExitSave"?: string;
+                "X-LOOL-WOPI-IsModifiedByUser"?: string;
             };
             path: {
                 id: number;
@@ -78088,6 +78142,8 @@ export interface operations {
                 "X-WOPI-RelativeTarget"?: string;
                 "X-WOPI-OverwriteRelativeTarget"?: boolean;
                 "X-WOPI-RequestedName"?: string;
+                "X-LOOL-WOPI-IsExitSave"?: string;
+                "X-LOOL-WOPI-IsModifiedByUser"?: string;
             };
             path: {
                 id: number;

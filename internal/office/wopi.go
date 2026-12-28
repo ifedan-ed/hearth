@@ -47,11 +47,11 @@ func wopiTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.0
 
 // userIDOf is the stable id the editor shows co-editors: the person, or
 // a link's visitor per browser.
-func userIDOf(a *Access) string {
-	if a.Person != nil {
-		return "u" + itoa(a.Person.ID)
+func userIDOf(g *Grant) string {
+	if g.UserID != 0 {
+		return "u" + itoa(g.UserID)
 	}
-	return "link-" + itoa(a.Grant.ShareID) + "-" + a.Grant.Visitor
+	return "link-" + itoa(g.ShareID) + "-" + g.Visitor
 }
 
 // canCreateBeside says whether a new file may be made next to this one
@@ -119,7 +119,7 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		"Version":          n.ETag,
 		"LastModifiedTime": wopiTime(shownTime(a)),
 		"OwnerId":          owner,
-		"UserId":           userIDOf(a),
+		"UserId":           userIDOf(&a.Grant),
 		"UserFriendlyName": a.Grant.Name,
 		// A link's visitor gave their name to Hearth (or is "Guest"), so
 		// the editor shows it rather than asking again or naming nobody.
@@ -191,6 +191,9 @@ type PutFileRequest struct {
 	Lock string
 	Body io.Reader
 	Size int64
+	// Unchanged: the engine's save after the last editor left, with nothing
+	// changed since it last saved.
+	Unchanged bool
 }
 
 // PutFile stores new content: through internal/files (so the quota, the
@@ -210,6 +213,14 @@ func (s *Service) PutFile(ctx context.Context, a *Access, in PutFileRequest) (Re
 		return conflict("", "The file is not locked"), nil
 	case held != nil && held.ID != in.Lock:
 		return conflict(held.ID, "Locked by another editing session"), nil
+	case a.Late && in.Unchanged:
+		// The last editor left, and the last to type was somebody who lost
+		// their access (ended.go): it is all in the file already.
+		return Reply{Status: http.StatusOK, Header: map[string]string{"X-WOPI-ItemVersion": a.Node.ETag},
+			JSON: map[string]string{"LastModifiedTime": wopiTime(a.Node.MTime)}}, nil
+	case a.Late:
+		s.log.WarnContext(ctx, "office: a save by somebody without access was refused", "file", a.Node.ID)
+		return reply(http.StatusUnauthorized), nil
 	}
 	opt := files.WriteOptions{}
 	if held != nil {

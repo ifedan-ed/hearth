@@ -158,7 +158,7 @@ type placedNow struct {
 // some mount is recorded at is looked up in the owner's mount table,
 // built afresh (a recorded place can outlive its mount).
 func (h *held) mountNamed(ctx context.Context, key, inner string) error {
-	uid, ok := homeOwner(key)
+	uid, ok := HomeOwner(key)
 	if !ok || inner == "" {
 		return nil
 	}

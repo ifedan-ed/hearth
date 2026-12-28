@@ -98,6 +98,8 @@ type Service struct {
 	guests Guests
 	// onShared, when set, hears of every share made (OnShared).
 	onShared func(Made)
+	// onEnded, when set, hears of access taken away (OnEnded).
+	onEnded func(maker int64)
 	expiry   ExpiryScheduler
 	// again books a word to another server that did not arrive (tell.go).
 	again    func(ctx context.Context, w Word, at time.Time) error
@@ -470,6 +472,18 @@ type Made struct {
 // request's path, so it must only touch memory.
 func (s *Service) OnShared(f func(Made)) { s.onShared = f }
 
+// OnEnded sets a function called after a share was removed or expired, or
+// gives less than it did, with who had made it (an open document's editor
+// lets go of whoever lost it: internal/office). It must not wait.
+func (s *Service) OnEnded(f func(maker int64)) { s.onEnded = f }
+
+// ended says that row, and what was shared on from it, gives less now.
+func (s *Service) ended(row store.Share) {
+	if s.onEnded != nil {
+		s.onEnded(row.OwnerID)
+	}
+}
+
 // applyOptions sets the link options of r onto a row's fields (create or
 // update), keeping what r leaves nil.
 func (s *Service) applyOptions(pw **string, exp **time.Time, limit **int32, hide *bool, label, note *string, r Request) error {
@@ -727,6 +741,7 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 		// Fewer rights: what its recipients shared on is held to them
 		// (derived.go).
 		s.settle(ctx, row, who)
+		s.ended(row)
 	}
 	return s.get(ctx, actor, row.ID)
 }
@@ -745,6 +760,7 @@ func (s *Service) Delete(ctx context.Context, actor files.User, id int64) error 
 	s.files.Invalidate(who...)
 	// What its recipients shared on goes with it (derived.go).
 	s.settle(ctx, row, who)
+	s.ended(row)
 	if row.ShareType == TypeRemote {
 		s.notifyRemoteUnshare(ctx, row)
 	}
@@ -906,6 +922,7 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 		}
 		s.files.Invalidate(who...)
 		s.settle(ctx, row, who)
+		s.ended(row)
 		if row.ShareType == TypeRemote {
 			s.notifyRemoteUnshare(ctx, row)
 		}

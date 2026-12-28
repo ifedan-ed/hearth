@@ -1116,6 +1116,8 @@ function onRead(ev: TalkEvent) {
 // call screen's (call/), which hears the same events.
 function onCall(ev: TalkEvent) {
   applyCall(ev.call!)
+  // A list on its way may be from before the call, and would take it away.
+  if (refreshing) again = true
 }
 
 // applyCall takes a call's state as the server gave it (an event, or the

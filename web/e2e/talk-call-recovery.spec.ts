@@ -204,6 +204,65 @@ test('calls: a call missed by a lost connection rings when it is back', async ({
   await B.ctx.close()
 })
 
+// The list of chats asked for before a call began, and there after it: the
+// call stays, in the group and to be joined.
+test('calls: a list from before a call does not take it away', async ({ baseURL }, info) => {
+  test.setTimeout(120_000)
+  const a = unique(info, 'la'), b = unique(info, 'lb'), c = unique(info, 'lc')
+  await makeUser(baseURL!, a, { displayName: `Ann ${a}` })
+  await makeUser(baseURL!, b, { displayName: `Bea ${b}` })
+  await makeUser(baseURL!, c, { displayName: `Cal ${c}` })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const A = await person(chrome, baseURL!, a, use), B = await person(chrome, baseURL!, b, use)
+  await openTalk(B.page)
+  await openTalk(A.page)
+  const group = `Late ${a}`
+  await A.page.getByRole('button', { name: 'New', exact: true }).first().click()
+  await A.page.getByRole('menuitem', { name: 'New chat' }).click()
+  const dlg = A.page.getByRole('dialog', { name: 'New chat' })
+  for (const [login, name] of [[b, `Bea ${b}`], [c, `Cal ${c}`]]) {
+    await dlg.getByLabel('Find people').fill(login)
+    await dlg.getByRole('option').filter({ hasText: name }).getByRole('button').click()
+  }
+  await dlg.getByLabel('Group name').fill(group)
+  await dlg.getByRole('tab', { name: 'Standard' }).click()
+  await dlg.getByRole('button', { name: 'Start' }).click()
+  await B.page.getByRole('list', { name: 'Chats' }).getByText(group).click()
+  await expect(B.page.getByRole('heading', { name: group, level: 1 })).toBeVisible()
+  const room = Number(/\/talk\/r\/(\d+)/.exec(B.page.url())![1])
+  // Everything the new group set off has been fetched.
+  await B.page.waitForTimeout(2000)
+  const list = /\/api\/v1\/talk\/rooms\?/
+  let held = 0, letGo = () => {}
+  const released = new Promise<void>((ok) => { letGo = ok })
+  await B.page.route(list, async (r) => {
+    const res = await r.fetch()
+    if (!held++) await released
+    await r.fulfill({ response: res })
+  })
+  // Something of Bea's own that has her page ask for the list.
+  await B.page.evaluate(async (room) => {
+    const me = await (await fetch('/api/v1/auth/me')).json() as { csrf: string }
+    const res = await fetch(`/api/v1/talk/rooms/${room}/favourite`, { method: 'PUT', headers: { 'X-CSRF-Token': me.csrf, 'Content-Type': 'application/json' }, body: '{"on":true}' })
+    if (!res.ok) throw new Error(`favourite: ${res.status} ${await res.text()}`)
+  }, room)
+  await expect.poll(() => held).toBe(1)
+  await A.page.getByRole('button', { name: 'Video call' }).click()
+  const ring = B.page.getByRole('alertdialog', { name: `Video call from ${group}` })
+  await expect(ring).toBeVisible({ timeout: 20_000 })
+  await ring.getByRole('button', { name: 'Decline' }).click()
+  const join = B.page.getByRole('status', { name: 'Video call going on' }).getByRole('button', { name: 'Join' })
+  await expect(join).toBeVisible()
+  const answered = B.page.waitForResponse(list)
+  letGo()
+  await answered
+  await B.page.waitForTimeout(1500)
+  await expect(join).toBeVisible()
+  await A.page.locator('.call-full').getByRole('button', { name: 'Leave', exact: true }).click()
+  await A.ctx.close()
+  await B.ctx.close()
+})
+
 // The browser's network goes and comes back: the ring follows within
 // moments, not at the event stream's next try.
 test('calls: a call missed offline rings soon after the network is back', async ({ baseURL }, info) => {

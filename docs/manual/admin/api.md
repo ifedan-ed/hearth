@@ -281,6 +281,11 @@ was lost and is back, because events may have been missed meanwhile. A
 client that opens the stream again after any end should read again what
 it shows.
 
+A public link's visitor has no session, so while they have the link's
+document open in Office their page holds a stream of its own, `GET
+/api/v1/public/{token}/office/ended`. It sends `files.ended` when the
+link is deleted or no longer allows editing.
+
 ## Audiobooks
 
 The operations an app needs to list, play and resume audiobooks are

@@ -5,7 +5,9 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"time"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -22,6 +24,9 @@ type Request struct {
 	RequestURI string
 	// The proof headers: X-WOPI-Proof, X-WOPI-ProofOld, X-WOPI-TimeStamp.
 	Proof, ProofOld, Stamp string
+	// Saving: the request saves the open document, or renews or releases
+	// its lock: all an ended token (ended.go) is still good for.
+	Saving bool
 }
 
 // Access is a WOPI request that passed Authorize: who it acts for, the
@@ -40,6 +45,9 @@ type Access struct {
 	// CanWrite: the token was made for editing and the person may still
 	// change the file.
 	CanWrite bool
+	// Late: the token's access ended longer ago than lastSaves (ended.go):
+	// nothing new is saved with it.
+	Late     bool
 	Settings OfficeSettings
 }
 
@@ -66,13 +74,35 @@ func (s *Service) Authorize(ctx context.Context, r Request) (*Access, error) {
 	if !allowed(set.WOPIAllow, r.IP) {
 		return nil, errNotAllowedHere
 	}
-	if err := s.checkSigned(ctx, set, r); err != nil {
+	if err := s.checkSigned(ctx, set, r, g.EndedAt != 0); err != nil {
 		return nil, err
 	}
-	a := &Access{Grant: g, Token: r.Token, Settings: set}
+	late := false
+	if g.EndedAt != 0 {
+		if !r.Saving {
+			return nil, errGone
+		}
+		late = s.now().Sub(time.UnixMilli(g.EndedAt)) > lastSaves
+		g = Grant{FileID: g.FileID, UserID: g.For, Name: g.Name, Write: true}
+	}
+	a, err := s.reach(ctx, set, g)
+	if err != nil {
+		return nil, err
+	}
+	a.Token, a.Late = r.Token, late
+	return a, nil
+}
+
+// reach is what a grant's person may do with its file now; a refusal
+// (fault) when they may no longer open it.
+func (s *Service) reach(ctx context.Context, set OfficeSettings, g Grant) (*Access, error) {
+	a := &Access{Grant: g, Settings: set}
 	switch {
 	case g.UserID != 0:
 		row, err := s.q.GetUser(ctx, g.UserID)
+		if err != nil && !db.NotFound(err) {
+			return nil, err
+		}
 		if err != nil || row.DisabledAt != nil {
 			return nil, errToken
 		}
@@ -87,6 +117,9 @@ func (s *Service) Authorize(ctx context.Context, r Request) (*Access, error) {
 	case g.ShareID != 0:
 		l, err := s.shares.OpenByID(ctx, g.ShareID)
 		if err != nil {
+			if _, refused := fault.As(err); !refused {
+				return nil, err
+			}
 			return nil, errGone
 		}
 		if ok, err := s.mayUse(ctx, set, l.Share.OwnerID); err != nil || !ok {
@@ -100,12 +133,13 @@ func (s *Service) Authorize(ctx context.Context, r Request) (*Access, error) {
 		return nil, errToken
 	}
 	if g.Approved {
-		if a.Node, err = s.approvedNode(ctx, a.User, r.FileID); err != nil {
+		var err error
+		if a.Node, err = s.approvedNode(ctx, a.User, g.FileID); err != nil {
 			return nil, errGone
 		}
 		return a, nil
 	}
-	nodes, err := s.files.ByIDs(ctx, a.User, []int64{r.FileID})
+	nodes, err := s.files.ByIDs(ctx, a.User, []int64{g.FileID})
 	if err != nil {
 		return nil, err
 	}
@@ -138,13 +172,17 @@ func allowed(list []string, ip netip.Addr) bool {
 
 // checkSigned verifies the proof of a request when the engine's discovery
 // has a key. A failure reads discovery again once (the engine may have new
-// keys after a restart) before refusing.
-func (s *Service) checkSigned(ctx context.Context, set OfficeSettings, r Request) error {
+// keys after a restart) before refusing. must: refused without a key too
+// (an ended token, which the person's browser has, is the engine's alone).
+func (s *Service) checkSigned(ctx context.Context, set OfficeSettings, r Request, must bool) error {
 	d, err := s.discovery(ctx, set)
 	if err != nil {
 		return ErrUnavailable
 	}
 	if d.proof.current == nil {
+		if must {
+			return errGone
+		}
 		return nil
 	}
 	full := wopiOrigin(set.WOPIURL) + r.RequestURI

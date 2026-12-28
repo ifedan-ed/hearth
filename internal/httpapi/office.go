@@ -158,6 +158,11 @@ type wopiFileInput struct {
 	Relative    string `header:"X-WOPI-RelativeTarget" maxLength:"1024"`
 	Overwrite   bool   `header:"X-WOPI-OverwriteRelativeTarget"`
 	Requested   string `header:"X-WOPI-RequestedName" maxLength:"1024"`
+	// ExitSave: "true" on the engine's save after the last editor left;
+	// Modified: "true" when something changed since it last saved. The
+	// engine leaves out a header that would say false.
+	ExitSave string `header:"X-LOOL-WOPI-IsExitSave" maxLength:"8"`
+	Modified string `header:"X-LOOL-WOPI-IsModifiedByUser" maxLength:"8"`
 	streamBody
 }
 
@@ -421,6 +426,8 @@ func (s *Server) registerOffice() {
 			return &officeSessionOutput{Body: out}, err
 		})
 
+	s.registerOfficeEnded()
+
 	// --- Admins ---------------------------------------------------------
 
 	register(s, huma.Operation{OperationID: "admin-office", Method: http.MethodGet, Path: "/admin/office", Tags: tags,
@@ -532,7 +539,7 @@ func (s *Server) registerOffice() {
 			if in.Override != "" && in.Override != "PUT" {
 				return office.Reply{Status: http.StatusNotImplemented}, nil
 			}
-			return s.office.PutFile(ctx, a, office.PutFileRequest{Lock: in.Lock, Body: in.body, Size: in.size})
+			return s.office.PutFile(ctx, a, office.PutFileRequest{Lock: in.Lock, Body: in.body, Size: in.size, Unchanged: in.ExitSave == "true" && in.Modified != "true"})
 		}))
 
 	register(s, huma.Operation{OperationID: "wopi-file-op", Method: http.MethodPost, Path: "/wopi/files/{id}", Tags: wopiTags, Responses: stream,

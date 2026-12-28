@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -125,12 +124,15 @@ func (s *Service) SaveOpen(ctx context.Context, person store.User, fileID int64)
 	return ErrNotSaved
 }
 
-// askSave sends the command to the engine's internal address, signed as
-// ConvertService's requests are, and returns its answer's number. The
-// document's key there is the file's id (the engine takes it from the
-// WOPI address).
+// askSave asks the engine to save an open document. The document's key
+// there is the file's id (the engine takes it from the WOPI address).
 func (s *Service) askSave(ctx context.Context, set OfficeSettings, fileID int64) (int, error) {
-	body := map[string]any{"c": "forcesave", "key": strconv.FormatInt(fileID, 10)}
+	return s.command(ctx, set, map[string]any{"c": "forcesave", "key": itoa(fileID)})
+}
+
+// command sends one command to the engine's internal address, signed as
+// ConvertService's requests are, and returns its answer's number.
+func (s *Service) command(ctx context.Context, set OfficeSettings, body map[string]any) (int, error) {
 	payload, _ := json.Marshal(body)
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims(body)).SignedString(s.jwtSecret)
 	if err != nil {
@@ -150,7 +152,7 @@ func (s *Service) askSave(ctx context.Context, set OfficeSettings, fileID int64)
 	}
 	resp, err := s.convertHTTP.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("office: save: %v: %w", err, ErrUnavailable)
+		return 0, fmt.Errorf("office: %v: %v: %w", body["c"], err, ErrUnavailable)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
@@ -158,7 +160,7 @@ func (s *Service) askSave(ctx context.Context, set OfficeSettings, fileID int64)
 		Error *int `json:"error"`
 	}
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(data, &r) != nil || r.Error == nil {
-		return 0, fmt.Errorf("office: save: HTTP %d, %q: %w", resp.StatusCode, truncateBody(data), ErrNotSaved)
+		return 0, fmt.Errorf("office: %v: HTTP %d, %q: %w", body["c"], resp.StatusCode, truncateBody(data), ErrNotSaved)
 	}
 	return *r.Error, nil
 }

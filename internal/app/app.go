@@ -753,9 +753,6 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}, Links: pubLinks, Moderation: a.Moderation,
 		Joins: publink.NewLimiterOf(a.KV, "spacejoin", spaces.JoinsPerDay, 24*time.Hour)})
 	a.teams.OnMade(a.Spaces.TeamCreated)
-	// A team's change reaches its members' files at once (its space's
-	// library), not when the mount table's cache lapses.
-	a.teams.OnChanged(a.Files.Invalidate)
 	// Who reaches a space's library, for the access list of its files.
 	a.Shares.SetStorageAccess(a.Spaces)
 	// Notes: pages are Markdown files in Files; the service hooks into
@@ -1003,6 +1000,13 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	// Mentions in documents' comments, and where a copy goes.
 	a.Office.SetMentions(a.Users, a.notes)
 	a.Office.SetHub(a.Hub)
+	// Whoever loses a share is taken out of the documents it opened, as is
+	// whoever leaves the team or group it was with. A team's or a group's
+	// change reaches its members' files at once (a team's space's library
+	// too), not when the mount table's cache lapses.
+	a.Shares.OnEnded(a.Office.AccessEnded)
+	a.teams.OnChanged(func(ids ...int64) { a.Files.Invalidate(ids...); a.Office.AccessEnded(0) })
+	a.Users.OnLeftGroups(func(_ context.Context, ids []int64) { a.Files.Invalidate(ids...); a.Office.AccessEnded(0) })
 	a.Watermarks = watermark.New(a.PDF, a.Images)
 	// The sharing policy's watermark opens documents in secure view (O5).
 	a.Office.SetPolicy(a.PolicyCache)

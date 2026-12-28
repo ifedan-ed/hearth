@@ -121,7 +121,7 @@ func (s *Service) expireVersions(ctx context.Context, file store.FsEntry) error 
 	if err != nil {
 		return err
 	}
-	owner, _ := homeOwner(file.StorageKey)
+	owner, _ := HomeOwner(file.StorageKey)
 	others := beforeOthers(rows, owner)
 	now := time.Now()
 	var drop []int64

@@ -196,7 +196,7 @@ func (s *Service) announce(ctx context.Context, e store.FsEntry, action string) 
 // other storages (team folders, libraries), whose observers look at the
 // storage, not the person.
 func (s *Service) ownerUser(ctx context.Context, key string) User {
-	if id, ok := homeOwner(key); ok {
+	if id, ok := HomeOwner(key); ok {
 		if row, err := store.New(s.pool).GetUser(ctx, id); err == nil {
 			return User{ID: id, Username: row.Username}
 		}
@@ -205,8 +205,8 @@ func (s *Service) ownerUser(ctx context.Context, key string) User {
 	return User{}
 }
 
-// homeOwner is the user id of a home storage key ("home:5").
-func homeOwner(key string) (int64, bool) {
+// HomeOwner is the user id of a home storage key ("home:5").
+func HomeOwner(key string) (int64, bool) {
 	kind, idText, _ := strings.Cut(key, ":")
 	if kind != "home" {
 		return 0, false

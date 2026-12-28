@@ -187,9 +187,8 @@ func (s *Server) deviceStream(ctx context.Context, w io.Writer, rc *http.Respons
 // mountsLook is how often a sync token's stream looks at the mounts' tag.
 const mountsLook = 4 * time.Second
 
-// stream writes one tab's events until the tab goes, the session ends, or
-// the subscriber falls behind (the tab reconnects and reloads).
-func (s *Server) stream(hctx huma.Context, p *Principal) {
+// beginEvents starts an answer that is an event stream.
+func beginEvents(hctx huma.Context) (io.Writer, *http.ResponseController) {
 	_, w := humago.Unwrap(hctx)
 	rc := http.NewResponseController(w)
 	// The stream outlives any write deadline the server sets for ordinary
@@ -199,6 +198,13 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 	hctx.SetHeader("Cache-Control", "no-store")
 	hctx.SetHeader("X-Accel-Buffering", "no")
 	hctx.SetStatus(http.StatusOK)
+	return w, rc
+}
+
+// stream writes one tab's events until the tab goes, the session ends, or
+// the subscriber falls behind (the tab reconnects and reloads).
+func (s *Server) stream(hctx huma.Context, p *Principal) {
+	w, rc := beginEvents(hctx)
 
 	// A sync device's token (no session) hears only what a sync client
 	// acts on, as hints without content (docs/sync-api.md 3.3, 6.7, R36):

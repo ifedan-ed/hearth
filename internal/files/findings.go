@@ -104,7 +104,7 @@ func (s *Service) recordFinding(ctx context.Context, e store.FsEntry, versionID 
 	}
 	if s.detected != nil {
 		var owner *int64
-		if id, ok := homeOwner(e.StorageKey); ok {
+		if id, ok := HomeOwner(e.StorageKey); ok {
 			owner = &id
 		}
 		s.detected(ctx, Detection{FindingID: f.ID, Name: e.Name, OwnerID: owner, Signature: sig, FoundBy: foundBy})

@@ -751,13 +751,27 @@ func (s *Server) wopiAccess(ctx huma.Context, next func(huma.Context)) {
 	r, _ := humago.Unwrap(ctx)
 	acc, err := s.office.Authorize(ctx.Context(), office.Request{
 		FileID: id, Token: ctx.Query("access_token"), IP: clientOf(ctx.Context()).IP, RequestURI: r.RequestURI,
-		Proof: ctx.Header("X-WOPI-Proof"), ProofOld: ctx.Header("X-WOPI-ProofOld"), Stamp: ctx.Header("X-WOPI-TimeStamp"),
+		Saving: savesOpen(ctx),
+		Proof:  ctx.Header("X-WOPI-Proof"), ProofOld: ctx.Header("X-WOPI-ProofOld"), Stamp: ctx.Header("X-WOPI-TimeStamp"),
 	})
 	if err != nil {
 		s.writeErr(ctx, err)
 		return
 	}
 	next(huma.WithContext(ctx, context.WithValue(ctx.Context(), wopiKey{}, acc)))
+}
+
+// savesOpen: a WOPI request for a document already open (office.Request,
+// Saving): PutFile, REFRESH_LOCK or UNLOCK.
+func savesOpen(ctx huma.Context) bool {
+	switch ctx.Operation().OperationID {
+	case "wopi-put-file":
+		return true
+	case "wopi-file-op":
+		op := ctx.Header("X-WOPI-Override")
+		return op == "REFRESH_LOCK" || op == "UNLOCK"
+	}
+	return false
 }
 
 // wopiAccessOf is the request's office access; every WOPI operation has

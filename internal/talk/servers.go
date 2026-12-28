@@ -900,6 +900,9 @@ func (s *Service) reachOne(ctx context.Context, room int64, server string) error
 	}
 }
 
+// retrySoon is when a server that did not take a chat's news is tried again.
+const retrySoon = 10 * time.Second
+
 // bring sends a server all it lacks of a chat numbered here.
 func (s *Service) bring(ctx context.Context, room int64, server string) error {
 	q := store.New(s.d.Pool)
@@ -933,6 +936,13 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 			}
 		}
 		if err != nil {
+			if f.Tries == 0 {
+				// Often only a moment's trouble: once more soon. After that
+				// FarSweep, which comes by each minute, is enough.
+				time.AfterFunc(retrySoon, func() {
+					s.background(context.Background(), "a chat's messages", func(ctx context.Context) error { return s.reachOne(ctx, room, server) })
+				})
+			}
 			return errors.Join(err, q.TalkFollowerAway(ctx, store.TalkFollowerAwayParams(key)))
 		}
 		// A server put back from a copy says it has less than it had, and

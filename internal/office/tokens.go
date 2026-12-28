@@ -53,6 +53,12 @@ type Grant struct {
 	// Approved: the document is the approved version of a library's file
 	// (approved.go), never the file as it is now.
 	Approved bool `json:"a,omitempty"`
+	// EndedAt is when the person lost this access while the document was
+	// open (Unix milliseconds; ended.go). For a moment the engine may still
+	// save with it what was typed before, in the name of For, who had
+	// shared the document with them.
+	EndedAt int64 `json:"e,omitempty"`
+	For     int64 `json:"b,omitempty"`
 	// Expires is the hard end (Unix milliseconds).
 	Expires int64 `json:"x"`
 }
@@ -94,8 +100,15 @@ func (s *Service) issue(ctx context.Context, g Grant) (token string, ttl int64, 
 	if err != nil {
 		return "", 0, err
 	}
-	if err := s.kv.Do(ctx, s.kv.B().Set().Key(tokenKey(token)).Value(string(raw)).Ex(tokenIdle).Build()).Error(); err != nil {
-		return "", 0, err
+	// Also in the set of tokens in use (ended.go), in one trip.
+	key := tokenKey(token)
+	for _, r := range s.kv.DoMulti(ctx,
+		s.kv.B().Set().Key(key).Value(string(raw)).Ex(tokenIdle).Build(),
+		s.kv.B().Zadd().Key(openKey).ScoreMember().ScoreMember(float64(g.Expires), key).Build(),
+		s.kv.B().Expire().Key(openKey).Seconds(int64(tokenMax.Seconds())).Build()) {
+		if err := r.Error(); err != nil {
+			return "", 0, err
+		}
 	}
 	return token, g.Expires, nil
 }
@@ -123,7 +136,13 @@ func (s *Service) grantOf(ctx context.Context, token string, fileID int64) (Gran
 		_ = s.kv.Do(ctx, s.kv.B().Del().Key(tokenKey(token)).Build()).Error()
 		return Grant{}, errToken
 	}
-	_ = s.kv.Do(ctx, s.kv.B().Expire().Key(tokenKey(token)).Seconds(int64(min(left, tokenIdle).Seconds())+1).Build()).Error()
+	idle := tokenIdle
+	if g.EndedAt != 0 {
+		// The engine names it once more when the last editor leaves, which
+		// may be hours from now.
+		idle = tokenMax
+	}
+	_ = s.kv.Do(ctx, s.kv.B().Expire().Key(tokenKey(token)).Seconds(int64(min(left, idle).Seconds())+1).Build()).Error()
 	return g, nil
 }
 

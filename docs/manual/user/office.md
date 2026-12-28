@@ -148,6 +148,13 @@ Each person sees the others' changes as they are made.
 Someone with a public link that allows editing types their name once,
 clicks Open, and edits under that name.
 
+When you stop sharing a document, a share or link expires, or somebody
+leaves the team or group it is shared with, the people who had it open
+that way leave the editor at once and see that
+it is no longer shared with them. If you change Can edit to Can view, the
+document opens again for them to read. What they typed before that stays
+in the document.
+
 ## Comments and chat
 
 Comments and chat about a document live in the editor itself: comment

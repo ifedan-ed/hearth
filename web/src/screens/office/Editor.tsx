@@ -8,6 +8,7 @@
 // out for Office files (screens/files/Details.tsx, paneSections).
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { on } from '../../lib/events'
 import { goBack, readdress, useSearch } from '../../lib/router'
 import { useBackLabel } from '../../shell/back'
 import type { ScreenProps } from '../../shell/modules'
@@ -22,6 +23,7 @@ import { currentBoot } from '../../lib/boot'
 import { useTitle } from '../../lib/title'
 import { isDark, isPhone, officeApi, type OfficeSession } from './api'
 import { preconnect, take } from './early'
+import { lastWords, VIEW_ONLY, type Ended } from './ended'
 import { OfficeFrame } from './Frame'
 import { placeIn, type Place } from './place'
 import { claim, forget, type Claimed } from './standby'
@@ -65,6 +67,17 @@ function Document({ id, place }: { id: number; place?: Place }) {
   // The engine could not open the file; repairing a copy is offered.
   const [failed, setFailed] = useState(false)
   const [repairing, setRepairing] = useState(false)
+  // Access taken away while the document was open (ended.ts).
+  const [ended, setEnded] = useState<'gone' | 'view' | null>(null)
+
+  const mode = session?.mode
+  useEffect(() => on('files.ended', async (e: Ended) => {
+    if (e.file !== id || (e.view && mode !== 'edit')) return
+    await lastWords()
+    setEnded(e.view ? 'view' : 'gone')
+    if (e.view) setView(true)
+    else setSession(null)
+  }), [id, mode])
 
   useEffect(() => {
     let live = true
@@ -139,6 +152,8 @@ function Document({ id, place }: { id: number; place?: Place }) {
           {session?.path && <SendFile id={id} chat={session.canShare} mail={!session.secure} quiet
             saved={async () => { if (session.mode === 'edit') await (await import('./saveOpen')).saveOpen(id) }} />}
         </div>}
+        {ended === 'view' && session && <p className="office-ended" role="status">{VIEW_ONLY}</p>}
+        {ended === 'gone' && <NoAccess what="document" />}
         {error && !session ? <NoAccess what="file" error={error} /> : <ErrorText error={error} />}
         {session && <OfficeFrame session={session} standby={standby} addins onClose={back} onShare={() => void details('sharing')}
           onVersions={() => void details('versions')} onRename={(n) => setName(n + name.slice(name.lastIndexOf('.')))}

@@ -4,6 +4,7 @@
 .office-bar { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 2px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .office-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .office-badge { font-size: var(--font-size-200); padding: 2px 8px; border-radius: var(--radius); background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+.office-ended { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .office-spacer { flex: 1; }
 .office-stage { position: relative; flex: 1; min-height: 0; }
 .office-exit-layer { position: fixed; z-index: 2; pointer-events: none; }
