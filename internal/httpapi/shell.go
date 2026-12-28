@@ -250,6 +250,14 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 	if s.talk != nil && leavesBetween(p, hctx.Header("X-Hearth-Talk")) {
 		heard = s.talkHeard(ctx, p.User.ID)
 	}
+	// A call that began ringing while a browser's stream was down rings now.
+	if s.talk != nil && !p.Session.App {
+		for _, ev := range s.talk.Ringing(ctx, p.User.ID) {
+			if !send(ev) {
+				return
+			}
+		}
+	}
 	tick := time.NewTicker(pingEvery)
 	defer tick.Stop()
 	for {

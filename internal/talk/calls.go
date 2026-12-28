@@ -713,6 +713,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 		return nil
 	}
 	c := callOf(row)
+	s.sayNo(ctx, call, p.ID)
 	s.heard(ctx, p, room)
 	if c.host != 0 {
 		// Their other phones first: the host's word that it is over would be

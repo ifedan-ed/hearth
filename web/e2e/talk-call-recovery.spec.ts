@@ -175,6 +175,35 @@ test('calls: mute and camera off during a rejoin survive the rejoin and a reload
   }
 })
 
+// A call that started while the page heard nothing (its network changed, a
+// computer waking, a deploy) rings as soon as it hears again, on any
+// screen (who it does not ring for: TestTalkCallsRingOnReconnect).
+test('calls: a call missed by a lost connection rings when it is back', async ({ baseURL }, info) => {
+  const a = unique(info, 'ra'), b = unique(info, 'rb')
+  const ann = `Ann ${a}`, bea = `Bea ${b}`
+  await makeUser(baseURL!, a, { displayName: ann })
+  await makeUser(baseURL!, b, { displayName: bea })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const A = await person(chrome, baseURL!, a, use), B = await person(chrome, baseURL!, b, use)
+  // Bea's Talk is opened once, so she has keys to be called with.
+  await openTalk(B.page)
+  await openTalk(A.page)
+  await startWith(A.page, b, bea)
+  await B.page.route('**/api/v1/events', (r) => r.abort())
+  await B.page.goto('/files')
+  await A.page.getByRole('button', { name: 'Video call' }).click()
+  await expect(A.page.locator('.call-full').getByRole('button', { name: 'Mute', exact: true })).toBeVisible({ timeout: 20_000 })
+  const ring = B.page.getByRole('alertdialog')
+  await expect(ring).toHaveCount(0)
+  await B.page.unroute('**/api/v1/events')
+  await expect(ring).toBeVisible({ timeout: 20_000 })
+  await ring.getByRole('button', { name: 'Answer' }).click()
+  await expect.poll(async () => (await framesOf(B.page, await A.page.evaluate(() => (window as unknown as { hearthCall: { localParticipant: { identity: string } } }).hearthCall.localParticipant.identity))).frames, { timeout: 20_000 }).toBeGreaterThan(0)
+  await B.page.locator('.call-full').getByRole('button', { name: 'Leave', exact: true }).click()
+  await A.ctx.close()
+  await B.ctx.close()
+})
+
 // Chromium's extra named devices are aliases of its test mic and camera.
 // Probe the actual capture constraints and the receiving element's sink,
 // keeping real encrypted media flowing through LiveKit during both calls.
