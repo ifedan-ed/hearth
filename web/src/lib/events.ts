@@ -17,7 +17,8 @@
 // showed what was there before until it was reloaded. Hearth sends a
 // ping every 25 seconds, so a stream silent for longer than two of them
 // is taken for dead and opened anew (looked at when the tab comes into
-// view, when the network returns, and every half minute).
+// view and every half minute). When the network returns it is opened anew
+// whatever it says (back).
 type Handler = (data: any) => void
 const handlers = new Map<string, Set<Handler>>()
 let source: EventSource | null = null
@@ -78,23 +79,31 @@ function open() {
 // revive replaces a stream that is open and went silent (one still
 // connecting is the browser's own try).
 function revive() {
-  if (!wanted || source?.readyState !== EventSource.OPEN || Date.now() - heard < SILENT_MS) return
-  source.close()
-  missed = true
-  open()
+  if (source?.readyState === EventSource.OPEN && Date.now() - heard >= SILENT_MS) back()
 }
 
-// now opens a closed stream at once (the tab seen again, the network
-// back) instead of waiting out the current pause.
+// now opens a closed stream at once (the tab seen again, or left: it is
+// tried once more) instead of waiting out the current pause. It, revive
+// and back are only listening between connect and disconnect.
 function now() {
   revive()
-  if (wanted && !source && document.visibilityState === 'visible') open()
+  if (!source) open()
+}
+
+// back: the network returned. The stream from before it went may still
+// count as open, and the browser's own next try is seconds away: a call
+// that started meanwhile would ring late. So a new one is opened at once,
+// in a tab out of sight too (it rings there as well).
+function back() {
+  source?.close()
+  missed = true
+  open()
 }
 
 export function connect() {
   if (wanted) return
   wanted = true
-  addEventListener('online', now)
+  addEventListener('online', back)
   document.addEventListener('visibilitychange', now)
   look = setInterval(revive, LOOK_MS)
   open()
@@ -105,7 +114,7 @@ export function disconnect() {
   clearTimeout(timer)
   timer = undefined
   clearInterval(look)
-  removeEventListener('online', now)
+  removeEventListener('online', back)
   document.removeEventListener('visibilitychange', now)
   source?.close()
   source = null

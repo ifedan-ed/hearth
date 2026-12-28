@@ -204,6 +204,35 @@ test('calls: a call missed by a lost connection rings when it is back', async ({
   await B.ctx.close()
 })
 
+// The browser's network goes and comes back: the ring follows within
+// moments, not at the event stream's next try.
+test('calls: a call missed offline rings soon after the network is back', async ({ baseURL }, info) => {
+  const a = unique(info, 'oa'), b = unique(info, 'ob')
+  const bea = `Bea ${b}`
+  await makeUser(baseURL!, a, { displayName: `Ann ${a}` })
+  await makeUser(baseURL!, b, { displayName: bea })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const A = await person(chrome, baseURL!, a, use), B = await person(chrome, baseURL!, b, use)
+  await openTalk(B.page)
+  await openTalk(A.page)
+  await startWith(A.page, b, bea)
+  await B.ctx.setOffline(true)
+  await A.page.getByRole('button', { name: 'Video call' }).click()
+  await expect(A.page.locator('.call-full').getByRole('button', { name: 'Mute', exact: true })).toBeVisible({ timeout: 20_000 })
+  await B.page.waitForTimeout(8000)
+  const ring = B.page.getByRole('alertdialog')
+  await expect(ring).toHaveCount(0)
+  const back = Date.now()
+  await B.ctx.setOffline(false)
+  await expect(ring).toBeVisible({ timeout: 20_000 })
+  const took = Date.now() - back
+  console.log(`calls: rang ${took} ms after the network was back`)
+  expect(took).toBeLessThan(3000)
+  await A.page.locator('.call-full').getByRole('button', { name: 'Leave', exact: true }).click()
+  await A.ctx.close()
+  await B.ctx.close()
+})
+
 // Chromium's extra named devices are aliases of its test mic and camera.
 // Probe the actual capture constraints and the receiving element's sink,
 // keeping real encrypted media flowing through LiveKit during both calls.

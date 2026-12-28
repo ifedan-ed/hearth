@@ -107,6 +107,34 @@ describe('events', () => {
     ev.disconnect()
   })
 
+  it('opens the stream anew at once when the network is back, whatever became of the old one', async () => {
+    const ev = await import('./events')
+    const caught = vi.fn()
+    ev.onCatchUp(caught)
+    ev.connect()
+    FakeSource.all[0].send('hello')
+    // Still open, as the browser sees it.
+    dispatchEvent(new Event('online'))
+    expect(FakeSource.all.map((s) => s.readyState)).toEqual([2, 0])
+    FakeSource.all[1].send('hello')
+    expect(caught).toHaveBeenCalledTimes(1)
+    // The browser's own next try under way; and none at all, its wait
+    // running: that wait opens no second one.
+    FakeSource.all[1].fail(false)
+    dispatchEvent(new Event('online'))
+    expect(FakeSource.all).toHaveLength(3)
+    FakeSource.all[2].fail(true)
+    dispatchEvent(new Event('online'))
+    expect(FakeSource.all).toHaveLength(4)
+    FakeSource.all[3].send('hello')
+    vi.advanceTimersByTime(20_000)
+    expect(FakeSource.all).toHaveLength(4)
+    // Signed out, nothing listens any more.
+    ev.disconnect()
+    dispatchEvent(new Event('online'))
+    expect(FakeSource.all).toHaveLength(4)
+  })
+
   it('opens a stream that went silent anew, and catches up', async () => {
     const ev = await import('./events')
     const caught = vi.fn()
