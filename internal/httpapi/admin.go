@@ -42,6 +42,20 @@ type groupQuotaInput struct {
 	}
 }
 
+// meetingLimitInput is how long meetings may last, in minutes, -1 for
+// none.
+type meetingLimitInput struct {
+	Body struct {
+		Minutes int64 `json:"minutes" minimum:"-1" maximum:"525600" doc:"Minutes; -1 for none"`
+	}
+}
+
+// groupMeetingLimitInput is a group's.
+type groupMeetingLimitInput struct {
+	ID int64 `path:"id"`
+	meetingLimitInput
+}
+
 type userCreateInput struct {
 	Body struct {
 		Username    string  `json:"username" minLength:"1" maxLength:"64"`
@@ -62,9 +76,12 @@ type userPatchInput struct {
 		// Quota is their own storage quota in bytes; -1: none of their
 		// own (a group's or the default applies); -2: no limit of their
 		// own (internal/quota).
-		Quota    *int64  `json:"quota,omitempty" minimum:"-2"`
-		IsAdmin  *bool   `json:"isAdmin,omitempty"`
-		GroupIDs []int64 `json:"groupIds,omitempty" maxItems:"100" nullable:"true"`
+		Quota *int64 `json:"quota,omitempty" minimum:"-2"`
+		// MeetingLimit is the same for how long their meetings may last, in
+		// minutes.
+		MeetingLimit *int64  `json:"meetingLimit,omitempty" minimum:"-2" maximum:"525600"`
+		IsAdmin      *bool   `json:"isAdmin,omitempty"`
+		GroupIDs     []int64 `json:"groupIds,omitempty" maxItems:"100" nullable:"true"`
 		// Plan: what a sign-up hook (internal/signup) or billing tooling
 		// keeps on the account; "" clears it.
 		Plan *string `json:"plan,omitempty" maxLength:"64"`
@@ -183,6 +200,11 @@ func (s *Server) registerAdmin() {
 					return nil, err
 				}
 			}
+			if in.Body.MeetingLimit != nil {
+				if err := s.users.SetMeetingLimit(ctx, a, in.ID, *in.Body.MeetingLimit); err != nil {
+					return nil, err
+				}
+			}
 			if in.Body.GroupIDs != nil {
 				if err := s.users.SetGroups(ctx, a, in.ID, in.Body.GroupIDs); err != nil {
 					return nil, err
@@ -250,6 +272,18 @@ func (s *Server) registerAdmin() {
 		Summary: "Set a group's storage quota"}, AdminFresh,
 		func(ctx context.Context, in *groupQuotaInput) (*empty, error) {
 			return &empty{}, s.files.SetGroupQuota(ctx, actor(principal(ctx)), in.ID, in.Body.Quota)
+		})
+
+	register(s, huma.Operation{OperationID: "admin-meeting-limit", Method: http.MethodPut, Path: "/admin/meeting-limit", Tags: tags,
+		Summary: "Set how long meetings may last (GET /admin/meetings has it)"}, AdminFresh,
+		func(ctx context.Context, in *meetingLimitInput) (*empty, error) {
+			return &empty{}, s.users.SetSiteMeetingLimit(ctx, actor(principal(ctx)), in.Body.Minutes)
+		})
+
+	register(s, huma.Operation{OperationID: "admin-group-meeting-limit", Method: http.MethodPut, Path: "/admin/groups/{id}/meeting-limit", Tags: tags,
+		Summary: "Set how long meetings of a group's members may last"}, AdminFresh,
+		func(ctx context.Context, in *groupMeetingLimitInput) (*empty, error) {
+			return &empty{}, s.users.SetGroupMeetingLimit(ctx, actor(principal(ctx)), in.ID, in.Body.Minutes)
 		})
 
 	register(s, huma.Operation{OperationID: "admin-group-delete", Method: http.MethodDelete, Path: "/admin/groups/{id}", Tags: tags,

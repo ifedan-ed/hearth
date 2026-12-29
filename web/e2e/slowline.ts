@@ -9,21 +9,25 @@ import { clear, note, P } from './calls-probe'
 
 // line is the other's way in: every packet from the calls server passes a
 // relay in this test, which lets through so many kbit/s (0: all) after a
-// queue of so many ms (wait), loses that share and
-// holds each back so many ms each way (late). Chrome's own throttle leaves
+// queue of so many ms (wait), loses that share (loseUp: of what the other
+// sends) and holds each back so many ms each way (late). Chrome's own throttle leaves
 // WebRTC alone, and the test machine's kernel has no tbf (both tried, 2026-12-28).
-export const line = { kbit: 0, lose: 0, wait: 300, late: 0, passed: 0, dropped: 0 }
+export const line = { kbit: 0, lose: 0, loseUp: 0, wait: 300, late: 0, passed: 0, dropped: 0, sent: 0 }
 const relays = new Map<string, Promise<number>>()
+// fresh gives the next call relays of its own: the calls server keeps an
+// address with the call it last had there for some ten seconds.
+export const fresh = () => { relays.clear(); Object.assign(line, { kbit: 0, lose: 0, loseUp: 0, passed: 0, dropped: 0, sent: 0 }) }
+export const told = () => `relay at ${here}, for ${[...relays.keys()].join(', ') || 'nobody'}; ${line.sent} bytes to the server, ${line.passed} from it`
 export const here = (Object.values(networkInterfaces()).flat() as { family: string; internal: boolean; address: string }[]).find((a) => a && a.family === 'IPv4' && !a.internal)!.address
 export const relay = (host: string, port: number) => {
   const key = `${host}:${port}`
   if (!relays.has(key)) relays.set(key, new Promise((done) => {
-    const front = createSocket('udp4'), up = createSocket('udp4')
+    const front = createSocket('udp4'), up = createSocket(host.includes(':') ? 'udp6' : 'udp4')
     let back: { address: string; port: number } | undefined
     let queue: Buffer[] = [], held = 0, credit = 0, last = Date.now()
     const later = (f: () => void) => (line.late ? setTimeout(f, line.late) : f())
     const out = (b: Buffer) => { later(() => back && front.send(b, back.port, back.address)); line.passed += b.length }
-    front.on('message', (b, r) => { back = r; later(() => up.send(b, port, host)) })
+    front.on('message', (b, r) => { back = r; line.sent += b.length; if (Math.random() >= line.loseUp) later(() => up.send(b, port, host)) })
     up.on('message', (b) => {
       if (Math.random() < line.lose) { line.dropped++; return }
       if (!line.kbit) return out(b)
@@ -42,12 +46,13 @@ export const relay = (host: string, port: number) => {
   return relays.get(key)!
 }
 // throughRelay points the page's calls at the relay: the server's UDP
-// addresses are changed as they come, the others (TCP, IPv6, TURN) dropped.
+// addresses are changed as they come, the others (TCP, TURN) dropped. IPv6
+// too: on the test machine LiveKit's 127.0.0.1 did not always answer (2026-12-29).
 export function throughRelay(here: string) {
   const ask = (window as unknown as { relayTo(h: string, p: number): Promise<number> }).relayTo
   const point = async (c: string) => {
     const f = c.split(' ')
-    if (f[2]?.toLowerCase() !== 'udp' || !/^[\d.]+$/.test(f[4])) return ''
+    if (f[2]?.toLowerCase() !== 'udp' || !/^[\d.]+$|:/.test(f[4])) return ''
     const port = await ask(f[4], Number(f[5]))
     f[4] = here; f[5] = String(port)
     return f.join(' ')
@@ -109,6 +114,25 @@ export function page1080() {
     return stream
   }
 }
+
+// ways tells how a page's calls run: the state of each connection, the
+// addresses tried and what came in.
+export const ways = (p: Page) => p.evaluate(async () => {
+  const out: string[] = []
+  for (const pc of (window as unknown as { links: RTCPeerConnection[] }).links) {
+    out.push(`${pc.connectionState} ${pc.iceConnectionState} ${pc.signalingState}`)
+    if (pc.connectionState === 'closed') continue
+    const all = await pc.getStats()
+    all.forEach((x) => {
+      if (x.type === 'inbound-rtp') out.push(`  in ${x.kind} ${x.packetsReceived} packets, ${x.framesDecoded ?? x.totalSamplesReceived} decoded`)
+      if (x.type === 'outbound-rtp') out.push(`  out ${x.kind} ${x.rid ?? ''} ${x.packetsSent} packets`)
+      if (x.type !== 'candidate-pair') return
+      const l = all.get(x.localCandidateId), m = all.get(x.remoteCandidateId)
+      out.push(`  ${x.nominated ? '* ' : ''}${x.state} ${l?.candidateType} ${l?.address}:${l?.port} ${l?.protocol} to ${m?.candidateType} ${m?.address}:${m?.port} ${m?.protocol}, ${x.bytesReceived} in`)
+    })
+  }
+  return out.join('\n')
+})
 
 // watched calls ben from page's chat for each cell (kbit/s, 0 is all; ms of
 // queue; a name for the way tried), shares the page of words and prints a
@@ -176,18 +200,7 @@ export async function watched(page: Page, ben: Page, cells: readonly Cell[], bef
       a = b
     }
     if (line.passed === passed) {
-      const way = await ben.evaluate(async () => {
-        const out: string[] = []
-        for (const pc of (window as unknown as { links: RTCPeerConnection[] }).links) if (pc.connectionState !== 'closed') {
-          const all = await pc.getStats()
-          all.forEach((x) => {
-            if (x.type !== 'candidate-pair') return
-            const l = all.get(x.localCandidateId), m = all.get(x.remoteCandidateId)
-            out.push(`${x.nominated ? '* ' : ''}${x.state} ${l?.candidateType} ${l?.address}:${l?.port} ${l?.protocol} to ${m?.candidateType} ${m?.address}:${m?.port} ${m?.protocol}, ${x.bytesReceived} in`)
-          })
-        }
-        return out.join('\n')
-      })
+      const way = await ways(ben)
       throw new Error(`the relay carried nothing (${here}; for ${[...relays.keys()].join(', ') || 'nobody'}):\n${way}`)
     }
     const at = (await P(page))['press Share screen'], m = await P(ben)
@@ -197,4 +210,39 @@ export async function watched(page: Page, ben: Page, cells: readonly Cell[], bef
     for (const p of [page, ben]) await expect(p.locator('.call-full')).toHaveCount(0)
     await page.waitForTimeout(1500)
   }
+}
+
+// lossy is one call while the line loses packets, both ways: a LOST line for
+// each share lost, with what each side got in ten seconds of the other's
+// voice (made up by the browser, how long it is held back) and picture.
+export async function lossy(page: Page, ben: Page, shares: readonly number[]) {
+  const got = (p: Page) => p.evaluate(async () => {
+    const g = { heard: 0, hid: 0, held: 0, out: 0, fec: 0, nack: 0, w: 0, n: 0, froze: 0, codec: '', sends: '', t: performance.now() }
+    for (const pc of (window as unknown as { links: RTCPeerConnection[] }).links) if (pc.connectionState !== 'closed') {
+      const all = await pc.getStats()
+      all.forEach((x) => {
+        if (x.type === 'outbound-rtp' && x.kind === 'audio') g.sends = `${all.get(x.codecId)?.sdpFmtpLine} ${x.targetBitrate}`
+        if (x.type !== 'inbound-rtp') return
+        if (x.kind === 'audio') { g.heard += x.totalSamplesReceived; g.hid += x.concealedSamples - (x.silentConcealedSamples ?? 0); g.held += x.jitterBufferDelay; g.out += x.jitterBufferEmittedCount; g.fec += x.fecPacketsReceived ?? 0; g.nack += x.nackCount ?? 0; g.codec = `${all.get(x.codecId)?.mimeType} ${all.get(x.codecId)?.sdpFmtpLine}` }
+        else if (x.framesDecoded) { g.w = x.frameWidth; g.n += x.framesDecoded; g.froze += x.totalFreezesDuration }
+      })
+    }
+    return g
+  })
+  for (const share of shares) {
+    Object.assign(line, { kbit: 0, lose: share, loseUp: share })
+    await page.waitForTimeout(6000)
+    const [passed, dropped] = [line.passed, line.dropped]
+    const a = await Promise.all([got(ben), got(page)])
+    await page.waitForTimeout(10_000)
+    const b = await Promise.all([got(ben), got(page)])
+    if (line.passed === passed || (share && line.dropped === dropped)) throw new Error('the relay carried or lost nothing')
+    const say = b.map((y, i) => {
+      const x = a[i], s = (y.t - x.t) / 1000
+      return `${i ? 'hears the lossy one' : 'on the lossy line'}: voice made up ${((y.hid - x.hid) / Math.max(1, y.heard - x.heard) * 100).toFixed(1)}%, held ${Math.round((y.held - x.held) / Math.max(1, y.out - x.out) * 1000)} ms, asked again ${y.nack - x.nack}, fec ${y.fec - x.fec}; picture ${y.w}w ${((y.n - x.n) / s).toFixed(1)}/s, frozen ${(y.froze - x.froze).toFixed(1)} s`
+    })
+    console.log(`LOST ${share * 100}% each way |`, say.join(' | '))
+    if (share === shares[0]) console.log('LOST codec', b[0].codec, '| sends', b[0].sends)
+  }
+  Object.assign(line, { lose: 0, loseUp: 0 })
 }

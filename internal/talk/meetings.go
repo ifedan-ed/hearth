@@ -18,6 +18,7 @@ import (
 	"hearth/internal/pim"
 	"hearth/internal/plaintext"
 	"hearth/internal/plugnmeet"
+	"hearth/internal/quota"
 )
 
 // Meetings (docs/decisions.md, "Talk meetings for events and bookings"):
@@ -52,6 +53,11 @@ import (
 // browser has no Talk keys to open a notice with. Media travels encrypted
 // between each browser and Hearth's LiveKit (DTLS-SRTP), as every WebRTC
 // call does. Guests are in LiveKit under their id negated.
+//
+// An admin may limit how long meetings last (internal/quota meetings.go).
+// A call that has run for its organiser's limit ends as when a host ends
+// it for everyone (endLongCalls), and the meeting stays: its link opens
+// again, so next week's call of a series starts as this week's did.
 
 // MeetingGrace is how long a meeting's link keeps working after its event
 // ends, when the organiser chose no time of their own.
@@ -127,7 +133,10 @@ type MeetingView struct {
 	Until *time.Time `json:"until,omitempty"`
 	// UntilSet: the organiser chose Until themselves.
 	UntilSet bool `json:"untilSet"`
-	Ended    bool `json:"ended"`
+	// CallEnds: when the call going on ends because it will have lasted as
+	// long as the organiser's meetings may, if that is before Until.
+	CallEnds *time.Time `json:"callEnds,omitempty"`
+	Ended    bool       `json:"ended"`
 	// Organising: the one asking is the organiser (they may change Until
 	// and end it).
 	Organising bool `json:"organising"`
@@ -427,11 +436,70 @@ func (s *Service) endMeeting(ctx context.Context, id int64, dueOnly bool, event 
 	return ended, nil
 }
 
-// EndDueMeetings is the ending job: every meeting whose time is up ends,
-// and ended ones older than MeetingsKept days are forgotten. It gives how
-// many it ended.
+// callEnds is when a meeting's call started at start ends for having
+// lasted as long as its organiser's meetings may; nil when the meeting
+// itself ends first, or nothing limits it.
+func callEnds(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, start time.Time) (*time.Time, error) {
+	if m.Interview {
+		return nil, nil
+	}
+	longest, err := quota.LongestMeeting(ctx, q, m.OwnerID)
+	if err != nil || longest == 0 {
+		return nil, err
+	}
+	end := start.Add(longest)
+	if m.ExpiresAt != nil && !end.Before(*m.ExpiresAt) {
+		return nil, nil
+	}
+	return &end, nil
+}
+
+// endLongCalls ends the meetings' calls that have lasted as long as their
+// organiser's meetings may, as a host's "End for everyone" does (EndCall):
+// everyone is out, breakout rooms close and a recording is kept. Only
+// meetings' calls, never a chat's, nor an interview's.
+func (s *Service) endLongCalls(ctx context.Context, q *store.Queries) error {
+	if s.d.LiveKit == nil {
+		return nil
+	}
+	calls, err := q.TalkMeetingCallsOn(ctx)
+	if err != nil || len(calls) == 0 {
+		return err
+	}
+	owners := make([]int64, len(calls))
+	for i, c := range calls {
+		owners[i] = c.OwnerID
+	}
+	limits, err := quota.ReadMeetings(ctx, q, owners...)
+	if err != nil {
+		return err
+	}
+	for _, c := range calls {
+		longest := quota.Longest(limits[c.OwnerID])
+		if longest == 0 || time.Since(c.StartedAt) < longest {
+			continue
+		}
+		row, err := q.TalkCallEnded(ctx, c.ID)
+		if db.NotFound(err) {
+			continue // over meanwhile
+		}
+		if err != nil {
+			return err
+		}
+		s.ended(ctx, callOf(row))
+	}
+	return nil
+}
+
+// EndDueMeetings is the ending job: calls that lasted as long as they may
+// end (endLongCalls), every meeting whose time is up ends, and ended ones
+// older than MeetingsKept days are forgotten. It gives how many meetings
+// it ended.
 func (s *Service) EndDueMeetings(ctx context.Context) (int, error) {
 	q := store.New(s.d.Pool)
+	if err := s.endLongCalls(ctx, q); err != nil {
+		return 0, err
+	}
 	ids, err := q.TalkMeetingsDue(ctx)
 	if err != nil {
 		return 0, err
@@ -537,6 +605,9 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 		if c, err := q.TalkLiveCall(ctx, *m.RoomID); err == nil {
 			call := callOf(c)
 			out.Call = &call
+			if out.CallEnds, err = callEnds(ctx, q, m, c.StartedAt); err != nil {
+				return MeetingView{}, err
+			}
 		} else if !db.NotFound(err) {
 			return MeetingView{}, err
 		}

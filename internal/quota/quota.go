@@ -20,6 +20,9 @@
 // libraries have quotas of their own (internal/spaces) and are not
 // covered here; neither are mailboxes, whose quota is Hearth Mail's
 // (Administration > Mailboxes).
+//
+// How long a person's meetings may last is set and picked the same way
+// (meetings.go).
 package quota
 
 import (
@@ -52,7 +55,7 @@ const (
 )
 
 // EffectiveQuota is the quota that applies to a person and where it comes
-// from. Limit is in bytes, -1 for no limit.
+// from. Limit is in bytes (minutes for meetings), -1 for no limit.
 type EffectiveQuota struct {
 	Limit  int64  `json:"limit"`
 	Source string `json:"source" enum:"own,group,default,none"`
@@ -60,10 +63,11 @@ type EffectiveQuota struct {
 	Group string `json:"group,omitempty"`
 }
 
-// GroupQuota is one group's quota among a person's groups.
+// GroupQuota is one group's quota among a person's groups, in bytes or,
+// for meetings, minutes.
 type GroupQuota struct {
 	Name  string
-	Bytes int64
+	Limit int64
 }
 
 // Inputs is everything that decides one person's quota, as stored: Own
@@ -83,7 +87,7 @@ func Resolve(in Inputs) EffectiveQuota {
 		return EffectiveQuota{Limit: max(*in.Own, -1), Source: SourceOwn}
 	}
 	if g, ok := largest(in.Groups); ok {
-		return EffectiveQuota{Limit: g.Bytes, Source: SourceGroup, Group: g.Name}
+		return EffectiveQuota{Limit: g.Limit, Source: SourceGroup, Group: g.Name}
 	}
 	if in.Default != nil {
 		return EffectiveQuota{Limit: *in.Default, Source: SourceDefault}
@@ -104,10 +108,10 @@ func largest(groups []GroupQuota) (GroupQuota, bool) {
 	var best GroupQuota
 	found := false
 	for _, g := range groups {
-		if g.Bytes < 0 {
+		if g.Limit < 0 {
 			continue
 		}
-		if !found || g.Bytes > best.Bytes || (g.Bytes == best.Bytes && strings.ToLower(g.Name) < strings.ToLower(best.Name)) {
+		if !found || g.Limit > best.Limit || (g.Limit == best.Limit && strings.ToLower(g.Name) < strings.ToLower(best.Name)) {
 			best, found = g, true
 		}
 	}
@@ -127,13 +131,18 @@ func Read(ctx context.Context, q *store.Queries, ids ...int64) (map[int64]Inputs
 	}
 	out := make(map[int64]Inputs, len(rows))
 	for _, r := range rows {
-		in := Inputs{Own: r.Own, Default: r.DefaultQuota}
-		for i, b := range r.GroupQuotas {
-			in.Groups = append(in.Groups, GroupQuota{Name: r.GroupNames[i], Bytes: b})
-		}
-		out[r.ID] = in
+		out[r.ID] = inputsOf(r)
 	}
 	return out, nil
+}
+
+// inputsOf is one person's row as the rule reads it.
+func inputsOf(r store.QuotaInputsRow) Inputs {
+	in := Inputs{Own: r.Own, Default: r.DefaultQuota}
+	for i, l := range r.GroupQuotas {
+		in.Groups = append(in.Groups, GroupQuota{Name: r.GroupNames[i], Limit: l})
+	}
+	return in
 }
 
 // Of is one person's effective quota (no limit when the account is

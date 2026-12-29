@@ -230,7 +230,7 @@ func TestBalancedMeeting(t *testing.T) {
 	for i, host := range []string{"bbb1.example.net", "bbb2.example.net"} {
 		room := strings.Repeat(fmt.Sprint(i), 32)
 		s.next = host
-		session, err := c.EnsureRoom(ctx, room, "Planning", wayOut, 10, false, time.Now().Add(time.Hour))
+		session, err := c.EnsureRoom(ctx, room, "Planning", wayOut, 10, false, time.Now().Add(time.Hour), 0)
 		if err != nil || s.leave != wayOut {
 			t.Fatal(s.leave, err)
 		}
@@ -246,7 +246,7 @@ func TestBalancedMeeting(t *testing.T) {
 		}
 	}
 	s.none = true
-	if _, err := c.EnsureRoom(ctx, roomID, "Planning", "", 10, false, time.Now().Add(time.Hour)); !Busy(err) {
+	if _, err := c.EnsureRoom(ctx, roomID, "Planning", "", 10, false, time.Now().Add(time.Hour), 0); !Busy(err) {
 		t.Fatal("no free server is not told apart", err)
 	}
 }
@@ -281,7 +281,7 @@ func TestBalancedJoinRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, c := balanced(t, tt.hosts)
 			s.to = tt.to
-			session, err := c.EnsureRoom(ctx, roomID, "Planning", "", 10, false, time.Now().Add(time.Hour))
+			session, err := c.EnsureRoom(ctx, roomID, "Planning", "", 10, false, time.Now().Add(time.Hour), 0)
 			if err != nil {
 				t.Fatal(err)
 			}

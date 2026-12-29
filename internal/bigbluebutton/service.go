@@ -49,6 +49,9 @@ type Occurrence struct {
 	ExpiresAt            time.Time
 	Title                string
 	Limit                int
+	// Longest is how long the organiser's meetings may last (0: no limit):
+	// the server ends the meeting then, if ExpiresAt has not come.
+	Longest time.Duration
 	// Leave is the meeting's own page at Hearth, where people are sent when
 	// they leave. It holds the invitation, which everyone in the meeting
 	// came by; the administrator's own server learns it too.
@@ -164,7 +167,7 @@ func (s *Service) prepare(ctx context.Context, o Occurrence) (Session, int64, er
 			return Session{}, 0, err
 		}
 	}
-	session, err := s.client.EnsureRoom(ctx, o.RoomID, o.Title, o.Leave, o.Limit, o.Recorder, o.ExpiresAt)
+	session, err := s.client.EnsureRoom(ctx, o.RoomID, o.Title, o.Leave, o.Limit, o.Recorder, o.ExpiresAt, o.Longest)
 	if err != nil {
 		return Session{}, 0, err
 	}

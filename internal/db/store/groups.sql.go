@@ -25,7 +25,7 @@ func (q *Queries) AddGroupMember(ctx context.Context, arg AddGroupMemberParams) 
 }
 
 const createGroup = `-- name: CreateGroup :one
-INSERT INTO groups (name) VALUES ($1) RETURNING id, name, created_at, quota_bytes
+INSERT INTO groups (name) VALUES ($1) RETURNING id, name, created_at, quota_bytes, meeting_minutes
 `
 
 func (q *Queries) CreateGroup(ctx context.Context, name string) (Group, error) {
@@ -36,6 +36,7 @@ func (q *Queries) CreateGroup(ctx context.Context, name string) (Group, error) {
 		&i.Name,
 		&i.CreatedAt,
 		&i.QuotaBytes,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
@@ -50,7 +51,7 @@ func (q *Queries) DeleteGroup(ctx context.Context, id int64) error {
 }
 
 const getGroup = `-- name: GetGroup :one
-SELECT id, name, created_at, quota_bytes FROM groups WHERE id = $1
+SELECT id, name, created_at, quota_bytes, meeting_minutes FROM groups WHERE id = $1
 `
 
 func (q *Queries) GetGroup(ctx context.Context, id int64) (Group, error) {
@@ -61,6 +62,7 @@ func (q *Queries) GetGroup(ctx context.Context, id int64) (Group, error) {
 		&i.Name,
 		&i.CreatedAt,
 		&i.QuotaBytes,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
@@ -170,16 +172,17 @@ func (q *Queries) ListGroupMembers(ctx context.Context, groupID int64) ([]ListGr
 }
 
 const listGroups = `-- name: ListGroups :many
-SELECT g.id, g.name, g.created_at, g.quota_bytes, (SELECT count(*) FROM group_members m WHERE m.group_id = g.id)::bigint AS members
+SELECT g.id, g.name, g.created_at, g.quota_bytes, g.meeting_minutes, (SELECT count(*) FROM group_members m WHERE m.group_id = g.id)::bigint AS members
 FROM groups g ORDER BY lower(g.name)
 `
 
 type ListGroupsRow struct {
-	ID         int64
-	Name       string
-	CreatedAt  time.Time
-	QuotaBytes *int64
-	Members    int64
+	ID             int64
+	Name           string
+	CreatedAt      time.Time
+	QuotaBytes     *int64
+	MeetingMinutes *int64
+	Members        int64
 }
 
 func (q *Queries) ListGroups(ctx context.Context) ([]ListGroupsRow, error) {
@@ -196,6 +199,7 @@ func (q *Queries) ListGroups(ctx context.Context) ([]ListGroupsRow, error) {
 			&i.Name,
 			&i.CreatedAt,
 			&i.QuotaBytes,
+			&i.MeetingMinutes,
 			&i.Members,
 		); err != nil {
 			return nil, err

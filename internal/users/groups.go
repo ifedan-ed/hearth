@@ -11,13 +11,16 @@ import (
 	"hearth/internal/orgpolicy"
 )
 
-// GroupInfo is a group with its member count and its storage quota
-// (bytes; -1: none, internal/quota), for the admin list.
+// GroupInfo is a group with its member count, its storage quota (bytes)
+// and how long its members' meetings may last (minutes; -1: none for
+// both, internal/quota), for the admin list.
 type GroupInfo struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	Members int64  `json:"members"`
 	Quota   int64  `json:"quota"`
+	// MeetingLimit is in minutes.
+	MeetingLimit int64 `json:"meetingLimit"`
 }
 
 func groupTarget(id int64, name string) audit.Target {
@@ -47,9 +50,12 @@ func (s *Service) ListGroups(ctx context.Context) ([]GroupInfo, error) {
 	}
 	out := make([]GroupInfo, len(rows))
 	for i, r := range rows {
-		out[i] = GroupInfo{ID: r.ID, Name: r.Name, Members: r.Members, Quota: -1}
+		out[i] = GroupInfo{ID: r.ID, Name: r.Name, Members: r.Members, Quota: -1, MeetingLimit: -1}
 		if r.QuotaBytes != nil {
 			out[i].Quota = *r.QuotaBytes
+		}
+		if r.MeetingMinutes != nil {
+			out[i].MeetingLimit = *r.MeetingMinutes
 		}
 	}
 	return out, nil
@@ -67,7 +73,7 @@ func (s *Service) CreateGroup(ctx context.Context, actor audit.Actor, name strin
 		if err != nil {
 			return groupConflict(err)
 		}
-		out = GroupInfo{ID: g.ID, Name: g.Name, Quota: -1}
+		out = GroupInfo{ID: g.ID, Name: g.Name, Quota: -1, MeetingLimit: -1}
 		return audit.Record(ctx, q, actor, audit.GroupCreated, groupTarget(g.ID, g.Name), nil)
 	})
 	return out, err

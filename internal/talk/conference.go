@@ -14,6 +14,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/jitsi"
+	"hearth/internal/quota"
 )
 
 const (
@@ -112,6 +113,27 @@ func (s *Service) CheckMeetingWindow(ctx context.Context, token, provider, title
 		}
 	}
 	return checkProviderWindow(provider, title, start, end)
+}
+
+// CheckMeetingLength refuses a time longer than its organiser's meetings
+// may last, whichever service holds the meeting: owner's, or the one
+// token names. Interviews keep the times of their day.
+func (s *Service) CheckMeetingLength(ctx context.Context, owner int64, token string, start, end time.Time) error {
+	q := store.New(s.d.Pool)
+	if token != "" {
+		m, err := q.TalkMeetingByToken(ctx, token)
+		if db.NotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if m.EndedAt != nil || m.Interview {
+			return nil
+		}
+		owner = m.OwnerID
+	}
+	return quota.CheckMeeting(ctx, q, owner, start, end)
 }
 
 func checkProviderWindow(provider, title string, start, end time.Time) error {
@@ -462,8 +484,13 @@ func (s *Service) joinConference(ctx context.Context, token string, visitor func
 			if err != nil {
 				return out, err
 			}
+			longest, err := quota.LongestMeeting(ctx, q, current.OwnerID)
+			if err != nil {
+				return out, err
+			}
 			out.Occurrence = bigbluebutton.Occurrence{
-				RoomID: *current.BigbluebuttonRoomID, ConnectionID: *current.BigbluebuttonConnectionID,
+				Longest: longest,
+				RoomID:  *current.BigbluebuttonRoomID, ConnectionID: *current.BigbluebuttonConnectionID,
 				OwnerID: current.OwnerID, ExpiresAt: *current.ExpiresAt, Title: current.Title, Limit: plugNmeetParticipants,
 				Recorder: current.BigbluebuttonRecording,
 				// The page reads ?left (web/src/screens/meet/Meeting.tsx).

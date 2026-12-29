@@ -1,4 +1,4 @@
-// Administration, Meetings: each meeting service Hearth can use (Talk's
+// Administration, Meetings: how long meetings may last, and each meeting service Hearth can use (Talk's
 // calls, plugNmeet, BigBlueButton and Jitsi Meet, and people's own Zoom,
 // Google Meet, Teams and Webex accounts), whether it is set up, and a
 // connection test for the servers Hearth calls itself. A service not in
@@ -10,7 +10,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { usePhone } from '../../lib/media'
 import './system.css'
 
@@ -28,13 +28,42 @@ const PROBLEMS: Record<NonNullable<Answer['problem']>, string> = {
 }
 
 export function Meetings() {
-  const { data, error, reload } = useData(() => api<{ services: Service[] }>('GET', '/admin/meetings'))
+  const { data, error, reload } = useData(() => api<Schemas['MeetingServicesOutputBody']>('GET', '/admin/meetings'))
   useUsable(data !== null || error !== null)
   if (!data) return error ? <ErrorText error={error} /> : <Loading />
   return (
-    <div className="cards sys-cards">
-      {data.services.map((s) => <Card key={s.id} s={s} reload={reload} />)}
+    <div className="stack">
+      <Longest value={data.meetingLimit} onSaved={() => void reload()} />
+      <div className="cards sys-cards">
+        {data.services.map((s) => <Card key={s.id} s={s} reload={reload} />)}
+      </div>
     </div>
+  )
+}
+
+// Longest is how long meetings may last for everyone without a limit of
+// their own or a group's (internal/quota meetings.go): minutes, empty for
+// none. A group's and a person's are in Admin.tsx.
+function Longest({ value, onSaved }: { value: number; onSaved: () => void }) {
+  const saved = value < 0 ? '' : String(value)
+  const [text, setText] = useState(saved)
+  useEffect(() => setText(saved), [saved])
+  const minutes = text.trim() === '' ? -1 : /^\d+$/.test(text.trim()) ? Number(text) : NaN
+  const bad = Number.isNaN(minutes) || minutes === 0
+  const save = useAction(async () => {
+    await api('PUT', '/admin/meeting-limit', { minutes })
+    toast('Saved')
+    onSaved()
+  })
+  return (
+    <>
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (!bad) void save.run() }}>
+        <Field label="Longest meeting (minutes)" inputMode="numeric" placeholder="No limit" value={text} onChange={(e) => setText(e.target.value)}
+          aria-invalid={bad || undefined} />
+        <Button type="submit" busy={save.busy} disabled={bad || minutes === value}>Save</Button>
+      </form>
+      <ErrorText error={save.error} />
+    </>
   )
 }
 

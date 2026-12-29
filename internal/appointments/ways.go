@@ -22,6 +22,9 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
+
+	"hearth/internal/quota"
 )
 
 // The kinds of Way.
@@ -256,17 +259,48 @@ func (o offer) narrowed(w Way) offer {
 	return o
 }
 
+// made: Hearth makes a meeting for each booking this way, so the owner's
+// limit on how long meetings last holds (internal/quota meetings.go). A
+// place, a phone call and an address of the owner's own have none.
+func (w Way) made() bool {
+	return w.Kind == wayTalk || w.Kind == wayPlugNmeet || w.Kind == wayConference
+}
+
+// fits: a booking of minutes can be made this way, meetings lasting at
+// most longest (0: no limit).
+func (w Way) fits(minutes int, longest time.Duration) bool {
+	return !w.made() || longest == 0 || time.Duration(minutes)*time.Minute <= longest
+}
+
 // openWays are the page's ways that can be booked now: one whose service
-// is off or no longer connected is left out while others work. ok is
-// false when nothing the page offers can be booked.
-func (s *Service) openWays(ctx context.Context, o offer) (ways []Way, ok bool) {
+// is off or no longer connected is left out while others work, and so is
+// a meeting where every length of the page is longer than the owner's
+// may last (longest). ok is false when nothing the page offers can be
+// booked.
+func (s *Service) openWays(ctx context.Context, o offer) (ways []Way, longest time.Duration, ok bool) {
+	longest, err := quota.LongestMeeting(ctx, s.q, o.owner.ID)
+	if err != nil {
+		s.log.WarnContext(ctx, "appointments: how long meetings may last not read", "err", err)
+	}
 	all := o.rules.Ways()
 	for _, w := range all {
-		if s.meetingAvailable(ctx, o.narrowed(w), nil) {
+		fits := slices.ContainsFunc(o.rules.Durations, func(m int) bool { return w.fits(m, longest) })
+		if fits && s.meetingAvailable(ctx, o.narrowed(w), nil) {
 			ways = append(ways, w)
 		}
 	}
-	return ways, len(ways) > 0 || len(all) == 0
+	return ways, longest, len(ways) > 0 || len(all) == 0
+}
+
+// lengths are the page's lengths that at least one of ways can take. A
+// page that says nothing about where to meet offers all of them.
+func (r Rules) lengths(ways []Way, longest time.Duration) []int {
+	if len(ways) == 0 {
+		return r.Durations
+	}
+	return slices.DeleteFunc(slices.Clone(r.Durations), func(m int) bool {
+		return !slices.ContainsFunc(ways, func(w Way) bool { return w.fits(m, longest) })
+	})
 }
 
 // chosen is the offer narrowed to the way a booker picked, by its key.

@@ -83,6 +83,10 @@ type meetingServiceInput struct {
 type meetingServicesOutput struct {
 	Body struct {
 		Services []meetingService `json:"services"`
+		// MeetingLimit is how long meetings may last for everyone without a
+		// limit of their own or a group's, in minutes (-1: none;
+		// internal/quota).
+		MeetingLimit int64 `json:"meetingLimit"`
 	}
 }
 
@@ -340,5 +344,7 @@ func (s *Server) meetingServices(ctx context.Context) (*meetingServicesOutput, e
 	}
 	out := &meetingServicesOutput{}
 	out.Body.Services = list
-	return out, nil
+	var err error
+	out.Body.MeetingLimit, err = s.users.SiteMeetingLimit(ctx)
+	return out, err
 }

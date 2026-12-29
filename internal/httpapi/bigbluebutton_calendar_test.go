@@ -35,6 +35,7 @@ type calendarBBB struct {
 	t                      *testing.T
 	mu                     sync.Mutex
 	room, hostID, leave    string
+	duration               string
 	active                 bool
 	created, joined, ended int64
 }
@@ -69,7 +70,7 @@ func (p *calendarBBB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.t.Error("duplicate create, incorrect room policy or way out", q.Get("logoutURL"))
 		}
 		p.created++
-		p.active = true
+		p.active, p.duration = true, q.Get("duration")
 	case "getMeetingInfo":
 		if !p.active {
 			fmt.Fprint(w, "<response><returncode>FAILED</returncode><messageKey>notFound</messageKey></response>")
@@ -208,8 +209,15 @@ func TestBigBlueButtonCalendarAndJoin(t *testing.T) {
 	if err := e.app.BigBlueButton.Cleanup(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// The organiser's limit is shorter than the time until the link stops.
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE users SET meeting_minutes = 75 WHERE id = $1`, owner.ID); err != nil {
+		t.Fatal(err)
+	}
 	api.expectRoom(room())
 	join(host, 3)
+	if api.duration != "75" {
+		t.Fatalf("BigBlueButton told %s minutes, want 75", api.duration)
+	}
 	must(t, host.do("DELETE", uri, nil), 204)
 	must(t, host.do("POST", meet+"/conference", nil), 410)
 	if err := e.app.BigBlueButton.Cleanup(ctx); err != nil {

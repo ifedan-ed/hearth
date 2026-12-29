@@ -280,6 +280,16 @@ A quota covers the person's own files. A space's libraries have quotas of
 their own ([Managing spaces](#managing-spaces)), and a mailbox's quota is
 set under Administration > Mailboxes ([Mailboxes and mail](mailboxes.md)).
 
+### Setting the longest meeting
+
+Longest meeting is how long the meetings a person organises may last.
+It is picked as a quota is: their own, then the largest of their
+groups', then the site's
+([Limiting how long meetings last](meetings.md#limiting-how-long-meetings-last)).
+
+Next to Longest meeting, choose what applies without one of their own,
+or Own and type the minutes, or No limit. Select Save.
+
 ### Setting the default quota
 
 The default quota applies to everyone without a quota of their own or
@@ -385,6 +395,9 @@ Select a group to open it. There you can:
   select Save. Leave it empty for none. Members without a quota of their
   own get the largest quota of their groups
   ([Setting a quota](#setting-a-quota));
+- limit how long its members' meetings last: type the minutes under
+  Longest meeting (minutes) and select Save. Leave it empty for none
+  ([Setting the longest meeting](#setting-the-longest-meeting));
 - see its members, and turn on Group admin for the people who may invite
   into it;
 - delete it with Delete group. The people stay; only the group goes.

@@ -17,6 +17,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/pim"
+	"hearth/internal/quota"
 )
 
 // Page is a booking page as its owner sees it.
@@ -103,7 +104,7 @@ func (s *Service) Pages(ctx context.Context, u pim.User) ([]Page, error) {
 			return nil, err
 		}
 		o := offer{page: r, rules: p.Rules, owner: u}
-		open, ok := s.openWays(ctx, o)
+		open, _, ok := s.openWays(ctx, o)
 		for _, w := range p.Rules.Ways() {
 			if !slices.ContainsFunc(open, func(x Way) bool { return x.key() == w.key() }) {
 				p.Unavailable = append(p.Unavailable, w.name())
@@ -140,6 +141,16 @@ func (s *Service) check(ctx context.Context, u pim.User, id int64, in *PageInput
 	}
 	if in.Active && in.Rules.TalkMeeting && !s.TalkMeetingsOn() {
 		return fault.Invalid("rules_talkMeeting", "Talk calls are unavailable. Choose another appointment type.")
+	}
+	// A length no way to meet of the page can take would never be offered.
+	if ways := in.Rules.Ways(); in.Active && slices.ContainsFunc(ways, Way.made) {
+		longest, err := quota.LongestMeeting(ctx, s.q, u.ID)
+		if err != nil {
+			return err
+		}
+		if len(in.Rules.lengths(ways, longest)) < len(in.Rules.Durations) {
+			return quota.TooLong(longest)
+		}
 	}
 	if err := s.writableCalendar(ctx, u, in.CalendarID); err != nil {
 		return err

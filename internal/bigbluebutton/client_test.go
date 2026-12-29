@@ -127,7 +127,7 @@ func TestBigBlueButtonLifecycle(t *testing.T) {
 	expiry := time.Now().Add(90*time.Minute + 45*time.Second)
 	start := func() Session {
 		t.Helper()
-		s, err := c.EnsureRoom(ctx, roomID, "R&D + planning", leave, 25, false, expiry)
+		s, err := c.EnsureRoom(ctx, roomID, "R&D + planning", leave, 25, false, expiry, 0)
 		if err != nil || s.ID != sessionID || s.RoomID != roomID || s.CreateTime != 1715261728123 {
 			t.Fatal("missing or incorrect session", err)
 		}
@@ -183,7 +183,7 @@ func TestBigBlueButtonConcurrentStart(t *testing.T) {
 	for range 24 {
 		wg.Go(func() {
 			<-start
-			s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", "", 10, false, expiry)
+			s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", "", 10, false, expiry, 0)
 			if err != nil || s.ID != sessionID {
 				t.Error("missed the accepted create", err)
 			}
@@ -222,7 +222,7 @@ func TestBigBlueButtonCancellation(t *testing.T) {
 	expiry := time.Now().Add(time.Hour)
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.EnsureRoom(ctx, roomID, "Meeting", "", 10, false, expiry)
+		_, err := c.EnsureRoom(ctx, roomID, "Meeting", "", 10, false, expiry, 0)
 		done <- err
 	}()
 	select {
@@ -234,7 +234,7 @@ func TestBigBlueButtonCancellation(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal("lost caller cancellation", err)
 	}
-	if s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", "", 10, false, expiry); err != nil || s.ID != sessionID {
+	if s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", "", 10, false, expiry, 0); err != nil || s.ID != sessionID {
 		t.Fatal("leader cancellation affected a fresh caller", err)
 	}
 }
@@ -284,7 +284,7 @@ func TestBigBlueButtonPreflight(t *testing.T) {
 		{"", "Meeting", 10, later}, {"x&other", "Meeting", 10, later}, {roomID, "Bad\nname", 10, later},
 		{roomID, "\xff", 10, later}, {roomID, "Meeting", 0, later}, {roomID, "Meeting", 10, time.Now()},
 	} {
-		if _, err := c.EnsureRoom(ctx, bad.room, bad.title, "", bad.limit, false, bad.end); err == nil {
+		if _, err := c.EnsureRoom(ctx, bad.room, bad.title, "", bad.limit, false, bad.end, 0); err == nil {
 			t.Error("accepted invalid meeting")
 		}
 	}
@@ -322,7 +322,7 @@ func TestBigBlueButtonRejectsAmbiguousLookup(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, body)
 		})
-		_, err := c.EnsureRoom(t.Context(), roomID, "Planning", "", 10, false, time.Now().Add(time.Hour))
+		_, err := c.EnsureRoom(t.Context(), roomID, "Planning", "", 10, false, time.Now().Add(time.Hour), 0)
 		if err == nil || strings.Contains(err.Error(), testSecret) {
 			t.Fatal("malformed status accepted or leaked the response")
 		}
@@ -387,5 +387,28 @@ func TestBigBlueButtonCertificateIsolation(t *testing.T) {
 	}
 	if active, err := c.Active(t.Context(), roomID); err != nil || !active {
 		t.Fatal("configured private CA failed", err)
+	}
+}
+
+// The server is told the shorter of the link's end and how long the
+// organiser's meetings may last.
+func TestBigBlueButtonDuration(t *testing.T) {
+	for _, tt := range []struct {
+		longest time.Duration
+		want    string
+	}{{0, "60"}, {45 * time.Minute, "45"}, {3 * time.Hour, "60"}} {
+		c := provider(t, func(w http.ResponseWriter, r *http.Request, action string, q url.Values) {
+			if action != "create" {
+				respond(w, missing)
+				return
+			}
+			if q.Get("duration") != tt.want {
+				t.Errorf("limit %v: duration %s, want %s", tt.longest, q.Get("duration"), tt.want)
+			}
+			respond(w, success+identity)
+		})
+		if _, err := c.EnsureRoom(t.Context(), roomID, "Meeting", "", 10, false, time.Now().Add(time.Hour), tt.longest); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

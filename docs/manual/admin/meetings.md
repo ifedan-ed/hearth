@@ -32,6 +32,36 @@ Use Reconnect if offered or restore the original server. After
 Disconnect, even connecting the same account again creates a new
 connection. Cancel the appointment and book again to use it.
 
+## Limiting how long meetings last
+
+There is no limit until you set one.
+
+1. Go to Administration > Meetings.
+2. Type the minutes under Longest meeting (minutes). Leave it empty for
+   no limit.
+3. Select Save.
+
+A group ([Managing groups](users.md#managing-groups)) and a person
+([Setting the longest meeting](users.md#setting-the-longest-meeting)) can
+have their own. The person's own applies first, then the largest of
+their groups', then this one. The organiser's limit holds for everyone
+in the meeting.
+
+- Calendar refuses a meeting planned for longer, whichever service holds
+  it. An event saved before the limit can still be changed in other ways.
+- A booking page offers no meeting longer than its owner's limit. In
+  person, phone calls and the owner's own video link have none.
+- A Hearth Talk meeting ends when its call has run for the limit. Its
+  link still opens, and people can start again. Everyone in the call sees
+  the time ten minutes before.
+- BigBlueButton ends a meeting itself after the limit. The Hearth link
+  opens a new one until the link stops working.
+- plugNmeet, Jitsi Meet, Zoom, Google Meet, Teams and Webex are held to
+  it only when a meeting is planned. Hearth does not end their meetings.
+
+Calls in chats and interviews have no limit. A change made in a calendar
+app over CalDAV is not refused.
+
 ## Registering an application
 
 1. Set `PUBLIC_URL` to the HTTPS origin people use to sign in.

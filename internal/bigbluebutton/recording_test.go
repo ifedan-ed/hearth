@@ -119,7 +119,7 @@ func TestBigBlueButtonRecordingPolicy(t *testing.T) {
 			got = q
 			respond(w, success+identity)
 		})
-		if _, err := c.EnsureRoom(t.Context(), roomID, "Planning", "", 10, record, time.Now().Add(time.Hour)); err != nil {
+		if _, err := c.EnsureRoom(t.Context(), roomID, "Planning", "", 10, record, time.Now().Add(time.Hour), 0); err != nil {
 			t.Fatal(err)
 		}
 		want, title := fmt.Sprint(record), map[bool]string{false: "Planning", true: "May be recorded: Planning"}[record]

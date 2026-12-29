@@ -38,8 +38,9 @@ test('admin: the meeting services and a connection test', async ({ page }, info)
   for (const name of SERVICES) {
     await expect(page.getByRole('region', { name })).toBeVisible()
   }
-  // Nothing to type on the page itself: settings are edited in a dialog.
-  await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
+  // Only the longest meeting is typed on the page itself: a service's
+  // settings are edited in a dialog.
+  await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(1)
 
   // plugNmeet is in this run's server settings (scripts/e2e-server.sh), at
   // a server that is not there: On, its address, read-only here.

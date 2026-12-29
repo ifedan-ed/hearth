@@ -1065,6 +1065,10 @@ A meeting closes when its link stops working, and everyone still in it
 leaves the call. In a Talk meeting, everyone in the call sees the closing time ten
 minutes before. The organiser can select Keep open another hour.
 
+Your administrator can limit how long meetings last. A Talk meeting then
+closes when its call has run that long, and cannot be kept open. The link
+still works: open it again to start a new call.
+
 When the link expires or the event or booking is cancelled, the
 Hearth page says This meeting has ended. If the call runs on another
 service, check there too. Closing the Hearth link may leave the

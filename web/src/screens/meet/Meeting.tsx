@@ -304,7 +304,12 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [inCall, admits, view?.ended, load])
-  const closing = inCall && !!view?.until && !view.ended && Date.parse(view.until) - Date.now() < CLOSING
+  // closes: when the link stops, or the call for having lasted as long as
+  // the organiser's meetings may (callEnds, only when that comes first).
+  const closes = view?.callEnds ?? view?.until
+  const closing = inCall && !!view && !view.ended && !!closes && Date.parse(closes) - Date.now() < CLOSING
+  // Read at once: the view from before the call does not know callEnds.
+  useEffect(() => { if (inCall) void load() }, [inCall, load])
   useEffect(() => {
     if (!inCall) return
     const t = setInterval(() => void load(), closing ? POLL : POLL_IN)
@@ -626,9 +631,9 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
         </Suspense>
       )}
       {inCall && removing && <Remove base={base} guest={removing} onChange={update} onClose={() => setRemoving(null)} />}
-      {(closing && hid !== view.until || inCall && waiting.length > 0) && (
+      {(closing && hid !== closes || inCall && waiting.length > 0) && (
         <div className="meet-lobby-float" data-surface="card">
-          {closing && hid !== view.until && <Closing base={base} view={view} until={view.until!} onChange={update} onHide={() => setHid(view.until)} />}
+          {closing && hid !== closes && <Closing base={base} view={view} until={closes} onChange={update} onHide={() => setHid(closes)} />}
           {waiting.length > 0 && <Lobby base={base} waiting={waiting} onChange={update} />}
         </div>
       )}
@@ -637,10 +642,11 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
 }
 
 // Closing says in the call when the meeting closes; the organiser can keep
-// it open.
+// it open, unless it is an admin's limit that closes it.
 function Closing({ base, view, until, onChange, onHide }: { base: string; view: View; until: string; onChange: (v: View) => void; onHide: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const limited = !!view.callEnds
   const keep = async () => {
     setBusy(true)
     setError(null)
@@ -651,9 +657,9 @@ function Closing({ base, view, until, onChange, onHide }: { base: string; view: 
   }
   return (
     <section className="meet-closing" aria-label="Closing time">
-      <p role="status">This meeting closes at {new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}{!view.organising && '. The organiser can keep it open'}</p>
+      <p role="status">This meeting closes at {new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}{!view.organising && !limited && '. The organiser can keep it open'}</p>
       <IconButton icon="x" label="Dismiss" onClick={onHide} />
-      {view.organising && <Button kind="primary" busy={busy} onClick={() => void keep()}>Keep open another hour</Button>}
+      {view.organising && !limited && <Button kind="primary" busy={busy} onClick={() => void keep()}>Keep open another hour</Button>}
       <ErrorText error={error} />
     </section>
   )

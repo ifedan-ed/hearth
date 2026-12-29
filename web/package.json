@@ -48,7 +48,7 @@
     "@visioncortex/vtracer": "1.0.0",
     "citeproc": "2.4.63",
     "dompurify": "3.5.1",
-    "livekit-client": "2.24.1",
+    "livekit-client": "2.25.0",
     "marked": "18.2.0",
     "pdfjs-dist": "6.5.438",
     "perfect-freehand": "1.2.3",

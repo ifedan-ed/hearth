@@ -61,7 +61,7 @@ func (q *Queries) CountUsers(ctx context.Context, words string) (int64, error) {
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, email, display_name, password_hash, kind, is_admin, webauthn_handle, created_by, plan)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan
+RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
 `
 
 type CreateUserParams struct {
@@ -114,6 +114,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
@@ -199,7 +200,7 @@ func (q *Queries) EnableTOTP(ctx context.Context, arg EnableTOTPParams) error {
 }
 
 const findUserByLogin = `-- name: FindUserByLogin :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes FROM users
 WHERE lower(username) = lower($1::text) OR lower(email) = lower($1::text)
 ORDER BY (lower(username) = lower($1::text)) DESC
 LIMIT 1
@@ -234,12 +235,13 @@ func (q *Queries) FindUserByLogin(ctx context.Context, login string) (User, erro
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE id = $1 AND kind <> 'remote'
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes FROM users WHERE id = $1 AND kind <> 'remote'
 `
 
 // A person of another server (kind 'remote', migration 00297) is no
@@ -272,12 +274,13 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE lower(username) = lower($1::text)
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes FROM users WHERE lower(username) = lower($1::text)
 `
 
 // The account with this username exactly (any case), never an email:
@@ -310,12 +313,13 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
 
 const getUserByWebauthnHandle = `-- name: GetUserByWebauthnHandle :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE webauthn_handle = $1
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes FROM users WHERE webauthn_handle = $1
 `
 
 func (q *Queries) GetUserByWebauthnHandle(ctx context.Context, webauthnHandle []byte) (User, error) {
@@ -346,12 +350,13 @@ func (q *Queries) GetUserByWebauthnHandle(ctx context.Context, webauthnHandle []
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users WHERE id = $1 AND kind <> 'remote' FOR UPDATE
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes FROM users WHERE id = $1 AND kind <> 'remote' FOR UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) {
@@ -382,6 +387,7 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) 
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
@@ -421,7 +427,7 @@ func (q *Queries) IdleGuests(ctx context.Context, cut time.Time) ([]IdleGuestsRo
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes FROM users
 WHERE kind <> 'remote' AND position(lower($1::text) IN lower(username || ' ' || coalesce(email, '') || ' ' || display_name)) > 0
 ORDER BY lower(username)
 LIMIT $3 OFFSET $2
@@ -467,6 +473,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.DisabledBy,
 			&i.DeletedAt,
 			&i.Plan,
+			&i.MeetingMinutes,
 		); err != nil {
 			return nil, err
 		}
@@ -509,7 +516,7 @@ UPDATE users SET kind = 'user', username = $1, display_name = coalesce(nullif($2
     password_hash = $3, password_changed_at = now(), webauthn_handle = coalesce($4::bytea, webauthn_handle),
     plan = coalesce(nullif($5::text, ''), plan), updated_at = now()
 WHERE id = $6 AND kind = 'guest' AND disabled_at IS NULL
-RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan
+RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
 `
 
 type PromoteGuestParams struct {
@@ -559,6 +566,7 @@ func (q *Queries) PromoteGuest(ctx context.Context, arg PromoteGuestParams) (Use
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
@@ -763,7 +771,7 @@ const updateOwnProfile = `-- name: UpdateOwnProfile :one
 UPDATE users SET display_name = $1, updated_at = now(),
     email = CASE WHEN $2::bool THEN NULL ELSE email END,
     email_code_at = CASE WHEN $2::bool THEN NULL ELSE email_code_at END
-WHERE id = $3 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan
+WHERE id = $3 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
 `
 
 type UpdateOwnProfileParams struct {
@@ -803,6 +811,7 @@ func (q *Queries) UpdateOwnProfile(ctx context.Context, arg UpdateOwnProfilePara
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }
@@ -810,7 +819,7 @@ func (q *Queries) UpdateOwnProfile(ctx context.Context, arg UpdateOwnProfilePara
 const updateProfile = `-- name: UpdateProfile :one
 UPDATE users SET display_name = $2, email = $3, updated_at = now(),
     email_code_at = CASE WHEN lower(email) IS DISTINCT FROM lower($3) THEN NULL ELSE email_code_at END
-WHERE id = $1 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan
+WHERE id = $1 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
 `
 
 type UpdateProfileParams struct {
@@ -851,6 +860,7 @@ func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (U
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }

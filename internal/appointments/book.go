@@ -28,6 +28,7 @@ import (
 	"hearth/internal/pim"
 	"hearth/internal/pim/sched"
 	"hearth/internal/plaintext"
+	"hearth/internal/quota"
 )
 
 // Booking is one booking, as its owner and its booker see it.
@@ -299,6 +300,11 @@ func (s *Service) bookOffer(ctx context.Context, o offer, in BookInput) (Booking
 	}
 	if err := in.clean(o); err != nil {
 		return Booking{}, "", err
+	}
+	if o.rules.hasMeeting() {
+		if err := quota.CheckMeeting(ctx, s.q, o.owner.ID, in.Start, in.Start.Add(time.Duration(in.Minutes)*time.Minute)); err != nil {
+			return Booking{}, "", err
+		}
 	}
 	coll, err := s.pim.Collection(ctx, o.owner, *o.page.CalendarID)
 	if err != nil || !coll.Writable {

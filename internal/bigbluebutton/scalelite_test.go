@@ -97,7 +97,7 @@ func TestRealScalelite(t *testing.T) {
 	seen := map[string]bool{}
 	for i := range 4 {
 		room := NewRoomID()
-		s, err := c.EnsureRoom(ctx, room, "Réview & plan", "", 10, i == 0, time.Now().Add(time.Hour))
+		s, err := c.EnsureRoom(ctx, room, "Réview & plan", "", 10, i == 0, time.Now().Add(time.Hour), 0)
 		if err != nil {
 			t.Fatal(err)
 		}

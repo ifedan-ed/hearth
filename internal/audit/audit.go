@@ -191,6 +191,12 @@ const (
 	// the quota in bytes, -1 for none).
 	DefaultQuotaChanged = "admin.default_quota_changed"
 	GroupQuotaChanged   = "admin.group_quota_changed"
+	// How long meetings may last: the site's, a group's and a person's own
+	// (internal/quota meetings.go; details: minutes, -1 for none, -2 for a
+	// person's own No limit).
+	MeetingLimitChanged      = "admin.meeting_limit_changed"
+	GroupMeetingLimitChanged = "admin.group_meeting_limit_changed"
+	UserMeetingLimitChanged  = "admin.user_meeting_limit_changed"
 	// Administration, Spaces (team folders became spaces in sharing step
 	// S5; old entries keep their admin.team_folder_* actions).
 	SpaceQuotaChanged = "admin.space_quota_changed"

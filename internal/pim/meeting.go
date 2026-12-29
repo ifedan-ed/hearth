@@ -72,6 +72,9 @@ type MeetingEdit struct {
 	BookingTitle string
 	Recurring    bool
 	Detached     bool
+	// Start and End are the stored times of what the edit changes (the
+	// event, or the occurrence opened), when its caller asked for them.
+	Start, End time.Time
 }
 
 // MeetingForEdit checks the version and calendar rights before a room is

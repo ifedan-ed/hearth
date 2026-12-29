@@ -279,6 +279,10 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
           <GroupPicker groups={groups} value={user.groups.map((g) => g.id)} onChange={(ids) => patch({ groupIds: ids })} />
         )}
         <QuotaSetting user={user} onSave={(quota) => patch({ quota })} />
+        {user.kind !== 'guest' && (
+          <OwnLimit key={user.id} label="Longest meeting" own={user.meetingLimit} inherited={user.inheritedMeetingLimit} unit="min" per={1} text={(n) => `${n} min`}
+            onSave={(meetingLimit) => patch({ meetingLimit })} />
+        )}
         {user.plan && (
           <div className="setting">
             <span>Plan</span>
@@ -406,7 +410,8 @@ function GroupDialog({ group, onClose, onChanged }: { group: Schemas['GroupInfo'
           <Field label="Name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
           <Button type="submit">Rename</Button>
         </form>
-        <GroupQuota group={group} onSaved={onChanged} />
+        <GroupLimit label="Quota (GB)" path={`/admin/groups/${group.id}/quota`} field="quota" value={group.quota} per={GB} onSaved={onChanged} />
+        <GroupLimit label="Longest meeting (minutes)" path={`/admin/groups/${group.id}/meeting-limit`} field="minutes" value={group.meetingLimit} per={1} onSaved={onChanged} />
         <ErrorText error={act.error} />
         {members.data && ((members.data.members ?? []).length === 0 ? <p className="muted">No members</p> : (
           <>{list.find}<ul className="list compact">
@@ -521,13 +526,16 @@ export function formatBytes(n: number): string {
   return `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)} ${units[i]}`
 }
 
-// gbOrNone reads a quota typed in GB; empty is no limit.
-function gbOrNone(text: string): number {
+// amountOrNone reads a limit typed in units of per; empty is no limit.
+function amountOrNone(text: string, per: number): number {
   const t = text.trim()
   if (!t) return -1
   const n = Number(t.replace(',', '.'))
-  return Number.isFinite(n) && n >= 0 ? Math.round(n * GB) : NaN
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * per) : NaN
 }
+
+// gbOrNone reads a quota typed in GB.
+const gbOrNone = (text: string) => amountOrNone(text, GB)
 
 // quotaText says a storage quota that applies and where it comes from,
 // for the Users list: "20 GB · group Staff", "10 GB · default".
@@ -536,55 +544,63 @@ function quotaText(q: Schemas['EffectiveQuota']): string {
   return `${formatBytes(q.limit)} · ${from}`
 }
 
-// inheritedText names what applies to a person without a quota of their
+// inheritedText names what applies to a person without a limit of their
 // own: their largest group's, the default or none.
-function inheritedText(q: Schemas['EffectiveQuota'] | undefined): string {
+function inheritedText(q: Schemas['EffectiveQuota'] | undefined, say: (n: number) => string): string {
   if (!q || q.source === 'none') return 'No limit'
-  return q.source === 'group' ? `Group ${q.group}: ${formatBytes(q.limit)}` : `Default: ${formatBytes(q.limit)}`
+  return q.source === 'group' ? `Group ${q.group}: ${say(q.limit)}` : `Default: ${say(q.limit)}`
 }
 
-// A person's own quota as the API says it (internal/quota): bytes, or
-// one of these.
+// A person's own quota or meeting limit as the API says it
+// (internal/quota): bytes or minutes, or one of these.
 const OWN_NONE = -1
 const OWN_NO_LIMIT = -2
 
-// QuotaSetting is a person's storage quota: what they inherit (their
-// largest group's or the default), a size of their own, or their own No
-// limit (offered only when they would inherit a limit). Their own always
-// wins.
-function QuotaSetting({ user, onSave }: { user: User; onSave: (quota: number) => void }) {
-  const start = user.quota === OWN_NONE ? 'inherit' : user.quota === OWN_NO_LIMIT ? 'nolimit' : 'own'
+// OwnLimit is a person's own quota or meeting limit: what they inherit
+// (their largest group's or the default), one of their own, or their own
+// No limit (offered only when they would inherit a limit). Their own
+// always wins.
+function OwnLimit({ label, note, own, inherited, unit, per, text: say, onSave }: {
+  label: string; note?: string; own: number; inherited?: Schemas['EffectiveQuota']
+  unit: string; per: number; text: (n: number) => string; onSave: (own: number) => void
+}) {
+  const start = own === OWN_NONE ? 'inherit' : own === OWN_NO_LIMIT ? 'nolimit' : 'own'
+  const shown = own >= 0 ? String(own / per) : ''
   const [mode, setMode] = useState(start)
-  const [text, setText] = useState(user.quota >= 0 ? String(user.quota / GB) : '')
+  const [text, setText] = useState(shown)
   useEffect(() => {
     setMode(start)
-    setText(user.quota >= 0 ? String(user.quota / GB) : '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user.id, user.quota])
-  const usage = useData(() => api<Schemas['UsageOutputBody']>('GET', `/admin/users/${user.id}/usage`), [user.id])
-  const typed = text.trim() === '' ? NaN : gbOrNone(text)
+    setText(shown)
+  }, [start, shown])
+  const typed = text.trim() === '' ? NaN : amountOrNone(text, per)
   const value = mode === 'inherit' ? OWN_NONE : mode === 'nolimit' ? OWN_NO_LIMIT : typed
-  const inherited = user.inheritedQuota
   return (
     <form className="setting" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(value)) onSave(value) }}>
-      <span>Quota <span className="muted">{usage.data ? formatBytes(usage.data.used) + ' used' : ''}</span></span>
+      <span>{label} <span className="muted">{note}</span></span>
       <span className="row quota-row">
-        <select aria-label="Quota" value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="inherit">{inheritedText(inherited)}</option>
+        <select aria-label={label} value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="inherit">{inheritedText(inherited, say)}</option>
           <option value="own">Own</option>
           {(mode === 'nolimit' || (inherited && inherited.limit >= 0)) && <option value="nolimit">No limit</option>}
         </select>
         {mode === 'own' && (
           <span className="setting-amount">
-            <input inputMode="decimal" aria-label="Quota in GB" value={text} onChange={(e) => setText(e.target.value)}
+            <input inputMode="decimal" aria-label={`${label} in ${unit}`} value={text} onChange={(e) => setText(e.target.value)}
               aria-invalid={Number.isNaN(typed) || undefined} autoFocus={start !== 'own'} />
-            <span className="muted">GB</span>
+            <span className="muted">{unit}</span>
           </span>
         )}
-        <Button type="submit" disabled={Number.isNaN(value) || value === user.quota}>Save</Button>
+        <Button type="submit" disabled={Number.isNaN(value) || value === own}>Save</Button>
       </span>
     </form>
   )
+}
+
+// QuotaSetting is a person's storage quota.
+function QuotaSetting({ user, onSave }: { user: User; onSave: (quota: number) => void }) {
+  const usage = useData(() => api<Schemas['UsageOutputBody']>('GET', `/admin/users/${user.id}/usage`), [user.id])
+  return <OwnLimit key={user.id} label="Quota" note={usage.data ? formatBytes(usage.data.used) + ' used' : ''} own={user.quota} inherited={user.inheritedQuota}
+    unit="GB" per={GB} text={formatBytes} onSave={onSave} />
 }
 
 // DefaultQuota is the quota of everyone with none of their own and no
@@ -616,22 +632,24 @@ function DefaultQuota({ value, onSaved }: { value: number; onSaved: () => void }
   )
 }
 
-// GroupQuota is a group's storage quota in its dialog. Empty is none.
-function GroupQuota({ group, onSaved }: { group: Schemas['GroupInfo']; onSaved: () => void }) {
-  const [text, setText] = useState(group.quota < 0 ? '' : String(group.quota / GB))
-  useEffect(() => setText(group.quota < 0 ? '' : String(group.quota / GB)), [group.id, group.quota])
-  const bytes = gbOrNone(text)
+// GroupLimit is a group's storage quota or longest meeting in its dialog,
+// typed in units of per. Empty is none.
+function GroupLimit({ label, path, field, value, per, onSaved }: { label: string; path: string; field: string; value: number; per: number; onSaved: () => void }) {
+  const shown = value < 0 ? '' : String(value / per)
+  const [text, setText] = useState(shown)
+  useEffect(() => setText(shown), [shown])
+  const typed = amountOrNone(text, per)
   const save = useAction(async () => {
-    await api('PUT', `/admin/groups/${group.id}/quota`, { quota: bytes })
+    await api('PUT', path, { [field]: typed })
     toast('Saved')
     onSaved()
   })
   return (
     <>
-      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(bytes)) void save.run() }}>
-        <Field label="Quota (GB)" inputMode="decimal" placeholder="None" value={text} onChange={(e) => setText(e.target.value)}
-          aria-invalid={Number.isNaN(bytes) || undefined} />
-        <Button type="submit" busy={save.busy} disabled={Number.isNaN(bytes) || bytes === group.quota}>Save</Button>
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(typed)) void save.run() }}>
+        <Field label={label} inputMode="decimal" placeholder="None" value={text} onChange={(e) => setText(e.target.value)}
+          aria-invalid={Number.isNaN(typed) || undefined} />
+        <Button type="submit" busy={save.busy} disabled={Number.isNaN(typed) || typed === value}>Save</Button>
       </form>
       <ErrorText error={save.error} />
     </>

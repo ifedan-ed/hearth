@@ -129,7 +129,7 @@ func (q *Queries) DropPasswordResets(ctx context.Context, userID int64) error {
 }
 
 const passwordResetAccount = `-- name: PasswordResetAccount :one
-SELECT u.id, u.username, u.email, u.display_name, u.password_hash, u.kind, u.is_admin, u.disabled_at, u.webauthn_handle, u.totp_secret_enc, u.totp_pending_enc, u.totp_enabled_at, u.totp_last_step, u.password_changed_at, u.last_login_at, u.created_by, u.created_at, u.updated_at, u.quota_bytes, u.timezone, u.email_code_at, u.disabled_by, u.deleted_at, u.plan FROM password_resets r JOIN users u ON u.id = r.user_id
+SELECT u.id, u.username, u.email, u.display_name, u.password_hash, u.kind, u.is_admin, u.disabled_at, u.webauthn_handle, u.totp_secret_enc, u.totp_pending_enc, u.totp_enabled_at, u.totp_last_step, u.password_changed_at, u.last_login_at, u.created_by, u.created_at, u.updated_at, u.quota_bytes, u.timezone, u.email_code_at, u.disabled_by, u.deleted_at, u.plan, u.meeting_minutes FROM password_resets r JOIN users u ON u.id = r.user_id
 WHERE r.token_hash = $1 AND r.expires_at > now() AND u.disabled_at IS NULL AND u.kind = 'user'
 `
 
@@ -162,6 +162,7 @@ func (q *Queries) PasswordResetAccount(ctx context.Context, tokenHash []byte) (U
 		&i.DisabledBy,
 		&i.DeletedAt,
 		&i.Plan,
+		&i.MeetingMinutes,
 	)
 	return i, err
 }

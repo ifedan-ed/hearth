@@ -329,8 +329,9 @@ var errPlugNmeetSeries = fault.Invalid("plugnmeet_series", "Choose a single even
 func (s *Server) eventMeeting(ctx context.Context, u pim.User, c pim.Collection, e *pim.Event, saved pim.MeetingEdit) (string, error) {
 	old := saved.Token
 	owner := u.ID
-	if e.TalkMeeting != "" && (old != "" || e.TalkMeeting == pim.MeetingPlugNmeetNew || strings.HasPrefix(e.TalkMeeting, pim.MeetingConferenceNew)) {
-		if old == "" && c.OwnerID != owner {
+	elsewhere := e.TalkMeeting == pim.MeetingPlugNmeetNew || strings.HasPrefix(e.TalkMeeting, pim.MeetingConferenceNew)
+	if e.TalkMeeting != "" && (old != "" || elsewhere || e.TalkMeeting == pim.MeetingNew) {
+		if old == "" && elsewhere && c.OwnerID != owner {
 			return "", fault.Invalid("meeting_calendar", "Choose one of your own calendars to create this meeting")
 		}
 		if s.talk != nil {
@@ -345,8 +346,17 @@ func (s *Server) eventMeeting(ctx context.Context, u pim.User, c pim.Collection,
 			if old != "" && saved.BookingTitle != "" {
 				title = saved.BookingTitle
 			}
-			if err := s.talk.CheckMeetingWindow(ctx, old, provider, title, start, end); err != nil {
-				return "", err
+			if old != "" || elsewhere {
+				if err := s.talk.CheckMeetingWindow(ctx, old, provider, title, start, end); err != nil {
+					return "", err
+				}
+			}
+			// One saved for longer than meetings may last now can still be
+			// changed in other ways.
+			if !start.Equal(saved.Start) || !end.Equal(saved.End) {
+				if err := s.talk.CheckMeetingLength(ctx, owner, old, start, end); err != nil {
+					return "", err
+				}
 			}
 		}
 	}
@@ -476,6 +486,14 @@ func (s *Server) storedMeeting(ctx context.Context, u pim.User, c pim.Collection
 				return pim.MeetingEdit{}, fault.Invalid("plugnmeet_series", "Remove the plugNmeet meeting before repeating this event")
 			}
 			return pim.MeetingEdit{}, fault.Invalid("conference_series", "Remove the meeting before repeating this event")
+		}
+	}
+	if old.Token != "" && e.TalkMeeting != "" {
+		// Not found: the update itself says so.
+		if was, err := s.pim.GetEvent(ctx, u, c, in.URI, in.Body.RecurrenceID); err == nil {
+			if start, end, err := s.pim.MeetingWindow(u, c, was); err == nil {
+				old.Start, old.End = start, end
+			}
 		}
 	}
 	return old, nil

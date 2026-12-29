@@ -6,6 +6,7 @@ import (
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/quota"
 )
 
 // Who came to a meeting (docs/decisions.md, "Meetings, one page"): for its
@@ -140,7 +141,14 @@ func (s *Service) StartNow(ctx context.Context, owner int64, title, provider, co
 	}
 	var made Meeting
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		var err error
+		// Nobody chose this hour: a shorter limit shortens it.
+		longest, err := quota.LongestMeeting(ctx, q, owner)
+		if err != nil {
+			return err
+		}
+		if longest != 0 && longest < adHocSpan {
+			end = start.Add(longest)
+		}
 		switch provider {
 		case "":
 			made, err = s.CreateMeetingIn(ctx, q, owner, title, start, &end)

@@ -940,10 +940,11 @@ type FsPolicyEvent struct {
 }
 
 type Group struct {
-	ID         int64
-	Name       string
-	CreatedAt  time.Time
-	QuotaBytes *int64
+	ID             int64
+	Name           string
+	CreatedAt      time.Time
+	QuotaBytes     *int64
+	MeetingMinutes *int64
 }
 
 type GroupMember struct {
@@ -1472,6 +1473,12 @@ type MailWatch struct {
 	EmailState string
 	NewestAt   string
 	NewestID   string
+}
+
+type MeetingLimit struct {
+	ID        bool
+	Minutes   *int64
+	UpdatedAt time.Time
 }
 
 type MeetingSetting struct {
@@ -3618,6 +3625,7 @@ type User struct {
 	DisabledBy        *string
 	DeletedAt         *time.Time
 	Plan              string
+	MeetingMinutes    *int64
 }
 
 type UserCopilot struct {

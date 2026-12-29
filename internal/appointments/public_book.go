@@ -122,14 +122,22 @@ func (s *Service) visitOf(w http.ResponseWriter, r *http.Request) (x visit, ok b
 	if x.mv != nil {
 		o = s.asMeeting(ctx, o.forBooking(*x.mv), *x.mv)
 		x.open = s.meetingAvailable(ctx, o, x.mv)
+		x.minutes = minutesOf(r, o, x.mv)
 	} else {
+		// Nobody is shown a length, or a way for a length, that booking
+		// would then refuse.
 		var ways []Way
-		if ways, x.open = s.openWays(ctx, o); len(o.rules.Meet) > 0 {
-			o.rules.Meet = ways
+		var longest time.Duration
+		ways, longest, x.open = s.openWays(ctx, o)
+		if x.open {
+			o.rules.Durations = o.rules.lengths(ways, longest)
+		}
+		x.minutes = minutesOf(r, o, nil)
+		if len(o.rules.Meet) > 0 {
+			o.rules.Meet = slices.DeleteFunc(ways, func(w Way) bool { return !w.fits(x.minutes, longest) })
 		}
 	}
 	x.o, x.open = o, x.open && o.bookable()
-	x.minutes = minutesOf(r, o, x.mv)
 	if r.Method == http.MethodPost && x.mv == nil {
 		x.kept = typedOf(r.PostForm, len(o.rules.Questions))
 		if x.keep = r.PostForm.Has("keep"); x.keep && r.PostForm.Get("page") != pageKeep(o.page) {

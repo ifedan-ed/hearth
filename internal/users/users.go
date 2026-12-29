@@ -69,6 +69,11 @@ type User struct {
 	// Filled for admins' views only (List, WithQuotas).
 	EffectiveQuota *quota.EffectiveQuota `json:"effectiveQuota,omitempty"`
 	InheritedQuota *quota.EffectiveQuota `json:"inheritedQuota,omitempty"`
+	// MeetingLimit, EffectiveMeetingLimit and InheritedMeetingLimit are the
+	// same for how long their meetings may last, in minutes.
+	MeetingLimit          int64                 `json:"meetingLimit"`
+	EffectiveMeetingLimit *quota.EffectiveQuota `json:"effectiveMeetingLimit,omitempty"`
+	InheritedMeetingLimit *quota.EffectiveQuota `json:"inheritedMeetingLimit,omitempty"`
 	// NoPassword: made through the organisation's identity provider,
 	// with no password of its own (internal/sso).
 	NoPassword bool `json:"noPassword,omitempty"`
@@ -101,7 +106,7 @@ func (u User) Name() string {
 func FromRow(r store.User, twoFactor bool) User {
 	u := User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Kind: r.Kind, IsAdmin: r.IsAdmin,
 		Disabled: r.DisabledAt != nil, TwoFactor: twoFactor || r.TotpEnabledAt != nil, LastLoginAt: r.LastLoginAt,
-		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: quota.APIOwn(r.QuotaBytes), NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt, Plan: r.Plan}
+		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: quota.APIOwn(r.QuotaBytes), MeetingLimit: quota.APIOwn(r.MeetingMinutes), NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt, Plan: r.Plan}
 	if r.Email != nil {
 		u.Email = *r.Email
 	}
@@ -464,14 +469,20 @@ func (s *Service) List(ctx context.Context, query string, offset, limit int32) (
 }
 
 // WithQuotas fills each account's effective and inherited storage quota
-// (internal/quota), in one statement whatever their number. Admins' views
+// and meeting limit (internal/quota), each in one statement whatever
+// their number. Admins' views
 // only: nobody else needs to know where a quota comes from.
 func (s *Service) WithQuotas(ctx context.Context, list []User) error {
 	ids := make([]int64, len(list))
 	for i, u := range list {
 		ids[i] = u.ID
 	}
-	inputs, err := quota.Read(ctx, store.New(s.pool), ids...)
+	q := store.New(s.pool)
+	inputs, err := quota.Read(ctx, q, ids...)
+	if err != nil {
+		return err
+	}
+	meetings, err := quota.ReadMeetings(ctx, q, ids...)
 	if err != nil {
 		return err
 	}
@@ -479,6 +490,9 @@ func (s *Service) WithQuotas(ctx context.Context, list []User) error {
 		in := inputs[list[i].ID]
 		eff, inh := quota.Resolve(in), quota.Inherited(in)
 		list[i].EffectiveQuota, list[i].InheritedQuota = &eff, &inh
+		in = meetings[list[i].ID]
+		longest, without := quota.Resolve(in), quota.Inherited(in)
+		list[i].EffectiveMeetingLimit, list[i].InheritedMeetingLimit = &longest, &without
 	}
 	return nil
 }

@@ -182,8 +182,9 @@ func (c *Client) Active(ctx context.Context, room string) (bool, error) {
 // EnsureRoom is called after authorizing a visit to an immutable room
 // revision. A cancelled leader lets the remaining callers try a new lookup.
 // leave is where the client sends people who leave or whose meeting ends
-// ("": the server's own page).
-func (c *Client) EnsureRoom(ctx context.Context, room, title, leave string, limit int, record bool, expiresAt time.Time) (Session, error) {
+// ("": the server's own page). longest is how long a meeting made now may
+// last (0: until expiresAt).
+func (c *Client) EnsureRoom(ctx context.Context, room, title, leave string, limit int, record bool, expiresAt time.Time, longest time.Duration) (Session, error) {
 	if !identifier(room) || len(title) > 8192 || !utf8.ValidString(title) || strings.IndexFunc(title, unicode.IsControl) >= 0 ||
 		limit < 1 || limit > 1<<31-1 || !expiresAt.After(time.Now()) {
 		return Session{}, errors.New("invalid BigBlueButton meeting")
@@ -200,7 +201,7 @@ func (c *Client) EnsureRoom(ctx context.Context, room, title, leave string, limi
 		if err != nil || found {
 			return s, err
 		}
-		return c.create(ctx, room, title, leave, limit, record, expiresAt)
+		return c.create(ctx, room, title, leave, limit, record, expiresAt, longest)
 	}
 	for retry := false; ; retry = true {
 		if err := ctx.Err(); err != nil {
@@ -224,10 +225,13 @@ func (c *Client) EnsureRoom(ctx context.Context, room, title, leave string, limi
 	}
 }
 
-func (c *Client) create(ctx context.Context, room, title, leave string, limit int, record bool, expiresAt time.Time) (Session, error) {
+func (c *Client) create(ctx context.Context, room, title, leave string, limit int, record bool, expiresAt time.Time, longest time.Duration) (Session, error) {
 	remaining := time.Until(expiresAt)
 	if remaining <= 0 {
 		return Session{}, context.DeadlineExceeded
+	}
+	if longest > 0 {
+		remaining = min(remaining, longest)
 	}
 	// With recording allowed nothing records until a moderator starts it;
 	// the client then tells everyone, those who join later too.

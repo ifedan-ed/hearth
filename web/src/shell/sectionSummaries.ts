@@ -40,7 +40,7 @@ export const summaries: Record<string, string> = {
   'admin/security': 'Second steps and policies by group',
   'admin/signin': 'Providers, new accounts and waits',
   'admin/mail-server': 'Outgoing mail and a test',
-  'admin/meetings': 'Video meeting services and their state',
+  'admin/meetings': 'Video meeting services and the longest meeting',
   'admin/saved-pages': 'The ArchiveBox address suggested to people',
   'admin/mailboxes': 'Hearth Mail domains and boxes',
   'admin/holds': 'Data kept for legal reasons',

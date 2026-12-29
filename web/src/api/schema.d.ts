@@ -783,6 +783,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/groups/{id}/meeting-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set how long meetings of a group's members may last */
+        put: operations["admin-group-meeting-limit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/groups/{id}/members": {
         parameters: {
             query?: never;
@@ -1927,6 +1944,23 @@ export interface paths {
         put?: never;
         /** Try to deliver a waiting message now */
         post: operations["admin-mail-waiting-try"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/meeting-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set how long meetings may last (GET /admin/meetings has it) */
+        put: operations["admin-meeting-limit"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22889,6 +22923,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** Format: int64 */
+            meetingLimit: number;
+            /** Format: int64 */
             members: number;
             name: string;
             /** Format: int64 */
@@ -22899,6 +22935,13 @@ export interface components {
             groupId: number;
             readonly groupName?: string;
             value: string;
+        };
+        GroupMeetingLimitInputBody: {
+            /**
+             * Format: int64
+             * @description Minutes; -1 for none
+             */
+            minutes: number;
         };
         GroupMember: {
             admin: boolean;
@@ -25541,6 +25584,13 @@ export interface components {
             jitsiConnectionId?: string;
             scheduling: boolean;
         };
+        MeetingLimitInputBody: {
+            /**
+             * Format: int64
+             * @description Minutes; -1 for none
+             */
+            minutes: number;
+        };
         MeetingOutputBody: {
             /** Format: int64 */
             booking?: number;
@@ -25622,6 +25672,8 @@ export interface components {
             source?: "env" | "saved";
         };
         MeetingServicesOutputBody: {
+            /** Format: int64 */
+            meetingLimit: number;
             services: components["schemas"]["MeetingService"][];
         };
         MeetingStartOutputBody: {
@@ -26610,18 +26662,22 @@ export interface components {
             deletedAt?: string;
             disabled: boolean;
             displayName: string;
+            effectiveMeetingLimit?: components["schemas"]["EffectiveQuota"];
             effectiveQuota?: components["schemas"]["EffectiveQuota"];
             email: string;
             groupAdmin: boolean;
             groups: components["schemas"]["Group"][];
             /** Format: int64 */
             id: number;
+            inheritedMeetingLimit?: components["schemas"]["EffectiveQuota"];
             inheritedQuota?: components["schemas"]["EffectiveQuota"];
             isAdmin: boolean;
             /** @enum {string} */
             kind: "user" | "guest";
             /** Format: date-time */
             lastLoginAt?: string;
+            /** Format: int64 */
+            meetingLimit: number;
             noPassword?: boolean;
             /** @description A new address that was mailed a code: it becomes the account's with POST /me/email/confirm */
             pendingEmail?: string;
@@ -31227,6 +31283,8 @@ export interface components {
         TalkMeetingView: {
             admits: boolean;
             call?: components["schemas"]["TalkCall"];
+            /** Format: date-time */
+            callEnds?: string;
             calls: boolean;
             dialIn?: components["schemas"]["TalkDialIn"];
             door: boolean;
@@ -32206,18 +32264,22 @@ export interface components {
             deletedAt?: string;
             disabled: boolean;
             displayName: string;
+            effectiveMeetingLimit?: components["schemas"]["EffectiveQuota"];
             effectiveQuota?: components["schemas"]["EffectiveQuota"];
             email: string;
             groupAdmin: boolean;
             groups: components["schemas"]["Group"][];
             /** Format: int64 */
             id: number;
+            inheritedMeetingLimit?: components["schemas"]["EffectiveQuota"];
             inheritedQuota?: components["schemas"]["EffectiveQuota"];
             isAdmin: boolean;
             /** @enum {string} */
             kind: "user" | "guest";
             /** Format: date-time */
             lastLoginAt?: string;
+            /** Format: int64 */
+            meetingLimit: number;
             noPassword?: boolean;
             plan?: string;
             /** Format: int64 */
@@ -32247,6 +32309,8 @@ export interface components {
             disabled?: boolean;
             groupIds?: number[] | null;
             isAdmin?: boolean;
+            /** Format: int64 */
+            meetingLimit?: number;
             plan?: string;
             /** Format: int64 */
             quota?: number;
@@ -34240,6 +34304,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GroupAdminInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-group-meeting-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupMeetingLimitInputBody"];
             };
         };
         responses: {
@@ -36881,6 +36978,37 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-meeting-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingLimitInputBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
