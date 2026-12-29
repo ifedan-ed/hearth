@@ -151,3 +151,130 @@ for (const [kind, ext, part] of [['document', 'docx', 'word/document.xml'], ['pr
     await api.ctx.dispose()
   })
 }
+
+// The first emoji in an open file has its font fetched, and what is typed
+// meanwhile is put in after it, keys and all. A person types on after 0.1
+// to 0.25 s; the slowed font (1.5 s) stands for a weak line. A presentation
+// has 😀's font (DejaVu Sans) from its opening, 🎉's (Noto Emoji) not.
+const KINDS = {
+  document: { ext: 'docx', part: 'word/document.xml', end: /<\/w:p>/, first: '😀' },
+  presentation: { ext: 'pptx', part: 'ppt/slides/slide1.xml', end: /<\/a:p>|<a:br\b[^>]*>/, first: '🎉' },
+  spreadsheet: { ext: 'xlsx', part: 'xl/sharedStrings.xml', end: /<\/si>/, first: '😀' },
+}
+type Kind = keyof typeof KINDS
+// lines are the saved file's lines, or a workbook's texts.
+async function lines(api: Api, kind: Kind) {
+  const { ext, part, end } = KINDS[kind]
+  const xml = zipPart(await api.bytes('/Typed.' + ext), part)
+  return xml.split(end).map((p) => p.replace(/<[^>]+>/g, '').trim()).filter(Boolean)
+}
+// savedLines leaves the editor and waits for the file with the first word.
+async function savedLines(page: Page, api: Api, kind: Kind) {
+  await back(page)
+  await until(async () => (await lines(api, kind)).some((l) => l.startsWith('Vier')), 30_000)
+  const all = await lines(api, kind)
+  await api.ctx.dispose()
+  return all
+}
+// slowFonts delays every font asked for from now on, and says how many were.
+async function slowFonts(page: Page) {
+  const slowed = { count: 0 }
+  await page.context().route(/\/fonts\/\d+/, async (route) => {
+    slowed.count++
+    await new Promise((r) => setTimeout(r, 1500))
+    await route.continue()
+  })
+  return slowed
+}
+// place puts the caret on the page or in the slide's title, or picks a cell.
+async function place(page: Page, kind: Kind) {
+  const box = (await page.locator('.office-frame').boundingBox())!
+  const at = [box.x + box.width * 0.5, box.y + box.height * 0.5] as const
+  await (kind === 'spreadsheet' ? page.mouse.click(...at) : page.mouse.dblclick(...at))
+}
+
+for (const slow of [false, true]) {
+  test.describe(slow ? 'a slowed font' : 'a font at its own speed', () => {
+    // A font the service worker fetches cannot be slowed here.
+    if (slow) test.use({ serviceWorkers: 'block' })
+    for (const kind of Object.keys(KINDS) as Kind[]) {
+      for (const gap of [0, 100, 250]) {
+        test(`a ${kind}: typing on ${gap} ms after the first ${KINDS[kind].first}`, async ({ page, baseURL }, info) => {
+          const { api } = await begin(page, baseURL!, unique(info, `otg${+slow}${kind[0]}${gap}`), kind)
+          await place(page, kind)
+          const slowed = slow && await slowFonts(page)
+          await page.keyboard.type('Vier' + KINDS[kind].first)
+          await page.waitForTimeout(gap)
+          await page.keyboard.type('drei, zwei', { delay: gap ? 30 : 0 })
+          await page.keyboard.press('Enter')
+          expect(await savedLines(page, api, kind)).toEqual([`Vier${KINDS[kind].first}drei, zwei`])
+          if (slowed) expect(slowed.count).toBeGreaterThan(0)
+        })
+      }
+    }
+  })
+}
+
+test.describe('keys while the font is fetched', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  for (const kind of Object.keys(KINDS) as Kind[]) {
+    test(`a ${kind} takes Backspace, Enter and arrows in their order`, async ({ page, baseURL }, info) => {
+      const { api } = await begin(page, baseURL!, unique(info, 'otb' + kind[0]), kind)
+      await place(page, kind)
+      const slowed = await slowFonts(page)
+      await page.keyboard.type('Vier😀dX')
+      await page.keyboard.press('Backspace')
+      await page.keyboard.type('rei 日本')
+      await page.keyboard.press('Enter')
+      if (kind === 'spreadsheet') {
+        await page.keyboard.type('Links')
+        await page.keyboard.press('ArrowRight')
+        await page.keyboard.type('Rechts')
+        await page.keyboard.press('Enter')
+      } else {
+        await page.keyboard.type('inks')
+        for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
+        await page.keyboard.type('L')
+      }
+      const want = kind === 'spreadsheet' ? ['Vier😀drei 日本', 'Links', 'Rechts'] : ['Vier😀drei 日本', 'Links']
+      expect((await savedLines(page, api, kind)).sort()).toEqual(want.sort())
+      expect(slowed.count).toBeGreaterThan(0)
+    })
+  }
+
+  test('undo takes back the same as after ordinary typing', async ({ page, baseURL }, info) => {
+    const { api } = await begin(page, baseURL!, unique(info, 'otu'), 'document')
+    await place(page, 'document')
+    await slowFonts(page)
+    // The first time the font is fetched meanwhile, the second time it is there.
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.type('Vier😀drei')
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('zwei eins')
+      await page.keyboard.press('Control+z')
+      await page.waitForTimeout(3000)
+      await page.keyboard.press('Control+End')
+      await page.keyboard.press('Enter')
+    }
+    const all = await savedLines(page, api, 'document')
+    const second = all.lastIndexOf('Vier😀drei')
+    expect(second).toBeGreaterThan(0)
+    expect(all.slice(0, second)).toEqual(all.slice(second))
+    expect(all.join(' ')).not.toContain('zwei eins')
+  })
+
+  test('Japanese put together by an input method, then Enter and a word', async ({ page, baseURL }, info) => {
+    const { api } = await begin(page, baseURL!, unique(info, 'oti'), 'document')
+    await place(page, 'document')
+    const slowed = await slowFonts(page)
+    const cdp = await page.context().newCDPSession(page)
+    await page.keyboard.type('Vier')
+    for (const text of ['に', 'にほ', '日本']) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+    await cdp.send('Input.insertText', { text: '日本' })
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Drei')
+    expect(await savedLines(page, api, 'document')).toEqual(['Vier日本', 'Drei'])
+    expect(slowed.count).toBeGreaterThan(0)
+  })
+})
