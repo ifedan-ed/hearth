@@ -7,20 +7,21 @@ import { useData } from '../../lib/data'
 import { ago } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
-import { ask, Button, Empty, ErrorText, Loading, useAction } from '../../ui/ui'
+import { ask, Button, Empty, ErrorText, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { iso, systemIcon, systemName } from './devices'
 
 type Device = Schemas['SyncDeviceInfo']
 
 export function Devices() {
-  const { data, reload } = useData(() => api<Schemas['DevicesOutputBody']>('GET', '/security/devices'))
+  const { data, error, reload } = useData(() => api<Schemas['DevicesOutputBody']>('GET', '/security/devices'))
   const remove = useAction(async (d: Device) => {
     if (!(await ask(`Remove ${d.name}? It stops syncing.`, 'Remove'))) return
     await api('DELETE', `/security/devices/${encodeURIComponent(d.id)}`)
     await reload()
   })
   useUsable(data !== null)
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const list = data.devices ?? []
   return (
     <div className="stack">

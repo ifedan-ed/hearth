@@ -89,7 +89,7 @@ function AllSpaces({ user, path }: { user: User; path: string }) {
       <Suspense fallback={<Loading />}>
         {path === '/spaces/approvals'
           ? <Approvals onChanged={() => void spaces.reload()} />
-          : <SpacesHome user={user} spaces={spaces.data?.spaces ?? null} reload={spaces.reload} />}
+          : <SpacesHome user={user} spaces={spaces.data?.spaces ?? null} error={spaces.error} reload={spaces.reload} />}
       </Suspense>
     </AppFrame>
   )

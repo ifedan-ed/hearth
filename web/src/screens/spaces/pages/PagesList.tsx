@@ -9,7 +9,8 @@ import { Link } from '../../../lib/router'
 import { useUsable } from '../../../lib/usable'
 import { Icon } from '../../../ui/icons'
 import { useRows } from '../../../ui/find'
-import { Badge, Button, Empty, Loading } from '../../../ui/ui'
+import { Badge, Button, Empty } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import { NewsCards } from '../news'
 import { can, pageHref, type NewsItem, type PageInfo } from '../sapi'
 import { NewPage } from '../SpaceContents'
@@ -55,7 +56,7 @@ export default function PagesList({ ctx, kind }: { ctx: SpaceCtx; kind: 'page' |
     {listed.pager}
   </>
   let body
-  if (!pages.data || (kind === 'news' && news.data === null)) body = <Loading />
+  if (!pages.data || (kind === 'news' && news.data === null)) body = <Waiting error={pages.error ?? news.error} retry={() => Promise.all([pages.reload(), news.reload()])} />
   else if (kind === 'page') body = pages.data.pages.length === 0 ? <Empty icon="pageEdit" text="No pages" /> : table
   else {
     const drafts = pages.data.pages.filter((p) => p.state !== 'published')

@@ -11,6 +11,7 @@ import { usePages, useRows } from '../../ui/find'
 import { RowMenu } from '../../ui/rowmenu'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { ExportDialog, KeepDialog, Reads, VerifyDialog } from './Reads'
 import '../settings/settings.css'
 import '../../ui/shared.css'
@@ -36,7 +37,7 @@ function randomPassword() {
 
 function Users({ me }: { me: User }) {
   const pages = usePages('Search users')
-  const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?${pages.query}`), [pages.query], `admin:users:${pages.query}`)
+  const { data, error, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?${pages.query}`), [pages.query], `admin:users:${pages.query}`)
   const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'), [], 'admin:groups')
   // Accounts people asked for themselves that wait for an admin
   // (Administration, Sign-in: Creating accounts, Needs approval).
@@ -78,7 +79,7 @@ function Users({ me }: { me: User }) {
         </section>
       )}
       {data && <DefaultQuota value={data.defaultQuota} onSaved={() => void reload()} />}
-      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="user" text="No users" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : list.length === 0 ? <Empty icon="user" text="No users" /> : (
         <ul className="list">
           {list.map((u) => (
             <li key={u.id}>
@@ -356,7 +357,7 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
 }
 
 export function Groups() {
-  const { data, reload } = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'), [], 'admin:groups')
+  const { data, error, reload } = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'), [], 'admin:groups')
   const [name, setName] = useState('')
   const [open, setOpen] = useState<Schemas['GroupInfo'] | null>(null)
   const create = useAction(async () => {
@@ -374,7 +375,7 @@ export function Groups() {
       </form>
       <ErrorText error={create.error} />
       {list.find}
-      {data === null ? <Loading /> : (data.groups ?? []).length === 0 ? <Empty icon="users" text="No groups" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : (data.groups ?? []).length === 0 ? <Empty icon="users" text="No groups" /> : (
         <ul className="list">
           {list.rows.map((g) => (
             <li key={g.id}>
@@ -474,7 +475,7 @@ export function Audit() {
   const [dialog, setDialog] = useState<'export' | 'keep' | 'verify' | null>(null)
   const reads = prefix === 'reads'
   const pages = usePages(reads ? 'Search reads' : 'Search the log')
-  const { data } = useData(async () => (reads ? null : api<Schemas['AuditOutputBody']>('GET', `/admin/audit?prefix=${prefix}&${pages.query}`)), [prefix, pages.query])
+  const { data, error, reload } = useData(async () => (reads ? null : api<Schemas['AuditOutputBody']>('GET', `/admin/audit?prefix=${prefix}&${pages.query}`)), [prefix, pages.query])
   const entries = data?.entries ?? null
   useUsable(reads || entries !== null)
   const show = (value: string) => { setPrefix(value); pages.go(1, true) }
@@ -492,7 +493,7 @@ export function Audit() {
       <ExportDialog open={dialog === 'export'} onClose={() => setDialog(null)} />
       <KeepDialog open={dialog === 'keep'} onClose={() => setDialog(null)} />
       <VerifyDialog open={dialog === 'verify'} onClose={() => setDialog(null)} />
-      {reads ? <Reads pages={pages} /> : entries === null ? <Loading /> : entries.length === 0 ? <Empty icon="list" text={pages.words ? 'Nothing found' : 'Nothing yet'} /> : (
+      {reads ? <Reads pages={pages} /> : entries === null ? <Waiting error={error} retry={reload} /> : entries.length === 0 ? <Empty icon="list" text={pages.words ? 'Nothing found' : 'Nothing yet'} /> : (
         <ul className="list audit">
           {entries.map((e) => (
             <li key={e.id}>
@@ -663,7 +664,7 @@ function GroupLimit({ label, path, field, value, per, onSaved }: { label: string
 // for a space that is no team's, Delete. Below the list: comment
 // moderation and the comments held for review (Moderation.tsx).
 export function Spaces() {
-  const { data, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'), [], 'admin:spaces')
+  const { data, error, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'), [], 'admin:spaces')
   const [open, setOpen] = useState<Schemas['AdminSpace'] | null>(null)
   useUsable(data !== null)
   const list = useRows(data?.spaces, (x) => `${x.title} ${x.managers.join(' ')}`, 'Search spaces')
@@ -671,7 +672,7 @@ export function Spaces() {
   return (
     <div className="stack">
       {list.find}
-      {data === null ? <Loading /> : (data.spaces ?? []).length === 0 ? <Empty icon="spaces" text="No spaces" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : (data.spaces ?? []).length === 0 ? <Empty icon="spaces" text="No spaces" /> : (
         <ul className="list" aria-label="Spaces">
           {list.rows.map((s) => (
             <li key={s.id}>
@@ -787,7 +788,7 @@ function Lanes({ lanes, load }: { lanes: Schemas['LaneState'][]; load?: Schemas[
 export function Jobs() {
   const [state, setState] = useState('')
   const pages = usePages('Search jobs')
-  const { data, reload } = useData(() => api<Schemas['JobsOutputBody']>('GET', `/admin/jobs?state=${state}&${pages.query}`), [state, pages.query], `admin:jobs:${state}:${pages.query}`)
+  const { data, error, reload } = useData(() => api<Schemas['JobsOutputBody']>('GET', `/admin/jobs?state=${state}&${pages.query}`), [state, pages.query], `admin:jobs:${state}:${pages.query}`)
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
   useUsable(data !== null)
   const tone = (s: string) => (s === 'failed' ? 'warn' : s === 'done' ? 'ok' : s === 'running' ? 'accent' : 'neutral') as 'warn' | 'ok' | 'accent' | 'neutral'
@@ -803,7 +804,7 @@ export function Jobs() {
       {pages.find}
       <ErrorText error={act.error} />
       {data && data.lanes.length > 0 && <Lanes lanes={data.lanes} load={data.load} />}
-      {data === null ? <Loading /> : data.jobs.length === 0 ? <Empty icon="list" text="No jobs" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : data.jobs.length === 0 ? <Empty icon="list" text="No jobs" /> : (
         <ul className="list audit">
           {data.jobs.map((j) => (
             <li key={j.id}>
@@ -840,7 +841,7 @@ function endsIn(iso: string, now = Date.now()): string {
 }
 
 export function Invites({ boot }: ScreenProps) {
-  const { data, reload } = useData(() => api<Schemas['InvitesOutputBody']>('GET', '/admin/invites'))
+  const { data, error, reload } = useData(() => api<Schemas['InvitesOutputBody']>('GET', '/admin/invites'))
   const [inviting, setInviting] = useState(false)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; inv: Schemas['Invite'] } | null>(null)
   const act = useAction(async (fn: () => Promise<void>) => fn())
@@ -854,7 +855,7 @@ export function Invites({ boot }: ScreenProps) {
         <Button kind="primary" icon="plus" onClick={() => setInviting(true)} disabled={groupsOnly && (data?.groups ?? []).length === 0}>Invite</Button>
       </div>
       <ErrorText error={act.error} />
-      {data === null ? <Loading /> : (data.invites ?? []).length === 0 ? <Empty icon="mail" text="No open invitations" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : (data.invites ?? []).length === 0 ? <Empty icon="mail" text="No open invitations" /> : (
         <ul className="list">
           {list.rows.map((inv) => (
             <li key={inv.id}>
@@ -965,12 +966,12 @@ function policySummary(p: Schemas['Policy']) {
 }
 
 export function Security() {
-  const { data, reload } = useData(() => api<Schemas['PoliciesOutputBody']>('GET', '/admin/security'))
+  const { data, error, reload } = useData(() => api<Schemas['PoliciesOutputBody']>('GET', '/admin/security'))
   const [open, setOpen] = useState<Schemas['Policy'] | 'new' | null>(null)
   const [preset, setPreset] = useState(false)
   const act = useAction(async (fn: () => Promise<void>) => fn())
   useUsable(data !== null)
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const methods = data.methods ?? []
   const setWay = (id: string, on: boolean) => void act.run(async () => {
     await api('PUT', '/admin/security/methods', { methods: WAYS.map((w) => w.id).filter((w) => (w === id ? on : methods.includes(w))) })

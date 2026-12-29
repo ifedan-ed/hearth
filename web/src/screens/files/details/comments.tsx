@@ -6,11 +6,12 @@ import { useData } from '../../../lib/data'
 import { ago, when } from '../../../lib/format'
 import { CommentBox } from '../../../ui/comments/CommentBox'
 import { CommentText } from '../../../ui/comments/CommentText'
-import { Avatar, ErrorText, IconButton, Loading, useAction } from '../../../ui/ui'
+import { Avatar, ErrorText, IconButton, useAction } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import { filesApi, type Item } from '../fapi'
 
 export function CommentsSection({ item, onChanged }: { item: Item; onChanged: () => void }) {
-  const { data, reload } = useData(() => filesApi.comments(item.path), [item.path])
+  const { data, error, reload } = useData(() => filesApi.comments(item.path), [item.path])
   const [editing, setEditing] = useState(0)
   const changed = async () => {
     await reload()
@@ -22,7 +23,7 @@ export function CommentsSection({ item, onChanged }: { item: Item; onChanged: ()
   })
   return (
     <>
-      {!data ? <Loading /> : data.comments.length > 0 && (
+      {!data ? <Waiting error={error} retry={reload} /> : data.comments.length > 0 && (
         <ul className="feed">
           {data.comments.map((c) => (
             <li key={c.id}>

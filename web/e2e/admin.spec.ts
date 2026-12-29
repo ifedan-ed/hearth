@@ -107,7 +107,8 @@ test('spaces and quotas', async ({ page, baseURL }, info) => {
   const ud = page.getByRole('dialog', { name: 'Tina Folder' })
   await ud.getByLabel('Quota', { exact: true }).selectOption('own')
   await ud.getByLabel('Quota in GB').fill('2')
-  await ud.getByRole('button', { name: 'Save' }).click()
+  // Their longest meeting has a Save of its own.
+  await ud.locator('form').filter({ has: page.getByLabel('Quota in GB') }).getByRole('button', { name: 'Save' }).click()
   await expect(ud.getByLabel('Quota in GB')).toHaveValue('2')
   await shot(page, info, '47-admin-user-quota')
   const admin = await api(baseURL!, 'admin', adminPassword())
@@ -123,6 +124,9 @@ test('scheduled jobs', async ({ page }, info) => {
   // The recurring housekeeping is waiting for its next run. A run that
   // falls on its period's boundary during the test also lists the finished
   // one beside the next, so two rows of a kind are fine.
+  // Found by search: the list is in the order they are due, in pages, and
+  // which page has them depends on the hour.
+  await page.getByLabel('Search jobs').fill('files.')
   await expect(page.getByText('files.trash_expiry').first()).toBeVisible()
   await expect(page.getByText('files.scan').first()).toBeVisible()
   await shot(page, info, '4b-admin-jobs')

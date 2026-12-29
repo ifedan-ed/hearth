@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { api } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { AppSidebar } from '../../../ui/layout'
-import { Badge, Button, Dialog, ErrorText, Loading, useAction } from '../../../ui/ui'
+import { Badge, Button, Dialog, ErrorText, useAction } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import type { Page, PageVersion } from '../sapi'
 import type { SpaceCtx } from '../SpacesScreen'
 import { BlockView } from './blocks'
@@ -14,7 +15,7 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 
 export function VersionsPanel({ ctx, page, onClose, onRestored }: { ctx: SpaceCtx; page: Page; onClose: () => void; onRestored: (p: Page) => void }) {
   const base = `/spaces/${ctx.space.id}/pages/${page.id}`
-  const { data } = useData(() => api<{ versions: PageVersion[] }>('GET', `${base}/versions`), [page.id, page.version])
+  const { data, error, reload } = useData(() => api<{ versions: PageVersion[] }>('GET', `${base}/versions`), [page.id, page.version])
   const [open, setOpen] = useState<PageVersion | null>(null)
   const restore = useAction(async (v: string) => {
     onRestored(await api<Page>('POST', `${base}/versions/${v}/restore`))
@@ -23,7 +24,7 @@ export function VersionsPanel({ ctx, page, onClose, onRestored }: { ctx: SpaceCt
   const show = useAction(async (v: string) => setOpen(await api<PageVersion>('GET', `${base}/versions/${v}`)))
   return (
     <AppSidebar title="Version history" subtitle={page.title} label="Version history" onClose={onClose}>
-      {!data ? <Loading /> : (
+      {!data ? <Waiting error={error} retry={reload} /> : (
         <ul className="pg-versions">
           {data.versions.map((v) => (
             <li key={v.version}>

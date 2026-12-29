@@ -6,7 +6,8 @@
 // theirs: each passes how to load and save its own permissions.
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../api/client'
-import { Badge, Button, Dialog, ErrorText, IconButton, Loading, useAction } from './ui'
+import { Badge, Button, Dialog, ErrorText, IconButton, useAction } from './ui'
+import { Waiting } from './waiting'
 import './perms.css'
 
 export type Grant = Schemas['Grant']
@@ -58,7 +59,7 @@ export function PermissionsDialog({ open, onClose, title, load, save, inherit, r
   const changed = JSON.stringify(draft) !== JSON.stringify(perms?.grants ?? [])
   return (
     <Dialog open={open} title={`Permissions: ${title}`} onClose={onClose} wide>
-      {!perms ? <Loading /> : (
+      {!perms ? <Waiting error={loading.error} retry={loading.run} /> : (
         <div className="stack">
           {inherit && (
             <div className="perm-inherit">

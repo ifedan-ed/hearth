@@ -23,6 +23,7 @@ import { navigate, useSearch } from '../../lib/router'
 import { lazyNamed } from '../../shell/modules'
 import { useRows } from '../../ui/find'
 import { Badge, Button, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { Domains } from './mail/Domains'
 import { GroupList } from './mail/GroupList'
 import { Limits } from './mail/Limits'
@@ -220,7 +221,7 @@ function FactRow({ name, value }: { name: string; value: number | string }) {
 
 // Members is how every member's mailbox is made.
 function Members() {
-  const { data, reload } = useData(() => api<Schemas['MailProvOutputBody']>('GET', '/admin/mail/provisioning'))
+  const { data, error, reload } = useData(() => api<Schemas['MailProvOutputBody']>('GET', '/admin/mail/provisioning'))
   const groups = useData(() => api<{ groups: { id: number; name: string }[] }>('GET', '/admin/groups'))
   const [f, setF] = useState<Settings | null>(null)
   useEffect(() => { if (data) setF(data.settings) }, [data])
@@ -235,7 +236,7 @@ function Members() {
   // until another is: it is listed by what it was.
   const groupList = groups.data?.groups ?? []
   const goneGroup = f?.groupId != null && groups.data && !groupList.some((g) => g.id === f.groupId)
-  if (!data || !f) return <Loading />
+  if (!data || !f) return <Waiting error={error} retry={reload} />
   const st = data.status
   const set = (patch: Partial<Settings>) => setF({ ...f, ...patch })
   const gb = (mb: number) => (mb ? String(Math.round((mb / 1024) * 10) / 10) : '')

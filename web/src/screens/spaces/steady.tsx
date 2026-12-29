@@ -4,7 +4,8 @@
 // screen offers Try again (NotNow); only a real refusal (refused) says that
 // something is not there or not theirs.
 import { ApiError } from '../../api/client'
-import { Button, Empty, useAction } from '../../ui/ui'
+
+export { NotNow } from '../../ui/waiting'
 
 // refused: the server's own answer about this person and this thing.
 export const refused = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403)
@@ -27,14 +28,4 @@ export async function steady<T>(load: () => Promise<T>): Promise<T> {
     }
   }
   return load()
-}
-
-// NotNow stands where the screen would, until Try again brings it.
-export function NotNow({ retry }: { retry: () => Promise<unknown> }) {
-  const again = useAction(retry)
-  return (
-    <Empty icon="info" text="Hearth could not load this just now">
-      <Button busy={again.busy} onClick={() => void again.run()}>Try again</Button>
-    </Empty>
-  )
 }

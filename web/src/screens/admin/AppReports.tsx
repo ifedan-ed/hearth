@@ -9,7 +9,8 @@ import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { useRows } from '../../ui/find'
-import { ask, Button, Empty, ErrorText, Loading, useAction } from '../../ui/ui'
+import { ask, Button, Empty, ErrorText, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import '../settings/settings.css'
 import '../../ui/shared.css'
 import './appreports.css'
@@ -20,7 +21,7 @@ type Report = Schemas['AppReport']
 const platformName: Record<string, string> = { ios: 'iOS', android: 'Android', macos: 'macOS' }
 
 export function AppReports() {
-  const { data, reload } = useData(() => api<Schemas['AppReportsOutputBody']>('GET', '/admin/app-reports'))
+  const { data, error, reload } = useData(() => api<Schemas['AppReportsOutputBody']>('GET', '/admin/app-reports'))
   useUsable(data !== null)
   const remove = useAction(async (r: Report) => {
     if (!(await ask(`Delete the report from ${r.displayName || r.username}?`, 'Delete'))) return
@@ -28,7 +29,7 @@ export function AppReports() {
     await reload()
   })
   const list = useRows(data?.reports, (r) => [r.displayName, r.username, platformName[r.platform], r.platform, r.version, r.device, r.text].join(' '), 'Search reports')
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const reports = data.reports ?? []
   if (reports.length === 0) return <Empty icon="alert" text="No problem reports" />
   return (

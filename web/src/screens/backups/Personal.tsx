@@ -9,7 +9,8 @@ import { ago } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { KindFields, splitValues, type Kind } from '../../ui/kindfields'
-import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, Switch, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { size } from '../files/paths'
 import '../settings/settings.css'
 import './backups.css'
@@ -18,14 +19,14 @@ type Backup = Schemas['PersonalBackup']
 type Report = { done?: boolean; written?: number; bytes?: number; unchanged?: number; failed?: number; endToEnd?: number }
 
 export function PersonalBackups() {
-  const { data, reload } = useData(() => api<Schemas['PersonalBackupsOutputBody']>('GET', '/me/backups'))
+  const { data, error, reload } = useData(() => api<Schemas['PersonalBackupsOutputBody']>('GET', '/me/backups'))
   const [open, setOpen] = useState<Backup | 'new' | null>(null)
   useUsable(data !== null)
   useEffect(() => {
     const p = new URLSearchParams(location.search)
     if (p.get('connected')) toast(`${p.get('connected')} connected`)
   }, [])
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const kinds = data.kinds as Kind[]
   return (
     <div className="stack backups">

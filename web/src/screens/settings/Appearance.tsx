@@ -10,7 +10,8 @@ import { useRegistry } from '../../shell/registry'
 import { useUsable } from '../../lib/usable'
 import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import './settings.css'
-import { Button, ErrorText, Loading, useAction } from '../../ui/ui'
+import { Button, ErrorText, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { AppOrder } from './AppOrder'
 
 type Personal = Schemas['Personal']
@@ -40,7 +41,7 @@ export function Appearance() {
   const live = useTheming().apps
   const registry = useRegistry()
   const p = mine.data
-  if (!p || !me.data) return <Loading />
+  if (!p || !me.data) return <Waiting error={mine.error ?? me.error} retry={() => Promise.all([mine.reload(), me.reload()])} />
   const set = (patch: Partial<Personal>) => void save.run({ ...p, ...patch })
   const effective = me.data.theming
   // The person's own list as just changed (shown before the server

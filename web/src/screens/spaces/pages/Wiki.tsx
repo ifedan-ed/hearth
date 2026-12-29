@@ -14,6 +14,7 @@ import { Icon } from '../../../ui/icons'
 import { RowMenu, type MenuAction } from '../../../ui/rowmenu'
 import { NoAccess } from '../../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import { SpacePermissionsDialog } from '../perms'
 import { PublishDialog, mayPublish } from '../publish'
 import { can, spaceHref, type Page, type PageInfo } from '../sapi'
@@ -93,7 +94,7 @@ export default function Wiki({ ctx, pageId }: { ctx: SpaceCtx; pageId: number })
   const reload = () => void list.reload()
   return (
     <SpacePage title="Wiki" actions={edit && <Button kind="primary" icon="plus" onClick={() => setMaking({ title: '' })}>New wiki page</Button>} wide>
-      {!list.data ? <Loading /> : pages.length === 0 ? (
+      {!list.data ? <Waiting error={list.error} retry={list.reload} /> : pages.length === 0 ? (
         <Empty icon="wiki" text="No wiki pages yet">
           {edit && <Button kind="ghost" icon="trash" onClick={() => setTrash(true)}>Trash</Button>}
         </Empty>

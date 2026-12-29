@@ -10,7 +10,8 @@ import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { useRows } from '../../ui/find'
 import { PAGE, useSteps } from '../../ui/pager'
-import { ask, Avatar, Button, IconButton, Loading, toast } from '../../ui/ui'
+import { ask, Avatar, Button, IconButton, toast } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { activityText } from './activity'
 import { COLORS, dapi, textOn, type ACL, type Activity, type BoardView, type Label, type Notify, type Trash } from './dapi'
 import '../../ui/shared.css'
@@ -195,10 +196,11 @@ function Labels({ view }: { view: BoardView }) {
 
 function Deleted({ view, onChanged }: { view: BoardView; onChanged: () => Promise<void> }) {
   const [trash, setTrash] = useState<Trash | null>(null)
-  const load = () => dapi.trash(view.board.id).then(setTrash, fail)
+  const [error, setError] = useState<unknown>(null)
+  const load = () => dapi.trash(view.board.id).then(setTrash, (e) => (trash ? fail(e) : setError(e)))
   useEffect(() => { void load() }, [view.board.id, view.cards.length, view.stacks.length])
   const pages = useRows(trash?.cards, (c) => c.title, 'Search deleted cards', { own: true })
-  if (!trash) return <Loading />
+  if (!trash) return <Waiting error={error} retry={load} />
   if (!trash.stacks.length && !trash.cards.length) return <p className="muted">Nothing deleted</p>
   const canEdit = view.board.perm.edit && !view.board.archived
   const canManage = view.board.perm.manage && !view.board.archived
@@ -225,12 +227,12 @@ function Deleted({ view, onChanged }: { view: BoardView; onChanged: () => Promis
 }
 
 function History({ view }: { view: BoardView }) {
-  const { rows: list, pager, reload } = useSteps<Activity>(`board-activity:${view.board.id}`, async (before) => {
+  const { rows: list, error, pager, reload } = useSteps<Activity>(`board-activity:${view.board.id}`, async (before) => {
     const rows = await dapi.boardActivity(view.board.id, Number(before))
     return { rows, next: rows.length === PAGE ? String(rows[PAGE - 1].id) : '' }
   }, { own: true })
   useEffect(() => { void reload() }, [reload, view.cards, view.stacks])
-  if (!list) return <Loading />
+  if (!list) return <Waiting error={error} retry={reload} />
   return (
     <>
     <ul className="feed deck-activity">

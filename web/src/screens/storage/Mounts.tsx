@@ -7,14 +7,15 @@ import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { KindFields, splitValues } from '../../ui/kindfields'
-import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, Loading, toast, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 
 type Mount = Schemas['Mount']
 type Kind = Schemas['Kind']
 
 export function Mounts({ admin }: { admin: boolean }) {
   const base = admin ? '/admin/mounts' : '/me/mounts'
-  const { data, reload } = useData(() => api<Schemas['MountsOutputBody']>('GET', base), [base])
+  const { data, error, reload } = useData(() => api<Schemas['MountsOutputBody']>('GET', base), [base])
   const kinds = useData(() => api<Schemas['KindsOutputBody']>('GET', base + '/kinds'), [base])
   const groups = useData(async () => (admin ? api<Schemas['GroupsOutputBody']>('GET', '/admin/groups') : null), [admin])
   const [open, setOpen] = useState<Mount | 'new' | null>(null)
@@ -34,7 +35,7 @@ export function Mounts({ admin }: { admin: boolean }) {
   return (
     <div className="stack">
       <div className="toolbar"><span className="grow" /><Button kind="primary" icon="plus" onClick={() => setOpen('new')}>Add storage</Button></div>
-      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="monitor" text="No external storage" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : list.length === 0 ? <Empty icon="monitor" text="No external storage" /> : (
         <ul className="list">
           {list.map((m) => (
             <li key={m.id}>

@@ -12,6 +12,7 @@ import { Icon } from '../../ui/icons'
 import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import './settings.css'
 import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import '../../ui/sheet.css'
 
 // Keep the meeting account screen and its request off the profile and
@@ -119,9 +120,9 @@ function BrowserNotifications() {
 // MentionMail is whether a mention in a comment is mailed as well as
 // shown under the bell (internal/notifications, Prefs); saved at once.
 function MentionMail() {
-  const { data, setData } = useData(() => api<Schemas['NotificationPrefs']>('GET', '/me/notification-prefs'))
+  const { data, error, reload, setData } = useData(() => api<Schemas['NotificationPrefs']>('GET', '/me/notification-prefs'))
   const save = useAction(async (on: boolean) => setData(await api<Schemas['NotificationPrefs']>('PUT', '/me/notification-prefs', { mailMentions: on })))
-  if (!data) return null
+  if (!data) return error ? <Waiting error={error} retry={reload} /> : null
   return (
     <>
       <SettingRow icon="mail" title="Email me mentions">
@@ -166,14 +167,14 @@ export function Password() {
 }
 
 export function Security() {
-  const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
+  const { data, error, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
   const [setup, setSetup] = useState(false)
   const [codes, setCodes] = useState<string[] | null>(null)
   const [renaming, setRenaming] = useState<Schemas['Passkey'] | null>(null)
   const [newName, setNewName] = useState('')
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
   useUsable(data !== null)
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
 
   const disableTOTP = () => act.run(async () => {
     if (await ask('Turn off the authenticator app?', 'Turn off')) await api('DELETE', '/me/totp')
@@ -324,7 +325,7 @@ function TOTPSetup({ open, onClose, onDone }: { open: boolean; onClose: () => vo
 const scopeNames: Record<Schemas['AppPassword']['scope'], string> = { dav: 'Files and DAV', mail: 'Mail' }
 
 export function AppPasswords() {
-  const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
+  const { data, error, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
   const [name, setName] = useState('')
   const [scope, setScope] = useState<Schemas['AppPassword']['scope']>('dav')
   // The one mailbox a Mail password opens; '' for every mailbox the
@@ -385,7 +386,7 @@ export function AppPasswords() {
       </SettingsPad>
       </SettingsGroup>
       <ErrorText error={create.error || revoke.error} />
-      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="key" text="No app passwords" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : list.length === 0 ? <Empty icon="key" text="No app passwords" /> : (
         <ul className="list">
           {list.map((a) => (
             <li key={a.id}>
@@ -523,7 +524,7 @@ function AndroidMail({ open, server, onClose, onMade }: { open: boolean; server:
 }
 
 export function Sessions() {
-  const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
+  const { data, error, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
   const act = useAction(async (id: string) => {
     await api('DELETE', `/me/sessions/${encodeURIComponent(id)}`)
     await reload()
@@ -534,7 +535,7 @@ export function Sessions() {
     location.assign('/')
   })
   useUsable(data !== null)
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const sessions = data.sessions ?? []
   return (
     <div className="stack">

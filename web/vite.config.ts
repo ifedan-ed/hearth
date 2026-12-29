@@ -177,6 +177,10 @@ export default defineConfig({
             // without its overlay): Home draws with it, and a chunk of its
             // own was a request more before Home was usable (speed.spec).
             { name: 'common', test: /src[\\/]lib[\\/](data|format|filedrop)\.ts$/ },
+            // Small parts many screens have, but not Talk's or Copilot's: what
+            // stands where a load failed, leaving with changes not saved, an
+            // action on an open file.
+            { name: 'leave', test: /src[\\/](ui[\\/](leave\.ts|waiting\.tsx)|screens[\\/]files[\\/]ItemAction\.tsx)$/ },
             // Each chunk's name is on the first page, so small pieces that
             // are used together share one: a long list's window and the
             // place it was left at.

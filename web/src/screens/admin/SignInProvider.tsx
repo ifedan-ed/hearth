@@ -13,7 +13,8 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
-import { ask, Badge, Button, Copy, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Copy, ErrorText, Field, IconButton, Switch, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { GroupPicker } from './Admin'
 import '../settings/settings.css'
 import '../../ui/shared.css'
@@ -53,9 +54,9 @@ const oidcClaims: Partial<Settings> = {
 }
 
 export function SignInProvider() {
-  const { data, reload } = useData(() => api<Schemas['SsoAdminOutputBody']>('GET', '/admin/sso'))
+  const { data, error, reload } = useData(() => api<Schemas['SsoAdminOutputBody']>('GET', '/admin/sso'))
   useUsable(data !== null)
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   return (
     <div className="stack">
       <Accounts />
@@ -74,7 +75,7 @@ export function SignInProvider() {
 // change, as Provisioning's switch below does; the domains have their
 // own button.
 function Accounts() {
-  const { data, reload } = useData(() => api<Schemas['Ways']>('GET', '/admin/signin-settings'))
+  const { data, error, reload } = useData(() => api<Schemas['Ways']>('GET', '/admin/signin-settings'))
   const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
   const [domains, setDomains] = useState('')
   // The ticks show at once; the save follows (and the reload confirms).
@@ -90,7 +91,7 @@ function Accounts() {
     toast('Saved')
     await reload()
   })
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   // The domains and groups are of both ways to an account.
   const joining = data.signup !== 'off' || data.guestsJoin
   return (
@@ -145,7 +146,7 @@ const readBase64 = (f: File) => new Promise<string>((done, fail) => {
 // whether the sign-in page tries it by itself. Below the form, the
 // keytab's keys as the server read them, or what is wrong with it.
 function Kerberos() {
-  const { data, reload } = useData(() => api<Schemas['KerberosAdminOutputBody']>('GET', '/admin/kerberos'))
+  const { data, error, reload } = useData(() => api<Schemas['KerberosAdminOutputBody']>('GET', '/admin/kerberos'))
   const [f, setF] = useState<KerberosSettings | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -165,7 +166,7 @@ function Kerberos() {
     await reload()
     toast('Saved')
   })
-  if (!data || !f) return <Loading />
+  if (!data || !f) return <Waiting error={error} retry={reload} />
   const set = (patch: Partial<KerberosSettings>) => setF({ ...f, ...patch })
   const st = data.status
   return (
@@ -245,12 +246,12 @@ function Kerberos() {
 // one more: an account Kerberos did not make is reached by a ticket only
 // through its link (people can also link their own in Settings).
 function KerberosLinks({ realm }: { realm: string }) {
-  const { data, reload } = useData(() => api<Schemas['KerberosLinksOutputBody']>('GET', '/admin/kerberos/links'))
+  const { data, error, reload } = useData(() => api<Schemas['KerberosLinksOutputBody']>('GET', '/admin/kerberos/links'))
   const [username, setUsername] = useState('')
   const [principal, setPrincipal] = useState('')
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
   const pages = useRows(data?.links, (l) => `${l.username} ${l.principal}`, 'Search linked accounts')
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const add = () => act.run(async () => {
     await api('PUT', '/admin/kerberos/links', { username: username.trim(), principal: principal.trim() })
     setUsername('')
@@ -286,10 +287,10 @@ function KerberosLinks({ realm }: { realm: string }) {
 // Provisioning (docs/plans/organisations.md, O10): the directory pushes
 // accounts and groups by SCIM 2.0 with its own token, shown once.
 function Provisioning() {
-  const { data, reload } = useData(() => api<Schemas['ScimAdminOutputBody']>('GET', '/admin/scim'))
+  const { data, error, reload } = useData(() => api<Schemas['ScimAdminOutputBody']>('GET', '/admin/scim'))
   const [token, setToken] = useState('')
   const act = useAction(async (fn: () => Promise<void>) => { await fn(); await reload() })
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   return (
     <section className="stack" aria-label="Provisioning">
       <h2 className="section-title">Provisioning (SCIM)</h2>

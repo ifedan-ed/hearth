@@ -9,6 +9,7 @@ import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import type { Pages } from '../../ui/find'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, Loading, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 
 type Read = Schemas['Read']
 
@@ -16,10 +17,10 @@ const KIND_WORDS: Record<string, string> = { file: 'File', mail: 'Message', cont
 
 // Reads lists the reads, newest first, by the audit's pages.
 export function Reads({ pages }: { pages: Pages }) {
-  const { data } = useData(() => api<Schemas['ReadsOutputBody']>('GET', `/admin/audit/reads?${pages.query}`), [pages.query])
+  const { data, error, reload } = useData(() => api<Schemas['ReadsOutputBody']>('GET', `/admin/audit/reads?${pages.query}`), [pages.query])
   useUsable(data !== null)
   const reads: Read[] = data?.reads ?? []
-  if (data === null) return <Loading />
+  if (data === null) return <Waiting error={error} retry={reload} />
   if (reads.length === 0 && pages.page === 1) return <Empty icon="list" text={pages.words ? 'Nothing found' : 'Nothing yet'} />
   return (
     <>

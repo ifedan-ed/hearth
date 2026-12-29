@@ -5,12 +5,12 @@
 // was read, dismissed or cleared in another tab or on a phone. When the
 // stream was down (the tab slept, Hearth restarted), it reads the list
 // again.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { on, onCatchUp } from '../lib/events'
 import { ago } from '../lib/format'
 import { Link } from '../lib/router'
-import { Button, IconButton, Loading } from '../ui/ui'
+import { Button, Empty, IconButton, Loading } from '../ui/ui'
 import { applyChange } from './bellChange'
 import './notifications.css'
 
@@ -27,6 +27,8 @@ const FULL = 50
 export default function Notifications({ setUnread, close }: { setUnread: (n: number) => void; close: () => void }) {
   const [items, setItems] = useState<Schemas['Notification'][] | null>(null)
   const [more, setMore] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const reload = useRef(async () => {})
   // The pages by where each begins: after the last of the page before.
   const [starts, setStarts] = useState([0])
   const before = starts[starts.length - 1]
@@ -36,7 +38,9 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
       setItems(r.items ?? [])
       setMore((r.items ?? []).length === FULL)
       setUnread(r.unread)
-    })
+      setError(null)
+    }).catch(setError)
+    reload.current = load
     void load()
     const offs = [
       on('notification', (n) => { if (!before) setItems((xs) => [n, ...(xs ?? [])]) }),
@@ -60,7 +64,7 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
         <strong>Notifications</strong>
         {items && items.some((x) => !x.readAt) && <Button kind="ghost" onClick={readAll}>Mark all read</Button>}
       </div>
-      {items === null ? <Loading /> : items.length === 0 ? <p className="muted notes-empty">No notifications</p> : (
+      {items === null ? error ? <Empty icon="info" text="Hearth could not load this just now"><Button onClick={() => void reload.current()}>Try again</Button></Empty> : <Loading /> : items.length === 0 ? <p className="muted notes-empty">No notifications</p> : (
         <ul key={before}>
           {items.map((n) => (
             <li key={n.id} className={n.readAt ? '' : 'unread'}>

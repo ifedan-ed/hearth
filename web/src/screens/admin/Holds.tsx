@@ -12,12 +12,13 @@ import { useUsable } from '../../lib/usable'
 import { RecipientSearch, type Recipient } from '../../people/RecipientSearch'
 import { Icon } from '../../ui/icons'
 import { useRows } from '../../ui/find'
-import { ask, Button, Dialog, Empty, ErrorText, Field, Loading, useAction } from '../../ui/ui'
+import { ask, Button, Dialog, Empty, ErrorText, Field, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import '../settings/settings.css'
 import '../../ui/shared.css'
 
 export function Holds() {
-  const { data, reload } = useData(() => api<Schemas['HoldsOutputBody']>('GET', '/admin/holds'))
+  const { data, error, reload } = useData(() => api<Schemas['HoldsOutputBody']>('GET', '/admin/holds'))
   const [picked, setPicked] = useState<Recipient | null>(null)
   // A space picked to hold (its id and title); spaces are listed when
   // the picker opens.
@@ -49,7 +50,7 @@ export function Holds() {
   })
   const pages = useRows(data?.holds, (h) => [h.displayName, h.username, h.reason, h.heldBy].join(' '), 'Search holds')
   const spacePages = useRows(data?.spaces, (h) => [h.title, h.reason, h.heldBy].join(' '), 'Search held spaces', { name: 'spaces' })
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const holds = data.holds ?? []
   const spaceHolds = data.spaces ?? []
   const free = (spaces ?? []).filter((x) => !spaceHolds.some((h) => h.spaceId === x.id))

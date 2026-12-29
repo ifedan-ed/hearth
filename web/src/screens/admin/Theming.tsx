@@ -13,7 +13,8 @@ import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { arrange } from '../../shell/appOrder'
 import { useRegistry } from '../../shell/registry'
-import { Button, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { Button, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { AppOrder } from '../settings/AppOrder'
 import { SigninPreview } from './SigninPreview'
 import '../settings/settings.css'
@@ -50,7 +51,7 @@ const isDefaultOrder = (stored: string[] | null, def: string[]) =>
 
 export function Theming({ boot }: ScreenProps) {
   const registry = useRegistry()
-  const { data, setData } = useData(() => api<Instance>('GET', '/theming'))
+  const { data, error, reload, setData } = useData(() => api<Instance>('GET', '/theming'))
   const [form, setForm] = useState<Instance | null>(null)
   useEffect(() => setForm(data), [data])
   useUsable(data !== null)
@@ -69,7 +70,7 @@ export function Theming({ boot }: ScreenProps) {
     setData(await api<Instance>('DELETE', `/theming/images/${kind}`))
     await refresh()
   })
-  if (!form) return <Loading />
+  if (!form) return <Waiting error={error} retry={reload} />
   const set = (patch: Partial<Instance>) => setForm({ ...form, ...patch })
   const submit = (e: FormEvent) => {
     e.preventDefault()

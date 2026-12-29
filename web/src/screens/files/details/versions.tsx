@@ -9,6 +9,7 @@ import { useData } from '../../../lib/data'
 import { when } from '../../../lib/format'
 import { RowMenu } from '../../../ui/rowmenu'
 import { ask, Button, Dialog, ErrorText, IconButton, Loading, toast, useAction } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import { can, download, filesApi, P, urls, type Item } from '../fapi'
 import { kindOf, size } from '../paths'
 import { currentBoot } from '../../../lib/boot'
@@ -42,7 +43,7 @@ function comparable(item: Item, v: Version): boolean {
 }
 
 export function VersionsSection({ item, onChanged }: { item: Item; onChanged: () => void }) {
-  const { data, reload } = useData(() => filesApi.versions(item.path), [item.path, item.etag])
+  const { data, error, reload } = useData(() => filesApi.versions(item.path), [item.path, item.etag])
   const act = useAction(async (fn: () => Promise<unknown>) => {
     await fn()
     await reload()
@@ -61,7 +62,7 @@ export function VersionsSection({ item, onChanged }: { item: Item; onChanged: ()
     const r = e.currentTarget.getBoundingClientRect()
     setMenu({ at: { x: r.left, y: r.bottom + 4 }, v })
   }
-  if (!data) return <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   return (
     <>
       <ErrorText error={act.error} />

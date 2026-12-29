@@ -8,12 +8,13 @@ import { api, type User } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Button, Empty, Loading, Page } from '../../ui/ui'
+import { Button, Empty, Page } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { NewsCards } from './news'
 import NewSpace from './NewSpace'
 import { spaceHref, type NewsItem, type Space } from './sapi'
 
-export default function SpacesHome({ user, spaces, reload }: { user: User; spaces: Space[] | null; reload: () => unknown }) {
+export default function SpacesHome({ user, spaces, error, reload }: { user: User; spaces: Space[] | null; error: unknown; reload: () => Promise<unknown> }) {
   const news = useData(() => api<{ news: NewsItem[] }>('GET', '/spaces/news?scope=all&limit=12'), [], 'spaces:news')
   const [creating, setCreating] = useState(false)
   useUsable(spaces !== null)
@@ -22,7 +23,7 @@ export default function SpacesHome({ user, spaces, reload }: { user: User; space
   const none = spaces !== null && spaces.length === 0
   return (
     <Page title="Spaces" action={canCreate && !none && create}>
-      {spaces === null ? <Loading /> : none ? (
+      {spaces === null ? <Waiting error={error} retry={reload} /> : none ? (
         <Empty icon="spaces" text="No spaces yet">{canCreate && create}</Empty>
       ) : (
         <>
@@ -41,7 +42,7 @@ export default function SpacesHome({ user, spaces, reload }: { user: User; space
         </>
       )}
       <h2 className="space-section">News</h2>
-      {news.data === null ? <Loading /> : news.data.news.length === 0
+      {news.data === null ? <Waiting error={news.error} retry={news.reload} /> : news.data.news.length === 0
         ? <p className="muted">No news yet.</p>
         : <NewsCards news={news.data.news} />}
       <NewSpace open={creating} onClose={() => setCreating(false)} onMade={(s) => { void reload(); navigate(spaceHref(s.slug)) }} />

@@ -10,6 +10,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useRows } from '../../ui/find'
 import { Button, Empty, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { HeldRow, type HeldComment } from '../spaces/held'
 import '../settings/settings.css'
 import './moderation.css'
@@ -76,7 +77,7 @@ export function Moderation() {
         <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
       </form>
       <h3>Held comments</h3>
-      {held.data === null ? <Loading /> : held.data.comments.length === 0
+      {held.data === null ? <Waiting error={held.error} retry={held.reload} /> : held.data.comments.length === 0
         ? <Empty icon="comment" text="Nothing held" />
         : pages.rows.map((c) => <HeldRow key={c.id} c={c} api="/admin/comments" onChanged={() => void held.reload()} />)}
       {pages.pager}

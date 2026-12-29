@@ -3,7 +3,8 @@
 // delete for good.
 import { api } from '../../../api/client'
 import { useData } from '../../../lib/data'
-import { ask, Button, Dialog, ErrorText, Loading, toast, useAction } from '../../../ui/ui'
+import { ask, Button, Dialog, ErrorText, toast, useAction } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import { can } from '../sapi'
 import type { SpaceCtx } from '../SpacesScreen'
 import type { Schemas } from '../../../api/client'
@@ -30,7 +31,7 @@ export function WikiTrash({ ctx, onClose, onRestored }: { ctx: SpaceCtx; onClose
   const pages = trash.data?.pages ?? []
   return (
     <Dialog open title="Trash" onClose={onClose}>
-      {!trash.data ? <Loading /> : pages.length === 0 ? <p className="muted">The trash is empty</p> : (
+      {!trash.data ? <Waiting error={trash.error} retry={trash.reload} /> : pages.length === 0 ? <p className="muted">The trash is empty</p> : (
         <ul className="wiki-trash" aria-label="Deleted pages">
           {pages.map((p) => (
             <li key={p.id}>
