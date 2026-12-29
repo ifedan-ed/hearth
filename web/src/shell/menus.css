@@ -72,11 +72,11 @@
 .launcher-file-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* What the find field found: one list, the first match ready for Enter. */
-.launcher-found li[role='option'] { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 10px; border-radius: var(--radius-sm); cursor: pointer; }
-.launcher-found li[role='option']:hover, .launcher-found li[aria-selected='true'] { background: var(--surface-2); }
-.launcher-found li[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent); }
+.launcher-found [role='option'] { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.launcher-found [role='option']:hover, .launcher-found [aria-selected='true'] { background: var(--surface-2); }
+.launcher-found [aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent); }
 .launcher-found-icon { flex: none; width: 32px; height: 32px; border-radius: var(--radius); background: var(--surface-2); display: grid; place-items: center; }
-.launcher-found li[aria-selected='true'] .launcher-found-icon { background: var(--surface-3); }
+.launcher-found [aria-selected='true'] .launcher-found-icon { background: var(--surface-3); }
 .launcher-found-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launcher-found-sub { flex: none; max-width: 45%; font-size: var(--font-size-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

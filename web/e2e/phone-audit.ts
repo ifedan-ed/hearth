@@ -296,7 +296,8 @@ function inDocument({ allowed, frameOf, largeTypeAllowed }: { allowed: string[];
     const full = r.width >= vw * 0.95 && r.height >= vh * 0.85
     // A scrim behind a menu has nothing in it to press; the menu is measured.
     if (!box.querySelector('button, a[href], [role=button], input, textarea, select')) continue
-    const exit = [...box.querySelectorAll('button, a[href], [role=button]')].some((b) => shown(b) && /\b(back|close|cancel|done|discard|exit|leave)\b/i.test(label(b)))
+    // The header's search has its Close beside the field, over the results.
+    const exit = [...(box.closest('[role=search]') ?? box).querySelectorAll('button, a[href], [role=button]')].some((b) => shown(b) && /\b(back|close|cancel|done|discard|exit|leave)\b/i.test(label(b)))
     if (full && !exit && !box.matches('[role=menu], [role=listbox]')) outPush('no-way-out', `${name(box)} covers the screen with no Back, Close, Cancel or Done`)
     // 7b. The primary action in view: a sheet's or full-screen view's Save
     // is on screen without scrolling (in a bar that stays, as the editor's).

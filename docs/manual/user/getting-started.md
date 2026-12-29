@@ -178,6 +178,8 @@ Every app in Hearth has the same frame:
 Apps opens the launcher. Press Ctrl+K (Cmd+K on a Mac) to open it from
 anywhere. The launcher shows your recent apps and files. If you do not
 see an app, select All apps or type its name in Find apps and files.
+To open anything there in a new tab, right-click it, or hold Ctrl (Cmd on
+a Mac) as you click.
 
 On a phone, the open app's name or icon appears beside Apps. To return
 to Home, select Apps > Dashboard. To open Settings, select your picture

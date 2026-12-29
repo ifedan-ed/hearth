@@ -183,6 +183,45 @@ test('nothing that can be made is offered: no New, and the find field lists apps
   await page.screenshot({ path: `screenshots/${info.project.name}/launcher-find.png` })
 })
 
+// Links, as in the header's search (the owner, 2026-12-29): the browser's
+// own menu, and a new tab, which leaves the launcher as it is.
+test('what the find field finds are links: only a plain press opens them here', async ({ page, context, baseURL }, info) => {
+  const { name, a } = await person(page, baseURL!, info, 'lk')
+  await a.call('POST', '/files/folder', { path: '/Notes of old' })
+  await a.dispose()
+  await enter(page, name, '/files')
+  await button(page).click()
+  await find(page).fill('note')
+  const app = page.getByRole('option', { name: /^Notes App/ }), file = page.getByRole('option', { name: /^Notes of old/ })
+  await expect(app).toHaveAttribute('href', '/notes')
+  await expect(file).toHaveAttribute('href', '/files/all/Notes%20of%20old')
+  // Whether the page kept the browser's own menu from opening.
+  for (const row of [app, file]) expect(await row.evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))).toBe(false)
+  if (isPhone(info)) {
+    // Tab stays in the sheet, past the rows, which the arrows walk.
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab')
+      expect(await launcher(page).evaluate((s) => s.contains(document.activeElement))).toBe(true)
+    }
+  } else {
+    await app.click({ button: 'right' })
+    await expect(launcher(page)).toBeVisible()
+    await expect(page).toHaveURL(/\/files$/)
+    for (const how of [{ modifiers: ['ControlOrMeta' as const] }, { button: 'middle' as const }]) {
+      const opened = context.waitForEvent('page')
+      await file.click(how)
+      const tab = await opened
+      await expect(tab).toHaveURL(/\/files\/all\/Notes%20of%20old$/)
+      await tab.close()
+    }
+    await expect(page).toHaveURL(/\/files$/)
+    await expect(find(page)).toBeFocused()
+  }
+  await file.click()
+  await expect(page).toHaveURL(/\/files\/all\/Notes%20of%20old$/)
+  await expect(launcher(page)).toBeHidden()
+})
+
 test('the apps opened last lead it; the order, hidden apps and the Spaces rule hold', async ({ page, baseURL }, info) => {
   const { name, a } = await person(page, baseURL!, info, 'lr')
   await enter(page, name)

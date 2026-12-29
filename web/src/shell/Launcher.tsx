@@ -164,10 +164,14 @@ export function Launcher({ boot, apps, groups, recentIds, current, badges, sheet
         <ul className="launcher-found launcher-body" id="launcher-list" role="listbox" aria-label="Found">
           {found.length === 0 && <li className="muted launcher-none">Nothing by that name</li>}
           {found.map((f, i) => (
-            <li key={f.key} id={`launcher-found-${i}`} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); go(f.href) }}>
-              <span className="launcher-found-icon"><Icon name={f.icon} size={20} /></span>
-              <span className="launcher-found-title">{f.title}</span>
-              <span className="muted launcher-found-sub">{f.sub}</span>
+            <li key={f.key} role="none">
+              {/* A link: the browser's own menu and a new tab work on it.
+                  A press leaves the focus in the field. */}
+              <a id={`launcher-found-${i}`} role="option" aria-selected={i === sel} href={f.href} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={(e) => plain(e) && go(f.href)}>
+                <span className="launcher-found-icon"><Icon name={f.icon} size={20} /></span>
+                <span className="launcher-found-title">{f.title}</span>
+                <span className="muted launcher-found-sub">{f.sub}</span>
+              </a>
             </li>
           ))}
         </ul>
@@ -217,6 +221,14 @@ export function Launcher({ boot, apps, groups, recentIds, current, badges, sheet
   )
 }
 
+// plain takes a plain click from the browser; any other (a new tab, a new
+// window) is left to it.
+function plain(e: React.MouseEvent): boolean {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false
+  e.preventDefault()
+  return true
+}
+
 /**
  * keepTab keeps Tab and Shift+Tab inside a full-screen sheet: from its
  * last control to its first and back, as a modal dialog does, so the
@@ -224,7 +236,7 @@ export function Launcher({ boot, apps, groups, recentIds, current, badges, sheet
  */
 function keepTab(e: React.KeyboardEvent, root: HTMLElement | null) {
   if (e.key !== 'Tab' || !root) return
-  const all = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+  const all = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]')].filter((el) => el.tabIndex >= 0)
   if (all.length === 0) return
   const first = all[0], last = all[all.length - 1]
   if (e.shiftKey && document.activeElement === first) {
