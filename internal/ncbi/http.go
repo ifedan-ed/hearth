@@ -183,6 +183,11 @@ func (c *Client) once(ctx context.Context, k call) ([]byte, time.Duration, error
 		}
 		return nil, 0, &Error{Service: k.service, Status: resp.StatusCode, Message: msg}
 	}
+	// A search PubMed itself failed comes with 200 too, and no count: it is
+	// asked again, never read as "nothing found".
+	if bytes.Contains(body, []byte(`"esearchresult":{"ERROR":`)) {
+		return nil, -1, &Error{Service: k.service, Status: resp.StatusCode, Message: "the search failed there"}
+	}
 	return body, 0, nil
 }
 

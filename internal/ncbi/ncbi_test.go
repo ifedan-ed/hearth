@@ -600,3 +600,25 @@ func TestWhichKey(t *testing.T) {
 		t.Fatal("a key from nowhere")
 	}
 }
+
+// PubMed answers a search it failed with 200 and an ERROR: asked again, and
+// busy when it goes on; never an empty list.
+func TestASearchPubMedFailedIsNotAnEmptyOne(t *testing.T) {
+	f, c := newFake(t)
+	var n atomic.Int32
+	failed := []byte(`{"header":{"type":"esearch","version":"0.3"},"esearchresult":{"ERROR":"Search Backend failed: read failed"}}`)
+	f.hook = func(w http.ResponseWriter, _ *http.Request) bool {
+		if n.Add(1) > 1 {
+			return false
+		}
+		_, _ = w.Write(failed)
+		return true
+	}
+	if hits, err := c.Search(context.Background(), Query{Terms: "asthma"}); err != nil || hits.Total != 5104 || n.Load() != 2 {
+		t.Fatalf("after one failure: %+v %v (%d calls)", hits, err, n.Load())
+	}
+	f.hook = func(w http.ResponseWriter, _ *http.Request) bool { _, _ = w.Write(failed); return true }
+	if hits, err := c.Search(context.Background(), Query{Terms: "other"}); !errors.Is(err, ErrBusy) {
+		t.Fatalf("always failing: %+v %v", hits, err)
+	}
+}

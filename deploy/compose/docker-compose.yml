@@ -122,7 +122,7 @@ services:
   # (COMPOSE_PROFILES=office in .env). The image is the one this version of
   # Hearth was tested with.
   hearth-office:
-    image: ghcr.io/ifedan-ed/hearth-office@sha256:3de198899a9735ef2d6cedfe67924a73c07b916515dc5e2a858102cd63ba9164
+    image: ghcr.io/ifedan-ed/hearth-office@sha256:51d7a7d3818ce1758d19370bb2e63f59abfdc5c88ab486daf3471a65547adc69
     restart: unless-stopped
     profiles: [office]
     environment:
