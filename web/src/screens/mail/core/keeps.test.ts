@@ -5,7 +5,7 @@ import { emptyDraft } from './compose'
 import { MethodError } from './errors'
 import { send, sendLater } from './outgoing'
 import { emails, newAccount, runtimes, state, threads, type Runtime } from './state'
-import { destroyThreads, listFrom, moveThreads } from './store'
+import { destroyThreads, listFrom, moveThreads, refreshAccount } from './store'
 import type { AccountInfo } from './api'
 import type { Email, Invocation, Mailbox } from './types'
 
@@ -64,6 +64,28 @@ describe('a conversation over several folders', () => {
     state.view = { kind: 'search', query: 'clinic', scope: 'all' }
     await moveThreads(['1:t'], 'ar')
     expect(Object.keys(change().update!)).toEqual(['theirs', 'mine'])
+  })
+})
+
+describe('a reply that joins the open conversation', () => {
+  it('has its text without the conversation being opened again', async () => {
+    emails.clear(); threads.clear()
+    connect((calls) => Object.fromEntries(calls.map(([name, args, id]) => {
+      if (id === 'm') return [id, { name, args: { list: state.accounts[0]!.mailboxes } }]
+      if (id === 'c') return [id, { name, args: { created: ['mine'], updated: [], destroyed: [], newState: 's2' } }]
+      if (id === 'n') return [id, { name, args: { list: [{ id: 'mine', threadId: 't', mailboxIds: { se: true }, keywords: { $seen: true } }] } }]
+      if (id === 'b') return [id, { name, args: { list: (args.ids as string[]).map((m) => ({ id: m, threadId: 't', bodyValues: { 1: { value: 'Thank you' } } })) } }]
+      return [id, { name, args: { list: [], ids: [], total: 0 } }]
+    })))
+    conversation('t', { theirs: ['in'] })
+    emails.set('1:theirs', { ...emails.get('1:theirs')!, bodyValues: {} })
+    runtimes.get('1')!.emailState = 's1'
+    state.view = null
+    state.selectedThread = '1:t'
+    await refreshAccount('1')
+    expect(emails.get('1:mine')!.bodyValues).toEqual({ 1: { value: 'Thank you' } })
+    expect(asked.flat().filter(([, , id]) => id === 'b').map(([, args]) => args.ids)).toEqual([['mine']])
+    state.selectedThread = null
   })
 })
 

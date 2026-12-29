@@ -998,10 +998,13 @@ export async function refreshAccount(acct: string) {
     }
     // More changed than one answer holds: the rest now, not at the next event.
     if (more) return await refreshAccount(acct)
-    if (!involves(acct)) return
-    const before = new Set(state.list)
-    await reloadList(true, acct)
-    markFresh(created.map((e) => `${acct}:${e.id}`).filter((ref) => !before.has(ref) && state.list.includes(ref)))
+    if (involves(acct)) {
+      const before = new Set(state.list)
+      await reloadList(true, acct)
+      markFresh(created.map((e) => `${acct}:${e.id}`).filter((ref) => !before.has(ref) && state.list.includes(ref)))
+    }
+    // A reply just sent, or one that arrived, in the open conversation: its text too.
+    if (state.selectedThread?.startsWith(`${acct}:`)) await fetchBodies(threadEmails(state.selectedThread).map(refOf))
   } catch (e) {
     handleError(e, acct, true)
   }

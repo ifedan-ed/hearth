@@ -66,6 +66,12 @@ test('add a mailbox, read, reply with undo, new mail live', async ({ page, baseU
   await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.locator('.mail-toast').getByText('Sent', { exact: true })).toBeVisible({ timeout: 15_000 })
 
+  // The reply joins the open conversation, and opens with its text.
+  await expect(reader.locator('.mail-card')).toHaveCount(2, { timeout: 15_000 })
+  await reader.locator('.mail-card').last().locator('.mail-card-preview').click()
+  await expect(reader.locator('.mail-card').last().frameLocator('iframe[title="Message"]').getByText('Thanks, looks good.').first()).toBeVisible()
+  await shot(page, info, 'mail-reply-joined')
+
   // New mail arrives by itself: the server's watcher tells the tab.
   if (isPhone(info)) await page.getByRole('button', { name: 'Back' }).click()
   await deliver(one, message({ from: two.login, to: one.login, subject: `Live ${mark}`, text: 'Arrives on its own.' }))
