@@ -535,3 +535,48 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
   expect(policy).toEqual([])
   expect(guestPolicy).toEqual([])
 })
+
+// A meeting that closes in nine minutes: both in its call read when, and
+// the organiser keeps it open, which takes the words away for both.
+test('a meeting about to close says so in the call, and can be kept open', async ({ page, browser, baseURL }, info) => {
+  test.skip(!calls, 'E2E_CALLS=1 runs it')
+  test.setTimeout(90_000)
+  const ada = unique(info, 'cla')
+  await makeUser(baseURL!, ada, { displayName: 'Ada Organiser' })
+  const a = await api(baseURL!, ada, password)
+  const title = `Short ${ada}`
+  const { token } = await a.call('POST', '/meetings', { title, service: 'talk' })
+  const path = `/meet/${token}`, meet = `/talk/meet/${token}`
+  const until = new Date(Date.now() + 9 * 60_000).toISOString()
+  await a.call('PUT', `${meet}/until`, { until })
+  await a.call('PUT', `${meet}/door`, { open: true })
+
+  const { defaultBrowserType: _, ...opts } = info.project.use as Record<string, unknown> & { defaultBrowserType?: string }
+  const ctx = await browser.newContext({ ...opts, baseURL, timezoneId: 'Europe/Berlin', locale: 'en-GB' })
+  if (browser.browserType().name() === 'chromium') await ctx.grantPermissions(['camera', 'microphone'])
+  const guest = await ctx.newPage()
+  await guest.goto(path)
+  await guest.getByLabel('Your name').fill('Gail Guest')
+  await guest.getByRole('button', { name: 'Continue' }).click()
+  await guest.getByRole('button', { name: 'Join', exact: true }).click()
+  await inCall(guest, title)
+  await signIn(page, ada, password)
+  await signedIn(page)
+  await page.goto(path)
+  await page.getByRole('button', { name: /^(Start|Join)$/ }).click()
+  await inCall(page, title)
+
+  const at = new Date(until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
+  const said = (p: Page) => p.getByRole('region', { name: 'Closing time' })
+  await expect(said(page)).toContainText(`This meeting closes at ${at}`)
+  await expect(said(guest)).toContainText(`This meeting closes at ${at}. The organiser can keep it open`)
+  await expect(said(guest).getByRole('button', { name: 'Keep open another hour' })).toHaveCount(0)
+  await shotThemes(page, info, 'm20-closing-organiser')
+  await shot(guest, info, 'm21-closing-guest')
+  await said(page).getByRole('button', { name: 'Keep open another hour' }).click()
+  await expect(said(page)).toHaveCount(0)
+  await expect(said(guest)).toHaveCount(0, { timeout: 15_000 })
+  expect(Date.parse((await a.call('GET', meet)).until)).toBe(Date.parse(until) + 3_600_000)
+  await a.dispose()
+  await ctx.close()
+})

@@ -1061,6 +1061,10 @@ Sign in as the organiser and open the meeting's Hearth page.
   end to restore the default.
 - Select End meeting, then End for everyone to close the link now.
 
+A meeting closes when its link stops working, and everyone still in it
+leaves the call. In a Talk meeting, everyone in the call sees the closing time ten
+minutes before. The organiser can select Keep open another hour.
+
 When the link expires or the event or booking is cancelled, the
 Hearth page says This meeting has ended. If the call runs on another
 service, check there too. Closing the Hearth link may leave the

@@ -27,7 +27,7 @@ import { useUsable } from '../../lib/usable'
 import { handheld } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { LineIcon } from '../../ui/lineIcons'
-import { Button, Dialog, ErrorText, Field, Loading, Switch, useAction } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Field, IconButton, Loading, Switch, useAction } from '../../ui/ui'
 import { Brand } from '../Brand'
 import { chime } from '../shared/chime'
 import { holdsVisitors, meetingPage, providerName } from '../shared/providers'
@@ -57,6 +57,11 @@ const ChatPanel = lazy(() => import('../talk/call/ChatPanel'))
 // the call's data channel (LOBBY_TOPIC), and POLL is only the fallback.
 const POLL = 10_000
 const POLL_DOOR = 3_000
+// CLOSING: how long before the link stops, which puts everyone out, those in
+// the call read it. In the call the page asks now and then whether the time
+// has moved (POLL_IN), and as often as before it once the message stands.
+const CLOSING = 10 * 60_000
+const POLL_IN = 60_000
 // KNOCK: how often a waiting visitor asks again (the server lists them as
 // waiting while they do).
 const KNOCK = 3_000
@@ -195,6 +200,8 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
   const [unread, setUnread] = useState(0)
   // removing: the guest somebody who lets people in is putting out.
   const [removing, setRemoving] = useState<{ who: number; name: string } | null>(null)
+  // hid: the closing time whose message was put away.
+  const [hid, setHid] = useState<string>()
   // status: what the visitor waits for (to be let in, or the service to
   // open in this tab); refused: turned away.
   const [status, setStatus] = useState<'' | 'lobby' | 'opening'>('')
@@ -297,6 +304,12 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [inCall, admits, view?.ended, load])
+  const closing = inCall && !!view?.until && !view.ended && Date.parse(view.until) - Date.now() < CLOSING
+  useEffect(() => {
+    if (!inCall) return
+    const t = setInterval(() => void load(), closing ? POLL : POLL_IN)
+    return () => clearInterval(t)
+  }, [inCall, closing, load])
   // A browser slows the timers of a tab long behind another; Hearth's
   // notification that someone waits comes through at once.
   const listens = admits && !inCall && !view?.ended
@@ -613,10 +626,36 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
         </Suspense>
       )}
       {inCall && removing && <Remove base={base} guest={removing} onChange={update} onClose={() => setRemoving(null)} />}
-      {inCall && waiting.length > 0 && (
-        <div className="meet-lobby-float" data-surface="card"><Lobby base={base} waiting={waiting} onChange={update} /></div>
+      {(closing && hid !== view.until || inCall && waiting.length > 0) && (
+        <div className="meet-lobby-float" data-surface="card">
+          {closing && hid !== view.until && <Closing base={base} view={view} until={view.until!} onChange={update} onHide={() => setHid(view.until)} />}
+          {waiting.length > 0 && <Lobby base={base} waiting={waiting} onChange={update} />}
+        </div>
       )}
     </Frame>
+  )
+}
+
+// Closing says in the call when the meeting closes; the organiser can keep
+// it open.
+function Closing({ base, view, until, onChange, onHide }: { base: string; view: View; until: string; onChange: (v: View) => void; onHide: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const keep = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      onChange(await api<View>('PUT', `${base}/until`, { until: new Date(Date.parse(until) + 3_600_000).toISOString() }))
+    } catch (err) { setError(err) }
+    setBusy(false)
+  }
+  return (
+    <section className="meet-closing" aria-label="Closing time">
+      <p role="status">This meeting closes at {new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}{!view.organising && '. The organiser can keep it open'}</p>
+      <IconButton icon="x" label="Dismiss" onClick={onHide} />
+      {view.organising && <Button kind="primary" busy={busy} onClick={() => void keep()}>Keep open another hour</Button>}
+      <ErrorText error={error} />
+    </section>
   )
 }
 

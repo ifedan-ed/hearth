@@ -54,6 +54,9 @@
   width: min(420px, calc(100% - 32px)); padding: 4px 16px 16px; color: var(--text);
   background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
 }
+.meet-closing { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; padding-top: 8px; }
+.meet-closing p { margin: 0; font-weight: 600; }
+.meet-closing > .btn, .meet-closing > .error-text { grid-column: 1 / -1; }
 /* Remove, at the top of a guest's tile: on its own dark ground, as the
    picture under it may be any colour. */
 .call-ctl.meet-remove { position: absolute; top: 4px; right: 4px; background: var(--media-bg); }
