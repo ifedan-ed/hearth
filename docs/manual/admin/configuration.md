@@ -570,7 +570,10 @@ Only `/internal/mail/` is served there. Use an address of its own, not
 
 In Hearth Mail, set `HEARTH_MAIL_HEARTH_URL` to this listener, such as
 `http://172.31.187.2:8081`. [Hearth Mail](mail-server.md#making-the-private-channel)
-has the network, the key and the compose lines.
+has the network, the key and the compose lines. A network you make
+yourself needs an `ip_range` that leaves Hearth's address out, as there:
+without it another container can take the address after a restart, and
+Hearth does not start.
 
 A request with a wrong key is refused and logged, at most one line a
 minute for each address, with the number of refusals since the last

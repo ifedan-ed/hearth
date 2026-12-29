@@ -70,6 +70,19 @@ only the two are on.
 If you run a jobs container, mount the key there too. It needs no
 address on this network.
 
+A network made without `ip_range` can give Hearth's address to another
+container after a restart of the server. Hearth then does not start, and
+Docker says `Address already in use`. To mend it, add the range, then make
+the network again. Hearth and the mail stop for a minute:
+
+```sh
+cd /srv/hearth
+docker compose -f /srv/hearth-mail/docker-compose.yml down
+docker compose down
+docker compose up -d --wait
+docker compose -f /srv/hearth-mail/docker-compose.yml up -d --wait
+```
+
 > Warning: Never publish port 8081, and leave it out of the reverse proxy.
 
 ## Installing the mail server
