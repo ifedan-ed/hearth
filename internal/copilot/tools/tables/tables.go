@@ -65,10 +65,13 @@ func actor(p tool.Person) tablessvc.Actor {
 func tableLink(id int64) string { return "/tables/" + strconv.FormatInt(id, 10) }
 func formLink(id int64) string  { return "/forms/" + strconv.FormatInt(id, 10) }
 
-// Limits: rows shown by one read, rows or questions in one change.
+// Limits: rows shown by one read, rows in one change, columns of a new
+// table, questions given at once.
 const (
-	pageRows  = 50
-	maxChange = 200
+	pageRows     = 50
+	maxChange    = 200
+	maxColumns   = 30
+	maxQuestions = 50
 )
 
 // table is the table the call's "table" names, as the person reaches it:

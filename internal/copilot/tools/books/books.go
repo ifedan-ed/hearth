@@ -293,7 +293,7 @@ func (m module) find() *tool.Tool {
 		Params: `{"type":"object","properties":{` +
 			`"path":{"type":"string","description":"The book's path; leave out for the one open or attached"},` +
 			`"query":{"type":"string","description":"Words, a phrase in quotes, or a question"},` +
-			`"limit":{"type":"integer","minimum":1,"maximum":30,"description":"Passages found by their words (default 12)"}},"required":["query"]}`,
+			`"limit":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(wordsMax) + `,"description":"Passages found by their words (default 12)"}},"required":["query"]}`,
 		Access: access, Cites: []string{"file"}, Parallel: true, Needs: m.on,
 		// The pages the index holds are searched in memory; those it does
 		// not are read from the file for at most ScanTime (all of a book

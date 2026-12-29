@@ -27,7 +27,7 @@ var askKinds = []string{formsvc.KindShort, formsvc.KindLong, formsvc.KindNumber,
 
 // questionsParam is the questions' schema, shared by make_form and
 // add_questions.
-const questionsParam = `"questions":{"type":"array","maxItems":50,"items":{"type":"object","properties":{"title":{"type":"string"},` +
+var questionsParam = `"questions":{"type":"array","maxItems":` + strconv.Itoa(maxQuestions) + `,"items":{"type":"object","properties":{"title":{"type":"string"},` +
 	`"kind":{"type":"string"},"choices":{"type":"array","items":{"type":"string"}},"required":{"type":"boolean"},"help":{"type":"string"}},"required":["title","kind"]}}`
 
 // kindsLine is what the descriptions say of the kinds.
@@ -201,8 +201,8 @@ func questions(c *tool.Call, have formsvc.Body) ([]formsvc.Question, error) {
 	if err := decode(c.Args, "questions", "a list of {title, kind, choices, required, help}", &given); err != nil {
 		return nil, err
 	}
-	if len(given) == 0 || len(given) > 50 {
-		return nil, tool.Refuse("give 1 to 50 questions")
+	if len(given) == 0 || len(given) > maxQuestions {
+		return nil, tool.Refuse(fmt.Sprintf("give 1 to %d questions", maxQuestions))
 	}
 	used := map[string]bool{}
 	for _, q := range have.Questions() {

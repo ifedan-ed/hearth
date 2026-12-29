@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,7 +55,7 @@ func (m module) workbook() *tool.Tool {
 		Description: "Make an Excel workbook (.xlsx) and save it in the person's Copilot folder, or folder if they named one: sheets of rows, " +
 			"the first row each sheet's header. A cell is a number, text, or a formula starting with = (=SUM(B2:B9), =B2*C2), worked out when opened. " +
 			"At most 10 sheets and 5,000 cells.",
-		Params: `{"type":"object","properties":{"title":{"type":"string"},"folder":{"type":"string"},"sheets":{"type":"array","maxItems":10,"items":{"type":"object",` +
+		Params: `{"type":"object","properties":{"title":{"type":"string"},"folder":{"type":"string"},"sheets":{"type":"array","maxItems":` + strconv.Itoa(maxSheets) + `,"items":{"type":"object",` +
 			`"properties":{"name":{"type":"string"},"rows":{"type":"array","items":{"type":"array","items":{}}}},"required":["rows"]}}},"required":["title","sheets"]}`,
 		Access:  access,
 		Cites:   []string{"file"},

@@ -165,7 +165,7 @@ func (m module) makeTable() *tool.Tool {
 		Title:       "Make a table",
 		Kind:        tool.Action,
 		Description: "Make a new table in Tables with its columns. The first text column holds each row's title. kind: " + strings.Join(setKinds, ", ") + "; choices for choice and multichoice.",
-		Params: `{"type":"object","properties":{"title":{"type":"string"},"columns":{"type":"array","maxItems":30,"items":{"type":"object","properties":{` +
+		Params: `{"type":"object","properties":{"title":{"type":"string"},"columns":{"type":"array","maxItems":` + strconv.Itoa(maxColumns) + `,"items":{"type":"object","properties":{` +
 			`"title":{"type":"string"},"kind":{"type":"string"},"choices":{"type":"array","items":{"type":"string"}}},"required":["title","kind"]}}},"required":["title","columns"]}`,
 		Access: tool.Access{Area: "tables", Check: "tablessvc.Service.Create as the person (members only, not guests): a new table of theirs, its maker with full control"},
 		Needs:  m.tablesOn, Timeout: 30 * time.Second, MaxResult: 1000,
@@ -214,8 +214,8 @@ func planTable(c *tool.Call) (string, []newColumn, error) {
 	if err := decode(c.Args, "columns", "a list of {title, kind, choices}", &cs); err != nil {
 		return "", nil, err
 	}
-	if len(cs) == 0 || len(cs) > 30 {
-		return "", nil, tool.Refuse("give 1 to 30 columns")
+	if len(cs) == 0 || len(cs) > maxColumns {
+		return "", nil, tool.Refuse(fmt.Sprintf("give 1 to %d columns", maxColumns))
 	}
 	seen := map[string]bool{}
 	for i := range cs {
@@ -271,7 +271,7 @@ func (m module) addRows() *tool.Tool {
 		Title:       "Add rows",
 		Kind:        tool.Action,
 		Description: "Add rows to a table: each row an object of values by column title.",
-		Params: `{"type":"object","properties":{"table":{"type":"string"},"rows":{"type":"array","maxItems":200,"items":{"type":"object"}}},` +
+		Params: `{"type":"object","properties":{"table":{"type":"string"},"rows":{"type":"array","maxItems":` + strconv.Itoa(maxChange) + `,"items":{"type":"object"}}},` +
 			`"required":["table","rows"]}`,
 		Access: tableAccess, Needs: m.tablesOn, Timeout: 30 * time.Second, MaxResult: 1000,
 		Label: func(a tool.Args) string { return "Adding rows to " + a.Str("table") },
@@ -349,7 +349,7 @@ func (m module) changeRows() *tool.Tool {
 		Title:       "Change rows",
 		Kind:        tool.Action,
 		Description: "Change values of rows of a table (row numbers from read_table): only the values given change.",
-		Params: `{"type":"object","properties":{"table":{"type":"string"},"changes":{"type":"array","maxItems":200,"items":{"type":"object","properties":{` +
+		Params: `{"type":"object","properties":{"table":{"type":"string"},"changes":{"type":"array","maxItems":` + strconv.Itoa(maxChange) + `,"items":{"type":"object","properties":{` +
 			`"row":{"type":"integer"},"values":{"type":"object"}},"required":["row","values"]}}},"required":["table","changes"]}`,
 		Access: tableAccess, Needs: m.tablesOn, Timeout: 30 * time.Second, MaxResult: 1000,
 		Label: func(a tool.Args) string { return "Changing rows of " + a.Str("table") },

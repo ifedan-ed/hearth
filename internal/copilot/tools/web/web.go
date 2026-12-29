@@ -83,7 +83,7 @@ func (m module) search() *tool.Tool {
 		Name:        "web_search",
 		Title:       "Search the web",
 		Description: "Search the web. Returns numbered sources with a snippet each; read the useful ones with web_read before relying on them.",
-		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":10}},"required":["query"]}`,
+		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(maxResults) + `}},"required":["query"]}`,
 		Access:      access, Cites: []string{"web"}, Parallel: true, Needs: m.on, Setting: Setting,
 		Timeout: 20 * time.Second, MaxResult: 8000,
 		Label: func(a tool.Args) string { return "Searching the web for " + a.Str("query") },
@@ -158,7 +158,7 @@ func (m module) read() *tool.Tool {
 		Description: fmt.Sprintf("Read up to %d web pages (or PDFs) by their addresses, side by side. Returns their main text as numbered sources. "+
 			"Give addresses exactly as the person wrote them or as web_search listed them: those are read at once. "+
 			"Any other address is shown to the person to confirm first, so search rather than guess one.", maxPages),
-		Params: `{"type":"object","properties":{"urls":{"type":"array","items":{"type":"string"},"maxItems":5}},"required":["urls"]}`,
+		Params: `{"type":"object","properties":{"urls":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxPages) + `}},"required":["urls"]}`,
 		Access: access, Cites: []string{"web"}, Parallel: true, Needs: m.on,
 		Hold: hold,
 		// Pages are fetched side by side, each within webread.Timeout.

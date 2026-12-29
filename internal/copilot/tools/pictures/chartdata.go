@@ -51,9 +51,9 @@ var dataCharts = []string{"bar_chart", "line_chart", "area_chart", "scatter_char
 var chartDataParams = `{"type":"object","properties":{"path":{"type":"string","description":"A .csv, .tsv, .xlsx or .ods file"},"sheet":{"type":"string","description":"A workbook's sheet, by name or number (the first with data by default)"},` +
 	`"type":{"type":"string","enum":["bar_chart","line_chart","area_chart","scatter_chart"]},` +
 	`"x":{"type":"string","description":"The column along the bottom: categories for a bar chart, numbers otherwise"},` +
-	`"y":{"type":"array","items":{"type":"string"},"maxItems":6,"description":"The columns of numbers drawn (not needed to count rows)"},` +
+	`"y":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxSeries) + `,"description":"The columns of numbers drawn (not needed to count rows)"},` +
 	`"combine":{"type":"string","enum":["none","sum","mean","count"],"description":"Rows with the same x: none (each x once), sum, mean, or count (bars)"},` +
-	`"top":{"type":"integer","minimum":1,"maximum":40,"description":"Bar charts: only the largest N"},` +
+	`"top":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(maxCategories) + `,"description":"Bar charts: only the largest N"},` +
 	`"title":{"type":"string"},"alt":{"type":"string"},"caption":{"type":"string"}},"required":["path","type","x","title"]}`
 
 func (m module) chartData() *tool.Tool {

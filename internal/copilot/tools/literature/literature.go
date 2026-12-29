@@ -153,7 +153,7 @@ func (m module) pubmedSearch() *tool.Tool {
 		Title: "Search PubMed",
 		Description: "Search PubMed (its query syntax works: [ti], [au], [mh], AND, OR). Optional years, publication types " +
 			`("Review", "Systematic Review", "Meta-Analysis", "Randomized Controlled Trial", "Guideline"), free full text only, sort by date.`,
-		Params: `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20},` +
+		Params: `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(maxResults) + `},` +
 			`"from_year":{"type":"integer"},"to_year":{"type":"integer"},"types":{"type":"array","items":{"type":"string"}},` +
 			`"free_full_text":{"type":"boolean"},"sort":{"type":"string","enum":["relevance","date"]}},"required":["query"]}`,
 		Access: access, Cites: []string{"paper"}, Parallel: true, Needs: m.pubmed,
@@ -293,7 +293,7 @@ func (m module) arxivSearch() *tool.Tool {
 		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Search arXiv",
 		Description: "Search arXiv (physics, mathematics, computer science, quantitative biology and more). Returns numbered papers with abstracts.",
-		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]}`,
+		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(maxResults) + `}},"required":["query"]}`,
 		Access:      access, Cites: []string{"paper"}, Parallel: true, Needs: m.open,
 		// arXiv is paced at one request every three seconds.
 		Timeout: 45 * time.Second, MaxResult: 14000,
@@ -310,7 +310,7 @@ func (m module) preprintSearch() *tool.Tool {
 		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Search preprints",
 		Description: "Search preprint servers (medRxiv, bioRxiv, Research Square, SSRN and others, through Europe PMC). Returns numbered papers with abstracts.",
-		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]}`,
+		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(maxResults) + `}},"required":["query"]}`,
 		Access:      access, Cites: []string{"paper"}, Parallel: true, Needs: m.open,
 		Timeout: 30 * time.Second, MaxResult: 14000,
 		Label: func(a tool.Args) string { return "Searching preprints for " + a.Str("query") },
@@ -456,7 +456,7 @@ func (m module) searchLibrary() *tool.Tool {
 		Description: "Search the person's own References libraries (their papers and books) by words: title, authors, journal, year, DOI or PMID. " +
 			"collection: only that one (name or path), subcollections too when asked.",
 		Params: `{"type":"object","properties":{"query":{"type":"string"},"collection":{"type":"string"},"subcollections":{"type":"boolean"},` +
-			`"library":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}}}`,
+			`"library":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(maxResults) + `}}}`,
 		Access: refsAccess("the libraries they may read"),
 		Cites:  []string{"paper"}, Parallel: true, Needs: func() bool { return m.References != nil },
 		Timeout: 15 * time.Second, MaxResult: 8000,
@@ -559,7 +559,7 @@ func (m module) save() *tool.Tool {
 		Kind:  tool.Action,
 		Description: "Save papers to the person's References by their DOIs, PMIDs, PMCIDs or arXiv numbers (from a search). " +
 			"library: a team's library by name; their own when left out. collection: name or path, optional. Papers already there are not added twice.",
-		Params: `{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"maxItems":100},"library":{"type":"string"},` +
+		Params: `{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxRecords) + `},"library":{"type":"string"},` +
 			`"collection":{"type":"string"}},"required":["ids"]}`,
 		Access: refsAccess("edit right in the library chosen"),
 		Needs:  func() bool { return m.References != nil && m.pubmed() },
@@ -657,8 +657,8 @@ func (m module) saving(ctx context.Context, c *tool.Call) (place, []string, []st
 	if len(known)+len(arxiv) == 0 {
 		return to, nil, nil, tool.Refuse("ids names no paper")
 	}
-	if len(known)+len(arxiv) > 100 {
-		return to, nil, nil, tool.Refuse("at most 100 papers at once")
+	if len(known)+len(arxiv) > maxRecords {
+		return to, nil, nil, tool.Refuse(fmt.Sprintf("at most %d papers at once", maxRecords))
 	}
 	return to, known, arxiv, nil
 }

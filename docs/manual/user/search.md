@@ -14,6 +14,10 @@ finds only what you are allowed to see at that moment.
    Tasks and so on, with how many were found.
 3. Use the arrow keys and Enter, or click a result, to open it in its
    app. Escape closes the results.
+4. To open a result in a new tab, right-click it and choose the browser's
+   own entry, or hold Ctrl (Cmd on a Mac) as you click. A file's
+   right-click menu is the one it has in Files, with Open in new tab,
+   Share, Rename and the rest; on a phone, press and hold the file.
 
 Every result shows its name with your words marked, where it is and when
 it was changed or sent. A result found by the words inside it also shows

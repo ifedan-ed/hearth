@@ -24,6 +24,7 @@ import (
 	"io"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,8 @@ import (
 	"hearth/internal/extract"
 	filesvc "hearth/internal/files"
 	picsvc "hearth/internal/pictures"
+	reportcompose "hearth/internal/reports/compose"
+	"hearth/internal/slides/compose"
 	"hearth/internal/slides/poster"
 	"hearth/internal/slides/spec"
 )
@@ -74,9 +77,9 @@ func (m module) make() *tool.Tool {
 		Kind:        tool.Read,
 		Description: description,
 		Params: `{"type":"object","properties":{"subject":{"type":"string","description":"What it is about, in the person's words"},` +
-			`"slides":{"type":"integer","minimum":3,"maximum":32,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, tone, what to stress"},` +
-			`"theme":{"type":"string","enum":[` + themes + `],"description":"Only a look the person names; leave out otherwise"},"files":{"type":"array","items":{"type":"string"},"maxItems":10},` +
-			`"pictures":{"type":"array","items":{"type":"string"},"maxItems":12,"description":"Paths of pictures or folders of pictures to show"},` +
+			`"slides":{"type":"integer","minimum":3,"maximum":` + strconv.Itoa(compose.MaxSlides) + `,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, tone, what to stress"},` +
+			`"theme":{"type":"string","enum":[` + themes + `],"description":"Only a look the person names; leave out otherwise"},"files":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxFiles) + `},` +
+			`"pictures":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxPictures) + `,"description":"Paths of pictures or folders of pictures to show"},` +
 			`"from_answer":{"type":"boolean","description":"Make it from your last answer"}},"required":["subject"]}`,
 		Access: tool.Access{Area: "files", Check: "files.Service as the person: read on each file and picture named, list on a folder of pictures (end-to-end folders refused); " +
 			"the chat's own answer and sources"},
@@ -169,8 +172,8 @@ func (m module) report() *tool.Tool {
 		Kind:        tool.Read,
 		Description: reportDescription,
 		Params: `{"type":"object","properties":{"subject":{"type":"string","description":"What it is about, in the person's words"},` +
-			`"sections":{"type":"integer","minimum":1,"maximum":20,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, tone, what to stress"},` +
-			`"files":{"type":"array","items":{"type":"string"},"maxItems":10},"pictures":{"type":"array","items":{"type":"string"},"maxItems":12,"description":"Paths of pictures or folders of pictures to show"},` +
+			`"sections":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(reportcompose.MaxSections) + `,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, tone, what to stress"},` +
+			`"files":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxFiles) + `},"pictures":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxPictures) + `,"description":"Paths of pictures or folders of pictures to show"},` +
 			`"from_answer":{"type":"boolean","description":"Make it from your last answer"}},"required":["subject"]}`,
 		Access: tool.Access{Area: "files", Check: "files.Service as the person: read on each file and picture named, list on a folder of pictures (end-to-end folders refused); " +
 			"the chat's own answer and sources"},
@@ -219,7 +222,7 @@ func (m module) revise() *tool.Tool {
 		Kind:        tool.Read,
 		Description: reviseDescription,
 		Params: `{"type":"object","properties":{"presentation":{"type":"string"},"action":{"type":"string","enum":["redo","add","remove","picture","outline"]},` +
-			`"slide":{"type":"integer","minimum":0,"maximum":32},"request":{"type":"string","description":"What to change, in the person's words"},` +
+			`"slide":{"type":"integer","minimum":0,"maximum":` + strconv.Itoa(compose.MaxSlides) + `},"request":{"type":"string","description":"What to change, in the person's words"},` +
 			`"picture_prompt":{"type":"string","maxLength":4000},"change_picture":{"type":"boolean"},"picture_path":{"type":"string"}},"required":["action"]}`,
 		Access: tool.Access{Area: "files", Check: "the chat's own presentation, made, of the person; a picture named read as the person through files.Service (end-to-end folders refused)"},
 		Needs:  func() bool { return m.Files != nil },
@@ -350,10 +353,10 @@ func (m module) infographic() *tool.Tool {
 		Kind:        tool.Read,
 		Description: infographicDescription,
 		Params: `{"type":"object","properties":{"subject":{"type":"string","description":"What it is about, in the person's words"},` +
-			`"sections":{"type":"integer","minimum":2,"maximum":6,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, what to stress"},` +
+			`"sections":{"type":"integer","minimum":` + strconv.Itoa(poster.MinSections) + `,"maximum":` + strconv.Itoa(poster.MaxSections) + `,"description":"Only a number the person names"},"notes":{"type":"string","description":"Audience, what to stress"},` +
 			`"style":{"type":"string","enum":["` + strings.Join(poster.Styles(), `","`) + `"],"description":"Only a look the person names"},` +
 			`"orientation":{"type":"string","enum":["landscape","portrait","square"]},` +
-			`"files":{"type":"array","items":{"type":"string"},"maxItems":10},"from_answer":{"type":"boolean","description":"Make it from your last answer"}},"required":["subject"]}`,
+			`"files":{"type":"array","items":{"type":"string"},"maxItems":` + strconv.Itoa(maxFiles) + `},"from_answer":{"type":"boolean","description":"Make it from your last answer"}},"required":["subject"]}`,
 		Access:  tool.Access{Area: "files", Check: "files.Service as the person: read on each file named; the chat's own answer and sources"},
 		Cites:   []string{"file"},
 		Needs:   func() bool { return m.Files != nil },

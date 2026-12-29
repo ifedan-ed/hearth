@@ -14,8 +14,8 @@ import { AppFrame } from '../../ui/layout'
 import { Pager, usePage } from '../../ui/pager'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
 import { FileRow, useFileMenu, type FileMenu } from '../files/filemenu'
-import { placeOf, routeOf } from '../files/paths'
 import { contents, inContents } from './contents'
+import { fileOf, follow } from './files'
 import { isSince, keyOf, kindsOf, sinceOf, useFound, whens, type Found } from './found'
 import { recentSearches, remember } from './recent'
 import { countOf, instead, missing, notesOf, Result } from './Result'
@@ -24,8 +24,7 @@ import './search.css'
 // PAGE is how many results a page of one kind has.
 const PAGE = 20
 
-// A file found has Files' own menu (files/filemenu.tsx). The search is not
-// asked again after its work: the rows follow what was done (follow).
+// A file found has Files' own menu (files.ts).
 const Menu = createContext<FileMenu | null>(null)
 const nothing = () => {}
 
@@ -252,29 +251,14 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
   )
 }
 
-// ALL stands for every answer of the page's searches: what the menu did to
-// a file holds for its row in each of them.
-const ALL = {}
-
-// follow is a file's result as the menu has left the file: under its new
-// name or folder, or gone.
-function follow(menu: FileMenu, r: SearchResult, id: number): SearchResult[] {
-  return menu.fix([{ id, name: r.title, path: '' }], ALL).map((it) => (it.path ? { ...r, title: it.name, href: routeOf(it.path), sub: placeOf(it.path) } : r))
-}
-
-const fileOf = (r: SearchResult) => (r.key?.startsWith('file ') ? Number(r.key.slice(5)) : 0)
-
 // List is rows of links: Tab and Enter reach and open each.
 function List({ items, term, kind, ref }: { items: SearchResult[]; term: string; kind?: (r: SearchResult) => string; ref?: React.Ref<HTMLUListElement> }) {
   const menu = useContext(Menu)!
   return (
     <ul className="list search-list" ref={ref}>
-      {items.flatMap((was) => {
-        const id = fileOf(was)
-        return (id ? follow(menu, was, id) : [was]).map((r) => {
-          const link = <Link href={r.href} className="list-main"><Result r={r} term={term} kind={kind?.(r)} /></Link>
-          return id ? <FileRow key={keyOf(r)} menu={menu} file={{ id, name: r.title }}>{link}</FileRow> : <li key={keyOf(r)}>{link}</li>
-        })
+      {items.flatMap((was) => follow(menu, was)).map((r) => {
+        const id = fileOf(r), link = <Link href={r.href} className="list-main"><Result r={r} term={term} kind={kind?.(r)} /></Link>
+        return id ? <FileRow key={keyOf(r)} menu={menu} file={{ id, name: r.title }}>{link}</FileRow> : <li key={keyOf(r)}>{link}</li>
       })}
     </ul>
   )
