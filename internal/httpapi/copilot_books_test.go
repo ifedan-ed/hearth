@@ -83,6 +83,11 @@ func TestCopilotBooks(t *testing.T) {
 		t.Fatalf("find_in_book, best first:\n%s", got)
 	}
 	links := sourceLinks(tr)
+	// Only its pages are numbered: a citation of the book as a whole would
+	// open it at its start.
+	if l, ok := links["Long book.pdf"]; ok {
+		t.Fatalf("the book itself is numbered: %s", l)
+	}
 	if links["Page 777 · Long book.pdf"] != fmt.Sprintf("/reader/%d?page=777", pdfID) {
 		t.Fatalf("page source: %v", links)
 	}

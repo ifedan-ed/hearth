@@ -236,6 +236,11 @@ func (m module) cite(ctx context.Context, c *tool.Call, b book, pages int) (stri
 	if err != nil {
 		return "", err
 	}
+	return fmt.Sprintf("[%d] %s", num, b.line(pages)), nil
+}
+
+// line names the book: its file, kind, length and path.
+func (b book) line(pages int) string {
 	what := "EPUB book"
 	if b.kind == reader.KindPDF {
 		what = "PDF"
@@ -243,7 +248,14 @@ func (m module) cite(ctx context.Context, c *tool.Call, b book, pages int) (stri
 			what += ", " + thousands(pages) + " pages"
 		}
 	}
-	return fmt.Sprintf("[%d] %s (%s, %s)", num, b.node.Name, what, b.node.Path), nil
+	return fmt.Sprintf("%s (%s, %s)", b.node.Name, what, b.node.Path)
+}
+
+// passagesHead comes before passages and pages. The book has no number
+// here: an answer that cited it as a whole opened it at its start (run
+// 2039), not at the page the fact is from.
+func (b book) passagesHead(pages int) string {
+	return b.line(pages) + "\nCite each fact by the number in front of its passage or page below: it opens there. A number an earlier result gave the whole book opens only its start, so do not cite that.\n"
 }
 
 // Sources' titles name the place first ("Page 19 · Long book.pdf"): a
@@ -321,12 +333,8 @@ func (m module) runFind(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	if b.kind == reader.KindPDF {
 		return m.findPDF(ctx, c, b, q, limit)
 	}
-	head, err := m.cite(ctx, c, b, 0)
-	if err != nil {
-		return tool.Result{}, err
-	}
 	var out strings.Builder
-	out.WriteString(head + "\n")
+	out.WriteString(b.passagesHead(0))
 	shown := 0
 	// An EPUB: its own chapters, every one, in the book's order. A book
 	// is searched for the words as one phrase; quotes are not part of it.
@@ -435,12 +443,8 @@ func (m module) findPDF(ctx context.Context, c *tool.Call, b book, q string, lim
 	if indexed.Last() == 0 && read == nil {
 		return tool.Result{}, tool.Refuse("searching inside PDFs is not set up on this server")
 	}
-	head, err := m.cite(ctx, c, b, total)
-	if err != nil {
-		return tool.Result{}, err
-	}
 	var out strings.Builder
-	out.WriteString(head + "\n")
+	out.WriteString(b.passagesHead(total))
 	reached := indexed.Last()
 	found := indexed.Find(q, limit)
 	if read != nil {
@@ -786,12 +790,8 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	if total > 0 && from > total {
 		return tool.Result{}, tool.Refuse(fmt.Sprintf("the PDF has %d pages", total))
 	}
-	head, err := m.cite(ctx, c, b, total)
-	if err != nil {
-		return tool.Result{}, err
-	}
 	var out strings.Builder
-	out.WriteString(head + "\n")
+	out.WriteString(b.passagesHead(total))
 	last, chars := from-1, 0
 	var refs []tool.PagePicture
 	for _, p := range pages {
@@ -944,10 +944,6 @@ func (m module) readSection(ctx context.Context, c *tool.Call, b book) (tool.Res
 	if part > parts {
 		return tool.Result{}, tool.Refuse(fmt.Sprintf("it has %d parts", parts))
 	}
-	head, err := m.cite(ctx, c, b, 0)
-	if err != nil {
-		return tool.Result{}, err
-	}
 	n, err := cite()
 	if err != nil {
 		return tool.Result{}, err
@@ -960,7 +956,7 @@ func (m module) readSection(ctx context.Context, c *tool.Call, b book) (tool.Res
 		where += fmt.Sprintf(", part %d of %d", part, parts)
 		note += fmt.Sprintf(", part %d of %d", part, parts)
 	}
-	return tool.Result{Text: fmt.Sprintf("%s\n\n[%d] %s:\n%s\n", head, n, where, chunk), Note: note}, nil
+	return tool.Result{Text: fmt.Sprintf("%s\n[%d] %s:\n%s\n", b.passagesHead(0), n, where, chunk), Note: note}, nil
 }
 
 func (m module) contents() *tool.Tool {
