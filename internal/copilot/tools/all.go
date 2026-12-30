@@ -134,7 +134,7 @@ func All(d Deps) []tool.Module {
 	if d.LLM != nil {
 		pics.Sees = d.LLM
 	}
-	fd := files.Deps{Files: d.Files, Extract: d.Extract, Sharing: files.Sharing{Shares: d.Shares, Users: d.Users}, Log: d.Log}
+	fd := files.Deps{Files: d.Files, Extract: d.Extract, Sharing: files.Sharing{Shares: d.Shares, Users: d.Users}, PDF: d.PDFPages, Log: d.Log}
 	md := mail.Deps{Mail: d.Mail, Files: d.Files}
 	pd := pim.Deps{PIM: d.PIM, Sched: d.Sched}
 	gd := pictures.Deps{Files: d.Files, Pictures: d.Pictures, Engine: d.Images, LLM: d.LLM}

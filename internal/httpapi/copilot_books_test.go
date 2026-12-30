@@ -128,6 +128,14 @@ func TestCopilotBooks(t *testing.T) {
 		t.Fatalf("read_file, part 2:\n%.600s", got)
 	}
 
+	// Every part says how long the PDF is and that read_file stops early.
+	for part := 1; part <= 2; part++ {
+		_, got = e.toolTurn(dan, 0, "read_file", map[string]any{"path": "/Books/Long book.pdf", "part": part})
+		if !strings.Contains(got, "(This PDF has 1000 pages; this text is only its first 200. find_in_book") {
+			t.Fatalf("read_file, part %d does not say the PDF goes on:\n%.800s", part, got)
+		}
+	}
+
 	// The outline: chapter 8 is pages 701 to 800.
 	_, got = e.toolTurn(dan, chat, "book_contents", map[string]any{"path": "/Books/Long book.pdf"})
 	if !strings.Contains(got, "1 000 pages") || !strings.Contains(got, "Chapter 8 (pages 701 to 800)") || !strings.Contains(got, "Chapter 10 (pages 901 to 1000)") {

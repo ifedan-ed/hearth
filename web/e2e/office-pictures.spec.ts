@@ -186,7 +186,7 @@ test('a link\'s visitor who may edit has no Files to pick from', async ({ page, 
 })
 
 test('a picture from Hearth in the phone editor', async ({ page, baseURL }, info) => {
-  test.skip(info.project.name === 'desktop', 'the phone editor')
+  test.skip(info.project.name.startsWith('desktop'), 'the phone editor')
   const who = unique(info, 'ofpp')
   await makeUser(baseURL!, who)
   const api = await session(baseURL!, who)

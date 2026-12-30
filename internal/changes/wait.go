@@ -218,7 +218,7 @@ func (f *Feed) hasChanges(ctx context.Context, q *store.Queries, v *view, m *mou
 	if len(gs) > probeMarkers {
 		return true, nil
 	}
-	gone, err := goneFor(ctx, q, m, v.roots[m.key], gs)
+	gone, _, err := goneFor(ctx, q, m, v.roots[m.key], gs)
 	return len(gone) > 0, err
 }
 

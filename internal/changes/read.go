@@ -90,7 +90,9 @@ func checkCursor(c cursor, h store.FsFeedHead) error {
 // page's cursor is never beyond a number the page may have missed.
 //
 // A page that ends before the head also carries the folders above its
-// entries that the client would only be told of after it (foldersAhead).
+// entries that the client would only be told of after it, and the entries
+// that moved inside the mount before its end and changed again after it
+// (foldersAhead).
 func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText string, limit int) (ChangesPage, error) {
 	limit = clampLimit(limit)
 	var page ChangesPage
@@ -144,7 +146,7 @@ func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText st
 		if err != nil {
 			return err
 		}
-		gone, err := goneFor(ctx, q, m, v.roots[m.key], markers)
+		gone, stayed, err := goneFor(ctx, q, m, v.roots[m.key], markers)
 		if err != nil {
 			return err
 		}
@@ -201,7 +203,13 @@ func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText st
 		if !page.More {
 			return nil
 		}
-		ahead, err := foldersAhead(ctx, q, m.key, m.rootPath, entries[:i], upto, 0)
+		var moved []store.FsEntry
+		for n := range markers[:j] {
+			if e, ok := stayed[n]; ok && e.ChangeSeq > upto {
+				moved = append(moved, e)
+			}
+		}
+		ahead, err := foldersAhead(ctx, q, m.key, m.rootPath, entries[:i], moved, upto, 0)
 		if err != nil {
 			return err
 		}
@@ -210,7 +218,7 @@ func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText st
 		}
 		for _, e := range ahead {
 			// As it is now, but numbered with the page's end: every later
-			// change of the folder, a marker or its own upsert, counts as
+			// change of the entry, a marker or its own upsert, counts as
 			// newer (docs/sync-api.md 6.3).
 			up := entryOf(e, m.rootID, true, crypt)
 			up.Seq = upto
@@ -232,17 +240,30 @@ func (f *Feed) Changes(ctx context.Context, u files.User, mountID, cursorText st
 // page is read, the entry's folder never comes, and the one marker names
 // a folder the client cannot connect with the entry: the entry stays with
 // the client for good.
-func foldersAhead(ctx context.Context, q *store.Queries, key, root string, entries []store.FsEntry, upto, afterID int64) ([]store.FsEntry, error) {
+//
+// It gives the entries in moved too, with the folders above them: those
+// whose move inside the mount the page passes, but whose own number is
+// after its end because they changed again. The client holds such an entry
+// at its old place; if the folder it moved into leaves before the next
+// page is read, that folder's marker does not reach it there, the move's
+// marker is behind the cursor, and it would stay for good too.
+func foldersAhead(ctx context.Context, q *store.Queries, key, root string, entries, moved []store.FsEntry, upto, afterID int64) ([]store.FsEntry, error) {
 	seen := map[string]bool{}
 	paths := []string{}
-	for _, e := range entries {
-		if e.Path == root {
-			continue
-		}
-		for p := storage.Parent(e.Path); p != root && !seen[p]; p = storage.Parent(p) {
+	// add takes p and the folders above it, below root.
+	add := func(p string) {
+		for ; p != root && !seen[p]; p = storage.Parent(p) {
 			seen[p] = true
 			paths = append(paths, p)
 		}
+	}
+	for _, e := range entries {
+		if e.Path != root {
+			add(storage.Parent(e.Path))
+		}
+	}
+	for _, e := range moved {
+		add(e.Path)
 	}
 	if len(paths) == 0 {
 		return nil, nil
@@ -350,7 +371,7 @@ func (f *Feed) Tree(ctx context.Context, u files.User, mountID, rootID, pageText
 		more, last := len(rows) == limit, int64(0)
 		if more {
 			last = rows[len(rows)-1].ID
-			ahead, err := foldersAhead(ctx, q, m.key, re.Path, rows, -1, last)
+			ahead, err := foldersAhead(ctx, q, m.key, re.Path, rows, nil, -1, last)
 			if err != nil {
 				return err
 			}

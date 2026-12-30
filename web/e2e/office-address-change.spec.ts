@@ -225,7 +225,7 @@ for (const mode of ['none', 'tag'] as Mode[]) {
       const controlled = shown && await worker(page)
       await page.waitForTimeout(1500)
       const asked = s.taken()
-      return { shown, controlled, pageAsked: editorPage(asked), asked: asked.length, ms }
+      return { shown, controlled, pageAsked: editorPage(asked), asked: asked.length, files: asked.slice(0, 3), ms }
     }
     try {
       // Office used under the old address until the browser keeps the

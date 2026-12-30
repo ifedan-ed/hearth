@@ -226,8 +226,12 @@ func inMount(chain []int64, root int64, roots map[int64]bool) bool {
 // where it was before the move, and no other change of the file is left
 // to tell it. It reads the present rows of those entries in the page's
 // snapshot.
-func goneFor(ctx context.Context, q *store.Queries, m *mountView, roots map[int64]bool, markers []store.FsGone) (map[int]bool, error) {
-	out := map[int]bool{}
+//
+// stayed is the present row of each entry, by marker, that moved inside
+// the mount and is still in it: a page that ends before the entry's own
+// number tells the client of it all the same (Changes).
+func goneFor(ctx context.Context, q *store.Queries, m *mountView, roots map[int64]bool, markers []store.FsGone) (out map[int]bool, stayed map[int]store.FsEntry, err error) {
+	out, stayed = map[int]bool{}, map[int]store.FsEntry{}
 	var inside []int64
 	for i, g := range markers {
 		if !inMount(g.BeforeChain, m.rootID, roots) {
@@ -240,20 +244,27 @@ func goneFor(ctx context.Context, q *store.Queries, m *mountView, roots map[int6
 		inside = append(inside, g.EntryID)
 	}
 	if len(inside) == 0 {
-		return out, nil
+		return out, stayed, nil
 	}
 	rows, err := q.EntriesByIDs(ctx, inside)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	here := make(map[int64]bool, len(rows))
+	here := make(map[int64]store.FsEntry, len(rows))
 	for _, e := range rows {
-		here[e.ID] = e.StorageKey == m.key && m.holds(e.Path)
+		if e.StorageKey == m.key && m.holds(e.Path) {
+			here[e.ID] = e
+		}
 	}
 	for i, g := range markers {
-		if !out[i] && inMount(g.BeforeChain, m.rootID, roots) && !here[g.EntryID] {
+		if out[i] || !inMount(g.BeforeChain, m.rootID, roots) {
+			continue
+		}
+		if e, ok := here[g.EntryID]; ok {
+			stayed[i] = e
+		} else {
 			out[i] = true
 		}
 	}
-	return out, nil
+	return out, stayed, nil
 }

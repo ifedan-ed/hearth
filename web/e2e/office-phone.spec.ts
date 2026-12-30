@@ -282,6 +282,62 @@ test('on a phone each kind of file is edited, formatted, saved and seen again', 
   }
 })
 
+// Two quick taps on a cell open it for typing, as a double click does; one
+// tap only chooses it. Safari on an iPhone sends no dblclick to a page in a
+// frame, and on Android the cell opened without the keyboard, so the engine
+// counts the taps itself on both (Hearth Office change 31).
+test('on a phone two quick taps open a cell for typing', async ({ page, baseURL }, info) => {
+  test.skip(!/phone/.test(info.project.name), 'two taps are for phones')
+  const who = unique(info, 'ofd')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  try {
+    await signIn(page, who, password)
+    await signedIn(page)
+    const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'spreadsheet', name: 'Taps' })
+    await page.goto('/office/' + doc.id)
+    await loaded(page)
+    const ed = await phoneEditor(page)
+    // The engine's own word that a cell was opened.
+    await ed.evaluate(() => {
+      const w = window as unknown as { opened: number; Asc: { editor: { asc_registerCallback: (n: string, f: (s: number) => void) => void } } }
+      w.opened = 0
+      w.Asc.editor.asc_registerCallback('asc_onEditCell', (s) => { if (s === 1) w.opened++ })
+    })
+    const opened = () => ed.evaluate(() => (window as unknown as { opened: number }).opened)
+
+    // One tap, and one on each of two cells, open nothing.
+    await tapAt(page, 0.5, 0.3)
+    await page.waitForTimeout(900)
+    await tapAt(page, 0.5, 0.5)
+    await page.waitForTimeout(120)
+    await tapAt(page, 0.5, 0.6)
+    await page.waitForTimeout(900)
+    expect(await opened(), 'single taps').toBe(0)
+
+    await tapAt(page, 0.5, 0.4, true)
+    await expect.poll(opened, 'two taps on one cell').toBe(1)
+    await page.waitForTimeout(800)
+    await page.keyboard.type('Tapped', { delay: 25 })
+
+    // Left by a tap elsewhere and opened again: the cell's own editor now lies
+    // under the finger, and the keys must go to the cell all the same.
+    await tapAt(page, 0.5, 0.6)
+    await page.waitForTimeout(900)
+    await tapAt(page, 0.5, 0.4, true)
+    await expect.poll(opened, 'two taps on it again').toBe(2)
+    await page.waitForTimeout(800)
+    await page.keyboard.type(' twice', { delay: 25 })
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: 'Back to files' }).click()
+    await expect(page.locator('.office-stage')).toHaveCount(0)
+    expect(await until(async () => zipPart(await api.bytes('/Taps.xlsx'), 'xl/sharedStrings.xml').includes('Tapped twice'), 90_000), 'saved').toBe(true)
+  } finally {
+    await api.ctx.dispose()
+  }
+})
+
 // Typing after the formatting sheet, in each kind of file: type, open the
 // formatting sheet, close it, tap back into the text, type again. The
 // phone editors turned their keys off when a sheet opened and never on

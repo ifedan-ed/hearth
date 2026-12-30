@@ -17,9 +17,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Frame, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Frame, type LaunchOptions, type Page, type TestInfo } from '@playwright/test'
 import { adminPassword, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 import { dismiss, docText, editor, loaded, session, until } from './office-helpers'
+
+type Use<T> = (v: T) => Promise<void>
 
 test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engines (scripts/office-engines.sh up)')
 test.skip(({ isMobile }) => isMobile, 'the toolbar tabs are the desktop editors\'')
@@ -27,13 +29,14 @@ test.setTimeout(240_000)
 
 // Speech input hears Dictate's recorded sentence through Chromium's fake
 // microphone ("Dear Doctor Adams comma the patient is stable ...").
+// Only Chromium knows these switches; WebKit does not start with them.
 test.use({
-  permissions: ['microphone'],
-  launchOptions: {
+  permissions: [async ({ browserName }: { browserName: string }, use: Use<string[]>) => use(browserName === 'firefox' ? [] : ['microphone']), { scope: 'test' }],
+  launchOptions: [async ({ browserName }: { browserName: string }, use: Use<LaunchOptions>) => use(browserName !== 'chromium' ? {} : {
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
       `--use-file-for-fake-audio-capture=${fileURLToPath(new URL('fixtures/dictate.wav', import.meta.url))}`],
-  },
-})
+  }), { scope: 'worker' }],
+} as never)
 
 const standIn = !!process.env.E2E_COPILOT_STANDIN
 const realModel = !!process.env.E2E_LITELLM_KEY_FILE

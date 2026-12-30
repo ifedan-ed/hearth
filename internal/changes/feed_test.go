@@ -784,6 +784,48 @@ func TestMovedInThenTrashed(t *testing.T) {
 	}
 }
 
+// TestMovedInBetweenPagesThenTrashed: an entry the client holds moves into
+// a folder and changes once more, and a page ends between the two: the
+// page passes the move's number, the entry comes only with its last one.
+// The folder is trashed before the next page. The client must have been
+// told of the move by then, or the folder's marker takes nothing of what
+// it still holds at the old place, for good.
+func TestMovedInBetweenPagesThenTrashed(t *testing.T) {
+	for name, change := range map[string]struct {
+		move, again func(w *world, ada files.User)
+	}{
+		"file": {
+			move:  func(w *world, ada files.User) { w.move(ada, "/f.txt", "/into/f.txt") },
+			again: func(w *world, ada files.User) { w.write(ada, "/into/f.txt", "edited") },
+		},
+		"folder": {
+			move:  func(w *world, ada files.User) { w.move(ada, "/dir", "/into/dir") },
+			again: func(w *world, ada files.User) { w.move(ada, "/into/dir", "/into/named") },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ada := w.user("ada")
+			w.mkdir(ada, "/into")
+			w.write(ada, "/f.txt", "f")
+			w.mkdir(ada, "/dir")
+			w.write(ada, "/dir/x.txt", "x")
+			c := w.client(ada, "home")
+			change.move(w, ada)
+			w.write(ada, "/other.txt", "other") // the page of one ends here
+			change.again(w, ada)
+			if !c.step(1) {
+				t.Fatal("one page of one held every change")
+			}
+			if err := w.files.Delete(w.ctx, ada, "/into", nil); err != nil {
+				t.Fatal(err)
+			}
+			c.catchUp(1)
+			c.check("")
+		})
+	}
+}
+
 // device makes a sync device row for u (as the grant would).
 func (w *world) device(u files.User) int64 {
 	w.t.Helper()

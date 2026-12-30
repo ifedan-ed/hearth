@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"hearth/internal/copilot/tool"
+	"hearth/internal/copilot/tools/books"
 	"hearth/internal/extract"
 	"hearth/internal/fault"
 	filesvc "hearth/internal/files"
@@ -37,7 +38,9 @@ type Deps struct {
 	Files   *filesvc.Service
 	Extract *extract.Extractor
 	Sharing Sharing
-	Log     *slog.Logger
+	// PDF says how many pages a PDF has; may be nil.
+	PDF books.PDF
+	Log *slog.Logger
 }
 
 const (
@@ -253,6 +256,12 @@ func (m module) read() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
+			// What is said of a long PDF heads every part.
+			about := ""
+			if strings.HasPrefix(text, longPDF) {
+				about, text, _ = strings.Cut(text, "\n\n")
+				about = "\n" + about
+			}
 			r := []rune(text)
 			parts := max((len(r)+partSize-1)/partSize, 1)
 			if part > parts {
@@ -263,6 +272,7 @@ func (m module) read() *tool.Tool {
 			if parts > 1 {
 				head += fmt.Sprintf(" — part %d of %d", part, parts)
 			}
+			head += about
 			if strings.TrimSpace(chunk) == "" {
 				chunk = noText(n.Name)
 			} else if n.Mime == "application/pdf" {
@@ -282,6 +292,9 @@ func (m module) read() *tool.Tool {
 		},
 	}
 }
+
+// longPDF begins what is said of a PDF of more pages than are read whole.
+const longPDF = "(This PDF"
 
 // pageLine is the line internal/extract writes before a PDF's page.
 var pageLine = regexp.MustCompile(`(?m)^--- Page (\d+) ---$`)
@@ -517,9 +530,19 @@ func (m module) text(ctx context.Context, p tool.Person, fp string) (filesvc.Nod
 		return n, "", tool.Refuse(n.Name + " could not be read: " + err.Error())
 	}
 	if d.Pages > 0 && d.Pages >= m.Extract.MaxPages() {
-		// A long PDF: only its first pages were read. The book tools
-		// (tools/books) reach the rest.
-		d.Text += fmt.Sprintf("\n\n(Only the first %d pages were read here; the PDF may have more. The books tools search and read every page.)", d.Pages)
+		// Said first: at the end only the last of many parts carried it,
+		// and the pages read here passed for the whole book.
+		has := "may have more pages"
+		if m.PDF != nil {
+			if src, err := books.Source(ctx, m.Files, n.ID); err == nil {
+				if total, _, err := m.PDF.PDFOutline(ctx, src); err == nil && total <= d.Pages {
+					return n, d.Text, nil
+				} else if err == nil {
+					has = fmt.Sprintf("has %d pages", total)
+				}
+			}
+		}
+		d.Text = fmt.Sprintf("%s %s; this text is only its first %d. find_in_book searches the whole PDF, read_pages reads any page.)\n\n%s", longPDF, has, d.Pages, d.Text)
 	}
 	return n, d.Text, nil
 }
