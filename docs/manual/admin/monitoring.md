@@ -6,6 +6,7 @@ Hearth gives you several ways to watch it:
 - health checks for your orchestrator or load balancer;
 - Prometheus metrics;
 - JSON logs without personal content;
+- all of this, with timelines of requests, to any OpenTelemetry receiver;
 - optional error reports;
 - a list of background jobs in Administration;
 - a weekly summary by mail.
@@ -131,6 +132,64 @@ you use for Docker logs.
 
 `LOG_LEVEL` sets the level: `debug`, `info` (the default), `warn` or
 `error`.
+
+## Sending everything to an OpenTelemetry receiver
+
+Hearth can send its logs, errors, metrics and timelines over OpenTelemetry
+(OTLP), the open standard most monitoring tools take. To use another tool
+later, change the address.
+
+Give the web and the jobs containers the address of your receiver, such as
+the OpenTelemetry Collector or Grafana Alloy:
+
+```yaml
+OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+```
+
+Hearth sends over HTTP, usually port 4318. It does not send over gRPC
+(port 4317).
+
+| What | Where it goes | What it holds |
+| --- | --- | --- |
+| Timelines | `/v1/traces` | each request and background job, with its database queries and its calls to Office, LiteLLM, Qdrant, LanguageTool, LibreTranslate, LiveKit, Vaultwarden, the mail server and S3 storage |
+| Logs | `/v1/logs` | the lines of the log, with the timeline each belongs to |
+| Errors | `/v1/logs` | errors of the server and the web app, as log records with `exception.type`, `exception.message` and `exception.stacktrace` |
+| Metrics | `/v1/metrics` | the metrics of `/metrics`, under the same names, once a minute |
+
+- What Hearth sends follows the rules of [the logs](#reading-the-logs).
+  A timeline carries the route template, the query's name, the job's
+  kind, the service's name, the status and the times. It carries no
+  paths, file names, people, searches, statement texts, addresses,
+  headers or error texts.
+- Hearth sends in batches in the background. When the receiver is slow or
+  away, Hearth drops what it cannot hold and writes a warning at most
+  every five minutes. Requests do not wait.
+- Health checks have no timeline. An open event stream has one for its
+  opening only.
+- The log on standard output, `/metrics` and the error reports below work
+  as before beside it.
+
+The web container appears as `hearth` and the jobs container as
+`hearth-jobs`. `OTEL_SERVICE_NAME` changes the name.
+
+To send timelines only, for example straight to Grafana Tempo or Jaeger,
+turn the other two off:
+
+```yaml
+OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+OTEL_LOGS_EXPORTER: none
+OTEL_METRICS_EXPORTER: none
+```
+
+On a busy server, keep a share of the timelines, here one in ten:
+
+```yaml
+OTEL_TRACES_SAMPLER: traceidratio
+OTEL_TRACES_SAMPLER_ARG: "0.1"
+```
+
+> Note: Hearth starts its own timeline for every request and ignores a
+> `traceparent` header sent by a browser or a proxy.
 
 ## Sending error reports
 

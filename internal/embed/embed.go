@@ -23,6 +23,8 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"hearth/internal/telemetry"
 )
 
 // Batch is the most texts one embeddings call holds; the token budget
@@ -50,7 +52,7 @@ type Client struct {
 // New is a client for model through the LiteLLM at baseURL with key, at
 // most concurrency calls at once.
 func New(baseURL, key, model string, concurrency int) *Client {
-	c := &Client{baseURL: baseURL, key: key, model: model, http: &http.Client{Timeout: 120 * time.Second},
+	c := &Client{baseURL: baseURL, key: key, model: model, http: &http.Client{Timeout: 120 * time.Second, Transport: telemetry.Transport("litellm", nil)},
 		sem: make(chan struct{}, max(concurrency, 1))}
 	c.ok.Store(true)
 	return c

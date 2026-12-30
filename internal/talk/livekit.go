@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"hearth/internal/telemetry"
 )
 
 // LiveKit is Hearth's own LiveKit server, the media relay for Talk's calls
@@ -389,7 +391,7 @@ func (l *LiveKit) call(ctx context.Context, method string, claims lkClaims, in a
 	req.Header.Set("Content-Type", "application/json")
 	client := l.Client
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = &http.Client{Timeout: 10 * time.Second, Transport: telemetry.Transport("livekit", nil)}
 	}
 	res, err := client.Do(req)
 	if err != nil {

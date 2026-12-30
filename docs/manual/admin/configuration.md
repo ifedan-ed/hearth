@@ -1759,6 +1759,66 @@ Default: `production`.
 
 The environment name attached to reports.
 
+## OpenTelemetry
+
+Sending logs, errors, metrics and timelines to an OpenTelemetry receiver
+([Monitoring](monitoring.md#sending-everything-to-an-opentelemetry-receiver)).
+OpenTelemetry's other variables work as its documentation says, among them
+`OTEL_EXPORTER_OTLP_HEADERS` (a key the receiver asks for),
+`OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER`,
+`OTEL_METRIC_EXPORT_INTERVAL` and the batch sizes (`OTEL_BSP_` and
+`OTEL_BLRP_`). The certificate variables and
+`OTEL_EXPORTER_OTLP_TIMEOUT` have no effect.
+
+### OTEL_EXPORTER_OTLP_ENDPOINT
+
+Default: empty (off).
+
+The receiver's OTLP/HTTP address, for example `http://collector:4318`.
+Hearth adds `/v1/traces`, `/v1/logs` and `/v1/metrics`.
+
+### OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+
+Default: empty.
+
+The full address for timelines, used as it is, for example
+`https://collector.example.org/otlp/v1/traces`. It takes the place of
+`OTEL_EXPORTER_OTLP_ENDPOINT` for them.
+
+### OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+
+Default: empty.
+
+The full address for logs and errors, used as it is, for example
+`http://loki:3100/otlp/v1/logs`. It takes the place of
+`OTEL_EXPORTER_OTLP_ENDPOINT` for them.
+
+### OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+
+Default: empty.
+
+The full address for metrics, used as it is, for example
+`http://prometheus:9090/api/v1/otlp/v1/metrics`. It takes the place of
+`OTEL_EXPORTER_OTLP_ENDPOINT` for them.
+
+### OTEL_TRACES_EXPORTER
+
+Default: `otlp`.
+
+`none` sends no timelines.
+
+### OTEL_LOGS_EXPORTER
+
+Default: `otlp`.
+
+`none` sends no logs and errors.
+
+### OTEL_METRICS_EXPORTER
+
+Default: `otlp`.
+
+`none` sends no metrics.
+
 ## Test switches
 
 These let Hearth reach private and loopback addresses, which it refuses

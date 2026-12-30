@@ -13,6 +13,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"hearth/internal/httpapi"
+	"hearth/internal/telemetry"
 )
 
 // Reporter sends errors to GlitchTip. nil reports nothing, so callers never
@@ -155,14 +156,18 @@ type WebErrors struct {
 	limit  *rate.Limiter
 }
 
-// NewWebErrors makes the forwarder; "" turns it off (nil).
+// NewWebErrors makes the forwarder to dsn and to the OpenTelemetry receiver,
+// whichever are set; nil when neither is. Called after telemetry.Start.
 func NewWebErrors(dsn, environment string) (*WebErrors, error) {
-	if dsn == "" {
+	if dsn == "" && !telemetry.BrowserErrorsOn() {
 		return nil, nil
 	}
-	c, err := newClient(dsn, environment)
-	if err != nil {
-		return nil, fmt.Errorf("ERROR_REPORTS_WEB_DSN: %w", err)
+	var c *sentry.Client
+	if dsn != "" {
+		var err error
+		if c, err = newClient(dsn, environment); err != nil {
+			return nil, fmt.Errorf("ERROR_REPORTS_WEB_DSN: %w", err)
+		}
 	}
 	return &WebErrors{client: c, limit: rate.NewLimiter(rate.Every(5*time.Second), 20)}, nil
 }
@@ -170,8 +175,19 @@ func NewWebErrors(dsn, environment string) (*WebErrors, error) {
 var screenName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}$`)
 
 // Report forwards one report (httpapi.ClientErrorSink).
-func (w *WebErrors) Report(_ context.Context, e httpapi.ClientError) {
+func (w *WebErrors) Report(ctx context.Context, e httpapi.ClientError) {
 	if w == nil || !w.limit.Allow() {
+		return
+	}
+	// Keep only the screen name, including for browsers still sending
+	// the entire path. An invitation's secret can be a path segment.
+	path, _, _ := strings.Cut(strings.TrimPrefix(e.Path, "/"), "/")
+	if !screenName.MatchString(path) {
+		path = ""
+	}
+	message, stack := redact(e.Message), redact(e.Stack)
+	telemetry.BrowserError(ctx, "/"+path, redact(e.Release), message, stack)
+	if w.client == nil {
 		return
 	}
 	ev := sentry.NewEvent()
@@ -180,23 +196,17 @@ func (w *WebErrors) Report(_ context.Context, e httpapi.ClientError) {
 	if e.Release != "" {
 		ev.Release = e.Release
 	}
-	// Keep only the screen name, including for browsers still sending
-	// the entire path. An invitation's secret can be a path segment.
-	path, _, _ := strings.Cut(strings.TrimPrefix(e.Path, "/"), "/")
-	if !screenName.MatchString(path) {
-		path = ""
-	}
 	ev.Tags = map[string]string{"path": "/" + path}
-	ev.Exception = []sentry.Exception{{Type: "Error", Value: redact(e.Message)}}
-	if e.Stack != "" {
-		ev.Contexts = map[string]sentry.Context{"browser": {"stack": redact(e.Stack)}}
+	ev.Exception = []sentry.Exception{{Type: "Error", Value: message}}
+	if stack != "" {
+		ev.Contexts = map[string]sentry.Context{"browser": {"stack": stack}}
 	}
 	w.client.CaptureEvent(ev, nil, nil)
 }
 
 // Flush waits briefly for queued reports, at shutdown.
 func (w *WebErrors) Flush() {
-	if w != nil {
+	if w != nil && w.client != nil {
 		w.client.Flush(3 * time.Second)
 	}
 }

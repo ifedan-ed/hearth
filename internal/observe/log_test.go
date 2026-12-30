@@ -12,7 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"hearth/internal/reqctx"
+	"hearth/internal/telemetry"
 )
 
 // lines decodes the JSON lines written to buf.
@@ -184,5 +188,57 @@ func TestRouteThroughCopyingMiddleware(t *testing.T) {
 		if got := lines(t, &buf); len(got) != 1 || got[0]["route"] != c.want {
 			t.Fatalf("want route %q: %s", c.want, buf.String())
 		}
+	}
+}
+
+// With timelines on, the request line and the lines logged inside the
+// request name the timeline; a health check has none.
+func TestTimelineInLog(t *testing.T) {
+	rec := tracetest.NewSpanRecorder()
+	stop, err := telemetry.StartWith(context.Background(), "hearth", "test", telemetry.Sinks{Spans: rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	var buf bytes.Buffer
+	log := newLogger(&buf, "info", nil)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /files/{name}", func(_ http.ResponseWriter, r *http.Request) { log.InfoContext(r.Context(), "inside") })
+	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
+	h := HTTP(log, mux)
+	for _, path := range []string{"/files/salary.pdf", "/healthz"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
+	}
+	got, spans := lines(t, &buf), rec.Ended()
+	if len(spans) != 1 || spans[0].Name() != "GET /files/{name}" {
+		t.Fatalf("spans: %v", spans)
+	}
+	id := spans[0].SpanContext().TraceID().String()
+	if len(got) != 2 || got[0]["trace_id"] != id || got[1]["trace_id"] != id {
+		t.Fatalf("timeline %s, lines %v", id, got)
+	}
+}
+
+// A handler that panics has a timeline too, failed, and the panic goes on.
+func TestTimelineOfAPanic(t *testing.T) {
+	rec := tracetest.NewSpanRecorder()
+	stop, err := telemetry.StartWith(context.Background(), "hearth", "test", telemetry.Sinks{Spans: rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /files/{name}", func(http.ResponseWriter, *http.Request) { panic("salary.pdf") })
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the panic was swallowed")
+			}
+		}()
+		HTTP(newLogger(io.Discard, "info", nil), mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/files/salary.pdf", nil))
+	}()
+	spans := rec.Ended()
+	if len(spans) != 1 || spans[0].Name() != "GET /files/{name}" || spans[0].Status().Code != codes.Error {
+		t.Fatalf("spans: %v", spans)
 	}
 }

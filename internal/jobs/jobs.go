@@ -37,9 +37,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	"go.opentelemetry.io/otel/trace"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/telemetry"
 )
 
 // channel is the Postgres NOTIFY channel that wakes every Runner.
@@ -536,6 +538,8 @@ func (r *Runner) runOne(j store.Job) {
 	if base == nil {
 		base = context.Background()
 	}
+	base, span := telemetry.Begin(base, "job "+j.Kind, trace.SpanKindConsumer)
+	defer span.End()
 	ctx := context.WithoutCancel(base)
 	stop := make(chan struct{})
 	defer close(stop)
@@ -569,6 +573,9 @@ func (r *Runner) runOne(j store.Job) {
 		return
 	}
 	var y yield
+	if err != nil && !errors.As(err, &y) {
+		telemetry.Fail(span)
+	}
 	switch {
 	case errors.As(err, &y) && j.Lane != "":
 		if yerr := q.YieldJob(ctx, store.YieldJobParams{ID: j.ID, LockedBy: r.worker, Priority: int32(y.priority)}); yerr != nil {

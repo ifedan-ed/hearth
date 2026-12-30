@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"hearth/internal/telemetry"
 )
 
 // Client is Hearth Mail's management API as Hearth uses it: the JMAP
@@ -46,7 +48,7 @@ func (c *Client) Requests() int64 { return c.requests.Load() }
 // NewClient makes a Client for the server at base (its HTTP origin).
 func NewClient(base, token string, hc *http.Client) *Client {
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: 30 * time.Second, Transport: telemetry.Transport("mail", nil)}
 	}
 	return &Client{base: strings.TrimRight(base, "/"), token: token, http: hc}
 }

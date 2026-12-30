@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"hearth/internal/fault"
+	"hearth/internal/telemetry"
 )
 
 // MaxText is the most text translated at once, in characters: a few
@@ -65,7 +66,7 @@ func New(base string) *Client {
 	}
 	// A batch of 1,200 characters takes a few seconds on this server's
 	// processors; 60 s covers a cold model's first load.
-	return &Client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 60 * time.Second}, slots: make(chan struct{}, 4)}
+	return &Client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 60 * time.Second, Transport: telemetry.Transport("libretranslate", nil)}, slots: make(chan struct{}, 4)}
 }
 
 // Piece is one sentence translated, with the space that followed it in

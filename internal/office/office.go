@@ -39,6 +39,7 @@ import (
 	"hearth/internal/orgpolicy"
 	"hearth/internal/secretbox"
 	"hearth/internal/shares"
+	"hearth/internal/telemetry"
 	"hearth/internal/theming"
 )
 
@@ -173,8 +174,8 @@ func New(d Deps) (*Service, error) {
 		signKey: deriveKey(d.MasterKey, "office-wopi-tokens"), origin: d.Origin, engKey: d.EngineKey, shared: d.SharedDir, log: d.Log,
 		// Discovery and the engine's answers are small and local; a slow
 		// engine is a failing one.
-		http: &http.Client{Timeout: 15 * time.Second}, setFor: 2 * time.Second, nowFunc: time.Now,
-		repairSlots: make(chan struct{}, repairWorkers), convertSlots: make(chan struct{}, convertWorkers), convertHTTP: &http.Client{}}
+		http: &http.Client{Timeout: 15 * time.Second, Transport: telemetry.Transport("office", nil)}, setFor: 2 * time.Second, nowFunc: time.Now,
+		repairSlots: make(chan struct{}, repairWorkers), convertSlots: make(chan struct{}, convertWorkers), convertHTTP: &http.Client{Transport: telemetry.Transport("office", nil)}}
 	if d.JWTSecret != "" {
 		s.jwtSecret = []byte(d.JWTSecret)
 	}

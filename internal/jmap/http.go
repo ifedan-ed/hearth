@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"hearth/internal/telemetry"
 )
 
 // AuthFunc returns the Authorization header value for the account
@@ -73,8 +75,8 @@ func NewHTTPConn(sessionURL string, auth AuthFunc, transport http.RoundTripper) 
 	return &HTTPConn{
 		sessionURL: sessionURL,
 		auth:       auth,
-		http:       &http.Client{Transport: transport, Timeout: 90 * time.Second, CheckRedirect: sameHostRedirect},
-		stream:     &http.Client{Transport: transport, CheckRedirect: sameHostRedirect},
+		http:       &http.Client{Transport: telemetry.Transport("mail", transport), Timeout: 90 * time.Second, CheckRedirect: sameHostRedirect},
+		stream:     &http.Client{Transport: telemetry.Transport("mail", transport), CheckRedirect: sameHostRedirect},
 	}
 }
 

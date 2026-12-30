@@ -2,9 +2,16 @@ package db
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"hearth/internal/telemetry"
 )
 
 // queries counts the statements every pool of this process has sent: one
@@ -17,12 +24,53 @@ var queries atomic.Int64
 // made.
 func QueryCount() int64 { return queries.Load() }
 
-// counter is the pools' query tracer.
-type counter struct{}
+// tracer is the pools' query tracer: it counts, and draws each statement
+// into the timeline it belongs to (internal/telemetry).
+type tracer struct{}
 
-func (counter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+// stepKey holds a statement's step from its start to its end.
+type stepKey struct{}
+
+func (tracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
 	queries.Add(1)
-	return ctx
+	if !telemetry.On(ctx) {
+		return ctx
+	}
+	step := telemetry.Step(ctx, queryName(d.SQL))
+	step.SetAttributes(attribute.String("db.system.name", "postgresql"))
+	return context.WithValue(ctx, stepKey{}, step)
 }
 
-func (counter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (tracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryEndData) {
+	step, ok := ctx.Value(stepKey{}).(trace.Span)
+	if !ok {
+		return
+	}
+	if d.Err != nil {
+		telemetry.Fail(step)
+		var pe *pgconn.PgError
+		if errors.As(d.Err, &pe) {
+			step.SetAttributes(attribute.String("db.response.status_code", pe.Code))
+		}
+	}
+	step.End()
+}
+
+// queryName is what a timeline calls a statement: the name it has in
+// queries/ (sqlc leaves it in front of the text), or for one written in Go
+// its first word. Never its text, which may have a value written into it.
+func queryName(sql string) string {
+	if rest, ok := strings.CutPrefix(sql, "-- name: "); ok {
+		name, _, _ := strings.Cut(rest, " ")
+		return name
+	}
+	sql = strings.TrimSpace(sql)
+	end := strings.IndexFunc(sql, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') })
+	if end < 0 {
+		end = len(sql)
+	}
+	if end == 0 {
+		return "statement"
+	}
+	return strings.ToUpper(sql[:end])
+}

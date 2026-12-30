@@ -28,6 +28,7 @@ import (
 	"unicode/utf8"
 
 	"hearth/internal/fault"
+	"hearth/internal/telemetry"
 )
 
 // MaxText is the most text one check takes, in characters. The add-in
@@ -68,7 +69,7 @@ func New(base string) *Client {
 	// A check of a long paragraph group takes LanguageTool well under a
 	// second; 30 s covers its first check after a start, when it loads a
 	// language's rules.
-	return &Client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 30 * time.Second}}
+	return &Client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 30 * time.Second, Transport: telemetry.Transport("languagetool", nil)}}
 }
 
 // ProofingLanguage is one language the server checks.
@@ -98,7 +99,7 @@ type ProofingResult struct {
 	// ProofingLanguage is what the text was checked as (the one asked for, or
 	// what LanguageTool found for "auto").
 	ProofingLanguage ProofingLanguage  `json:"language"`
-	Findings []ProofingFinding `json:"findings"`
+	Findings         []ProofingFinding `json:"findings"`
 }
 
 // Check checks text in a language: a code from Languages, or "auto".

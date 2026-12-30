@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"hearth/internal/telemetry"
 )
 
 // ErrVectors wraps every failure to reach Qdrant (down, refused the key,
@@ -39,7 +41,7 @@ type Client struct {
 // New is a client for collection on the Qdrant at baseURL.
 func New(baseURL, apiKey, collection string) *Client {
 	c := &Client{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, collection: collection,
-		http: &http.Client{Timeout: 60 * time.Second}}
+		http: &http.Client{Timeout: 60 * time.Second, Transport: telemetry.Transport("qdrant", nil)}}
 	c.ok.Store(true)
 	return c
 }

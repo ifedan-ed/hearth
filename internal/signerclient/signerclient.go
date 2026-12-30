@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"hearth/internal/signer/api"
+	"hearth/internal/telemetry"
 )
 
 // ErrUnsigned is Sign's answer when the signer signs nothing now (the
@@ -53,7 +54,7 @@ func New(base, secret string) *Client {
 	}
 	// The signer answers in milliseconds; a profile download waits for it,
 	// so it may not wait long.
-	return &Client{base: strings.TrimRight(base, "/"), secret: secret, http: &http.Client{Timeout: 5 * time.Second}}
+	return &Client{base: strings.TrimRight(base, "/"), secret: secret, http: &http.Client{Timeout: 5 * time.Second, Transport: telemetry.Transport("signer", nil)}}
 }
 
 // Sign answers the profile signed (CMS signed-data, DER), ErrUnsigned, a

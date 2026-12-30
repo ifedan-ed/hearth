@@ -20,6 +20,7 @@ import (
 	"hearth/internal/searchpage"
 	"hearth/internal/talk"
 	"hearth/internal/teams"
+	"hearth/internal/telemetry"
 	"hearth/internal/users"
 )
 
@@ -198,6 +199,7 @@ func beginEvents(hctx huma.Context) (io.Writer, *http.ResponseController) {
 	hctx.SetHeader("Cache-Control", "no-store")
 	hctx.SetHeader("X-Accel-Buffering", "no")
 	hctx.SetStatus(http.StatusOK)
+	telemetry.Opened(hctx.Context(), "GET event stream")
 	return w, rc
 }
 

@@ -27,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"hearth/internal/telemetry"
 )
 
 // Client is one Vaultwarden server.
@@ -51,7 +53,7 @@ func New(base, adminToken string) *Client {
 		adminToken: adminToken,
 		// No redirects: Vaultwarden answers its admin sign-in with one, and
 		// following it would only fetch a page Hearth does not want.
-		http: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		http: &http.Client{Timeout: 60 * time.Second, Transport: telemetry.Transport("vaultwarden", nil), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 

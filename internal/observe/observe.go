@@ -1,6 +1,7 @@
 // Package observe is how Hearth can be watched: structured JSON logs on
 // stdout (Alloy ships them to Loki), Prometheus metrics on their own
-// address, and errors to GlitchTip (a Sentry-compatible tracker).
+// address, and errors to GlitchTip (a Sentry-compatible tracker). All of it
+// can go to an OpenTelemetry receiver as well (internal/telemetry).
 //
 // Errors are reported from the log, not from each handler: every place that
 // fails already logs at ERROR, so a log handler turns those lines into
@@ -10,6 +11,7 @@
 package observe
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"log/slog"
@@ -25,16 +27,21 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"hearth/internal/reqctx"
 	"hearth/internal/tally"
+	"hearth/internal/telemetry"
 )
 
 // Logger is the JSON logger at level ("debug", "info", "warn", "error"),
 // wrapped so ERROR lines are counted for the weekly summary (internal/tally) and
 // also reported when rep is not nil. Every line passes Scrub (scrub.go):
 // nothing a person wrote or named reaches the log in clear. A line logged
-// with a request's context carries the request's id ("rid").
+// with a request's context carries the request's id ("rid"), and its
+// timeline's ("trace_id") when timelines are on (internal/telemetry).
 func Logger(level string, rep *Reporter) *slog.Logger {
 	return newLogger(logTo(), level, rep)
 }
@@ -55,7 +62,7 @@ func LogToStderr() { logTo = func() io.Writer { return os.Stderr } }
 func newLogger(w io.Writer, level string, rep *Reporter) *slog.Logger {
 	var l slog.Level
 	_ = l.UnmarshalText([]byte(level))
-	h := tally.Handler(scrubHandler{slog.NewJSONHandler(w, &slog.HandlerOptions{Level: l})})
+	h := tally.Handler(scrubHandler{telemetry.LogHandler(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: l}))})
 	if rep != nil {
 		h = &reportingHandler{next: h, rep: rep}
 	}
@@ -116,7 +123,21 @@ func HTTP(log *slog.Logger, mux http.Handler) http.Handler {
 		sw.info.ID = strconv.FormatUint(rand.Uint64(), 36)
 		sw.ridHeader[0] = sw.info.ID
 		w.Header()["X-Request-Id"] = sw.ridHeader[:]
-		r = r.WithContext(reqctx.With(r.Context(), &sw.info))
+		ctx := reqctx.With(r.Context(), &sw.info)
+		var span trace.Span = noop.Span{}
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+			ctx, span = telemetry.Begin(ctx, "request", trace.SpanKindServer)
+		}
+		r = r.WithContext(ctx)
+		// A handler that panics: its timeline ends here, failed, and the
+		// panic goes on. Otherwise it has ended below.
+		defer func() {
+			if span.IsRecording() {
+				span.SetName(cmp.Or(r.Pattern, sw.info.Pattern, "request"))
+				telemetry.Fail(span)
+				span.End()
+			}
+		}()
 		mux.ServeHTTP(sw, r)
 		route := r.Pattern
 		if route == "" {
@@ -137,6 +158,15 @@ func HTTP(log *slog.Logger, mux http.Handler) http.Handler {
 		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
 		default:
 			method = "other"
+		}
+		if span.IsRecording() {
+			span.SetName(method + " " + route)
+			span.SetAttributes(attribute.String("http.request.method", method), attribute.String("http.route", route),
+				attribute.Int("http.response.status_code", status))
+			if status >= 500 {
+				telemetry.Fail(span)
+			}
+			span.End()
 		}
 		took := time.Since(start)
 		requests.WithLabelValues(route, method, statusText(status)).Inc()
@@ -168,7 +198,8 @@ func HTTP(log *slog.Logger, mux http.Handler) http.Handler {
 		if u := sw.info.User(); u != 0 {
 			rec.AddAttrs(slog.Int64("user", u))
 		}
-		_ = h.Handle(context.Background(), rec)
+		// Of the request's context only the timeline: the line has the id.
+		_ = h.Handle(trace.ContextWithSpanContext(context.Background(), span.SpanContext()), rec)
 	})
 }
 
@@ -251,7 +282,7 @@ func (w *statusWriter) ReadFrom(src io.Reader) (int64, error) {
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // ridHandler puts the request id on every line logged with a request's
-// context.
+// context, and the timeline's id on a request's or a job's.
 type ridHandler struct{ next slog.Handler }
 
 func (h ridHandler) Enabled(ctx context.Context, l slog.Level) bool { return h.next.Enabled(ctx, l) }
@@ -260,6 +291,9 @@ func (h ridHandler) Handle(ctx context.Context, rec slog.Record) error {
 	if ctx != nil {
 		if id := reqctx.ID(ctx); id != "" {
 			rec.AddAttrs(slog.String("rid", id))
+		}
+		if id := telemetry.ID(ctx); id != "" {
+			rec.AddAttrs(slog.String("trace_id", id))
 		}
 	}
 	return h.next.Handle(ctx, rec)

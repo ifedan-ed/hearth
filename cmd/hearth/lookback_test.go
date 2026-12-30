@@ -83,7 +83,7 @@ func (o *outside) settings(secret string) []string {
 		"MAIL_PROVISION_URL=" + web, "MAIL_PROVISION_TOKEN_FILE=" + secret, "MAIL_ALLOW_PRIVATE_SERVERS=true",
 		"LITELLM_URL=" + web, "LITELLM_KEY_FILE=" + secret, "QDRANT_URL=" + web, "QDRANT_API_KEY_FILE=" + secret,
 		"LANGUAGETOOL_URL=" + web, "LIBRETRANSLATE_URL=" + web, "CLAMAV_ADDRESS=" + addr,
-		"ERROR_REPORTS_SERVER_DSN=http://key@" + addr + "/1",
+		"ERROR_REPORTS_SERVER_DSN=http://key@" + addr + "/1", "OTEL_EXPORTER_OTLP_ENDPOINT=" + web,
 		"VAULTWARDEN_URL=" + web, "VAULTWARDEN_ADMIN_TOKEN_FILE=" + secret, "VAULTWARDEN_EMAIL_DOMAIN=example.com",
 		"CALLS_LIVEKIT_URL=ws://" + addr, "CALLS_LIVEKIT_API_URL=" + web, "CALLS_LIVEKIT_KEY=k", "CALLS_LIVEKIT_SECRET=" + strings.Repeat("s", 40),
 		"TELEGRAM_BOT_TOKEN=1:x", "TELEGRAM_API_URL=" + web, "TALK=true", "TALK_SEALED_COPY_DEFAULT=false",

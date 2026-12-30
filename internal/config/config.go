@@ -27,6 +27,7 @@ import (
 	"hearth/internal/bigbluebutton"
 	"hearth/internal/conferenceapi"
 	"hearth/internal/nativeapp"
+	"hearth/internal/telemetry"
 )
 
 // Config is every setting the server reads.
@@ -67,11 +68,15 @@ type Config struct {
 	// believed (Caddy). Empty: the connection's own address is the client.
 	TrustedProxies []netip.Prefix
 
-	Storage   Storage
-	Files     Files
-	Sessions  Sessions
-	Signin    Signin
-	Errors    ErrorReports
+	Storage  Storage
+	Files    Files
+	Sessions Sessions
+	Signin   Signin
+	Errors   ErrorReports
+	// Telemetry is what goes to an OpenTelemetry receiver (telemetry). Its
+	// packages read OpenTelemetry's variables themselves; here it is only
+	// decided which kinds are on.
+	Telemetry telemetry.Signals
 	Media     Media
 	Scan      Scan
 	Mail      Mail
@@ -964,6 +969,12 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		WebDSN:      r.str("ERROR_REPORTS_WEB_DSN", ""),
 		Environment: r.str("ERROR_REPORTS_ENVIRONMENT", "production"),
 	}
+	all := r.receiver("OTEL_EXPORTER_OTLP_ENDPOINT")
+	c.Telemetry = telemetry.Signals{
+		Traces:  r.oneOf("OTEL_TRACES_EXPORTER", "otlp", "otlp", "none") == "otlp" && (r.receiver("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") || all),
+		Logs:    r.oneOf("OTEL_LOGS_EXPORTER", "otlp", "otlp", "none") == "otlp" && (r.receiver("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") || all),
+		Metrics: r.oneOf("OTEL_METRICS_EXPORTER", "otlp", "otlp", "none") == "otlp" && (r.receiver("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT") || all),
+	}
 	c.Media = Media{FFmpegPath: r.str("FFMPEG_PATH", "")}
 	c.Scan = Scan{
 		Address:  r.hostPort("CLAMAV_ADDRESS"),
@@ -1637,6 +1648,19 @@ func (r *reader) oneOf(key, def string, allowed ...string) string {
 		r.fail("%s must be one of %s (it is %q)", key, strings.Join(allowed, ", "), v)
 	}
 	return v
+}
+
+// receiver is whether key names an OpenTelemetry receiver. Its packages
+// would only warn of a bad address and send to localhost instead.
+func (r *reader) receiver(key string) bool {
+	raw := r.str(key, "")
+	if raw == "" {
+		return false
+	}
+	if u, err := url.Parse(raw); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		r.fail("%s must be an address like http://collector:4318", key)
+	}
+	return true
 }
 
 func (r *reader) publicURL(key string) *url.URL {

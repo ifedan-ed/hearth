@@ -2,12 +2,15 @@ package config
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"hearth/internal/telemetry"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -107,6 +110,33 @@ func TestMediaScanMailOffByDefault(t *testing.T) {
 	}
 	if c.Media.FFmpegPath != "" || c.Scan.Address != "" || c.Mail.Enabled() || c.Scan.Timeout != 120*time.Second || c.Scan.RetryFor != 60*time.Second {
 		t.Fatalf("not off by default: %+v %+v %+v", c.Media, c.Scan, c.Mail)
+	}
+}
+
+func TestTelemetry(t *testing.T) {
+	for _, c := range []struct {
+		set  map[string]string
+		want telemetry.Signals
+		bad  string
+	}{
+		{nil, telemetry.Signals{}, ""},
+		{map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318"}, telemetry.Signals{Traces: true, Logs: true, Metrics: true}, ""},
+		{map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://tempo:4318", "OTEL_LOGS_EXPORTER": "none", "OTEL_METRICS_EXPORTER": "none"}, telemetry.Signals{Traces: true}, ""},
+		{map[string]string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://loki:3100/otlp/v1/logs"}, telemetry.Signals{Logs: true}, ""},
+		{map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "collector:4318"}, telemetry.Signals{}, "OTEL_EXPORTER_OTLP_ENDPOINT"},
+		{map[string]string{"OTEL_TRACES_EXPORTER": "zipkin"}, telemetry.Signals{}, "OTEL_TRACES_EXPORTER"},
+	} {
+		m := base()
+		maps.Copy(m, c.set)
+		got, err := load(env(m), files(key))
+		switch {
+		case c.bad != "":
+			if err == nil || !strings.Contains(err.Error(), c.bad) {
+				t.Errorf("%v: %v", c.set, err)
+			}
+		case err != nil || got.Telemetry != c.want:
+			t.Errorf("%v: %+v %v, want %+v", c.set, got, err, c.want)
+		}
 	}
 }
 

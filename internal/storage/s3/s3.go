@@ -30,6 +30,7 @@ import (
 
 	"hearth/internal/netguard"
 	"hearth/internal/storage"
+	"hearth/internal/telemetry"
 )
 
 // Config names the bucket and how to reach it.
@@ -93,7 +94,7 @@ func New(cfg Config) (*Backend, error) {
 		tr.Proxy = nil
 		tr.DialContext = cfg.Dialer.DialContext
 	}
-	opts.Transport = tr
+	opts.Transport = telemetry.Transport("s3", tr)
 	c, err := minio.New(cfg.Endpoint, opts)
 	if err != nil {
 		return nil, fmt.Errorf("s3 storage: %w", err)

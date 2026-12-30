@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hearth/internal/netguard"
+	"hearth/internal/telemetry"
 )
 
 // The engine's gateway, kept until every deployed image has the AI Tools
@@ -45,7 +46,7 @@ func assistantError(status int, msg string) Reply {
 
 // streamClient has no overall timeout: an answer is streamed for as long
 // as the model writes. The request's context ends it.
-var streamClient = &http.Client{Transport: &http.Transport{DialContext: netguard.Dialer(30 * time.Second).DialContext, ForceAttemptHTTP2: true, ResponseHeaderTimeout: 2 * time.Minute}}
+var streamClient = &http.Client{Transport: telemetry.Transport("litellm", &http.Transport{DialContext: netguard.Dialer(30 * time.Second).DialContext, ForceAttemptHTTP2: true, ResponseHeaderTimeout: 2 * time.Minute})}
 
 // assistantOn is the shared switch and model; off when no settings are
 // wired in.

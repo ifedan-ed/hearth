@@ -136,6 +136,7 @@ import (
 	"hearth/internal/talkbots"
 	"hearth/internal/teams"
 	"hearth/internal/telegram"
+	"hearth/internal/telemetry"
 	"hearth/internal/theming"
 	"hearth/internal/translate"
 	"hearth/internal/typst"
@@ -418,6 +419,18 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	}
 	if making || a.LookBack != nil {
 		*cfg = *cfg.ForLookBack()
+	}
+	// After the copy's settings: a copy sends nothing.
+	if cfg.Telemetry.Any() {
+		service := "hearth"
+		if cfg.Role == config.RoleJobs {
+			service = "hearth-jobs"
+		}
+		stop, err := telemetry.Start(ctx, cfg.Telemetry, service, observe.Release(), a.Log)
+		if err != nil {
+			return a, fmt.Errorf("OTEL_EXPORTER_OTLP_ENDPOINT: %w", err)
+		}
+		a.cleanup = append(a.cleanup, stop)
 	}
 	if a.LookBack != nil {
 		a.Log.Info("this is a copy for looking back: read-only, and nothing leaves it", "run", a.LookBack.Run)
