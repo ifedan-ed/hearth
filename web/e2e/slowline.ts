@@ -246,3 +246,30 @@ export async function lossy(page: Page, ben: Page, shares: readonly number[]) {
   }
   Object.assign(line, { lose: 0, loseUp: 0 })
 }
+
+// pictured is why a picture stands still on a line that loses packets: each
+// second, what Ben (on that line) sends of his camera, by layer, and what
+// Ada gets of it: a PICT line each.
+export async function pictured(ada: Page, ben: Page, share: number, seconds: number) {
+  const got = (p: Page) => p.evaluate(async () => {
+    const out: Record<string, number | string> = {}
+    for (const pc of (window as unknown as { links: RTCPeerConnection[] }).links) if (pc.connectionState !== 'closed') (await pc.getStats()).forEach((x) => {
+      if (x.kind === 'video' && x.type === 'outbound-rtp') {
+        const k = `out ${x.rid ?? ''} `
+        Object.assign(out, { [`${k}frames`]: x.framesEncoded, [`${k}keys`]: x.keyFramesEncoded, [`${k}kB`]: Math.round(x.bytesSent / 1000), [`${k}again`]: x.retransmittedPacketsSent, [`${k}nack`]: x.nackCount, [`${k}pli`]: x.pliCount, [`${k}on`]: `${x.active} ${x.frameWidth ?? 0}w ${x.qualityLimitationReason}` })
+      }
+      if (x.kind === 'video' && x.type === 'inbound-rtp' && x.framesReceived) Object.assign(out, { 'in frames': x.framesDecoded, 'in received': x.framesReceived, 'in keys': x.keyFramesDecoded, 'in dropped': x.framesDropped, 'in lost': x.packetsLost, 'in nack': x.nackCount, 'in pli': x.pliCount, 'in again': x.retransmittedPacketsReceived ?? 0, 'in frozen': Math.round(x.totalFreezesDuration * 10) / 10, 'in w': `${x.frameWidth}w` })
+      if (x.type === 'candidate-pair' && x.nominated && x.availableOutgoingBitrate) out['out may'] = `${Math.round(x.availableOutgoingBitrate / 1000)}k`
+    })
+    return out
+  })
+  Object.assign(line, { kbit: 0, lose: share, loseUp: share })
+  let was = await Promise.all([got(ben), got(ada)])
+  for (let i = 1; i <= seconds; i++) {
+    await ada.waitForTimeout(1000)
+    const now = await Promise.all([got(ben), got(ada)])
+    const say = now.map((y, j) => Object.entries(y).filter(([k]) => k.startsWith(j ? 'in' : 'out')).map(([k, v]) => `${k.replace(/^(in|out) /, '')} ${typeof v === 'number' ? Math.round((v - Number(was[j][k] ?? 0)) * 10) / 10 : v}`).join(', '))
+    console.log(`PICT ${share * 100}% ${i} | sends ${say[0]} | gets ${say[1]}`)
+    was = now
+  }
+}

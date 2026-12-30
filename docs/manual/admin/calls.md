@@ -205,7 +205,7 @@ Leave out that mount if you keep TURN off.
 
 ```yaml
   hearth-livekit:
-    image: livekit/livekit-server:v1.13.7
+    image: livekit/livekit-server:v1.14.1
     restart: unless-stopped
     network_mode: host
     profiles: [calls]

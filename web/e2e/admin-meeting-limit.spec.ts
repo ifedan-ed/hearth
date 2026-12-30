@@ -2,7 +2,7 @@
 // it for the site (Administration, Meetings), a group and a person; the
 // calendar refuses a longer meeting; and with E2E_CALLS=1 a call that
 // reaches the limit says when it closes, without the button to keep it
-// open. Desktop, phone and iPhone (WebKit). Screenshots limit-*.
+// open, and is ended then for everyone, while its link stays. Desktop, phone and iPhone (WebKit). Screenshots limit-*.
 import { expect, test, type Page } from '@playwright/test'
 import { adminPassword, api, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
 
@@ -83,14 +83,13 @@ test('the longest meeting of a group and of a person', async ({ page, baseURL },
   await admin.dispose()
 })
 
-test('a call that reaches the limit says when it closes', async ({ page, browser, baseURL }, info) => {
+test('a call that reaches the limit says when it closes, is ended, and can be started again', async ({ page, browser, baseURL }, info) => {
   test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs meetings with a real LiveKit')
-  test.setTimeout(90_000)
+  test.setTimeout(300_000)
   const ada = unique(info, 'mla')
   const u = await makeUser(baseURL!, ada, { displayName: 'Ada Organiser' })
   const admin = await api(baseURL!, 'admin', adminPassword())
   await admin.call('PATCH', `/admin/users/${u.id}`, { meetingLimit: 9 })
-  await admin.dispose()
   const a = await api(baseURL!, ada, password)
   const title = `Limited ${ada}`
   const { token } = await a.call('POST', '/meetings', { title, service: 'talk' })
@@ -127,6 +126,21 @@ test('a call that reaches the limit says when it closes', async ({ page, browser
   }
   await shot(page, info, 'limit-4-closing-organiser')
   await shot(guest, info, 'limit-5-closing-guest')
+
+  // A limit it has already reached: the job of each minute ends the call.
+  await admin.call('PATCH', `/admin/users/${u.id}`, { meetingLimit: 1 })
+  await admin.dispose()
+  await expect(guest.getByText('The call has ended')).toBeVisible({ timeout: 150_000 })
+  const over = Date.now() - Date.parse(view.call.startedAt)
+  expect(over).toBeGreaterThanOrEqual(60_000)
+  for (const p of [page, guest]) await expect(p.getByRole('dialog', { name: `Call: ${title}` })).toHaveCount(0)
+  const after = await a.call('GET', `/talk/meet/${token}`)
+  expect([after.ended, after.call]).toEqual([false, undefined])
+  await shot(guest, info, 'limit-6-ended-guest')
+  await guest.getByRole('button', { name: 'Join again' }).click()
+  await guest.getByRole('button', { name: 'Join', exact: true }).click()
+  await inCall(guest)
+  console.log(`LIMIT of 1 minute: ended after ${Math.round(over / 1000)} s, joined again`)
   await a.dispose()
   await ctx.close()
 })

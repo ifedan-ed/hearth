@@ -11,7 +11,7 @@ import { chromium, expect, test, type Browser, type Page, type TestInfo } from '
 import { chromeArgs, openTalk, person, startWith } from './calls'
 import { P, probe, report, voice } from './calls-probe'
 import { makeUser, unique } from './helpers'
-import { fresh, here, line, page1080, relay, throughRelay, watched, lossy, told, ways } from './slowline'
+import { fresh, here, line, page1080, relay, throughRelay, watched, lossy, pictured, told, ways } from './slowline'
 
 test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 and --project calls-slow run it')
 
@@ -79,6 +79,19 @@ for (const [name, shares] of [
   try {
     await connect(ada.page, ben.page)
     await lossy(ada.page, ben.page, shares)
+  } finally {
+    await chrome.close()
+  }
+})
+
+test('why a picture stands still on a line that loses packets', async ({ baseURL }, info) => {
+  test.setTimeout(400_000)
+  const chrome = await chromium.launch({ args: [...chromeArgs, `--use-file-for-fake-audio-capture=${speech}`] })
+  const { ada, ben } = await pair(chrome, baseURL, info)
+  try {
+    await connect(ada.page, ben.page)
+    await ada.page.waitForTimeout(8000)
+    for (const [share, seconds] of [[0, 4], [0.1, 30], [0, 10], [0.03, 25]] as const) await pictured(ada.page, ben.page, share, seconds)
   } finally {
     await chrome.close()
   }

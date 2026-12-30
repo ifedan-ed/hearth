@@ -37,7 +37,7 @@ test.describe.configure({ mode: 'serial' })
 
 const root = new URL('../..', import.meta.url).pathname
 const LK = join(root, '.work/bin/lk')
-const SERVER = join(root, '.work/bin/livekit-server')
+const server = () => join(root, execFileSync(join(root, 'scripts/fetch-livekit.sh'), { encoding: 'utf8' }).trim())
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const say = (what: string, o: object) => console.log('CALLS', what, JSON.stringify(o))
 
@@ -88,7 +88,7 @@ room:
   ${codecs}
 logging: {level: warn}
 `)
-  const p = spawn(SERVER, ['--config', file], { stdio: 'inherit' })
+  const p = spawn(server(), ['--config', file], { stdio: 'inherit' })
   own = { pid: p.pid!, url: `ws://127.0.0.1:${port}`, key: 'measure', secret, stop: () => p.kill() }
   await expect.poll(() => fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false), { timeout: 20_000 }).toBe(true)
   say('machine', { cores: cores(), load: readFileSync('/proc/loadavg', 'utf8').trim(), idle: (await sampled(5000, own.pid)).idle })

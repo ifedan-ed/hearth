@@ -83,7 +83,7 @@ export PLUGNMEET_URL=https://plugnmeet.hearth.invalid PLUGNMEET_API_KEY_FILE="$w
 # port, all on 127.0.0.1, its webhooks to this server
 # (web/e2e/talk-calls.spec.ts).
 if [ -n "${E2E_CALLS_PORT:-}" ]; then
-  [ -x .work/bin/livekit-server ] || scripts/fetch-livekit.sh >/dev/null
+  livekit=$(scripts/fetch-livekit.sh)
   # LiveKit keeps its SIP trunks and dispatch rules in Redis, including
   # when the test supplies the caller itself. Use a separate database
   # on this run's throwaway Valkey. resetdb checked the URL above.
@@ -122,7 +122,7 @@ room:
 logging:
   level: warn
 YAML
-  .work/bin/livekit-server --config "$work/livekit.yaml" &
+  "$livekit" --config "$work/livekit.yaml" &
   livekit_pid=$!
   until curl -fsS "http://127.0.0.1:$E2E_CALLS_PORT/" >/dev/null 2>&1; do
     kill -0 "$livekit_pid" || { echo "e2e-server: LiveKit stopped during startup" >&2; exit 1; }
