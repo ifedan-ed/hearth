@@ -349,7 +349,7 @@ with them is told. 0 keeps guests forever.
 Default: `on`.
 
 `on` or `off`: sharing with people on other Hearth and compatible
-servers, and chatting with people on other Hearth servers.
+servers, and chats and calls with people on other Hearth servers.
 
 ### SPACES_EMBED_HOSTS
 

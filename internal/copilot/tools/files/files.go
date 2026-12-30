@@ -18,6 +18,7 @@ import (
 	"io"
 	"log/slog"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -264,6 +265,14 @@ func (m module) read() *tool.Tool {
 			}
 			if strings.TrimSpace(chunk) == "" {
 				chunk = noText(n.Name)
+			} else if n.Mime == "application/pdf" {
+				numbered, err := m.numberPages(ctx, c, n, string(r[:(part-1)*partSize]), chunk)
+				if err != nil {
+					return tool.Result{}, err
+				}
+				if numbered != chunk {
+					head, chunk = head+"\n"+tool.PageRule, numbered
+				}
 			}
 			note := ""
 			if parts > 1 {
@@ -272,6 +281,33 @@ func (m module) read() *tool.Tool {
 			return tool.Result{Text: head + "\n\n" + chunk, Note: note}, nil
 		},
 	}
+}
+
+// pageLine is the line internal/extract writes before a PDF's page.
+var pageLine = regexp.MustCompile(`(?m)^--- Page (\d+) ---$`)
+
+// numberPages gives each page in a part of a PDF's text a number of its
+// own, under the ref and title the book tools and search give it, so that
+// an answer's link opens the page. before is the text before the part: a
+// page that began there goes on in it.
+func (m module) numberPages(ctx context.Context, c *tool.Call, n filesvc.Node, before, chunk string) (string, error) {
+	var failed error
+	label := func(page, rest string) string {
+		id := strconv.FormatInt(n.ID, 10)
+		num, err := c.Sources.Number(ctx, "file", id+"#p"+page, "Page "+page+" · "+n.Name, "/reader/"+id+"?page="+page,
+			strings.TrimPrefix(path.Dir(n.Path), "/"))
+		if err != nil {
+			failed = err
+		}
+		return fmt.Sprintf("--- [%d] page %s%s ---", num, page, rest)
+	}
+	out := pageLine.ReplaceAllStringFunc(chunk, func(l string) string {
+		return label(pageLine.FindStringSubmatch(l)[1], "")
+	})
+	if open := pageLine.FindAllStringSubmatch(before, -1); len(open) > 0 && !strings.HasPrefix(chunk, "--- Page ") {
+		out = label(open[len(open)-1][1], ", continued") + "\n" + out
+	}
+	return out, failed
 }
 
 func (m module) create() *tool.Tool {

@@ -619,3 +619,8 @@ func Refusal(err error) (string, bool) {
 	}
 	return "", false
 }
+
+// PageRule goes before a file's pages that have numbers of their own: a
+// page's number opens the file there, the file's own at its start.
+const PageRule = "Cite a fact by the number in front of the page or passage it is from: it opens there. " +
+	"The file's own number is only for what is about the file as a whole, such as its editor or edition."

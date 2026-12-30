@@ -252,10 +252,11 @@ func (b book) line(pages int) string {
 }
 
 // passagesHead comes before passages and pages. The book has no number
-// here: an answer that cited it as a whole opened it at its start (run
-// 2039), not at the page the fact is from.
+// here, and the rule stands beside the pages' own: without it answers
+// cited the whole book, which opens at its start (run 2039), for facts
+// from its pages.
 func (b book) passagesHead(pages int) string {
-	return b.line(pages) + "\nCite each fact by the number in front of its passage or page below: it opens there. A number an earlier result gave the whole book opens only its start, so do not cite that.\n"
+	return b.line(pages) + "\n" + tool.PageRule + "\n"
 }
 
 // Sources' titles name the place first ("Page 19 · Long book.pdf"): a

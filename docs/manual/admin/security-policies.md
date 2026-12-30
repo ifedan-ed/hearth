@@ -168,8 +168,8 @@ mail](mailboxes.md).
   it was made. A link without an end gets this one.
 - Guests: turn off to stop sharing with outside addresses and guests.
 - Other servers: turn off to stop sharing with, and accepting shares
-  from, other Hearth or compatible servers, and chatting with people on
-  them. Chats there already stay readable, and take no new messages.
+  from, other Hearth or compatible servers, and chats and calls with
+  people on them. Chats there already stay readable, and take no new messages.
 
 Links are judged by the policy of the person who made them, when they are
 made and every time they are opened. The share dialog follows the policy

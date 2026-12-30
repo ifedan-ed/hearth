@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hearth/internal/copilot"
+	"hearth/internal/copilot/tool"
 	"hearth/internal/copilot/tools/books"
 	"hearth/internal/testpdf"
 )
@@ -112,6 +113,19 @@ func TestCopilotBooks(t *testing.T) {
 	_, got = e.toolTurn(dan, chat, "read_pages", map[string]any{"path": "/Books/Long book.pdf", "from": 901, "to": 990})
 	if !strings.Contains(got, "page 915:") || strings.Contains(got, "page 916:") || !strings.Contains(got, "read on from page 916") {
 		t.Fatalf("read_pages capped:\n%.400s ... %s", got, got[max(0, len(got)-300):])
+	}
+
+	// read_file numbers the pages too, and a page that goes on in the
+	// next part.
+	tr, got = e.toolTurn(dan, 0, "read_file", map[string]any{"path": "/Books/Long book.pdf"})
+	if !strings.Contains(got, "] page 12 ---") || strings.Contains(got, "--- Page 12 ---") || !strings.Contains(got, tool.PageRule) {
+		t.Fatalf("read_file:\n%.2000s", got)
+	}
+	if l := sourceLinks(tr)["Page 12 · Long book.pdf"]; l != fmt.Sprintf("/reader/%d?page=12", pdfID) {
+		t.Fatalf("read_file's page source: %v", sourceLinks(tr))
+	}
+	if _, got = e.toolTurn(dan, 0, "read_file", map[string]any{"path": "/Books/Long book.pdf", "part": 2}); !strings.Contains(got, ", continued ---") {
+		t.Fatalf("read_file, part 2:\n%.600s", got)
 	}
 
 	// The outline: chapter 8 is pages 701 to 800.

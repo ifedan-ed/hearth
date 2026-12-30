@@ -385,8 +385,11 @@ reply that quotes an expired or deleted message stays, without the quote.
 
 In a direct chat either person can set it, in a group its owner. A line
 in the chat says who changed it. A message you send later starts its time
-when it is sent. Chats with people on other servers do not have this
-setting.
+when it is sent.
+
+It works in chats with people on other servers too. If one of those
+servers runs an older Hearth that does not know the setting, it cannot be
+turned on.
 
 ## Deleting a chat
 
