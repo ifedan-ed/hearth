@@ -67,15 +67,9 @@ s = [socket.socket() for _ in range(2)]
 s[0].bind(("127.0.0.1", 0)); s[1].bind((sys.argv[1], 0))
 print(*[x.getsockname()[1] for x in s])' "$gw")
   eport=${E2E_OFFICE_ENGINE_PORT:-$eport}
-  # The assistant's route as live (deploy/docker-compose.yml): the engine's
-  # /ai-proxy calls Hearth's gateway with a throwaway engine key.
-  key=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
   # The engine's JWT secret, which Hearth signs its conversions to PDF
   # with (OFFICE_JWT_SECRET): throwaway, this run's own.
   jwt=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  model='{"id":"hearth-office-assistant","name":"Hearth","object":"model","endpoints":[1],"options":{}}'
-  act() { printf '"%s":{"name":"%s","icon":"","model":"hearth-office-assistant","capabilities":1}' "$1" "$1"; }
-  ai="{\"aiSettings\":{\"version\":3,\"providers\":{\"OpenAI\":{\"name\":\"OpenAI\",\"url\":\"http://$gw:$relay/api/v1/office/ai\",\"addon\":\"v1\",\"key\":\"$key\",\"models\":[$model]}},\"models\":[{\"id\":\"hearth-office-assistant\",\"name\":\"Hearth\",\"provider\":\"OpenAI\",\"capabilities\":1}],\"actions\":{$(act Chat),$(act Summarization),$(act Translation),$(act TextAnalyze)}}}"
   plugins=()
   if [ -n "${E2E_OFFICE_PLUGINS:-}" ]; then
     for p in "$E2E_OFFICE_PLUGINS"/*/; do
@@ -88,12 +82,11 @@ print(*[x.getsockname()[1] for x in s])' "$gw")
     -v "$dir/themes:/var/www/euro-office/documentserver/web-apps/apps/common/main/resources/themes:ro"
     -v "$dir/fonts:/usr/share/fonts/truetype/hearth:ro"
     -e JWT_SECRET="$jwt" -e WOPI_ENABLED=true -e EXAMPLE_ENABLED=false -e ALLOW_PRIVATE_IP_ADDRESS=true
-    -e HEARTH_FRAME_ANCESTORS="http://localhost:$port http://127.0.0.1:$port"
-    -e NODE_CONFIG="$ai")
+    -e HEARTH_FRAME_ANCESTORS="http://localhost:$port http://127.0.0.1:$port")
   printf '%s\n' "${args[@]}" > "$dir/run.args"
   printf '%s\n' "$eport" > "$dir/run.port"
   start "$image"
-  echo "export E2E_OFFICE_URL=http://127.0.0.1:$eport E2E_OFFICE_RELAY=$gw:$relay E2E_OFFICE_DIR=$dir E2E_OFFICE_ENGINE_KEY=$key E2E_OFFICE_JWT_SECRET=$jwt"
+  echo "export E2E_OFFICE_URL=http://127.0.0.1:$eport E2E_OFFICE_RELAY=$gw:$relay E2E_OFFICE_DIR=$dir E2E_OFFICE_JWT_SECRET=$jwt"
   ;;
 swap)
   # The same engine (address, secrets, folders) from another image: an

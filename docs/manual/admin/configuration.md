@@ -980,10 +980,10 @@ saved.
 
 ### OFFICE_ENGINE_KEY
 
-Default: empty (no assistant in the editor).
+Default: empty.
 
-The key Hearth Office presents to Hearth's assistant gateway, at least
-32 characters. It must match the key in the engine's assistant settings.
+No longer needed: the assistant in the editor asks Hearth itself. Leave it
+empty.
 
 ### SIGNER_URL
 

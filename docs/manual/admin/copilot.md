@@ -56,8 +56,7 @@ Go to Administration > Copilot.
 
 - Copilot: on or off for everyone. Guests never have it.
 - AI Tools in the Office editor: the assistant inside Hearth Office, on
-  or off. It uses the default model. The engine also needs
-  `OFFICE_ENGINE_KEY` ([Office](office.md)).
+  or off. It uses the default model.
 - Default model: the chat model people get unless they choose another.
   Chats are named by the model they answer with, after the first answer
   and again when the conversation moves to another subject (checked in

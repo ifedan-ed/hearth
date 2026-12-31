@@ -240,7 +240,7 @@ if [ -n "${E2E_OFFICE_RELAY:-}" ]; then
   go build -o "$work/tcprelay" ./scripts/tcprelay
   "$work/tcprelay" "$E2E_OFFICE_RELAY" "127.0.0.1:$port" &
   relay_pid=$!
-  export OFFICE_SHARED_DIR=$E2E_OFFICE_DIR OFFICE_ENGINE_KEY=${E2E_OFFICE_ENGINE_KEY:-}
+  export OFFICE_SHARED_DIR=$E2E_OFFICE_DIR
   # Convert to PDF goes through the engine, signed with its JWT secret.
   export OFFICE_JWT_SECRET=${E2E_OFFICE_JWT_SECRET:-}
 fi

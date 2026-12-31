@@ -158,30 +158,9 @@ Go to Administration > Office.
 
 The editor's assistant (AI Tools in the editor) is switched on in
 Administration > Copilot, with the Copilot ([Copilot and
-models](copilot.md)). The engine needs a key to reach it. On the Hearth
-containers, set:
-
-```yaml
-      OFFICE_ENGINE_KEY: ${OFFICE_ENGINE_KEY}
-```
-
-`OFFICE_ENGINE_KEY` (at least 32 characters) is the key the engine
-presents to Hearth's assistant gateway. Give the same value to the engine
-in its AI settings, under `environment` of `hearth-office`. Empty: no
-assistant in the editor.
-
-```yaml
-      NODE_CONFIG: >-
-        {"aiSettings":{"version":3,
-        "providers":{"OpenAI":{"name":"OpenAI","url":"http://hearth:8080/api/v1/office/ai","addon":"v1",
-        "key":"${OFFICE_ENGINE_KEY}",
-        "models":[{"id":"hearth-office-assistant","name":"Hearth","object":"model","endpoints":[1],"options":{}}]}},
-        "models":[{"id":"hearth-office-assistant","name":"Hearth","provider":"OpenAI","capabilities":1}],
-        "actions":{"Chat":{"name":"Ask AI","icon":"ask-ai","model":"hearth-office-assistant","capabilities":1},
-        "Summarization":{"name":"Summarization","icon":"summarization","model":"hearth-office-assistant","capabilities":1},
-        "Translation":{"name":"Translation","icon":"translation","model":"hearth-office-assistant","capabilities":1},
-        "TextAnalyze":{"name":"Text analysis","icon":"","model":"hearth-office-assistant","capabilities":1}}}}
-```
+models](copilot.md)). It asks Hearth itself, so the engine needs no AI
+settings: if `hearth-office` still has `aiSettings` in its `NODE_CONFIG`
+from an earlier version of this guide, take them out and start it again.
 
 ## Adding fonts
 

@@ -5,7 +5,7 @@
 // screens (office-versions.spec: a document's details). Skipped without the engine (E2E_OFFICE_URL).
 import { expect, test, type Frame, type Page } from '@playwright/test'
 import { adminPassword, makeUser, openNew, password, shot, signIn, signedIn, unique, placeShare, watchPolicy } from './helpers'
-import { canvasHash, dismiss, docText, editor, loaded, session, setOffice, type, until } from './office-helpers'
+import { canvasHash, dismiss, docText, editor, loaded, session, type, until } from './office-helpers'
 
 test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engine (scripts/office-engines.sh up)')
 // The engines take seconds to draw a document, more with two editors.
@@ -184,47 +184,6 @@ test('public links open read only or editable as the link allows', async ({ page
   }
   await shot(page, info, 'office-13-link-editable')
   await api.ctx.dispose()
-})
-
-test('the assistant answers through Hearth and LiteLLM', async ({ page, baseURL }, info) => {
-  test.skip(info.project.name !== 'desktop', 'the assistant is checked once, at desktop width')
-  test.skip(!process.env.E2E_LITELLM_KEY_FILE || !process.env.E2E_OFFICE_ENGINE_KEY, 'needs LiteLLM and the engine key')
-  const admin = await session(baseURL!, 'admin', adminPassword())
-  const view = await admin.json('GET', '/admin/office')
-  const who = unique(info, 'ofi')
-  await makeUser(baseURL!, who)
-  const api = await session(baseURL!, who)
-  try {
-    await setOffice(admin, { ...view.settings, ai: { enabled: true, model: 'ds-deepseek-v4.1-flash' } })
-    const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Notes' })
-    await signIn(page, who, password)
-    await signedIn(page)
-    await page.goto('/office/' + doc.id)
-    await loaded(page)
-    const ed = await editor(page)
-    await dismiss(page)
-    await type(page, 'The ward audit found hand hygiene at 62 percent; the target is 90 percent by week six.')
-    await ed.locator('.ribtab', { hasText: 'Assistant' }).first().click()
-    await ed.locator('.toolbar button.btn-toolbar:visible', { hasText: /Summari[sz]e/ }).first().click()
-    let panel: Frame | undefined
-    for (let i = 0; i < 60 && !panel; i++) {
-      await page.waitForTimeout(250)
-      panel = page.frames().find((f) => f.url().includes('/hearth-ai/panel.html'))
-    }
-    expect(panel, 'the assistant panel opens').toBeTruthy()
-    const t0 = Date.now()
-    await panel!.locator('#go').click()
-    await panel!.locator('#uses:not([hidden]), #problem:not([hidden])').first().waitFor({ timeout: 120_000 })
-    expect(await panel!.locator('#problem').isVisible(), 'no problem reported').toBe(false)
-    const answer = (await panel!.locator('#answer').innerText()).trim()
-    console.log(`[assistant] summary of ${answer.length} characters after ${Date.now() - t0} ms`)
-    expect(answer).toMatch(/hygiene|audit|62|90/i)
-    await shot(page, info, 'office-17-assistant')
-  } finally {
-    await setOffice(admin, view.settings)
-    await admin.ctx.dispose()
-    await api.ctx.dispose()
-  }
 })
 
 test('the Office settings screens', async ({ page, baseURL }, info) => {
