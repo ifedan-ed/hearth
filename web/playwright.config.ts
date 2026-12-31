@@ -171,7 +171,7 @@ export default defineConfig({
     // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
     // the same name: both ran each of these specs twice.)
     ...(process.env.E2E_WEBKIT ? [] : [
-      { name: 'desktop-webkit', testMatch: /(files-return|files-links|pdf-print|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|signin-code|kerberos|office-addins-close|office-address-change|signing-mails|mail-designs|textfile|e2ee-(links|open)|talk-delete|talk-files|talk-previews|office-paste|picker-new-folder)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'desktop-webkit', testMatch: /(files-return|files-links|pdf-print|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|signin-code|kerberos|office-addins-close|office-address-change|signing-mails|mail-designs|textfile|e2ee-(links|open)|talk-delete|talk-files|talk-previews|office-paste|office-typing|picker-new-folder)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
@@ -181,7 +181,7 @@ export default defineConfig({
     // Firefox on 2026-12-10. (The iphone project above has it by its
     // name's end, "search".) And names as links (files-links.spec.ts):
     // Ctrl-click and the middle button are each engine's own.
-    { name: 'desktop-firefox', testMatch: /(notes-clipper|files-links|talk-files|talk-previews|e2ee-(links|open)|pdf-edit|pdf-print|pdf-textedit|pdf-forms|pdf-form-layer|pdf-ticks|signing-field|office-addins-close|office-address-change|office-paste|search|search-states|search-groups|search-found|mail-draft-search|web-push|talk-ready|talk-blur)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(notes-clipper|files-links|talk-files|talk-previews|e2ee-(links|open)|pdf-edit|pdf-print|pdf-textedit|pdf-forms|pdf-form-layer|pdf-ticks|signing-field|office-addins-close|office-address-change|office-paste|office-typing|search|search-states|search-groups|search-found|mail-draft-search|web-push|talk-ready|talk-blur)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on

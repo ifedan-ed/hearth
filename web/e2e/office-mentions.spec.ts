@@ -4,9 +4,10 @@
 // (a phone too: its editor lists the comments' words, and its
 // own comments offer no names). What the
 // server refuses: internal/httpapi office_mentions_test.go.
+import { createHash } from 'node:crypto'
 import { expect, test, type Browser, type Frame, type Page } from '@playwright/test'
 import { isPhone, makeUser, password, placeShare, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { dismiss, editor, loaded, session, type, until, zipPart } from './office-helpers'
+import { dismiss, editor, loaded, session, type, until, withParts, zipPart } from './office-helpers'
 
 test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engine (scripts/office-engines.sh up)')
 test.setTimeout(300_000)
@@ -226,3 +227,42 @@ for (const [kind, ext, part] of [['spreadsheet', 'xlsx', 'xl/sharedStrings.xml']
     await api.ctx.dispose()
   })
 }
+
+// A copy goes to the engine 5 MB at a time, each part under the key that
+// the first one was given.
+test('a copy of a big spreadsheet, sent in parts, has its first and last row', async ({ page, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the desktop editor')
+  const who = unique(info, 'omb')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const rows = 60_000
+  const words = (n: number) => `Row ${n} ` + createHash('sha256').update(String(n)).digest('hex')
+  const cells = Array.from({ length: rows }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>${words(i + 1)}</t></is></c></row>`).join('')
+  const blank = await api.json('POST', '/office/new', { folder: '/', kind: 'spreadsheet', name: 'Blank' })
+  const big = await api.put('/Big.xlsx', withParts(await api.bytes('/' + blank.name), {
+    'xl/worksheets/sheet1.xml': (x) => x.replace(/<sheetData\s*\/>|<sheetData>[\s\S]*<\/sheetData>/, `<sheetData>${cells}</sheetData>`),
+  }))
+  const parts: string[] = []
+  page.on('request', (r) => {
+    if (!r.url().includes('/downloadas/')) return
+    const cmd = JSON.parse(new URL(r.url()).searchParams.get('cmd') ?? '{}')
+    parts.push(`${cmd.savetype}${cmd.savekey ? ' with key' : ''}`)
+  })
+  const ed = await open(page, who, big.id)
+  await ed.locator('.ribtab', { hasText: /^\s*File\s*$/ }).click()
+  await ed.locator('#fm-btn-save-copy').click()
+  await ed.locator('.btn-doc-format[format-ext=".xlsx"]:visible').first().click()
+  const ask = ed.locator('.asc-window:visible').last()
+  await ask.locator('input[type=text]').first().fill('Copy')
+  await ask.getByRole('button', { name: 'OK' }).click()
+  await page.getByRole('dialog', { name: 'Save Copy.xlsx in' }).getByRole('button', { name: 'Cancel' }).click({ timeout: 120_000 })
+  await expect(page.getByText('Copy.xlsx saved in')).toBeVisible()
+  console.log('[Office copy in parts]', parts)
+  expect(parts.length, 'sent in several parts').toBeGreaterThan(1)
+  expect(parts[0]).toBe('0')
+  expect(parts.slice(1).every((p) => p.endsWith('with key'))).toBe(true)
+  const strings = zipPart(await api.bytes('/Copy.xlsx'), 'xl/sharedStrings.xml')
+  expect(strings).toContain(words(1))
+  expect(strings).toContain(words(rows))
+  await api.ctx.dispose()
+})

@@ -338,6 +338,50 @@ test('on a phone two quick taps open a cell for typing', async ({ page, baseURL 
   }
 })
 
+// Backspace and Enter in a cell and in a slide: each does its work once, and
+// the letters right after it stay. On an iPhone the browser does them in the
+// editor's hidden input as well as the editor in the file (Hearth Office
+// change 35); done twice, a letter or a line too many would be gone or there.
+// (That Safari itself lost those letters shows only in the iPhone simulator.)
+test('on a phone Backspace and Enter do their work once', async ({ page, baseURL }, info) => {
+  test.skip(!/phone/.test(info.project.name), 'the phone editor is for phones')
+  test.setTimeout(240_000)
+  const who = unique(info, 'ofb')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  try {
+    await signIn(page, who, password)
+    await signedIn(page)
+    for (const k of kinds.filter((k) => k.kind !== 'document')) {
+      const name = `Keys ${k.kind}`
+      const doc = await api.json('POST', '/office/new', { folder: '/', kind: k.kind, name })
+      await page.goto('/office/' + doc.id)
+      await loaded(page)
+      await phoneEditor(page)
+      await tapAt(page, 0.5, 0.42, true)
+      await page.waitForTimeout(800)
+      await page.keyboard.type('one twoXY', { delay: 25 })
+      await page.keyboard.press('Backspace')
+      await page.keyboard.press('Backspace')
+      await page.keyboard.type('three', { delay: 25 })
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('four', { delay: 25 })
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(3000)
+      await page.getByRole('button', { name: 'Back to files' }).click()
+      await expect(page.locator('.office-stage')).toHaveCount(0)
+      // The cells or lines of the file. Enter in a slide's title makes a line
+      // break in the same paragraph, not a new paragraph.
+      const lines = async () => zipPart(await api.bytes(`/${name}.${k.ext}`), k.part)
+        .split(k.kind === 'spreadsheet' ? '</si>' : /<\/a:p>|<a:br[^>]*>/).map((s) => s.replace(/<[^>]+>/g, '').trim().toLowerCase()).filter(Boolean)
+      await until(async () => (await lines()).includes('four'), 90_000)
+      expect((await lines()).slice(0, 2), k.kind).toEqual(['one twothree', 'four'])
+    }
+  } finally {
+    await api.ctx.dispose()
+  }
+})
+
 // Typing after the formatting sheet, in each kind of file: type, open the
 // formatting sheet, close it, tap back into the text, type again. The
 // phone editors turned their keys off when a sheet opened and never on

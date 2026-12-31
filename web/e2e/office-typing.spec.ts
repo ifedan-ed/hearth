@@ -1,14 +1,15 @@
 // What is typed last reaches the file, against the real engine: a cell
 // still open for typing when its person leaves, and characters a cell has
 // to be given whole (emoji, Japanese).
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Frame, type Page } from '@playwright/test'
 import { makeUser, password, signIn, signedIn, unique } from './helpers'
 import { dismiss, docText, editor, loaded, session, until, zip, zipPart } from './office-helpers'
 
 test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engine (scripts/office-engines.sh up)')
 test.setTimeout(240_000)
 test.use({ actionTimeout: 20_000 })
-test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'the desktop editor'))
+// The tests tagged @engines run in Firefox and Safari's engine too.
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop' && !(info.project.name.startsWith('desktop-') && info.tags.includes('@engines')), 'the desktop editor'))
 
 type Api = Awaited<ReturnType<typeof session>>
 
@@ -277,4 +278,180 @@ test.describe('keys while the font is fetched', () => {
     expect(await savedLines(page, api, 'document')).toEqual(['Vier日本', 'Drei'])
     expect(slowed.count).toBeGreaterThan(0)
   })
+})
+
+// A font chosen for a cell is fetched first, and the sheet takes no key
+// meanwhile: what is typed is put in after it, in that font. Each round
+// takes a font the file has not used.
+const FONTS = ['AR PL UKai TW', 'Abyssinica SIL', 'Padauk', 'Tibetan Machine Uni', 'NanumGothic', 'TakaoGothic', 'Ubuntu', 'FreeSerif', 'Khmer OS', 'KacstOne']
+const box = (ed: Frame) => ed.locator('#slot-field-fontname input')
+// fromList picks a font in the list with the mouse. Its rows are pictures.
+async function fromList(ed: Frame, font: string) {
+  const row = await ed.evaluate((name) => {
+    type Store = { findWhere(q: object): { get(k: string): string } }
+    const w = window as unknown as { SSE: { getController(n: string): { getView(n: string): { cmbFontName: { store: Store } } } } }
+    return w.SSE.getController('Toolbar').getView('Toolbar').cmbFontName.store.findWhere({ name }).get('id')
+  }, font)
+  await ed.locator('#slot-field-fontname button').click()
+  await ed.locator(`#${row} a`).click()
+}
+// byName types a font's name in the box.
+async function byName(page: Page, ed: Frame, font: string) {
+  await box(ed).click()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type(font, { delay: 30 })
+  await page.keyboard.press('Enter')
+}
+// cells is a sheet's first column: each cell's text and font.
+async function cells(api: Api) {
+  const b = await api.bytes('/Typed.xlsx')
+  const all = (xml: string, tag: string) => [...xml.matchAll(new RegExp(`<${tag}\\b([^>]*?)(?:/>|>([\\s\\S]*?)</${tag}>)`, 'g'))]
+  const texts = all(zipPart(b, 'xl/sharedStrings.xml'), 'si').map((m) => (m[2] ?? '').replace(/<[^>]+>/g, ''))
+  const styles = zipPart(b, 'xl/styles.xml')
+  const fonts = all(all(styles, 'fonts')[0]?.[2] ?? '', 'font').map((m) => /<name val="([^"]*)"/.exec(m[2] ?? '')?.[1] ?? '')
+  const xfs = all(all(styles, 'cellXfs')[0]?.[2] ?? '', 'xf').map((m) => fonts[Number(/fontId="(\d+)"/.exec(m[1])?.[1] ?? 0)])
+  return all(zipPart(b, 'xl/worksheets/sheet1.xml'), 'c').filter((m) => m[2]?.includes('<v>')).map((m) =>
+    `${texts[Number(/<v>(\d+)<\/v>/.exec(m[2])![1])]} in ${xfs[Number(/ s="(\d+)"/.exec(m[1])?.[1] ?? 0)]}`)
+}
+
+const ways: Record<string, { wait: number, choose: (page: Page, ed: Frame, font: string) => Promise<void> }> = {
+  'picked from the list, typing on after 0.1 s': { wait: 100, choose: (_, ed, font) => fromList(ed, font) },
+  'named in the box, typing on after 0.1 s': { wait: 100, choose: byName },
+  'named in the box, typing on after 2.5 s': { wait: 2500, choose: byName },
+}
+for (const slow of [false, true]) {
+  test.describe(slow ? 'a cell\'s font on a slow line' : 'a cell\'s font at its own speed', { tag: '@engines' }, () => {
+    if (slow) test.use({ serviceWorkers: 'block' })
+    for (const [i, [name, { wait, choose }]] of Object.entries(ways).entries()) {
+      test(name, async ({ page, baseURL }, info) => {
+        const { api, ed } = await begin(page, baseURL!, unique(info, `otc${+slow}${i}`))
+        await place(page, 'spreadsheet')
+        const slowed = slow && await slowFonts(page)
+        for (const [n, font] of FONTS.entries()) {
+          await choose(page, ed, font)
+          await page.waitForTimeout(wait)
+          await page.keyboard.type(`${n}abcdefgh`, { delay: 100 })
+          await page.keyboard.press('Enter')
+          await page.waitForTimeout(slow ? 3500 : 1500)
+        }
+        await back(page)
+        await until(async () => (await words(api)) !== '', 30_000)
+        const got = await cells(api), want = FONTS.map((font, n) => `${n}abcdefgh in ${font}`)
+        console.log(`${info.project.name}, ${info.titlePath.slice(-2).join(', ')}: ${want.filter((w) => got.includes(w)).length} of ${want.length}`, got.filter((g) => !want.includes(g)))
+        expect(got).toEqual(want)
+        if (slowed) expect(slowed.count).toBeGreaterThan(0)
+        await api.ctx.dispose()
+      })
+    }
+  })
+}
+
+test('after a font named in the box, an emoji does not stop the keys', { tag: '@engines' }, async ({ page, baseURL }, info) => {
+  const { api, ed } = await begin(page, baseURL!, unique(info, 'otn'))
+  await place(page, 'spreadsheet')
+  await byName(page, ed, 'Padauk')
+  await page.waitForTimeout(2500)
+  await page.keyboard.type('Vier😀')
+  await page.waitForTimeout(2500)
+  await page.keyboard.type('drei', { delay: 100 })
+  await page.keyboard.press('Enter')
+  await back(page)
+  await typed(api, 'Vier😀drei')
+  await api.ctx.dispose()
+})
+
+// A paste while a font is fetched is put in where it was asked for, with
+// its formatting, and what is typed after it follows it.
+test.describe('a paste while a font is fetched', { tag: '@engines' }, () => {
+  test.use({ serviceWorkers: 'block' })
+
+  for (const kind of Object.keys(KINDS) as Kind[]) {
+    test(`a ${kind}: copied words pasted after the first emoji`, async ({ page, baseURL }, info) => {
+      const { api } = await begin(page, baseURL!, unique(info, 'otp' + kind[0]), kind)
+      await place(page, kind)
+      await page.keyboard.type('Kopie')
+      if (kind === 'spreadsheet') {
+        await page.keyboard.press('Enter')
+        await page.keyboard.press('ArrowUp')
+      } else {
+        await page.keyboard.press('Shift+Home')
+        await page.keyboard.press('Control+b')
+      }
+      await page.keyboard.press('Control+c')
+      await page.waitForTimeout(500)
+      if (kind === 'spreadsheet') await page.keyboard.press('ArrowDown')
+      else {
+        await page.keyboard.press('End')
+        await page.keyboard.press('Control+b')
+        await page.keyboard.press('Enter')
+      }
+      const slowed = await slowFonts(page)
+      await page.keyboard.type('Vier' + KINDS[kind].first)
+      await page.keyboard.press('Control+v')
+      await page.keyboard.type('drei', { delay: 50 })
+      await page.keyboard.press('Control+v')
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('Ende')
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(5000)
+      await back(page)
+      await until(async () => (await lines(api, kind)).some((l) => l.startsWith('Vier')), 30_000)
+      expect(await lines(api, kind)).toEqual(['Kopie', `Vier${KINDS[kind].first}KopiedreiKopie`, 'Ende'])
+      // The words copied were bold, and are so three times.
+      const xml = zipPart(await api.bytes('/Typed.' + KINDS[kind].ext), KINDS[kind].part)
+      const bold = (xml.match(kind === 'document' ? /<w:r\b(?:(?!<\/w:r>).)*<w:b\/>(?:(?!<\/w:r>).)*Kopie/gs : /<a:rPr\b[^>]* b="1"(?:(?!<\/a:r>).)*Kopie/gs) ?? []).length
+      if (kind !== 'spreadsheet') expect(bold).toBe(3)
+      await api.ctx.dispose()
+      expect(slowed.count).toBeGreaterThan(0)
+    })
+  }
+
+  test('a cell copied and pasted while the font picked for another is fetched', async ({ page, baseURL }, info) => {
+    const { api, ed } = await begin(page, baseURL!, unique(info, 'otq'))
+    await place(page, 'spreadsheet')
+    await page.keyboard.type('Kopie')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Control+c')
+    await page.waitForTimeout(500)
+    await page.keyboard.press('ArrowDown')
+    const slowed = await slowFonts(page)
+    await fromList(ed, 'Padauk')
+    await page.waitForTimeout(100)
+    await page.keyboard.press('Control+v')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.type('Ende', { delay: 50 })
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(4000)
+    await back(page)
+    await until(async () => (await words(api)) !== '', 30_000)
+    expect((await cells(api)).map((c) => c.split(' in ')[0])).toEqual(['Kopie', 'Kopie', 'Ende'])
+    expect(slowed.count).toBeGreaterThan(0)
+    await api.ctx.dispose()
+  })
+
+  // Only Chromium lets a test put words with their font on the clipboard.
+  for (const kind of Object.keys(KINDS) as Kind[]) {
+    test(`a ${kind}: typing on while a paste's own font is fetched`, async ({ page, baseURL, context, browserName }, info) => {
+      test.skip(browserName !== 'chromium', 'the clipboard is written by the test')
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+      const { api } = await begin(page, baseURL!, unique(info, 'otr' + kind[0]), kind)
+      await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob(['<p><b style="font-family: Padauk">Vier</b></p>'], { type: 'text/html' }),
+        'text/plain': new Blob(['Vier'], { type: 'text/plain' }),
+      })]))
+      await place(page, kind)
+      if (kind === 'spreadsheet') await page.keyboard.press('Escape')
+      const slowed = await slowFonts(page)
+      await page.keyboard.press('Control+v')
+      if (kind === 'spreadsheet') await page.keyboard.press('ArrowDown')
+      else await page.keyboard.press('Enter')
+      await page.keyboard.type('Ende', { delay: 50 })
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(4000)
+      const all = await savedLines(page, api, kind)
+      expect(all.join(' ')).toMatch(/^Vier *Ende$/)
+      expect(slowed.count).toBeGreaterThan(0)
+    })
+  }
 })
