@@ -22,6 +22,7 @@ import (
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 
+	"hearth/internal/audiometa/audiogen"
 	"hearth/internal/confined/jailtest"
 	"hearth/internal/imageops"
 )
@@ -316,6 +317,42 @@ func TestAudioCover(t *testing.T) {
 	}
 	if _, _, err := g.Generate(ctx, "audio/mpeg", BytesSource(make([]byte, 128)), 100, 100); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("no cover: %v", err)
+	}
+}
+
+// A tag of a great many frames of one name ends with its request: the tag
+// library looks through all earlier ones for each.
+func TestAudioManyFrames(t *testing.T) {
+	const frames = 1_000_000
+	n := frames * 11
+	tag := []byte{'I', 'D', '3', 3, 0, 0, byte(n >> 21 & 0x7f), byte(n >> 14 & 0x7f), byte(n >> 7 & 0x7f), byte(n & 0x7f)}
+	tag = append(tag, bytes.Repeat([]byte("TIT2\x00\x00\x00\x01\x00\x00\x00"), frames)...)
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := New(Config{}).Generate(short, "audio/mpeg", BytesSource(tag), 100, 100)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrUnsupported) {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("still reading the tag")
+	}
+}
+
+// An .m4a's cover, from its boxes.
+func TestAudioCoverMP4(t *testing.T) {
+	file := audiogen.M4B{Tags: audiogen.Tags{Title: "A", Cover: encodeJPEG(t, halves(300, 300))}, Seconds: 1}.Bytes()
+	data, _, err := New(Config{}).Generate(ctx, "audio/mp4", BytesSource(file), 100, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := decode(t, data).Bounds(); b.Dx() != 100 {
+		t.Fatalf("size %v", b)
 	}
 }
 

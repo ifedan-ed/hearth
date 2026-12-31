@@ -4,7 +4,8 @@
 import { type Schemas } from '../../../api/client'
 import { ago, when } from '../../../lib/format'
 import { PAGE, useSteps } from '../../../ui/pager'
-import { Avatar, ErrorText, Loading } from '../../../ui/ui'
+import { Avatar, Loading } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 import { filesApi, type Item } from '../fapi'
 
 // What each recorded action reads as after the person's name.
@@ -21,11 +22,11 @@ export function ActivitySection({ item }: { item: Item }) {
 // Feed lists the activity of one path (path) or of everything (all), a
 // page at a time.
 export function Feed({ path, all }: { path?: string; all?: boolean }) {
-  const { rows: items, error, pager } = useSteps<Schemas['Activity']>(`activity:${path ?? ''}`, async (cursor) => {
+  const { rows: items, error, pager, reload } = useSteps<Schemas['Activity']>(`activity:${path ?? ''}`, async (cursor) => {
     const rows = (await filesApi.activity(Number(cursor), path)).items
     return { rows, next: rows.length === PAGE ? String(rows[PAGE - 1].id) : '' }
   }, { own: !all })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!items) return <Loading />
   if (!items.length) return <p className="muted">No activity</p>
   return (

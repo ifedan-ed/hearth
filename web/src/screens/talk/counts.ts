@@ -27,11 +27,17 @@ export function receipt<T extends Counts>(r: T, seq: number, n?: number) {
 
 /** Each message's number is absolute. Counting notifications instead
  * would count a second copy, or one already in a list, twice. Older
- * servers send no number, so only a new sequence can add to the count. */
-export function delivery(r: Counts, seq: number, n: number | undefined, written: boolean, mine: boolean) {
+ * servers send no number, so only a new sequence can add to the count.
+ * later: one of the person's own, sent at its time: what came before it is
+ * as unread as it was. */
+export function delivery(r: Counts, seq: number, n: number | undefined, written: boolean, mine: boolean, later = false) {
   const arrived = written && (n === undefined ? seq > r.lastSeq : n > r.msgs)
   const msgs = arrived ? n ?? r.msgs + 1 : r.msgs
   const lastSeq = Math.max(r.lastSeq, seq)
+  if (mine && later && (r.unread > 0 || r.unreadMark)) {
+    const read = covered(r) + (arrived ? 1 : 0)
+    return { arrived, counts: { lastSeq, readSeq: r.readSeq, msgs, readMsgs: read, unread: Math.max(0, msgs - read) } }
+  }
   const readSeq = mine ? Math.max(r.readSeq, seq) : r.readSeq
   const readMsgs = Math.max(covered(r), readSeq >= lastSeq ? msgs : 0, readSeq >= seq ? n ?? 0 : 0)
   return { arrived, counts: { lastSeq, readSeq, msgs, readMsgs, unread: Math.max(0, msgs - readMsgs) } }

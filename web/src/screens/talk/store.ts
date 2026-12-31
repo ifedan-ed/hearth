@@ -1027,6 +1027,8 @@ export type TalkEvent = {
   // a reply deleted: its root and the replies left.
   // removed for the person alone: the messages (n: how many in all).
   replies?: number; following?: number[]; root?: number; seqs?: number[]
+  // One sent at its time, not by the person now.
+  later?: boolean
   // bot: with typing, the server's Copilot writes (Standard rooms).
   bot?: string
 }
@@ -1077,7 +1079,7 @@ async function onMessage(ev: TalkEvent) {
   const rooms = state.rooms.map((r) => {
     if (r.id !== ev.room) return r
     const mine = w.sender === state.me
-    const { arrived, counts } = delivery(r, w.seq, ev.n, written, mine)
+    const { arrived, counts } = delivery(r, w.seq, ev.n, written, mine, ev.later)
     if (!arrived) return { ...r, ...counts }
     return {
       ...r, ...counts, last: w, lastAt: w.at,

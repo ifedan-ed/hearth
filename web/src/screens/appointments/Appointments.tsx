@@ -17,6 +17,7 @@ import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
 import { useWords } from '../../ui/find'
 import { PAGE, useSteps } from '../../ui/pager'
 import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Loading, Page, Switch, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { browserZone, validZone } from '../calendar/tz'
 import { ASK, MeetingLink } from '../shared/MeetingLink'
 import { aapi, hoursText, minutesText, type Booking } from './aapi'
@@ -75,7 +76,7 @@ function Pages() {
   })
   return (
     <Page title="Booking pages" action={<Button kind="primary" icon="plus" onClick={() => navigate('/appointments/pages/new')}>New page</Button>}>
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="calendar" text="No booking pages" /> : (
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="calendar" text="No booking pages" /> : (
         <ul className="appt-cards">
           {data.map((p) => (
             <li key={p.id} className="card appt-card" data-surface="card">
@@ -183,7 +184,7 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
           {past && <Button kind="ghost" icon="trash" onClick={() => setDoomed('all')}>Clear past</Button>}
         </div>
       )}
-      {error ? <ErrorText error={error} /> : !rows ? <Loading /> : !rows.length ? <Empty icon="people" text={words ? 'Nothing found' : past ? 'No past bookings' : 'No bookings'} /> : !zone ? <Loading /> : days.map((d) => (
+      {error ? <NotNow error={error} retry={reload} /> : !rows ? <Loading /> : !rows.length ? <Empty icon="people" text={words ? 'Nothing found' : past ? 'No past bookings' : 'No bookings'} /> : !zone ? <Loading /> : days.map((d) => (
         <section key={d.day} className="appt-day" aria-label={d.day}>
           <h2 className="section-title">{d.day}</h2>
           <ul className="card" data-surface="card">

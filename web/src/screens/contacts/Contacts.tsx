@@ -8,6 +8,7 @@
 // Delete, and the list can be switched off there.
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { api, ApiError } from '../../api/client'
+import { currentBoot } from '../../lib/boot'
 import { on } from '../../lib/events'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -15,6 +16,7 @@ import { useSeen } from '../../lib/seen'
 import { useKept } from '../../lib/kept'
 import { Icon } from '../../ui/icons'
 import { ask, Avatar, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { CollectionDialog, collections, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { capi, contactPath, exportURL, keyOf, matches, photoURL, type GroupCount, type ImportResult, type Other, type Others, type Ref, type Summary } from './capi'
@@ -233,7 +235,7 @@ export default function Contacts({ path }: { path: string }) {
             onClick={() => show({ kind: 'group', name: g.name })} onContextMenu={(e) => groupMenu(e, g)}
             actions={<IconButton icon="more" label={`Actions for ${g.name}`} onClick={(e) => groupMenu(e, g)} />} />
         ))}
-        <NavCaption title="Address books" action={<IconButton icon="plus" label="New address book" onClick={() => setDialog({ kind: 'book', edit: null })} />} />
+        <NavCaption title="Address books" action={currentBoot()?.user?.kind !== 'guest' && <IconButton icon="plus" label="New address book" onClick={() => setDialog({ kind: 'book', edit: null })} />} />
         {books.map((b) => (
           <NavItem key={b.id} name={<>{b.name}{!b.owned && <span className="muted"> · {b.owner}</span>}</>} lead={<Dot color={b.color} />}
             dim={b.hidden} active={filter.kind === 'book' && filter.id === b.id} onClick={() => show({ kind: 'book', id: b.id })} onContextMenu={(e) => bookMenu(e, b)}
@@ -252,7 +254,7 @@ export default function Contacts({ path }: { path: string }) {
           </div>
           <span className="only-phone"><IconButton icon="plus" label="New contact" onClick={() => navigate('/contacts/new')} disabled={!defaultBook} /></span>
         </div>
-        <ErrorText error={error} />
+        {list !== null && <ErrorText error={error} />}
         {filter.kind === 'other' && others ? (<>
           <div className="other-switch">
             <span>Keep people you write to</span>
@@ -261,7 +263,7 @@ export default function Contacts({ path }: { path: string }) {
           {!others.enabled ? <div className="clist-empty"><Empty icon="history" text="Other contacts are off" /></div>
             : shownOthers.length === 0 ? <div className="clist-empty"><Empty icon="history" text={q ? 'No contact matches' : 'Nobody yet'} /></div>
             : <><OtherList key={otherPages.page} items={otherPages.rows} onAdd={(o) => void addOther(o)} onDelete={(o) => void deleteOther(o)} />{otherPages.pager}</>}
-        </>) : list === null ? !error && <Loading /> : shown.length === 0 ? (
+        </>) : list === null ? error ? <NotNow error={error} retry={load} /> : <Loading /> : shown.length === 0 ? (
           <div className="clist-empty">
             <Empty icon="contacts" text={q ? 'No contact matches' : filter.kind === 'group' ? 'Nobody in this group' : 'No contacts yet'}>
               {!q && defaultBook && <Button icon="upload" onClick={() => setDialog({ kind: 'import' })}>Import a vCard file</Button>}

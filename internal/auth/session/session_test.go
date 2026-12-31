@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"hearth/internal/fault"
 	"hearth/internal/testenv"
 )
 
@@ -330,5 +331,37 @@ func BenchmarkGet(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// A session ended while a request of its own was being answered stays
+// ended: the write that notes the visit, or a fresh confirmation, never
+// brings it back (it would be in no list, so "sign out everywhere" could
+// not find it again).
+func TestEndedSessionStaysEnded(t *testing.T) {
+	ctx := context.Background()
+	st := NewStore(testenv.Valkey(t), time.Hour, 24*time.Hour, 48*time.Hour)
+	for _, app := range []bool{false, true} {
+		tok, _, err := st.Create(ctx, 7, Full, "password", "", "", app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// What a request holds after reading its session.
+		held, err := st.Get(ctx, tok)
+		if err != nil || held == nil {
+			t.Fatalf("get: %+v %v", held, err)
+		}
+		if _, err := st.EndAll(ctx, 7, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.save(ctx, held, false); err != errEnded {
+			t.Fatalf("app %v: noting the visit answered %v", app, err)
+		}
+		if err := st.Confirm(ctx, held); err != fault.Unauthorized {
+			t.Fatalf("app %v: confirming answered %v", app, err)
+		}
+		if got, _ := st.Get(ctx, tok); got != nil {
+			t.Fatalf("app %v: the ended session works again", app)
+		}
 	}
 }

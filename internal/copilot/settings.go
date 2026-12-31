@@ -11,6 +11,7 @@ import (
 
 	"hearth/internal/copilot/tool"
 	"hearth/internal/db/store"
+	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/llm"
 	"hearth/internal/notes"
@@ -248,6 +249,9 @@ func (s *Service) AdminSettings(ctx context.Context) (CopilotAdminView, error) {
 	if v.Possible {
 		if m, err := s.Models(ctx); err != nil {
 			v.Error = err.Error()
+			if f, ok := fault.As(err); ok {
+				v.Error = f.Message
+			}
 		} else {
 			v.Models = m
 		}

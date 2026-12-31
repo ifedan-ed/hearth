@@ -663,3 +663,51 @@ func TestAddByEmail(t *testing.T) {
 		t.Fatal("not in the audit log")
 	}
 }
+
+// TestResetLinkEndsWithWhatItWasFor: a link still in a mailbox stops
+// working once the account's address is another one, or its password was
+// set some other way.
+func TestResetLinkEndsWithWhatItWasFor(t *testing.T) {
+	e, mail := selfEnv(t)
+	ctx := context.Background()
+	ada := e.user("ada", false, "")
+	admin := audit.Actor{Name: "test"}
+	const another = "another long password"
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	for what, change := range map[string]func(){
+		"own address change": func() {
+			must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "Ada", "email": "new@hospital.org"}), 200)
+			must(t, c.do("POST", "/api/v1/me/email/confirm", map[string]string{"code": mail.last(t)}), 200)
+		},
+		"address taken away": func() {
+			must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "Ada", "email": ""}), 200)
+		},
+		"address by the directory": func() { e.setProfile("ada", "Ada", "dir@hospital.org") },
+		"password changed":         func() { must(t, c.do("POST", "/api/v1/me/password", map[string]string{"current": pw, "new": pw}), 204) },
+		"password set by an admin": func() {
+			if err := e.app.Users.ResetPassword(ctx, admin, ada.ID, pw); err != nil {
+				t.Fatal(err)
+			}
+			must(t, c.signin("ada", pw), 200)
+		},
+	} {
+		e.setProfile("ada", "Ada", "old@hospital.org")
+		if _, err := e.app.Pool.Exec(ctx, "DELETE FROM password_resets"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.app.Auth.MailSetPassword(ctx, ada.ID, "test"); err != nil {
+			t.Fatal(err)
+		}
+		link := mail.tokenIn(t, "/invite/reset#")
+		must(t, e.client().do("POST", "/api/v1/auth/reset/open", map[string]string{"token": link}), 200)
+		change()
+		if r := e.client().do("POST", "/api/v1/auth/reset/finish", map[string]string{"token": link, "password": another}); r.status != 404 {
+			t.Errorf("%s: the old link still set a password (%d)", what, r.status)
+			if err := e.app.Users.ResetPassword(ctx, admin, ada.ID, pw); err != nil {
+				t.Fatal(err)
+			}
+			must(t, c.signin("ada", pw), 200)
+		}
+	}
+}

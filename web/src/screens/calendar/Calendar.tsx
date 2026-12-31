@@ -13,6 +13,7 @@ import { useUsable } from '../../lib/usable'
 import { forget, see, seen, useSeen } from '../../lib/seen'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, IconButton, Loading, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { AppFrame, NavToggle } from '../../ui/layout'
 import { Agenda } from './Agenda'
 import { capi, DECK_CALENDAR, deckDue, isCalendar, isInvitation, type Collection, type Ev, type Occ, type Scope } from './capi'
@@ -92,6 +93,8 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   const { view, day } = parsePath(path, tz, phone)
   const [collections, setCollections] = useSeen<Collection[] | null>('calendars', null)
   const [error, setError] = useState<unknown>(null)
+  // The calendars' own: events that load do not clear it.
+  const [listError, setListError] = useState<unknown>(null)
   // loaded: the days the events shown are of (from-to). noEvent: a link's
   // event was not among its day's.
   const [loaded, setLoaded] = useState('')
@@ -127,8 +130,9 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   const loadCollections = useCallback(async () => {
     try {
       setCollections(await capi.collections())
+      setListError(null)
     } catch (e) {
-      setError(e)
+      setListError(e)
     }
   }, [])
   useEffect(() => { void loadCollections() }, [loadCollections])
@@ -370,8 +374,8 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
             <span className="label-text">New event</span>
           </Button>
         </div>
-        {error !== null && <div className="error-text cal-error" role="alert">{error instanceof ApiError ? error.message : 'Could not load the calendar'}</div>}
-        {noEvent ? <NoAccess what="event"><Button onClick={() => navigate(location.pathname, true)}>Calendar</Button></NoAccess> : events === null || collections === null ? error === null && <Loading /> : (
+        {(error ?? listError) !== null && events !== null && collections !== null && <div className="error-text cal-error" role="alert">{(error ?? listError) instanceof ApiError ? ((error ?? listError) as ApiError).message : 'Could not load the calendar'}</div>}
+        {noEvent ? <NoAccess what="event"><Button onClick={() => navigate(location.pathname, true)}>Calendar</Button></NoAccess> : events === null || collections === null ? !error && !listError ? <Loading /> : <NotNow error={error ?? listError} retry={() => Promise.all([loadCollections(), loadEvents()])} /> : (
           <>
             {(view === 'day' || view === 'week') && <TimeGrid ctx={ctx} first={range.first} count={range.count} events={shown} phone={phone} />}
             {view === 'month' && <MonthView ctx={ctx} first={range.first} month={day.slice(0, 7)} events={shown} phone={phone} onDay={(d) => go('day', d)} />}

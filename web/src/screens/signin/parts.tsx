@@ -4,7 +4,7 @@
 // (what stands around the form) and its stylesheet, so behaviour, names
 // for screen readers and what password managers see are the same in all.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
-import { ApiError } from '../../api/client'
+import { wordsOf } from '../../api/client'
 import { returnPath } from '../../lib/signinReturn'
 import { theming } from '../../lib/theming'
 import { methodTitles, type GuestFlow, type KerberosFlow, type Method, type ResetFlow, type SecondFlow, type SigninLink, type SignInFlow } from './flow'
@@ -199,7 +199,7 @@ export function Notice({ error }: { error: unknown }) {
   return (
     <div className="sx-error" role="alert">
       <Glyph d={glyphs.alert} />
-      <span>{error instanceof ApiError ? error.message : 'Something went wrong'}</span>
+      <span>{wordsOf(error)}</span>
     </div>
   )
 }

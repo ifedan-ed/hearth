@@ -21191,6 +21191,8 @@ export interface components {
             uri: string;
         };
         ContactSummary: {
+            /** @description Its nickname and its other addresses and numbers, for a search */
+            also?: string;
             /** Format: int64 */
             book: number;
             email?: string;
@@ -29646,6 +29648,7 @@ export interface components {
             signature: string;
             /** @enum {string} */
             source: "drawn" | "typed" | "image";
+            today?: string;
             values?: {
                 [key: string]: string;
             };

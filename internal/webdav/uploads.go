@@ -114,16 +114,25 @@ func (h *Handler) uploadChunk(req *request) error {
 }
 
 func (h *Handler) uploadFinish(req *request) error {
-	tokens, err := h.evalIf(&request{w: req.w, r: req.r, u: req.u, ctx: req.ctx})
-	if err != nil {
-		return err
-	}
 	fr := &request{w: req.w, r: req.r, u: req.u, ctx: req.ctx, base: "/remote.php/dav/files/" + req.u.Username}
 	dest, err := h.destination(fr)
 	if err != nil {
 		return err
 	}
-	opt := files.WriteOptions{MTime: mtimeHeader(req.r), IfMatch: req.r.Header.Get("If-Match"), LockTokens: tokens}
+	// What the client asks is asked of the file being written.
+	fr.path = dest
+	tokens, err := h.evalIf(fr)
+	if err != nil {
+		return err
+	}
+	if _, err := h.unchanged(fr); err != nil {
+		return err
+	}
+	opt := files.WriteOptions{MTime: mtimeHeader(req.r), IfMatch: req.r.Header.Get("If-Match"), IfNoneMatch: req.r.Header.Get("If-None-Match"),
+		LockTokens: tokens}
+	if strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Overwrite")), "F") {
+		opt.IfNoneMatch = "*"
+	}
 	n, created, err := h.files.FinishUpload(req.ctx, req.u, req.upload, dest, totalLength(req.r), opt)
 	if err != nil {
 		return h.parentMissing(fr, dest, err)

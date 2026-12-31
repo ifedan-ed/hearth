@@ -20,7 +20,7 @@ import { providerName } from '../shared/providers'
 import type { Editing } from './Calendar'
 import { conferenceTimeError } from './conferenceTime'
 import { capi, isCalendar, isInvitation, textOn, type Alarm, type Attendee, type Busy, type Collection, type Ev, type Scope, type Suggestion } from './capi'
-import { DAYS, describeRule, nthWeekdayOf, parseRule, presets, ruleString, type Freq, type Rule } from './rrule'
+import { DAYS, describeRule, nthWeekdayOf, parseRule, presetOn, presets, ruleString, type Freq, type Rule } from './rrule'
 import { addDays, allZones, dayOf, daysBetween, format, instantOf, parseWall, time, validZone, wallAt, wallString, zoneOrDisplay } from './tz'
 import '../../ui/sheet.css'
 
@@ -355,7 +355,7 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
             <form id={formId} className="stack ed" onSubmit={save} aria-busy={busy}>
               <fieldset disabled={busy} className="stack ed-fields">
                 <Field label="Title" value={form.title} onChange={(e) => set('title', e.target.value)} autoFocus={editing.kind === 'new'} maxLength={1000} placeholder="Untitled event" />
-                <When f={form} set={set} tz={tz} />
+                <When f={form} set={set} tz={tz} fresh={editing.kind === 'new'} />
                 <Repeat f={form} set={set} error={repeatError} />
                 <div className="ed-row">
                   <div className="field">
@@ -462,7 +462,7 @@ function Details({ ev, f, tz, cal }: { ev: Ev; f: Form; tz: string; cal?: Collec
     <div className="stack ed-details">
       <h3 className="ed-title">{ev.title}</h3>
       <p><Icon name="clock" size={16} /> {when}</p>
-      {ev.rrule && <p><Icon name="restore" size={16} /> {describeRule(ev.rrule)}</p>}
+      {ev.rrule && <p><Icon name="restore" size={16} /> {describeRule(ev.rrule, ruleZone(f))}</p>}
       {ev.location && <p><Icon name="home" size={16} /> {ev.location}</p>}
       {ev.booking ? <BookedMeeting token={ev.talkMeeting} url={ev.url} end={endOf(ev, tz)} />
         : ev.talkMeeting && <p><JoinMeeting token={ev.talkMeeting} ev={ev} /></p>}
@@ -566,7 +566,7 @@ function JoinMeeting({ token, ev }: { token: string; ev: { url?: string; locatio
 
 // When holds the dates and times, all-day and the time zone. Moving the
 // start keeps the length.
-function When({ f, set, tz }: { f: Form; set: Set; tz: string }) {
+function When({ f, set, tz, fresh }: { f: Form; set: Set; tz: string; fresh: boolean }) {
   const [zones, setZones] = useState(false)
   const id = useId()
   const lengthMin = () => {
@@ -574,6 +574,9 @@ function When({ f, set, tz }: { f: Form; set: Set; tz: string }) {
     return Math.max(0, (b - a) / 60000)
   }
   const moveStart = (day: string, t: string) => {
+    // A new event's "every week on Monday" follows its day (the server
+    // moves the rule of an event that is there already).
+    if (fresh && day !== f.startDay) set('rrule', presetOn(f.rrule, f.startDay, day))
     if (f.allDay) {
       const len = daysBetween(f.startDay, f.endDay)
       set('startDay', day)
@@ -627,13 +630,19 @@ function When({ f, set, tz }: { f: Form; set: Set; tz: string }) {
   )
 }
 
+// ruleZone is the zone the last day of an event's repeats is read in.
+const ruleZone = (f: Form) => (f.allDay ? 'UTC' : zoneOrDisplay(f.timeZone, 'UTC'))
+
 // Repeat chooses a rule: none, a common one, or a custom form.
 function Repeat({ f, set, error }: { f: Form; set: Set; error?: string }) {
   const list = presets(f.startDay)
   const preset = list.find((p) => p.rule === f.rrule)
-  const [custom, setCustom] = useState(!!f.rrule && !preset)
-  const rule: Rule = parseRule(f.rrule) ?? { freq: 'WEEKLY', interval: 1, byDay: [] }
-  const editRule = (r: Partial<Rule>) => set('rrule', ruleString({ ...rule, ...r }))
+  const [chosen, setCustom] = useState(!!f.rrule && !preset)
+  // A rule for another day than the start's is none of the choices.
+  const custom = chosen || (!!f.rrule && !preset)
+  const zone = ruleZone(f)
+  const rule: Rule = parseRule(f.rrule, zone) ?? { freq: 'WEEKLY', interval: 1, byDay: [] }
+  const editRule = (r: Partial<Rule>) => set('rrule', ruleString({ ...rule, ...r }, f.allDay ? null : f.timeZone && zone))
   const id = useId()
   const ends = rule.count ? 'count' : rule.until ? 'until' : 'never'
   return (
@@ -653,7 +662,7 @@ function Repeat({ f, set, error }: { f: Form; set: Set; error?: string }) {
           }}>
           <option value="none">Does not repeat</option>
           {list.map((p) => <option key={p.rule} value={p.rule}>{p.label}</option>)}
-          <option value="custom">{custom ? describeRule(f.rrule) : 'Custom…'}</option>
+          <option value="custom">{custom ? describeRule(f.rrule, zone) : 'Custom…'}</option>
         </select>
         {error && <div id={id + '-error'} className="field-error" role="alert">{error}</div>}
       </div>
@@ -696,7 +705,7 @@ function Repeat({ f, set, error }: { f: Form; set: Set; error?: string }) {
             {ends === 'until' && <input type="date" aria-label="Last day" min={f.startDay} value={rule.until} onChange={(e) => editRule({ until: e.target.value })} />}
             {ends === 'count' && <input type="number" aria-label="Times" min={1} max={9999} value={rule.count} onChange={(e) => editRule({ count: Math.max(1, +e.target.value || 1) })} />}
           </div>
-          <p className="muted">{describeRule(f.rrule)}</p>
+          <p className="muted">{describeRule(f.rrule, zone)}</p>
         </div>
       )}
     </div>

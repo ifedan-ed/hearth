@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { useData } from '../lib/data'
 import { ask, Button, ErrorText, Loading } from '../ui/ui'
+import { NotNow, Waiting } from '../ui/waiting'
 import { createFolder } from './e2ee'
 import { KeysGate, NotReviewed } from './Keys'
 import './crypt.css'
@@ -25,6 +26,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
   const load = async () => {
     try {
       setCrypt((await api<{ crypt?: Crypt }>('GET', `/crypt/folder?path=${enc(item.path)}`)).crypt ?? null)
+      setError(null)
     } catch (e) {
       setError(e)
     }
@@ -56,7 +58,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
     }
   }
 
-  if (crypt === undefined) return error ? <ErrorText error={error} /> : <Loading />
+  if (crypt === undefined) return <Waiting error={error} retry={load} />
   const inherited = crypt && !crypt.own
   // One's own files, or a team folder (the server checks the rights).
   const own = !item.foreign || item.mountKind === 'team'
@@ -122,7 +124,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
 // one's files encrypted at rest.
 export function AccountAtRest() {
   const root = useData(() => api<Item>('GET', '/files/stat?path=%2F'))
-  if (root.error) return <ErrorText error={root.error} />
+  if (root.error) return <NotNow error={root.error} retry={root.reload} />
   if (!root.data) return <Loading />
   return <EncryptionSection item={root.data} onChanged={() => {}} />
 }

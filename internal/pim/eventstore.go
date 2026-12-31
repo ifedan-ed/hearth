@@ -66,10 +66,10 @@ func viewOf(c Collection, o Object, oc Occurrence, me User) View {
 		v.Title = "Untitled event"
 	}
 	if oc.Recurring {
-		v.RecurrenceID = formatRID(oc.RecurrenceID, oc.AllDay)
+		v.RecurrenceID = formatRID(oc.RecurrenceID, oc.DaySlot)
 	}
 	if oc.AllDay {
-		v.Day, v.EndDay = oc.Start.Format("2006-01-02"), oc.End.Format("2006-01-02")
+		v.Day, v.EndDay = dateText(oc.Start, time.DateOnly), dateText(oc.End, time.DateOnly)
 	} else if p := comp.Props.Get(ical.PropDateTimeStart); p != nil {
 		v.TimeZone = p.Params.Get(ical.PropTimezoneID)
 	}
@@ -310,12 +310,9 @@ func (o *object) editSeries(e Event, slot *time.Time, fl *time.Location, u User)
 		c = o.overrides[0]
 	}
 	previousRule := firstRule(c)
-	realign := o.master != nil && previousRule != "" && previousRule == e.RRule &&
-		(len(o.overrides) > 0 || c.Props.Get(ical.PropExceptionDates) != nil)
-	var before When
-	if realign {
-		before, _ = o.z.at(c.Props.Get(ical.PropDateTimeStart))
-	}
+	sameRule := o.master != nil && previousRule != "" && previousRule == e.RRule
+	realign := sameRule && (len(o.overrides) > 0 || c.Props.Get(ical.PropExceptionDates) != nil)
+	before, _ := o.z.at(c.Props.Get(ical.PropDateTimeStart))
 	var override *ical.Component
 	occurrence := e
 	if slot != nil {
@@ -328,6 +325,13 @@ func (o *object) editSeries(e Event, slot *time.Time, fl *time.Location, u User)
 	}
 	if _, err := e.apply(c, o.cal, fl, u, c == o.master); err != nil {
 		return err
+	}
+	if sameRule {
+		after, err := o.z.at(c.Props.Get(ical.PropDateTimeStart))
+		if err != nil {
+			return err
+		}
+		c.Props.Get(ical.PropRecurrenceRule).Value = moveRule(previousRule, before.Time, after.Time)
 	}
 	if realign {
 		if err := o.moveExceptionKeys(before); err != nil {

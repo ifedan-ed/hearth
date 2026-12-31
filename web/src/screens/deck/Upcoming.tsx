@@ -6,7 +6,8 @@ import { useRetryOnline } from '../../lib/online'
 import { on } from '../../lib/events'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
-import { Empty, ErrorText, Loading } from '../../ui/ui'
+import { Empty, Loading } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { dapi, dueText, type DueCard } from './dapi'
 
 const groups = ['Overdue', 'Today', 'Tomorrow', 'Next 7 days', 'Later'] as const
@@ -31,7 +32,7 @@ export function Upcoming() {
     const off = on('deck', () => { clearTimeout(t); t = setTimeout(load, 300) })
     return () => { off(); clearTimeout(t) }
   }, [load])
-  if (error && !cards) return <ErrorText error={error} />
+  if (error && !cards) return <NotNow error={error} retry={load} />
   if (!cards) return <Loading />
   if (!cards.length) return <Empty icon="calendarDay" text="No upcoming cards" />
   return (

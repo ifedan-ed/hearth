@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Badge, Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import '../settings/settings.css'
 import { sapi, type SigningSettings } from './sapi'
 import './signing.css'
@@ -39,7 +40,7 @@ function Period({ label, value, onChange }: { label: string; value: number; onCh
 }
 
 export function SigningAdmin() {
-  const { data, setData, error } = useData(() => sapi.settings())
+  const { data, setData, error, reload } = useData(() => sapi.settings())
   const [form, setForm] = useState<Form | null>(null)
   const [secret, setSecret] = useState('')
   useEffect(() => {
@@ -54,7 +55,7 @@ export function SigningAdmin() {
   })
   const [checked, setChecked] = useState<Awaited<ReturnType<typeof sapi.checkQTSP>> | null>(null)
   const check = useAction(async () => setChecked(await sapi.checkQTSP()))
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data || !form) return <Loading />
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch })
   return (
@@ -70,7 +71,7 @@ export function SigningAdmin() {
           <option value="none">None</option>
         </select>
       </label>
-      {!data.timestamps && <p className="muted small">No timestamp authority is set up.</p>}
+      {!data.timestamps && <NotSetUp text="No timestamp authority is set up" settings="PDF_TSA_URL" />}
       <h3>Keep</h3>
       <Period label="Completed requests" value={form.keepCompletedDays} onChange={(d) => set({ keepCompletedDays: d })} />
       <Period label="Declined, cancelled or expired" value={form.keepClosedDays} onChange={(d) => set({ keepClosedDays: d })} />

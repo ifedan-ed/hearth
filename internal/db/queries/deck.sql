@@ -224,6 +224,11 @@ INSERT INTO deck_cards (board_id, stack_id, title, description, position, owner_
 VALUES ($1, $2, $3, $4, $5, sqlc.narg(owner_id), sqlc.narg(due_at), sqlc.narg(done_at), $6, sqlc.arg(created_at), sqlc.arg(created_at), sqlc.narg(start_at))
 RETURNING id;
 
+-- A card held until the transaction ends, so that two changes at once
+-- each start from what the other left.
+-- name: LockDeckCard :exec
+SELECT id FROM deck_cards WHERE id = $1 FOR UPDATE;
+
 -- name: UpdateDeckCard :exec
 UPDATE deck_cards SET title = $2, description = $3, due_at = sqlc.narg(due_at), done_at = sqlc.narg(done_at), archived = $4,
     start_at = sqlc.narg(start_at), updated_at = now(), version = version + 1

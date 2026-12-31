@@ -118,6 +118,8 @@ func (s *Service) FreeBusyIn(ctx context.Context, q *store.Queries, owner User, 
 
 // busyIn gathers and merges the busy periods of the collections.
 func (s *Service) busyIn(ctx context.Context, owner User, colls []Collection, from, to time.Time, except string) ([]Busy, error) {
+	// They may be invited under their mailbox's address.
+	owner = s.Addressed(ctx, owner)
 	var busy []Busy
 	for _, c := range colls {
 		found, err := s.InRange(ctx, owner, c, CompEvent, from, to)
@@ -129,7 +131,7 @@ func (s *Service) busyIn(ctx context.Context, owner User, colls []Collection, fr
 				continue
 			}
 			for _, oc := range f.Occurrences {
-				typ := busyType(oc.Component, owner.Email)
+				typ := busyType(oc.Component, owner)
 				if typ == "" || oc.Start.IsZero() {
 					continue
 				}
@@ -151,7 +153,7 @@ func (s *Service) busyIn(ctx context.Context, owner User, colls []Collection, fr
 }
 
 // busyType reads how an event counts for free/busy ("" for not at all).
-func busyType(c *ical.Component, email string) string {
+func busyType(c *ical.Component, me User) string {
 	if p := c.Props.Get(ical.PropTransparency); p != nil && strings.EqualFold(p.Value, "TRANSPARENT") {
 		return ""
 	}
@@ -162,15 +164,13 @@ func busyType(c *ical.Component, email string) string {
 	if status == "CANCELLED" {
 		return ""
 	}
-	if email != "" {
-		for _, a := range c.Props[ical.PropAttendee] {
-			if strings.EqualFold(strings.TrimPrefix(strings.ToLower(a.Value), "mailto:"), email) {
-				switch strings.ToUpper(a.Params.Get(ical.ParamParticipationStatus)) {
-				case "DECLINED":
-					return ""
-				case "TENTATIVE", "NEEDS-ACTION":
-					return "BUSY-TENTATIVE"
-				}
+	for _, a := range c.Props[ical.PropAttendee] {
+		if me.Is(mailOf(a.Value)) {
+			switch strings.ToUpper(a.Params.Get(ical.ParamParticipationStatus)) {
+			case "DECLINED":
+				return ""
+			case "TENTATIVE", "NEEDS-ACTION":
+				return "BUSY-TENTATIVE"
 			}
 		}
 	}

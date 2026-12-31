@@ -333,6 +333,70 @@ func TestResumeMirrorAndHours(t *testing.T) {
 	}
 }
 
+// TestMirrorKeepsReplacedNames: a mirror's copy under a name another file
+// has by now stays: a file deleted and saved anew, one moved to a name that
+// another left; and a chosen folder that was renamed loses no copy.
+func TestMirrorKeepsReplacedNames(t *testing.T) {
+	w := newWorld(t)
+	var base personal.PersonalBackupInput
+	for _, v := range targets(t) {
+		base = v
+		break
+	}
+	folder := "pm" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	mkdirTarget(t, base, folder)
+	in := within(base, folder)
+	in.Name, in.Enabled, in.Mirror, in.Folders = "Mirror", true, true, []string{"/F"}
+	for _, n := range []string{"anew", "x", "y"} {
+		w.write(w.alice, "/F/"+n+".txt", []byte(n))
+	}
+	b, err := w.a.PersonalBackup.Save(w.ctx, w.alice, 0, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() personal.Report {
+		t.Helper()
+		rep, err := w.a.PersonalBackup.Run(w.ctx, b.ID, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	run()
+	if err := w.a.Files.Delete(w.ctx, w.alice, "/F/anew.txt", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.write(w.alice, "/F/anew.txt", []byte("saved anew"))
+	for _, m := range [][2]string{{"y", "z"}, {"x", "y"}} {
+		if _, _, err := w.a.Files.Move(w.ctx, w.alice, "/F/"+m[0]+".txt", "/F/"+m[1]+".txt", false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	tb := open(t, in)
+	check := func(when string) {
+		t.Helper()
+		for n, want := range map[string]string{"anew": "saved anew", "y": "x", "z": "y"} {
+			if _, err := tb.Stat(w.ctx, "F/"+n+".txt"); err != nil {
+				t.Errorf("%s: %s.txt is not at the target: %v", when, n, err)
+			} else if got := string(readAt(t, tb, "F/"+n+".txt")); got != want {
+				t.Errorf("%s: %s.txt at the target is %q, want %q", when, n, got, want)
+			}
+		}
+	}
+	check("after names changed hands")
+	if _, err := tb.Stat(w.ctx, "F/x.txt"); err == nil {
+		t.Error("the moved file's old copy is still at the target")
+	}
+	if _, _, err := w.a.Files.Move(w.ctx, w.alice, "/F", "/G", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rep := run(); rep.Done || rep.Failed == 0 {
+		t.Fatalf("a chosen folder that is gone was not said: %+v", rep)
+	}
+	check("after the folder was renamed")
+}
+
 func pad(n int) string {
 	if n < 10 {
 		return "0" + strconv.Itoa(n)

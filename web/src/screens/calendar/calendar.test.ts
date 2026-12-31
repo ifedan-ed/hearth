@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { movedOccurrence, placeDay, placeLanes, snap } from './layout'
 import { addDays, addMonths, hourLabel, daysBetween, instantOf, offsetAt, parseWall, startOfWeek, wallAt, wallString, weekday } from './tz'
-import { describeRule, parseRule, ruleString } from './rrule'
+import { describeRule, parseRule, presetOn, ruleString } from './rrule'
 import { eventColours, isInvitation, palette } from './capi'
 
 describe('zones', () => {
@@ -95,6 +95,27 @@ describe('layout', () => {
 })
 
 describe('repeat rules', () => {
+  it('ends on the last day in the zone of the event', () => {
+    const daily = { freq: 'DAILY' as const, interval: 1, byDay: [], until: '2026-12-31' }
+    // 20:00 on the 31st in New York is the next day in UTC.
+    expect(ruleString(daily, 'America/New_York')).toBe('FREQ=DAILY;UNTIL=20270101T045959Z')
+    // 08:00 on 1 January in Tokyo is still the 31st in UTC.
+    expect(ruleString(daily, 'Asia/Tokyo')).toBe('FREQ=DAILY;UNTIL=20261231T145959Z')
+    expect(ruleString(daily, null)).toBe('FREQ=DAILY;UNTIL=20261231')
+    expect(ruleString(daily, '')).toBe('FREQ=DAILY;UNTIL=20261231T235959')
+    for (const zone of ['America/New_York', 'Asia/Tokyo', 'UTC']) expect(parseRule(ruleString(daily, zone), zone)!.until).toBe('2026-12-31')
+  })
+  it('keeps several days of the month', () => {
+    const r = parseRule('FREQ=MONTHLY;BYMONTHDAY=1,15')!
+    expect(ruleString({ ...r, count: 3 })).toBe('FREQ=MONTHLY;COUNT=3;BYMONTHDAY=1,15')
+    expect(describeRule('FREQ=MONTHLY;BYMONTHDAY=1,15')).toBe('Custom repeat')
+  })
+  it('a quick choice follows the day', () => {
+    expect(presetOn('FREQ=WEEKLY;BYDAY=MO', '2026-12-07', '2026-12-08')).toBe('FREQ=WEEKLY;BYDAY=TU')
+    expect(presetOn('FREQ=MONTHLY;BYDAY=-1MO', '2026-12-28', '2026-12-08')).toBe('FREQ=MONTHLY;BYDAY=2TU')
+    expect(presetOn('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', '2026-12-07', '2026-12-08')).toBe('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR')
+    expect(presetOn('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', '2026-12-07', '2026-12-08')).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO')
+  })
   it('reads and writes rules', () => {
     const r = parseRule('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20261231T225959Z')
     expect(r).toMatchObject({ freq: 'WEEKLY', interval: 2, byDay: ['MO', 'WE'], until: '2026-12-31' })

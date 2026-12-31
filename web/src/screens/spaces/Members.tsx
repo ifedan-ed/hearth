@@ -10,7 +10,8 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
-import { Avatar, Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { Avatar, Button, ErrorText, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { SpacePermissionsDialog } from './perms'
 import { can } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
@@ -33,8 +34,7 @@ export default function Members({ ctx }: { ctx: SpaceCtx }) {
   return (
     <SpacePage title="Members" actions={can(space.level, 'full') && <Button icon="shield" onClick={() => setManage(true)}>Manage access</Button>}>
       {can(space.level, 'full') && <Requests space={space.id} onLetIn={() => void reload()} />}
-      <ErrorText error={error} />
-      {!data ? !error && <Loading /> : (
+      {!data ? <Waiting error={error} retry={reload} /> : (
         <>
           {pages.find}
           <ul className="list space-members" aria-label="People">

@@ -95,8 +95,9 @@ func readDate(ws []word, i int, now time.Time) (time.Time, *clockTime, int) {
 	}
 	if d, m, y, n := readDayMonth(ws, i); n > 0 {
 		if y == 0 {
+			// The next year that has it: 29 February is not in every one.
 			y = today.Year()
-			if time.Date(y, m, d, 0, 0, 0, 0, today.Location()).Before(today) {
+			for d > daysInYear(m, y) || time.Date(y, m, d, 0, 0, 0, 0, today.Location()).Before(today) {
 				y++
 			}
 		}

@@ -352,7 +352,8 @@ test('a request\'s text field with rules', async ({ page, baseURL, browser }, in
   await expect(page.getByRole('heading', { name: 'Signers' })).toBeVisible({ timeout: 30_000 })
   const link = await page.getByLabel('Signing link for Carol Outside').textContent()
 
-  const outside = await browser.newContext({ viewport: page.viewportSize()! })
+  const signerZone = new Date().getUTCHours() < 12 ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati'
+  const outside = await browser.newContext({ viewport: page.viewportSize()!, timezoneId: signerZone })
   const cp = await outside.newPage()
   await cp.goto(link!)
   await cp.getByRole('button', { name: 'Agree' }).click()
@@ -366,7 +367,10 @@ test('a request\'s text field with rules', async ({ page, baseURL, browser }, in
   await shot(cp, info, 'sg31-signer-rule')
   await cp.getByLabel('Email address').fill('carol@example.org')
   await expect(signNow).toBeEnabled()
+  // The signer's own day goes along, for date fields (this browser's is never UTC's, but in the hour before noon).
+  const sent = cp.waitForRequest((r) => r.method() === 'POST' && /\/sign\/[^/]+\/sign$/.test(r.url()))
   await signButton(cp).click()
+  expect((await sent).postDataJSON().today).toBe(new Date().toLocaleDateString('sv', { timeZone: signerZone }))
   await expect(cp.getByText('Everyone has signed.')).toBeVisible({ timeout: 90_000 })
   await outside.close()
 })

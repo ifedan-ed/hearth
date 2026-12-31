@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -413,4 +414,57 @@ func signinCount(t *testing.T, method, result string) float64 {
 		}
 	}
 	return 0
+}
+
+// TestStreamEndsWithItsSession: an open event stream stops by itself when
+// its session is over without anyone telling the tab: a web view's when
+// its app signed out, and a browser's that went unused past its limit.
+func TestStreamEndsWithItsSession(t *testing.T) {
+	e := newEnv(t)
+	dan := e.user("dan", false, "user")
+	ctx := t.Context()
+	a := e.appClient()
+	must(t, a.signin("dan", pw), 200)
+	view := e.client()
+	view.hc.CheckRedirect = noFollow().CheckRedirect
+	if res := exchange(t, e, view.hc, url.Values{"ticket": {ticketOf(t, must(t, a.do("POST", "/api/v1/auth/web-ticket", nil), 201))}}, nil); sessionCookie(res) == nil {
+		t.Fatal("no web view session")
+	}
+	b := e.client()
+	must(t, b.signin("dan", pw), 200)
+
+	viewLines, stopView := openStream(t, view)
+	defer stopView()
+	waitFor(t, viewLines, "event: hello")
+	browserLines, stopBrowser := openStream(t, b)
+	defer stopBrowser()
+	waitFor(t, browserLines, "event: hello")
+
+	must(t, a.do("POST", "/api/v1/auth/signout", nil), 204)
+	must(t, me(t, e, view.hc), 401)
+	// The browser's session runs out: its record is gone, as Valkey drops
+	// it at its time.
+	list, err := e.app.Auth.Sessions().List(ctx, dan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list {
+		if err := e.app.Auth.Sessions().Delete(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(t, me(t, e, b.hc), 401)
+
+	over, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	for what, lines := range map[string]<-chan string{"web view": viewLines, "browser": browserLines} {
+		for open := true; open; {
+			select {
+			case _, open = <-lines:
+			case <-over.Done():
+				t.Errorf("the %s's stream is still open, its session long over", what)
+				open = false
+			}
+		}
+	}
 }

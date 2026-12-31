@@ -6,6 +6,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { ErrorText, Switch, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { loadUploadFolder, saveUploadFolder, UploadFolderRow, type UploadFolder } from './UploadFolder'
 import '../settings/settings.css'
 import './link.css'
@@ -21,7 +22,7 @@ const load = async () => {
 }
 
 export function FilesSettings() {
-  const { data, error } = useData(load)
+  const { data, error, reload } = useData(load)
   const [folder, setFolder] = useState<UploadFolder | null>(null)
   const [shares, setShares] = useState<ShareSettings | null>(null)
   useUsable(data !== null || error !== null)
@@ -33,7 +34,7 @@ export function FilesSettings() {
     setShares(await api<ShareSettings>('PUT', '/me/share-settings', { addManually }))
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   const manual = (shares ?? data?.shares)?.addManually ?? false
   return (
     <div className="stack">

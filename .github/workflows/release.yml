@@ -22,6 +22,7 @@ concurrency: release
 permissions:
   contents: write
   packages: write
+  actions: read # the full install's result
 
 defaults:
   run:
@@ -34,15 +35,25 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       IMAGE: ghcr.io/ifedan-ed/hearth
-      GH_TOKEN: ${{ github.token }}
+    # The token goes only to the steps that name it: not into .git, which the
+    # build reads, and not to the build or the quick start.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
       - name: The version is new
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $VERSION"; exit 1; }
           if gh release view "$VERSION" >/dev/null 2>&1; then echo "$VERSION is released already"; exit 1; fi
+      - name: The full install passed on this commit
+        if: inputs.publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          passed=$(gh run list --workflow full-install.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          [ "$passed" -gt 0 ] || { echo "::error::Run the workflow \"full install\" on this commit first (docs/operations.md, Releasing)"; exit 1; }
       - name: It may publish
         if: inputs.publish
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create -t "$IMAGE:check" "$IMAGE:latest" || {
@@ -63,6 +74,7 @@ jobs:
         run: scripts/ci/quick-start.sh "$VERSION"
       - name: Publish
         if: inputs.publish
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
           docker push "$IMAGE:$VERSION"

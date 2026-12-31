@@ -28,7 +28,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"hearth/internal/orgpolicy"
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,7 +37,9 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"hearth/internal/fault"
 	"hearth/internal/kv"
+	"hearth/internal/orgpolicy"
 )
 
 // States of a session.
@@ -403,6 +405,13 @@ func truncate(s string, n int) string {
 	return s
 }
 
+// errEnded: the session a save was for has ended since it was read.
+var errEnded = errors.New("session: ended")
+
+// save writes a session: a new one, or a change to one read before. A
+// change is written only while the session is still there (SET's XX), or
+// a request that read it just before "sign out everywhere" would bring
+// it back; it answers errEnded then.
 func (s *Store) save(ctx context.Context, sess *Session, isNew bool) error {
 	ttl := s.ttl(sess)
 	if ttl <= 0 {
@@ -412,8 +421,12 @@ func (s *Store) save(ctx context.Context, sess *Session, isNew bool) error {
 	if err != nil {
 		return err
 	}
-	cmds := valkey.Commands{s.kv.B().Set().Key(key(sess.ID)).Value(string(b)).Px(ttl).Build()}
-	if isNew {
+	set := s.kv.B().Set().Key(key(sess.ID)).Value(string(b))
+	var cmds valkey.Commands
+	if !isNew {
+		cmds = append(cmds, set.Xx().Px(ttl).Build())
+	} else {
+		cmds = append(cmds, set.Px(ttl).Build())
 		// The per-user index lets "sign out everywhere" find every session;
 		// entries whose session expired are dropped when it is read.
 		cmds = append(cmds, s.kv.B().Sadd().Key(userKey(sess.UserID)).Member(sess.ID).Build())
@@ -431,8 +444,12 @@ func (s *Store) save(ctx context.Context, sess *Session, isNew bool) error {
 		// now; so the index, renewed here, outlives every session in it.
 		cmds = append(cmds, s.kv.B().Pexpire().Key(userKey(sess.UserID)).Milliseconds(s.indexTTL().Milliseconds()).Build())
 	}
-	for _, r := range s.kv.DoMulti(ctx, cmds...) {
-		if err := r.Error(); err != nil {
+	for i, r := range s.kv.DoMulti(ctx, cmds...) {
+		err := r.Error()
+		if i == 0 && !isNew && valkey.IsValkeyNil(err) {
+			return errEnded
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -475,7 +492,7 @@ func (s *Store) GetByID(ctx context.Context, id string) (*Session, error) {
 			return nil, s.Delete(ctx, sess)
 		}
 		if err := s.save(ctx, sess, false); err != nil {
-			return nil, err
+			return nil, unlessEnded(err)
 		}
 	}
 	if sess.Parent != "" {
@@ -492,10 +509,18 @@ func (s *Store) GetByID(ctx context.Context, id string) (*Session, error) {
 	if now := s.now(); now.Sub(sess.LastSeen) > touchEvery {
 		sess.LastSeen = now.UTC()
 		if err := s.save(ctx, sess, false); err != nil {
-			return nil, err
+			return nil, unlessEnded(err)
 		}
 	}
 	return sess, nil
+}
+
+// unlessEnded leaves out errEnded, which to a reader is no session.
+func unlessEnded(err error) error {
+	if errors.Is(err, errEnded) {
+		return nil
+	}
+	return err
 }
 
 // GetBrowser is Get for a browser's cookie: an app's token found there is
@@ -596,10 +621,14 @@ func (s *Store) Alive(ctx context.Context, id string) (bool, error) {
 	return true, nil
 }
 
-// Confirm records that the person just gave their password again.
+// Confirm records that the person just gave their password again. A
+// session that ended meanwhile is refused (fault.Unauthorized).
 func (s *Store) Confirm(ctx context.Context, sess *Session) error {
 	sess.ConfirmedAt = s.now().UTC()
-	return s.save(ctx, sess, false)
+	if err := s.save(ctx, sess, false); !errors.Is(err, errEnded) {
+		return err
+	}
+	return fault.Unauthorized
 }
 
 // Delete ends one session.

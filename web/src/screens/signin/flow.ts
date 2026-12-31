@@ -3,7 +3,7 @@
 // in behaviour. The requests are the ones screens/SignIn.tsx and
 // TwoFactor.tsx make.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, ApiError, type Boot } from '../../api/client'
+import { api, ApiError, lost, type Boot } from '../../api/client'
 import * as webauthn from '../../lib/webauthn'
 import { keepForMail, returnFromMail } from '../../lib/signinReturn'
 import { useUsable } from '../../lib/usable'
@@ -12,7 +12,7 @@ import * as passkey from './passkey'
 // A prompt the person closed, one the page cancelled, or an autofill
 // offer that could not be made is not an error.
 const dismissed = (err: unknown) => err instanceof passkey.Unavailable || (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError'))
-const asError = (err: unknown) => (err instanceof ApiError ? err : new ApiError(0, 'passkey', 'Passkey not accepted'))
+const asError = (err: unknown) => (err instanceof ApiError || lost(err) ? err : new ApiError(0, 'passkey', 'Passkey not accepted'))
 
 // The server's prompt lasts five minutes (internal/auth, ceremonyTTL);
 // the offer waiting in the username field is renewed before that, and

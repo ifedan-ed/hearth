@@ -10,6 +10,7 @@ import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { Badge, Button, Dialog, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { size } from '../files/paths'
 import { MailForm } from './Mail'
 import { Places } from './Places'
@@ -38,7 +39,7 @@ export function AdminBackups() {
     return () => clearInterval(t)
   }, [running, waiting, reload])
   const asked = () => setAskedAfter(data?.history[0]?.id ?? 0)
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack backups">

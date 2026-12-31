@@ -11,6 +11,7 @@ import { useUsable } from '../../lib/usable'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import { usePages } from '../../ui/find'
 import { ask, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 
 type Contact = Schemas['TalkServerContact']
 type Invitation = Schemas['TalkInvitation']
@@ -54,7 +55,7 @@ export default function Servers() {
   const remove = async (p: Contact) => {
     if (await ask(`Remove ${p.name}?`, 'Remove')) await act.run(`/server-contacts/${p.id}`)
   }
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={() => Promise.all([people.reload(), open.reload()])} />
   const list = people.data?.people, invitations = open.data?.invitations
   return (
     <div className="stack">

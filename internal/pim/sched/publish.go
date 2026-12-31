@@ -65,6 +65,12 @@ func (s *Service) publicCalendar(ctx context.Context, coll pim.Collection) (*ica
 			}
 		}
 	}
+	if len(out.Children) == 0 {
+		// A calendar file holds at least one component (RFC 5545, 3.6):
+		// with no event to give, a time zone, so that a subscriber sees
+		// the calendar empty and not an error.
+		out.Children = append(out.Children, pim.VTimezone(time.UTC, s.now().Year()))
+	}
 	return out, nil
 }
 

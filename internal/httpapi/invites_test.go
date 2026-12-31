@@ -255,3 +255,22 @@ func mustUser(t *testing.T, e *env, name string) users.User {
 	}
 	return u
 }
+
+// TestInviteNotAnothersAddress: an account made from an invitation cannot
+// take a colleague's address as its username. The username is matched
+// first at sign-in, so the colleague's address would name the new account.
+func TestInviteNotAnothersAddress(t *testing.T) {
+	e, mail := selfEnv(t)
+	e.user("boss", true, "")
+	e.user("ada", false, "")
+	e.setProfile("ada", "Ada", "ada@hospital.org")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	must(t, admin.do("POST", "/api/v1/admin/invites", map[string]any{"email": "eve@hospital.org", "days": 7}), 201)
+	link := inviteLink(t, mail)
+	r := e.client().do("POST", "/api/v1/invite/accept", map[string]string{"token": link, "username": "ada@hospital.org", "password": "some other password"})
+	if r.status != 409 || r.code() != "username_taken" {
+		t.Errorf("accepting as ada@hospital.org: %d %s", r.status, r.raw)
+	}
+	must(t, e.client().signin("ada@hospital.org", pw), 200)
+}

@@ -24,7 +24,7 @@ path = "src/main.rs"
 # The parser at an exact revision (2026-10-19, v2.1.0 plus fixes). Its own
 # file-system access and its .onepkg reader are off: the packages are
 # unpacked here, with size caps (src/package.rs).
-onenote_parser = { git = "https://github.com/msiemens/onenote.rs", rev = "de3a64e8159c684b137ded89c3fef3c17272ec1d", default-features = false }
+onenote_parser = { git = "https://github.com/msiemens/onenote.rs", rev = "11026f2f811250eaa288529a7b8e2effb7a88766", default-features = false }
 # Microsoft cabinet archives (.onepkg is one), MIT.
 cab = "=0.6.0"
 serde = { version = "1", features = ["derive"] }

@@ -196,7 +196,7 @@ func whenString(z *zones, p *ical.Prop) string {
 		return ""
 	}
 	if w.AllDay {
-		return w.Time.Format("2006-01-02")
+		return dateText(w.Time, time.DateOnly)
 	}
 	return w.Time.UTC().Format(time.RFC3339)
 }
@@ -425,7 +425,7 @@ func advance(c *ical.Component, z *zones, now time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	opt, err := rrule.StrToROptionInLocation(rp.Value, anchor.Time.Location())
+	opt, err := ruleOptions(rp.Value, anchor)
 	if err != nil {
 		return false, err
 	}
@@ -439,12 +439,16 @@ func advance(c *ical.Component, z *zones, now time.Time) (bool, error) {
 		n := now.In(anchor.Time.Location())
 		cutoff = time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location())
 	}
-	next, used := r.After(anchor.Time, false), 1
-	for !next.IsZero() && next.Before(cutoff) && used < 100000 {
-		next, used = r.After(next, false), used+1
-	}
-	if next.IsZero() {
-		return false, nil
+	var next time.Time
+	used := 0
+	for step := r.Iterator(); used < 100000 && (used == 0 || next.Before(cutoff)); {
+		t, ok := step()
+		if !ok {
+			return false, nil
+		}
+		if t.After(anchor.Time) {
+			next, used = t, used+1
+		}
 	}
 	days := int(math.Round(next.Sub(anchor.Time).Hours() / 24))
 	shift := func(name string) {

@@ -139,3 +139,27 @@ test('contacts: make, edit, photo, groups, import, duplicates, share', async ({ 
   await expect(list.getByRole('listitem').filter({ hasText: 'Alan Turing' })).toHaveCount(0)
   expect(policy).toEqual([])
 })
+
+// The card chosen in one set stays chosen when another set leaves the list.
+test('contacts: the choice in a set of duplicates stays its own', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'cd')
+  await makeUser(baseURL!, name, { displayName: 'Dora Double' })
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openApp(page, 'Contacts')
+  const file = ['Anna Berg', 'Annette Berg', 'Zoe Quist', 'Zara Quist'].map((fn, i) =>
+    `BEGIN:VCARD\r\nVERSION:4.0\r\nUID:twice-${i}\r\nFN:${fn}\r\nEMAIL:${i < 2 ? 'berg' : 'quist'}@example.org\r\nEND:VCARD\r\n`).join('')
+  await page.getByRole('button', { name: 'Import a vCard file' }).click()
+  const imp = page.getByRole('dialog', { name: 'Import contacts' })
+  await imp.getByLabel('A vCard file (.vcf)').setInputFiles({ name: 'twice.vcf', mimeType: 'text/vcard', buffer: Buffer.from(file) })
+  await imp.getByRole('button', { name: 'Import' }).click()
+  await imp.getByRole('button', { name: 'Done' }).click()
+  await (await nav(page, 'Address books and groups')).getByRole('button', { name: 'Find duplicates' }).click()
+  const sets = page.locator('.dupe-set')
+  await expect(sets).toHaveCount(2)
+  const later = sets.nth(1).getByRole('radio')
+  await later.nth(1).check()
+  await sets.nth(0).getByRole('button', { name: 'Not the same' }).click()
+  await expect(sets).toHaveCount(1)
+  await expect(sets.nth(0).getByRole('radio').nth(1)).toBeChecked()
+})

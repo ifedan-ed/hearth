@@ -12,6 +12,7 @@ import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { size } from '../files/paths'
 import '../settings/settings.css'
 import './office.css'
@@ -31,7 +32,7 @@ function Row({ label, children, block }: { label: string; children: ReactNode; b
 
 /** Personal is a person's own Office settings. */
 export function Personal() {
-  const { data, setData, error } = useData(() => api<Personal>('GET', '/me/office'))
+  const { data, setData, error, reload } = useData(() => api<Personal>('GET', '/me/office'))
   useUsable(data !== null || error !== null)
   const [zotero, setZotero] = useState('')
   const save = useAction(async (patch: Record<string, unknown>) => {
@@ -39,7 +40,7 @@ export function Personal() {
     setData(await api<Personal>('PUT', '/me/office', { interface: p.interface, theme: p.theme, ...patch }))
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack office-settings">
@@ -86,7 +87,7 @@ export function Admin() {
     view.setData(await api<AdminView>('PUT', '/admin/office', draft))
     toast('Saved')
   })
-  if (view.error) return <ErrorText error={view.error} />
+  if (view.error) return <NotNow error={view.error} retry={view.reload} />
   if (!view.data || !draft) return <Loading />
   const st = view.data.status
   const set = (patch: Partial<Settings>) => setDraft({ ...draft, ...patch })

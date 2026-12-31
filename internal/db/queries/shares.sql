@@ -89,11 +89,11 @@ SELECT DISTINCT x.uid::bigint FROM (
 
 -- The groups that match a search (for share autocomplete).
 -- name: SearchGroups :many
-SELECT id, name FROM groups WHERE lower(name) LIKE '%' || lower(sqlc.arg(q)::text) || '%' ORDER BY lower(name) LIMIT sqlc.arg(lim);
+SELECT id, name FROM groups WHERE strpos(lower(name), lower(sqlc.arg(q)::text)) > 0 ORDER BY lower(name) LIMIT sqlc.arg(lim);
 
 -- name: SearchTeamsOfUser :many
 SELECT t.id, t.name FROM teams t JOIN team_members m ON m.team_id = t.id
-WHERE m.user_id = sqlc.arg(user_id)::bigint AND lower(t.name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
+WHERE m.user_id = sqlc.arg(user_id)::bigint AND strpos(lower(t.name), lower(sqlc.arg(q)::text)) > 0
 ORDER BY lower(t.name) LIMIT sqlc.arg(lim);
 
 -- name: IsTeamMember :one

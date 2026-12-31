@@ -23,7 +23,8 @@
 // fixed pause that 10 MiB chunks pay often on a fast line (measured in
 // docs/performance.md, "Transfer speed": 13% of a 1 Gbit/s line). A slow
 // line keeps small chunks, so a dropped connection never loses much.
-import { api, ApiError, csrfToken, sendWithProgress, type Progress } from '../../api/client'
+import { api, ApiError, csrfToken } from '../../api/client'
+import { sendWithProgress, type Progress } from '../../api/progress'
 
 const MiB = 1024 * 1024
 // CHUNK_MIN is the smallest chunk, and the largest file sent in one
@@ -121,7 +122,7 @@ async function put(url: string, body: Blob, onProgress: Progress, signal: AbortS
   const r = await sendWithProgress('PUT', url, body, { 'X-CSRF-Token': csrfToken() }, onProgress, signal)
   if (r.status >= 200 && r.status < 300) return
   let code = 'error'
-  let message = r.statusText
+  let message = ''
   try {
     const d = JSON.parse(r.text)
     code = d.code ?? code

@@ -233,7 +233,10 @@ func (s *Service) CreateUser(ctx context.Context, c UserChange) (User, error) {
 	return s.UpdateUser(ctx, id, c)
 }
 
-// UpdateUser applies the directory's change to one of its accounts.
+// UpdateUser applies the directory's change to one of its accounts. One
+// that is an admin's by now keeps its address and stays on (ErrAdmin), as
+// an admin's account is never adopted: the directory cannot take over or
+// switch off the people who run Hearth.
 func (s *Service) UpdateUser(ctx context.Context, id int64, c UserChange) (User, error) {
 	q := store.New(s.pool)
 	row, err := q.SCIMUser(ctx, id)
@@ -242,6 +245,15 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, c UserChange) (User,
 	}
 	if err != nil {
 		return User{}, err
+	}
+	if c.Email != nil || c.Active != nil {
+		u, err := s.users.Get(ctx, id)
+		if err != nil {
+			return User{}, err
+		}
+		if u.IsAdmin && (c.Email != nil && !strings.EqualFold(strings.TrimSpace(*c.Email), u.Email) || c.Active != nil && *c.Active == u.Disabled) {
+			return User{}, ErrAdmin
+		}
 	}
 	if c.UserName != nil || c.ExternalID != nil {
 		name, ext := row.UserName, row.ExternalID
@@ -291,15 +303,23 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, c UserChange) (User,
 }
 
 // DeleteUser switches the account off and forgets that the directory
-// manages it; its files stay until an admin deletes it.
+// manages it; its files stay until an admin deletes it. An admin's is
+// left as it is (ErrAdmin).
 func (s *Service) DeleteUser(ctx context.Context, id int64) error {
 	if _, err := s.GetUser(ctx, id); err != nil {
 		return err
 	}
+	u, err := s.users.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if u.IsAdmin {
+		return ErrAdmin
+	}
 	if err := s.users.SetDisabled(ctx, Actor, id, true); err != nil {
 		return err
 	}
-	_, err := store.New(s.pool).DeleteSCIMUser(ctx, id)
+	_, err = store.New(s.pool).DeleteSCIMUser(ctx, id)
 	return err
 }
 

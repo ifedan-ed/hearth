@@ -61,12 +61,30 @@ var startKey = []byte("hs")
 type startNoter struct{ parser.BlockParser }
 
 func (p startNoter) Open(parent ast.Node, r text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if _, item := parent.(*ast.List); !item && p.Trigger() != nil && deeperThan(parent, maxParse) {
+		return nil, parser.NoChildren
+	}
 	_, seg := r.PeekLine()
 	n, st := p.BlockParser.Open(parent, r, pc)
 	if n != nil {
 		n.SetAttribute(startKey, seg.Start)
 	}
 	return n, st
+}
+
+// maxParse is how deep blocks are opened inside each other: well past
+// maxDepth (a list is two levels, itself and its item), from where all is
+// kept as source anyway. goldmark goes through every open block for each
+// new one, so a line of a hundred thousand ">" took hours.
+const maxParse = 4 * maxDepth
+
+func deeperThan(n ast.Node, depth int) bool {
+	for ; n != nil; n = n.Parent() {
+		if depth--; depth < 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // span is where a node came from: bytes [start, end) of the body, whole

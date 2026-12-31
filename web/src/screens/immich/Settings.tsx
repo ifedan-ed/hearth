@@ -7,11 +7,12 @@ import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import { Button, ErrorText, Field, Loading, PasswordField, ask, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { immichApi } from './api'
 
 /** Personal connects the person's own Immich. */
 export function Personal({ boot, setBoot }: ScreenProps) {
-  const { data, setData, error } = useData(() => immichApi.status())
+  const { data, setData, error, reload } = useData(() => immichApi.status())
   useUsable(data !== null || error !== null)
   const [url, setUrl] = useState<string | null>(null)
   const [key, setKey] = useState('')
@@ -28,7 +29,7 @@ export function Personal({ boot, setBoot }: ScreenProps) {
     setData({ ...data!, connected: false, url: '', name: '' })
     setBoot({ ...boot, immich: false, immichSend: false })
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   if (data.connected) {
     return (
@@ -58,7 +59,7 @@ export function Personal({ boot, setBoot }: ScreenProps) {
 
 /** Admin sets the address offered to everyone who connects. */
 export function Admin() {
-  const { data, setData, error } = useData(() => immichApi.admin())
+  const { data, setData, error, reload } = useData(() => immichApi.admin())
   useUsable(data !== null || error !== null)
   const [url, setUrl] = useState<string | null>(null)
   const save = useAction(async () => {
@@ -66,7 +67,7 @@ export function Admin() {
     setUrl(null)
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <SettingsGroup label="Immich"><SettingsPad>

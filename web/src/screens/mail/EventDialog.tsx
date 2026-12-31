@@ -11,7 +11,7 @@ import { Button, Dialog, ErrorText, Field } from '../../ui/ui'
 import type { EventHint } from './core/eventHints'
 import { showSuccess } from './core/toast'
 
-/** The day after a YYYY-MM-DD date (all-day ends are exclusive). */
+/** The day after a YYYY-MM-DD date: the last day is in the event, and all-day ends are stored as the day after it. */
 function nextDay(day: string): string {
   const d = new Date(`${day}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() + 1)
@@ -73,7 +73,7 @@ export default function EventDialog({ hint, onClose, onSaved }: { hint: EventHin
         await capi.create(calendar, as === 'reminder'
           ? { ...base, start: at, end: at, timeZone: hint.timezone, alarms: [{ action: 'DISPLAY', trigger: 'PT0S' }] }
           : allDay
-            ? { ...base, allDay: true, start: start.slice(0, 10), end: end.slice(0, 10) > start.slice(0, 10) ? end.slice(0, 10) : nextDay(start.slice(0, 10)) }
+            ? { ...base, allDay: true, start: start.slice(0, 10), end: nextDay((end > start ? end : start).slice(0, 10)) }
             : { ...base, start: at, end: `${end}:00`, timeZone: hint.timezone })
         where = calendars.find((c) => c.id === calendar)?.name
       }

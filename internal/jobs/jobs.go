@@ -197,7 +197,8 @@ func (r *Runner) Register(k Kind) {
 }
 
 // Enqueue schedules a job of kind at runAt. With a key, a job of that kind
-// and key already waiting is moved instead of a second one made. It wakes
+// and key already waiting is moved instead of a second one made; one that
+// is running runs again at runAt, once its run is over. It wakes
 // every instance, so a job due sooner than anything else runs on time.
 // A laned kind's job gets PriorityNormal (EnqueueAt sets another).
 func (r *Runner) Enqueue(ctx context.Context, kind, key string, payload any, runAt time.Time) (int64, error) {
@@ -549,7 +550,8 @@ func (r *Runner) runOne(j store.Job) {
 	k, ok := r.kinds[j.Kind]
 	r.mu.RUnlock()
 	if !ok {
-		_ = q.FailJob(ctx, store.FailJobParams{ID: j.ID, LockedBy: r.worker, LastError: "no handler for this kind"})
+		n, err := q.FailJob(ctx, store.FailJobParams{ID: j.ID, LockedBy: r.worker, RunAt: j.RunAt, LastError: "no handler for this kind"})
+		r.ended(ctx, j, n, err)
 		return
 	}
 	lateness.WithLabelValues(j.Kind).Observe(max(0, time.Since(j.RunAt).Seconds()))
@@ -572,6 +574,8 @@ func (r *Runner) runOne(j store.Job) {
 		r.notify(ctx) // another instance takes it now, not at its next wake-up
 		return
 	}
+	// again: the job was asked for once more while it ran, and waits.
+	again := false
 	var y yield
 	if err != nil && !errors.As(err, &y) {
 		telemetry.Fail(span)
@@ -590,13 +594,12 @@ func (r *Runner) runOne(j store.Job) {
 	case err == nil:
 		finish := q.FinishJob
 		if k.Forget {
-			finish = func(ctx context.Context, p store.FinishJobParams) error {
+			finish = func(ctx context.Context, p store.FinishJobParams) (int64, error) {
 				return q.DropFinishedJob(ctx, store.DropFinishedJobParams(p))
 			}
 		}
-		if ferr := finish(ctx, store.FinishJobParams{ID: j.ID, LockedBy: r.worker}); ferr != nil {
-			r.log.ErrorContext(ctx, "jobs: could not mark done", "job", j.ID, "err", ferr)
-		}
+		n, ferr := finish(ctx, store.FinishJobParams{ID: j.ID, LockedBy: r.worker, RunAt: j.RunAt})
+		again = r.ended(ctx, j, n, ferr)
 		ran.WithLabelValues(j.Kind, "done").Inc()
 		jobSeconds.WithLabelValues(j.Kind, "done").Observe(took.Seconds())
 		// One line per job (kind, lane, time, result), as per request: what
@@ -606,7 +609,8 @@ func (r *Runner) runOne(j store.Job) {
 	case IsPermanent(err) || j.Attempts >= j.MaxAttempts:
 		jobSeconds.WithLabelValues(j.Kind, "failed").Observe(took.Seconds())
 		r.log.ErrorContext(ctx, "job failed", "kind", j.Kind, "lane", j.Lane, "job", j.ID, "attempts", j.Attempts, "ms", ms, "result", "failed", "err", err)
-		_ = q.FailJob(ctx, store.FailJobParams{ID: j.ID, LockedBy: r.worker, LastError: truncate(err.Error())})
+		n, ferr := q.FailJob(ctx, store.FailJobParams{ID: j.ID, LockedBy: r.worker, RunAt: j.RunAt, LastError: truncate(err.Error())})
+		again = r.ended(ctx, j, n, ferr)
 		ran.WithLabelValues(j.Kind, "failed").Inc()
 		if k.OnFail != nil {
 			k.OnFail(ctx, j.Payload, err)
@@ -614,16 +618,36 @@ func (r *Runner) runOne(j store.Job) {
 	default:
 		jobSeconds.WithLabelValues(j.Kind, "retry").Observe(took.Seconds())
 		r.log.WarnContext(ctx, "job will be retried", "kind", j.Kind, "lane", j.Lane, "job", j.ID, "attempt", j.Attempts, "ms", ms, "result", "retry", "err", err)
-		_ = q.RetryJob(ctx, store.RetryJobParams{ID: j.ID, LockedBy: r.worker, RunAt: time.Now().Add(backoff(j.Attempts)), LastError: truncate(err.Error())})
+		n, ferr := q.RetryJob(ctx, store.RetryJobParams{ID: j.ID, LockedBy: r.worker, RunAt: j.RunAt, Next: time.Now().Add(backoff(j.Attempts)),
+			LastError: truncate(err.Error())})
+		r.ended(ctx, j, n, ferr)
 		ran.WithLabelValues(j.Kind, "retry").Inc()
 		return
 	}
-	if k.Every > 0 && j.Key != nil && *j.Key == RecurringKey {
+	if k.Every > 0 && j.Key != nil && *j.Key == RecurringKey && !again {
 		// The next run, aligned to the period, after this one.
 		if _, eerr := r.Enqueue(ctx, k.Name, RecurringKey, nil, nextRun(time.Now().UTC(), k.Every)); eerr != nil {
 			r.log.ErrorContext(ctx, "jobs: next run not scheduled", "kind", k.Name, "err", eerr)
 		}
 	}
+}
+
+// ended follows the statement that wrote how a run ended (n rows, or its
+// error). None written: the job was enqueued again under its key while it
+// ran (or is no longer this instance's), so it goes back to waiting for
+// the time it was then given. It answers whether it did.
+func (r *Runner) ended(ctx context.Context, j store.Job, n int64, err error) bool {
+	if err == nil && n == 0 {
+		n, err = store.New(r.pool).ReopenJob(ctx, store.ReopenJobParams{ID: j.ID, LockedBy: r.worker})
+		if err == nil && n > 0 {
+			r.notify(ctx)
+			return true
+		}
+	}
+	if err != nil {
+		r.log.ErrorContext(ctx, "jobs: the end of a run was not recorded", "job", j.ID, "err", err)
+	}
+	return false
 }
 
 // safeRun turns a handler's panic into an error, so one bad job cannot

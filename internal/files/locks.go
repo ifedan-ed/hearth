@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -134,6 +135,75 @@ func (l *Locks) Check(ctx context.Context, key, p string, tokens []string) error
 	return ErrLocked
 }
 
+// CheckTree is Check for a folder that goes as a whole (deleted, moved,
+// replaced): it is refused too while something below it is locked and
+// tokens does not hold that lock's token (RFC 4918 7.4).
+func (l *Locks) CheckTree(ctx context.Context, key, p string, tokens []string) error {
+	if err := l.Check(ctx, key, p, tokens); err != nil {
+		return err
+	}
+	paths, err := l.below(ctx, key, p)
+	if err != nil {
+		return err
+	}
+	for _, c := range paths {
+		if err := l.Check(ctx, key, c, tokens); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// below lists the paths under p that hold a live lock.
+func (l *Locks) below(ctx context.Context, key, p string) ([]string, error) {
+	if l == nil {
+		return nil, nil
+	}
+	held, err := l.kv.Do(ctx, l.kv.B().Smembers().Key(lockSet(key)).Build()).AsStrSlice()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, h := range held {
+		if h == p || !storage.Within(h, p) {
+			continue
+		}
+		locks, err := l.at(ctx, key, h)
+		if err != nil {
+			return nil, err
+		}
+		if len(locks) > 0 {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+// Gone drops the locks on p and on everything below it: what they were on
+// was deleted or moved away, and its locks do not stay for whatever has
+// the name next (RFC 4918 9.6, 9.9).
+func (l *Locks) Gone(ctx context.Context, key, p string) error {
+	if l == nil {
+		return nil
+	}
+	paths, err := l.below(ctx, key, p)
+	if err != nil {
+		return err
+	}
+	for _, c := range append(paths, p) {
+		locks, err := l.at(ctx, key, c)
+		if err != nil {
+			return err
+		}
+		for _, lk := range locks {
+			if err := l.Release(ctx, lk.Token); err != nil && !errors.Is(err, ErrPrecondition) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // guard runs fn while holding a short mutex on one path, so two instances
 // changing the locks of a path do not overwrite each other.
 func (l *Locks) guard(ctx context.Context, key, p string, fn func() error) error {
@@ -179,14 +249,11 @@ func (l *Locks) Acquire(ctx context.Context, uid int64, key, p string, deep, sha
 			}
 		}
 		if deep {
-			held, err := l.kv.Do(ctx, l.kv.B().Smembers().Key(lockSet(key)).Build()).AsStrSlice()
+			held, err := l.below(ctx, key, p)
 			if err != nil {
 				return err
 			}
 			for _, h := range held {
-				if h == p || !storage.Within(h, p) {
-					continue
-				}
 				below, err := l.at(ctx, key, h)
 				if err != nil {
 					return err

@@ -11,6 +11,7 @@ import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import type { Schemas } from '../../api/client'
 import { ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import { VoiceChoice } from '../reader/Settings'
 import { sapi, type AdminView } from './sapi'
 import '../settings/settings.css'
@@ -41,7 +42,7 @@ export function Personal() {
     toast('Saved')
   })
   const d = mine.data
-  if (mine.error) return <ErrorText error={mine.error} />
+  if (mine.error) return <NotNow error={mine.error} retry={mine.reload} />
   if (!d) return <Loading />
   if (!d.available) return <p className="muted">The Copilot is not available on this server.</p>
   const run = (c: Change) => void save.run(c)
@@ -155,7 +156,7 @@ const access: ['mail' | 'files' | 'calendar' | 'notes', string][] = [
 
 /** Admin is the Copilot's switch, the Office assistant's, and the model. */
 export function Admin() {
-  const { data, setData, error } = useData(() => sapi.admin())
+  const { data, setData, error, reload } = useData(() => sapi.admin())
   useUsable(data !== null || error !== null)
   const save = useAction(async (patch: Partial<AdminView>) => {
     const next = { ...data!, ...patch }
@@ -170,9 +171,9 @@ export function Admin() {
     setData(await sapi.setImageModel(model))
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
-  if (!data.possible) return <p className="muted">No model proxy (LiteLLM) is set up on this server.</p>
+  if (!data.possible) return <NotSetUp text="No model proxy (LiteLLM) is set up on this server" settings="LITELLM_URL, LITELLM_KEY_FILE" />
   return (
     <div className="stack cp-settings">
       <label className="setting">

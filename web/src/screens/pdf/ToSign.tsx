@@ -7,7 +7,7 @@ import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
-import { ErrorText, Loading } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { FlatRows, Head } from '../files/Lists'
 import { needsApi } from './needs'
 
@@ -17,8 +17,7 @@ export default function ToSign() {
   return (
     <div className="files-main">
       <Head title="Needs my signature" />
-      <ErrorText error={error} />
-      {!data && !error && <Loading />}
+      {!data && <Waiting error={error} retry={reload} />}
       {data && (data.requests ?? []).length > 0 && (
         <div className="flist" role="list" aria-label="Signing requests">
           {data.requests.map((r) => (

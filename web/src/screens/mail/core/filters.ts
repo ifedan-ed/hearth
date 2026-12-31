@@ -107,8 +107,9 @@ export async function saveFilters(acct: string, change: (f: Filters) => Filters)
 /** Out-of-office, kept running next to any rules. */
 export async function saveVacation(acct: string, v: Vacation) {
   const c = client(acct)
-  await checked(c.request([['VacationResponse/set', { accountId: c.accountId, update: { singleton: v } }, 'v']]))
+  // Read first: turning it on switches the person's own script off.
   const loaded = await load(acct)
+  await checked(c.request([['VacationResponse/set', { accountId: c.accountId, update: { singleton: v } }, 'v']]))
   if (loaded.ours || hasOwnFilters(loaded.filters) || (v.isEnabled && loaded.foreign)) await write(acct, { ...loaded.filters, vacation: v.isEnabled }, loaded)
 }
 

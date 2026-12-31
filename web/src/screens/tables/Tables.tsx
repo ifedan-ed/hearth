@@ -13,6 +13,7 @@ import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { useRows } from '../../ui/find'
 import { Button, Dialog, Empty, ErrorText, Field, Loading, Page, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { tableHref, tapi, type TableEdit } from './tapi'
 import { TableView } from './TableView'
 
@@ -42,14 +43,14 @@ const templates: { id: Template; name: string }[] = [
 
 // Home lists the tables one reaches, newest change first.
 function Home() {
-  const { data, error } = useData(() => tapi.tables(), [], 'tables:all')
+  const { data, error, reload } = useData(() => tapi.tables(), [], 'tables:all')
   useUsable(data !== null || !!error)
   const [making, setMaking] = useState(false)
   const [importing, setImporting] = useState(false)
   const pages = useRows(data, (t) => t.title, 'Search tables')
   return (
     <Page title="Tables" action={<><Button icon="upload" onClick={() => setImporting(true)}>Import</Button><Button kind="primary" icon="plus" onClick={() => setMaking(true)}>New</Button></>}>
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="table" text="No tables" /> : (<>
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="table" text="No tables" /> : (<>
         {pages.find}
         <ul className="tables-list" aria-label="Tables">
           {pages.rows.map((t) => (

@@ -8,6 +8,7 @@
 // refuses it.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { api, ApiError } from '../../api/client'
+import { currentBoot } from '../../lib/boot'
 import { on } from '../../lib/events'
 import { match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -17,6 +18,7 @@ import { useRows } from '../../ui/find'
 import { PAGE } from '../../ui/pager'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { closePanel } from '../../ui/leave'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
@@ -653,7 +655,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
           <NavItem key={s.kind} name={s.title} icon={s.icon} active={view.kind === s.kind} onClick={() => show({ kind: s.kind })} count={viewCount(s.kind) || ''} />
         ))}
         {hasDeck && <NavItem name="Deck cards" icon="deck" active={view.kind === 'cards'} onClick={() => show({ kind: 'cards' })} />}
-        <NavCaption title="Lists" action={<IconButton icon="plus" label="New list" onClick={() => setDialog({ kind: 'list', edit: null })} />} />
+        <NavCaption title="Lists" action={currentBoot()?.user?.kind !== 'guest' && <IconButton icon="plus" label="New list" onClick={() => setDialog({ kind: 'list', edit: null })} />} />
         {lists.filter((l) => l !== inbox).map((l) => (
           <NavItem key={l.id} name={<>{l.name}{!l.owned && <span className="muted"> · {l.owner}</span>}</>} lead={<Dot color={l.color} />} dim={l.hidden}
             active={view.kind === 'list' && view.id === l.id} onClick={() => show({ kind: 'list', id: l.id })} onContextMenu={(e) => listMenu(e, l)}
@@ -681,8 +683,8 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
           <QuickAdd list={target.id} inputRef={inputRef} listName={(id) => listOf(id)?.name ?? ''} onAdd={add}
             placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} />
         )}
-        <ErrorText error={error} />
-        {lost ? <NoAccess what="task"><Button onClick={() => navigate('/tasks', true)}>Tasks</Button></NoAccess> : view.kind === 'cards' ? null : tasks === null ? !error && <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
+        {tasks !== null && <ErrorText error={error} />}
+        {lost ? <NoAccess what="task"><Button onClick={() => navigate('/tasks', true)}>Tasks</Button></NoAccess> : view.kind === 'cards' ? null : tasks === null ? error ? <NotNow error={error} retry={load} /> : <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
           <Empty icon="checkSquare" text={inView.length > 0 ? 'All done' : view.kind === 'today' ? 'Nothing due today' : view.kind === 'upcoming' ? 'Nothing planned' : 'No tasks here'} />
         ) : <>{pages.find}{onPage.map((g) => (
           <section key={g.key} className="tgroup" aria-label={g.title || viewTitle}>

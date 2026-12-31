@@ -74,6 +74,8 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await page.getByRole('button', { name: 'To-do list' }).click()
   await page.keyboard.type('Repeat FBC')
   await saved(page)
+  // Saved: leaving asks nothing.
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
   const md = await fileText(page, '/Notebooks/Medicine/General/Ward round.md')
   expect(md).toContain('hearth-id: ')
   expect(md).toContain('## Bed 4')

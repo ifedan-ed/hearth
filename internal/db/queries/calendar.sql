@@ -5,8 +5,8 @@
 -- disabled accounts), for the invite field's suggestions.
 SELECT id, username, display_name, email::text AS email FROM users
 WHERE disabled_at IS NULL AND kind = 'user' AND email IS NOT NULL
-  AND (lower(username) LIKE lower(sqlc.arg(q)::text) || '%'
-       OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
-       OR lower(email) LIKE lower(sqlc.arg(q)::text) || '%')
+  AND (starts_with(lower(username), lower(sqlc.arg(q)::text))
+       OR strpos(lower(display_name), lower(sqlc.arg(q)::text)) > 0
+       OR starts_with(lower(email), lower(sqlc.arg(q)::text)))
 ORDER BY lower(display_name), lower(username)
 LIMIT sqlc.arg(lim);

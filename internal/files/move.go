@@ -262,8 +262,15 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 				return err
 			}
 		}
-		for _, l := range []loc{dst, src} {
-			if err := s.locks.Check(ctx, l.m.key, l.inner, opt.LockTokens); err != nil {
+		for _, c := range []struct {
+			l   loc
+			dir bool
+		}{{dst, replaced && occupant.IsDir}, {src, se.IsDir}} {
+			check := s.locks.Check
+			if c.dir {
+				check = s.locks.CheckTree
+			}
+			if err := check(ctx, c.l.m.key, c.l.inner, opt.LockTokens); err != nil {
 				return lockedBy(err, &se)
 			}
 		}
@@ -358,6 +365,7 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 		}
 		s.carryScans(ctx, dst, known)
 	}
+	s.locksGone(ctx, src)
 	s.afterTransfer(ctx, src, dst)
 	// A share of what moved (or of something inside it) is mounted by its
 	// path: recipients' cached mount tables would point at the old one
@@ -641,13 +649,21 @@ func (h *held) removeOccupant(ctx context.Context, dst loc, occupant store.FsEnt
 // moveAcross moves between two storages that share no store: copy, then
 // remove the source and forget its rows; the target's rows are new.
 func (h *held) moveAcross(ctx context.Context, u User, src, dst loc, se store.FsEntry, replaced bool, occupant store.FsEntry) (store.FsEntry, error) {
-	if replaced {
+	// A file over a file where there is no trash: the copy itself takes the
+	// file's place, whole, so a copy that fails leaves it as it was.
+	over := replaced && !dst.m.versioned && !se.IsDir && !occupant.IsDir
+	if replaced && !over {
 		if err := h.displace(ctx, u, dst, occupant); err != nil {
 			return store.FsEntry{}, err
 		}
 	}
 	if err := copyTree(ctx, src.m.backend, src.inner, dst.m.backend, dst.inner); err != nil {
 		return store.FsEntry{}, mapStorageErr(err)
+	}
+	if over {
+		if _, err := h.forget(ctx, dst.m.key, dst.inner, occupant); err != nil {
+			return store.FsEntry{}, err
+		}
 	}
 	if err := src.m.backend.Remove(ctx, src.inner); err != nil {
 		return store.FsEntry{}, mapStorageErr(err)

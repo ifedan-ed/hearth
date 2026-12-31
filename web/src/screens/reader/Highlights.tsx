@@ -10,7 +10,8 @@ import { useUsable } from '../../lib/usable'
 import { useKept } from '../../lib/kept'
 import { useWords } from '../../ui/find'
 import { useSteps } from '../../ui/pager'
-import { Empty, ErrorText, Loading, Page } from '../../ui/ui'
+import { Empty, Loading, Page } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { COLORS, readerApi, type Color, type HubMark } from './api'
 import { Export } from './Export'
 import { warmReader } from './warm'
@@ -18,7 +19,7 @@ import { warmReader } from './warm'
 export default function Highlights() {
   const { words: q, find } = useWords('Find in highlights')
   const [color, setColor] = useKept<Color | ''>('colour', '')
-  const { rows: marks, page, go, error, pager } = useSteps<HubMark>(`highlights:${color}:${q}`, async (after) => {
+  const { rows: marks, page, go, error, pager, reload } = useSteps<HubMark>(`highlights:${color}:${q}`, async (after) => {
     const [beforeAt, beforeId] = after.split(' ')
     const r = await readerApi.hub({ q, color, beforeAt: beforeAt || undefined, beforeId: Number(beforeId) || undefined })
     const last = r.marks.at(-1)
@@ -43,8 +44,7 @@ export default function Highlights() {
   return (
     <Page title="Highlights">
       {filters}
-      <ErrorText error={error} />
-      {!marks && !error && <Loading />}
+      {error ? <NotNow error={error} retry={reload} /> : !marks && <Loading />}
       {marks && marks.length === 0 && <Empty icon="highlighter" text={q || color ? 'No highlights found' : 'No highlights yet'} />}
       {marks && marks.length > 0 && (
         <>

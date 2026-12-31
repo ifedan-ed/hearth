@@ -10,7 +10,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { usePhone } from '../../lib/media'
 import './system.css'
 
@@ -30,7 +31,7 @@ const PROBLEMS: Record<NonNullable<Answer['problem']>, string> = {
 export function Meetings() {
   const { data, error, reload } = useData(() => api<Schemas['MeetingServicesOutputBody']>('GET', '/admin/meetings'))
   useUsable(data !== null || error !== null)
-  if (!data) return error ? <ErrorText error={error} /> : <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   return (
     <div className="stack">
       <Longest value={data.meetingLimit} onSaved={() => void reload()} />

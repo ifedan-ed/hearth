@@ -495,7 +495,7 @@ func (q *Queries) ResharesUnder(ctx context.Context, arg ResharesUnderParams) ([
 }
 
 const searchGroups = `-- name: SearchGroups :many
-SELECT id, name FROM groups WHERE lower(name) LIKE '%' || lower($1::text) || '%' ORDER BY lower(name) LIMIT $2
+SELECT id, name FROM groups WHERE strpos(lower(name), lower($1::text)) > 0 ORDER BY lower(name) LIMIT $2
 `
 
 type SearchGroupsParams struct {
@@ -531,7 +531,7 @@ func (q *Queries) SearchGroups(ctx context.Context, arg SearchGroupsParams) ([]S
 
 const searchTeamsOfUser = `-- name: SearchTeamsOfUser :many
 SELECT t.id, t.name FROM teams t JOIN team_members m ON m.team_id = t.id
-WHERE m.user_id = $1::bigint AND lower(t.name) LIKE '%' || lower($2::text) || '%'
+WHERE m.user_id = $1::bigint AND strpos(lower(t.name), lower($2::text)) > 0
 ORDER BY lower(t.name) LIMIT $3
 `
 

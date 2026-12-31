@@ -36,7 +36,7 @@ func (s *Service) CollectionBusy(ctx context.Context, u User, coll Collection, f
 	var busy []Busy
 	for _, f := range found {
 		for _, oc := range f.Occurrences {
-			typ := busyType(oc.Component, "")
+			typ := busyType(oc.Component, User{})
 			if typ == "" || oc.Start.IsZero() {
 				continue
 			}

@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { api, type Schemas } from '../../../../api/client'
 import { useData } from '../../../../lib/data'
 import { Badge, ErrorText, Switch, useAction } from '../../../../ui/ui'
+import { NotNow } from '../../../../ui/waiting'
 import type { Domain } from '../parts'
 import { Blocked } from './Blocked'
 import { DomainCheck } from './DomainCheck'
@@ -39,12 +40,12 @@ export function MailFlow({ domains }: { domains: Domain[] }) {
 
 // Alarm is the switch, and the troubles the watch sees now.
 function Alarm() {
-  const { data, error, setData } = useData(() => api<Schemas['MailAlarm']>('GET', '/admin/mail/alarm'))
+  const { data, error, setData, reload } = useData(() => api<Schemas['MailAlarm']>('GET', '/admin/mail/alarm'))
   const set = useAction(async (enabled: boolean) => {
     await api('PUT', '/admin/mail/alarm', { enabled })
     if (data) setData({ ...data, enabled, troubles: enabled ? data.troubles : [] })
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return null
   return (
     <div className="stack">

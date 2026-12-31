@@ -1,6 +1,6 @@
 // The app's controls, so every screen looks and behaves the same.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
-import { ApiError } from '../api/client'
+import { wordsOf } from '../api/client'
 import { Icon, type IconName } from './icons'
 import { NavToggle } from './layout'
 import { useBackCloses } from '../lib/viewport'
@@ -80,8 +80,7 @@ export function PasswordField({ label, id, className, ...rest }: Omit<FieldProps
 // ErrorText shows what went wrong with the last action, if anything.
 export function ErrorText({ error }: { error: unknown }) {
   if (!error) return null
-  const msg = error instanceof ApiError ? error.message : 'Something went wrong'
-  return <div className="error-text" role="alert">{msg}</div>
+  return <div className="error-text" role="alert">{wordsOf(error)}</div>
 }
 
 // useAction runs an async action, tracking busy and its error.

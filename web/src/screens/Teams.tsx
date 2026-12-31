@@ -10,6 +10,7 @@ import { useUsable } from '../lib/usable'
 import { Icon } from '../ui/icons'
 import { NoAccess } from '../shell/noaccess'
 import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../ui/ui'
+import { Waiting } from '../ui/waiting'
 import { BackButton } from '../ui/BackButton'
 
 type Team = Schemas['Team']
@@ -33,18 +34,18 @@ export default function TeamsScreen({ boot, path }: ScreenProps) {
   )
   return (
     <AppFrame navigation={nav}>
-      {open === null ? <Teams user={user} data={list.data} reload={list.reload} /> : <TeamView key={open} id={open} user={user} onChanged={list.reload} />}
+      {open === null ? <Teams user={user} data={list.data} error={list.error} reload={list.reload} /> : <TeamView key={open} id={open} user={user} onChanged={list.reload} />}
     </AppFrame>
   )
 }
 
-function Teams({ user, data, reload }: { user: User; data: Schemas['TeamsOutputBody'] | null; reload: () => unknown }) {
+function Teams({ user, data, error, reload }: { user: User; data: Schemas['TeamsOutputBody'] | null; error: unknown; reload: () => Promise<unknown> }) {
   const [creating, setCreating] = useState(false)
-  useUsable(data !== null)
+  useUsable(data !== null || !!error)
   const teams = data?.teams ?? []
   return (
     <Page title="Teams" action={user.kind !== 'guest' && <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New team</Button>}>
-      {data === null ? <Loading /> : teams.length === 0 ? <Empty icon="users" text="No teams" /> : (
+      {data === null ? <Waiting error={error} retry={reload} /> : teams.length === 0 ? <Empty icon="users" text="No teams" /> : (
         <ul className="list">
           {teams.map((t) => (
             <li key={t.id}>

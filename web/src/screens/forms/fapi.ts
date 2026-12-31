@@ -28,7 +28,7 @@ async function put(path: string, body: unknown, leaving: boolean): Promise<Form>
     method: 'PUT', body: text, keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, data.code ?? 'error', data.message ?? res.statusText)
+  if (!res.ok) throw new ApiError(res.status, data.code ?? 'error', data.message ?? '')
   return data
 }
 

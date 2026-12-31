@@ -45,3 +45,9 @@ test('an older server need not send a message number', () => {
   expect(twice.counts).toEqual(newer)
   expect(receipt(newer, 2)).toMatchObject({ msgs: 2, unread: 0 })
 })
+
+test('a message sent later leaves what came before it unread', () => {
+  const room = { lastSeq: 5, readSeq: 3, msgs: 5, unread: 2 }
+  expect(delivery(room, 6, 6, true, true, true).counts).toMatchObject({ msgs: 6, readSeq: 3, unread: 2 })
+  expect(delivery({ ...room, readSeq: 5, unread: 0 }, 6, 6, true, true, true).counts).toMatchObject({ readSeq: 6, unread: 0 })
+})

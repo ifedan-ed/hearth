@@ -13,9 +13,9 @@ const searchAttendees = `-- name: SearchAttendees :many
 
 SELECT id, username, display_name, email::text AS email FROM users
 WHERE disabled_at IS NULL AND kind = 'user' AND email IS NOT NULL
-  AND (lower(username) LIKE lower($1::text) || '%'
-       OR lower(display_name) LIKE '%' || lower($1::text) || '%'
-       OR lower(email) LIKE lower($1::text) || '%')
+  AND (starts_with(lower(username), lower($1::text))
+       OR strpos(lower(display_name), lower($1::text)) > 0
+       OR starts_with(lower(email), lower($1::text)))
 ORDER BY lower(display_name), lower(username)
 LIMIT $2
 `

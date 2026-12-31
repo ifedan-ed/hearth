@@ -36,14 +36,14 @@ test('no connection is said once', async () => {
   await act(async () => root.render(<FromEditor editor={() => null} post={() => {}} session={session} />))
   await act(async () => told({ id: 9, session: 'of-this-tab', path: '/Docs/Report.epub', name: 'Report.epub' }))
   const alerts = () => [...host.querySelectorAll('[role=alert]')].map((e) => e.textContent)
-  await vi.waitFor(() => expect(alerts()).toEqual(['No connection']))
+  await vi.waitFor(() => expect(alerts()).toEqual(['No connectionTry again']))
   // Another folder is chosen, so the copy has to be moved: that fails too.
   await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Files')!.click())
   const calls = vi.mocked(fetch).mock.calls.length
   await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save here')!.click())
   await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(calls))
   await act(async () => {})
-  expect(alerts()).toEqual(['No connection'])
+  expect(alerts()).toEqual(['No connectionTry again'])
 })
 
 test('a copy missed while the stream was down is asked for, and offered once', async () => {

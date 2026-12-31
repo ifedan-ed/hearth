@@ -94,7 +94,7 @@ export async function translate(text: string, to: Lang, from: Lang | undefined, 
   })
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}))
-    throw new ApiError(res.status, data.code ?? 'error', data.message ?? res.statusText)
+    throw new ApiError(res.status, data.code ?? 'error', data.message ?? '')
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let buf = ''
@@ -139,7 +139,7 @@ export async function audio(path: string, body: unknown, signal?: AbortSignal): 
   })
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw new ApiError(res.status, data.code ?? 'error', data.message ?? res.statusText)
+    throw new ApiError(res.status, data.code ?? 'error', data.message ?? '')
   }
   return res.blob()
 }

@@ -35,8 +35,10 @@ export function describeRule(rrule: string, format: (d: Date) => string = (d) =>
     else text += ` on ${days.length > 1 ? days.slice(0, -1).join(', ') + ' and ' + days[days.length - 1] : days[0]}`
   }
   if (parts.UNTIL) {
-    const m = parts.UNTIL.match(/^(\d{4})(\d{2})(\d{2})/)
-    if (m) text += `, until ${format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)))}`
+    // A UTC time is an instant: the evening of the last day may be the next day in
+    // UTC. T235959Z only names the day (many calendars write it so).
+    const m = parts.UNTIL.match(/^(\d{4})(\d{2})(\d{2})(?:T(?!235959)(\d{2})(\d{2})(\d{2})Z)?/)
+    if (m) text += `, until ${format(m[4] ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : new Date(+m[1], +m[2] - 1, +m[3], 12))}`
   } else if (parts.COUNT) {
     text += `, ${parts.COUNT} times`
   }

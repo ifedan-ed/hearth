@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -221,5 +222,55 @@ func TestUploadInPlaceHeld(t *testing.T) {
 	}
 	if got := e.read(dan, "/q-a"); got != whole {
 		t.Fatal("the file is not the chunk that was sent again")
+	}
+}
+
+// TestUploadChunkTwiceStaysRecorded: a chunk that arrives a second time
+// never takes the record of the first away, not for an instant: a finish
+// that looked just then called a whole upload incomplete.
+func TestUploadChunkTwiceStaysRecorded(t *testing.T) {
+	e := newEnv(t, nil)
+	dan := e.user("dan")
+	for i := range 200 {
+		id := fmt.Sprint("up-t", i)
+		if _, err := e.svc.StartUploadInPlace(e.ctx, dan, id, "/t.bin", 10); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.PutPart(e.ctx, dan, id, 1, 0, strings.NewReader("AAAAA"), 5); err != nil {
+			t.Fatal(err)
+		}
+		pr, pw := io.Pipe()
+		late := make(chan error, 1)
+		go func() { late <- e.svc.PutPart(e.ctx, dan, id, 2, 5, pr, 5) }()
+		if _, err := pw.Write([]byte("B")); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.PutPart(e.ctx, dan, id, 2, 5, strings.NewReader("BBBBB"), 5); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			pw.Write([]byte("BBBB"))
+			pw.Close()
+		}()
+		for done := false; !done; {
+			select {
+			case err := <-late:
+				if err != nil {
+					t.Fatal(err)
+				}
+				done = true
+			default:
+			}
+			up, err := e.svc.UploadStatus(e.ctx, dan, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(up.Chunks) != 2 {
+				t.Fatalf("round %d: both chunks were answered as kept, the upload now lists %v", i, up.Chunks)
+			}
+		}
+		if err := e.svc.AbortUpload(e.ctx, dan, id); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

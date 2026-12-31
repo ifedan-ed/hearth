@@ -16,6 +16,7 @@ import { Link, navigate } from '../lib/router'
 import { useTitle } from '../lib/title'
 import { Icon, type IconName } from '../ui/icons'
 import { Button, ErrorText, Loading, useAction } from '../ui/ui'
+import { NotNow } from '../ui/waiting'
 import type { HearthModule } from './modules'
 import { useRegistry } from './registry'
 import { switchAccount } from './signout'
@@ -79,7 +80,7 @@ export default function NoAccess({ path, what, error, space, children }: NoAcces
   // On a phone a chat's address hides the list and the header's row, so
   // even a stale link needs the way back.
   if (what === 'chat' || what === 'chatLink') children = <Button icon="back" onClick={() => navigate('/talk', true)}>Back to chats</Button>
-  if (error && !refusal(error)) return <div className="empty"><ErrorText error={error} />{children}</div>
+  if (error && !refusal(error)) return <><NotNow error={error} retry={async () => location.reload()} />{children && <div className="empty">{children}</div>}</>
   if (path === undefined) return <Said icon={things[what!][0] as IconName} text={things[what!][1]} space={space}>{children}</Said>
   return <main className="app-frame no-nav"><div className="app-content"><Address path={path} /></div></main>
 }
@@ -116,7 +117,7 @@ function Address({ path }: { path: string }) {
   // Switched off for everybody (Administration, Apps): no other account
   // would see more.
   if (!offered(owner.id)) return <Said icon={owner.icon} text={`${owner.name} is turned off on this server`} plain />
-  return <Said icon={owner.icon} text={`${owner.name} isn't available to this account`} />
+  return <Said icon={owner.icon} text={`${owner.name} isn't available to this account`}>{currentBoot()?.user?.isAdmin && <Link href="/admin/apps" className="btn btn-secondary">Apps on this server</Link>}</Said>
 }
 
 // plain: a wrong address, where another account would see no more.

@@ -21,7 +21,7 @@ export const capi = {
     const r = await fetch(`/api/v1/pim/events?${q}`, { credentials: 'same-origin', signal })
     if (!r.ok) {
       const d = await r.json().catch(() => ({}))
-      throw new ApiError(r.status, d.code ?? 'error', d.message ?? r.statusText)
+      throw new ApiError(r.status, d.code ?? 'error', d.message ?? '')
     }
     return ((await r.json()) as Schemas['ViewsOutputBody']).events ?? []
   },
@@ -40,7 +40,7 @@ export const capi = {
       method: 'POST', body: file, credentials: 'same-origin', headers: { 'Content-Type': 'text/calendar', 'X-CSRF-Token': csrfToken() },
     })
     const d = await r.json().catch(() => ({}))
-    if (!r.ok) throw new ApiError(r.status, d.code ?? 'error', d.message ?? r.statusText)
+    if (!r.ok) throw new ApiError(r.status, d.code ?? 'error', d.message ?? '')
     return d as ImportResult
   },
   exportURL: (cal: number) => `/api/v1/pim/calendars/${cal}/export`,

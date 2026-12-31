@@ -11,6 +11,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Badge, Button, ErrorText, Field, Loading, PasswordField, toast, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 
 type Outgoing = Schemas['MailOutgoing']
 type Security = Schemas['MailRelay']['security']
@@ -48,7 +49,7 @@ export function Outgoing() {
     await reload()
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data || !relays) return <Loading />
   if (data.rules && !replace) {
     return (

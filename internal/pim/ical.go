@@ -40,8 +40,53 @@ const maxOccurrences = 5000
 // in the range asked for (it used to stop 5000 steps from its start).
 const maxSteps = 200000
 
+// maxNesting is the deepest a calendar's components may stand in each
+// other: RFC 5545 has three levels (an alarm in an event in a calendar).
+const maxNesting = 32
+
+var errNesting = errors.New("not a valid iCalendar text: its parts are nested too deeply")
+
+// tooNested says whether a text's components stand deeper in each other
+// than maxNesting. It is asked before the decoder, which calls itself for
+// every BEGIN: a text of nothing but BEGIN lines (a subscribed calendar's,
+// a stranger's invitation) used up the stack, which ends the whole program.
+// A line's name is read as the decoder reads it, over folded lines too.
+func tooNested(data []byte) bool {
+	depth := 0
+	for len(data) > 0 {
+		var name []byte
+		for first := true; len(data) > 0; first = false {
+			if !first {
+				if data[0] != ' ' && data[0] != '\t' {
+					break
+				}
+				data = data[1:]
+			}
+			line, rest, _ := bytes.Cut(data, []byte("\n"))
+			data = rest
+			if len(name) < len("BEGIN:") {
+				line = bytes.TrimSuffix(line, []byte("\r"))
+				name = append(name, line[:min(len(line), len("BEGIN:")-len(name))]...)
+			}
+		}
+		switch i := bytes.IndexAny(name, ":;"); {
+		case i < 0:
+		case bytes.EqualFold(name[:i], []byte("BEGIN")):
+			if depth++; depth > maxNesting {
+				return true
+			}
+		case bytes.EqualFold(name[:i], []byte("END")):
+			depth--
+		}
+	}
+	return false
+}
+
 // ParseICS reads an iCalendar text (one VCALENDAR).
 func ParseICS(data []byte) (*ical.Calendar, error) {
+	if tooNested(data) {
+		return nil, errNesting
+	}
 	cal, err := ical.NewDecoder(bytes.NewReader(data)).Decode()
 	if err != nil {
 		return nil, fmt.Errorf("not a valid iCalendar text: %w", err)
@@ -52,6 +97,11 @@ func ParseICS(data []byte) (*ical.Calendar, error) {
 // ParseICSAll reads every VCALENDAR in a text (an .ics import may hold
 // several).
 func ParseICSAll(data []byte) ([]*ical.Calendar, error) {
+	// Windows programs begin a text file with a byte order mark.
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if tooNested(data) {
+		return nil, errNesting
+	}
 	dec := ical.NewDecoder(bytes.NewReader(data))
 	var out []*ical.Calendar
 	for {
@@ -102,9 +152,9 @@ func dropCR(c *ical.Component) {
 }
 
 // zones resolves TZIDs within one calendar: IANA names first, then the
-// usual foreign spellings, then the calendar's own VTIMEZONE (its standard
-// offset, as a fixed zone: right outside summer time, an hour off in it,
-// which is the best a zone with no name can get).
+// usual foreign spellings, then the calendar's own VTIMEZONE: the zone
+// that changes its clocks as the block says (zonerules.go), else the
+// block's standard offset all year.
 type zones struct {
 	cal      *ical.Calendar
 	floating *time.Location // for times with no zone at all
@@ -173,8 +223,9 @@ func (z *zones) get(tzid string) *time.Location {
 	return l
 }
 
-// fromVTimezone builds a fixed zone from the calendar's VTIMEZONE of that
-// id (its STANDARD offset), or its X-LIC-LOCATION when that is a real name.
+// fromVTimezone reads the calendar's VTIMEZONE of that id: its
+// X-LIC-LOCATION when that is a real name, else the zone with its clock
+// changes, else its STANDARD offset.
 func (z *zones) fromVTimezone(tzid string) *time.Location {
 	if z.cal == nil {
 		return nil
@@ -187,6 +238,9 @@ func (z *zones) fromVTimezone(tzid string) *time.Location {
 			if l := LoadZone(p.Value); l != nil {
 				return l
 			}
+		}
+		if l := zoneByRules(c); l != nil {
+			return l
 		}
 		for _, sub := range c.Children {
 			if sub.Name != "STANDARD" {
@@ -282,6 +336,10 @@ func (z *zones) dateLoc(tzid string) *time.Location {
 	}
 	return z.floating
 }
+
+// dateText writes the day of an all-day moment. Where the clocks go forward
+// at midnight (Chile) that day's midnight is read as 23:00 the day before.
+func dateText(t time.Time, layout string) string { return t.Add(time.Hour).Format(layout) }
 
 // atList reads every value of every property of this name (EXDATE, RDATE
 // may hold several, comma-separated, and repeat).
@@ -400,7 +458,10 @@ type Occurrence struct {
 	// RecurrenceID is the occurrence's original start (empty for a
 	// one-off), as RECURRENCE-ID writes it.
 	RecurrenceID time.Time
-	Recurring    bool
+	// DaySlot: RecurrenceID is a date. A changed occurrence keeps the
+	// kind of its place in the series, whatever it is itself.
+	DaySlot   bool
+	Recurring bool
 	// Component is the master or, for a changed occurrence, its override.
 	Component *ical.Component
 }
@@ -504,7 +565,7 @@ func (o *object) rule() (*rrule.Set, error) {
 	set := &rrule.Set{}
 	set.DTStart(start.Time)
 	if p := m.Props.Get(ical.PropRecurrenceRule); p != nil {
-		opt, err := rrule.StrToROptionInLocation(p.Value, start.Time.Location())
+		opt, err := ruleOptions(p.Value, start)
 		if err != nil {
 			return nil, err
 		}
@@ -520,7 +581,6 @@ func (o *object) rule() (*rrule.Set, error) {
 		if len(opt.Bysetpos) > 0 && opt.Freq >= rrule.DAILY {
 			return nil, errors.New("BYSETPOS is not supported on a daily or more frequent rule")
 		}
-		// An all-day UNTIL is a date; take the whole day.
 		r, err := rrule.NewRRule(*opt)
 		if err != nil {
 			return nil, err
@@ -544,6 +604,29 @@ func (o *object) rule() (*rrule.Set, error) {
 	return set, nil
 }
 
+// ruleOptions reads the rule of a series that starts at start. UNTIL is of
+// the start's kind (RFC 5545 3.3.10); where a program wrote the other kind,
+// the day it names is the last one, and whole.
+func ruleOptions(value string, start When) (*rrule.ROption, error) {
+	loc := start.Time.Location()
+	opt, err := rrule.StrToROptionInLocation(value, loc)
+	if err != nil || opt.Until.IsZero() {
+		return opt, err
+	}
+	for _, part := range strings.Split(strings.ToUpper(value), ";") {
+		until, ok := strings.CutPrefix(part, "UNTIL=")
+		if !ok || !start.AllDay && len(until) != len(fmtDate) || len(until) < len(fmtDate) {
+			continue
+		}
+		day, err := time.ParseInLocation(fmtDate, until[:len(fmtDate)], loc)
+		if err != nil {
+			return nil, err
+		}
+		opt.Until = day.AddDate(0, 0, 1).Add(-time.Second)
+	}
+	return opt, nil
+}
+
 // infinite says whether the master repeats for ever.
 func (o *object) infinite() bool {
 	if o.master == nil {
@@ -560,11 +643,14 @@ func (o *object) infinite() bool {
 // overrideKey is how an override and its original occurrence meet: the
 // RECURRENCE-ID instant (UTC, to the second).
 func (o *object) overrideKey(c *ical.Component) (time.Time, bool) {
+	w, ok := o.slot(c)
+	return w.Time.UTC(), ok
+}
+
+// slot is an override's RECURRENCE-ID as written: a moment or a date.
+func (o *object) slot(c *ical.Component) (When, bool) {
 	w, err := o.z.at(c.Props.Get(ical.PropRecurrenceID))
-	if err != nil {
-		return time.Time{}, false
-	}
-	return w.Time.UTC(), true
+	return w, err == nil
 }
 
 // Occurrences are the instances that overlap [from, to), at most limit
@@ -581,18 +667,18 @@ func (o *object) Occurrences(from, to time.Time, limit int) []Occurrence {
 		return s.Before(to) && e.After(from)
 	}
 	var out []Occurrence
-	add := func(c *ical.Component, rid time.Time, recurring bool) {
+	add := func(c *ical.Component, slot When, recurring bool) {
 		s, e, ok, err := o.z.span(c)
 		if err != nil {
 			return
 		}
 		if !ok {
 			// A task with no dates is in every range.
-			out = append(out, Occurrence{Component: c, RecurrenceID: rid, Recurring: recurring})
+			out = append(out, Occurrence{Component: c, RecurrenceID: slot.Time, DaySlot: slot.AllDay, Recurring: recurring})
 			return
 		}
 		if overlaps(s.Time, e.Time) {
-			out = append(out, Occurrence{Start: s.Time, End: e.Time, AllDay: s.AllDay, Component: c, RecurrenceID: rid, Recurring: recurring})
+			out = append(out, Occurrence{Start: s.Time, End: e.Time, AllDay: s.AllDay, Component: c, RecurrenceID: slot.Time, DaySlot: slot.AllDay, Recurring: recurring})
 		}
 	}
 	over := map[time.Time]*ical.Component{}
@@ -604,13 +690,13 @@ func (o *object) Occurrences(from, to time.Time, limit int) []Occurrence {
 	set, _ := o.rule()
 	if o.master == nil || set == nil {
 		if o.master != nil {
-			add(o.master, time.Time{}, false)
+			add(o.master, When{}, false)
 		}
 		// Overrides without a recurring master (an attendee invited to one
 		// occurrence) stand on their own.
 		for _, c := range o.overrides {
-			k, _ := o.overrideKey(c)
-			add(c, k, true)
+			slot, _ := o.slot(c)
+			add(c, slot, true)
 		}
 		sortOcc(out)
 		return trim(out, limit)
@@ -641,11 +727,12 @@ func (o *object) Occurrences(from, to time.Time, limit int) []Occurrence {
 		key := t.UTC()
 		seen[key] = true
 		if c, ok := over[key]; ok {
-			add(c, t, true)
+			slot, _ := o.slot(c)
+			add(c, slot, true)
 			continue
 		}
 		if end.After(from) || (end.Equal(t) && !t.Before(from)) {
-			out = append(out, Occurrence{Start: t, End: end, AllDay: ms.AllDay, Component: o.master, RecurrenceID: t, Recurring: true})
+			out = append(out, Occurrence{Start: t, End: end, AllDay: ms.AllDay, Component: o.master, RecurrenceID: t, DaySlot: ms.AllDay, Recurring: true})
 		}
 		if len(out) >= limit {
 			break
@@ -655,7 +742,8 @@ func (o *object) Occurrences(from, to time.Time, limit int) []Occurrence {
 	// (moved into the range from elsewhere).
 	for k, c := range over {
 		if !seen[k] {
-			add(c, k, true)
+			slot, _ := o.slot(c)
+			add(c, slot, true)
 		}
 	}
 	sortOcc(out)
@@ -716,6 +804,11 @@ func (o *object) bounds() (first, last *time.Time) {
 				if !x.Start.IsZero() {
 					consider(x.Start, x.End)
 				}
+			}
+			if len(occ) == maxOccurrences {
+				// It goes on past what was counted: open at the end.
+				l := lo.Add(-14 * time.Hour)
+				return &l, nil
 			}
 		}
 	}

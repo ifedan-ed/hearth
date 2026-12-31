@@ -6,6 +6,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import '../settings/settings.css'
 import './archives.css'
 
@@ -16,7 +17,7 @@ const GB = 1024 ** 3
 export function Archives() {
   const { data, error, reload } = useData(() => api<Settings>('GET', '/admin/archives'))
   useUsable(data !== null || error !== null)
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return <Limits data={data} reload={reload} />
 }

@@ -12,6 +12,7 @@ import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Button, Empty, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { api, type Schemas } from '../../api/client'
 import { fapi, kindName, type Form, type QuestionSum, type Summary } from './fapi'
 import { Attention } from './Attention'
@@ -52,7 +53,7 @@ export default function Answers({ form, onSaved }: FormProps) {
         </Suspense>
       )}
       {data?.quiz && data.answers > 0 && <Scores form={form} quiz={data.quiz} onSaved={onSaved} />}
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.answers === 0 ? <Empty icon="forms" text="No answers yet" /> : (
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : data.answers === 0 ? <Empty icon="forms" text="No answers yet" /> : (
         data.questions.map((q) => <QuestionCard key={q.id} q={q} total={data.answers} />)
       )}
     </div>

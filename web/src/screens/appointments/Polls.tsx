@@ -11,18 +11,19 @@ import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Copy, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { BackButton } from '../../ui/BackButton'
 import { allZones, dayOf, format, instantOf, wallAt } from '../calendar/tz'
 import { aapi, minutesText, type Collection, type Poll, type PollInput } from './aapi'
 import { timeSpan, zoneLabel, type DisplayZone } from './time'
 
 export function PollList({ zone, fallback }: DisplayZone) {
-  const { data, error } = useData(() => aapi.polls(), [], 'appointments:polls')
+  const { data, error, reload } = useData(() => aapi.polls(), [], 'appointments:polls')
   useUsable(data !== null || !!error)
   return (
     <Page title="Polls" action={<Button kind="primary" icon="plus" onClick={() => navigate('/appointments/polls/new')}>New poll</Button>}>
       {zone && fallback && !!data?.length && <p className="muted">{zoneLabel(zone, true)}</p>}
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="checklist" text="No polls" /> : (
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="checklist" text="No polls" /> : (
         <ul className="list">
           {data.map((p) => (
             <li key={p.id}>
@@ -46,9 +47,9 @@ type EditorProps = DisplayZone & { poll?: Poll; onSaved?: (p: Poll) => void }
 
 // PollEditor makes a poll, or changes an open one (poll given).
 export function PollEditor(props: EditorProps) {
-  const { data: calendars, error } = useData(() => aapi.calendars())
+  const { data: calendars, error, reload } = useData(() => aapi.calendars())
   useUsable((!!props.zone && calendars !== null) || !!error)
-  if (error) return <Page title="New poll"><ErrorText error={error} /></Page>
+  if (error) return <Page title="New poll"><NotNow error={error} retry={reload} /></Page>
   if (!calendars || !props.zone) return <Page title="New poll"><Loading /></Page>
   return <PollForm key={props.poll?.id} {...props} zone={props.zone} writable={calendars.filter((c) => c.owned && c.writable)} />
 }

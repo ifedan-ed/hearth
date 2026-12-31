@@ -11,7 +11,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useData } from '../../lib/data'
 import { goBack } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Button, Empty, ErrorText, IconButton, Loading, Page } from '../../ui/ui'
+import { Button, Empty, IconButton, Loading, Page } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { Icon } from '../../ui/icons'
 import { copyURL, day, mediaURL, savedApi, type OpenPage, type PageText } from './api'
 import '../../ui/shared.css'
@@ -42,7 +43,7 @@ export function PageView({ id, back: list }: { id: string; back: string }) {
   }, [page?.pending, reload])
 
   const back = <IconButton icon="back" label="Saved pages" onClick={() => goBack(list)} />
-  if (!page) return <Page title="Saved page" back={back}>{error ? <ErrorText error={error} /> : <Loading />}</Page>
+  if (!page) return <Page title="Saved page" back={back}>{error ? <NotNow error={error} retry={reload} /> : <Loading />}</Page>
 
   const views: [View, string][] = []
   if (page.clean) views.push(['clean', 'Text'])
@@ -73,7 +74,7 @@ export function PageView({ id, back: list }: { id: string; back: string }) {
 }
 
 function Text({ page, all }: { page: OpenPage; all: boolean }) {
-  const { data, error } = useData(() => savedApi.text(page.id, all), [page.id, all])
+  const { data, error, reload } = useData(() => savedApi.text(page.id, all), [page.id, all])
   const box = useRef<HTMLElement>(null)
   // The words selected, as HTML, and whether the dialog is open on them.
   const [words, setWords] = useState('')
@@ -86,7 +87,7 @@ function Text({ page, all }: { page: OpenPage; all: boolean }) {
     document.addEventListener('selectionchange', changed)
     return () => document.removeEventListener('selectionchange', changed)
   }, [])
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <>

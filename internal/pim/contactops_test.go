@@ -216,3 +216,35 @@ func TestTasks(t *testing.T) {
 }
 
 func ptr(i int) *int { return &i }
+
+// Removing a group takes it off the person's own cards; one in a book
+// shared to read stays, and does not stop the rest.
+func TestRemoveGroupPastASharedBook(t *testing.T) {
+	e := newEnv(t)
+	a, b := e.user("ada"), e.user("bob")
+	shared, own := e.book(a), e.book(b)
+	if _, err := e.p.ShareWith(e.ctx, a, shared.ID, "user", b.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	m := pim.Contact{Name: pim.ContactName{Given: "Grace"}, Groups: []string{"Navy"}}
+	theirs, err := e.p.CreateContact(e.ctx, a, shared, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := e.p.CreateContact(e.ctx, b, own, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := e.p.Collection(e.ctx, b, shared.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := e.p.SetGroupMembers(e.ctx, b, map[int64]pim.Collection{read.ID: read, own.ID: own},
+		[]pim.ContactRef{{Book: read.ID, URI: theirs.URI}, {Book: own.ID, URI: mine.URI}}, "Navy", false)
+	if err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if got, err := e.p.Contact(e.ctx, b, own, mine.URI); err != nil || len(got.Groups) != 0 {
+		t.Fatal(got.Groups, err)
+	}
+}

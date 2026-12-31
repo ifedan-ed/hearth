@@ -265,3 +265,25 @@ func TestEncodeICSTakesCRLF(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// A text of components inside components is refused before it is decoded:
+// the decoder calls itself for each one, and a few MB of them (a subscribed
+// calendar, an invitation) used up the stack and ended the server.
+func TestNestedTooDeeply(t *testing.T) {
+	for name, line := range map[string]string{"plain": "BEGIN:X\r\n", "small letters": "begin:X\n", "folded": "BEG\r\n IN:X\r\n", "parameter": "BEGIN;A=B:X\n"} {
+		data := []byte(strings.Repeat(line, 1000) + strings.Repeat("END:X\r\n", 1000))
+		if _, err := ParseICS(data); err == nil || !strings.Contains(err.Error(), "nested") {
+			t.Errorf("%s: ParseICS: %v", name, err)
+		}
+		if _, err := ParseICSAll(data); err == nil || !strings.Contains(err.Error(), "nested") {
+			t.Errorf("%s: ParseICSAll: %v", name, err)
+		}
+	}
+	// A long calendar is not a deep one, and text that only looks like a
+	// BEGIN (a folded description) does not count.
+	many := cal(strings.Repeat("BEGIN:VEVENT\nUID:a\nDTSTAMP:20260101T000000Z\nDTSTART:20260101T000000Z\nDESCRIPTION:x\n BEGIN:Y\nEND:VEVENT\n", 1000))
+	c, err := ParseICS([]byte(many))
+	if err != nil || len(c.Children) != 1000 {
+		t.Fatalf("a long calendar: %v", err)
+	}
+}

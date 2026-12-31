@@ -129,7 +129,8 @@ func parseVRaw(data []byte) ([]*vCardLines, error) {
 // the previous one) and splits on CRLF or LF. vCard 2.1's quoted-printable
 // soft breaks ("=" at the end of a line) are joined too.
 func unfold(data []byte) []string {
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text := strings.TrimPrefix(string(data), "\ufeff") // a byte order mark, as Windows programs write
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	var out []string
 	qp := false

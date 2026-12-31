@@ -249,6 +249,9 @@ type event struct {
 	// N counts written messages outside threads through this message or
 	// read point. A duplicate delivery has the same cumulative number.
 	N int64 `json:"n,omitempty"`
+	// Later: a message sent at its time (scheduled.go), so its sender has
+	// not read what came before it.
+	Later bool `json:"later,omitempty"`
 	// Signer: the sender's signing key, with a new message, so a device
 	// meeting them for the first time opens it with no fetch.
 	Signer *Signer `json:"signer,omitempty"`

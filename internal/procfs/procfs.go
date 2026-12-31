@@ -171,6 +171,10 @@ func (g Group) MemoryUsed() uint64 {
 	return g.MemoryCurrent - min(g.FileCache, g.MemoryCurrent)
 }
 
+// ReadResident is the memory the process itself holds (VmRSS), for a
+// server run outside a container, whose cgroup has no figure.
+func ReadResident(proc string) uint64 { return field(proc+"/self/status", "VmRSS:") * 1024 }
+
 // ReadGroup reads the cgroup v2 folder dir. It never fails: outside a
 // container, or on cgroup v1, the figures are simply 0.
 func ReadGroup(dir string) Group {
@@ -211,7 +215,7 @@ func field(path, prefix string) uint64 {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		if v, ok := strings.CutPrefix(sc.Text(), prefix); ok {
-			n, _ := strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+			n, _ := strconv.ParseUint(strings.TrimSpace(strings.TrimSuffix(v, " kB")), 10, 64)
 			return n
 		}
 	}

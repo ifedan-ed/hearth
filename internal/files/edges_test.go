@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -150,4 +151,86 @@ func TestExternalRefusalKeepsFile(t *testing.T) {
 	if after, err := e.svc.Stat(e.ctx, u, "/Far/keep.txt"); err != nil || after.ID != before.ID || after.ETag != before.ETag {
 		t.Fatalf("the entry changed: %+v %v, was %+v", after, err, before)
 	}
+}
+
+// fullDisk is storage that takes no more bytes once full is set.
+type fullDisk struct {
+	storage.Backend
+	full bool
+}
+
+func (f *fullDisk) Write(ctx context.Context, p string, r io.Reader, size int64) (storage.Info, error) {
+	if f.full {
+		return storage.Info{}, errors.New("no space left on device")
+	}
+	return f.Backend.Write(ctx, p, r, size)
+}
+
+// TestExternalReplaceFailsKeepsFile: a copy or a move over a file of
+// external storage, which has no trash, leaves that file as it was when
+// the new bytes cannot be written; and takes its place when they can.
+func TestExternalReplaceFailsKeepsFile(t *testing.T) {
+	plain := newEnv(t, nil)
+	kv := testenv.Valkey(t)
+	primary, err := local.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk, err := local.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	far := &fullDisk{Backend: disk}
+	svc := files.New(files.Deps{Pool: plain.pool, Primary: primary, Hub: events.NewHub(kv, slog.Default()), Log: slog.Default(), Locks: files.NewLocks(kv),
+		External: func(context.Context, files.ExternalMount) (storage.Backend, error) { return far, nil }})
+	e := &env{t: t, pool: plain.pool, svc: svc, ctx: context.Background(), q: plain.q, us: plain.us}
+	u := e.user("dan")
+	if _, err := e.q.CreateExternalMount(e.ctx, store.CreateExternalMountParams{OwnerID: &u.ID, Name: "Far", Kind: "local", Params: []byte(`{}`), GroupIds: []int64{}}); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Invalidate()
+	e.write(u, "/Far/keep.txt", "the far copy")
+	e.write(u, "/new.txt", "the new one")
+	far.full = true
+	if _, _, err := e.svc.Copy(e.ctx, u, "/new.txt", "/Far/keep.txt", true, nil); err == nil {
+		t.Fatal("a copy onto a full disk was answered as made")
+	}
+	if got, err := io.ReadAll(must(disk.Read(e.ctx, "keep.txt", 0, -1))); err != nil || string(got) != "the far copy" {
+		t.Errorf("after the failed copy: %q %v", got, err)
+	}
+	far.full = false
+	e.write(u, "/Far/keep.txt", "the far copy")
+	far.full = true
+	if _, _, err := e.svc.Move(e.ctx, u, "/new.txt", "/Far/keep.txt", true, nil); err == nil {
+		t.Fatal("a move onto a full disk was answered as made")
+	}
+	if got, err := io.ReadAll(must(disk.Read(e.ctx, "keep.txt", 0, -1))); err != nil || string(got) != "the far copy" {
+		t.Errorf("after the failed move: %q %v", got, err)
+	}
+	if got := e.read(u, "/new.txt"); got != "the new one" {
+		t.Fatalf("the source is now %q", got)
+	}
+	far.full = false
+	if _, isNew, err := e.svc.Copy(e.ctx, u, "/new.txt", "/Far/keep.txt", true, nil); err != nil || isNew {
+		t.Fatalf("copy over: new %v, %v", isNew, err)
+	}
+	if got := e.read(u, "/Far/keep.txt"); got != "the new one" {
+		t.Fatalf("after the copy: %q", got)
+	}
+	e.write(u, "/new.txt", "newer still")
+	if _, isNew, err := e.svc.Move(e.ctx, u, "/new.txt", "/Far/keep.txt", true, nil); err != nil || isNew {
+		t.Fatalf("move over: new %v, %v", isNew, err)
+	}
+	if got := e.read(u, "/Far/keep.txt"); got != "newer still" {
+		t.Fatalf("after the move: %q", got)
+	}
+}
+
+// must is a reader that opened, or an empty one: what was kept is then
+// missing, which the comparison says.
+func must(r io.ReadCloser, err error) io.Reader {
+	if err != nil {
+		return strings.NewReader("")
+	}
+	return r
 }

@@ -5,7 +5,22 @@ import (
 	"image"
 	"image/png"
 	"testing"
+	"time"
 )
+
+// A date field gets the day where the signer is, and UTC's when the page
+// says no day or one that is no place's today.
+func TestSignedDay(t *testing.T) {
+	now := time.Date(2027, 1, 1, 1, 30, 0, 0, time.UTC) // the evening of the 31st in the Americas
+	for said, want := range map[string]string{
+		"2026-12-31": "2026-12-31", "2027-01-01": "2027-01-01", "2027-01-02": "2027-01-02",
+		"": "2027-01-01", "2026-12-30": "2027-01-01", "2027-01-03": "2027-01-01", "31/12/2026": "2027-01-01",
+	} {
+		if got := signedDay(said, now); got != want {
+			t.Errorf("signedDay(%q) = %s, want %s", said, got, want)
+		}
+	}
+}
 
 func TestInitials(t *testing.T) {
 	for in, want := range map[string]string{"Jane Q. Example": "JQE", "ann": "A", " élodie  durand ": "ÉD", "": ""} {

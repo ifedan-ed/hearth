@@ -79,7 +79,7 @@ export async function uploadDoc(space: number, lib: number, path: string, file: 
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const { ApiError } = await import('../../api/client')
-    throw new ApiError(res.status, data.code ?? 'error', data.message ?? res.statusText)
+    throw new ApiError(res.status, data.code ?? 'error', data.message ?? '')
   }
   return data as Doc
 }

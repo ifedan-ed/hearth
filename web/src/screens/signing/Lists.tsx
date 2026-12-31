@@ -6,20 +6,20 @@ import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
-import { ask, Badge, Button, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Empty, ErrorText, IconButton, Page, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import type { Schemas } from '../../api/client'
 import { sapi, statusWords, type Draft, type Request } from './sapi'
 
 const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 export function Inbox() {
-  const { data, error } = useData(() => sapi.inbox(), [], 'signing:inbox')
+  const { data, error, reload } = useData(() => sapi.inbox(), [], 'signing:inbox')
   useUsable(data !== null || error !== null)
   const pages = useRows(data, (it) => `${it.name} ${it.from}`, 'Search requests')
   return (
     <Page title="To sign">
-      <ErrorText error={error} />
-      {!data && !error && <Loading />}
+      {!data && <Waiting error={error} retry={reload} />}
       {data?.length === 0 && <Empty icon="inbox" text="Nothing to sign. Requests sent to you appear here." />}
       {pages.find}
       {!!data?.length && (
@@ -71,8 +71,8 @@ export function Sent() {
   })
   return (
     <Page title="Sent" action={<Link href="/pdf/signing/new" className="btn btn-primary">Request signatures</Link>}>
-      <ErrorText error={error ?? drop.error ?? stop.error} />
-      {!data && !error && <Loading />}
+      <ErrorText error={(sent && error) ?? drop.error ?? stop.error} />
+      {!sent && <Waiting error={error} retry={reload} />}
       {draftPages.find}
       {!!drafts?.length && (
         <ul className="sign-list" aria-label="Drafts">

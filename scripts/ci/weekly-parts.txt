@@ -1,0 +1,39 @@
+# What scripts/ci/weekly-parts.sh has been told already. One line each; a
+# line is added or moved on only after somebody has read what it is about.
+#
+# ok ID words             an advisory looked at, and why it can wait
+# fork NAME URL COMMIT    code Hearth took over: its upstream was read up to COMMIT
+# watch OWNER/REPO DAY    a part whose advisories (GitHub) were read up to DAY
+# image NAME              an image Hearth can use that deploy/compose does not name
+
+ok GHSA-2xrw-5p2q-h55j js-yaml: only the API description's checker uses it, never the app
+ok GHSA-238p-pmpm-9mq7 katex inside mermaid: needs a page whose prototypes are changed already
+ok GHSA-28wg-ghj8-5hjv nanoid inside Excalidraw: the sizes it is called with are fixed
+ok GHSA-2v37-7h3g-55p8 nanoid, as above
+ok GHSA-mwcw-c2x4-8c55 nanoid, as above
+ok GHSA-xwg4-73v4-xw9w nanoid, as above
+ok RUSTSEC-2023-0071 rsa in the PDF engine: a timing attack needs many answers from the same key; 0.10.0 fixes it, the engine has a release candidate
+ok GHSA-c38w-74pg-36hr rsa, as above
+ok RUSTSEC-2026-0724 zbus in the PDF engine's lock file: a desktop's D-Bus, not in the server's program
+ok RUSTSEC-2026-0740 zbus, as above
+ok RUSTSEC-2026-0741 zvariant, as above
+
+fork hearth-mail https://git.coffeylabs.org/inbuxa/inbuxa-server.git 2d5612421ecdc35bc970725880016b544bbddbcf
+fork hearth-readium-kotlin https://github.com/readium/kotlin-toolkit e67840e7cd62cea410c6f28becef86ef25b9e720
+fork hearth-readium-swift https://github.com/readium/swift-toolkit f48e77a3ed0299aada73a822c1dd39b434c259d0
+fork onenote.rs https://github.com/msiemens/onenote.rs 11026f2f811250eaa288529a7b8e2effb7a88766
+
+watch storytold/pdfcraft 2026-12-31
+watch strukturag/libheif 2026-12-31
+watch strukturag/libde265 2026-12-31
+watch thorvg/thorvg 2026-12-31
+watch restic/restic 2026-12-31
+watch typst/typst 2026-12-31
+watch livekit/livekit 2026-12-31
+watch dani-garcia/vaultwarden 2026-12-31
+watch qdrant/qdrant 2026-12-31
+watch Euro-Office/DocumentServer 2026-12-31
+watch ONLYOFFICE/DocumentServer 2026-12-31
+
+image clamav/clamav:1.4
+image erikvl87/languagetool:6.8

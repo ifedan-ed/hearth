@@ -12,6 +12,7 @@ import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
 import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import { size } from '../files/paths'
 import '../settings/settings.css'
 import './scanner.css'
@@ -38,7 +39,7 @@ export function Scanner() {
     const t = setInterval(() => void reload(), 5000)
     return () => clearInterval(t)
   }, [moving, reload])
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack scanner">
@@ -51,7 +52,7 @@ export function Scanner() {
 }
 
 function Status({ data }: { data: View }) {
-  if (!data.configured || !data.state) return <p className="muted">No virus scanner is set up on this server.</p>
+  if (!data.configured || !data.state) return <NotSetUp text="No virus scanner is set up on this server" settings="CLAMAV_ADDRESS" />
   const st = data.state
   const background = data.settings.mode === 'background'
   const status = st.answering ? <span className="badge badge-ok">Answering</span>
@@ -62,7 +63,7 @@ function Status({ data }: { data: View }) {
         <span className="setting-label">Status</span>
         {status}
       </div>
-      {st.silentSince && (
+      {!st.answering && st.silentSince && (
         <div className="setting">
           <span className="setting-label">Silent since</span>
           <span>{ago(st.silentSince)}</span>

@@ -213,8 +213,8 @@ func TestEnqueueReplaceWaitingOnly(t *testing.T) {
 	if payload != `"B"` {
 		t.Fatalf("running job now carries %s", payload)
 	}
-	if err := q.FinishJob(ctx, store.FinishJobParams{ID: first, LockedBy: "worker"}); err != nil {
-		t.Fatal(err)
+	if n, err := q.FinishJob(ctx, store.FinishJobParams{ID: first, LockedBy: "worker", RunAt: due}); err != nil || n != 1 {
+		t.Fatalf("finishing the first: %d rows, %v", n, err)
 	}
 	claim(next, `"D"`)
 }
@@ -241,5 +241,57 @@ func TestTakeWaiting(t *testing.T) {
 	}
 	if l, _ := r.List(ctx, "pending", "", 0, 10); l.Counts["pending"] != 0 {
 		t.Fatalf("left waiting: %v", l.Counts)
+	}
+}
+
+// A job asked for again while it runs (a series' next reminder, planned by
+// the reminder itself; a change that arrives while the last one is worked
+// on) runs again at the time asked, once: never forgotten with the run that
+// was under way, and never beside it.
+func TestEnqueuedWhileRunning(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for _, k := range []struct {
+		name   string
+		forget bool
+		fails  bool
+	}{{"test.again", false, false}, {"test.again_forget", true, false}, {"test.again_fails", false, true}} {
+		var ran, beside atomic.Int32
+		var second atomic.Int64
+		r := jobs.New(pool, slog.Default(), 4)
+		at := time.Now().Add(1500 * time.Millisecond)
+		r.Register(jobs.Kind{Name: k.name, Forget: k.forget, Handler: func(ctx context.Context, raw json.RawMessage) error {
+			if beside.Add(1) > 1 {
+				t.Errorf("%s: two at once", k.name)
+			}
+			defer beside.Add(-1)
+			if ran.Add(1) > 1 {
+				second.Store(time.Now().UnixNano())
+				if string(raw) != `"next"` {
+					t.Errorf("%s: the second run carries %s", k.name, raw)
+				}
+				return nil
+			}
+			if _, err := r.Enqueue(ctx, k.name, "one", "next", at); err != nil {
+				t.Error(err)
+			}
+			if k.fails {
+				return jobs.Permanent(errors.New("boom"))
+			}
+			return nil
+		}})
+		if _, err := r.Enqueue(ctx, k.name, "one", "first", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		runCtx, stop := context.WithCancel(ctx)
+		go r.Run(runCtx)
+		time.Sleep(3500 * time.Millisecond)
+		stop()
+		if n := ran.Load(); n != 2 {
+			t.Errorf("%s: ran %d times, want 2", k.name, n)
+		} else if late := time.Unix(0, second.Load()).Sub(at); late < -10*time.Millisecond {
+			t.Errorf("%s: ran again %v before its time", k.name, -late)
+		}
 	}
 }

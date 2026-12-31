@@ -11,6 +11,7 @@ import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
 import { Button, ErrorText, IconButton, Loading, ask, toast, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import { size } from '../files/paths'
 import '../settings/settings.css'
 import './typstpackages.css'
@@ -32,9 +33,9 @@ export function TypstPackages() {
     await reload()
   })
   const pages = useRows(data?.packages, (p) => `${p.name} ${p.version}`, 'Search packages')
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
-  if (!data.on) return <div className="stack"><p className="muted">Packages are off on this server.</p><SharedFonts /></div>
+  if (!data.on) return <div className="stack"><NotSetUp text="Packages are off on this server" settings="TYPST_PACKAGES, TYPST_PACKAGES_URL" /><SharedFonts /></div>
   const total = data.packages.reduce((n, p) => n + p.size, 0)
   return (
     <div className="stack">

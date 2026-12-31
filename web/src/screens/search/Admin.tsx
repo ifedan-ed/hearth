@@ -16,6 +16,7 @@ import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
 import { ask, Button, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { countRows, recognitionOff, recognitionOn } from './counts'
 import '../settings/settings.css'
 import './index.css'
@@ -34,7 +35,7 @@ export function SearchIndex() {
     const t = setInterval(() => void reload(), 5000)
     return () => clearInterval(t)
   }, [moving, reload])
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack ix">

@@ -23,7 +23,7 @@ import { navigate, useSearch } from '../../lib/router'
 import { lazyNamed } from '../../shell/modules'
 import { useRows } from '../../ui/find'
 import { Badge, Button, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
-import { Waiting } from '../../ui/waiting'
+import { NotNow, Waiting } from '../../ui/waiting'
 import { Domains } from './mail/Domains'
 import { GroupList } from './mail/GroupList'
 import { Limits } from './mail/Limits'
@@ -64,7 +64,7 @@ export function Mailboxes() {
   const tabs = useRef<HTMLDivElement>(null)
   const ready = overview.data?.connected
   useEffect(() => { if (ready) tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [ready, tab])
-  if (!overview.data) return overview.error ? <ErrorText error={overview.error} /> : <Loading />
+  if (!overview.data) return <Waiting error={overview.error} retry={overview.reload} />
   if (!overview.data.connected) return <Members />
   return (
     <div className="stack">
@@ -111,7 +111,7 @@ function OnDomain({ tab, overview }: { tab: keyof typeof NEW; overview: Overview
         {open.find ?? <span className="grow" />}
         <Button kind="primary" icon="plus" disabled={!domain} onClick={() => setCreating(true)}>{NEW[tab]}</Button>
       </div>
-      {!domain ? null : contents.error ? <ErrorText error={contents.error} /> : !c ? <Loading /> : (
+      {!domain ? null : contents.error ? <NotNow error={contents.error} retry={contents.reload} /> : !c ? <Loading /> : (
         <>
           {tab === 'mailboxes' && <MailboxList domain={domain} list={mailboxes.rows} unowned={mailboxes.found.filter((m) => m.notLinked).length} canForward={c.canForward} reload={reload} creating={creating} onCreated={done} />}
           {tab === 'groups' && <GroupList domain={domain} list={groups.rows} mailboxes={addresses} reload={reload} creating={creating} onCreated={done} />}

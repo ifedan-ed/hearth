@@ -17,6 +17,7 @@ import { Icon, type IconName } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { useRows } from '../../ui/find'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { useFileMenu, useRowMenu, type FileMenu, type FileRef } from './filemenu'
 import { basename, iconOf, kindOf, parent, routeOf } from './paths'
 import { signature, usePlace } from './place'
@@ -159,7 +160,7 @@ function WithYou() {
     await api('DELETE', `/shares/remote/${r.id}`)
     await reload()
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!list) return <Loading />
   if (!list.length && !offers.length) return <Empty icon="people" text="Nothing shared with you" />
   return (
@@ -215,7 +216,7 @@ function ByYou({ links }: { links: boolean }) {
     toast(s.type === 'link' ? 'Link deleted' : 'Stopped sharing')
     await reload()
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!list) return <Loading />
   if (!list.length) return <Empty icon={links ? 'link' : 'people'} text={links ? 'No links' : 'Nothing shared by you'} />
   const subOf = (s: Share) => {

@@ -64,8 +64,8 @@ RETURNING *;
 -- A finished job of a kind that keeps no history (a photo's stage: its
 -- record is the stage row) goes at once, so a backlog of a hundred
 -- thousand leaves no rows behind.
--- name: DropFinishedJob :exec
-DELETE FROM jobs WHERE id = $1 AND locked_by = $2;
+-- name: DropFinishedJob :execrows
+DELETE FROM jobs WHERE id = $1 AND locked_by = $2 AND run_at = $3;
 
 -- A running job's lease kept alive by its instance (a heartbeat), so a
 -- dead instance's job is taken over within one lease, however long the
@@ -88,14 +88,27 @@ UPDATE jobs SET state = 'pending', run_at = now(), attempts = greatest(attempts 
        locked_by = '', locked_until = NULL
 WHERE id = sqlc.arg(id) AND locked_by = sqlc.arg(locked_by)::text AND state = 'running';
 
--- name: FinishJob :exec
-UPDATE jobs SET state = 'done', finished_at = now(), last_error = '', locked_until = NULL WHERE id = $1 AND locked_by = $2;
+-- How a run ended is written only while the row's time is the one the run
+-- was claimed at (run_at, as claimed). A job enqueued again under its key
+-- while it runs has a new time and payload: no row is ended then, and
+-- ReopenJob has it wait for that time.
+-- name: FinishJob :execrows
+UPDATE jobs SET state = 'done', finished_at = now(), last_error = '', locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND run_at = $3;
 
--- name: RetryJob :exec
-UPDATE jobs SET state = 'pending', run_at = $3, last_error = $4, locked_until = NULL WHERE id = $1 AND locked_by = $2;
+-- name: RetryJob :execrows
+UPDATE jobs SET state = 'pending', run_at = sqlc.arg(next)::timestamptz, last_error = sqlc.arg(last_error), locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND run_at = $3;
 
--- name: FailJob :exec
-UPDATE jobs SET state = 'failed', finished_at = now(), last_error = $3, locked_until = NULL WHERE id = $1 AND locked_by = $2;
+-- name: FailJob :execrows
+UPDATE jobs SET state = 'failed', finished_at = now(), last_error = $4, locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND run_at = $3;
+
+-- A job enqueued again while it ran: waiting for the time it was then
+-- given, as a new one.
+-- name: ReopenJob :execrows
+UPDATE jobs SET state = 'pending', attempts = 0, last_error = '', locked_by = '', locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND state = 'running';
 
 -- When the next job falls due: the first waiting one, or the first lease
 -- to run out. Each is the first entry of its partial index (jobs_due,

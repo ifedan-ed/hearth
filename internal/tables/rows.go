@@ -340,12 +340,16 @@ type checker struct {
 	byKey map[string]cols.Column // the columns by key, made on the first check
 	// optional: required columns are not asked for (Access.Unrequired).
 	optional bool
+	// look opens a looked-up table as the person writing: a lookup names
+	// only rows they can read, since its titles are shown back to them.
+	look func(table int64) Open
 }
 
 // Check turns what was sent into what is kept, as for a row: for Spaces'
-// library files, whose values Spaces keeps under the same columns.
-func Check(ctx context.Context, q *store.Queries, have []cols.Column, in, old map[string]any) (map[string]any, error) {
-	return (&checker{q: q, cols: have}).check(ctx, in, old)
+// library files, whose values Spaces keeps under the same columns. look
+// opens a looked-up table as the person writing.
+func Check(ctx context.Context, q *store.Queries, have []cols.Column, look func(table int64) Open, in, old map[string]any) (map[string]any, error) {
+	return (&checker{q: q, cols: have, look: look}).check(ctx, in, old)
 }
 
 // check turns what was sent for a row into what is kept: each value of a
@@ -384,7 +388,13 @@ func (c *checker) check(ctx context.Context, in map[string]any, old map[string]a
 		case "person":
 			people = append(people, cols.IDsOf(norm)...)
 		case "lookup":
-			lookups[col.Settings.LookupListID] = append(lookups[col.Settings.LookupListID], cols.IDsOf(norm)...)
+			// Those the row names already stay, whoever changes the rest.
+			had := cols.JSONIDs(old[k])
+			for _, id := range cols.IDsOf(norm) {
+				if !slices.Contains(had, id) {
+					lookups[col.Settings.LookupListID] = append(lookups[col.Settings.LookupListID], id)
+				}
+			}
 		}
 	}
 	for _, col := range c.cols {
@@ -404,15 +414,22 @@ func (c *checker) check(ctx context.Context, in map[string]any, old map[string]a
 		}
 	}
 	for table, ids := range lookups {
-		found, err := c.q.RowIDsOfTable(ctx, store.RowIDsOfTableParams{TableID: table, Ids: ids})
-		if err != nil {
-			return nil, err
-		}
-		if len(cols.Uniq(found)) != len(cols.Uniq(ids)) {
-			return nil, fault.Invalid("item_lookup", "No such row in the looked-up table")
+		for _, id := range cols.Uniq(ids) {
+			_, _, _, err := readRow(ctx, c.q, c.look(table), id)
+			if _, refused := fault.As(err); refused {
+				return nil, fault.Invalid("item_lookup", "No such row in the looked-up table")
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	return out, nil
+}
+
+// asWriter opens other tables as the person writing (checker.look).
+func (s *Service) asWriter(a Access) func(table int64) Open {
+	return func(table int64) Open { return s.Open(a.Actor, table) }
 }
 
 // heard runs the table's hooks for a write.
@@ -464,7 +481,7 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 		if err != nil {
 			return err
 		}
-		check := &checker{q: q, cols: have, optional: a.Unrequired}
+		check := &checker{q: q, cols: have, optional: a.Unrequired, look: s.asWriter(a)}
 		vals := make([]map[string]any, len(data))
 		for i, d := range data {
 			if a.Values != nil {
@@ -590,7 +607,7 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 		if err != nil {
 			return err
 		}
-		check := &checker{q: q, cols: have, optional: a.Unrequired}
+		check := &checker{q: q, cols: have, optional: a.Unrequired, look: s.asWriter(a)}
 		out = make([]Row, len(changes))
 		for i, c := range changes {
 			r, err := q.GetRowForUpdate(ctx, store.GetRowForUpdateParams{ID: c.ID, TableID: t.ID})

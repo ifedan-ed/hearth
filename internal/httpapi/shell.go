@@ -285,6 +285,11 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 				return
 			}
 		case <-tick.C:
+			// A session that ran out, or ended with the app session it
+			// came from, is announced to nobody: its stream stops here.
+			if alive, err := s.auth.Sessions().Alive(ctx, p.Session.ID); err == nil && !alive {
+				return
+			}
 			if !send(events.Event{Type: events.Ping}) {
 				return
 			}

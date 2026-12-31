@@ -84,7 +84,15 @@ func (s *farDevice) write(t *testing.T, keys map[int32][]byte, words string, ren
 // number in it, the signature, and the key. "writer: words" by line.
 func (s *farDevice) read(t *testing.T, keys map[int32][]byte) string {
 	t.Helper()
+	return s.readWith(t, func() map[int32][]byte { return keys })
+}
+
+// readWith asks for the keys once it has the messages, so a message that
+// comes meanwhile is not met without its key.
+func (s *farDevice) readWith(t *testing.T, has func() map[int32][]byte) string {
+	t.Helper()
 	_, raw := s.raw("GET", roomPath(s.room, "/messages"), nil, nil)
+	keys := has()
 	var page struct {
 		Messages []talk.Message
 		Signers  []talk.Signer

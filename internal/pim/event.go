@@ -139,7 +139,7 @@ var ErrNotEvent = fault.Invalid("not_event", "This item is not an event")
 // formatRID writes an occurrence's id as the API gives it.
 func formatRID(t time.Time, allDay bool) string {
 	if allDay {
-		return t.Format("2006-01-02")
+		return dateText(t, time.DateOnly)
 	}
 	return t.UTC().Format(time.RFC3339)
 }
@@ -199,7 +199,7 @@ func attendeeOf(p ical.Prop) Attendee {
 // wallOf writes a When as the API's start/end and its zone name.
 func wallOf(w When, p *ical.Prop) (string, string) {
 	if w.AllDay {
-		return w.Time.Format("2006-01-02"), ""
+		return dateText(w.Time, time.DateOnly), ""
 	}
 	switch {
 	case w.Floating:
@@ -415,6 +415,9 @@ func (o *object) moveExceptionKeys(before When) error {
 			}
 			t := moveWall(w.Time.In(before.Time.Location()), shift, after.Time.Location())
 			values[i] = t.Format(format)
+			if after.AllDay {
+				values[i] = dateText(t, format)
+			}
 		}
 		p.Value = strings.Join(values, ",")
 		if p.Params == nil {
@@ -516,7 +519,7 @@ func setMoment(c *ical.Component, name string, m moment) {
 	switch {
 	case m.allDay:
 		p.Params.Set(ical.ParamValue, "DATE")
-		p.Value = m.t.Format(fmtDate)
+		p.Value = dateText(m.t, fmtDate)
 	case m.zone == "UTC":
 		p.Value = m.t.UTC().Format(fmtUTC)
 	case m.zone == "":
@@ -935,7 +938,7 @@ func anchor(p *ical.Prop, original When, at time.Time) {
 	case p == nil:
 		return
 	case original.AllDay:
-		p.Value = at.In(original.Time.Location()).Format(fmtDate)
+		p.Value = dateText(at.In(original.Time.Location()), fmtDate)
 	case strings.HasSuffix(p.Value, "Z"):
 		p.Value = at.UTC().Format(fmtUTC)
 	default:
@@ -985,7 +988,7 @@ func (o *object) keepDates(at time.Time, following bool) error {
 // the rule's slots even when skipped. A single bounded iterator avoids
 // materialising or expanding an unbounded interval to a distant override.
 func splitRule(p *ical.Prop, start When, at time.Time) (string, error) {
-	opt, err := rrule.StrToROptionInLocation(p.Value, start.Time.Location())
+	opt, err := ruleOptions(p.Value, start)
 	if err != nil {
 		return "", &Invalid{Reason: err.Error()}
 	}
@@ -1032,7 +1035,7 @@ func splitRule(p *ical.Prop, start When, at time.Time) (string, error) {
 	}
 	until := at.Add(-time.Second).UTC().Format(fmtUTC)
 	if start.AllDay {
-		until = at.AddDate(0, 0, -1).Format(fmtDate)
+		until = dateText(at.AddDate(0, 0, -1), fmtDate)
 	}
 	p.Value = strings.Join(append(keep, "UNTIL="+until), ";")
 	return strings.Join(rest, ";"), nil

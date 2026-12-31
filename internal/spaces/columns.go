@@ -57,11 +57,16 @@ func libColumns(ctx context.Context, q *store.Queries, lib int64) ([]cols.Column
 	return out, nil
 }
 
-// spaceLookups: a library's lookup column shows a list of the same space.
-func spaceLookups(ctx context.Context, q *store.Queries, spaceID int64) cols.LookupCheck {
+// spaceLookups: a library's lookup column shows a list of the same space
+// that the person can read. now is the column's setting so far, which
+// stays as it is whoever changes the rest.
+func spaceLookups(ctx context.Context, q *store.Queries, a access, now cols.ColumnSettings) cols.LookupCheck {
 	return func(id int64, column string) error {
-		t, err := q.GetSpaceTable(ctx, store.GetSpaceTableParams{ID: id, SpaceID: &spaceID})
-		if err != nil {
+		if id == now.LookupListID && column == now.LookupColumn {
+			return nil
+		}
+		t, err := q.GetSpaceTable(ctx, store.GetSpaceTableParams{ID: id, SpaceID: &a.space.ID})
+		if err != nil || a.at(t.ScopeID) < acl.Read {
 			return fault.Invalid("column_lookup", "Pick a list of this space")
 		}
 		if column == "title" {
@@ -114,7 +119,7 @@ func (s *Service) CreateColumn(ctx context.Context, actor Actor, spaceID int64, 
 		if err := libTitleFree(have, title, 0); err != nil {
 			return err
 		}
-		set, err := cols.CheckSettings(n.Kind, n.Settings, have, 0, spaceLookups(ctx, q, spaceID))
+		set, err := cols.CheckSettings(n.Kind, n.Settings, have, 0, spaceLookups(ctx, q, a, cols.ColumnSettings{}))
 		if err != nil {
 			return err
 		}
@@ -190,7 +195,7 @@ func (s *Service) UpdateColumn(ctx context.Context, actor Actor, spaceID, id int
 		if err := libTitleFree(have, title, id); err != nil {
 			return err
 		}
-		set, err := cols.CheckSettings(col.Kind, e.Settings, have, id, spaceLookups(ctx, q, spaceID))
+		set, err := cols.CheckSettings(col.Kind, e.Settings, have, id, spaceLookups(ctx, q, a, col.Settings))
 		if err != nil {
 			return err
 		}

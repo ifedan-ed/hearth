@@ -531,6 +531,7 @@ span.list-main { cursor: default; }
 .list-title { font-weight: 500; }
 .list-meta { font-size: var(--font-size-300); white-space: nowrap; }
 .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 16px; color: var(--muted); text-align: center; }
+.empty > .actions { justify-content: center; }
 .empty > svg { width: 48px; height: 48px; color: var(--muted); }
 .empty p { margin: 0; font-size: var(--font-size-400); font-weight: 600; color: var(--text); }
 .empty a:not(.btn) { color: var(--accent); }

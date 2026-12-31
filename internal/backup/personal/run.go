@@ -247,12 +247,17 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 		}
 	}
 	known := map[int64]store.PersonalBackupFilesRow{}
+	// at says whose copy is at each place of the target: a mirror removes a
+	// file's old copy only while no other file has its name by now (one
+	// deleted and saved anew, or two that changed names).
+	at := map[string]int64{}
 	rows, err := q.PersonalBackupFiles(ctx, r.ID)
 	if err != nil {
 		return err
 	}
 	for _, f := range rows {
 		known[f.EntryID] = f
+		at[f.Path] = f.EntryID
 	}
 	limit := s.limiter(w.bytes)
 	c := &copier{s: s, ctx: ctx, target: target, recipient: recipient, limit: limit, rep: rep, backup: r.ID, made: map[string]bool{"": true}}
@@ -261,6 +266,7 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 	if len(folders) == 0 {
 		folders = []string{"/"}
 	}
+	missing := false
 	key := homeKey(u.ID)
 	turnEnds := s.d.Now().Add(s.d.Turn)
 	e2ee, err := q.BackupEndToEndFolders(ctx)
@@ -275,9 +281,15 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 	}
 	for _, f := range folders {
 		k, inner, _, err := s.d.Files.Where(ctx, user, f)
+		if err == nil {
+			// Where answers for a name with nothing at it, too.
+			_, err = s.d.Files.Stat(ctx, user, f)
+		}
 		if err != nil || k != key {
 			// A folder deleted since it was chosen, or no longer the
-			// person's own: nothing of it is copied.
+			// person's own (or it was renamed): nothing of it is copied,
+			// and what was copied before stays until they choose again.
+			missing = true
 			rep.Errors = appendErr(rep.Errors, f+": not in your own files")
 			rep.Failed++
 			continue
@@ -321,6 +333,7 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 				old, had := known[e.ID]
 				if had && old.Etag == e.Etag && old.Path == dest {
 					rep.Unchanged++
+					at[dest] = e.ID
 					continue
 				}
 				if err := c.copy(e.ID, dest, e.Etag, e.Size); err != nil {
@@ -334,7 +347,8 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 					rep.Errors = appendErr(rep.Errors, e.Path+": "+err.Error())
 					continue
 				}
-				if had && old.Path != dest && r.Mirror {
+				at[dest] = e.ID
+				if had && old.Path != dest && r.Mirror && at[old.Path] == e.ID {
 					c.remove(old.Path)
 				}
 			}
@@ -346,10 +360,10 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 	// Files that left (deleted, moved out of the folders chosen): their
 	// record goes; their copy too when the person asked for a mirror.
 	for id, f := range known {
-		if seen[id] {
+		if seen[id] || missing {
 			continue
 		}
-		if r.Mirror {
+		if r.Mirror && at[f.Path] == id {
 			c.remove(f.Path)
 		}
 		if err := q.DeletePersonalBackupFile(ctx, store.DeletePersonalBackupFileParams{BackupID: r.ID, EntryID: id}); err != nil {

@@ -148,9 +148,11 @@ END:VALARM
 END:VEVENT`, time.UTC, at("2026-11-01 00:00"), "", ""},
 	}
 	for _, c := range cases {
-		hit, ok := nextAlarm(calText(c.body), c.zone, c.after)
-		got := ""
+		hits := nextAlarms(calText(c.body), c.zone, c.after)
+		got, ok := "", len(hits) > 0
+		var hit alarmHit
 		if ok {
+			hit = hits[0]
 			got = hit.Fire.UTC().Format("2006-01-02 15:04")
 		}
 		if got != c.want || (ok && hit.Action != c.action) {
@@ -180,8 +182,8 @@ ACTION:DISPLAY
 TRIGGER:-PT10M
 END:VALARM
 END:VEVENT`
-	hit, ok := nextAlarm(calText(body), time.UTC, at("2026-11-30 09:00"))
-	if !ok || hit.Fire.UTC().Format("15:04") != "13:50" {
-		t.Fatalf("%v %v", hit.Fire, ok)
+	hits := nextAlarms(calText(body), time.UTC, at("2026-11-30 09:00"))
+	if len(hits) != 1 || hits[0].Fire.UTC().Format("15:04") != "13:50" {
+		t.Fatalf("%+v", hits)
 	}
 }

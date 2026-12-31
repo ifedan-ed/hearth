@@ -20,7 +20,8 @@ import { currentBoot } from '../../lib/boot'
 import { on } from '../../lib/events'
 import { goBack, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Button, Empty, ErrorText, IconButton, Loading, ask, toast } from '../../ui/ui'
+import { Button, Empty, IconButton, Loading, ask, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
 import { download, urls } from '../files/fapi'
@@ -146,7 +147,7 @@ export default function OwnTimeline({ dir, lead, tail, empty }: { dir: string; l
       onClose={() => { scrollTo.current?.(index); goBack(here()) }} onChanged={() => reload(true)} />
   )
   let content
-  if (!lib) content = error ? <div className="ph-page-body"><ErrorText error={error} /></div> : <Loading />
+  if (!lib) content = error ? <div className="ph-page-body"><NotNow error={error} retry={async () => reload(true)} /></div> : <Loading />
   else if (lib.count === 0) content = <Empty icon={mode === 'hidden' ? 'hidden' : mode === 'archive' ? 'archive' : 'photos'}
     text={mode === 'hidden' ? 'Nothing hidden' : mode === 'archive' ? 'Nothing archived' : 'No photos or videos'}>{!mode && empty}</Empty>
   else content = <Timeline lib={lib} sel={sel} scrollToRef={scrollTo} stepRef={stepTo} onOpen={(i) => navigate(`${here()}?photo=${i}`)} />

@@ -22,6 +22,7 @@ import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { BoardScreen } from './Board'
 import { BoardDialog, ImportDialog, NewCardDialog } from './dialogs'
 import { dapi, type Board, type Change } from './dapi'
@@ -155,8 +156,8 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
             <NavToggle />
             <h1>{path === '/deck/upcoming' ? 'Upcoming cards' : path === '/deck/archived' ? 'Archived boards' : path === '/deck/shared' ? 'Shared with you' : 'All boards'}</h1>
           </div>
-          <ErrorText error={error} />
-          {path === '/deck/upcoming' ? <Upcoming /> : boards === null ? !error && <Loading /> : (
+          {boards !== null && <ErrorText error={error} />}
+          {path === '/deck/upcoming' ? <Upcoming /> : boards === null ? error ? <NotNow error={error} retry={load} /> : <Loading /> : (
             <BoardGrid boards={path === '/deck/archived' ? archived : path === '/deck/shared' ? shared : live}
               empty={path === '/deck/archived' ? 'No archived boards' : path === '/deck/shared' ? 'No boards shared with you' : 'No boards yet'}
               onNew={member && path === '/deck' ? () => setDialog({ kind: 'new' }) : undefined} onMenu={boardMenu} />

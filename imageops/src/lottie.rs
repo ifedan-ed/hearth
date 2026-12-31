@@ -269,6 +269,23 @@ mod tests {
         assert_eq!(a.frames, 90);
     }
 
+    /// `sample` with a dashed outline of `n` dash lengths.
+    fn dashed(n: usize) -> String {
+        let dash = vec![r#"{"n":"d","v":{"a":0,"k":1}}"#; n].join(",");
+        let stroke = format!(r#"{{"ty":"st","c":{{"a":0,"k":[1,0,0,1]}},"o":{{"a":0,"k":100}},"w":{{"a":0,"k":2}},"d":[{dash}]}},{{"ty":"fl""#);
+        sample(2).replacen(r#"{"ty":"fl""#, &stroke, 1)
+    }
+
+    // ThorVG counted the dashes of an outline in eight bits, and the 255th
+    // was written past the end of its list (GHSA-mm64-4gxf-p8vp; native.sh
+    // corrects it). 70,000 is more than sixteen bits count.
+    #[test]
+    fn an_outline_of_many_dashes_is_drawn() {
+        for n in [3, 300, 70_000] {
+            assert_eq!(convert(dashed(n).as_bytes(), &SPEC).unwrap().frames, 2, "{n} dashes");
+        }
+    }
+
     #[test]
     fn bounds_refuse() {
         let Err(too_long) = convert(sample(30 * 60).as_bytes(), &SPEC) else {

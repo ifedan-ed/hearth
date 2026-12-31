@@ -10,7 +10,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useRows } from '../../ui/find'
 import { Button, Empty, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
-import { Waiting } from '../../ui/waiting'
+import { NotNow, NotSetUp, Waiting } from '../../ui/waiting'
 import { HeldRow, type HeldComment } from '../spaces/held'
 import '../settings/settings.css'
 import './moderation.css'
@@ -21,7 +21,7 @@ type Settings = Schemas['ModerationSettings']
 const names: Record<string, string> = { abuse: 'Abuse', spam: 'Spam', sexual: 'Sexual', violence: 'Violence', self_harm: 'Self-harm' }
 
 export function Moderation() {
-  const { data, setData, error } = useData(() => api<View>('GET', '/admin/moderation'))
+  const { data, setData, error, reload } = useData(() => api<View>('GET', '/admin/moderation'))
   const held = useData(() => api<{ comments: HeldComment[] }>('GET', '/admin/comments/held'))
   const pages = useRows(held.data?.comments, () => '', '', { name: 'held' })
   const [form, setForm] = useState<Settings | null>(null)
@@ -32,7 +32,7 @@ export function Moderation() {
     toast('Saved')
   })
   const head = <h2 className="section-title">Comment moderation</h2>
-  if (error) return <section className="stack">{head}<ErrorText error={error} /></section>
+  if (error) return <section className="stack">{head}<NotNow error={error} retry={reload} /></section>
   if (!data || !form) return <Loading />
   const set = (patch: Partial<Settings>) => setForm({ ...form, ...patch })
   const setThreshold = (i: number, key: 'allow' | 'block', v: number) =>
@@ -42,7 +42,7 @@ export function Moderation() {
     <section className="stack" aria-label="Comment moderation">
       {head}
       <form className="stack mod-settings" onSubmit={(e) => void save.run(e)}>
-        {!data.possible && <p className="error-text">No model proxy is set up on this server.</p>}
+        {!data.possible && <NotSetUp text="No model proxy (LiteLLM) is set up on this server" settings="LITELLM_URL, LITELLM_KEY_FILE" />}
         <div className="setting">
           <span className="setting-label"><strong>Moderate comments</strong></span>
           <Switch label="Moderate comments" checked={form.enabled} onChange={(on) => set({ enabled: on })} />

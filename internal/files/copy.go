@@ -108,9 +108,11 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 	// copy refused for its rights or the quota, or whose source cannot be
 	// read, leaves what was there (on storage without a trash it would
 	// be lost for nothing).
-	replaced := false
+	// There a file takes a file's place in the write itself, so that a copy
+	// that fails on its way leaves the old one.
+	replaced, over := false, false
 	replace := func() error {
-		if !opt.Overwrite {
+		if !opt.Overwrite || over {
 			return nil
 		}
 		switch _, err := s.DeleteEntry(ctx, u, dst.user, DeleteOptions{LockTokens: opt.LockTokens}); {
@@ -132,6 +134,7 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 		if err := s.read().checkQuota(ctx, dst.m, se.Size-sizeOf(occupant)); err != nil {
 			return Done{}, err
 		}
+		over = !dst.m.versioned && !se.IsDir && occupant != nil && !occupant.IsDir
 	}
 	var done Done
 	if se.IsDir {
@@ -147,7 +150,8 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 		}
 		done, err = s.copyFolder(ctx, u, src, dst, se, opt.LockTokens)
 	} else {
-		done, err = s.copyFile(ctx, u, src, dst, opt, replace)
+		done, err = s.copyFile(ctx, u, src, dst, opt, over, replace)
+		replaced = replaced || err == nil && over && !done.Created
 	}
 	if err != nil {
 		return Done{}, err
@@ -160,8 +164,8 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 
 // copyFile writes the source's bytes, as they are when it is opened, to a
 // new file at dst. replace takes away what an overwriting copy replaces,
-// once the source is open and judged.
-func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOptions, replace func() error) (Done, error) {
+// once the source is open and judged; over, the write itself does.
+func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOptions, over bool, replace func() error) (Done, error) {
 	r, se, err := s.openHeld(ctx, src, opt.EntryID, opt.IfETag, 0, -1)
 	if err != nil {
 		return Done{}, err
@@ -186,6 +190,9 @@ func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOp
 	}
 	if opt.Exec != nil {
 		w.Exec = opt.Exec
+	}
+	if over {
+		w.IfNoneMatch = ""
 	}
 	head, body := headOf(r)
 	if opt.Overwrite {

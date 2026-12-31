@@ -10,7 +10,8 @@
 import { Fragment, type ReactNode } from 'react'
 import { useData } from '../../../lib/data'
 import { when } from '../../../lib/format'
-import { ErrorText, Loading } from '../../../ui/ui'
+import { Loading } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 import { filesApi, type Item } from '../fapi'
 import { type Schemas } from '../../../api/client'
 
@@ -20,8 +21,8 @@ type Line = Schemas['DiffLine']
 type Cell = Schemas['CellChange']
 
 export function Compare({ item, version }: { item: Item; version: Version }) {
-  const { data, error } = useData(() => filesApi.compareVersion(item.path, version.id), [item.path, item.etag, version.id])
-  if (error) return <ErrorText error={error} />
+  const { data, error, reload } = useData(() => filesApi.compareVersion(item.path, version.id), [item.path, item.etag, version.id])
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   const none = data.added + data.removed + data.changed === 0
   return (

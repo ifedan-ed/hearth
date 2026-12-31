@@ -8,6 +8,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import '../settings/settings.css'
 
 type Settings = Schemas['LinkSettings']
@@ -40,7 +41,7 @@ function LinkUploads() {
     await reload()
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   const changed = Math.round(Number(gb) * GB) !== data.maxBytes
   return (
@@ -73,7 +74,7 @@ function NewAccountFolders() {
     await reload()
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   const changed = names.join('\n') !== data.names.join('\n')
   return (

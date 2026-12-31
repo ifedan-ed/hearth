@@ -15,6 +15,7 @@ import { api, ApiError, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Icon } from '../../../ui/icons'
 import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 import type { Contents, Domain, Overview } from './parts'
 
 export function Domains({ overview, reload }: { overview: Overview; reload: () => Promise<void> }) {
@@ -151,7 +152,7 @@ function DomainDialog({ domain, providers, onClose, onChanged }: {
             <h3>DNS records</h3>
             {records.data?.zone && <CopyZone zone={records.data.zone} />}
           </div>
-          {records.error ? <ErrorText error={records.error} /> : !records.data ? <Loading /> : (
+          {records.error ? <NotNow error={records.error} retry={records.reload} /> : !records.data ? <Loading /> : (
             <ul className="mailadm-records">
               {(records.data.records ?? []).map((r, i) => (
                 <li key={i}>

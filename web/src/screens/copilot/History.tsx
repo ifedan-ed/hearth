@@ -128,7 +128,7 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
           toggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(f.id)) n.add(f.id); return n })}
           onChange={reload} />
       ))}
-      {!groups && <Loading />}
+      {!groups && !list.error && <Loading />}
       {groups?.map((g) => <Fragment key={g.name}><h3>{g.name}</h3>{g.chats.map(row)}</Fragment>)}
       {groups?.length === 0 && pins?.length === 0 && dirs?.length === 0 && (
         <Empty icon={archive ? 'archive' : 'chat'} text={searching ? 'No chats match' : archive ? 'Nothing archived' : 'No chats yet'} />

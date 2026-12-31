@@ -30,6 +30,10 @@ type Grid struct {
 const (
 	maxGridRows = 100_000
 	maxGridCols = 1_000
+	// maxGridCells is the most cells kept from one workbook, the empty ones
+	// before a value too: one value at the end of every row, or one repeated
+	// over a whole table, is a small file and gigabytes of cells.
+	maxGridCells = 10_000_000
 )
 
 // Grids reads a workbook (.xlsx, .xlsm, .ods) into its sheets; another
@@ -44,10 +48,21 @@ func Grids(name string, data []byte) ([]Grid, error) {
 	return nil, ErrUnsupported
 }
 
-// put sets a cell, growing the grid to hold it.
-func put(rows [][]string, r, c int, v string) [][]string {
+// put sets a cell, growing the grid to hold it by as many cells as left
+// still allows.
+func put(rows [][]string, r, c int, v string, left *int) [][]string {
 	if r < 0 || c < 0 || r >= maxGridRows || c >= maxGridCols || v == "" {
 		return rows
+	}
+	have := 0
+	if r < len(rows) {
+		have = len(rows[r])
+	}
+	if more := c + 1 - have; more > 0 {
+		if more > *left {
+			return rows
+		}
+		*left -= more
 	}
 	for len(rows) <= r {
 		rows = append(rows, nil)
@@ -93,11 +108,12 @@ func xlsxGrids(data []byte) ([]Grid, error) {
 		return nil, err
 	}
 	out := make([]Grid, 0, len(sheets))
+	left := maxGridCells
 	for _, sh := range sheets {
 		g := Grid{Name: sh.Name}
 		for _, c := range sh.Cells {
 			if r, col, ok := cellPlace(c.Ref); ok {
-				g.Rows = put(g.Rows, r, col, c.Value)
+				g.Rows = put(g.Rows, r, col, c.Value, &left)
 			}
 		}
 		out = append(out, g)
@@ -126,6 +142,7 @@ func odsGrids(data []byte) ([]Grid, error) {
 	d.Strict = false
 	var out []Grid
 	var cur *Grid
+	left := maxGridCells
 	row, col, rowRepeat, cellRepeat := 0, 0, 1, 1
 	var text strings.Builder
 	value, inCell, paras := "", false, 0
@@ -183,7 +200,7 @@ func odsGrids(data []byte) ([]Grid, error) {
 				if cur != nil && v != "" {
 					for k := 0; k < cellRepeat && col+k < maxGridCols; k++ {
 						for r := 0; r < rowRepeat && row+r < maxGridRows; r++ {
-							cur.Rows = put(cur.Rows, row+r, col+k, v)
+							cur.Rows = put(cur.Rows, row+r, col+k, v, &left)
 						}
 					}
 				}

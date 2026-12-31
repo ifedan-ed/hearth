@@ -374,6 +374,21 @@ type SignerInput struct {
 	// HideDetails leaves the name and date off the signature fields'
 	// boxes, so only the picture shows (SelfSign.HideDetails).
 	HideDetails bool `json:"hideDetails,omitempty"`
+	// Today is the day where the signer is (2006-01-02), for the date
+	// fields: in the evening in the Americas it is tomorrow in UTC already.
+	Today string `json:"today,omitempty" maxLength:"10"`
+}
+
+// signedDay is the day a date field gets: the signer's own, which is never
+// more than a day from UTC's; anything else, and UTC's stands.
+func signedDay(said string, now time.Time) string {
+	now = now.UTC()
+	for _, days := range []int{-1, 1} {
+		if d := now.AddDate(0, 0, days).Format(time.DateOnly); d == said {
+			return d
+		}
+	}
+	return now.Format(time.DateOnly)
 }
 
 // initialsOf makes initials from a name ("Jane Q. Example" -> "JQE").
@@ -449,7 +464,7 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 		case "name":
 			v = me.Name
 		case "date":
-			v = s.now().UTC().Format("2006-01-02")
+			v = signedDay(in.Today, s.now())
 		case "text":
 			v = strings.TrimSpace(plaintext.Typed(in.Values[strconv.FormatInt(f.ID, 10)]))
 			if v == "" {

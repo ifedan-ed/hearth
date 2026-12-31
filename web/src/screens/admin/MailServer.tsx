@@ -14,7 +14,8 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Badge, Button, ErrorText, Field, Loading, useAction } from '../../ui/ui'
+import { Badge, Button, ErrorText, Field, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import '../settings/settings.css'
 import './system.css'
 
@@ -24,9 +25,9 @@ type Answer = Schemas['MailTestAnswer']
 const TLS: Record<string, string> = { tls: 'TLS', starttls: 'STARTTLS', none: 'None' }
 
 export function MailServer() {
-  const { data, error } = useData(() => api<View>('GET', '/admin/mail-server'))
+  const { data, error, reload } = useData(() => api<View>('GET', '/admin/mail-server'))
   useUsable(data !== null || error !== null)
-  if (!data) return error ? <ErrorText error={error} /> : <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const s = data.settings
   return (
     <div className="stack">
@@ -44,6 +45,7 @@ export function MailServer() {
             <Setting label="From" value={s.fromName ? `${s.fromName} <${s.from}>` : s.from} name="MAIL_FROM, MAIL_FROM_NAME" />
           </>
         )}
+        {!s && <Setting label="Server settings" value="MAIL_SMTP_HOST, MAIL_FROM" />}
         <Setting label="Set in" value={setIn(!!s?.password)} />
       </section>
       {data.configured && <TestMail to={data.to} />}

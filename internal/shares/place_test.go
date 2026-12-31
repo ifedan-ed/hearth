@@ -188,3 +188,53 @@ func TestSharePlacementByHand(t *testing.T) {
 		t.Fatal("the guest's share is not in their files")
 	}
 }
+
+// TestLeaveSharesTogether: a folder that reaches somebody by two shares is
+// left by both or by neither. Here the second write is refused.
+func TestLeaveSharesTogether(t *testing.T) {
+	e := newEnv(t, false)
+	dan, eve := e.user("dan", "user"), e.user("eve", "user")
+	g, err := e.q.CreateGroup(e.ctx, "Kin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)`, g.ID, eve.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.files.Mkdir(e.ctx, dan, "/Trip")
+	for _, r := range []shares.Request{{Path: "/Trip", Type: shares.TypeUser, WithID: eve.ID}, {Path: "/Trip", Type: shares.TypeGroup, WithID: g.ID}} {
+		if _, err := e.sh.Create(e.ctx, dan, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !names(t, e, eve)["Trip"] {
+		t.Fatal("the folder did not reach eve")
+	}
+	if _, err := e.pool.Exec(e.ctx, `CREATE FUNCTION test_second_hidden() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+		IF NEW.hidden AND EXISTS (SELECT 1 FROM share_mounts WHERE user_id = NEW.user_id AND hidden AND share_id <> NEW.share_id) THEN
+			RAISE EXCEPTION 'refused by the test';
+		END IF;
+		RETURN NEW; END $$;
+		CREATE TRIGGER test_second_hidden BEFORE INSERT OR UPDATE ON share_mounts FOR EACH ROW EXECUTE FUNCTION test_second_hidden()`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.files.Delete(e.ctx, eve, "/Trip", nil); err == nil {
+		t.Fatal("the second write was not refused: the folder came by one share only")
+	}
+	var hidden int
+	if err := e.pool.QueryRow(e.ctx, `SELECT count(*) FROM share_mounts WHERE user_id = $1 AND hidden`, eve.ID).Scan(&hidden); err != nil {
+		t.Fatal(err)
+	}
+	if hidden != 0 {
+		t.Fatalf("leaving answered an error, but %d share is left already", hidden)
+	}
+	if _, err := e.pool.Exec(e.ctx, `DROP TRIGGER test_second_hidden ON share_mounts`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.files.Delete(e.ctx, eve, "/Trip", nil); err != nil {
+		t.Fatal(err)
+	}
+	if names(t, e, eve)["Trip"] {
+		t.Fatal("left, and still there")
+	}
+}

@@ -358,6 +358,13 @@ func createIn(ctx context.Context, q *store.Queries, actor audit.Actor, n NewUse
 	if actor.ID != 0 {
 		createdBy = &actor.ID
 	}
+	// Sign-in looks a name up among the usernames first, so a username
+	// that is someone else's address would take their sign-ins by address.
+	if email == nil || !strings.EqualFold(strings.TrimSpace(n.Username), *email) {
+		if err := usernameFree(ctx, q, strings.TrimSpace(n.Username), 0); err != nil {
+			return 0, err
+		}
+	}
 	row, err := q.CreateUser(ctx, store.CreateUserParams{
 		Username: strings.TrimSpace(n.Username), Email: email, DisplayName: strings.TrimSpace(n.DisplayName),
 		PasswordHash: hash, Kind: n.Kind, IsAdmin: n.IsAdmin, WebauthnHandle: handle, CreatedBy: createdBy, Plan: n.Plan,

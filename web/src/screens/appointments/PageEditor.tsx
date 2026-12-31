@@ -12,6 +12,7 @@ import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
 import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { addDays, allZones, today } from '../calendar/tz'
 import { useConferences } from '../shared/ConferenceChoices'
 import { conferenceValue } from '../shared/conferences'
@@ -28,7 +29,7 @@ const steps = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 const reminders = [0, 15, 30, 60, 120, 1440, 2880]
 
 export function PageEditor({ id, zone: preference, fallback }: { id: number } & DisplayZone) {
-  const { data, error } = useData(async () => {
+  const { data, error, reload } = useData(async () => {
     const [result, calendars] = await Promise.all([aapi.pages(), aapi.calendars()])
     return {
       id, page: result.pages?.find((p) => p.id === id) ?? null, calendars,
@@ -40,7 +41,7 @@ export function PageEditor({ id, zone: preference, fallback }: { id: number } & 
   }, [id])
   const zone = data?.page?.rules.zone || preference
   useUsable((!!zone && data?.id === id) || !!error)
-  if (error) return <Page title="Booking page"><ErrorText error={error} /></Page>
+  if (error) return <Page title="Booking page"><NotNow error={error} retry={reload} /></Page>
   if (!data || data.id !== id || !zone) return <Page title="Booking page"><Loading /></Page>
   if (id && !data.page) return <NoAccess what="bookingPage" />
   return <BookingForm key={id} {...data} zone={zone} fallback={!id && fallback} />

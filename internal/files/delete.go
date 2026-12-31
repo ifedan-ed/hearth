@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files/intent"
@@ -124,7 +125,11 @@ func (s *Service) remove(ctx context.Context, u User, l loc, opt DeleteOptions, 
 			}
 		}
 		if checked {
-			if err := s.locks.Check(ctx, l.m.key, l.inner, opt.LockTokens); err != nil {
+			check := s.locks.Check
+			if e.IsDir {
+				check = s.locks.CheckTree
+			}
+			if err := check(ctx, l.m.key, l.inner, opt.LockTokens); err != nil {
 				return lockedBy(err, &e)
 			}
 			if err := s.guard(ctx, u, l, e.ID, OpDelete); err != nil {
@@ -167,8 +172,17 @@ func (s *Service) remove(ctx context.Context, u User, l loc, opt DeleteOptions, 
 	if err != nil {
 		return Gone{}, err
 	}
+	s.locksGone(ctx, l)
 	s.activity(ctx, u, l, "deleted", &e, nil)
 	return gone, nil
+}
+
+// locksGone drops the locks on what was just deleted or moved away from l.
+// It is done, whatever Valkey answers: a lock left behind ends by itself.
+func (s *Service) locksGone(ctx context.Context, l loc) {
+	if err := s.locks.Gone(context.WithoutCancel(ctx), l.m.key, l.inner); err != nil {
+		s.log.WarnContext(ctx, "files: the locks of something deleted or moved were left", "err", err)
+	}
 }
 
 // leaveShare hides an item shared with one from one's own tree, however
@@ -179,13 +193,20 @@ func (s *Service) leaveShare(ctx context.Context, u User, m *mount) error {
 	if m.pending {
 		point = ""
 	}
-	if err := store.New(s.pool).SetShareMount(ctx, store.SetShareMountParams{ShareID: m.shareID, UserID: u.ID, Path: point, Hidden: true}); err != nil {
-		return err
-	}
-	for _, id := range m.otherShares {
-		if err := store.New(s.pool).SetShareMount(ctx, store.SetShareMountParams{ShareID: id, UserID: u.ID, Hidden: true}); err != nil {
+	// All of them or none: left half way, it would still be there by the
+	// shares not reached.
+	if err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		if err := q.SetShareMount(ctx, store.SetShareMountParams{ShareID: m.shareID, UserID: u.ID, Path: point, Hidden: true}); err != nil {
 			return err
 		}
+		for _, id := range m.otherShares {
+			if err := q.SetShareMount(ctx, store.SetShareMountParams{ShareID: id, UserID: u.ID, Hidden: true}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	s.Invalidate(u.ID)
 	return nil

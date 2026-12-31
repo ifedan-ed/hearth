@@ -546,6 +546,96 @@ func TestReminderOnTime(t *testing.T) {
 	}
 }
 
+// Every occurrence of a series is reminded of, not the first alone: the
+// reminder plans the next one while its own job still runs.
+func TestSeriesReminders(t *testing.T) {
+	pool := testenv.Postgres(t)
+	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
+	us := users.New(pool, password.NewHasher(fast, 2, ""), noSessions{}, notifications.New(pool, nil, nil))
+	p := pim.New(pim.Deps{Pool: pool, Log: slog.Default()})
+	runner := jobs.New(pool, slog.Default(), 2)
+	notes := &fakeNotes{}
+	s := sched.New(sched.Deps{Pool: pool, PIM: p, Notes: notes, Jobs: runner, Log: slog.Default(), Origin: "https://hearth.test",
+		MasterKey: []byte("0123456789abcdef0123456789abcdef")})
+	s.Register()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() { _ = runner.Run(ctx) }()
+	u, err := us.Create(ctx, audit.Actor{}, users.NewUser{Username: "ada", Password: "long enough password", Email: "ada@example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada, _ := p.UserByID(ctx, u.ID)
+	cal, _ := p.DefaultCalendar(ctx, ada)
+	start := time.Now().UTC().Truncate(time.Second).Add(4 * time.Second)
+	data := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:series\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:" +
+		start.Format("20060102T150405Z") + "\r\nDURATION:PT1S\r\nRRULE:FREQ=SECONDLY;INTERVAL=2;COUNT=3\r\nSUMMARY:Pills" +
+		"\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT2S\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	if _, _, err := p.PutObject(ctx, ada, cal, "series.ics", []byte(data), pim.Put{Origin: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(start.Add(4 * time.Second)))
+	if n := len(notes.list()); n != 3 {
+		t.Fatalf("%d reminders for a series of 3", n)
+	}
+}
+
+// TestQuietReminderGoesOn: a series whose reminder had lost its job is
+// given one with this moment as its time (migration 00311). That job sends
+// nothing for the days that went by, and plans the next reminder.
+func TestQuietReminderGoesOn(t *testing.T) {
+	pool := testenv.Postgres(t)
+	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
+	us := users.New(pool, password.NewHasher(fast, 2, ""), noSessions{}, notifications.New(pool, nil, nil))
+	p := pim.New(pim.Deps{Pool: pool, Log: slog.Default()})
+	runner := jobs.New(pool, slog.Default(), 2)
+	notes := &fakeNotes{}
+	s := sched.New(sched.Deps{Pool: pool, PIM: p, Notes: notes, Jobs: runner, Log: slog.Default(), Origin: "https://hearth.test",
+		MasterKey: []byte("0123456789abcdef0123456789abcdef")})
+	s.Register()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	u, err := us.Create(ctx, audit.Actor{}, users.NewUser{Username: "ada", Password: "long enough password", Email: "ada@example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada, _ := p.UserByID(ctx, u.ID)
+	cal, _ := p.DefaultCalendar(ctx, ada)
+	// Every hour since ten days ago, each reminded of at its start: some
+	// of those that went by are less than lateLimit old.
+	start := time.Now().UTC().Truncate(time.Second).Add(-10*24*time.Hour + 30*time.Minute)
+	data := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:quiet\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:" +
+		start.Format("20060102T150405Z") + "\r\nDURATION:PT1M\r\nRRULE:FREQ=HOURLY\r\nSUMMARY:Pills" +
+		"\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:PT0S\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	if _, _, err := p.PutObject(ctx, ada, cal, "quiet.ics", []byte(data), pim.Put{Origin: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{`UPDATE pim_alarms SET fire_at = now()`, `UPDATE jobs SET run_at = now() WHERE kind = 'pim.alarm'`} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	go func() { _ = runner.Run(ctx) }()
+	var ahead time.Duration
+	for deadline := time.Now().Add(10 * time.Second); ahead < time.Minute; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the next reminder was not planned (%v ahead)", ahead)
+		}
+		var at time.Time
+		if err := pool.QueryRow(ctx, `SELECT coalesce(min(j.run_at), now()) FROM jobs j JOIN pim_alarms a ON j.key = 'obj:' || a.object_id AND j.run_at = a.fire_at
+			WHERE j.kind = 'pim.alarm' AND j.state = 'pending'`).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		ahead = time.Until(at)
+	}
+	if ahead > 31*time.Minute {
+		t.Fatalf("the next reminder is %v ahead, not the coming half hour", ahead)
+	}
+	if n := len(notes.list()); n != 0 {
+		t.Fatalf("%d reminders for hours that went by", n)
+	}
+}
+
 // A task's reminder comes as a Tasks notification that opens the task;
 // a task completed before its reminder stays silent.
 func TestTaskReminder(t *testing.T) {

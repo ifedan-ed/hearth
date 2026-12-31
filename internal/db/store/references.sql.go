@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+const lockRefItem = `-- name: LockRefItem :exec
+SELECT id FROM ref_items WHERE id = $1 FOR UPDATE
+`
+
+// RefItem, held until the transaction ends, so that two changes at once
+// each start from what the other left.
+func (q *Queries) LockRefItem(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockRefItem, id)
+	return err
+}
+
 const refAddToCollection = `-- name: RefAddToCollection :exec
 
 INSERT INTO ref_item_collections (item_id, collection_id)

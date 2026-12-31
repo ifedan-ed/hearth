@@ -9,6 +9,7 @@ import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { useRows } from '../../../ui/find'
 import { Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, ask, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 import './bots.css'
 
 type Bot = Schemas['TalkBotsBot']
@@ -156,7 +157,7 @@ export default function AdminBots() {
     await reload()
   })
   const pages = useRows(data?.bots, (b) => `${b.name} ${sub(b)}`, 'Search bots')
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <section className="stack" aria-label="Bots">

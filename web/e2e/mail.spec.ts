@@ -272,6 +272,28 @@ test('an invitation into Hearth Calendar, Add to calendar', async ({ page, baseU
   expect(policy).toEqual([])
 })
 
+test('Add to calendar: an all-day event keeps its last day', async ({ page, baseURL }, info) => {
+  const [first, two, third] = boxes()
+  const one = isPhone(info) ? third : first
+  const who = unique(info, 'lou')
+  await makeUser(baseURL!, who, { displayName: 'Lou Lastday' })
+  await connect(baseURL!, who, password, [one])
+  const mark = unique(info, 'l')
+  await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Trip ${mark}`, text: 'We leave on 14 December 2027 at 09:00 from the station.' }))
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openMail(page)
+  await row(page, `Trip ${mark}`).click()
+  await page.getByRole('region', { name: 'Conversation' }).getByRole('button', { name: 'Add to calendar' }).click()
+  const add = page.getByRole('dialog', { name: 'Add to calendar' })
+  await add.getByLabel('All day').check()
+  await add.getByLabel('Ends').fill('2027-12-16')
+  await add.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText(/Added to/)).toBeVisible()
+  const got = await page.evaluate(async () => (await fetch('/api/v1/pim/events?from=2027-12-14T00:00:00Z&to=2027-12-18T00:00:00Z')).json())
+  expect(got.events.filter((e: { title: string }) => e.title === `Trip ${mark}`).map((e: { start: string, end: string }) => [e.start.slice(0, 10), e.end.slice(0, 10)])).toEqual([['2027-12-14', '2027-12-17']])
+})
+
 test('suggestions: a meeting link to join, a deadline as a task, found again once saved', async ({ page, baseURL }, info) => {
   const [first, two, third] = boxes()
   const one = isPhone(info) ? third : first

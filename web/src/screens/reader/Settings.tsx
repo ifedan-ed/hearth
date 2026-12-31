@@ -6,10 +6,11 @@
 // model whose voices are not known takes a typed name, which the server
 // tries once when it is saved and refuses if the model does.
 import { useEffect, useRef, useState } from 'react'
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import { readerApi, sample, type ReaderSettings } from './api'
 import '../settings/settings.css'
 import './reader.css'
@@ -27,7 +28,7 @@ export function Personal() {
     toast('Saved')
   })
   const d = mine.data
-  if (mine.error) return <ErrorText error={mine.error} />
+  if (mine.error) return <NotNow error={mine.error} retry={mine.reload} />
   if (!d) return <Loading />
   if (!d.speech) return <p className="muted">Read aloud is not set up on this server.</p>
   return (
@@ -49,13 +50,15 @@ export function Personal() {
 
 /** Admin is the model and voice everyone uses unless they chose another. */
 export function Admin() {
-  const { data, setData, error } = useData(() => api<Schemas['Admin']>('GET', '/admin/reader'))
+  const { data, setData, error, reload } = useData(() => api<Schemas['Admin']>('GET', '/admin/reader'))
   useUsable(data !== null || error !== null)
   const save = useAction(async (model: string, voice: string) => {
     setData(await api<Schemas['Admin']>('PUT', '/admin/reader', { model, voice }))
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error instanceof ApiError && error.code === 'speech_off') return <div className="stack reader-settings"><NotSetUp text="Read aloud is not set up on this server" settings="LITELLM_URL, LITELLM_KEY_FILE" /><LookupState /></div>
+  // Look up works without read aloud.
+  if (error) return <div className="stack reader-settings"><NotNow error={error} retry={reload} /><LookupState /></div>
   if (!data) return <Loading />
   return (
     <div className="stack reader-settings">
@@ -77,8 +80,8 @@ const SOURCES: Record<string, string> = {
 // LookupState is Look up's dictionaries (imported with `hearth dict
 // import`) and whether the translation server answers.
 function LookupState() {
-  const { data, error } = useData(() => api<Schemas['LookupStateOutputBody']>('GET', '/reader/lookup/state'))
-  if (error) return <ErrorText error={error} />
+  const { data, error, reload } = useData(() => api<Schemas['LookupStateOutputBody']>('GET', '/reader/lookup/state'))
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   const translate = data.translate === 'ok' ? 'Answering' : data.translate === 'off' ? 'Not set up' : data.translate
   return (

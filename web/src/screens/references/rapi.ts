@@ -1,7 +1,8 @@
 // References' calls to the API (internal/httpapi/references.go), typed
 // from the API's own document. The screen, the editor's tab and the Notes
 // picker all come through here.
-import { api, type Progress, type Schemas } from '../../api/client'
+import { api, type Schemas } from '../../api/client'
+import type { Progress } from '../../api/progress'
 
 export type Library = Schemas['RefLibrary']
 export type Row = Schemas['RefRow']

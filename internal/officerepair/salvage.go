@@ -103,6 +103,11 @@ func fromDirectory(src io.ReaderAt, size int64, zr *zip.Reader, lim Limits) (*sa
 		if !textual(name) && f.Method == zip.Deflate || !textual(name) && f.Method == zip.Store {
 			// A binary part is kept as stored once its CRC is proved, so
 			// a picture is never inflated into memory to be deflated again.
+			// It counts all the same: many entries may lead to the same
+			// packed bytes, each inflated here.
+			if err := b.take(int(f.UncompressedSize64)); err != nil {
+				return nil, err
+			}
 			if err := verify(f); err == nil {
 				p.raw = f
 				seen[strings.ToLower(name)] = true
@@ -202,6 +207,11 @@ func walk(src io.ReaderAt, size int64, lim Limits) (*salvaged, error) {
 		if errors.Is(err, ErrTooLarge) {
 			return nil, err
 		}
+		// What was inflated counts, kept or not (a name twice, a header
+		// found inside another entry's data).
+		if err := b.take(len(data)); err != nil {
+			return nil, err
+		}
 		damaged := err != nil || (h.flags&8 == 0 && crc32.ChecksumIEEE(data) != h.crc)
 		// The next header is looked for after this entry's data when its
 		// end is known, else just after this header (a broken stream says
@@ -236,9 +246,6 @@ func walk(src io.ReaderAt, size int64, lim Limits) (*salvaged, error) {
 				s.parts[i] = &part{name: name, data: data}
 			}
 			continue
-		}
-		if err := b.take(len(data)); err != nil {
-			return nil, err
 		}
 		seen[key] = len(s.parts)
 		s.parts = append(s.parts, &part{name: name, data: data, damaged: damaged, corrupt: damaged && !errors.Is(err, io.ErrUnexpectedEOF)})

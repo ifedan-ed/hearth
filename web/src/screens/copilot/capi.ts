@@ -75,7 +75,7 @@ export async function streamTurn(path: string, body: unknown, onEvent: (e: TurnE
   }
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}))
-    throw new ApiError(res.status, data.code ?? 'error', data.message ?? res.statusText)
+    throw new ApiError(res.status, data.code ?? 'error', data.message ?? '')
   }
   const reader = res.body.getReader()
   const decoder = new TextDecoder()

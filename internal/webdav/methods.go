@@ -42,7 +42,37 @@ func (h *Handler) serveFiles(req *request) {
 	}
 }
 
+// unchanged judges the conditions a client puts on the file it means to
+// change: If-Match, and without one If-Unmodified-Since (RFC 9110 13.2.2).
+// The etag returned is the one If-Match was judged on, for the operation
+// to hold to; "" without If-Match. (PUT gives If-Match and If-None-Match
+// to the write, which judges them under its hold.)
+func (h *Handler) unchanged(req *request) (string, error) {
+	match, since := req.r.Header.Get("If-Match"), req.r.Header.Get("If-Unmodified-Since")
+	if match == "" && since == "" {
+		return "", nil
+	}
+	n, err := h.files.Stat(req.ctx, req.u, req.path)
+	if err != nil && !errors.Is(err, files.ErrNotFound) {
+		return "", err
+	}
+	if match != "" {
+		if err != nil || !etagMatches(match, n.ETag) {
+			return "", files.ErrPrecondition
+		}
+		return n.ETag, nil
+	}
+	if t, perr := http.ParseTime(since); perr == nil && err == nil && n.MTime.Truncate(time.Second).After(t) {
+		return "", files.ErrPrecondition
+	}
+	return "", nil
+}
+
 func (h *Handler) change(req *request, tokens []string) error {
+	seen, err := h.unchanged(req)
+	if err != nil {
+		return err
+	}
 	switch req.r.Method {
 	case "PROPPATCH":
 		return h.proppatch(req, tokens)
@@ -51,9 +81,9 @@ func (h *Handler) change(req *request, tokens []string) error {
 	case "MKCOL":
 		return h.mkcol(req, tokens)
 	case http.MethodDelete:
-		return h.delete(req, tokens)
+		return h.delete(req, tokens, seen)
 	case "COPY", "MOVE":
-		return h.copyMove(req, tokens)
+		return h.copyMove(req, tokens, seen)
 	case "LOCK":
 		return h.lock(req, tokens)
 	case "UNLOCK":
@@ -334,21 +364,21 @@ func (h *Handler) mkcol(req *request, tokens []string) error {
 	return nil
 }
 
-func (h *Handler) delete(req *request, tokens []string) error {
+func (h *Handler) delete(req *request, tokens []string, seen string) error {
 	if d := req.r.Header.Get("Depth"); d != "" && d != "infinity" {
 		n, err := h.files.Stat(req.ctx, req.u, req.path)
 		if err == nil && n.IsDir {
 			return fault.New(400, "bad_request", "A folder is deleted with Depth: infinity")
 		}
 	}
-	if err := h.files.Delete(req.ctx, req.u, req.path, tokens); err != nil {
+	if _, err := h.files.DeleteEntry(req.ctx, req.u, req.path, files.DeleteOptions{Cond: files.Cond{IfMatch: seen}, LockTokens: tokens}); err != nil {
 		return err
 	}
 	req.w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-func (h *Handler) copyMove(req *request, tokens []string) error {
+func (h *Handler) copyMove(req *request, tokens []string, seen string) error {
 	dest, err := h.destination(req)
 	if err != nil {
 		return err
@@ -395,7 +425,9 @@ func (h *Handler) copyMove(req *request, tokens []string) error {
 	if copying {
 		n, isNew, err = h.files.Copy(req.ctx, req.u, req.path, dest, overwrite, tokens)
 	} else {
-		n, isNew, err = h.files.Move(req.ctx, req.u, req.path, dest, overwrite, tokens)
+		var d files.Done
+		d, err = h.files.MoveEntry(req.ctx, req.u, req.path, dest, files.MoveOptions{Cond: files.Cond{IfMatch: seen}, Overwrite: overwrite, LockTokens: tokens})
+		n, isNew = d.Node, d.Created
 	}
 	if err != nil {
 		if errors.Is(err, files.ErrExists) {
@@ -679,10 +711,14 @@ func (h *Handler) lock(req *request, tokens []string) error {
 	n, err := h.files.Stat(req.ctx, req.u, req.path)
 	if errors.Is(err, files.ErrNotFound) {
 		// Locking nothing yet makes an empty file, which the client fills.
-		if _, _, err := h.files.Write(req.ctx, req.u, req.path, strings.NewReader(""), 0, files.WriteOptions{LockTokens: tokens}); err != nil {
+		// A file someone made meanwhile is locked as it is, never emptied.
+		_, _, err := h.files.Write(req.ctx, req.u, req.path, strings.NewReader(""), 0, files.WriteOptions{IfNoneMatch: "*", LockTokens: tokens})
+		if err == nil {
+			status = http.StatusCreated
+		} else if !errors.Is(err, files.ErrPrecondition) {
 			return h.parentMissing(req, req.path, err)
 		}
-		status, deep = http.StatusCreated, false
+		deep = false
 	} else if err != nil {
 		return err
 	} else if !n.IsDir {

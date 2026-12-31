@@ -223,7 +223,8 @@ func (s *Service) editGroups(ctx context.Context, u User, coll Collection, uri s
 	return err == nil, err
 }
 
-// SetGroupMembers adds cards to a group, or takes them out.
+// SetGroupMembers adds cards to a group, or takes them out (where the
+// person can write; a card of a book they only read stays as it is).
 func (s *Service) SetGroupMembers(ctx context.Context, u User, colls map[int64]Collection, refs []ContactRef, group string, add bool) (int, error) {
 	group = strings.TrimSpace(group)
 	if group == "" || len(group) > 200 {
@@ -234,6 +235,9 @@ func (s *Service) SetGroupMembers(ctx context.Context, u User, colls map[int64]C
 		coll, ok := colls[r.Book]
 		if !ok {
 			return n, ErrNotFound
+		}
+		if !add && coll.Access < AccessWrite {
+			continue
 		}
 		changed, err := s.editGroups(ctx, u, coll, r.URI, func(gs []string) []string {
 			var out []string

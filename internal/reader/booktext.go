@@ -7,6 +7,10 @@ import (
 	"unicode/utf16"
 )
 
+// maxText is where a book's text ends for the index: the longest novels
+// are a few MB.
+const maxText = 64 << 20
+
 // BookText is an EPUB's whole text for the content index (internal/extract
 // takes it through extract.EPUB, so Library's search finds words inside
 // books as it does inside PDFs): each chapter of the spine in order,
@@ -37,6 +41,10 @@ func BookText(data []byte) (string, error) {
 			from = at
 		}
 		out.WriteString("\n")
+		// A small book may unpack to a great many chapters (epub.go).
+		if out.Len() > maxText {
+			break
+		}
 	}
 	return out.String(), nil
 }

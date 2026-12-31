@@ -6,12 +6,13 @@ import { api } from '../api/client'
 import { useData } from '../lib/data'
 import { SettingRow, SettingsGroup, SettingsPad } from '../shell/Sections'
 import { Button, ErrorText, Loading } from '../ui/ui'
+import { NotNow } from '../ui/waiting'
 import { call } from './client'
 import './crypt.css'
 
 export function AdminEncryption() {
   const d = useData(() => api<{ rest: number; e2ee: number; converting: number; reviewed: boolean }>('GET', '/admin/crypt'))
-  if (d.error) return <ErrorText error={d.error} />
+  if (d.error) return <NotNow error={d.error} retry={d.reload} />
   if (!d.data) return <Loading />
   return (
     <div className="stack crypt-settings">

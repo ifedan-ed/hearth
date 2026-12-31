@@ -191,6 +191,12 @@ func parseMessage(raw []byte) (*parsed, error) {
 	return &parsed{header: e.Header, root: root}, nil
 }
 
+// maxNesting is the deepest multiparts are read inside each other; what
+// stands deeper is left out. Each level costs a buffer and a part's path is
+// as long as its level, so a small message of nothing but nested parts took
+// all the memory there is.
+const maxNesting = 100
+
 func readEntity(e *gomessage.Entity, path []int) (*part, error) {
 	typ, params, _ := e.Header.ContentType()
 	typ = strings.ToLower(typ)
@@ -199,7 +205,7 @@ func readEntity(e *gomessage.Entity, path []int) (*part, error) {
 	}
 	if mr := e.MultipartReader(); mr != nil {
 		p := &part{path: partPath(path), typ: typ}
-		for i := 1; ; i++ {
+		for i := 1; len(path) < maxNesting; i++ {
 			child, err := mr.NextPart()
 			if errors.Is(err, io.EOF) {
 				break

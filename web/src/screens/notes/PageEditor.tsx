@@ -221,10 +221,12 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     const y = sync?.state()
     try {
       await napi.save(page.id, doc, y?.state, y?.seq)
-      setStatus('saved')
+      // Unless it was edited while this went out: that is saved next.
+      if (!timer.current) setStatus('saved')
     } catch (e) {
       if (e instanceof ApiError && e.code === 'changed') {
         toast('The page was changed elsewhere; it has been reloaded')
+        setStatus('saved')
         reload()
         return
       }
@@ -238,6 +240,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     setStatus('unsaved')
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
+      timer.current = null
       inFlight.current = (inFlight.current ?? Promise.resolve()).then(save)
     }, SAVE_AFTER)
   }, [save])
@@ -250,16 +253,16 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     editor.on('update', f)
     return () => { editor.off('update', f) }
   }, [editor, sync, schedule])
-  // Leaving the page saves what is waiting.
+  // Leaving the page saves what is waiting, or could not be saved.
   useEffect(() => () => {
-    if (timer.current) {
-      clearTimeout(timer.current)
-      void save()
-    }
+    if (!timer.current && statusRef.current !== 'unsaved') return
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    void save()
   }, [save])
   // Until it is saved the page is held (lib/stale.ts): the browser asks
   // before the page goes, and the app's own load for a newer build waits.
-  useEffect(() => holdPage(() => !!timer.current || (!!sync && !sync.idle()), true), [sync])
+  useEffect(() => holdPage(() => statusRef.current !== 'saved' || (!!sync && !sync.idle()), true), [sync])
 
   const rename = async () => {
     const t = title.trim()

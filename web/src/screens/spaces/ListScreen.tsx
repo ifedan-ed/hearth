@@ -184,12 +184,8 @@ function Props({ columns, data, names }: { columns: Column[]; data: Record<strin
 
 // Versions lists an item's earlier values, newest first.
 function Versions({ base, columns, names }: { base: string; columns: Column[]; names: Names }) {
-  const [vs, setVs] = useState<ItemVersion[] | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  useEffect(() => {
-    api<{ versions: ItemVersion[] }>('GET', `${base}/versions`).then((r) => setVs(r.versions), setError)
-  }, [base])
-  if (error) return <ErrorText error={error} />
+  const { data: vs, error, reload } = useData(async () => (await api<{ versions: ItemVersion[] }>('GET', `${base}/versions`)).versions, [base])
+  if (error) return <NotNow error={error} retry={reload} />
   if (!vs) return <Loading />
   if (vs.length === 0) return <Empty icon="history" text="No earlier versions" />
   return (

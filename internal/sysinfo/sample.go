@@ -170,6 +170,9 @@ func (sm *sampler) sample() (Process, *Point) {
 		GoMemory:   sm.runtime[0].Value.Uint64() - sm.runtime[1].Value.Uint64(),
 		GoHeap:     sm.runtime[2].Value.Uint64(),
 		Goroutines: int64(sm.runtime[3].Value.Uint64())}
+	if g.MemoryCurrent == 0 {
+		p.Memory = procfs.ReadResident(d.Proc)
+	}
 	m := &p.Machine
 	m.Cores = runtime.NumCPU()
 	m.Load, _ = procfs.ReadLoad(d.Proc)

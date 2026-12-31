@@ -44,34 +44,43 @@ type alarmHit struct {
 	Action string
 }
 
-// nextAlarm is the first reminder of a calendar text strictly after
-// `after`, read in zone.
-func nextAlarm(data string, zone *time.Location, after time.Time) (alarmHit, bool) {
+// nextAlarms are the first reminders of a calendar text strictly after
+// `after`, read in zone: all those of one moment (a notification and a
+// mail, two occurrences), each once.
+func nextAlarms(data string, zone *time.Location, after time.Time) []alarmHit {
 	cal, err := pim.ParseICS([]byte(data))
 	if err != nil {
-		return alarmHit{}, false
+		return nil
 	}
 	// Reminders fire up to a month after their occurrence's start (a
 	// positive trigger), and any time before it.
 	occs, err := pim.OccurrencesIn(cal, zone, after.Add(-31*24*time.Hour), after.Add(400*24*time.Hour), 0)
 	if err != nil {
-		return alarmHit{}, false
+		return nil
 	}
-	var best alarmHit
-	found := false
+	var best []alarmHit
 	consider := func(t time.Time, occ pim.Occurrence, action string) {
 		if !t.After(after) {
 			return
 		}
-		if !found || t.Before(best.Fire) {
-			best, found = alarmHit{Fire: t, Occ: occ, Action: action}, true
+		if len(best) > 0 && t.After(best[0].Fire) {
+			return
 		}
+		if len(best) > 0 && t.Before(best[0].Fire) {
+			best = nil
+		}
+		for _, h := range best {
+			if h.Action == action && h.Occ.Start.Equal(occ.Start) {
+				return
+			}
+		}
+		best = append(best, alarmHit{Fire: t, Occ: occ, Action: action})
 	}
 	absolute := map[time.Time]bool{}
 	for _, occ := range occs {
 		c := occ.Component
-		if taskDone(c) {
-			continue // a finished task reminds no one
+		if over(c) {
+			continue // a finished task or a cancelled event reminds no one
 		}
 		lastAck := utcProp(c, "X-MOZ-LASTACK")
 		for _, a := range c.Children {
@@ -110,16 +119,13 @@ func nextAlarm(data string, zone *time.Location, after time.Time) (alarmHit, boo
 			}
 		}
 	}
-	return best, found
+	return best
 }
 
-// taskDone says whether a component is a task completed or cancelled.
-func taskDone(c *ical.Component) bool {
-	if c.Name != ical.CompToDo {
-		return false
-	}
+// over says whether an event or task is cancelled, or a task completed.
+func over(c *ical.Component) bool {
 	st := strings.ToUpper(text(c, ical.PropStatus))
-	return st == "COMPLETED" || st == "CANCELLED" || c.Props.Get(ical.PropCompleted) != nil
+	return st == "CANCELLED" || c.Name == ical.CompToDo && (st == "COMPLETED" || c.Props.Get(ical.PropCompleted) != nil)
 }
 
 func utcProp(c *ical.Component, name string) time.Time {
@@ -163,6 +169,11 @@ func triggers(a *ical.Component, occ pim.Occurrence) []time.Time {
 			return nil
 		}
 		first = anchor.Add(d)
+		// Whole days are calendar days: "1 day before" is the same time
+		// the day before, also when the clocks change (RFC 5545 3.3.6).
+		if days := d / (24 * time.Hour); d%(24*time.Hour) == 0 && !strings.Contains(p.Value, "T") {
+			first = anchor.AddDate(0, 0, int(days))
+		}
 	}
 	out := []time.Time{first}
 	if rp, dp := a.Props.Get(ical.PropRepeat), a.Props.Get(ical.PropDuration); rp != nil && dp != nil {
@@ -198,10 +209,11 @@ func (s *Service) planFrom(ctx context.Context, obj pim.Object, zone *time.Locat
 	if !strings.Contains(obj.Data, "BEGIN:VALARM") && !strings.Contains(obj.Data, "X-MOZ-SNOOZE-TIME") {
 		return s.q.ClearAlarm(ctx, store.ClearAlarmParams{ObjectID: obj.ID, UserID: userID})
 	}
-	hit, ok := nextAlarm(obj.Data, zone, after)
-	if !ok {
+	hits := nextAlarms(obj.Data, zone, after)
+	if len(hits) == 0 {
 		return s.q.ClearAlarm(ctx, store.ClearAlarmParams{ObjectID: obj.ID, UserID: userID})
 	}
+	hit := hits[0]
 	if err := s.q.SetAlarm(ctx, store.SetAlarmParams{ObjectID: obj.ID, UserID: userID, FireAt: hit.Fire, Occurrence: hit.Occ.Start,
 		Action: hit.Action}); err != nil {
 		return err
@@ -240,8 +252,10 @@ func (s *Service) fire(ctx context.Context, payload json.RawMessage) error {
 			return err
 		}
 		if now.Sub(row.FireAt) <= lateLimit {
-			if hit, ok := nextAlarm(obj.Data, zone, row.FireAt.Add(-time.Nanosecond)); ok && hit.Fire.Equal(row.FireAt) {
-				s.remind(ctx, owner, coll, obj, hit, zone)
+			for _, hit := range nextAlarms(obj.Data, zone, row.FireAt.Add(-time.Nanosecond)) {
+				if hit.Fire.Equal(row.FireAt) {
+					s.remind(ctx, owner, coll, obj, hit, zone)
+				}
 			}
 		}
 		if err := s.planFrom(ctx, obj, zone, owner.ID, row.FireAt); err != nil {

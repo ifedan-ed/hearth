@@ -857,35 +857,6 @@ func (q *Queries) ReadableTables(ctx context.Context, arg ReadableTablesParams) 
 	return items, nil
 }
 
-const rowIDsOfTable = `-- name: RowIDsOfTable :many
-SELECT id FROM tbl_rows WHERE table_id = $1 AND id = ANY($2::bigint[])
-`
-
-type RowIDsOfTableParams struct {
-	TableID int64
-	Ids     []int64
-}
-
-func (q *Queries) RowIDsOfTable(ctx context.Context, arg RowIDsOfTableParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, rowIDsOfTable, arg.TableID, arg.Ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const rowTitles = `-- name: RowTitles :many
 SELECT id, COALESCE(data ->> $1::text, '')::text AS title FROM tbl_rows
 WHERE table_id = $2::bigint AND id = ANY($3::bigint[])

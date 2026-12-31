@@ -18,7 +18,8 @@ import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { useWords } from '../../ui/find'
 import { useSteps } from '../../ui/pager'
-import { Badge, Button, Empty, ErrorText, IconButton, Loading, Page } from '../../ui/ui'
+import { Badge, Button, Empty, IconButton, Loading, Page } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { addDays, dayOf, format, time, wallAt } from '../calendar/tz'
 import { ASK } from '../shared/MeetingLink'
 import { JoinButton } from './JoinButton'
@@ -124,7 +125,7 @@ function Coming() {
   return (
     <Page title="Meetings" action={<Button kind="primary" icon="video" onClick={() => setStarting(true)}>Meet now</Button>}>
       <Tabs at="coming" />
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : !groups.length ? <Empty icon="video" text="No coming meetings" /> : groups.map((g, i) => (
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : !groups.length ? <Empty icon="video" text="No coming meetings" /> : groups.map((g, i) => (
         <section key={g.name} className="mtg-group" aria-label={g.name}>
           <h2>{g.name}</h2>
           <ul className="card" data-surface="card">
@@ -190,7 +191,7 @@ function Past({ open, wide }: { open?: string; wide: boolean }) {
   const list = (
     <>
       {(!!rows?.length || !!q || page > 1) && find}
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : !months.length ? <Empty icon={q ? 'search' : 'video'} text={q ? 'No meeting found' : 'No past meetings'} /> : months.map((g) => (
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : !months.length ? <Empty icon={q ? 'search' : 'video'} text={q ? 'No meeting found' : 'No past meetings'} /> : months.map((g) => (
         <section key={g.name} className="mtg-group" aria-label={g.name}>
           <h2>{g.name}</h2>
           <ul className="card" data-surface="card">

@@ -159,3 +159,42 @@ func TestSCIM(t *testing.T) {
 	must(t, admin.do("PUT", "/api/v1/admin/scim", map[string]any{"enabled": false}), 204)
 	must(t, dir.do(t, "GET", "/Users", nil), 401)
 }
+
+// TestSCIMLeavesAdminsAlone: an account the directory made and that is an
+// admin's since cannot be switched off by the directory, nor given another
+// address (a password reset would go there); the rest still syncs.
+func TestSCIMLeavesAdminsAlone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.user("boss", true, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	must(t, admin.do("PUT", "/api/v1/admin/scim", map[string]any{"enabled": true}), 204)
+	dir := scimClient{e: e, token: must(t, admin.do("POST", "/api/v1/admin/scim/token", nil), 200).body["token"].(string)}
+	id := must(t, dir.do(t, "POST", "/Users", map[string]any{"userName": "ada@hospital.org", "displayName": "Ada",
+		"emails": []any{map[string]any{"value": "ada@hospital.org"}}}), 201).body["id"].(string)
+	if err := e.app.Users.SetAdmin(ctx, audit.Actor{Name: "test"}, mustUser(t, e, "ada").ID, true); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(path string, value any) resp {
+		return dir.do(t, "PATCH", "/Users/"+id, map[string]any{"Operations": []any{map[string]any{"op": "replace", "path": path, "value": value}}})
+	}
+	if r := patch(`emails[type eq "work"].value`, "eve@elsewhere.org"); r.status != 409 || r.body["scimType"] != "mutability" {
+		t.Errorf("another address: %d %s", r.status, r.raw)
+	}
+	if r := patch("active", false); r.status != 409 {
+		t.Errorf("switched off: %d %s", r.status, r.raw)
+	}
+	if r := dir.do(t, "DELETE", "/Users/"+id, nil); r.status != 409 {
+		t.Errorf("deleted: %d %s", r.status, r.raw)
+	}
+	if u := mustUser(t, e, "ada"); u.Disabled || u.Email != "ada@hospital.org" {
+		t.Errorf("the admin's account: %+v", u)
+	}
+	if r := patch("displayName", "Ada Lovelace"); r.status != 200 || r.body["displayName"] != "Ada Lovelace" {
+		t.Errorf("a name: %d %s", r.status, r.raw)
+	}
+	if r := patch("active", true); r.status != 200 {
+		t.Errorf("nothing changed: %d %s", r.status, r.raw)
+	}
+}

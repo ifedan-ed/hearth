@@ -19,7 +19,8 @@ import { useDismiss } from '../../lib/dismiss'
 import { goBack, Link, match, navigate } from '../../lib/router'
 import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
-import { ask, Button, ErrorText, Field, IconButton, Loading } from '../../ui/ui'
+import { ask, Button, Field, IconButton, Loading } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { moveAccount, POLICY_OFF, removeAccount, setAccountHidden } from './core/accounts'
 import * as nc from './core/api'
 import { applyToInbox, canFilter, canVacation, readFilters, saveFilters, saveVacation, type Vacation } from './core/filters'
@@ -465,10 +466,9 @@ function RulesPanel({ acct }: { acct: string }) {
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState({ field: 'from' as RuleField, value: '', folderId: '', markRead: false, existing: true })
   const folders = orderMailboxes(account(acct)?.mailboxes ?? []).filter(({ mailbox }) => !['drafts', 'sent', 'scheduled', 'snoozed'].includes(mailbox.role ?? ''))
-  useEffect(() => {
-    readFilters(acct).then((r) => setFilters(r.filters), setError)
-  }, [acct])
-  if (!filters) return error ? <ErrorText error={error} /> : <Loading />
+  const load = useCallback(() => readFilters(acct).then((r) => { setFilters(r.filters); setError(null) }, setError), [acct])
+  useEffect(() => void load(), [load])
+  if (!filters) return <Waiting error={error} retry={load} />
   const change = async (fn: (f: Filters) => Filters, done: string) => {
     setBusy(true)
     setError(null)

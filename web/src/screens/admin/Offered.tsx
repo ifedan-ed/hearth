@@ -13,7 +13,8 @@ import { appGroups, type AppGroup, type ScreenProps } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import { Icon } from '../../ui/icons'
-import { Badge, Button, Dialog, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Badge, Button, Dialog, ErrorText, Switch, toast, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import './offered.css'
 
 type App = Schemas['OfferedApp']
@@ -26,7 +27,7 @@ const names = (list: string[]) => new Intl.ListFormat('en', { type: 'conjunction
 
 export function Offered({ setBoot }: ScreenProps) {
   const registry = useRegistry()
-  const { data, error, setData } = useData(() => api<List>('GET', '/admin/apps'))
+  const { data, error, setData, reload } = useData(() => api<List>('GET', '/admin/apps'))
   const [asking, setAsking] = useState<App | null>(null)
   useUsable(data !== null || error !== null)
   const set = useAction(async (a: App, on: boolean) => {
@@ -36,7 +37,7 @@ export function Offered({ setBoot }: ScreenProps) {
     setBoot(await api<Boot>('GET', '/auth/me'))
     toast(`${a.name} is ${on ? 'on' : 'off'}`)
   })
-  if (!data) return error ? <ErrorText error={error} /> : <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const module = (id: string) => registry.all.find((m) => m.id === id)
   const icon = (id: string) => module(id)?.icon ?? 'gridView'
   return (

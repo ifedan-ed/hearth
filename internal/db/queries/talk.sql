@@ -218,8 +218,12 @@ WITH r AS (
     FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
-    UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins), unread_mark = false
-    WHERE rm.room_id = @room_id AND rm.user_id = @sender_id AND EXISTS (SELECT 1 FROM ins)
+    -- Who sends has read what is there; one sent later goes while its
+    -- sender is away, so it counts as read and what came before does not.
+    UPDATE talk_members rm SET unread_mark = rm.unread_mark AND @later::boolean,
+        read_seq = CASE WHEN @later::boolean AND rm.read_msgs + (@ref::bigint = 0)::int < ins.num THEN rm.read_seq ELSE ins.seq END,
+        read_msgs = CASE WHEN @later::boolean THEN rm.read_msgs + (@ref::bigint = 0)::int ELSE ins.num END
+    FROM ins WHERE rm.room_id = @room_id AND rm.user_id = @sender_id
 ), th AS (
     INSERT INTO talk_threads AS t (room_id, root_seq, replies, last_seq, last_at)
     SELECT @room_id, @ref::bigint, 1, ins.seq, ins.created_at FROM ins WHERE @kind::smallint = 1 AND @ref::bigint > 0
@@ -242,7 +246,7 @@ WITH r AS (
       AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = rt.sender_id AND g.room_id = @room_id AND g.seq = rt.seq)
     ON CONFLICT DO NOTHING
 )
-SELECT ins.seq, ins.created_at, ins.num, m.members, m.notified, r.kind AS room_kind, r.name AS room_name, r.far, (r.far AND NOT @standard::boolean)::boolean AS between,
+SELECT ins.seq, ins.created_at, ins.num, @later::boolean AS later, m.members, m.notified, r.kind AS room_kind, r.name AS room_name, r.far, (r.far AND NOT @standard::boolean)::boolean AS between,
        (CASE WHEN @kind::smallint = 1 AND @ref::bigint = 0 THEN coalesce((
            SELECT coalesce(nullif(u.display_name, ''), u.username) FROM users u WHERE u.id = @sender_id AND (u.disabled_at IS NULL OR u.kind = 'remote')), '')
         ELSE '' END)::text AS sender_name,

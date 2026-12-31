@@ -332,7 +332,7 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 			return err
 		}
 		params := store.TalkSendParams{RoomID: due.RoomID, Gen: due.Gen, SenderID: due.SenderID, ClientID: due.ClientID,
-			Kind: KindMessage, Ref: due.Ref, Body: due.Body}
+			Kind: KindMessage, Ref: due.Ref, Body: due.Body, Later: true}
 		if pl, ok := ParsePlain(due.Body); ok {
 			params.Standard, params.Words = true, Words(KindMessage, pl.Payload)
 		}

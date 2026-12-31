@@ -191,9 +191,20 @@ async function back(page: Page, ed: Frame) {
   await page.waitForTimeout(700)
 }
 
+// hostDialog cancels a dialog of Hearth's own over the editor (a picture
+// from Hearth, where to save a download); true when there was one.
+async function hostDialog(page: Page) {
+  const cancel = page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true })
+  if (!(await cancel.count())) return false
+  await cancel.last().click()
+  await expect(cancel).toHaveCount(0)
+  return true
+}
+
 // closeAll closes every open modal through Framework7's own instance on
 // the element (what its Done and Cancel do).
 async function closeAll(page: Page, ed: Frame) {
+  await hostDialog(page)
   for (let i = 0; i < 4; i++) {
     const n = await ed.evaluate(() => {
       const ms = [...document.querySelectorAll('.modal-in')] as (HTMLElement & { f7Modal?: { close(animate?: boolean): void } })[]
@@ -308,7 +319,11 @@ async function menuWalk(page: Page, info: TestInfo, ed: Frame, where: string, fr
           await tap(page, it, 300)
           const t = await texts(ed)
           await shot(page, info, `${where}-${name}-${d.replace(/\W+/g, '')}`)
-          await back(page, ed).catch(() => {})
+          if ((await hostDialog(page)) || !(await ed.locator('.modal-in').count())) {
+            // the choice closed the menu: open it again for the next one
+            await closeAll(page, ed)
+            await tap(page, btn)
+          } else await back(page, ed).catch(() => {})
           return t
         }
         if (i < n) await tap(page, tabs.nth(i), 200)
@@ -573,7 +588,7 @@ async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']
       const h0 = await canvasSum(ed)
       await tap(page, ed.locator('#btn-coauth').first())
       await tap(page, itemExact(ed, 'Review'))
-      await tap(page, itemExact(ed, 'Accept All Changes'))
+      await tap(page, itemExact(ed, 'Accept all changes'))
       await page.waitForTimeout(1500)
       const dlg = ed.locator('.dialog.modal-in .dialog-button').last()
       if (await dlg.count()) await tap(page, dlg, 200)
@@ -747,11 +762,30 @@ test('iPhone: Word in the phone editor, review, settings and add-ins', async ({ 
   })
   // Hearth's own Share and version history, from the host page.
   await probe('ipR', 'host-page', async () => {
+    // Version History shows Hearth's own details of the file: closed first
+    await w.page.keyboard.press('Escape')
     await w.page.getByRole('button', { name: /back to files/i }).first().click()
     await w.page.waitForTimeout(3000)
     await shot(w.page, info, 'ipR-back-in-files')
     return w.page.url()
   })
+  await w.ctx.close()
+  await w.s.ctx.dispose()
+})
+
+test('iPhone: the same document open on a computer', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'iphone', 'the phone editor in WebKit')
+  test.setTimeout(900_000)
+  const w = await wordPhone(browser, info.project.use, info, 'ipC', 'brief')
+  const b = await person(browser, { viewport: { width: 1280, height: 800 } }, A, 'ipC-2')
+  const t0 = Date.now()
+  await b.page.goto('/office/' + w.doc.id)
+  const stage = b.page.locator('.office-stage[data-loaded-ms]')
+  await stage.waitFor({ state: 'visible', timeout: 240_000 }).catch(() => {})
+  await shot(b.page, info, 'ipC-computer')
+  log('ipC', 'computer-ms', { wall: Date.now() - t0, engine: await stage.count() ? await stage.getAttribute('data-loaded-ms') : 'never' })
+  await expect(stage).toBeVisible()
+  await b.ctx.close()
   await w.ctx.close()
   await w.s.ctx.dispose()
 })

@@ -10,6 +10,7 @@ import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import { Button, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import '../settings/settings.css'
 import './index.css'
 
@@ -41,7 +42,7 @@ export function PersonalIndex() {
     await api('DELETE', '/me/index/signals')
     toast('Cleared')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   const list = data.folders ?? []
   return (

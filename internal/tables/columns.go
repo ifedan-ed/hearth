@@ -104,7 +104,7 @@ func (s *Service) addColumn(ctx context.Context, q *store.Queries, t store.TblTa
 	if err := titleFree(have, title, 0); err != nil {
 		return cols.Column{}, err
 	}
-	set, err := cols.CheckSettings(n.Kind, n.Settings, have, 0, s.lookups(ctx, q, t, a))
+	set, err := cols.CheckSettings(n.Kind, n.Settings, have, 0, s.lookups(ctx, q, t, a, cols.ColumnSettings{}))
 	if err != nil {
 		return cols.Column{}, err
 	}
@@ -152,14 +152,18 @@ func freeKey(ctx context.Context, q *store.Queries, table int64, base string) (s
 }
 
 // lookups is which tables a lookup column of t may show: a list of the
-// same space, or a table of the same owner the person can read, and a
-// column of it that is not calculated. Its titles are shown to everyone
-// who reads t, so it never reaches further than t's own home.
-func (s *Service) lookups(ctx context.Context, q *store.Queries, t store.TblTable, a Access) cols.LookupCheck {
+// same space, or a table of the same owner, that the person can read, and
+// a column of it that is not calculated. Its titles are shown to everyone
+// who reads t, so it never reaches further than t's own home. now is the
+// column's setting so far: it stays as it is whoever changes the rest.
+func (s *Service) lookups(ctx context.Context, q *store.Queries, t store.TblTable, a Access, now cols.ColumnSettings) cols.LookupCheck {
 	return func(id int64, column string) error {
+		if id == now.LookupListID && column == now.LookupColumn {
+			return nil
+		}
 		bad := fault.Invalid("column_lookup", "Pick a table of the same place")
-		other, err := q.GetTable(ctx, id)
-		if db.NotFound(err) {
+		other, oa, err := s.Open(a.Actor, id)(ctx, q)
+		if _, refused := fault.As(err); refused || (err == nil && oa.Level < acl.Read) {
 			return bad
 		}
 		if err != nil {
@@ -172,13 +176,6 @@ func (s *Service) lookups(ctx context.Context, q *store.Queries, t store.TblTabl
 			}
 		case t.OwnerID != nil:
 			if other.OwnerID == nil || *other.OwnerID != *t.OwnerID || other.ScopeID == nil {
-				return bad
-			}
-			lv, err := acl.Levels(ctx, q, acl.Subject{ID: a.Actor.ID, Guest: a.Actor.Guest}, []int64{*other.ScopeID})
-			if err != nil {
-				return err
-			}
-			if lv[*other.ScopeID] < acl.Read {
 				return bad
 			}
 		}
@@ -239,7 +236,7 @@ func (s *Service) ChangeColumn(ctx context.Context, open Open, id int64, e Colum
 		if err := titleFree(have, title, id); err != nil {
 			return err
 		}
-		set, err := cols.CheckSettings(col.Kind, e.Settings, have, id, s.lookups(ctx, q, t, a))
+		set, err := cols.CheckSettings(col.Kind, e.Settings, have, id, s.lookups(ctx, q, t, a, col.Settings))
 		if err != nil {
 			return err
 		}

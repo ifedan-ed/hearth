@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -266,7 +267,8 @@ func (s *Service) seen(ctx context.Context, u User, r store.PimCollection) (Coll
 	return c, nil
 }
 
-// Published finds a published collection by its public token.
+// Published finds a published collection by its public token; while its
+// owner's account is disabled there is none.
 func (s *Service) Published(ctx context.Context, token string) (Collection, error) {
 	if token == "" {
 		return Collection{}, ErrNotFound
@@ -281,6 +283,9 @@ func (s *Service) Published(ctx context.Context, token string) (Collection, erro
 	ou, err := s.q.GetUser(ctx, r.OwnerID)
 	if err != nil {
 		return Collection{}, err
+	}
+	if ou.DisabledAt != nil {
+		return Collection{}, ErrNotFound
 	}
 	return s.view(r, ou.Username, AccessRead), nil
 }
@@ -571,6 +576,21 @@ func (s *Service) ShareWith(ctx context.Context, u User, id int64, typ string, w
 	case "group":
 		p.WithGroupID = &withID
 	case "team":
+		// Only a team one belongs to, as in Files (or one the collection is
+		// shared with already).
+		member, err := s.q.IsTeamMember(ctx, store.IsTeamMemberParams{TeamID: withID, UserID: u.ID})
+		if err != nil {
+			return CollectionShare{}, err
+		}
+		if !member {
+			have, err := s.Shares(ctx, u, id)
+			if err != nil {
+				return CollectionShare{}, err
+			}
+			if !slices.ContainsFunc(have, func(sh CollectionShare) bool { return sh.Type == typ && sh.WithID == withID }) {
+				return CollectionShare{}, fault.Invalid("share_with", "No such person, group or team")
+			}
+		}
 		p.WithTeamID = &withID
 	default:
 		return CollectionShare{}, fault.Invalid("share_type", "Share with a person, a group or a team")

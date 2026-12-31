@@ -94,6 +94,7 @@ func TestDatesAndTimes(t *testing.T) {
 		"Party 5 dec 2027":            {"Party", "2027-12-05", ""},
 		"Party 2026-12-20":            {"Party", "2026-12-20", ""},
 		"Party 2026-12-20 18:30":      {"Party", "2026-12-20 18:30", ""},
+		"Party feb 29":                {"Party", "2028-02-29", ""},
 		"Party feb 29 2027":           {"Party feb 29 2027", "", ""},
 		"Party 31 june":               {"Party 31 june", "", ""},
 		"May the force be with you":   {"May the force be with you", "", ""},

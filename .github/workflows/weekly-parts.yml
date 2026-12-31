@@ -1,0 +1,29 @@
+# Every Monday: new holes in what Hearth is built from, and new security
+# fixes in the upstreams of its own copies (scripts/ci/weekly-parts.sh).
+# It fails when there is something to read, and GitHub mails that; the run's
+# page has the list. It changes nothing.
+name: weekly parts
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  parts:
+    if: github.repository == 'ifedan-ed/hearth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with: { go-version-file: go.mod, cache: false }
+      - name: What is new
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/weekly-parts.sh | tee -a "$GITHUB_STEP_SUMMARY"

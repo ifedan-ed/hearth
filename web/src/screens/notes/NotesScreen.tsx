@@ -25,6 +25,7 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { useRows } from '../../ui/find'
 import { arraySource, SelectionBar, useBarAtFoot, useSelection, type BarAction, type SelectionApi } from '../../ui/selection'
 import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { filesApi, type Item } from '../files/fapi'
 import { routeOf } from '../files/paths'
 import { diaryOffered, foldedBooks, fullWidth, lastDiary, lastSection, napi, refuseDiary, rememberDiary, rememberFolded, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
@@ -458,7 +459,7 @@ function Notes({ path, me }: { path: string; me: number }) {
             the dialog or menu in that same phase, so LandingSection
             never sees a closed drawer before the action takes over. */}
         <NavCaption title="Notebooks" action={<IconButton icon="plus" label="New notebook" onClickCapture={() => setDialog({ kind: 'notebook' })} />} />
-        {books === null && <Loading />}
+        {books === null && !error && <Loading />}
         {books && !ownDiary && offered && (
           <NavItem name="Diary" icon="calendar" onClick={() => void start()} actions={<IconButton icon="x" label="Do not offer a diary" onClick={() => { refuseDiary(me); setOffered(false) }} />} />
         )}
@@ -507,8 +508,8 @@ function Notes({ path, me }: { path: string; me: number }) {
             </div>
           )}
           {(!sel.selecting || foot) && bar}
-          <ErrorText error={error} />
-          {section && sectionError ? <NoAccess what="notebook" error={sectionError} /> : books && books.length === 0 ? (
+          {books !== null && <ErrorText error={error} />}
+          {error && !books ? <NotNow error={error} retry={loadBooks} /> : section && sectionError ? <NoAccess what="notebook" error={sectionError} /> : books && books.length === 0 ? (
             <Empty icon="notebook" text="No notebooks yet">
               <div className="actions">
                 <Button kind="primary" onClick={() => setDialog({ kind: 'notebook' })}>New notebook</Button>

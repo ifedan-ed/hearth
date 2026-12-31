@@ -55,7 +55,7 @@ export const dapi = {
   importFile: async (file: Blob) => {
     const r = await fetch('/api/v1/deck/import', { method: 'POST', body: file, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() } })
     const d = await r.json().catch(() => ({}))
-    if (!r.ok) throw new ApiError(r.status, d.code ?? 'error', d.message ?? r.statusText)
+    if (!r.ok) throw new ApiError(r.status, d.code ?? 'error', d.message ?? '')
     return d as Imported
   },
   upcoming: async () => (await api<Schemas['DeckDueOutBody']>('GET', '/deck/upcoming')).cards ?? [],
@@ -99,7 +99,7 @@ export const dapi = {
       method: 'PUT', body: file, credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrfToken() },
     })
     const d = await r.json().catch(() => ({}))
-    if (!r.ok) throw new ApiError(r.status, d.code ?? 'error', d.message ?? r.statusText)
+    if (!r.ok) throw new ApiError(r.status, d.code ?? 'error', d.message ?? '')
     return d as Attachment
   },
   setCover: (card: number, attachment: number) => api<Card>('PUT', `/deck/cards/${card}/cover`, { attachment }),

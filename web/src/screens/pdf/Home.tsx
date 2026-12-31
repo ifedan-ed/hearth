@@ -17,6 +17,7 @@ import { DropOverlay } from '../../ui/dropzone'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
 import { Pager } from '../../ui/pager'
 import { Button, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { can, filesApi, P } from '../files/fapi'
 import { FileTile } from '../files/FileIcon'
 import { FileRow, useFileMenu } from '../files/filemenu'
@@ -116,8 +117,8 @@ function Recent({ tool, adds, guest }: { tool: Tool; adds: boolean; guest: boole
       </>}>
         <input ref={input} type="file" accept=".pdf,application/pdf" multiple hidden onChange={(e) => { void upload.run(Array.from(e.target.files ?? [])); e.target.value = '' }} />
         <PickSearchField label="Search PDFs" q={q} setQ={search} onEnter={() => setWords(q)} />
-        <ErrorText error={error ?? upload.error} />
-        {!files ? !error && <Loading /> : files.length === 0 ? <Empty icon="pdf" text={words.trim() ? 'No matches' : 'No PDFs yet'} /> : (
+        <ErrorText error={(files && error) || upload.error} />
+        {!files ? error ? <NotNow error={error} retry={reload} /> : <Loading /> : files.length === 0 ? <Empty icon="pdf" text={words.trim() ? 'No matches' : 'No PDFs yet'} /> : (
           <ul className="pdf-recent tiles">
             {files.map((f) => (
               <FileRow key={f.id} menu={menu} file={f}><Link href={pdfHref(f.id)} className="tile">

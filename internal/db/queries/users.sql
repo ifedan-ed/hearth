@@ -56,8 +56,8 @@ SELECT id, username, display_name, kind FROM users
 WHERE disabled_at IS NULL
   AND (lower(username) = lower(sqlc.arg(q)::text)
        OR lower(coalesce(email, '')) = lower(sqlc.arg(q)::text)
-       OR (kind = 'user' AND (lower(username) LIKE lower(sqlc.arg(q)::text) || '%'
-                              OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%')))
+       OR (kind = 'user' AND (starts_with(lower(username), lower(sqlc.arg(q)::text))
+                              OR strpos(lower(display_name), lower(sqlc.arg(q)::text)) > 0)))
 ORDER BY lower(username), id
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
@@ -65,10 +65,12 @@ LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 -- to take it away (clear). A new address is never written here: it is
 -- confirmed first (SetConfirmedEmail; internal/auth emailchange.go).
 -- name: UpdateOwnProfile :one
+-- An address taken away takes the reset links mailed to it along.
+WITH links AS (DELETE FROM password_resets WHERE user_id = sqlc.arg(id) AND sqlc.arg(clear)::bool)
 UPDATE users SET display_name = sqlc.arg(display_name), updated_at = now(),
-    email = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE email END,
-    email_code_at = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE email_code_at END
-WHERE id = sqlc.arg(id) RETURNING *;
+    email = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE users.email END,
+    email_code_at = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE users.email_code_at END
+WHERE users.id = sqlc.arg(id) RETURNING *;
 
 -- Whether another account holds this address.
 -- name: EmailTaken :one
@@ -76,20 +78,27 @@ SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(sqlc.arg(email)::t
 
 -- The address a member proved with the code mailed to it. Emailed codes
 -- (email_code_at) stay on: the proof they need is the one just given.
+-- The reset links mailed to the address before stop working.
 -- name: SetConfirmedEmail :execrows
-UPDATE users SET email = sqlc.arg(email)::text, updated_at = now() WHERE id = sqlc.arg(id) AND kind = 'user';
+WITH links AS (DELETE FROM password_resets WHERE user_id = sqlc.arg(id))
+UPDATE users SET email = sqlc.arg(email)::text, updated_at = now() WHERE users.id = sqlc.arg(id) AND users.kind = 'user';
 
 -- The trusted write of a name and address: an admin's tools and the
 -- directory (SCIM), never a person's own request (UpdateOwnProfile).
 -- name: UpdateProfile :one
 -- A changed address is no longer proven for emailed codes
--- (email_code_at; docs/plans/organisations.md, O2).
+-- (email_code_at; docs/plans/organisations.md, O2), and the reset links
+-- mailed to the one before stop working.
+WITH links AS (DELETE FROM password_resets r USING users u
+    WHERE r.user_id = $1 AND u.id = $1 AND lower(u.email) IS DISTINCT FROM lower($3))
 UPDATE users SET display_name = $2, email = $3, updated_at = now(),
-    email_code_at = CASE WHEN lower(email) IS DISTINCT FROM lower($3) THEN NULL ELSE email_code_at END
-WHERE id = $1 RETURNING *;
+    email_code_at = CASE WHEN lower(users.email) IS DISTINCT FROM lower($3) THEN NULL ELSE users.email_code_at END
+WHERE users.id = $1 RETURNING *;
 
 -- name: SetPassword :exec
-UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1;
+-- A reset link still in a mailbox does not set another password later.
+WITH links AS (DELETE FROM password_resets WHERE user_id = $1)
+UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE users.id = $1;
 
 -- A rehash on sign-in keeps password_changed_at: the password did not change.
 -- name: RehashPassword :exec

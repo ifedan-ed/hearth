@@ -54,11 +54,11 @@ export const mailTypes = ['home', 'work', 'other']
 export const typeLabel: Record<string, string> = { mobile: 'Mobile', home: 'Home', work: 'Work', main: 'Main', fax: 'Fax', pager: 'Pager', other: 'Other' }
 
 // matches says whether a summary fits a search: every word somewhere in
-// its name, email, phone (digits too) or organisation.
+// its name, emails, phones (digits too), nickname or organisation.
 export function matches(c: Summary, q: string): boolean {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   if (words.length === 0) return true
-  const hay = [c.fn, c.email ?? '', c.phone ?? '', (c.phone ?? '').replace(/\D/g, ''), c.org ?? '', ...(c.groups ?? [])].join(' ').toLowerCase()
+  const hay = [c.fn, c.email ?? '', c.phone ?? '', (c.phone ?? '').replace(/\D/g, ''), c.org ?? '', c.also ?? '', ...(c.groups ?? [])].join(' ').toLowerCase()
   return words.every((w) => hay.includes(w) || (/^\d+$/.test(w) && hay.includes(w)))
 }
 

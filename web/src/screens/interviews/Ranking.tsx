@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { useData } from '../../lib/data'
 import { useRows } from '../../ui/find'
 import { Icon } from '../../ui/icons'
-import { ask, Button, Empty, ErrorText, Field, Loading, useAction } from '../../ui/ui'
+import { ask, Button, Empty, ErrorText, Field, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { Head } from './DayPage'
 import { Editor } from './editors'
 import { iapi, type Ranked, type Ranking as List } from './iapi'
@@ -63,7 +64,7 @@ export default function Ranking({ season }: { season: number }) {
     list.current?.querySelector<HTMLElement>(`[data-key="${refocus.current}"] .iv-handle`)?.focus()
     refocus.current = null
   })
-  if (!data || !rows) return error ? <ErrorText error={error} /> : <Loading />
+  if (!data || !rows) return <Waiting error={error} retry={reload} />
 
   const move = (key: number, to: number) => {
     if (data.rows[to - 1]?.key === key) return

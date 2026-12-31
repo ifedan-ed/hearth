@@ -30,14 +30,14 @@ func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) {
 	}
 	size = min(size, 512)
 	name := r.PathValue("user")
-	row, err := h.users.SearchPeople(r.Context(), name, 1)
-	if err != nil || len(row) == 0 || !strings.EqualFold(row[0].Username, name) {
+	u, err := h.users.ByUsername(r.Context(), name)
+	if err != nil || u.Disabled {
 		http.NotFound(w, r)
 		return
 	}
-	label := row[0].DisplayName
+	label := u.DisplayName
 	if label == "" {
-		label = row[0].Username
+		label = u.Username
 	}
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "private, max-age=86400")

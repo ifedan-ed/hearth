@@ -10,6 +10,7 @@ import type { DetailSectionProps } from '../../../shell/modules'
 import { Icon } from '../../../ui/icons'
 import { arraySource, SelectBox, SelectionBar, useSelection, type BarAction } from '../../../ui/selection'
 import { Button, ErrorText, Loading, PasswordField, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 import { useData } from '../../../lib/data'
 import { size } from '../paths'
 import { archivesApi, type Listing } from './api'
@@ -21,7 +22,7 @@ const ExtractDialog = lazy(() => import('./Extract').then((m) => ({ default: m.E
 export function ContentsSection({ item }: DetailSectionProps) {
   const [password, setPassword] = useState('')
   const [opened, setOpened] = useState<Listing | null>(null)
-  const { data, error } = useData(() => archivesApi.contents(item.path), [item.path, item.etag])
+  const { data, error, reload } = useData(() => archivesApi.contents(item.path), [item.path, item.etag])
   const open = useAction(async (e: FormEvent) => {
     e.preventDefault()
     const l = await archivesApi.contents(item.path, password)
@@ -29,7 +30,7 @@ export function ContentsSection({ item }: DetailSectionProps) {
     setOpened(l)
   })
   const list = opened ?? data
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!list) return <Loading />
   if (list.needsPassword) {
     return (

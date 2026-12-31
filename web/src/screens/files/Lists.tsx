@@ -14,6 +14,7 @@ import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
 import { useRows } from '../../ui/find'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow, Waiting } from '../../ui/waiting'
 import { Feed } from './details/activity'
 import { download, filesApi, urls, type Item } from './fapi'
 import { useFileMenu } from './filemenu'
@@ -120,8 +121,8 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
 // FlatList is a whole view of such items: its top row with Select, what
 // stands above (Tags' chips), the rows.
 // error is why items never came: said in their place.
-function FlatList({ title, items, empty, reload, favourites, above, error }: { title: string; items: Item[] | null; empty: string; reload: () => void; favourites?: boolean; above?: React.ReactNode; error?: unknown }) {
-  if (error && !items) return <div className="files-main"><Head title={title} />{above}<ErrorText error={error} /></div>
+function FlatList({ title, items, empty, reload, favourites, above, error }: { title: string; items: Item[] | null; empty: string; reload: () => Promise<unknown>; favourites?: boolean; above?: React.ReactNode; error?: unknown }) {
+  if (error && !items) return <div className="files-main"><Head title={title} />{above}<NotNow error={error} retry={reload} /></div>
   return (
     <div className="files-main">
       <FlatRows title={title} items={items} empty={empty} reload={reload} favourites={favourites} head={(enter) => <><Head title={title} onSelect={enter} />{above}</>} />
@@ -132,13 +133,13 @@ function FlatList({ title, items, empty, reload, favourites, above, error }: { t
 export function Recent() {
   const { data, error, reload } = useData(() => filesApi.recent())
   useRetryOnline(error, reload)
-  return <FlatList title="Recent" error={error} items={data?.items ?? null} empty="No recent files" reload={() => void reload()} />
+  return <FlatList title="Recent" error={error} items={data?.items ?? null} empty="No recent files" reload={reload} />
 }
 
 export function Favourites() {
   const { data, error, reload } = useData(() => filesApi.favourites())
   useRetryOnline(error, reload)
-  return <FlatList title="Favourites" error={error} items={data?.items ?? null} empty="No favourites" favourites reload={() => void reload()} />
+  return <FlatList title="Favourites" error={error} items={data?.items ?? null} empty="No favourites" favourites reload={reload} />
 }
 
 export function Tags({ id }: { id?: number }) {
@@ -151,7 +152,7 @@ export function Tags({ id }: { id?: number }) {
   const tag = tags.data?.tags.find((t) => t.id === id)
   const chips = (
     <>
-      {!tags.data ? tags.error ? <ErrorText error={tags.error} /> : <Loading /> : tags.data.tags.length === 0 ? <Empty icon="tag" text="No tags" /> : (
+      {!tags.data ? <Waiting error={tags.error} retry={tags.reload} /> : tags.data.tags.length === 0 ? <Empty icon="tag" text="No tags" /> : (
         <div className="chips">
           {tags.data.tags.map((t) => (
             <Link key={t.id} href={`/files/tags/${t.id}`} className="chip" style={{ padding: '4px 12px', background: t.id === id ? 'var(--accent-soft)' : undefined }}>
@@ -163,7 +164,7 @@ export function Tags({ id }: { id?: number }) {
     </>
   )
   if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.of === id ? files.data?.items ?? null : null} empty="No files with this tag"
-    reload={() => { void files.reload(); void tags.reload() }} />
+    reload={() => Promise.all([files.reload(), tags.reload()])} />
   return <div className="files-main"><Head title="Tags" />{chips}</div>
 }
 
@@ -214,8 +215,8 @@ export function Trash() {
           if (await ask('Delete everything in the trash for good?', 'Empty trash')) await act.run(() => filesApi.emptyTrash(), 'Trash emptied')
         }}>Empty trash</Button>}
       </Head>
-      <ErrorText error={act.error ?? error} />
-      {items === null ? !error && <Loading /> : items.length === 0 ? <Empty icon="trash" text="The trash is empty" /> : (
+      <ErrorText error={act.error ?? (items && error)} />
+      {items === null ? <Waiting error={error} retry={reload} /> : items.length === 0 ? <Empty icon="trash" text="The trash is empty" /> : (
         <>
           {pages.find}
           <SelectionBar sel={sel} actions={actions} label="Selection" />

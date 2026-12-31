@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { useData } from '../../../lib/data'
 import { when } from '../../../lib/format'
 import { ask, Button, ErrorText, Loading, toast, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 import { can, P, type Item } from '../fapi'
 import { ownFormat, picturesApi, type PictureInfo } from './api'
 
@@ -24,7 +25,7 @@ export function PictureSection({ item, onChanged }: { item: Item; onChanged: () 
     toast(what === 'location' ? 'Location removed' : 'Details removed')
     onChanged()
   })
-  if (info.error) return <ErrorText error={info.error} />
+  if (info.error) return <NotNow error={info.error} retry={info.reload} />
   const i = info.data
   if (!i) return <Loading />
   const c = i.camera

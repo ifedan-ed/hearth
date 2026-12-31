@@ -7,7 +7,8 @@ import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { usePhone } from '../../../lib/media'
 import { Icon } from '../../../ui/icons'
-import { ask, Button, Dialog, Empty, ErrorText, Field, Loading, toast, useAction } from '../../../ui/ui'
+import { ask, Button, Dialog, Empty, ErrorText, Field, toast, useAction } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import { AddressChips, AddressField, aliasAddresses, gbOf, guardFor, mbOf, same, usage, type Domain, type Group } from './parts'
 
 export function GroupList({ domain, list, mailboxes, reload, creating, onCreated }: {
@@ -100,7 +101,7 @@ function GroupDialog({ group, mailboxes, onClose, onChanged }: { group: Group; m
           <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={f.quota}
             onChange={(e) => setF({ ...f, quota: e.target.value })} />
           <AddressChips label="Aliases" value={f.aliases} placeholder={`name@${domain}`} onChange={(aliases) => setF({ ...f, aliases })} />
-          {who === null ? (members.error ? <ErrorText error={members.error} /> : <Loading />) : (
+          {who === null ? <Waiting error={members.error} retry={members.reload} /> : (
             <AddressChips label="Members" value={who} placeholder={`name@${domain}`} suggestions={mailboxes.filter((a) => !who.includes(a))} onChange={setWho} />
           )}
           {!phone && <div className="actions"><Button kind="primary" type="submit" busy={act.busy}>Save</Button></div>}

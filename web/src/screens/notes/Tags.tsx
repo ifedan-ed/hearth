@@ -9,6 +9,7 @@ import { NavItem, NavToggle } from '../../ui/layout'
 import { useWords } from '../../ui/find'
 import { useSteps } from '../../ui/pager'
 import { Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { dayLabel } from './diary'
 import type { PageRef } from './napi'
 import { renameTag, tagHref, tagList, tagPages, type Tag } from './tagapi'
@@ -27,10 +28,11 @@ function useOnPages(f: () => void) {
 
 export function TagsNav({ active }: { active: string }) {
   const [tags, setTags] = useState<Tag[] | null>(null)
-  const load = useCallback(() => { void tagList().then(setTags, () => setTags((t) => t ?? [])) }, [])
-  useEffect(load, [load])
+  const [error, setError] = useState<unknown>(null)
+  const load = useCallback(() => tagList().then((t) => { setTags(t); setError(null) }, setError), [])
+  useEffect(() => { void load() }, [load])
   useOnPages(load)
-  if (!tags) return <Loading />
+  if (!tags) return error ? <NotNow error={error} retry={load} /> : <Loading />
   if (!tags.length) return <p className="muted note-no-tags">No tags yet</p>
   return tags.map((t) => (
     <NavItem key={t.tag} className="note-section-row" lead={<span className="note-hash" aria-hidden="true">#</span>} name={t.tag} count={t.count} href={tagHref(t.tag)} active={t.tag.toLowerCase() === active.toLowerCase()} />
@@ -63,8 +65,7 @@ function Pages({ tag, pageID }: { tag: string; pageID: string }) {
         {!!pages?.length && <IconButton icon="pencil" label="Rename tag" onClick={() => setRenaming(true)} />}
       </div>
       {(words || pages?.length || page > 1) ? <div className="toolbar">{find}</div> : null}
-      <ErrorText error={error} />
-      {!pages ? !error && <Loading /> : !pages.length ? <Empty icon="tag" text={words ? 'Nothing found' : 'No pages have this tag'} /> : (
+      {error ? <NotNow error={error} retry={reload} /> : !pages ? <Loading /> : !pages.length ? <Empty icon="tag" text={words ? 'Nothing found' : 'No pages have this tag'} /> : (
         <ul key={page} className="notes-pages" aria-label={`Pages tagged ${tag}`}>
           {pages.map((p) => (
             <li key={p.id} className={p.id === pageID ? 'active' : ''}>

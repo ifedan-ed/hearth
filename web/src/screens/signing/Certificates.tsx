@@ -7,6 +7,7 @@ import { currentBoot } from '../../lib/boot'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { ask, Button, ErrorText, Field, Loading, Page, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { fileBase64, sapi, type Certs } from './sapi'
 
 const day = (s: string) => new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
@@ -23,7 +24,7 @@ function Cert({ c }: { c: NonNullable<Certs['own']> }) {
 }
 
 export default function Certificates() {
-  const { data, error, setData } = useData(() => sapi.certs())
+  const { data, error, reload, setData } = useData(() => sapi.certs())
   const [file, setFile] = useState<File | null>(null)
   const [password, setPassword] = useState('')
   useUsable(data !== null || error !== null)
@@ -37,7 +38,7 @@ export default function Certificates() {
       setPassword('')
     } else if (await ask('Remove your own certificate from Hearth?', 'Remove')) setData(await sapi.own('', ''))
   })
-  if (error) return <Page title="Certificates"><ErrorText error={error} /></Page>
+  if (error) return <Page title="Certificates"><NotNow error={error} retry={reload} /></Page>
   if (!data) return <Loading />
   return (
     <Page title="Certificates">

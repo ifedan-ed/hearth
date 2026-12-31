@@ -244,21 +244,25 @@ func (q *Queries) DeleteWaitingJobByKey(ctx context.Context, arg DeleteWaitingJo
 	return result.RowsAffected(), nil
 }
 
-const dropFinishedJob = `-- name: DropFinishedJob :exec
-DELETE FROM jobs WHERE id = $1 AND locked_by = $2
+const dropFinishedJob = `-- name: DropFinishedJob :execrows
+DELETE FROM jobs WHERE id = $1 AND locked_by = $2 AND run_at = $3
 `
 
 type DropFinishedJobParams struct {
 	ID       int64
 	LockedBy string
+	RunAt    time.Time
 }
 
 // A finished job of a kind that keeps no history (a photo's stage: its
 // record is the stage row) goes at once, so a backlog of a hundred
 // thousand leaves no rows behind.
-func (q *Queries) DropFinishedJob(ctx context.Context, arg DropFinishedJobParams) error {
-	_, err := q.db.Exec(ctx, dropFinishedJob, arg.ID, arg.LockedBy)
-	return err
+func (q *Queries) DropFinishedJob(ctx context.Context, arg DropFinishedJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, dropFinishedJob, arg.ID, arg.LockedBy, arg.RunAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const enqueueJob = `-- name: EnqueueJob :one
@@ -403,33 +407,52 @@ func (q *Queries) ExtendJob(ctx context.Context, arg ExtendJobParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
-const failJob = `-- name: FailJob :exec
-UPDATE jobs SET state = 'failed', finished_at = now(), last_error = $3, locked_until = NULL WHERE id = $1 AND locked_by = $2
+const failJob = `-- name: FailJob :execrows
+UPDATE jobs SET state = 'failed', finished_at = now(), last_error = $4, locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND run_at = $3
 `
 
 type FailJobParams struct {
 	ID        int64
 	LockedBy  string
+	RunAt     time.Time
 	LastError string
 }
 
-func (q *Queries) FailJob(ctx context.Context, arg FailJobParams) error {
-	_, err := q.db.Exec(ctx, failJob, arg.ID, arg.LockedBy, arg.LastError)
-	return err
+func (q *Queries) FailJob(ctx context.Context, arg FailJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failJob,
+		arg.ID,
+		arg.LockedBy,
+		arg.RunAt,
+		arg.LastError,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const finishJob = `-- name: FinishJob :exec
-UPDATE jobs SET state = 'done', finished_at = now(), last_error = '', locked_until = NULL WHERE id = $1 AND locked_by = $2
+const finishJob = `-- name: FinishJob :execrows
+UPDATE jobs SET state = 'done', finished_at = now(), last_error = '', locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND run_at = $3
 `
 
 type FinishJobParams struct {
 	ID       int64
 	LockedBy string
+	RunAt    time.Time
 }
 
-func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) error {
-	_, err := q.db.Exec(ctx, finishJob, arg.ID, arg.LockedBy)
-	return err
+// How a run ended is written only while the row's time is the one the run
+// was claimed at (run_at, as claimed). A job enqueued again under its key
+// while it runs has a new time and payload: no row is ended then, and
+// ReopenJob has it wait for that time.
+func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishJob, arg.ID, arg.LockedBy, arg.RunAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const jobCounts = `-- name: JobCounts :many
@@ -785,6 +808,26 @@ func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) error {
 	return err
 }
 
+const reopenJob = `-- name: ReopenJob :execrows
+UPDATE jobs SET state = 'pending', attempts = 0, last_error = '', locked_by = '', locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND state = 'running'
+`
+
+type ReopenJobParams struct {
+	ID       int64
+	LockedBy string
+}
+
+// A job enqueued again while it ran: waiting for the time it was then
+// given, as a new one.
+func (q *Queries) ReopenJob(ctx context.Context, arg ReopenJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenJob, arg.ID, arg.LockedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const requeueJob = `-- name: RequeueJob :execrows
 UPDATE jobs SET state = 'pending', run_at = now(), attempts = 0, last_error = '' WHERE id = $1 AND state = 'failed'
 `
@@ -797,25 +840,31 @@ func (q *Queries) RequeueJob(ctx context.Context, id int64) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const retryJob = `-- name: RetryJob :exec
-UPDATE jobs SET state = 'pending', run_at = $3, last_error = $4, locked_until = NULL WHERE id = $1 AND locked_by = $2
+const retryJob = `-- name: RetryJob :execrows
+UPDATE jobs SET state = 'pending', run_at = $4::timestamptz, last_error = $5, locked_until = NULL
+WHERE id = $1 AND locked_by = $2 AND run_at = $3
 `
 
 type RetryJobParams struct {
 	ID        int64
 	LockedBy  string
 	RunAt     time.Time
+	Next      time.Time
 	LastError string
 }
 
-func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) error {
-	_, err := q.db.Exec(ctx, retryJob,
+func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retryJob,
 		arg.ID,
 		arg.LockedBy,
 		arg.RunAt,
+		arg.Next,
 		arg.LastError,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const runWaitingJobNow = `-- name: RunWaitingJobNow :execrows

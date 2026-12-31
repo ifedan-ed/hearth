@@ -11,6 +11,7 @@ import { useData } from '../../lib/data'
 import { when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Button, Empty, ErrorText, Loading, ask, toast, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import '../settings/settings.css'
 import './profilesigning.css'
 
@@ -25,11 +26,11 @@ const modes: { value: Mode; label: string }[] = [
 ]
 
 export function ProfileSigning() {
-  const { data, setData, error } = useData(() => api<View>('GET', '/admin/profile-signing'))
+  const { data, setData, error, reload } = useData(() => api<View>('GET', '/admin/profile-signing'))
   useUsable(data !== null || error !== null)
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
-  if (!data.configured) return <Empty icon="key" text="No signing service" />
+  if (!data.configured) return <Empty icon="key" text="No signing service"><NotSetUp text="Not set up on this server" settings="SIGNER_URL, SIGNER_SECRET_FILE" /></Empty>
   if (!data.reachable) {
     return (
       <div className="stack">

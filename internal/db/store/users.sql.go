@@ -591,8 +591,8 @@ SELECT id, username, display_name, kind FROM users
 WHERE disabled_at IS NULL
   AND (lower(username) = lower($1::text)
        OR lower(coalesce(email, '')) = lower($1::text)
-       OR (kind = 'user' AND (lower(username) LIKE lower($1::text) || '%'
-                              OR lower(display_name) LIKE '%' || lower($1::text) || '%')))
+       OR (kind = 'user' AND (starts_with(lower(username), lower($1::text))
+                              OR strpos(lower(display_name), lower($1::text)) > 0)))
 ORDER BY lower(username), id
 LIMIT $3 OFFSET $2
 `
@@ -639,7 +639,8 @@ func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]S
 }
 
 const setConfirmedEmail = `-- name: SetConfirmedEmail :execrows
-UPDATE users SET email = $1::text, updated_at = now() WHERE id = $2 AND kind = 'user'
+WITH links AS (DELETE FROM password_resets WHERE user_id = $2)
+UPDATE users SET email = $1::text, updated_at = now() WHERE users.id = $2 AND users.kind = 'user'
 `
 
 type SetConfirmedEmailParams struct {
@@ -649,6 +650,7 @@ type SetConfirmedEmailParams struct {
 
 // The address a member proved with the code mailed to it. Emailed codes
 // (email_code_at) stay on: the proof they need is the one just given.
+// The reset links mailed to the address before stop working.
 func (q *Queries) SetConfirmedEmail(ctx context.Context, arg SetConfirmedEmailParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setConfirmedEmail, arg.Email, arg.ID)
 	if err != nil {
@@ -658,7 +660,8 @@ func (q *Queries) SetConfirmedEmail(ctx context.Context, arg SetConfirmedEmailPa
 }
 
 const setPassword = `-- name: SetPassword :exec
-UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1
+WITH links AS (DELETE FROM password_resets WHERE user_id = $1)
+UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE users.id = $1
 `
 
 type SetPasswordParams struct {
@@ -666,6 +669,7 @@ type SetPasswordParams struct {
 	PasswordHash string
 }
 
+// A reset link still in a mailbox does not set another password later.
 func (q *Queries) SetPassword(ctx context.Context, arg SetPasswordParams) error {
 	_, err := q.db.Exec(ctx, setPassword, arg.ID, arg.PasswordHash)
 	return err
@@ -768,10 +772,11 @@ func (q *Queries) TouchLogin(ctx context.Context, id int64) error {
 }
 
 const updateOwnProfile = `-- name: UpdateOwnProfile :one
+WITH links AS (DELETE FROM password_resets WHERE user_id = $3 AND $2::bool)
 UPDATE users SET display_name = $1, updated_at = now(),
-    email = CASE WHEN $2::bool THEN NULL ELSE email END,
-    email_code_at = CASE WHEN $2::bool THEN NULL ELSE email_code_at END
-WHERE id = $3 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
+    email = CASE WHEN $2::bool THEN NULL ELSE users.email END,
+    email_code_at = CASE WHEN $2::bool THEN NULL ELSE users.email_code_at END
+WHERE users.id = $3 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
 `
 
 type UpdateOwnProfileParams struct {
@@ -783,6 +788,7 @@ type UpdateOwnProfileParams struct {
 // A person's own profile edit: the display name, and the address only
 // to take it away (clear). A new address is never written here: it is
 // confirmed first (SetConfirmedEmail; internal/auth emailchange.go).
+// An address taken away takes the reset links mailed to it along.
 func (q *Queries) UpdateOwnProfile(ctx context.Context, arg UpdateOwnProfileParams) (User, error) {
 	row := q.db.QueryRow(ctx, updateOwnProfile, arg.DisplayName, arg.Clear, arg.ID)
 	var i User
@@ -817,9 +823,11 @@ func (q *Queries) UpdateOwnProfile(ctx context.Context, arg UpdateOwnProfilePara
 }
 
 const updateProfile = `-- name: UpdateProfile :one
+WITH links AS (DELETE FROM password_resets r USING users u
+    WHERE r.user_id = $1 AND u.id = $1 AND lower(u.email) IS DISTINCT FROM lower($3))
 UPDATE users SET display_name = $2, email = $3, updated_at = now(),
-    email_code_at = CASE WHEN lower(email) IS DISTINCT FROM lower($3) THEN NULL ELSE email_code_at END
-WHERE id = $1 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
+    email_code_at = CASE WHEN lower(users.email) IS DISTINCT FROM lower($3) THEN NULL ELSE users.email_code_at END
+WHERE users.id = $1 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan, meeting_minutes
 `
 
 type UpdateProfileParams struct {
@@ -831,7 +839,8 @@ type UpdateProfileParams struct {
 // The trusted write of a name and address: an admin's tools and the
 // directory (SCIM), never a person's own request (UpdateOwnProfile).
 // A changed address is no longer proven for emailed codes
-// (email_code_at; docs/plans/organisations.md, O2).
+// (email_code_at; docs/plans/organisations.md, O2), and the reset links
+// mailed to the one before stop working.
 func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (User, error) {
 	row := q.db.QueryRow(ctx, updateProfile, arg.ID, arg.DisplayName, arg.Email)
 	var i User

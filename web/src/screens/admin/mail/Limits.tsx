@@ -8,6 +8,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Button, ErrorText, Field, Loading, toast, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 import { KeepDeleted } from './DeletedMail'
 
 type Limits = Schemas['MailLimits']
@@ -39,7 +40,7 @@ export function Limits() {
     await reload()
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data || !f) return <Loading />
   return (
     <div className="stack">

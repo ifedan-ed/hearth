@@ -12,6 +12,7 @@
 // ask the mail servers and the index together, and events and contacts
 // to their own groups: the same thing is never listed twice.
 import { api, type Schemas } from '../../api/client'
+import { currentBoot } from '../../lib/boot'
 import type { PageAsk, SearchContext, SearchPage, SearchResult } from '../../shell/modules'
 import { directory, pageQuery } from './remotes'
 import { iconOf, placeOf } from '../files/paths'
@@ -39,7 +40,8 @@ const notes: Record<string, string | undefined> = {
 // `only` (kind=... or without=...). Under three letters a word finds too
 // much by its beginning to be worth a request while the person types.
 async function ask(term: string, only: string, page: PageAsk): Promise<{ hits: Hit[]; next?: string; note?: string }> {
-  if (term.length < 3) return { hits: [] }
+  // (Guests are not offered it: the server refuses them.)
+  if (term.length < 3 || currentBoot()?.user?.kind === 'guest') return { hits: [] }
   const r = await api<Schemas['IndexSearchPage']>('GET', `/index/search?q=${encodeURIComponent(term)}&match=words&${only}${pageQuery(page)}`)
   return { hits: r.hits ?? [], next: r.next, note: notes[r.contents] }
 }

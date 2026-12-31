@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -67,7 +68,8 @@ type ShareEdit struct {
 
 // Share shares a board with a person, group or team (or changes the
 // rights of an entry already there). Someone with the share right but not
-// manage may only give what they have themselves.
+// manage may only give what they have themselves, and only to someone who
+// has no entry yet.
 func (s *Service) Share(ctx context.Context, a Actor, g Grant, e ShareEdit) (ACL, error) {
 	if e.Subject.Kind == "user" {
 		b, err := s.q.DeckBoard(ctx, g.Board)
@@ -90,6 +92,23 @@ func (s *Service) Share(ctx context.Context, a Actor, g Grant, e ShareEdit) (ACL
 		name, err := s.subjectName(ctx, q, e.Subject)
 		if err != nil {
 			return err
+		}
+		have, err := q.DeckACL(ctx, g.Board)
+		if err != nil {
+			return err
+		}
+		switch there := slices.ContainsFunc(have, func(r store.DeckACLRow) bool { return r.Kind == e.Subject.Kind && r.SubjectID == e.Subject.ID }); {
+		case there && !g.Perm.Manage:
+			return fault403("Only the board's managers change what someone may do on it")
+		case !there && e.Subject.Kind == "team":
+			// Only a team one belongs to, as in Files.
+			member, err := q.IsTeamMember(ctx, store.IsTeamMemberParams{TeamID: e.Subject.ID, UserID: a.ID})
+			if err != nil {
+				return err
+			}
+			if !member {
+				return ErrNoSubject
+			}
 		}
 		id, err := q.AddDeckACL(ctx, store.AddDeckACLParams{BoardID: g.Board, Kind: e.Subject.Kind, SubjectID: e.Subject.ID,
 			CanEdit: e.Edit, CanShare: e.Share, CanManage: e.Manage})

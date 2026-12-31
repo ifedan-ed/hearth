@@ -5,7 +5,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useData } from '../../lib/data'
 import { usePhone } from '../../lib/media'
-import { ask, Button, Empty, ErrorText, Field, IconButton, Loading, Switch, useAction } from '../../ui/ui'
+import { ask, Button, Empty, ErrorText, Field, IconButton, Switch, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { Head } from './DayPage'
 import { counted } from './Days'
 import { Editor } from './editors'
@@ -34,7 +35,7 @@ export default function Scores({ day }: { day: Day }) {
   const show = useAction(async () => {
     if (await ask('Show the names of the applicants and interviewers?', 'Show names', false)) setData(await iapi.scoring(day.id, { blind: false }))
   })
-  if (!data) return error ? <ErrorText error={error} /> : <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   const { criteria, blind } = data.scoring
   const rows = sorted(data.rows, sort)
   const press = (name: string) => setOpen((was) => {

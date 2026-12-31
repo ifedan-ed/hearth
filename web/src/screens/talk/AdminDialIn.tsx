@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Button, ErrorText, Field, IconButton, Loading, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 
 type DialNum = Schemas['TalkDialNumber']
 
@@ -26,7 +27,7 @@ export default function AdminDialIn() {
     await reload()
   })
   const change = (i: number, part: Partial<DialNum>) => setNumbers((ns) => ns.map((n, j) => (j === i ? { ...n, ...part } : n)))
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <section className="stack" aria-label="Phone dial-in">

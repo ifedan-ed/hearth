@@ -199,9 +199,6 @@ WHERE v.row_id = $1 ORDER BY v.version DESC;
 SELECT id, COALESCE(data ->> sqlc.arg(key)::text, '')::text AS title FROM tbl_rows
 WHERE table_id = sqlc.arg(table_id)::bigint AND id = ANY(sqlc.arg(ids)::bigint[]);
 
--- name: RowIDsOfTable :many
-SELECT id FROM tbl_rows WHERE table_id = $1 AND id = ANY(sqlc.arg(ids)::bigint[]);
-
 -- name: TableHasRowInScopes :one
 SELECT EXISTS (SELECT 1 FROM tbl_rows WHERE table_id = $1 AND scope_id = ANY(sqlc.arg(scopes)::bigint[]));
 

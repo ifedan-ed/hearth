@@ -18,6 +18,7 @@ import { AppFrame } from '../../ui/layout'
 import { NoAccess } from '../../shell/noaccess'
 import { useRows } from '../../ui/find'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { BackButton } from '../../ui/BackButton'
 import { Editor } from './Editor'
 import { fapi, formHref, type Brief, type Form, type Settings } from './fapi'
@@ -65,13 +66,13 @@ const mark = (id: number) => `hsl(${(id * 137) % 360} 55% 48%)`
 
 // Home lists one's forms as cards, newest change first.
 function Home() {
-  const { data, error } = useData(() => fapi.list(), [], 'forms:all')
+  const { data, error, reload } = useData(() => fapi.list(), [], 'forms:all')
   useUsable(data !== null || !!error)
   const [making, setMaking] = useState(false)
   const pages = useRows(data, (f) => f.title, 'Search forms')
   return (
     <Page title="Forms" action={<Button kind="primary" icon="plus" onClick={() => setMaking(true)}>New</Button>}>
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="forms" text="No forms" /> : (<>
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="forms" text="No forms" /> : (<>
         {pages.find}
         <ul className="forms-list" aria-label="Forms">
           {pages.rows.map((f) => {

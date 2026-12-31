@@ -9,7 +9,8 @@ import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
-import { Empty, ErrorText, Loading, toast } from '../../ui/ui'
+import { Empty, Loading, toast } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { Dot } from '../pim/collections'
 import { dayTitle, todayKey } from './tapi'
 
@@ -49,7 +50,7 @@ export function DeckCards() {
     }
   }
 
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={load} />
   if (!cards) return <Loading />
   if (!cards.length) return <Empty icon="deck" text="No cards due" />
   const today = todayKey()

@@ -337,6 +337,12 @@ func TestSyncAppEndpoints(t *testing.T) {
 	if a := want(t, e.do("GET", "/index.php/avatar/dan/64", "dan", s, "", nil), 200); !strings.HasPrefix(a.body, "\x89PNG") {
 		t.Fatal("avatar is not a PNG")
 	}
+	// Theirs also when another person's shown name holds their user name.
+	amy, _ := e.user("amy")
+	if _, err := e.app.Pool.Exec(context.Background(), "UPDATE users SET display_name = 'Amy Jordan' WHERE id = $1", amy.ID); err != nil {
+		t.Fatal(err)
+	}
+	want(t, e.do("GET", "/index.php/avatar/dan/64", "dan", s, "", nil), 200)
 	// Discovery leads to the DAV root, which wants an account.
 	want(t, e.do("GET", "/.well-known/caldav", "", "", "", nil), 401)
 }

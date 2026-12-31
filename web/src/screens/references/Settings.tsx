@@ -9,13 +9,14 @@ import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { Badge, Button, ErrorText, Loading, PasswordField, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import '../settings/settings.css'
 import './references.css'
 
 type Settings = Schemas['RefSettings']
 
 export function Personal() {
-  const { data, setData, error } = useData(() => api<Settings>('GET', '/me/references'))
+  const { data, setData, error, reload } = useData(() => api<Settings>('GET', '/me/references'))
   const [editing, setEditing] = useState(false)
   const [key, setKey] = useState('')
   useUsable(data !== null || error !== null)
@@ -25,7 +26,7 @@ export function Personal() {
     setKey('')
     toast(value ? 'Key saved' : 'Key removed')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack">

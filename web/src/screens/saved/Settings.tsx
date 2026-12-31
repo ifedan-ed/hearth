@@ -12,6 +12,7 @@ import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import { ask, Badge, Button, ErrorText, Field, Loading, PasswordField, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { kept, savedApi, type Offer, type Status, type Test } from './api'
 import './saved.css'
 
@@ -20,7 +21,7 @@ const nf = new Intl.NumberFormat()
 
 /** Personal connects the person's own archive. */
 export function Personal({ boot, setBoot }: ScreenProps) {
-  const { data, setData, error } = useData(() => savedApi.status())
+  const { data, setData, error, reload } = useData(() => savedApi.status())
   const [answer, setAnswer] = useState<Test | null>(null)
   useUsable(data !== null || error !== null)
   const test = useAction(async () => {
@@ -44,7 +45,7 @@ export function Personal({ boot, setBoot }: ScreenProps) {
     setBoot({ ...boot, savedPages: true })
     toast('Connected')
   }
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   if (!data.connected) return <Connect url={data.offeredUrl} onDone={connected} />
   return (
@@ -102,7 +103,7 @@ function Connect({ url: first, onDone, again }: { url: string; onDone: (st: Stat
 
 /** Admin sets the address suggested to everyone who connects. */
 export function Admin() {
-  const { data, setData, error } = useData(() => savedApi.offer())
+  const { data, setData, error, reload } = useData(() => savedApi.offer())
   const [draft, setDraft] = useState<Offer | null>(null)
   useUsable(data !== null || error !== null)
   const now = draft ?? data
@@ -111,7 +112,7 @@ export function Admin() {
     setDraft(null)
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!now) return <Loading />
   return (
     <SettingsGroup title="ArchiveBox">

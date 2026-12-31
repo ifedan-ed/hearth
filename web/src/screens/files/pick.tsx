@@ -9,6 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { arraySource, SelectBox, useSelection } from '../../ui/selection'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Loading } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { can, filesApi, P, reached, type Item } from './fapi'
 import { FileTile } from './FileIcon'
 import { folderWords, parent } from './paths'
@@ -21,6 +22,7 @@ export function useFolder(path: string) {
   const [items, setItems] = useState<Item[] | null>(null)
   const [writable, setWritable] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let gone = false
     setItems(null)
@@ -33,8 +35,8 @@ export function useFolder(path: string) {
       setError(null)
     }, (e) => !gone && setError(reached(e)))
     return () => { gone = true }
-  }, [path])
-  return { items, writable, error }
+  }, [path, tries])
+  return { items, writable, error, again: async () => { setError(null); setTries((n) => n + 1) } }
 }
 
 /** The path as buttons: Files, then each folder down to this one. */
@@ -101,7 +103,7 @@ export function Chooser({ accept, multiple, start, recent = lately, onPick, deta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inRecent])
   const [path, setPath] = useState(start ?? '/')
-  const { items, error } = useFolder(path)
+  const { items, error, again } = useFolder(path)
   const [q, setQ] = useState('')
   const found = useNameSearch(q, accept)
   const folders = !found.searching && !inRecent
@@ -149,9 +151,9 @@ export function Chooser({ accept, multiple, start, recent = lately, onPick, deta
           {folders && <Crumbs path={path} go={setPath} className="pick-crumbs" />}
         </div>
       )}
-      <ErrorText error={found.searching ? found.error : folders ? error : null} />
+      <ErrorText error={found.searching ? found.error : null} />
       <ul id={list} className="pick tiles" role="listbox" aria-label={found.searching ? 'Found' : inRecent ? 'Recent' : 'Files'} {...(multiple ? sel.listProps : {})} aria-multiselectable={!!multiple}>
-        {shown === null ? <li className="pick-line"><Loading /></li> : shown.length === 0 ? <li className="muted pick-line">{found.searching ? 'No matches' : inRecent ? 'No recent files' : 'Nothing to pick here'}</li> : shown.map((it) => {
+        {shown === null ? <li className="pick-line">{!found.searching && folders && error ? <NotNow error={error} retry={again} /> : <Loading />}</li> : shown.length === 0 ? <li className="muted pick-line">{found.searching ? 'No matches' : inRecent ? 'No recent files' : 'Nothing to pick here'}</li> : shown.map((it) => {
           if (it.isDir) return <li key={it.path} className="pick-dir"><button type="button" className="pick-row" onClick={() => setPath(it.path)}><Icon name="folder" size={20} /><span className="pick-name">{it.name}</span></button></li>
           if (!multiple) {
             return <li key={it.path} className="pick-file"><button type="button" className="tile" role="option" aria-selected={false} onClick={() => onPick([it])}><FileTile item={it} sub={sub(it)} /></button></li>

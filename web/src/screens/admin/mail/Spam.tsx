@@ -6,6 +6,7 @@ import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { useRows } from '../../../ui/find'
 import { Button, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 
 type Control = Schemas['SpamControl']
 
@@ -16,7 +17,7 @@ const STRENGTHS: { id: Control['strength']; title: string }[] = [
 export function Spam() {
   const { data, error, reload } = useData(() => api<Control>('GET', '/admin/mail/spam'))
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack mailadm-spam">

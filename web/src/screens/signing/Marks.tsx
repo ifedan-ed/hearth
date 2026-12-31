@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import { ask, Badge, Button, Dialog, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, IconButton, Page, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { Maker, type Made } from './Maker'
 import { base64Of, markURL, sapi, type Mark } from './sapi'
 
@@ -19,8 +20,8 @@ export default function Marks() {
   const group = (role: 'signature' | 'initials') => (data ?? []).filter((m) => m.role === role)
   return (
     <Page title="My signatures" action={<Button kind="primary" icon="plus" onClick={() => setAdding('signature')}>Add a signature</Button>}>
-      <ErrorText error={error || act.error} />
-      {!data && !error && <Loading />}
+      <ErrorText error={(data && error) || act.error} />
+      {!data && <Waiting error={error} retry={reload} />}
       {data && (['signature', 'initials'] as const).map((role) => (
         <section key={role} className="stack sign-marks-section">
           <div className="row between">

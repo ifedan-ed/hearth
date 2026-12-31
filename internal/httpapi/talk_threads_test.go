@@ -42,6 +42,39 @@ func roomIn(t *testing.T, tk *talker, room int64) map[string]any {
 	return nil
 }
 
+// TestTalkScheduledLeavesUnread: a message goes at its time while its sender
+// is away; what the others wrote meanwhile is still unread to them.
+func TestTalkScheduledLeavesUnread(t *testing.T) {
+	e := talkEnv(t)
+	a := newTalker(t, e, "alice")
+	b := newTalker(t, e, "bob")
+	room := createRoom(t, a, "group", "Later", b.p.User)
+	must(t, a.send(t, room, 1, "now", map[int64]string{a.p.User: a.p.Fingerprint(), b.p.User: b.p.Fingerprint()}), 200)
+	b.keys[roomKeyName(room, 1)] = a.keys[roomKeyName(room, 1)]
+	later := func(text string) {
+		t.Helper()
+		r := must(t, a.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/scheduled", room), map[string]any{"body": a.sealed(room, 1, 0, text), "at": time.Now()}), 200)
+		if got, err := e.app.Talk.Release(t.Context(), int64(r.body["id"].(float64))); err != nil || got.Outcome != talk.ReleasedSent {
+			t.Fatalf("release: %+v %v", got, err)
+		}
+	}
+	unread := func(want float64) {
+		t.Helper()
+		if got := roomIn(t, a, room)["unread"]; got != want {
+			t.Errorf("alice has %v unread, want %v", got, want)
+		}
+	}
+	later("good morning")
+	unread(0)
+	must(t, b.send(t, room, 1, "are you there?", nil), 200)
+	must(t, b.send(t, room, 1, "hello?", nil), 200)
+	unread(2)
+	later("good evening")
+	unread(2)
+	must(t, a.send(t, room, 1, "I am", nil), 200)
+	unread(0)
+}
+
 // TestTalkThreads: replies are the thread's, not the chat's (paged
 // apart, never the room's unread), the root shows its count, the people
 // in it see their unread there and in the Threads list, and are told

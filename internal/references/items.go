@@ -421,6 +421,9 @@ func (s *Service) insertMany(ctx context.Context, q *store.Queries, lib, by int6
 // Update changes a record's citation data and tags.
 func (s *Service) Update(ctx context.Context, a Actor, g Grant, id int64, ch Change) (Record, error) {
 	err := s.tx(ctx, func(q *store.Queries) error {
+		if err := q.LockRefItem(ctx, id); err != nil {
+			return err
+		}
 		row, err := q.RefItem(ctx, id)
 		if err != nil || row.LibraryID != g.Library {
 			return ErrNotFound
@@ -487,6 +490,9 @@ func (s *Service) rewrite(ctx context.Context, q *store.Queries, id int64, it cs
 
 // reindex derives a record's search text again (its notes changed).
 func (s *Service) reindex(ctx context.Context, q *store.Queries, id int64) error {
+	if err := q.LockRefItem(ctx, id); err != nil {
+		return err
+	}
 	row, err := q.RefItem(ctx, id)
 	if err != nil {
 		return err

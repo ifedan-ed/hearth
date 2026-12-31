@@ -203,8 +203,8 @@ RUN tar -xJf /tmp/typst.tar.xz -C /tmp && install -D -m 755 /tmp/typst-x86_64-un
 # scripts/fetch-restic.sh reads these two lines to fetch the same binary
 # for the tests.
 FROM rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8 AS restic
-ARG RESTIC_VERSION=0.19.1
-ARG RESTIC_SHA256=f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c
+ARG RESTIC_VERSION=0.20.0
+ARG RESTIC_SHA256=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
 ADD --checksum=sha256:${RESTIC_SHA256} https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2 /tmp/restic.bz2
 RUN bunzip2 /tmp/restic.bz2 && install -D -m 755 /tmp/restic /out/restic \
  && /out/restic version | grep -q "^restic ${RESTIC_VERSION} " && mkdir -p /out/work
@@ -276,7 +276,7 @@ COPY --from=ffmpeg /ffmpeg /ffmpeg
 # recognition helper needs (ONNX Runtime); every other program here is
 # static and runs on either. Debian 13, the release the Rust stages build
 # on, so the helper finds the glibc it was linked against.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=pdfengine /out/hearth-pdf /usr/local/bin/hearth-pdf
 COPY --from=imageops /out/hearth-image /usr/local/bin/hearth-image

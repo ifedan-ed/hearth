@@ -143,6 +143,11 @@ WHERE id = sqlc.arg(id);
 SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at, check_state, check_source, checked_at
 FROM ref_items WHERE id = $1;
 
+-- RefItem, held until the transaction ends, so that two changes at once
+-- each start from what the other left.
+-- name: LockRefItem :exec
+SELECT id FROM ref_items WHERE id = $1 FOR UPDATE;
+
 -- name: RefItemsByIDs :many
 SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items
 WHERE id = ANY(sqlc.arg(ids)::bigint[]);

@@ -77,6 +77,8 @@ type ContactSummary struct {
 	Org      string   `json:"org,omitempty"`
 	Groups   []string `json:"groups"`
 	HasPhoto bool     `json:"hasPhoto"`
+	// Also is what finds the contact besides what its row shows.
+	Also string `json:"also,omitempty" doc:"Its nickname and its other addresses and numbers, for a search"`
 }
 
 // typeOf reads a line's kind from its TYPE values.
@@ -214,6 +216,10 @@ func birthdayOf(l *vLine) string {
 	if i := strings.IndexByte(v, 'T'); i > 0 {
 		v = v[:i]
 	}
+	// An iPhone writes a birthday without a year as one in 1604, and says so.
+	if y := l.param("X-APPLE-OMIT-YEAR"); len(y) == 4 && strings.HasPrefix(v, y) {
+		v = "--" + strings.TrimPrefix(v[4:], "-")
+	}
 	switch {
 	case len(v) == 8 && allDigits(v): // 19900615
 		return v[:4] + "-" + v[4:6] + "-" + v[6:]
@@ -262,6 +268,18 @@ func summaryOf(c *vCardLines) ContactSummary {
 	if len(full.Phones) > 0 {
 		s.Phone = full.Phones[0].Value
 	}
+	also := []string{full.Nickname}
+	for i, e := range full.Emails {
+		if i > 0 {
+			also = append(also, e.Value)
+		}
+	}
+	for i, p := range full.Phones {
+		if i > 0 {
+			also = append(also, p.Value, digits(p.Value))
+		}
+	}
+	s.Also = strings.Join(nonEmpty(also), " ")
 	return s
 }
 
@@ -327,7 +345,9 @@ func applyContact(c *vCardLines, m Contact) {
 		keepSet(c, "N", []string{joinEsc(n, ";")})
 	}
 	c.setText("NICKNAME", m.Nickname)
-	if m.Org == "" && m.Department == "" {
+	if was := contactOf(c); was.Org == m.Org && was.Department == m.Department {
+		// As it was: units the form shows on one line stay apart.
+	} else if m.Org == "" && m.Department == "" {
 		c.set("ORG", nil)
 	} else {
 		parts := []string{m.Org}
@@ -433,6 +453,9 @@ func hasPref(l *vLine) bool {
 // setBirthday writes BDAY as the card's version spells it.
 func setBirthday(c *vCardLines, b, version string) {
 	b = strings.TrimSpace(b)
+	if b == birthdayOf(c.first("BDAY")) {
+		return // as it was, also one the form cannot show
+	}
 	if b == "" {
 		c.set("BDAY", nil)
 		return
@@ -447,6 +470,7 @@ func setBirthday(c *vCardLines, b, version string) {
 	keepSet(c, "BDAY", []string{v})
 	if l := c.first("BDAY"); l != nil {
 		l.setParam("VALUE")
+		l.setParam("X-APPLE-OMIT-YEAR")
 		if version == "4.0" {
 			l.setParam("VALUE", "date")
 		}

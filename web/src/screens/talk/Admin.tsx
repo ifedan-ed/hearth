@@ -5,10 +5,11 @@
 // (AdminSets.tsx) and the bots (bots/AdminBots.tsx), each of the last
 // three its own chunk.
 import { lazy, Suspense, useRef, useState } from 'react'
-import { api, csrfToken, type Schemas } from '../../api/client'
+import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Field, IconButton, Loading, Switch, ask, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import '../settings/settings.css'
 import './admin.css'
 
@@ -54,7 +55,8 @@ export default function TalkAdmin() {
     await api('DELETE', path)
     await reload()
   })
-  if (error) return <ErrorText error={error} />
+  if (error instanceof ApiError && error.code === 'talk_off') return <NotSetUp text="Talk is not set up on this server" settings="TALK" />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack">

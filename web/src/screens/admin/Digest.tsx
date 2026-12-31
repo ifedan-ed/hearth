@@ -6,7 +6,9 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
+import { Link } from '../../lib/router'
 import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import '../settings/settings.css'
 import './digest.css'
@@ -31,7 +33,7 @@ function zones(current: string): string[] {
 }
 
 export function Digest() {
-  const { data, setData, error } = useData(() => api<View>('GET', '/admin/digest'))
+  const { data, setData, error, reload } = useData(() => api<View>('GET', '/admin/digest'))
   const [form, setForm] = useState<Settings | null>(null)
   const [addresses, setAddresses] = useState('')
   useEffect(() => {
@@ -50,12 +52,12 @@ export function Digest() {
     const r = await api<{ sentTo: string }>('POST', '/admin/digest/preview')
     toast(`Sent to ${r.sentTo}`)
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data || !form) return <Loading />
   const set = (patch: Partial<Settings>) => setForm({ ...form, ...patch })
   return (
     <form className="stack digest-settings" onSubmit={(e) => void save.run(e)}>
-      {!data.mailEnabled && <p className="error-text">Mail is not set up on this server.</p>}
+      {!data.mailEnabled && <p className="error-text">Mail is not set up on this server. <Link href="/admin/mail-server">Mail server</Link></p>}
       <SettingsGroup label="Weekly summary settings">
         <SettingRow as="label" icon="send" title="Send the weekly summary">
           <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />

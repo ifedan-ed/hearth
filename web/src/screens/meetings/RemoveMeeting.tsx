@@ -13,6 +13,7 @@ import { forget } from '../../lib/seen'
 import { Link } from '../../lib/router'
 import { Icon, type IconName } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { capi, type Occ, type Scope } from '../calendar/capi'
 import { ScopeChoices } from '../calendar/Scope'
 import { bookingPage, has, mapi, type Detail, type Meeting } from './mapi'
@@ -36,7 +37,7 @@ async function inCalendar(m: Detail): Promise<Occ> {
 }
 
 function Ways({ m, onClose, onDone }: { m: Meeting | Detail } & Way) {
-  const { data: d, error } = useData<Detail>(async () => ('past' in m ? m : mapi.get(m.key)), [m.key])
+  const { data: d, error, reload } = useData<Detail>(async () => ('past' in m ? m : mapi.get(m.key)), [m.key])
   // The series whose times are asked about.
   const [series, setSeries] = useState<Occ | null>(null)
   const act = useAction(async (run: () => Promise<unknown>, said: string) => {
@@ -54,7 +55,7 @@ function Ways({ m, onClose, onDone }: { m: Meeting | Detail } & Way) {
     else await act.run(() => erase(occ, 'all'), 'Deleted')
   })
   const busy = act.busy || look.busy
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!d) return <Loading />
   const failed = <ErrorText error={act.error ?? look.error} />
   if (series) return <><ScopeChoices disabled={busy} done={(s) => void act.run(() => erase(series, s), 'Deleted')} />{failed}</>

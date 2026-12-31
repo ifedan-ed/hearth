@@ -22,5 +22,5 @@ export function ScannerBanner() {
     return () => offs.forEach((f) => f())
   }, [])
   if (!down) return null
-  return <Suspense fallback={null}><Notice /></Suspense>
+  return <Suspense fallback={null}><Notice onHide={() => setDown(false)} /></Suspense>
 }

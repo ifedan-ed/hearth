@@ -3,6 +3,7 @@ package notes
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -113,11 +114,10 @@ func (s *Service) SearchPage(ctx context.Context, u files.User, query string, li
 // word searched for when there is one.
 func snippet(body, query string) string {
 	words := wordRe.FindAllString(strings.ToLower(query), 3)
-	lower := strings.ToLower(body)
+	lines := strings.Split(body, "\n")
 	for _, w := range words {
-		if i := strings.Index(lower, w); i > 0 {
-			start := strings.LastIndexByte(body[:i], '\n') + 1
-			body = body[start:]
+		if i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(strings.ToLower(l), w) }); i >= 0 {
+			body = strings.Join(lines[i:], "\n")
 			break
 		}
 	}

@@ -46,7 +46,15 @@ func (f *remoteFile) request(ctx context.Context, method string, body io.Reader,
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	return f.client.Do(req)
+	client := f.client
+	if method != "PROPFIND" {
+		// The client's time limit covers the body too: a large file, or a
+		// slow line, takes longer. The caller's context ends it.
+		c := *client
+		c.Timeout = 0
+		client = &c
+	}
+	return client.Do(req)
 }
 
 type davProps struct {
@@ -126,8 +134,24 @@ func (f *remoteFile) Read(ctx context.Context, p string, offset, length int64) (
 		return nil, err
 	}
 	switch resp.StatusCode {
-	case http.StatusOK, http.StatusPartialContent:
+	case http.StatusPartialContent:
 		return resp.Body, nil
+	case http.StatusOK:
+		// The server gave the whole file, whatever part was asked for.
+		if _, err := io.CopyN(io.Discard, resp.Body, offset); err != nil {
+			resp.Body.Close()
+			if err == io.EOF {
+				return io.NopCloser(strings.NewReader("")), nil
+			}
+			return nil, err
+		}
+		if length < 0 {
+			return resp.Body, nil
+		}
+		return struct {
+			io.Reader
+			io.Closer
+		}{io.LimitReader(resp.Body, length), resp.Body}, nil
 	case http.StatusRequestedRangeNotSatisfiable:
 		resp.Body.Close()
 		return io.NopCloser(strings.NewReader("")), nil

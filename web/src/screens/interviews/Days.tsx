@@ -6,13 +6,14 @@ import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Button, Dialog, Empty, ErrorText, Field, Loading, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { addDays, browserZone, formatDay, today } from '../calendar/tz'
 import { iapi, type Brief } from './iapi'
 
 export type Adding = 'day' | 'season' | null
 
 export default function Days({ adding, onAdded }: { adding: Adding; onAdded: () => void }) {
-  const { data, error } = useData(() => Promise.all([iapi.days(), iapi.seasons()]), [], 'interviews:all')
+  const { data, error, reload } = useData(() => Promise.all([iapi.days(), iapi.seasons()]), [], 'interviews:all')
   useUsable(!!data || !!error)
   const now = today(browserZone())
   const [all, seasons] = data ?? [[], []]
@@ -23,7 +24,7 @@ export default function Days({ adding, onAdded }: { adding: Adding; onAdded: () 
   ].filter((g) => g.days.length)
   return (
     <>
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : !days.length && !seasons.length && <Empty icon="people" text="No interview days" />}
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : !days.length && !seasons.length && <Empty icon="people" text="No interview days" />}
       {seasons.length > 0 && (
         <section className="mtg-group" aria-label="Seasons">
           <h2>Seasons</h2>

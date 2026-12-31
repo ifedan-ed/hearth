@@ -19,6 +19,16 @@ import (
 
 const maxPart = 64 << 20
 
+// maxUnpacked is the most a document's parts may unpack to together, and
+// maxText the longest text made of one: a workbook may name one long string
+// in a million cells, and a small presentation hold a thousand slides of
+// blanks. Past maxUnpacked a document is not read, past maxText its text
+// ends there.
+const (
+	maxUnpacked = 1 << 30
+	maxText     = 64 << 20
+)
+
 var errNotOffice = errors.New("not a readable office document")
 
 // parts opens the zip.
@@ -26,6 +36,14 @@ func parts(data []byte) (*zip.Reader, error) {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, errNotOffice
+	}
+	left := uint64(maxUnpacked)
+	for _, f := range z.File {
+		// (archive/zip gives no more than an entry says it holds.)
+		if f.UncompressedSize64 > left {
+			return nil, errNotOffice
+		}
+		left -= f.UncompressedSize64
 	}
 	return z, nil
 }
@@ -198,6 +216,9 @@ func pptx(data []byte) (string, error) {
 			}
 		}
 		b.WriteByte('\n')
+		if b.Len() > maxText {
+			break
+		}
 	}
 	return b.String(), nil
 }
@@ -215,9 +236,16 @@ func xlsx(data []byte) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
+	left := maxText
 	for _, sh := range sheets {
 		b.WriteString("--- " + sh.Name + " ---\n")
 		for _, row := range sh.Rows {
+			for _, v := range row {
+				left -= len(v) + 1
+			}
+			if left < 0 {
+				return b.String(), nil
+			}
 			line := strings.Join(row, "\t")
 			if strings.TrimSpace(line) != "" {
 				b.WriteString(line + "\n")

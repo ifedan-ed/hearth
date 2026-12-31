@@ -7,6 +7,7 @@ import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { useRows } from '../../../ui/find'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, Loading, Switch, toast, useAction } from '../../../ui/ui'
+import { NotNow } from '../../../ui/waiting'
 
 /** The days offered when keeping is switched on. */
 const DAYS = 30
@@ -20,7 +21,7 @@ export function KeepDeleted() {
     await reload()
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <section className="stack mailadm-limits" aria-label="Deleted mail">
@@ -55,7 +56,7 @@ export function DeletedMail({ id, address, onClose }: { id: string; address: str
   return (
     <Dialog open title={`Deleted mail of ${address}`} onClose={onClose} page="back">
       <div className="stack">
-        {error ? <ErrorText error={error} /> : !data ? <Loading /> : list.length === 0 ? <Empty icon="trash" text="Nothing to put back" /> : (
+        {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : list.length === 0 ? <Empty icon="trash" text="Nothing to put back" /> : (
           <>
             <div className="mailadm-section-head">
               <h3>{data.total === 1 ? '1 message' : `${data.total} messages`}</h3>

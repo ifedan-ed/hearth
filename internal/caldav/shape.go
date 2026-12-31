@@ -85,7 +85,7 @@ func expand(cal *ical.Calendar, data string, zone *time.Location, from, to time.
 			}
 		}
 		if o.Recurring && !o.RecurrenceID.IsZero() {
-			c.Props.Set(timeProp(ical.PropRecurrenceID, o.RecurrenceID, o.AllDay))
+			c.Props.Set(timeProp(ical.PropRecurrenceID, o.RecurrenceID, o.DaySlot))
 		}
 		out.Children = append(out.Children, c)
 	}

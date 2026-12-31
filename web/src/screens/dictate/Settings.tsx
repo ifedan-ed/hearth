@@ -2,11 +2,12 @@
 // model (Settings, Dictate) and the admins' default model
 // (Administration, Dictate). The models are those LiteLLM offers for
 // speech to text (internal/dictate).
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { setDictateSettings, type Dictation } from '../../ui/dictate/settings'
 import { ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { NotNow, NotSetUp } from '../../ui/waiting'
 import './settings.css'
 
 type Models = Schemas['DictateModelsOutputBody']
@@ -23,7 +24,7 @@ export function Personal() {
     setDictateSettings(next)
   })
   const d = mine.data
-  if (mine.error) return <ErrorText error={mine.error} />
+  if (mine.error) return <NotNow error={mine.error} retry={mine.reload} />
   if (!d) return <Loading />
   if (!d.enabled) return <p className="muted">Dictate is not set up on this server.</p>
   return (
@@ -48,13 +49,14 @@ export function Personal() {
 
 /** Admin is the model everyone uses unless they chose another. */
 export function Admin() {
-  const { data, setData, error } = useData(() => api<Schemas['AdminModel']>('GET', '/admin/dictate'))
+  const { data, setData, error, reload } = useData(() => api<Schemas['AdminModel']>('GET', '/admin/dictate'))
   useUsable(data !== null || error !== null)
   const save = useAction(async (model: string) => {
     setData(await api<Schemas['AdminModel']>('PUT', '/admin/dictate', { model }))
     toast('Saved')
   })
-  if (error) return <ErrorText error={error} />
+  if (error instanceof ApiError && error.code === 'dictate_off') return <NotSetUp text="Dictate is not set up on this server" settings="LITELLM_URL, LITELLM_KEY_FILE" />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack dictate-settings">

@@ -9,9 +9,10 @@
 // Phones first: one column; while signing, the Sign button sits in a bar
 // at the bottom of the screen, so it is at hand under the document whose
 // fields show the adopted signature.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../../api/client'
 import { Badge, Button, Dialog, ErrorText, Field, Loading, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { Maker, type Made } from './Maker'
 import { NameDateSwitch, useNameDate } from './NameDate'
 import { PdfPages } from './PdfPages'
@@ -32,20 +33,21 @@ export default function SignLink({ token }: { token: string }) {
   // Name and date on the signature's box (NameDate.tsx).
   const [nameDate, setNameDate] = useNameDate()
 
+  const load = useCallback(() => sapi.view(token).then((v) => { setView(v); setError(null) }, setError), [token])
   useEffect(() => {
     document.title = 'Sign - Hearth Suite'
-    sapi.view(token).then(setView, setError)
-  }, [token])
+    void load()
+  }, [load])
 
   const sign = useAction(async () => {
-    const v = await sapi.signAs(token, { signature: base64Of(draft.mark!.png), source: draft.mark!.source, initials: draft.initials || undefined, values: draft.values, hideDetails: nameDate ? undefined : true })
+    const v = await sapi.signAs(token, { signature: base64Of(draft.mark!.png), source: draft.mark!.source, initials: draft.initials || undefined, values: draft.values, hideDetails: nameDate ? undefined : true, today: new Date().toLocaleDateString('sv') })
     setView(v)
     setVersion((n) => n + 1)
   })
 
   if (error) {
     const gone = error instanceof ApiError && error.status === 404
-    return <Shell><p className="error-text">{gone ? 'This signing link is not valid. Ask the sender for a new one.' : String((error as Error).message)}</p></Shell>
+    return <Shell>{gone ? <p className="error-text">This signing link is not valid. Ask the sender for a new one.</p> : <NotNow error={error} retry={load} />}</Shell>
   }
   if (!view) return <Shell><Loading /></Shell>
   const showDoc = ['consent', 'sign', 'waiting', 'signed', 'done'].includes(view.step)

@@ -64,6 +64,7 @@ func Workbook(data []byte) ([]Sheet, error) {
 	}
 	var out []Sheet
 	total := 0
+	read := map[string]bool{}
 	numberedParts := numbered(z, "xl/worksheets/sheet")
 	for i, s := range sheetRefs(wb) {
 		t, ok := targets[s.rel]
@@ -80,6 +81,12 @@ func Workbook(data []byte) ([]Sheet, error) {
 		case strings.HasPrefix(t, "/"):
 			name = strings.TrimPrefix(t, "/")
 		}
+		// A sheet has a part of its own; one part named by many sheets
+		// would be read as often as it is named.
+		if read[name] {
+			continue
+		}
+		read[name] = true
 		x, err := open(z, name)
 		if err != nil {
 			return nil, err

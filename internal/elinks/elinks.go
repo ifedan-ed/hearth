@@ -355,6 +355,22 @@ func (s *Service) live(ctx context.Context, token string) (store.E2eeLink, files
 	return r, files.User{ID: maker.ID, Username: maker.Username}, nil
 }
 
+// lent is where the linked item is for the link's maker, who must still
+// reach it and may still share it on (a share taken away or lowered, a
+// folder moved out of reach): otherwise the link is gone, as any other
+// link is (files.Standing).
+func (s *Service) lent(ctx context.Context, maker files.User, r store.E2eeLink) (string, error) {
+	perm, err := s.files.RightsOf(ctx, maker, r.EntryID)
+	if err != nil || !perm.Has(files.PermShare) {
+		return "", ErrGone
+	}
+	p, _, err := s.files.PathOfID(ctx, maker, r.EntryID)
+	if err != nil {
+		return "", ErrGone
+	}
+	return p, nil
+}
+
 // Peek is a link's LinkInfo for its page.
 func (s *Service) Peek(ctx context.Context, token string) (LinkInfo, error) {
 	r, _, err := s.live(ctx, token)
@@ -411,10 +427,8 @@ func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token string, proof
 	if try != nil {
 		try.Right(ctx)
 	}
-	// The maker still reaches the item (a share taken away, a folder
-	// moved out of reach): otherwise the link is gone.
-	if _, _, err := s.files.PathOfID(ctx, maker, r.EntryID); err != nil {
-		return Opened{}, ErrGone
+	if _, err := s.lent(ctx, maker, r); err != nil {
+		return Opened{}, err
 	}
 	return Opened{Info: LinkInfo{Token: r.Token, Dir: r.IsDir, HasPassword: r.Salt != nil, Salt: r.Salt, Download: r.Download, ExpiresAt: r.ExpiresAt},
 		Manifest: r.Manifest, Cookie: s.cookieValue(r)}, nil
@@ -454,9 +468,9 @@ func (s *Service) Read(ctx context.Context, token, cookie, rel string, ranger Ra
 			}
 		}
 	}
-	base, _, err := s.files.PathOfID(ctx, maker, r.EntryID)
+	base, err := s.lent(ctx, maker, r)
 	if err != nil {
-		return Item{}, false, ErrGone
+		return Item{}, false, err
 	}
 	p := base
 	if rel != "" {

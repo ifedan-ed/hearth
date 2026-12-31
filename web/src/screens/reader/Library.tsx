@@ -17,6 +17,7 @@ import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { useRows } from '../../ui/find'
 import { Button, Dialog, Empty, ErrorText, IconButton, Loading, Page, ask, useAction } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { readerApi, type LibraryItem, type Shelf } from './api'
@@ -80,8 +81,8 @@ function Library() {
   )
   return (
     <Page title="Library" action={kinds}>
-      <ErrorText error={error || forget.error} />
-      {!data && !error && <Loading />}
+      <ErrorText error={(data && error) || forget.error} />
+      {!data && <Waiting error={error} retry={reload} />}
       {data && all.length > 0 && (
         <form role="search" className="library-search" onSubmit={(e) => e.preventDefault()}>
           <input type="search" aria-label="Find in Library" placeholder="Find" value={q} onChange={(e) => narrow(() => setQ(e.target.value))} enterKeyHint="search" maxLength={200} />

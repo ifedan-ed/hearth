@@ -233,6 +233,9 @@ func startFits(start, due *time.Time) bool {
 func (s *Service) UpdateCard(ctx context.Context, a Actor, g Grant, id int64, e CardEdit) (Card, error) {
 	var c Card
 	err := s.tx(ctx, func(q *store.Queries) error {
+		if err := q.LockDeckCard(ctx, id); err != nil {
+			return err
+		}
 		cur, err := s.cardByID(ctx, q, id)
 		if err != nil {
 			return err

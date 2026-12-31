@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Button, ErrorText, Field, IconButton, Loading, Switch, ask, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 
 type Packs = Schemas['TalkAdminStickerSetsOutputBody']
 type Pack = Schemas['TalkAdminStickerSet']
@@ -44,7 +45,7 @@ export default function AdminSets() {
     await api('DELETE', `/admin/talk/sticker-sets/${p.id}`)
     await reload()
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <>

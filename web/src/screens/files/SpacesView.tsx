@@ -14,7 +14,8 @@ import { useUsable } from '../../lib/usable'
 import { useTitle } from '../../lib/title'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
-import { Button, Empty, ErrorText, IconButton, Loading } from '../../ui/ui'
+import { Button, Empty, IconButton, Loading } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { routeOf } from './paths'
 
 const NewSpace = lazy(() => import('../spaces/NewSpace'))
@@ -24,10 +25,10 @@ const roleName: Record<string, string> = { read: 'Can view', edit: 'Can edit', f
 export function SpacesView({ canCreate, setBoot }: { canCreate: boolean; setBoot: (b: Boot) => void }) {
   const [creating, setCreating] = useState(false)
   useTitle('Spaces')
-  const { data, error } = useData(() => api<{ spaces: Schemas['InFiles'][] }>('GET', '/spaces/in-files'))
+  const { data, error, reload } = useData(() => api<{ spaces: Schemas['InFiles'][] }>('GET', '/spaces/in-files'))
   useUsable(data !== null || !!error)
   let body
-  if (error) body = <ErrorText error={error} />
+  if (error) body = <NotNow error={error} retry={reload} />
   else if (!data) body = <Loading />
   else if (!data.spaces.length) body = (
     <Empty icon="spaces" text="No spaces yet">

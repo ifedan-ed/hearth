@@ -178,25 +178,28 @@ type BoardEdit struct {
 
 // UpdateBoard renames, recolours, archives or unarchives a board.
 func (s *Service) UpdateBoard(ctx context.Context, a Actor, g Grant, e BoardEdit) (Board, error) {
-	cur, err := s.q.DeckBoard(ctx, g.Board)
-	if err != nil {
-		return Board{}, err
-	}
-	t, c, arch := cur.Title, cur.Color, cur.Archived
-	if e.Title != nil {
-		if t, err = title(*e.Title, 100); err != nil {
-			return Board{}, err
+	err := s.tx(ctx, func(q *store.Queries) error {
+		if _, err := q.LockDeckBoard(ctx, g.Board); err != nil {
+			return err
 		}
-	}
-	if e.Color != nil {
-		if c, err = color(*e.Color); err != nil {
-			return Board{}, err
+		cur, err := q.DeckBoard(ctx, g.Board)
+		if err != nil {
+			return err
 		}
-	}
-	if e.Archived != nil {
-		arch = *e.Archived
-	}
-	err = s.tx(ctx, func(q *store.Queries) error {
+		t, c, arch := cur.Title, cur.Color, cur.Archived
+		if e.Title != nil {
+			if t, err = title(*e.Title, 100); err != nil {
+				return err
+			}
+		}
+		if e.Color != nil {
+			if c, err = color(*e.Color); err != nil {
+				return err
+			}
+		}
+		if e.Archived != nil {
+			arch = *e.Archived
+		}
 		if err := q.UpdateDeckBoard(ctx, store.UpdateDeckBoardParams{ID: g.Board, Title: t, Color: c, Archived: arch}); err != nil {
 			return err
 		}

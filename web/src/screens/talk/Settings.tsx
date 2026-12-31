@@ -8,6 +8,7 @@ import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { ErrorText, Loading, Switch, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { previewsOn, setPreviews } from './links'
 
 type Switches = Schemas['TalkSwitches']
@@ -20,7 +21,7 @@ export default function TalkSettings({ boot }: ScreenProps) {
     list.setData({ ...list.data!, me })
   })
   const [cards, setCards] = useState(previewsOn)
-  if (list.error) return <ErrorText error={list.error} />
+  if (list.error) return <NotNow error={list.error} retry={list.reload} />
   if (!list.data) return <Loading />
   const me = list.data.me
   const sw = me.switches

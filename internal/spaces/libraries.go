@@ -796,29 +796,36 @@ func (s *Service) editDoc(ctx context.Context, q *store.Queries, actor Actor, sp
 // else has it checked out, nor without checking out where the library
 // requires it).
 func (s *Service) SetValues(ctx context.Context, actor Actor, spaceID, id int64, path string, data map[string]any) (Doc, error) {
-	q := store.New(s.pool)
-	o, n, m, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Edit)
+	var o opened
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		// editDoc's row is held from here on: another change of the same
+		// file's values waits and starts from these.
+		var n files.Node
+		var m store.SpaceDocMetum
+		var err error
+		if o, n, m, err = s.editDoc(ctx, q, actor, spaceID, id, path, acl.Edit); err != nil {
+			return err
+		}
+		if err := checkoutAllows(o.lib, m, actor.ID); err != nil {
+			return err
+		}
+		have, err := libColumns(ctx, q, o.lib.ID)
+		if err != nil {
+			return err
+		}
+		old := map[string]any{}
+		_ = json.Unmarshal(m.Data, &old)
+		vals, err := tables.Check(ctx, q, have, func(table int64) tables.Open { return s.openList(actor, spaceID, table) }, data, old)
+		if err != nil {
+			return err
+		}
+		raw, _ := json.Marshal(vals)
+		return q.SetDocValues(ctx, store.SetDocValuesParams{FileID: n.ID, Data: raw})
+	})
 	if err != nil {
 		return Doc{}, err
 	}
-	if err := checkoutAllows(o.lib, m, actor.ID); err != nil {
-		return Doc{}, err
-	}
-	have, err := libColumns(ctx, q, o.lib.ID)
-	if err != nil {
-		return Doc{}, err
-	}
-	old := map[string]any{}
-	_ = json.Unmarshal(m.Data, &old)
-	vals, err := tables.Check(ctx, q, have, data, old)
-	if err != nil {
-		return Doc{}, err
-	}
-	raw, _ := json.Marshal(vals)
-	if err := q.SetDocValues(ctx, store.SetDocValuesParams{FileID: n.ID, Data: raw}); err != nil {
-		return Doc{}, err
-	}
-	return s.doc(ctx, q, o, path)
+	return s.doc(ctx, store.New(s.pool), o, path)
 }
 
 var (

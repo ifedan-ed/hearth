@@ -734,9 +734,10 @@ func TestSigningPlaceholders(t *testing.T) {
 	carol := map[string]any{"name": "Carol Coauthor", "email": "carol@example.org", "verify": "link"}
 
 	// Ann signs; the request then waits at the placeholder.
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly) // still today west of here
 	sign := func(c *client, tk string, values map[string]string) resp {
 		must(t, c.do("POST", "/api/v1/sign/"+tk+"/consent", nil), 200)
-		body := map[string]any{"source": "drawn", "signature": signaturePNG()}
+		body := map[string]any{"source": "drawn", "signature": signaturePNG(), "today": yesterday}
 		if values != nil {
 			body["values"] = values
 		}
@@ -813,6 +814,9 @@ func TestSigningPlaceholders(t *testing.T) {
 	r = must(t, oc.do("GET", fmt.Sprintf("/api/v1/signing/requests/%d", id), nil), 200)
 	if !strings.Contains(string(r.raw), `"value":"University of Ibadan"`) {
 		t.Error("Carol's answer was not kept")
+	}
+	if !strings.Contains(string(r.raw), `"value":"`+yesterday+`"`) {
+		t.Error("the date field has not the day where Carol is")
 	}
 }
 

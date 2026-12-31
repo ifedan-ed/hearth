@@ -8,5 +8,5 @@ export const tasks: HearthModule = {
   screen: lazyScreen(() => import('../screens/tasks/Tasks')),
   sections: [{ id: 'tasks', title: 'Tasks', icon: 'checkSquare', views: { files: inFiles('side', 20, 'Tasks'), overview: inOverview(60, 'Tasks'), today: inToday('mid', 10, 'ToDo') } }],
   // The default list new tasks go to (the Inbox unless another is chosen).
-  settings: [{ id: 'tasks', title: 'Tasks', icon: 'checkSquare', order: 72, component: lazyNamed(() => import('../screens/tasks/TaskSettings'), 'TaskSettings') }],
+  settings: [{ id: 'tasks', title: 'Tasks', icon: 'checkSquare', order: 72, component: lazyNamed(() => import('../screens/tasks/TaskSettings'), 'TaskSettings'), visible: (u) => u.kind !== 'guest' }],
 }

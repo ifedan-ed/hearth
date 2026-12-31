@@ -711,7 +711,7 @@ func (s *Service) importRows(ctx context.Context, tq *store.Queries, p importJob
 	for i := range targets {
 		targets[i].opts.decimalComma, targets[i].opts.loc = im.DecimalComma, loc
 	}
-	check := &checker{q: tq, cols: have}
+	check := &checker{q: tq, cols: have, look: s.asWriter(a)}
 	rows := int(im.Total - from)
 	imported, skipped, done := 0, 0, 0
 	var afters []func()

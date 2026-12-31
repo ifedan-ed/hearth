@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -440,6 +441,11 @@ func (s *Service) PutPart(ctx context.Context, u User, id string, n int, off int
 	}
 	if err := planned(now.recs, n, off, size); err != nil {
 		return err
+	}
+	// Recorded meanwhile by the same chunk sent again: left alone, since a
+	// finish that lists the records while one is replaced can miss it.
+	if slices.ContainsFunc(now.recs, func(h chunkRec) bool { return h.n == n }) {
+		return nil
 	}
 	_, err = s.primary.Write(ctx, uploadDir(u.ID, id)+"/"+partName(n, off, size, up.Staged), bytes.NewReader(nil), 0)
 	return mapStorageErr(err)

@@ -649,7 +649,9 @@ What the directory can do:
   member's account with the same address taken over), change, switch off
   and on (`active`), and delete. Deleting switches the account off and
   forgets the link; its files stay until an admin deletes the account.
-  Admins' and guests' accounts are never taken over.
+  Admins' and guests' accounts are never taken over. An account that you
+  make an admin later stays on and keeps its address, whatever the
+  directory sends; its name still follows the directory.
 - Groups: create (or take over an admin's group with the same name),
   rename, add and remove members, and delete. Members added by SCIM are
   plain members, never group admins.

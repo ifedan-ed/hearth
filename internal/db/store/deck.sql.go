@@ -1983,6 +1983,17 @@ func (q *Queries) LockDeckBoard(ctx context.Context, id int64) (int64, error) {
 	return id, err
 }
 
+const lockDeckCard = `-- name: LockDeckCard :exec
+SELECT id FROM deck_cards WHERE id = $1 FOR UPDATE
+`
+
+// A card held until the transaction ends, so that two changes at once
+// each start from what the other left.
+func (q *Queries) LockDeckCard(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockDeckCard, id)
+	return err
+}
+
 const lockDeckStack = `-- name: LockDeckStack :one
 SELECT id FROM deck_stacks WHERE id = $1 FOR UPDATE
 `

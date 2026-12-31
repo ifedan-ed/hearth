@@ -639,9 +639,9 @@ function MoveDialog({ open, onClose, doc, folder, onMove }: { open: boolean; onC
 // (modules/files.ts, contents), given the file as Files has it.
 function ArchiveContents({ doc, onChanged }: { doc: Doc; onChanged: () => void }) {
   const registry = useRegistry()
-  const { data, error } = useData(() => steady(() => filesApi.byId(doc.id)), [doc.id, doc.etag])
+  const { data, error, reload } = useData(() => steady(() => filesApi.byId(doc.id)), [doc.id, doc.etag])
   const Contents = data && registry.modules.flatMap((m) => m.fileActions?.details ?? []).find((d) => d.id === 'contents')?.component
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   return Contents ? <Suspense fallback={<Loading />}><Contents item={data} onChanged={onChanged} /></Suspense> : <Loading />
 }
 
@@ -656,7 +656,7 @@ function Versions({ base, doc, onChanged }: { base: string; doc: Doc; onChanged:
     await reload()
     onChanged()
   })
-  if (error) return <ErrorText error={error} />
+  if (error) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack">
@@ -679,11 +679,11 @@ const statusName: Record<string, string> = { pending: 'Waiting', approved: 'Appr
 
 // Approvals lists the file's approvals and sign-offs, and asks for one.
 function Approvals({ space, doc, onAsk, edit }: { space: number; doc: Doc; onAsk: () => void; edit: boolean }) {
-  const { data, error } = useData(() => api<{ approvals: Approval[] }>('GET', `/spaces/${space}/approvals?target=file&object=${doc.id}`), [space, doc])
+  const { data, error, reload } = useData(() => api<{ approvals: Approval[] }>('GET', `/spaces/${space}/approvals?target=file&object=${doc.id}`), [space, doc])
   return (
     <div className="stack">
       {edit && <div><Button icon="send" onClick={onAsk}>Request sign-off</Button></div>}
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.approvals.length === 0 ? <p className="muted">No approvals</p> : (
+      {error ? <NotNow error={error} retry={reload} /> : !data ? <Loading /> : data.approvals.length === 0 ? <p className="muted">No approvals</p> : (
         <ul className="lib-rows" aria-label="Approvals">
           {data.approvals.map((a) => (
             <li key={a.id}>

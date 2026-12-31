@@ -85,6 +85,18 @@ func TestGroup(t *testing.T) {
 	}
 }
 
+// Outside a container the process's own figure stands in for the cgroup's.
+func TestResident(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "self"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "self"), "status", "Name:\thearth\nVmRSS:\t  146000 kB\nThreads:\t9\n")
+	if n := ReadResident(dir); n != 146000<<10 {
+		t.Fatalf("resident %d", n)
+	}
+}
+
 func TestDisk(t *testing.T) {
 	total, free, err := ReadDisk(t.TempDir())
 	if err != nil || total == 0 || free > total {

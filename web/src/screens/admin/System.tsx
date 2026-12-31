@@ -9,7 +9,8 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Badge, ErrorText, Loading } from '../../ui/ui'
+import { Badge, ErrorText } from '../../ui/ui'
+import { Waiting } from '../../ui/waiting'
 import { Sparkline } from '../../ui/sparkline'
 import { size } from '../files/paths'
 import './system.css'
@@ -33,7 +34,7 @@ export function System() {
     document.addEventListener('visibilitychange', tick)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick) }
   }, [reload])
-  if (!data) return error ? <ErrorText error={error} /> : <Loading />
+  if (!data) return <Waiting error={error} retry={reload} />
   return (
     <div className="stack sys">
       <div className="sys-head">
