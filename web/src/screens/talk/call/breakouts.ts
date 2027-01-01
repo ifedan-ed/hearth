@@ -145,7 +145,7 @@ function apply(plan: Breakouts) {
   // At the timer's end the plan is read again: Hearth closes the rooms for
   // the first device that asks after it.
   if (plan.open && plan.endsAt) timer = setTimeout(() => void refresh(), Math.max(0, Date.parse(plan.endsAt) - Date.now()) + 500)
-  void go(target(plan))
+  void go(() => target(state.plan ?? plan))
 }
 
 // target is the room this tab should be in: a person's own; for a host,
@@ -156,10 +156,13 @@ function target(plan: Breakouts): number {
   return plan.room
 }
 
-// go moves this tab into room n of the call, unless it is there.
-async function go(n: number) {
+// go moves this tab into a room of the call, unless it is there. A plan's
+// room is worked out once the move under way is over: before, a host on the
+// way back would still be in the room they left, and be taken there again.
+async function go(to: number | (() => number)) {
   const by = live.breakoutWay()
-  await moving
+  while (moving) await moving
+  const n = typeof to === 'number' ? to : to()
   if (by !== live.breakoutWay() || (live.getLive()?.part ?? 0) === n || !live.getLive()) return
   const current = currentRoom()
   moving = (async () => {

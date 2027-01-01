@@ -19,6 +19,20 @@ let chrome: Browser
 test.beforeAll(async () => {
   chrome = await chromium.launch({ args: chromeArgs })
 })
+// holdJoins holds a page's moves between rooms back until letGo, and keeps
+// the rooms they asked for.
+async function holdJoins(p: Page) {
+  const rooms: number[] = []
+  let letGo = () => {}
+  const held = new Promise<void>((ok) => { letGo = ok })
+  await p.route('**/breakouts/join', async (r) => {
+    rooms.push(r.request().postDataJSON().room)
+    await held
+    await r.continue()
+  })
+  return { rooms, letGo: () => letGo(), done: () => p.unroute('**/breakouts/join') }
+}
+
 test.afterAll(async () => {
   await chrome?.close()
 })
@@ -169,14 +183,39 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
   await panel.locator('[data-room="2"]').getByRole('button', { name: 'Join' }).click()
   await expect.poll(() => lkRoom(ada), { timeout: 20_000 }).toBe(`${main}-r2`)
   await expect.poll(() => tilesOf(dan), { timeout: 20_000 }).toEqual([id.Ada, id.Dan].sort())
+  // A plan that comes while she is on her way (here the timer's, set while
+  // the join is held back) does not take her into Room 2 again.
+  const back = await holdJoins(ada)
   await panel.locator('[data-room="0"]').getByRole('button', { name: 'Return' }).click()
+  await expect.poll(() => back.rooms).toEqual([0])
+  const timed = ada.waitForResponse((r) => r.url().endsWith('/breakouts/timer'))
+  await panel.getByRole('button', { name: 'Set', exact: true }).click()
+  await (await timed).finished()
+  back.letGo()
   await expect.poll(() => lkRoom(ada), { timeout: 20_000 }).toBe(main)
+  await ada.waitForTimeout(2000)
+  expect(back.rooms).toEqual([0])
+  expect(await lkRoom(ada)).toBe(main)
+  await back.done()
 
   // Eve joins late: in the main room until the host places her in Room 2.
   await eve.getByRole('listitem').filter({ hasText: group }).click()
   await eve.getByRole('status', { name: 'Call going on' }).getByRole('button', { name: 'Join' }).click()
   await expect.poll(() => lkRoom(eve), { timeout: 20_000 }).toBe(main)
   await expect(panel.locator('[data-room="0"]')).toContainText(`Eve ${tag}`, { timeout: 20_000 })
+  // On her way to Room 2 she is placed in Room 1: the newer plan holds.
+  const moved = await holdJoins(eve)
+  await panel.getByLabel(`Room for Eve ${tag}`).selectOption({ label: 'Room 2' })
+  await expect.poll(() => moved.rooms, { timeout: 20_000 }).toEqual([2])
+  const newer = eve.waitForResponse(async (r) => r.request().method() === 'GET' && r.url().endsWith('/breakouts') && (await r.json()).room === 1)
+  await panel.getByLabel(`Room for Eve ${tag}`).selectOption({ label: 'Room 1' })
+  await newer
+  moved.letGo()
+  await expect.poll(() => lkRoom(eve), { timeout: 20_000 }).toBe(`${main}-r1`)
+  await eve.waitForTimeout(2000)
+  expect(moved.rooms).toEqual([2, 1])
+  expect(await lkRoom(eve)).toBe(`${main}-r1`)
+  await moved.done()
   await panel.getByLabel(`Room for Eve ${tag}`).selectOption({ label: 'Room 2' })
   await expect.poll(() => lkRoom(eve), { timeout: 20_000 }).toBe(`${main}-r2`)
 

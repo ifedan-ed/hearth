@@ -320,12 +320,62 @@ on every role. Check that the server supports
 Use an HTTPS host separate from Hearth. Keep signed API requests and
 browser session links out of the meeting server's logs too.
 
-For [Compose](#connecting-with-docker-compose), follow the same steps
-as for Zoom with `BIGBLUEBUTTON_URL` and `BIGBLUEBUTTON_SECRET_FILE`.
-Use a separate file such as `secrets/bigbluebutton-secret` and set
-the file setting to its mounted path. On
-[Kubernetes](#connecting-on-kubernetes), put `BIGBLUEBUTTON_URL` in
+### Preparing the BigBlueButton server
+
+BigBlueButton needs a server of its own: its installer takes the ports 80
+and 443. Look at its
+[requirements](https://docs.bigbluebutton.org/administration/install/#minimum-server-requirements)
+before you order one. Version 4.0 asks for Ubuntu 24.04, 8 processor cores
+and 16 GB of memory.
+
+1. Point a host name such as `class.example.org` at the server.
+2. Install BigBlueButton by
+   [its own guide](https://docs.bigbluebutton.org/administration/install/).
+   Hearth takes the place of Greenlight, so leave Greenlight out.
+3. If a firewall stands in front, open TCP 80 and 443, TCP and UDP 3478,
+   and UDP 16384 to 32768.
+4. On that server, check the installation and show its address and secret:
+
+   ```sh
+   sudo bbb-conf --check
+   sudo bbb-conf --secret
+   ```
+
+### Connecting Hearth to BigBlueButton
+
+`BIGBLUEBUTTON_URL` is the address without `/bigbluebutton/`. For
+[Compose](#connecting-with-docker-compose), put the secret alone in
+`secrets/bigbluebutton-secret`, with the same owner and permissions as the
+Zoom file there. Add the settings to the environment:
+
+```yaml
+BIGBLUEBUTTON_URL: https://class.example.org
+BIGBLUEBUTTON_SECRET_FILE: /run/hearth/bigbluebutton-secret
+```
+
+Append this entry to `services.hearth.volumes`:
+
+```yaml
+- type: bind
+  source: ./secrets/bigbluebutton-secret
+  target: /run/hearth/bigbluebutton-secret
+  read_only: true
+  bind:
+    create_host_path: false
+```
+
+Run `docker compose up -d`, then choose Test connection on the
+BigBlueButton card in Administration > Meetings. You can also enter both
+settings [on that page](#setting-up-a-service-on-this-page) instead.
+
+On [Kubernetes](#connecting-on-kubernetes), put `BIGBLUEBUTTON_URL` in
 `config` and `BIGBLUEBUTTON_SECRET_FILE` in `secrets.files`.
+
+To remove the connection, take the settings and the file out again and run
+`docker compose up -d`. Past meetings stay listed; see
+[what happens to the others](#setting-up-a-service-on-this-page).
+
+### Meetings with BigBlueButton
 
 With Talk enabled, choose BigBlueButton when creating a single event
 or a booking page. Hearth's lobby is the only wait: whoever is let in
