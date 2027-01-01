@@ -104,8 +104,7 @@ server with a proxy in front that can be told which of two addresses
 takes the requests (Nginx, with one `include`d file holding the
 upstream's `server` line):
 
-1. A second web container, the bridge (`hearth-bridge` in the Compose
-   file, profile `bridge`, port 8187), starts on the new release and is
+1. A second web container, the bridge, starts on the new release and is
    waited for until `/readyz` answers. It applies the release's
    migrations, which only ever add, so the old release goes on working
    on the new schema.
@@ -135,6 +134,13 @@ When a step fails the script stops where requests are still answered:
   the script with the previous release and `ROLLOVER_BRIDGE_SERVES=1`:
   it leaves that bridge in place, brings the first container back,
   moves the requests to it and only then stops the bridge.
+
+The example Compose file has no bridge; add one before the first such
+upgrade. It is a copy of the `hearth` service with a name of its own
+(`hearth-bridge`), the profile `bridge` so that it does not start by
+itself, `restart: "no"`, another port (`127.0.0.1:8187:8080`) and a
+`SCRATCH_DIR` of its own that the container may write to. If you set
+`INTERNAL_LISTEN`, leave it empty for the bridge.
 
 The script takes the deployment's own commands from its environment
 (how to start and stop the bridge, how to replace the first container,

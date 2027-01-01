@@ -674,7 +674,7 @@ Recording is off unless you turn it on. It needs plugNmeet's recorder
 beside the meeting server, which joins a room as a hidden browser and
 writes an MP4 there:
 
-1. Install [plugnmeet-recorder](https://www.plugnmeet.org/docs/installation/recorder)
+1. Install [plugnmeet-recorder](https://www.plugnmeet.org/docs/installation)
    with the same API key, secret and NATS settings as the server, and
    the server's `recording_files` folder as its storage. Give it its own
    shared memory (about 1 GB). Each recording running uses 1 to 2 CPU

@@ -69,8 +69,9 @@ How the code is written:
 ## Proposing a change
 
 1. Fork [ifedan-ed/hearth](https://github.com/ifedan-ed/hearth) and make a
-   branch from `main`. (`hearth-server` holds the files for installing
-   Hearth and is not where changes go.)
+   branch from `main`. The files for installing Hearth are in the same
+   repository, in `deploy` (the Compose example is `deploy/compose`);
+   [Installing](docs/manual/admin/install.md) explains them.
 2. One app or one fix in a proposal. Keep it up to date by rebasing on
    `main`, not by merging `main` into it.
 3. Write commit messages that say what changed and why. Leave out lines
