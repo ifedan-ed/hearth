@@ -40,7 +40,7 @@ func releasesDir(t *testing.T) (string, map[string][]byte, []byte) {
 		if strings.Contains(f, "1.2.0") {
 			version, build = "1.2.0", 8
 		}
-		entries = append(entries, fmt.Sprintf(`{"platform":%q,"version":%q,"build":%d,"commit":"abc1234","date":"2026-11-29T12:00:00Z","file":%q,"sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.maintainer.hearth"}`,
+		entries = append(entries, fmt.Sprintf(`{"platform":%q,"version":%q,"build":%d,"commit":"abc1234","date":"2026-11-29T12:00:00Z","file":%q,"sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.danvics.hearth"}`,
 			platform, version, build, f, hex.EncodeToString(sum[:]), len(builds[f])))
 	}
 	// Hearth Talk's first build, listed beside Hearth's with its own number.
@@ -50,14 +50,14 @@ func releasesDir(t *testing.T) (string, map[string][]byte, []byte) {
 		t.Fatal(err)
 	}
 	talkSum := sha256.Sum256(talk)
-	entries = append(entries, fmt.Sprintf(`{"app":"talk","platform":"ios","version":"0.1.0","build":1,"commit":"abc1234","date":"2026-12-03T12:00:00Z","file":"ios/talk-0.1.0-1.ipa","sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.maintainer.hearth.talk"}`,
+	entries = append(entries, fmt.Sprintf(`{"app":"talk","platform":"ios","version":"0.1.0","build":1,"commit":"abc1234","date":"2026-12-03T12:00:00Z","file":"ios/talk-0.1.0-1.ipa","sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.danvics.hearth.talk"}`,
 		hex.EncodeToString(talkSum[:]), len(talk)))
 	// A file beside the builds that the index does not list.
 	_ = os.WriteFile(filepath.Join(dir, "android", "unlisted.apk"), []byte("x"), 0o644)
 	if err := os.WriteFile(filepath.Join(dir, "index.json"), []byte(`{"schema":1,"releases":[`+strings.Join(entries, ",")+`]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	manifest := []byte(`{"schema":1,"platform":"android","package":"com.maintainer.hearth","version":"1.3.0","build":9,"file":"android/hearth-1.3.0-9.apk","sha256":"00","size":4096,"date":"2026-11-29T12:00:00Z"}`)
+	manifest := []byte(`{"schema":1,"platform":"android","package":"com.danvics.hearth","version":"1.3.0","build":9,"file":"android/hearth-1.3.0-9.apk","sha256":"00","size":4096,"date":"2026-11-29T12:00:00Z"}`)
 	_ = os.WriteFile(filepath.Join(dir, "update-android.json"), manifest, 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "update-android.json.sig"), []byte(base64.StdEncoding.EncodeToString(make([]byte, 64))+"\n"), 0o644)
 	return dir, builds, manifest
@@ -333,7 +333,7 @@ func TestAppReleasesInstall(t *testing.T) {
 	res, body := bareGet(t, plain)
 	ipaURL := strings.TrimSuffix(manifestURL, "manifest.plist") + "Hearth.ipa"
 	if res.StatusCode != 200 || !strings.Contains(string(body), "<string>"+ipaURL+"</string>") ||
-		!strings.Contains(string(body), "<string>com.maintainer.hearth</string>") || !strings.Contains(string(body), "<string>1.3.0</string>") {
+		!strings.Contains(string(body), "<string>com.danvics.hearth</string>") || !strings.Contains(string(body), "<string>1.3.0</string>") {
 		t.Fatalf("manifest.plist: %d %s", res.StatusCode, body)
 	}
 	res, body = bareGet(t, "http"+strings.TrimPrefix(ipaURL, "https"))
@@ -346,7 +346,7 @@ func TestAppReleasesInstall(t *testing.T) {
 	talkLink, _ := r.body["url"].(string)
 	talkManifest, _ := url.QueryUnescape(strings.TrimPrefix(talkLink, lead))
 	res, body = bareGet(t, "http"+strings.TrimPrefix(talkManifest, "https"))
-	if res.StatusCode != 200 || !strings.Contains(string(body), "<string>com.maintainer.hearth.talk</string>") || !strings.Contains(string(body), "<string>Hearth Talk</string>") {
+	if res.StatusCode != 200 || !strings.Contains(string(body), "<string>com.danvics.hearth.talk</string>") || !strings.Contains(string(body), "<string>Hearth Talk</string>") {
 		t.Fatalf("talk manifest.plist: %d %s", res.StatusCode, body)
 	}
 	must(t, app.do("POST", "/api/v1/apps/native/releases/ios/install-link", map[string]any{"build": 1}), 404)

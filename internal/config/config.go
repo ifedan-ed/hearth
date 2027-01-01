@@ -870,7 +870,7 @@ type Push struct {
 	// push service, sent to directly.
 	APNsKey, APNsKeyID, APNsTeamID, APNsTopic string
 	// PUSH_APNS_VOIP_TOPIC: Hearth Talk's VoIP topic (its bundle ID and
-	// ".voip", com.maintainer.hearth.talk.voip), which calls ring closed
+	// ".voip", com.danvics.hearth.talk.voip), which calls ring closed
 	// iPhones on; empty: calls ring only an open app. Needs the APNs key.
 	APNsVoIPTopic string
 	// PUSH_FCM_SERVICE_ACCOUNT_FILE: a Google service account's JSON key

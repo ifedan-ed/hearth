@@ -29,7 +29,7 @@ func TestPasskeyOriginsIncludeTheAndroidApp(t *testing.T) {
 			t.Errorf("%s refused: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"https://evil.example", "android:apk-key-hash:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "ios:bundle-id:com.maintainer.hearth"} {
+	for _, bad := range []string{"https://evil.example", "android:apk-key-hash:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "ios:bundle-id:com.danvics.hearth"} {
 		if err := verify(bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}

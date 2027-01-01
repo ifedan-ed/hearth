@@ -29,7 +29,7 @@ func fakeRelease(t *testing.T, dir, platform, version string, build int, body []
 	}
 	sum := sha256.Sum256(body)
 	return Release{Platform: platform, Version: version, Build: build, Commit: "abc1234", Date: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC),
-		File: file, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body)), BundleID: "com.maintainer.hearth"}
+		File: file, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body)), BundleID: "com.danvics.hearth"}
 }
 
 func writeIndex(t *testing.T, dir string, rs ...Release) {
@@ -209,7 +209,7 @@ func TestStoreRefusesLinkOut(t *testing.T) {
 func TestManifestExactBytes(t *testing.T) {
 	dir := t.TempDir()
 	// Odd spacing and key order on purpose: they must come back unchanged.
-	raw := []byte(`{"schema":1,"platform":"android", "package":"com.maintainer.hearth","version":"1.3.0","build":9,"file":"android/hearth-1.3.0-9.apk","sha256":"00","size":1,"date":"2026-11-29T12:00:00Z"}` + "\n")
+	raw := []byte(`{"schema":1,"platform":"android", "package":"com.danvics.hearth","version":"1.3.0","build":9,"file":"android/hearth-1.3.0-9.apk","sha256":"00","size":1,"date":"2026-11-29T12:00:00Z"}` + "\n")
 	sig := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 64))
 	if err := os.WriteFile(filepath.Join(dir, "update-android.json"), raw, 0o644); err != nil {
 		t.Fatal(err)
@@ -311,7 +311,7 @@ func TestInstallLinkAndPlist(t *testing.T) {
 	if err != nil || link != "itms-services://?action=download-manifest&url=https%3A%2F%2Fhearth.example%2Fapp-install%2Fa-b_c%2Fmanifest.plist" {
 		t.Fatalf("link %q %v", link, err)
 	}
-	p := Plist(Release{BundleID: "com.maintainer.hearth", Version: "1.3.0<&>"}, "https://h.example/app-install/t/Hearth.ipa?a=1&b=2", "Hearth")
+	p := Plist(Release{BundleID: "com.danvics.hearth", Version: "1.3.0<&>"}, "https://h.example/app-install/t/Hearth.ipa?a=1&b=2", "Hearth")
 	// It parses as XML and carries the escaped values back.
 	dec := xml.NewDecoder(bytes.NewReader(p))
 	var texts []string
@@ -328,7 +328,7 @@ func TestInstallLinkAndPlist(t *testing.T) {
 		}
 	}
 	joined := strings.Join(texts, "|")
-	for _, want := range []string{"software-package|url|https://h.example/app-install/t/Hearth.ipa?a=1&b=2", "bundle-identifier|com.maintainer.hearth", "bundle-version|1.3.0<&>", "title|Hearth"} {
+	for _, want := range []string{"software-package|url|https://h.example/app-install/t/Hearth.ipa?a=1&b=2", "bundle-identifier|com.danvics.hearth", "bundle-version|1.3.0<&>", "title|Hearth"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("plist lacks %q: %s", want, joined)
 		}
@@ -358,7 +358,7 @@ func TestStoreKeepsAppsApart(t *testing.T) {
 	s := New(dir)
 	hearth := fakeRelease(t, dir, IOS, "1.5.1", 14, []byte("hearth ipa"))
 	talk := fakeRelease(t, dir, IOS, "0.1.0", 1, []byte("talk ipa"))
-	talk.App, talk.BundleID, talk.File = AppTalk, "com.maintainer.hearth.talk", "ios/talk-0.1.0-1.ipa"
+	talk.App, talk.BundleID, talk.File = AppTalk, "com.danvics.hearth.talk", "ios/talk-0.1.0-1.ipa"
 	if err := os.WriteFile(filepath.Join(dir, talk.File), []byte("talk ipa"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestStoreKeepsAppsApart(t *testing.T) {
 	if r, err := s.Latest(AppHearth, IOS); err != nil || r.Build != 14 || r.App != AppHearth {
 		t.Fatalf("hearth latest %+v %v", r, err)
 	}
-	if r, err := s.Latest(AppTalk, IOS); err != nil || r.BundleID != "com.maintainer.hearth.talk" {
+	if r, err := s.Latest(AppTalk, IOS); err != nil || r.BundleID != "com.danvics.hearth.talk" {
 		t.Fatalf("talk latest %+v %v", r, err)
 	}
 	if _, err := s.Build(AppHearth, IOS, 1); !errors.Is(err, ErrNone) {

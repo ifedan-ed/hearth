@@ -215,7 +215,7 @@ func TestAppSigninCodeMisuse(t *testing.T) {
 	trip = askSignin(t, e, "hearth", "android")
 	r := must(t, trip.press(b, "/allow"), 200)
 	code = trip.answer(t, e, r, "intent://signin?").Get("code")
-	if !strings.HasSuffix(r.body["url"].(string), "#Intent;scheme=hearth;package=com.maintainer.hearth;end") {
+	if !strings.HasSuffix(r.body["url"].(string), "#Intent;scheme=hearth;package=com.danvics.hearth;end") {
 		t.Fatalf("Android's address names no package: %s", r.raw)
 	}
 	other := trip

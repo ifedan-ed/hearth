@@ -14,8 +14,8 @@ You can use Hearth on a phone or tablet in three ways:
 
 | App | Where to get it |
 | --- | --- |
-| Hearth for Android (Android 10 or later) | [Hearth Suite on Google Play](https://play.google.com/store/search?q=Hearth%20Suite&c=apps) |
-| Hearth Talk for Android (Android 10 or later), for chats and calls | [Hearth Talk on Google Play](https://play.google.com/store/search?q=Hearth%20Talk&c=apps) |
+| Hearth for Android (Android 10 or later) | [Hearth Suite on Google Play](https://play.google.com/store/apps/details?id=com.danvics.hearth) |
+| Hearth Talk for Android (Android 10 or later), for chats and calls | [Hearth Talk on Google Play](https://play.google.com/store/apps/details?id=com.danvics.hearth.talk) |
 | Hearth and Hearth Talk for iPhone and iPad (iOS 26 or later) | Not in the App Store yet; your administrator may have them for you |
 | Hearth for Windows, Mac and Linux, which syncs your files | In testing |
 | Phone sync apps | Work with Hearth for files ([how](#connecting-a-phone-sync-app)) |
@@ -29,7 +29,7 @@ You can use Hearth on a phone or tablet in three ways:
 ## Installing the Hearth app
 
 - Android: open
-  [Hearth Suite on Google Play](https://play.google.com/store/search?q=Hearth%20Suite&c=apps)
+  [Hearth Suite on Google Play](https://play.google.com/store/apps/details?id=com.danvics.hearth)
   and select Install. On the phone the app is called Hearth. Google Play
   also brings new versions.
 - iPhone and iPad: until the app is in the App Store, your administrator

@@ -35,11 +35,11 @@ func TestAppleAppSiteAssociation(t *testing.T) {
 	if err := json.Unmarshal(AppleAppSiteAssociation(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(doc.Webcredentials.Apps, " ") != "BCNM824X74.com.maintainer.hearth BCNM824X74.com.maintainer.hearth.talk" {
+	if strings.Join(doc.Webcredentials.Apps, " ") != "BCNM824X74.com.danvics.hearth BCNM824X74.com.danvics.hearth.talk" {
 		t.Fatalf("webcredentials: %+v", doc.Webcredentials)
 	}
-	if len(doc.Applinks.Details) != 2 || doc.Applinks.Details[0].AppIDs[0] != "BCNM824X74.com.maintainer.hearth" ||
-		doc.Applinks.Details[1].AppIDs[0] != "BCNM824X74.com.maintainer.hearth.talk" {
+	if len(doc.Applinks.Details) != 2 || doc.Applinks.Details[0].AppIDs[0] != "BCNM824X74.com.danvics.hearth" ||
+		doc.Applinks.Details[1].AppIDs[0] != "BCNM824X74.com.danvics.hearth.talk" {
 		t.Fatalf("applinks: %+v", doc.Applinks)
 	}
 	// A meeting's link opens Hearth Talk, never Hearth's app; Talk opens
@@ -109,7 +109,7 @@ func TestAssetLinks(t *testing.T) {
 	if len(doc) != 2 {
 		t.Fatalf("statements: %+v", doc)
 	}
-	for i, pkg := range []string{"com.maintainer.hearth", "com.maintainer.hearth.talk"} {
+	for i, pkg := range []string{"com.danvics.hearth", "com.danvics.hearth.talk"} {
 		d := doc[i]
 		if d.Target.Namespace != "android_app" || d.Target.Package != pkg ||
 			strings.Join(d.Target.Fingerprints, " ") != AndroidCertSHA256 {
@@ -205,8 +205,8 @@ func TestSigninReturn(t *testing.T) {
 	for _, c := range [][3]string{
 		{"hearth", IOS, "hearth://signin?" + query}, {"hearth", IPadOS, "hearth://signin?" + query}, {"hearth", MacOS, "hearth://signin?" + query},
 		{"talk", IOS, "hearthtalk://signin?" + query}, {"talk", IPadOS, "hearthtalk://signin?" + query},
-		{"hearth", Android, "intent://signin?" + query + "#Intent;scheme=hearth;package=com.maintainer.hearth;end"},
-		{"talk", Android, "intent://signin?" + query + "#Intent;scheme=hearthtalk;package=com.maintainer.hearth.talk;end"},
+		{"hearth", Android, "intent://signin?" + query + "#Intent;scheme=hearth;package=com.danvics.hearth;end"},
+		{"talk", Android, "intent://signin?" + query + "#Intent;scheme=hearthtalk;package=com.danvics.hearth.talk;end"},
 	} {
 		back, ok := SigninReturn(c[0], c[1])
 		if !ok || back(q) != c[2] {

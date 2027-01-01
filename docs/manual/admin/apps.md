@@ -394,7 +394,7 @@ curl -i https://hearth.example.org:8443/api/v1/apps/native
 ```
 
 The first must answer 200 with `application/json`, name
-`com.maintainer.hearth` and `com.maintainer.hearth.talk`, and not redirect. The
+`com.danvics.hearth` and `com.danvics.hearth.talk`, and not redirect. The
 second (with your port, if you use one) must have `"webSignin"` in it.
 
 ### Ports, sub-domains and reverse proxies
