@@ -38,6 +38,11 @@ file as deleted. Mount the disk and start it again. (Only if the files
 are truly gone and you want to go on without them: create an empty file
 of that name in the folder.) A bucket carries the same file.
 
+The disk must tell capital and small letters apart in file names, as the
+usual Linux disks do. The usual disk of a Mac does not: for it `a.txt`
+and `A.txt` are one file, while Hearth treats them as two. Do not keep
+Hearth's files on such a disk.
+
 Files are kept as plain files and folders under it:
 
 ```

@@ -24,7 +24,9 @@ For Hearth with the core services only, start with:
 
 - 2 processor cores and 4 GB of memory for Hearth, plus 2 GB for
   Postgres (the reference deployment gives Hearth 8 cores and 16 GB);
-- disk for the files, plus about 20% for versions and trash;
+- disk for the files, plus about 20% for versions and trash. It must tell
+  capital and small letters apart in file names, as the usual Linux disks
+  do ([Storage](storage.md));
 - Docker Engine 24 or later with the Compose plugin;
 - a domain name for Hearth and a reverse proxy that gets certificates
   for it (examples below).
