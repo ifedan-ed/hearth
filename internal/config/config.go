@@ -724,11 +724,6 @@ type Typst struct {
 // addresses and the rest are admin settings in the database,
 // internal/office).
 type Office struct {
-	// OFFICE_ENGINE_KEY: the secret the engine's server presents to
-	// Hearth's assistant gateway (its aiSettings provider key), at least 32
-	// characters; in the deploy's .env, as API keys are. Empty: the gateway
-	// refuses everything and the assistant cannot be used.
-	EngineKey string
 	// OFFICE_SHARED_DIR: the folder shared with the Hearth Office
 	// container, where Hearth writes the editor's theme files and the
 	// admins' extra fonts. Empty: neither is written.
@@ -997,12 +992,9 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	if c.AppReleasesDir = r.str("APP_RELEASES_DIR", ""); c.AppReleasesDir != "" && !strings.HasPrefix(c.AppReleasesDir, "/") {
 		r.fail("APP_RELEASES_DIR: an absolute path")
 	}
-	c.Office = Office{EngineKey: r.str("OFFICE_ENGINE_KEY", ""), SharedDir: r.str("OFFICE_SHARED_DIR", ""), LanguageToolURL: r.str("LANGUAGETOOL_URL", ""), JWTSecret: r.str("OFFICE_JWT_SECRET", "")}
+	c.Office = Office{SharedDir: r.str("OFFICE_SHARED_DIR", ""), LanguageToolURL: r.str("LANGUAGETOOL_URL", ""), JWTSecret: r.str("OFFICE_JWT_SECRET", "")}
 	if u := c.Office.LanguageToolURL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		r.fail("LANGUAGETOOL_URL: an http or https address")
-	}
-	if k := c.Office.EngineKey; k != "" && len(k) < 32 {
-		r.fail("OFFICE_ENGINE_KEY: at least 32 characters")
 	}
 	if k := c.Office.JWTSecret; k != "" && len(k) < 32 {
 		r.fail("OFFICE_JWT_SECRET: at least 32 characters")

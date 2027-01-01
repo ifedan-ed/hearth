@@ -21,9 +21,8 @@ import (
 )
 
 // Office (internal/office): opening documents, new documents and
-// templates, the admins' and each person's settings, fonts, the WOPI host
-// the engines call, and the gateway the editor's assistant reaches models
-// through. The WOPI routes carry the WOPI access level: the one check
+// templates, the admins' and each person's settings, fonts and the WOPI
+// host the engines call. The WOPI routes carry the WOPI access level: the one check
 // (office.Authorize, from the access middleware) runs before any of them.
 
 type officeOpenInput struct{ Body office.OpenRequest }
@@ -488,18 +487,6 @@ func (s *Server) registerOffice() {
 		Summary: "Remove a font"}, AdminFresh,
 		func(ctx context.Context, in *idPath) (*empty, error) {
 			return &empty{}, s.office.DeleteFont(ctx, in.ID)
-		})
-
-	// --- The assistant's gateway (the engine's /ai-proxy calls it) -------
-
-	register(s, huma.Operation{OperationID: "office-assistant", Method: http.MethodPost, Path: "/office/ai/v1/chat/completions", Tags: tags, Responses: stream,
-		Summary: "The editor's assistant: one chat completion through LiteLLM with the admins' model (engine key only)"}, Engine,
-		func(ctx context.Context, in *struct{ streamBody }) (*huma.StreamResponse, error) {
-			r, err := s.office.Assistant(ctx, in.body)
-			if err != nil {
-				return nil, err
-			}
-			return writeReply(r), nil
 		})
 
 	// --- Conversion to PDF's source (Hearth Office's server) --------------

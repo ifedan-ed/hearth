@@ -62,7 +62,7 @@ written as 64 hex characters or in base64. Make it once, at install. To
 create it, run:
 
 ```sh
-openssl rand -hex 32 > secrets/master.key
+(umask 077 && set -C && openssl rand -hex 32 > secrets/master.key)
 ```
 
 It seals every secret Hearth keeps in the database:
@@ -102,18 +102,17 @@ profile, archive jobs waiting with a password, and sync cursors (the
 apps read the folder again). Signed-in sessions and passwords are not
 touched.
 
-1. Make a new key file next to the old one, in the folder that is
-   mounted at `/run/hearth` (mount the folder rather than the single
-   file for this change):
+1. Make a new key file next to the old one, for Hearth's user:
 
    ```sh
-   openssl rand -hex 32 > secrets/master.key.new
+   (umask 077 && set -C && openssl rand -hex 32 > secrets/master.key.new)
+   sudo chown 65532:65532 secrets/master.key.new
    ```
 
-2. Stop Hearth:
+2. Stop Hearth, and `hearth-jobs` too if you run it:
 
    ```sh
-   docker compose stop hearth hearth-jobs
+   docker compose stop hearth
    ```
 
 3. Move the sealed secrets over to the new key, in a one-off container
@@ -121,6 +120,7 @@ touched.
 
    ```sh
    docker compose run --rm -T -e MASTER_KEY_FILE=/run/hearth/master.key.new \
+     -v "$PWD/secrets/master.key.new:/run/hearth/master.key.new:ro" \
      hearth crypt reseal --old-master-key-file /run/hearth/master.key
    ```
 
@@ -129,8 +129,14 @@ touched.
    value opens with neither key, it says where and exits with an error;
    the rest are moved all the same.
 
-4. Replace the old file with the new one (keep the old one apart until
-   you have checked), and start Hearth again.
+4. Replace the old file with the new one, and start Hearth again. Keep
+   the old one until you have checked, then delete it:
+
+   ```sh
+   sudo mv secrets/master.key secrets/master.key.old
+   sudo mv secrets/master.key.new secrets/master.key
+   docker compose up -d --wait
+   ```
 5. Update the master key copy in your backups.
 
 ## Giving one account or team folder a new key

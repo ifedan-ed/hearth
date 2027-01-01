@@ -70,16 +70,12 @@ type Deps struct {
 	Origin string
 	// LiteLLMURL and LiteLLMKey reach the model proxy for the editor's
 	// assistant; empty: the assistant cannot be switched on.
-	LiteLLMURL, LiteLLMKey string
+	LiteLLMURL string
 	// Assistant is the shared assistant settings (internal/copilot): the
 	// switch for the editor's assistant and the model it uses, set in
 	// Administration, Copilot, so the Copilot and the editor share one
 	// model. Nil: the editor's assistant is off.
 	Assistant AssistantSettings
-	// EngineKey is the secret the engine's server presents to Hearth's
-	// assistant gateway (the provider key in its aiSettings); empty: the
-	// gateway refuses everything.
-	EngineKey string
 	// Proofing: Hearth has a LanguageTool server (LANGUAGETOOL_URL), so
 	// the editor's Spelling and grammar add-in is started.
 	Proofing bool
@@ -113,9 +109,8 @@ type Service struct {
 	box     *secretbox.Box
 	signKey []byte
 	origin  string
-	llm     struct{ url, key string }
+	llmURL  string
 	ai      AssistantSettings
-	engKey  string
 	shared  string
 	// policy: the people's policies, for the sharing policy's watermark
 	// (SetPolicy; nil: none).
@@ -171,7 +166,7 @@ func New(d Deps) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{off: d.Off, q: store.New(d.Pool), pool: d.Pool, kv: d.KV, files: d.Files, shares: d.Shares, theming: d.Theming, box: box,
-		signKey: deriveKey(d.MasterKey, "office-wopi-tokens"), origin: d.Origin, engKey: d.EngineKey, shared: d.SharedDir, log: d.Log,
+		signKey: deriveKey(d.MasterKey, "office-wopi-tokens"), origin: d.Origin, shared: d.SharedDir, log: d.Log,
 		// Discovery and the engine's answers are small and local; a slow
 		// engine is a failing one.
 		http: &http.Client{Timeout: 15 * time.Second, Transport: telemetry.Transport("office", nil)}, setFor: 2 * time.Second, nowFunc: time.Now,
@@ -179,7 +174,7 @@ func New(d Deps) (*Service, error) {
 	if d.JWTSecret != "" {
 		s.jwtSecret = []byte(d.JWTSecret)
 	}
-	s.llm.url, s.llm.key = d.LiteLLMURL, d.LiteLLMKey
+	s.llmURL = d.LiteLLMURL
 	s.ai = d.Assistant
 	s.proofing = d.Proofing
 	return s, nil

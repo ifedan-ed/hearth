@@ -113,9 +113,6 @@ const (
 	// levelWOPI: an office engine's server, acting for one person on one
 	// file with the access token Hearth issued (internal/office).
 	levelWOPI
-	// levelEngine: an office engine's server presenting the engine key
-	// (the assistant's gateway).
-	levelEngine
 	// levelSignLink: whoever holds a signer's link (internal/signing),
 	// signed in or not.
 	levelSignLink
@@ -166,8 +163,6 @@ var (
 	// path, from an allowed address, with a good proof signature, for a
 	// person who may still open the file (office.Authorize).
 	WOPI = Access{name: "wopi", level: levelWOPI}
-	// Engine: an office engine's server with the engine key.
-	Engine = Access{name: "engine", level: levelEngine}
 	// MemberDevice: signed in by any means (the phone app too), not a
 	// guest.
 	MemberDevice = Access{name: "member-device", level: levelUser, members: true}
@@ -346,14 +341,6 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		return
 	case levelMailConsoleGate:
 		s.mailConsoleGateAccess(ctx, next)
-		return
-	case levelEngine:
-		presented, _ := strings.CutPrefix(ctx.Header("Authorization"), "Bearer ")
-		if s.office == nil || !s.office.EngineKeyOK(presented) {
-			s.writeErr(ctx, fault.Unauthorized)
-			return
-		}
-		next(ctx)
 		return
 	}
 

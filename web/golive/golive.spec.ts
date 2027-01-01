@@ -201,7 +201,7 @@ test('PDF: drawn on, saved and opened again', async ({ browser }, info) => {
   await shot(page, info, 'pdf-1-open')
   await tool(page, 'Draw')
   await drag(page, 1, [0.3, 0.5], [0.6, 0.55])
-  const saveBtn = page.getByRole('button', { name: 'Save' })
+  const saveBtn = page.getByRole('button', { name: 'Save', exact: true })
   await expect(saveBtn).toBeEnabled()
   await shot(page, info, 'pdf-2-drawn')
   await saveBtn.click()
@@ -336,7 +336,7 @@ test('Talk: encrypted messages both ways, a call started and ended', async ({ br
   const canEncrypt = await a.page.evaluate(() => 'RTCRtpScriptTransform' in window || ('RTCRtpSender' in window && 'createEncodedStreams' in RTCRtpSender.prototype))
   await a.page.getByRole('button', { name: 'Call', exact: true }).click()
   if (!canEncrypt) {
-    await expect(a.page.getByText('This browser cannot join encrypted calls')).toBeVisible()
+    await expect(a.page.getByText('This browser cannot make encrypted calls')).toBeVisible()
     await shot(a.page, info, 'talk-3-no-encrypted-calls')
     info.annotations.push({ type: 'not tested', description: 'the call: this browser engine has no encoded-media transforms' })
     console.log(`[${info.project.name}] call not tested: no encoded-media transforms in this engine`)

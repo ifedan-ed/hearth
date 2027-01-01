@@ -112,9 +112,7 @@ secrets:
     DATABASE_URL: {}
     VALKEY_URL: {}
     S3_ACCESS_KEY: {}
-    # Office: the key the engine presents to Hearth's assistant gateway,
-    # and the engine's JWT secret Hearth signs conversions with.
-    OFFICE_ENGINE_KEY: {secret: hearth-office, key: engine-key}
+    # Office: the engine's JWT secret Hearth signs conversions with.
     OFFICE_JWT_SECRET: {secret: hearth-office, key: jwt-secret}
     CALLS_LIVEKIT_SECRET: {secret: hearth-calls, key: api-secret}
     GIPHY_API_KEY: {}

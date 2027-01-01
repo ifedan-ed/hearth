@@ -473,7 +473,7 @@ func (s *Service) addins(ctx context.Context, person *store.User) (map[string]an
 	use(assistantGUID, signedIn && on && model != "")
 	use(referencesGUID, signedIn)
 	use(proofingGUID, signedIn && s.proofing)
-	use(speechGUID, signedIn && s.llm.url != "")
+	use(speechGUID, signedIn && s.llmURL != "")
 	if signedIn {
 		zot := map[string]any{"hearth": true}
 		if k := s.zoteroKey(ctx, person.ID); k != "" {

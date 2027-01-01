@@ -999,8 +999,8 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		a.Push.Mail(userID, account, mailItems(mails))
 	})
 	if a.Office, err = office.New(office.Deps{Off: slices.Contains(cfg.AppsOff, "office"), Pool: a.Pool, KV: a.KV, Files: a.Files, Shares: a.Shares, Theming: a.themes,
-		MasterKey: cfg.MasterKey, Origin: cfg.Origin(), LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, Assistant: a.Copilot,
-		EngineKey: cfg.Office.EngineKey, SharedDir: cfg.Office.SharedDir, Proofing: cfg.Office.LanguageToolURL != "", JWTSecret: cfg.Office.JWTSecret, Log: a.Log}); err != nil {
+		MasterKey: cfg.MasterKey, Origin: cfg.Origin(), LiteLLMURL: cfg.LiteLLM.URL, Assistant: a.Copilot,
+		SharedDir: cfg.Office.SharedDir, Proofing: cfg.Office.LanguageToolURL != "", JWTSecret: cfg.Office.JWTSecret, Log: a.Log}); err != nil {
 		return a, err
 	}
 	ownSwitches["office"] = a.Office

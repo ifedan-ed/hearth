@@ -1,0 +1,88 @@
+# Hearth installed on empty machines by the manual's own commands and used
+# in a browser (scripts/ci/full-install/run.sh): this commit with every
+# optional service, behind each proxy, from source and on Kubernetes, and
+# the last release updated to it and taken back. Run it before each
+# release; everything must pass.
+name: full install
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: The last published release, which is updated to this commit
+        type: string
+        required: true
+      image_run:
+        description: Take the image an earlier run of this workflow built (its number); empty builds it
+        type: string
+        default: ""
+      mail_run:
+        description: Take Hearth Mail from this run of its release workflow; empty takes the published one its guide names
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  IMAGE_RUN: ${{ inputs.image_run }}
+  MAIL_RUN: ${{ inputs.mail_run }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - if: inputs.image_run == ''
+        uses: actions/checkout@v5
+      - if: inputs.image_run == ''
+        name: Build, as install.md does
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          rev=$(scripts/ci/engine-commit.sh . HEAD:.engine/pdfcraft)
+          [ "$rev" = "$(cat pdf/ENGINE_REV)" ]
+          docker build --build-context pdfcraft-git=.git --build-arg REVISION=candidate -t ghcr.io/ifedan-ed/hearth:candidate .
+          docker save ghcr.io/ifedan-ed/hearth:candidate | zstd -T0 -3 > image.tar.zst
+      - if: inputs.image_run == ''
+        uses: actions/upload-artifact@v4
+        with: { name: image, path: image.tar.zst, retention-days: 2, compression-level: 0 }
+  install:
+    needs: image
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: [update, recording, restore, mail, extras, proxies, source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PARTS: ${{ matrix.parts }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+      - run: scripts/ci/full-install/fetch.sh
+      - run: cd scripts/ci/full-install && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.65.1 @playwright/test@1.65.1 && npx playwright install --with-deps chromium >/dev/null
+      - run: |
+          if [ "$PARTS" = update ]; then scripts/ci/full-install/run.sh '${{ inputs.from }}' candidate
+          else scripts/ci/full-install/run.sh candidate; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "install-${{ matrix.parts }}", path: .work/out, include-hidden-files: true, retention-days: 2 }
+  kubernetes:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+      - run: scripts/ci/full-install/fetch.sh
+      - name: A cluster of one machine
+        run: |
+          curl -fsSL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - --write-kubeconfig-mode 644 --disable traefik
+          docker save ghcr.io/ifedan-ed/hearth:candidate | sudo k3s ctr images import -
+      - run: KUBECONFIG=/etc/rancher/k3s/k3s.yaml HEARTH_IMAGE=ghcr.io/ifedan-ed/hearth:candidate scripts/test-kubernetes.sh

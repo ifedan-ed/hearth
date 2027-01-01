@@ -17,7 +17,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -731,74 +730,27 @@ func TestOfficeSettings(t *testing.T) {
 	}
 }
 
-// TestOfficeAssistantGateway: the engine's proxy reaches LiteLLM only
-// through Hearth, with the engine key, while the admins have the
-// assistant on, and with the admins' model.
-func TestOfficeAssistantGateway(t *testing.T) {
-	var mu sync.Mutex
-	var seen map[string]any
-	var auth string
+// TestOfficeAssistant: the editor's AI Tools start with the document
+// while the admins have the assistant on. The switch and the model are the
+// Copilot's settings, shown on the Office screen.
+func TestOfficeAssistant(t *testing.T) {
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/model/info" {
-			fmt.Fprint(w, `{"data":[{"model_name":"ds-deepseek-v4.1-flash","model_info":{"mode":"chat"}}]}`)
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		auth = r.Header.Get("Authorization")
-		_ = json.NewDecoder(r.Body).Decode(&seen)
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n")
+		fmt.Fprint(w, `{"data":[{"model_name":"ds-deepseek-v4.1-flash","model_info":{"mode":"chat"}}]}`)
 	}))
 	defer llm.Close()
 	o := newOfficeEnv(t, false, func(c *config.Config) {
 		c.LiteLLM = config.LiteLLM{URL: llm.URL, Key: "litellm-secret"}
-		c.Office.EngineKey = "engine-secret-of-at-least-32-characters"
 	})
-	call := func(key string) (int, string) {
-		req, _ := http.NewRequest("POST", o.base+"/api/v1/office/ai/v1/chat/completions", strings.NewReader(`{"model":"hearth-office-assistant","stream":true,"messages":[{"role":"user","content":"hello"}]}`))
-		if key != "" {
-			req.Header.Set("Authorization", "Bearer "+key)
-		}
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		b, _ := io.ReadAll(res.Body)
-		return res.StatusCode, string(b)
-	}
-	if s, _ := call(""); s != 401 {
-		t.Fatalf("no key: %d", s)
-	}
-	if s, _ := call("wrong"); s != 401 {
-		t.Fatalf("wrong key: %d", s)
-	}
-	if s, b := call("engine-secret-of-at-least-32-characters"); s != 403 || !strings.Contains(b, "switched off") {
-		t.Fatalf("assistant off: %d %s", s, b)
-	}
 	ctx := context.Background()
-	v, _ := o.app.Office.Admin(ctx)
-	if !v.Status.AssistantPossible {
-		t.Fatal("assistant not possible with LiteLLM and an engine key")
+	if v, _ := o.app.Office.Admin(ctx); !v.Status.AssistantPossible || v.Status.Assistant {
+		t.Fatalf("with LiteLLM, before the switch: %+v", v.Status)
 	}
-	// The switch and the model are the Copilot's settings, shared.
 	if _, err := o.app.Copilot.SetAdmin(ctx, copilot.CopilotAdmin{Enabled: true, Office: true, Model: "ds-deepseek-v4.1-flash"}); err != nil {
 		t.Fatal(err)
 	}
 	if v, _ := o.app.Office.Admin(ctx); !v.Status.Assistant || v.Status.AssistantModel != "ds-deepseek-v4.1-flash" {
 		t.Fatalf("the Office screen does not show the shared settings: %+v", v.Status)
 	}
-	s, b := call("engine-secret-of-at-least-32-characters")
-	if s != 200 || !strings.Contains(b, `"content":"hi"`) {
-		t.Fatalf("assistant on: %d %s", s, b)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if seen["model"] != "ds-deepseek-v4.1-flash" || auth != "Bearer litellm-secret" || seen["stream"] != true {
-		t.Fatalf("LiteLLM saw model %v, auth %q", seen["model"], auth)
-	}
-	// With the assistant on, the editor starts it; the open request says so.
 	o.user("alice", false, "user")
 	al := o.client()
 	must(t, al.signin("alice", pw), 200)

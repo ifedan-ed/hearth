@@ -220,7 +220,6 @@ Leave out that mount if you keep TURN off.
       hearth-livekit-valkey:
         condition: service_healthy
     mem_limit: 8g
-    cpus: 4
 
   hearth-livekit-valkey:
     image: valkey/valkey:9-alpine
@@ -418,7 +417,8 @@ and deletes the recorder's copy.
 One recording takes about one processor core and 0.7 GB of memory
 (measured with four people in the call), and between 0.5 and 1.4 GB of
 storage an hour. Waiting, the recorder uses about 30 MB of memory. Its
-image takes about 4 GB of disk.
+image takes about 4 GB of disk. The server needs at least 4 processor
+cores.
 
 1. On the server, make the shared folder. Hearth's user (65532) owns it
    and the recorder's group (0) can write in it:
@@ -479,8 +479,7 @@ image takes about 4 GB of disk.
   `hearth-livekit-valkey`. A LiveKit without the `redis` part in
   `livekit.yaml` cannot record.
 - The recorder needs no port opened.
-- Use the version `deploy/egress/Dockerfile` names for your Hearth
-  version.
+- Use the version the example compose file of your Hearth release has.
 
 ### Recording several calls at the same time
 
@@ -553,7 +552,7 @@ the compose profile `dialin`, so that they start only when named:
   hearth-dialin:
     image: hearth-dialin:local
     build:
-      context: https://github.com/ifedan-ed/hearth.git#main
+      context: https://github.com/ifedan-ed/hearth.git#${HEARTH_TAG}
       dockerfile: deploy/dialin/Dockerfile
     restart: unless-stopped
     network_mode: host

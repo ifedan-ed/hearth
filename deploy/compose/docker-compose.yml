@@ -168,7 +168,6 @@ services:
     depends_on:
       hearth-livekit-valkey: { condition: service_healthy }
     mem_limit: 8g
-    cpus: 4
 
   # LiveKit's rooms, apart from Hearth's Valkey: loopback only, nothing
   # on disk.
@@ -219,7 +218,7 @@ services:
   hearth-dialin:
     image: hearth-dialin:local
     build:
-      context: https://github.com/ifedan-ed/hearth.git#main
+      context: https://github.com/ifedan-ed/hearth.git#${HEARTH_TAG}
       dockerfile: deploy/dialin/Dockerfile
     restart: unless-stopped
     network_mode: host
@@ -236,6 +235,8 @@ services:
   # Records Talk's calls (docs/manual/admin/calls.md, "Recording calls").
   # Off unless the profile recorder is named with calls
   # (COMPOSE_PROFILES=calls,recorder). ./data/recordings must be made first.
+  # It needs a server with 4 processor cores: Docker does not start a
+  # service whose cpus is more than the server has.
   hearth-recorder:
     image: livekit/egress:v1.16.0
     restart: unless-stopped

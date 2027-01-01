@@ -46,7 +46,8 @@ when the profile `office` is named.
 
 If your compose file is older than that, copy the service, its two
 volumes and those two lines from
-[the current example](https://github.com/ifedan-ed/hearth/blob/main/deploy/compose/docker-compose.yml).
+your release's example,
+`https://raw.githubusercontent.com/ifedan-ed/hearth/<tag>/deploy/compose/docker-compose.yml`.
 
 `HEARTH_FRAME_ANCESTORS` is Hearth's address as people's browsers see it
 (`PUBLIC_URL`). The engine lets only that site show the editor in a

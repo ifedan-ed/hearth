@@ -152,39 +152,75 @@ Fix the signer, and the person selects Add again.
 ### Running the signer
 
 The signer runs as its own container, on a network that only Hearth's
-web process shares, and both read the same secret file.
+web process shares, and both read the same secret file. These steps use
+the folder and the compose file of the [quick
+start](quick-start.md#writing-the-compose-file).
 
-To build its image from Hearth's source, run:
+1. Build its image from the source of your Hearth release:
 
-```sh
-docker build -f deploy/signer/Dockerfile -t hearth-signer .
-```
+   ```sh
+   docker build -t hearth-signer -f deploy/signer/Dockerfile \
+     https://github.com/ifedan-ed/hearth.git#<tag>
+   ```
 
-Then add it to the compose file:
+2. Make the secret, readable by Hearth (65532) and the signer (65533)
+   only, and a folder for the certificate:
 
-```yaml
-  hearth-signer:
-    image: hearth-signer
-    environment:
-      SIGNER_DOMAIN: cloud.example.com
-      SIGNER_MAIL_HOST: mail.example.com
-      SIGNER_SECRET_FILE: /run/secrets/signer-secret
-      SIGNER_STATE_DIR: /state
-      SIGNER_CERT_FILE: /cert/fullchain.pem
-      SIGNER_KEY_FILE: /cert/privkey.pem
-    volumes:
-      - ./signer-cert:/cert:ro
-      - signer-state:/state
-    secrets: [signer-secret]
-    networks: [signing]
-    read_only: true
-    cap_drop: [ALL]
-```
+   ```sh
+   cd /srv/hearth
+   (umask 077 && set -C && openssl rand -hex 32 > secrets/signer-secret)
+   sudo chown 65532:65533 secrets/signer-secret
+   sudo chmod 440 secrets/signer-secret
+   mkdir -p signer-cert
+   ```
 
-In Hearth's web process, set [SIGNER_URL](configuration.md#signer_url)
-to `http://hearth-signer:8090` and
-[SIGNER_SECRET_FILE](configuration.md#signer_secret_file) to the same
-secret.
+   Put the certificate chain and its key in `signer-cert` as
+   `fullchain.pem` and `privkey.pem`, owned by 65533.
+
+3. Add the signer to the compose file, with your names:
+
+   ```yaml
+     hearth-signer:
+       image: hearth-signer
+       restart: unless-stopped
+       environment:
+         SIGNER_DOMAIN: hearth.example.org
+         SIGNER_MAIL_HOST: mail.example.org
+         SIGNER_SECRET_FILE: /run/secrets/signer-secret
+         SIGNER_STATE_DIR: /state
+         SIGNER_CERT_FILE: /cert/fullchain.pem
+         SIGNER_KEY_FILE: /cert/privkey.pem
+       volumes:
+         - ./signer-cert:/cert:ro
+         - ./secrets/signer-secret:/run/secrets/signer-secret:ro
+         - signer-state:/state
+       networks: [signing]
+       read_only: true
+       cap_drop: [ALL]
+   ```
+
+   Add `signer-state:` under `volumes` at the foot of the file, and under
+   `networks` there:
+
+   ```yaml
+     signing:
+       internal: true
+   ```
+
+4. In the `hearth` service, add `signing` to its networks (`networks:
+   [default, signing]` when it has none yet) and mount the secret:
+
+   ```yaml
+       volumes:
+         - ./secrets/signer-secret:/run/hearth/signer-secret:ro
+   ```
+
+5. Add to `x-hearth-environment`, then run `docker compose up -d --wait`:
+
+   ```yaml
+     SIGNER_URL: http://hearth-signer:8090
+     SIGNER_SECRET_FILE: /run/hearth/signer-secret
+   ```
 
 The signer's settings:
 

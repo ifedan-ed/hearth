@@ -119,8 +119,7 @@ and the extra callback path disappears.
 
 ### Resources
 
-From the Compose install's limits and its measurements
-(docs/performance.md, "Web and jobs apart"):
+From the Compose install's limits and its measurements:
 
 | | requests | limits | scratch volume | /tmp (emptyDir) |
 |---|---|---|---|---|
@@ -244,7 +243,7 @@ All outside the chart, referenced by address. The default egress ports
 | Jitsi Meet | `JITSI_URL`, optional `JITSI_APP_ID` | optional `JITSI_APP_SECRET_FILE` | 443 | HTTPS origin with its own host; the app id and secret for token authentication |
 | BigBlueButton | `BIGBLUEBUTTON_URL` | `BIGBLUEBUTTON_SECRET_FILE`, optional `BIGBLUEBUTTON_CA_FILE` | 443 | HTTPS origin with its own host. Omit the CA file for public trust. Add `BIGBLUEBUTTON_RECORDING: "true"` once the server makes videos of recordings, and `BIGBLUEBUTTON_JOIN_HOSTS` with the servers' names behind Scalelite |
 | SMTP (Hearth's own mail) | `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_TLS`, `MAIL_SMTP_USERNAME`, `MAIL_FROM`, `MAIL_FROM_NAME` | `MAIL_SMTP_PASSWORD_FILE` | 465, 587 | Invitations, shares, reminders |
-| Office engine | the engine's addresses are admin settings (`hearth office set`) | `OFFICE_ENGINE_KEY`, `OFFICE_JWT_SECRET` (env) | 80 or 443 | One replica, sticky (editing sessions in memory, its own database inside). It fetches documents from web over WOPI: allow it in `networkPolicy.extraIngressFrom`. See Known limitations |
+| Office engine | the engine's addresses are admin settings (`hearth office set`) | `OFFICE_JWT_SECRET` (env) | 80 or 443 | One replica, sticky (editing sessions in memory, its own database inside). It fetches documents from web over WOPI: allow it in `networkPolicy.extraIngressFrom`. See Known limitations |
 | ClamAV | `CLAMAV_ADDRESS`, `CLAMAV_TIMEOUT_SECONDS`, `CLAMAV_RETRY_SECONDS` | | 3310 | Signatures on a volume; about 1 GB, up to 5 GB scanning large photos |
 | LanguageTool | `LANGUAGETOOL_URL` | | 8010 | Stateless |
 | LibreTranslate | `LIBRETRANSLATE_URL` | | 5000 | Stateless |
@@ -295,7 +294,7 @@ assume one machine, and the restore guard's volume):
   are bounded by `caches.backupWork`, past which the pod is evicted.
 - With STORAGE=s3 Hearth's own backup leaves the file store out (the
   bucket's own replication and versioning keep it), a file's time is the
-  store's, and a folder move copies every object (docs/todo.md, storage).
+  store's, and a folder move copies every object.
 - Migrations run while old pods still serve, so a migration must not drop
   or rename what the previous release reads.
 - A slow reader connected straight to a web pod can lose the last
@@ -375,7 +374,6 @@ its last 0.7 MB in 1 of 2 tries (the client hung): the server exits as
 soon as its last handler returns, and what the kernel had not yet sent
 goes with the pod's network. Readers at 32 MB/s, as a proxy in front of
 Hearth reads, got every byte in every run.
-Recorded in docs/todo.md ("Kubernetes") for a fix in the server.
 
 Before this, the chart was last run on kind on 2026-11-23, as one
 Deployment of role "all".

@@ -601,9 +601,8 @@ With `"encrypted": true` the chat is an Encrypted one; two people can have
 one of each kind. `talk_not_encrypted_there` means the other server's Hearth is
 too old for it. Nothing can be written before they accept
 (`talk_not_answered`). The room has `sealing`, and `signers` have `room` and
-`number`: what its messages and keys name instead of this server's numbers
-(docs/talk-servers.md, "Encrypted chats"). An app is given these chats, their
-events and their pushes only when it sends the header `X-Hearth-Talk:
+`number`: what its messages and keys name instead of this server's numbers. An app
+is given these chats, their events and their pushes only when it sends the header `X-Hearth-Talk:
 encrypted-servers`.
 
 `GET /api/v1/talk/rooms` has `asking`, the people of other servers who

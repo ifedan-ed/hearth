@@ -978,13 +978,6 @@ to the engine, and the save of an open document before it is sent. Without
 it, Send in a document being edited says that the changes could not be
 saved.
 
-### OFFICE_ENGINE_KEY
-
-Default: empty.
-
-No longer needed: the assistant in the editor asks Hearth itself. Leave it
-empty.
-
 ### SIGNER_URL
 
 Default: empty (profiles are not signed).

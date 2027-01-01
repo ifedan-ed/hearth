@@ -74,7 +74,7 @@ the proxy connects from.
 1. Find the gateway of each Docker network the Hearth container is on:
 
    ```sh
-   docker network inspect $(docker inspect hearth -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}') -f '{{.Name}} {{range .IPAM.Config}}{{.Gateway}}{{end}}'
+   docker network inspect $(docker inspect $(docker compose ps -q hearth) -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}') -f '{{.Name}} {{range .IPAM.Config}}{{.Gateway}}{{end}}'
    ```
 
 2. List all of them in `TRUSTED_PROXIES`, comma-separated.

@@ -122,11 +122,6 @@
     "scheme": "bearer",
     "type": "http"
    },
-   "engineKey": {
-    "description": "The office engine's key (OFFICE_ENGINE_KEY), for the engine's server only.",
-    "scheme": "bearer",
-    "type": "http"
-   },
    "mailConsoleGate": {
     "description": "The mail console's gate cookie (__Host-hearth-console on https), asked by the reverse proxy's forward_auth only.",
     "in": "cookie",

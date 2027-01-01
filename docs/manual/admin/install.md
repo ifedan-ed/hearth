@@ -453,6 +453,16 @@ caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
+Caddy needs ports 80 and 443 for itself. If another program holds one of
+them, the reload can wait without an answer or an error. Stop it with
+Ctrl+C and see which program it is:
+
+```sh
+sudo ss -ltnp 'sport = :80 or sport = :443'
+```
+
+Once the port is free, run `sudo systemctl restart caddy`.
+
 Caddy gets the certificate, flushes the event stream as it comes and
 sets `X-Forwarded-For` itself. `encode` compresses pages and API answers.
 Files being saved and ranged requests come with `Cache-Control:
@@ -542,8 +552,7 @@ map "$arg_download:$http_range" $hearth_as_it_is {
 }
 
 server {
-    listen 443 ssl;
-    http2 on;
+    listen 443 ssl http2;
     server_name hearth.example.org;
     access_log /var/log/nginx/hearth.access.log hearth_status;
     error_log /dev/null;

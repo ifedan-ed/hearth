@@ -93,7 +93,10 @@ jobs:
           # 45-minute limit); internal/httpapi, internal/notes/doc and
           # internal/files, the long poles, are split by test function.
           read -ra pk <<< "$PKGS"
-          echo "shards=$(scripts/ci/go-plan.py --shards 10 --out .work/go-plan "${pk[@]}")" >> "$GITHUB_OUTPUT"
+          # On its own line: inside the echo a failed plan went unseen, and
+          # the run had no Go job at all.
+          shards=$(scripts/ci/go-plan.py --shards 10 --out .work/go-plan "${pk[@]}")
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.go.outputs.shards != '[]'
         with:

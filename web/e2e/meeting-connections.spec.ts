@@ -140,7 +140,9 @@ test('Meetings handles disabled services and removes only the confirmed saved ac
   await disconnect.click()
   await expect(ask).toContainText('Existing meetings stay with the provider')
   await ask.getByRole('button', { name: 'Cancel' }).click()
-  await expect(disconnect).toBeFocused()
+  // Failed twice on GitHub's iPhone run and never in 75 on the test machine: say
+  // what has the focus instead, and whether the page itself has it.
+  await expect.poll(() => page.evaluate(() => `${document.hasFocus()} ${document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName}`)).toBe('true Disconnect Zoom')
   expect(deletes).toBe(0)
   await disconnect.click()
   await ask.getByRole('button', { name: 'Disconnect' }).click()

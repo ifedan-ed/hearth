@@ -149,7 +149,7 @@ func (s *Service) Admin(ctx context.Context) (AdminView, error) {
 	for i, t := range names {
 		tags[i] = WatermarkTag{ID: t.ID, Name: t.Name}
 	}
-	st := OfficeStatus{AssistantPossible: s.llm.url != "", Edit: []string{}, View: []string{}}
+	st := OfficeStatus{AssistantPossible: s.llmURL != "", Edit: []string{}, View: []string{}}
 	if st.Assistant, st.AssistantModel, err = s.assistantOn(ctx); err != nil {
 		return AdminView{}, err
 	}

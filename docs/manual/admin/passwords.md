@@ -19,11 +19,13 @@ This page covers:
 ## Installing the Vaultwarden container
 
 Vaultwarden runs from a small image you build, which takes a few
-seconds. Get its files into the deployment folder:
+seconds. Get its files into the deployment folder, with your Hearth
+release in the first line:
 
 ```sh
-curl -fsSL https://github.com/ifedan-ed/hearth/archive/refs/heads/main.tar.gz |
-  tar -xz --strip-components=2 hearth-main/deploy/vaultwarden
+release=v1.1.1
+curl -fsSL https://github.com/ifedan-ed/hearth/archive/refs/tags/$release.tar.gz |
+  tar -xz --strip-components=2 --wildcards '*/deploy/vaultwarden'
 ```
 
 Then add Vaultwarden to the compose file. Do not start it yet: it needs

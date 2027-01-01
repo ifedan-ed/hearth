@@ -20,7 +20,6 @@ const (
 	schemeAppPassword   = "appPassword"
 	schemeSyncToken     = "syncToken"
 	schemeWOPI          = "wopiToken"
-	schemeEngine        = "engineKey"
 	schemeSCIM          = "scimToken"
 	schemeConsoleGate   = "mailConsoleGate"
 	schemePlugNmeetAuth = "plugnmeetAuthorization"
@@ -49,8 +48,6 @@ func securitySchemes(cookie string) map[string]*huma.SecurityScheme {
 		schemeWOPI: {Type: "apiKey", In: "query", Name: "access_token",
 			Description: "The WOPI access token Hearth gave an office engine for one person and one file, with the " +
 				"engine's proof headers (X-WOPI-Proof)."},
-		schemeEngine: {Type: "http", Scheme: "bearer",
-			Description: "The office engine's key (OFFICE_ENGINE_KEY), for the engine's server only."},
 		schemeSCIM: {Type: "http", Scheme: "bearer",
 			Description: "A directory's SCIM token (Administration > Sign-in > Provisioning)."},
 		schemePlugNmeetAuth: {Type: "apiKey", In: "header", Name: "Authorization",
@@ -86,8 +83,6 @@ func securityFor(a Access) []map[string][]string {
 		return either(schemeSession, schemeAppSession)
 	case levelWOPI:
 		return either(schemeWOPI)
-	case levelEngine:
-		return either(schemeEngine)
 	case levelPlugNmeet:
 		return either(schemePlugNmeetAuth, schemePlugNmeetHash)
 	case levelMailConsoleGate:

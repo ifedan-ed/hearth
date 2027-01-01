@@ -43,13 +43,16 @@ sudo chmod 700 data/sync-lineage
 
 ## Writing the compose file
 
-Download the example files into the new folder. These commands stop
-if a file already exists.
+Download the example files of the newest
+[release](https://github.com/ifedan-ed/hearth/releases) into the new
+folder, with its version in the first line. These commands stop if a
+file already exists.
 
 ```sh
+release=v1.1.1
 (
   set -eC
-  base=https://raw.githubusercontent.com/ifedan-ed/hearth/main/deploy
+  base=https://raw.githubusercontent.com/ifedan-ed/hearth/$release/deploy
   curl -fsSL "$base/compose/docker-compose.yml" > docker-compose.yml
   (umask 077 && curl -fsSL "$base/compose/.env.example" > .env)
   curl -fsSL "$base/compose/livekit.yaml" > livekit.yaml
@@ -60,9 +63,8 @@ if a file already exists.
 ```
 
 In `.env`, set `POSTGRES_PASSWORD` (`openssl rand -hex 24`),
-`VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, the newest
-[release](https://github.com/ifedan-ed/hearth/releases), such as
-`v1.1.1`.
+`VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, the same
+release, such as `v1.1.1`.
 In `docker-compose.yml`, replace `hearth.example.org` with your
 address. The file runs Hearth with a read-only image, no Linux
 capabilities, its own Postgres and Valkey, backups through restic, and
@@ -158,9 +160,25 @@ docker compose up -d --wait hearth
 curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/readyz
 ```
 
-Read the release notes first for new or required settings. Hearth never
-migrates a database back down: to go back, set the previous release in
-`HEARTH_TAG` and restore the dump taken before. See [Upgrades and migrations](upgrades.md).
+Read the release notes first for new or required settings.
+
+If you run Hearth Office or calls, take their new versions too. This
+shows what changed in the example compose file since your release. Put
+the changed `image:` lines, and any new settings you want, into your
+own file, then run `docker compose up -d --wait`:
+
+```sh
+old=v1.1.0 new=v1.1.1
+file=deploy/compose/docker-compose.yml
+diff <(curl -fsSL https://raw.githubusercontent.com/ifedan-ed/hearth/$old/$file) \
+  <(curl -fsSL https://raw.githubusercontent.com/ifedan-ed/hearth/$new/$file)
+```
+
+> Note: A new Office or call server ends the open documents' connections
+> and the calls under way. Update at a quiet time.
+
+Hearth never migrates a database back down: to go back, set the previous
+release in `HEARTH_TAG` and restore the dump taken before. See [Upgrades and migrations](upgrades.md).
 
 ## Next steps
 

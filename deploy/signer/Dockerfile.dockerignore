@@ -1,0 +1,7 @@
+# The signer's image needs only these (deploy/signer/Dockerfile).
+*
+!go.mod
+!go.sum
+!cmd/hearth-signer/
+!internal/signer/
+internal/signer/**/*_test.go

@@ -167,6 +167,11 @@ needs no script.
 
 ### Changes that need a look after upgrading
 
+- `aiSettings` in the `NODE_CONFIG` of `hearth-office`, which the Office
+  page told you to add up to version 1.1.1, is no longer used and should
+  not stay. Take it out when you update, then run
+  `docker compose up -d hearth-office`. `OFFICE_ENGINE_KEY` in `.env` can
+  go too.
 - Mail in phone profiles is on by default. The upgrade turns it on unless
   the audit log shows an admin once saved it on and later off; check
   Administration > Mailboxes afterwards
@@ -209,24 +214,21 @@ swaps each Mail one's stored hash for a random value, so the older
 version refuses it:
 
 ```sh
-docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-hold.sql
+curl -fsSL https://raw.githubusercontent.com/ifedan-ed/hearth/<tag>/deploy/rollback/mail-app-passwords-hold.sql |
+  docker compose exec -T hearth-postgres psql -U hearth -d hearth
 ```
 
 Mail passwords kept from the mail server (migration 00199) need no
 hold: a version from before 00199 never finds them and refuses them, and
 they work again once a newer version runs.
 
-> Note: A restored copy that is not the server itself (a test, or a
-> copy beside the running one) must start with `MAIL_PROVISION_URL` or
-> `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
-> Administration > Mailboxes, Members off: Hearth Mail takes it for the
-> same Hearth and it would change that server's mailboxes.
-Run it from the `deploy` folder of the version you are leaving (the
-older one does not have the file). Once a version with mail app
-passwords runs again, put them back, each with its own hash:
+`<tag>` is the version you are leaving (the older one does not have the
+file). Once a version with mail app passwords runs again, put them back,
+each with its own hash:
 
 ```sh
-docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-release.sql
+curl -fsSL https://raw.githubusercontent.com/ifedan-ed/hearth/<tag>/deploy/rollback/mail-app-passwords-release.sql |
+  docker compose exec -T hearth-postgres psql -U hearth -d hearth
 ```
 
 Both say how many passwords they held or put back, and both are safe to
@@ -235,6 +237,12 @@ backup Hearth takes while passwords are held keeps them held, with their
 real hashes, so restoring it loses none. The hold needs a database that
 a version with migration 00196 has run on; without it, it stops and
 changes nothing.
+
+> Note: A restored copy that is not the server itself (a test, or a
+> copy beside the running one) must start with `MAIL_PROVISION_URL` or
+> `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
+> Administration > Mailboxes, Members off: Hearth Mail takes it for the
+> same Hearth and it would change that server's mailboxes.
 
 ## Migrating Notes' file format
 
