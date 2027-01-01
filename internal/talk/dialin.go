@@ -290,7 +290,7 @@ func (s *Service) dialInKnock(ctx context.Context, token string, v Visitor) (Dia
 		return DialInReply{State: DialLetIn, Join: &j}, nil
 	case errors.Is(err, ErrLobby):
 		return DialInReply{State: DialWaiting}, nil
-	case errors.Is(err, ErrTurnedAway):
+	case errors.Is(err, ErrTurnedAway), errors.Is(err, ErrLocked):
 		return DialInReply{State: DialRefused}, nil
 	case errors.Is(err, ErrMeetingEnded), errors.Is(err, ErrNoMeeting):
 		return DialInReply{State: DialEnded}, nil

@@ -1,5 +1,5 @@
 // A call's extras (docs/decisions.md, "Talk's breakout rooms" and "A
-// whiteboard in a call"): the Whiteboard, React, People and Breakout
+// whiteboard in a call"): the Whiteboard, React, People, Polls and Breakout
 // rooms controls among the call's, and what they show in the call: the board beside the videos
 // or over them, the room this tab is in with the rooms' timer in the
 // call's top bar, a host's broadcasts, the host's panels (Breakout rooms,
@@ -12,12 +12,13 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { LineIcon as Icon, lines } from '../../../ui/lineIcons'
-import { IconButton } from '../../../ui/ui'
+import { Button, IconButton } from '../../../ui/ui'
 import * as board from './board'
 import * as bo from './breakouts'
 import * as held from './held'
 import * as live from './live'
 import * as people from './people'
+import * as polls from './polls'
 import Panel, { Clock } from './BreakoutPanel'
 import Reactions from './Reactions'
 import { Ctl } from './LiveView'
@@ -32,9 +33,11 @@ const Board = lazy(() => {
 })
 
 const People = lazy(() => import('./People'))
+const PollPanel = lazy(() => import('./PollPanel'))
 
-// The two icons only the extras use, drawn as the call's others are.
+// The icons only the extras use, drawn as the call's others are.
 lines.emoji = 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17ZM8.5 14.2a4.2 4.2 0 0 0 7 0M9 9.6v.6M15 9.6v.6'
+lines.poll = 'M6 19.5v-7M12 19.5v-15M18 19.5v-10'
 // A person beside a list: the two people are the breakout rooms'.
 lines.users = 'M8 5.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM2.5 19a5.5 5.5 0 0 1 11 0M15.5 7H21M15.5 11.5H21M17 16h4'
 
@@ -53,7 +56,8 @@ export default function Extras() {
   const view = b.view
   const off = useSyncExternalStore(held.subscribe, held.getHeld)
   // panel: the host's panel that is open, one at a time.
-  const [panel, setPanel] = useState<'rooms' | 'people' | null>(null)
+  const [panel, setPanel] = useState<'rooms' | 'people' | 'polls' | null>(null)
+  const asked = useSyncExternalStore(polls.subscribe, polls.getPolls)
   const at = useRef<HTMLSpanElement>(null)
   const [parts, setParts] = useState<Record<'top' | 'full' | 'bar', Element | null>>({ top: null, full: null, bar: null })
   useLayoutEffect(() => {
@@ -64,7 +68,9 @@ export default function Extras() {
   useEffect(() => {
     board.follow()
     held.follow()
-    if (splittable) bo.follow()
+    if (!splittable) return
+    bo.follow()
+    polls.follow()
   }, [l?.call?.id, splittable])
   const p = plan.plan
   // The host clears the board and splits the call; a direct call has no
@@ -84,14 +90,16 @@ export default function Extras() {
       <Ctl big icon="sketch" label={view === 'off' ? 'Whiteboard' : 'Hide the whiteboard'} active={view !== 'off'} onClick={openBoard} />
       <Reactions full={parts.full} />
       {hosting && <Ctl big icon="users" label="People" active={panel === 'people'} onClick={() => setPanel(panel === 'people' ? null : 'people')} />}
+      {splittable && (host || asked.polls.length > 0) && <Ctl big icon="poll" label="Polls" active={panel === 'polls'} onClick={() => setPanel(panel === 'polls' ? null : 'polls')} />}
       {splittable && host && <Ctl big icon="people" label="Breakout rooms" active={panel === 'rooms'} onClick={() => setPanel(panel === 'rooms' ? null : 'rooms')} />}
       {parts.bar && off && createPortal(<div className="call-held" role="status"><Icon name="lock" size={16} />{off}</div>, parts.bar)}
       <Suspense fallback={null}><Recording top={parts.top} /></Suspense>
       {parts.top && l && (live.lkRoom()?.remoteParticipants.size ?? 0) > 0 && createPortal(<Clock at={l.since} />, parts.top)}
       {parts.top && p && (p.open || part !== 0) && createPortal(<RoomLine part={part} endsAt={p.open ? p.endsAt : undefined} />, parts.top)}
+      {parts.top && (splittable ? p?.locked : mod?.locked) && createPortal(<span className="call-locked" role="status">Locked</span>, parts.top)}
       {parts.top && hosting && createPortal(
         <button type="button" className="btn call-end-all" onClick={() => void bo.endForAll()}>End for everyone</button>, parts.top)}
-      {parts.full && plan.said.length > 0 && createPortal(<Said said={plan.said} />, parts.full)}
+      {parts.full && (plan.said.length > 0 || asked.fresh.length > 0) && createPortal(<Said said={plan.said} asked={asked} onPoll={() => setPanel('polls')} />, parts.full)}
       {parts.full && view !== 'off' && createPortal(
         <div className={`call-board ${view}`} data-surface="card">
           <Suspense fallback={null}>
@@ -99,6 +107,7 @@ export default function Extras() {
           </Suspense>
         </div>, parts.full)}
       {parts.full && splittable && host && panel === 'rooms' && createPortal(<Panel onClose={() => setPanel(null)} />, parts.full)}
+      {parts.full && splittable && panel === 'polls' && createPortal(<Suspense><PollPanel host={host} onClose={() => setPanel(null)} /></Suspense>, parts.full)}
       {parts.full && hosting && panel === 'people' && createPortal(<Suspense><People onClose={() => setPanel(null)} /></Suspense>, parts.full)}
     </>
   )
@@ -116,14 +125,22 @@ function RoomLine({ part, endsAt }: { part: number; endsAt?: string }) {
   )
 }
 
-// Said shows the host's broadcasts over the call until dismissed.
-function Said({ said }: { said: bo.Said[] }) {
+// Said shows the host's broadcasts, and polls not seen yet, over the call
+// until dismissed.
+function Said({ said, asked, onPoll }: { said: bo.Said[]; asked: ReturnType<typeof polls.getPolls>; onPoll: () => void }) {
   return (
-    <div className="call-said" role="log" aria-label="Messages to every room">
+    <div className="call-said" role="log" aria-label="Messages in the call">
       {said.map((s) => (
         <div key={s.at} className="call-said-item" data-surface="card">
           <span className="call-said-text"><strong>{s.name || 'Host'}</strong> {s.text}</span>
           <IconButton icon="x" label="Dismiss" onClick={() => bo.dismiss(s)} />
+        </div>
+      ))}
+      {asked.polls.filter((p) => asked.fresh.includes(p.id)).slice(-3).map((p) => (
+        <div key={p.id} className="call-said-item" data-surface="card">
+          <span className="call-said-text"><strong>{p.closed ? 'Poll closed' : `${p.byName || 'Host'} asks`}</strong> {p.q}</span>
+          <Button onClick={onPoll}>{p.closed ? 'Results' : 'Vote'}</Button>
+          <IconButton icon="x" label="Dismiss" onClick={() => polls.seen(p.id)} />
         </div>
       ))}
     </div>

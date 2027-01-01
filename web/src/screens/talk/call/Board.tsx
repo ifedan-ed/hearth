@@ -6,7 +6,8 @@
 // Excalidraw's own reconciliation and never enters this person's Undo,
 // which takes back their own strokes only. Pen, shapes, text and the
 // eraser are Excalidraw's; Clear is a host's (every element deleted), and
-// Excalidraw's own Reset the canvas is hidden from everyone.
+// Excalidraw's own Reset the canvas is hidden from everyone. While a host
+// keeps the drawing to the hosts, everyone else looks on.
 //
 // Save keeps the board as a whiteboard document, the same file Talk's +
 // New whiteboard makes (<name>.excalidraw.png: a picture with the
@@ -18,13 +19,15 @@
 // The engine comes from notes' sketch chunk (Sketch.tsx re-exports it),
 // so the call carries no second copy of Excalidraw; the board's state is
 // handed in by Extras.tsx, whose chunk holds it.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '../../../api/client'
 import { isDark } from '../../../lib/dark'
 import { IconButton, toast } from '../../../ui/ui'
 import { CaptureUpdateAction, Excalidraw, newElementWith, reconcileElements, whiteboardPng, type API } from '../../notes/Sketch'
 import type * as Model from './board'
+import * as bo from './breakouts'
 import * as live from './live'
+import { act } from './people'
 
 type Remote = Parameters<typeof reconcileElements>[1]
 type Initial = NonNullable<React.ComponentProps<typeof Excalidraw>['initialData']>
@@ -42,6 +45,9 @@ export default function Board({ board, full, host, onView }: {
   // saved: the board's file once saved (each later Save goes over it).
   const saved = useRef('')
   const [saving, setSaving] = useState(false)
+  // all: everyone may draw; without hosts there is nobody to change it.
+  const { plan } = useSyncExternalStore(bo.subscribe, bo.getBreakouts)
+  const all = plan?.board !== false
 
   // The others' changes: merged into the drawing as they come.
   useEffect(() => board.subscribe((remote) => {
@@ -109,13 +115,15 @@ export default function Board({ board, full, host, onView }: {
       <div className="call-board-bar">
         <strong className="call-board-title">Whiteboard</strong>
         <span className="grow" />
+        {!all && <span className="call-board-note">Only hosts draw</span>}
+        {plan?.host && <IconButton icon={all ? 'lockOpen' : 'lock'} label={all ? 'Let only hosts draw' : 'Let everyone draw'} onClick={() => void act({ do: 'board', on: !all }).catch(() => toast('That could not be changed'))} />}
         {host && <IconButton icon="trash" label="Clear the whiteboard" onClick={clear} />}
         <IconButton icon={live.getLive()?.room ? 'save' : 'download'} label={live.getLive()?.room ? 'Save to the chat' : 'Download'} onClick={() => void save()} disabled={saving} />
         <IconButton icon={full ? 'minimize' : 'maximize'} label={full ? 'Beside the videos' : 'Full view'} onClick={() => onView(full ? 'side' : 'full')} />
         <IconButton icon="x" label="Close" onClick={() => onView('off')} />
       </div>
       <div className="call-board-canvas">
-        <Excalidraw initialData={initial} excalidrawAPI={(x) => { apiRef.current = x }} theme={isDark() ? 'dark' : 'light'} onChange={changed}
+        <Excalidraw initialData={initial} excalidrawAPI={(x) => { apiRef.current = x }} theme={isDark() ? 'dark' : 'light'} onChange={changed} viewModeEnabled={!all && !plan?.host}
           UIOptions={{ canvasActions: { clearCanvas: false, loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false, toggleTheme: false },
             tools: { image: false } }} />
       </div>

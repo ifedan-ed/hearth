@@ -68,7 +68,7 @@ async function checkBoardNotices(page: Page) {
     room.emit(quality, poor, room.localParticipant)
   }, { audio: RoomEvent.AudioPlaybackStatusChanged, quality, poor: ConnectionQuality.Poor })
   await expect(call.getByText('Your connection is weak')).toBeVisible()
-  await expect(call.getByRole('log', { name: 'Messages to every room' })).toContainText('Five minutes left')
+  await expect(call.getByRole('log', { name: 'Messages in the call' })).toContainText('Five minutes left')
   for (let i = 0; i < 2; i++) {
     await expect(sound).toBeInViewport({ ratio: 1 })
     const rows = await call.evaluate((root) => ['top', 'status', 'sound', 'said', 'board', 'controls'].map((name) => {
@@ -176,7 +176,7 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
   // A broadcast reaches every room.
   await panel.getByLabel('Message to every room').fill('Five minutes left')
   await panel.getByRole('button', { name: 'Send' }).click()
-  for (const p of [ben, cleo, dan]) await expect(p.getByRole('log', { name: 'Messages to every room' })).toContainText('Five minutes left', { timeout: 20_000 })
+  for (const p of [ben, cleo, dan]) await expect(p.getByRole('log', { name: 'Messages in the call' })).toContainText('Five minutes left', { timeout: 20_000 })
   await shot(dan, info, 'bb3-broadcast')
 
   // The host visits Room 2: Dan sees her; Return takes her back.

@@ -117,6 +117,10 @@ type Breakouts struct {
 	Host bool  `json:"host"`
 	// Hosts: who may host, as the call knows them.
 	Hosts []int64 `json:"hosts"`
+	// Locked: a host lets nobody new in. Board: those who do not host may
+	// draw on the whiteboard (moderation.go).
+	Locked bool `json:"locked"`
+	Board  bool `json:"board"`
 }
 
 // BreakoutPlan is how a host opens the rooms: how many, people dealt at
@@ -246,7 +250,12 @@ func (s *Service) BreakoutState(ctx context.Context, side CallSide) (Breakouts, 
 // breakoutsOf makes the answer: the plan (nil: never split), everyone in
 // the call now with their names and rooms.
 func (s *Service) breakoutsOf(ctx context.Context, q *store.Queries, side CallSide, b *store.TalkBreakout, rows []store.TalkBreakoutSeatsRow) (Breakouts, error) {
-	out := Breakouts{Me: side.me, Host: side.host, Hosts: side.hosts, Seats: make([]BreakoutSeat, len(rows)), People: []BreakoutPerson{}}
+	out := Breakouts{Me: side.me, Host: side.host, Hosts: side.hosts, Seats: make([]BreakoutSeat, len(rows)), People: []BreakoutPerson{}, Board: true}
+	if r, err := q.TalkCallRules(ctx, side.call.ID); err == nil {
+		out.Locked, out.Board = r.Locked, r.Board
+	} else if !db.NotFound(err) {
+		return Breakouts{}, err
+	}
 	for i, r := range rows {
 		out.Seats[i] = BreakoutSeat{Who: r.Who, Room: int(r.Room)}
 	}
@@ -479,7 +488,7 @@ func (s *Service) BreakoutJoin(ctx context.Context, side CallSide, to int) (Join
 	default:
 		return Joining{}, ErrBadBreakout
 	}
-	tok, err := s.callToken(ctx, store.New(s.d.Pool), side.call.ID, to, side.me, side.name)
+	tok, err := s.callToken(ctx, store.New(s.d.Pool), side.call.ID, to, side.me, side.name, side.call.Joined)
 	if err != nil {
 		return Joining{}, err
 	}

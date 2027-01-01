@@ -120,6 +120,31 @@ func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeeti
 	return ErrLobby
 }
 
+// lockedDoor is ErrLocked for a visitor new to a meeting whose call a host
+// locked. Whoever knocked before still waits, so those inside can let them
+// in, and whoever was let in comes in.
+func (s *Service) lockedDoor(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, v Visitor) error {
+	if invited(m, v) {
+		return nil
+	}
+	c, err := q.TalkLiveCall(ctx, *m.RoomID)
+	if db.NotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	r, err := rulesOf(ctx, q, c.ID)
+	if err != nil || !r.shutTo(v.identity(), c.Joined) {
+		return err
+	}
+	at, err := lobbyOf(ctx, q, m, v)
+	if err == nil && (at == LobbyAsk || at == LobbyNone) {
+		err = ErrLocked
+	}
+	return err
+}
+
 // StopWaiting takes a visitor who gave up waiting off the lobby's list.
 // Whoever was let in or turned away meanwhile stays so.
 func (s *Service) StopWaiting(ctx context.Context, token string, v Visitor) error {

@@ -17,6 +17,9 @@ vi.mock('./live', () => ({
   }),
 }))
 
+const plan = vi.hoisted(() => ({ hosts: null as string[] | null }))
+vi.mock('./breakouts', () => ({ mayDraw: (who: string) => !plan.hosts || plan.hosts.includes(who) }))
+
 import * as board from './board'
 
 const from = (m: object) => call.packet(new TextEncoder().encode(JSON.stringify(m)), 'ben')
@@ -89,4 +92,16 @@ it('closes only here for someone who came late to an open board', () => {
   expect(open()).toBe(true)
   board.setView('off')
   expect(call.sent).toEqual([])
+})
+
+it('takes and sends only the hosts\' strokes while a host keeps the drawing to them', async () => {
+  plan.hosts = ['cleo']
+  from(stroke(1))
+  await board.draw([{ id: 'b', version: 1, versionNonce: 1 }])
+  expect(board.getBoard().drawn).toBe(false)
+  expect(call.sent).toEqual([])
+  plan.hosts = ['ben']
+  from(stroke(1))
+  expect(board.getBoard().drawn).toBe(true)
+  plan.hosts = null
 })

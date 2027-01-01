@@ -24,10 +24,14 @@
 .call-board.full { margin: 8px 16px; }
 .call-board-bar { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--border); }
 .call-board-title { font-size: var(--font-size-300); }
+.call-board-note { color: var(--muted); font-size: var(--font-size-200); white-space: nowrap; }
 .call-board-canvas { flex: 1; min-height: 0; position: relative; }
 .call-board-canvas .excalidraw .default-sidebar-trigger,
 .call-board-canvas .excalidraw .sidebar-trigger { display: none; }
 
+/* A call a host locked, and the room line: after the call's title in its
+   top bar. */
+.call-locked { order: -2; font-size: var(--font-size-300); white-space: nowrap; }
 /* The room line stands after the call's title in its top bar. */
 .call-top > .call-title { order: -3; }
 .call-room-line { order: -2; }

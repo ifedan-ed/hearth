@@ -145,10 +145,9 @@ func (s *Service) StartCall(ctx context.Context, p Person, room, seq int64, vide
 		}
 		// An event to every member's tabs (the caller's other tabs too).
 		s.ringHere(ctx, c, s.tellCall(ctx, c, true, false))
-	} else {
-		s.answered(ctx, p, c)
+		return s.joining(ctx, p, c)
 	}
-	return s.joining(ctx, p, c)
+	return s.answering(ctx, p, c)
 }
 
 // JoinCall gives the person a token for a call going on in the room.
@@ -167,8 +166,7 @@ func (s *Service) JoinCall(ctx context.Context, p Person, room, call int64) (Joi
 	if c.host != 0 {
 		return s.enter(ctx, p, room, farAct{Do: "join", Call: c.host})
 	}
-	s.answered(ctx, p, c)
-	return s.joining(ctx, p, c)
+	return s.answering(ctx, p, c)
 }
 
 // answered stops the person's other phones ringing: they took the call on
@@ -206,12 +204,22 @@ func (s *Service) bellRead(ctx context.Context, user int64, link string, begins 
 	}
 }
 
+// answering is a person coming into a call going on. One a host's lock turns
+// away has not answered it.
+func (s *Service) answering(ctx context.Context, p Person, c Call) (Joining, error) {
+	j, err := s.joining(ctx, p, c)
+	if err == nil {
+		s.answered(ctx, p, c)
+	}
+	return j, err
+}
+
 func (s *Service) joining(ctx context.Context, p Person, c Call) (Joining, error) {
 	name := p.Username
 	if people, err := store.New(s.d.Pool).TalkNames(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
 		name = people[0].DisplayName
 	}
-	tok, err := s.callToken(ctx, store.New(s.d.Pool), c.ID, 0, p.ID, name)
+	tok, err := s.callToken(ctx, store.New(s.d.Pool), c.ID, 0, p.ID, name, c.Joined)
 	if err != nil {
 		return Joining{}, err
 	}

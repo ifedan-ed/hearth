@@ -30931,10 +30931,12 @@ export interface components {
             token: string;
         };
         TalkBreakouts: {
+            board: boolean;
             /** Format: date-time */
             endsAt?: string;
             host: boolean;
             hosts: number[];
+            locked: boolean;
             /** Format: int64 */
             me: number;
             open: boolean;
@@ -31157,10 +31159,10 @@ export interface components {
         };
         TalkHostAct: {
             /**
-             * @description mute: turn off a source of who, or everyone's microphone; set: whether the others may use a source (on); allow: whether who may use it all the same (on); remove who from the call; return: let who back in
+             * @description mute: turn off a source of who, or everyone's microphone; set: whether the others may use a source (on); allow: whether who may use it all the same (on); remove who from the call; return: let who back in; lock: nobody new joins (on), or open again; board: whether the others may draw on the whiteboard (on)
              * @enum {string}
              */
-            do: "mute" | "set" | "allow" | "remove" | "return";
+            do: "mute" | "set" | "allow" | "remove" | "return" | "lock" | "board";
             on?: boolean;
             /** @enum {string} */
             source?: "mic" | "camera" | "screen";
@@ -31332,7 +31334,9 @@ export interface components {
         };
         TalkModeration: {
             allowed: components["schemas"]["TalkAllowed"][];
+            board: boolean;
             hosts: number[];
+            locked: boolean;
             others: components["schemas"]["TalkRights"];
             removed: components["schemas"]["TalkCallName"][];
             /** Format: int64 */

@@ -99,7 +99,7 @@ func (q *Queries) TalkCallPeopleRules(ctx context.Context, callID int64) ([]Talk
 
 const talkCallRules = `-- name: TalkCallRules :one
 
-SELECT call_id, mic, camera, screen, version FROM talk_call_rules WHERE call_id = $1
+SELECT call_id, mic, camera, screen, version, locked, board FROM talk_call_rules WHERE call_id = $1
 `
 
 // A host's moderation of a Talk call (internal/talk moderation.go).
@@ -113,6 +113,8 @@ func (q *Queries) TalkCallRules(ctx context.Context, callID int64) (TalkCallRule
 		&i.Camera,
 		&i.Screen,
 		&i.Version,
+		&i.Locked,
+		&i.Board,
 	)
 	return i, err
 }
@@ -147,11 +149,13 @@ func (q *Queries) TalkCallSetPerson(ctx context.Context, arg TalkCallSetPersonPa
 }
 
 const talkCallSetRules = `-- name: TalkCallSetRules :one
-INSERT INTO talk_call_rules AS r (call_id, mic, camera, screen)
-VALUES ($1, coalesce($2::boolean, true), coalesce($3::boolean, true), coalesce($4::boolean, true))
+INSERT INTO talk_call_rules AS r (call_id, mic, camera, screen, board, locked)
+VALUES ($1, coalesce($2::boolean, true), coalesce($3::boolean, true), coalesce($4::boolean, true),
+    coalesce($5::boolean, true), coalesce($6::boolean, false))
 ON CONFLICT (call_id) DO UPDATE SET mic = coalesce($2::boolean, r.mic), camera = coalesce($3::boolean, r.camera),
-    screen = coalesce($4::boolean, r.screen), version = r.version + 1
-RETURNING call_id, mic, camera, screen, version
+    screen = coalesce($4::boolean, r.screen), board = coalesce($5::boolean, r.board),
+    locked = coalesce($6::boolean, r.locked), version = r.version + 1
+RETURNING call_id, mic, camera, screen, version, locked, board
 `
 
 type TalkCallSetRulesParams struct {
@@ -159,16 +163,20 @@ type TalkCallSetRulesParams struct {
 	Mic    *bool
 	Camera *bool
 	Screen *bool
+	Board  *bool
+	Locked *bool
 }
 
-// What the others may use (null: as it was), or only that something about
-// one person changed: a new version.
+// What the others may use and whether the call is locked (null: as it was),
+// or only that something about one person changed: a new version.
 func (q *Queries) TalkCallSetRules(ctx context.Context, arg TalkCallSetRulesParams) (TalkCallRule, error) {
 	row := q.db.QueryRow(ctx, talkCallSetRules,
 		arg.CallID,
 		arg.Mic,
 		arg.Camera,
 		arg.Screen,
+		arg.Board,
+		arg.Locked,
 	)
 	var i TalkCallRule
 	err := row.Scan(
@@ -177,6 +185,8 @@ func (q *Queries) TalkCallSetRules(ctx context.Context, arg TalkCallSetRulesPara
 		&i.Camera,
 		&i.Screen,
 		&i.Version,
+		&i.Locked,
+		&i.Board,
 	)
 	return i, err
 }

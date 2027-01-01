@@ -1,0 +1,11 @@
+/* The call's polls (PollPanel.tsx), in the breakout rooms' panel. */
+.call-poll { padding: 16px 0; border-top: 1px solid var(--border); }
+.call-poll h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; overflow-wrap: anywhere; }
+.call-poll p, .call-poll-names { margin: 4px 0; color: var(--muted); font-size: var(--font-size-200); overflow-wrap: anywhere; }
+.call-poll fieldset { border: 0; margin: 0; padding: 0; }
+.call-poll-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--font-size-300); overflow-wrap: anywhere; }
+.call-poll ul { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.call-poll-line { display: flex; justify-content: space-between; gap: 8px; font-size: var(--font-size-300); }
+.call-poll-line span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.call-poll-line span:last-child { flex: none; font-variant-numeric: tabular-nums; }
+.call-poll meter { display: block; width: 100%; height: 8px; }

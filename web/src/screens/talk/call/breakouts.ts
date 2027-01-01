@@ -124,15 +124,18 @@ function stop() {
   if (state.plan || state.said.length) set({ plan: null, said: [] })
 }
 
-// refresh reads the plan and moves this tab where it belongs.
+// refresh reads the plan and moves this tab where it belongs. Only the last
+// one asked for counts: the lock and who draws change without a new version.
+let asked = 0
 export async function refresh() {
+  const n = ++asked
   let plan: Breakouts
   try {
     plan = await ask<Breakouts>('GET', '')
   } catch {
     return
   }
-  apply(plan)
+  if (n === asked) apply(plan)
 }
 
 // apply takes a plan (read, or a host's change's answer): newer ones
@@ -233,6 +236,10 @@ function heard(payload: Uint8Array, from: string) {
 
 // dismiss takes a broadcast off the screen.
 export const dismiss = (s: Said) => set({ said: state.said.filter((x) => x !== s) })
+
+// mayDraw: whether someone may draw on the whiteboard, which a host may keep
+// to the hosts.
+export const mayDraw = (identity: string) => state.plan?.board !== false || state.plan.hosts.includes(Number(identity))
 
 // roomName is how a room is named on screen.
 export const roomName = (n: number) => (n === 0 ? 'Main room' : `Room ${n}`)

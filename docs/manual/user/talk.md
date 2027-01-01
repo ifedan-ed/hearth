@@ -705,6 +705,10 @@ it. Someone who joins while it is open sees it too.
 - When someone else starts to share their screen, the screen takes the
   board's place. Select Whiteboard to bring the board back.
 
+- In a group's call or a meeting, a host can select Let only hosts draw.
+  Everyone else then sees the board but cannot draw on it. Select Let
+  everyone draw to undo it.
+
 In an Encrypted chat the drawing is encrypted end to end, as the call
 is.
 
@@ -716,13 +720,18 @@ members. A host selects People during the call to see everyone in it, how
 long each has spoken and whose hand is raised. While the call is split
 into breakout rooms, People lists those in the host's own room.
 
+- Turn on Lock the call to let nobody new in. People in the call stay, and
+  anyone who was in it can come back. In a meeting, people already waiting
+  in the lobby can still be let in. Everyone sees Locked at the top. Turn it
+  off to open the call again.
 - Select the microphone beside a person to mute them. They can unmute
   themselves; nobody can do it for them.
 - Select Mute everyone to mute all but yourself, in every room.
 - Under Others may use, turn Microphone, Camera or Share screen off for
   everyone who is not a host. It stops what they are sending, and holds
   until a host turns it on again or the call ends.
-- To let one person use it all the same, select … beside them, then May
+- Turn Whiteboard off there to let only hosts draw on the whiteboard.
+- To let one person use the microphone, camera or screen all the same, select … beside them, then May
   speak, May use the camera or May share the screen. They turn it on
   themselves.
 - Select … beside a person, then Turn camera off or Stop sharing.
@@ -735,6 +744,28 @@ into breakout rooms, People lists those in the host's own room.
 
 Someone whose microphone, camera or screen a host turned off sees that in
 the call. They can still raise a hand.
+
+### Asking a poll in a call
+
+In a group call or a Talk meeting, a host can ask everyone a question.
+
+1. Select Polls during the call, then New poll if you asked one before.
+2. Type the Question and at least two choices. Select Add a choice for
+   more, up to ten.
+3. Optionally select People may pick several, or Anonymous.
+4. Select Ask.
+
+Everyone sees the question over the call. They select Vote, pick a choice
+and select Vote again. They can change their vote until the poll is closed.
+The host sees the votes come in, with who voted for what unless the poll is
+anonymous. Select Close and share results to show the results to everyone
+and write them in the chat, or in a meeting's own chat.
+
+The poll is kept by the browser of the host who asked. If they go to
+another breakout room, people can vote when they are back; if they leave the
+call before closing it, the poll ends without results.
+
+In an Encrypted chat the questions and votes are encrypted end to end.
 
 ### Splitting a call into breakout rooms
 

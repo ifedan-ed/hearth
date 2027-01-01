@@ -3039,6 +3039,8 @@ type TalkCallRule struct {
 	Camera  bool
 	Screen  bool
 	Version int64
+	Locked  bool
+	Board   bool
 }
 
 type TalkContact struct {

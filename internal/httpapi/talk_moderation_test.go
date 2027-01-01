@@ -273,6 +273,71 @@ func TestTalkModeration(t *testing.T) {
 	}
 }
 
+// TestTalkCallLock: nobody new comes into a locked call, by joining, by
+// pressing Call or through a breakout room; who was in it and the hosts do,
+// and everyone's device learns of the lock and of who may draw.
+func TestTalkCallLock(t *testing.T) {
+	e, lk := callsEnv(t)
+	s := startCall(t, e, "group", "")
+	a, b := s.a.p.User, s.b.p.User
+	d := newTalker(t, e, "dora")
+	addMember(t, e, s.room, d.p.User)
+	s.joined(t, e, a, b)
+	lk.in(fmt.Sprintf("hearth-call-%d", s.call), a, b)
+	calls := fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d", s.room, s.call)
+	plan := func(tk *talker) string {
+		t.Helper()
+		p := must(t, tk.do("GET", calls+"/breakouts", nil), 200).body
+		return fmt.Sprint(p["locked"], p["board"])
+	}
+	if got := plan(s.b); got != "false true" {
+		t.Fatalf("before: %s", got)
+	}
+	must(t, s.b.do("POST", calls+"/moderation", map[string]any{"do": "lock", "on": true}), 403)
+	must(t, s.b.do("POST", calls+"/moderation", map[string]any{"do": "board"}), 403)
+	m := must(t, s.a.do("POST", calls+"/moderation", map[string]any{"do": "lock", "on": true}), 200).body
+	if m["locked"] != true || m["board"] != true || fmt.Sprint(m["others"]) != "map[camera:true mic:true screen:true]" {
+		t.Fatalf("locked: %v", m)
+	}
+	for i := 0; i < 50 && !strings.Contains(lk.told(), "/hearth.breakouts"); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(lk.told(), "/hearth.breakouts") || plan(s.b) != "true true" {
+		t.Fatalf("not told: %s, %s", lk.told(), plan(s.b))
+	}
+	shut := func(tk *talker, path string, body map[string]any) {
+		t.Helper()
+		if r := must(t, tk.do("POST", path, body), 403); r.body["code"] != "talk_call_locked" {
+			t.Fatalf("%s: %v", path, r.body)
+		}
+	}
+	start := func(tk *talker) map[string]any {
+		return map[string]any{"seq": tk.notice(t, s.room, 1, 0, `{"v":1,"notice":"call","video":false,"key":"y"}`), "video": false}
+	}
+	shut(s.c, calls+"/join", nil)
+	shut(s.c, fmt.Sprintf("/api/v1/talk/rooms/%d/calls", s.room), start(s.c))
+	shut(s.c, calls+"/breakouts/join", map[string]any{"room": 0})
+	for _, tk := range []*talker{s.a, s.b} {
+		must(t, tk.do("POST", calls+"/join", nil), 200)
+	}
+	// An owner hosts, in the call before or not.
+	if _, err := e.app.Pool.Exec(t.Context(), `UPDATE talk_members SET role = 'owner' WHERE room_id = $1 AND user_id = $2`, s.room, d.p.User); err != nil {
+		t.Fatal(err)
+	}
+	must(t, d.do("POST", calls+"/join", nil), 200)
+
+	// The whiteboard kept to the hosts changes nothing else; open again.
+	must(t, s.a.do("POST", calls+"/moderation", map[string]any{"do": "board"}), 200)
+	if got := plan(s.b); got != "true false" {
+		t.Fatalf("hosts draw: %s", got)
+	}
+	must(t, s.a.do("POST", calls+"/moderation", map[string]any{"do": "lock"}), 200)
+	if got := plan(s.b); got != "false false" {
+		t.Fatalf("open again: %s", got)
+	}
+	must(t, s.c.do("POST", calls+"/join", nil), 200)
+}
+
 // TestTalkModerationDirect: a call of two has no host.
 func TestTalkModerationDirect(t *testing.T) {
 	e, _ := callsEnv(t)
@@ -337,6 +402,43 @@ func TestTalkMeetingModeration(t *testing.T) {
 	if lk.given(t, main, guest) != allOfThem {
 		t.Fatalf("the guest let speak: %q", lk.given(t, main, guest))
 	}
+	// Locked: nobody new knocks, whoever waits already may be let in, and
+	// those who were in the call come back.
+	visitor := func(name string) func(want int) string {
+		c := e.client()
+		g := must(t, c.do("POST", meet+"/guest", map[string]any{"name": name}), 200).body
+		h := map[string]string{"X-Talk-Guest": g["token"].(string), "Content-Type": "application/json"}
+		return func(want int) string {
+			t.Helper()
+			res, raw := c.raw("POST", meet+"/call", bytes.NewReader([]byte(`{"video":false}`)), h)
+			if res.StatusCode != want {
+				t.Fatalf("%s: %d %s", name, res.StatusCode, raw)
+			}
+			out := map[string]any{}
+			_ = json.Unmarshal(raw, &out)
+			return fmt.Sprint(out["code"])
+		}
+	}
+	early, late, open := visitor("Early"), visitor("Late"), visitor("Open")
+	must(t, a.do("PUT", meet+"/door", map[string]any{"open": false}), 200)
+	if got := early(409); got != "talk_meeting_lobby" {
+		t.Fatalf("waits: %s", got)
+	}
+	must(t, a.do("POST", base, map[string]any{"do": "lock", "on": true}), 200)
+	if got := late(403); got != "talk_call_locked" {
+		t.Fatalf("new to a locked meeting: %s", got)
+	}
+	early(409)
+	ask("POST", meet+"/call", `{"video":false}`, 200)
+	must(t, a.do("PUT", meet+"/door", map[string]any{"open": true}), 200)
+	if got := open(403); got != "talk_call_locked" {
+		t.Fatalf("an open door, locked: %s", got)
+	}
+	must(t, a.do("PUT", meet+"/door", map[string]any{"open": false}), 200)
+	early(200)
+	must(t, a.do("POST", base, map[string]any{"do": "lock"}), 200)
+	late(409)
+
 	must(t, a.do("POST", base, map[string]any{"do": "remove", "who": guest}), 200)
 	if got := lk.removedNow(); got != fmt.Sprintf("%s/%d", main, guest) {
 		t.Fatalf("removed: %s", got)

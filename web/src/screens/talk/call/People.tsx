@@ -1,5 +1,5 @@
 // The people in the call, for its hosts (people.ts): what the others may
-// use, Mute everyone, and each person with how long they have spoken, a
+// use, the lock, Mute everyone, and each person with how long they have spoken, a
 // raised hand, their microphone (pressed: muted) and a menu for the rest.
 // While the call is split it lists those in the host's own room; the
 // settings and Mute everyone are for every room. A panel as the breakout
@@ -69,6 +69,10 @@ export default function People({ onClose }: { onClose: () => void }) {
       </header>
       <div className="call-panel-body">
         {mod && <>
+          <div className="call-use">
+            <span>Lock the call<span className="call-person-more">Nobody new can join</span></span>
+            <Switch label="Lock the call" checked={mod.locked} disabled={act.busy} onChange={(on) => void act.run({ do: 'lock', on })} />
+          </div>
           <h3 className="call-people-head">Others may use</h3>
           {USES.map(([source, label]) => (
             <div key={source} className="call-use">
@@ -76,6 +80,10 @@ export default function People({ onClose }: { onClose: () => void }) {
               <Switch label={label} checked={mod.others[source]} disabled={act.busy} onChange={(v) => void act.run({ do: 'set', source, on: v })} />
             </div>
           ))}
+          {!live.isWhole() && <div className="call-use">
+            <span>Whiteboard</span>
+            <Switch label="Whiteboard" checked={mod.board} disabled={act.busy} onChange={(on) => void act.run({ do: 'board', on })} />
+          </div>}
           <div className="actions"><Button icon="micOff" busy={act.busy} onClick={() => void act.run({ do: 'mute', source: 'mic' })}>Mute everyone</Button></div>
           <ErrorText error={act.error} />
         </>}

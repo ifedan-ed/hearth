@@ -28,6 +28,13 @@ import (
 // before a change lasts minutes: whoever comes in with one gets the rights
 // of now, or is put out again (joinedModerated, LiveKit's webhook).
 //
+// A host may also lock the call, so nobody new gets a token (shutTo); who
+// was in it before comes back as always, and a host always comes in. And a
+// host may keep the whiteboard's drawing to the hosts. The board goes
+// between the devices, which Hearth and LiveKit cannot look into, so the
+// devices hold that one: they drop what anybody else draws (board.ts).
+// Everyone's device hears of both with the breakout rooms' plan (Breakouts).
+//
 // Muting only mutes, as LiveKit does it: whoever may use the microphone can
 // turn it on again themselves, and nobody else can.
 
@@ -46,6 +53,8 @@ var (
 	ErrHostStays      = fault.New(409, "talk_host_stays", "A host of the call cannot be removed")
 	// ErrPutOut: a host removed the person from this call.
 	ErrPutOut = fault.New(403, "talk_call_removed", "The host removed you from this call")
+	// ErrLocked: a host locked the call, and the person was not in it.
+	ErrLocked = fault.New(403, "talk_call_locked", "The host locked this call. Nobody new can join.")
 )
 
 // Rights are what someone in a call may send.
@@ -81,7 +90,11 @@ type CallName struct {
 type Moderation struct {
 	Version int64 `json:"version"`
 	// Others: what those who do not host the call may use.
-	Others  Rights    `json:"others"`
+	Others Rights `json:"others"`
+	// Board: whether they may draw on the whiteboard. Locked: nobody new
+	// comes in.
+	Board   bool      `json:"board"`
+	Locked  bool      `json:"locked"`
 	Allowed []Allowed `json:"allowed"`
 	Hosts   []int64   `json:"hosts"`
 	// Removed: who was removed from a chat's call and may be let back in. (A
@@ -91,7 +104,7 @@ type Moderation struct {
 
 // HostAct is one thing a host does.
 type HostAct struct {
-	Do     string `json:"do" enum:"mute,set,allow,remove,return" doc:"mute: turn off a source of who, or everyone's microphone; set: whether the others may use a source (on); allow: whether who may use it all the same (on); remove who from the call; return: let who back in"`
+	Do     string `json:"do" enum:"mute,set,allow,remove,return,lock,board" doc:"mute: turn off a source of who, or everyone's microphone; set: whether the others may use a source (on); allow: whether who may use it all the same (on); remove who from the call; return: let who back in; lock: nobody new joins (on), or open again; board: whether the others may draw on the whiteboard (on)"`
 	Source string `json:"source,omitempty" enum:"mic,camera,screen"`
 	Who    int64  `json:"who,omitempty" doc:"As the call knows them; none with mute: everyone but the asker"`
 	On     bool   `json:"on,omitempty"`
@@ -121,7 +134,7 @@ func (s *Service) ModerationOf(ctx context.Context, side CallSide) (Moderation, 
 	if err != nil {
 		return Moderation{}, err
 	}
-	out := Moderation{Version: r.version, Others: r.others, Allowed: []Allowed{}, Hosts: r.hosts, Removed: []CallName{}}
+	out := Moderation{Version: r.version, Others: r.others, Board: r.board, Locked: r.locked, Allowed: []Allowed{}, Hosts: r.hosts, Removed: []CallName{}}
 	if r.version == 0 {
 		out.Hosts = side.hosts // read already
 	}
@@ -168,6 +181,10 @@ func (s *Service) Moderate(ctx context.Context, side CallSide, act HostAct) (Mod
 			return q.TalkCallNoExceptions(ctx, store.TalkCallNoExceptionsParams{CallID: side.call.ID,
 				Mic: act.Source == "mic", Camera: act.Source == "camera", Screen: act.Source == "screen"})
 		})
+	case act.Do == "lock":
+		err = s.changeForAll(ctx, store.TalkCallSetRulesParams{CallID: side.call.ID, Locked: &act.On})
+	case act.Do == "board":
+		err = s.changeForAll(ctx, store.TalkCallSetRulesParams{CallID: side.call.ID, Board: &act.On})
 	case act.Do == "allow" && known && in:
 		err = s.changePerson(ctx, store.TalkCallSetPersonParams{CallID: side.call.ID, Who: act.Who, Mic: on("mic"), Camera: on("camera"), Screen: on("screen")})
 	case act.Do == "remove" && slices.Contains(side.hosts, act.Who):
@@ -186,6 +203,20 @@ func (s *Service) Moderate(ctx context.Context, side CallSide, act HostAct) (Mod
 		return Moderation{}, err
 	}
 	return s.ModerationOf(ctx, side)
+}
+
+// changeForAll changes the lock or the whiteboard, which LiveKit has no part
+// in, and tells everyone in the call.
+func (s *Service) changeForAll(ctx context.Context, p store.TalkCallSetRulesParams) error {
+	q := store.New(s.d.Pool)
+	r, err := q.TalkCallSetRules(ctx, p)
+	if err != nil {
+		return err
+	}
+	rooms, err := s.breakoutRooms(ctx, q, p.CallID)
+	s.tellRooms(p.CallID, rooms, ModerationTopic, r.Version)
+	s.tellRooms(p.CallID, rooms, BreakoutTopic, r.Version)
+	return err
 }
 
 // changePerson changes something about one person in the call.
@@ -216,6 +247,8 @@ func (s *Service) changeRules(ctx context.Context, call, who int64, change func(
 type callRules struct {
 	version int64
 	others  Rights
+	board   bool
+	locked  bool
 	people  []store.TalkCallPerson
 	hosts   []int64
 	rooms   int // breakout rooms, filled by applyRules
@@ -226,12 +259,12 @@ type callRules struct {
 func rulesOf(ctx context.Context, q *store.Queries, call int64) (callRules, error) {
 	row, err := q.TalkCallRules(ctx, call)
 	if db.NotFound(err) {
-		return callRules{others: allRights}, nil
+		return callRules{others: allRights, board: true}, nil
 	}
 	if err != nil {
 		return callRules{}, err
 	}
-	r := callRules{version: row.Version, others: Rights{Mic: row.Mic, Camera: row.Camera, Screen: row.Screen}}
+	r := callRules{version: row.Version, others: Rights{Mic: row.Mic, Camera: row.Camera, Screen: row.Screen}, board: row.Board, locked: row.Locked}
 	if r.people, err = q.TalkCallPeopleRules(ctx, call); err != nil {
 		return callRules{}, err
 	}
@@ -254,16 +287,25 @@ func (r callRules) of(who int64) (Rights, bool) {
 	return may, in
 }
 
+// shutTo: the call is locked, and who is new to it. in: who was in it.
+func (r callRules) shutTo(who int64, in []int64) bool {
+	return r.locked && !slices.Contains(r.hosts, who) && !slices.Contains(in, who)
+}
+
 // callToken is a person's way into one of a call's rooms (0: the main
-// room), with what they may send there; ErrPutOut for one a host removed.
-func (s *Service) callToken(ctx context.Context, q *store.Queries, call int64, n int, who int64, name string) (string, error) {
+// room), with what they may send there; ErrPutOut for one a host removed,
+// ErrLocked for someone new in a locked call. in: who was in it already.
+func (s *Service) callToken(ctx context.Context, q *store.Queries, call int64, n int, who int64, name string, in []int64) (string, error) {
 	r, err := rulesOf(ctx, q, call)
 	if err != nil {
 		return "", err
 	}
-	may, in := r.of(who)
-	if !in {
+	may, stays := r.of(who)
+	if !stays {
 		return "", ErrPutOut
+	}
+	if r.shutTo(who, in) {
+		return "", ErrLocked
 	}
 	return s.d.LiveKit.RoomToken(call, n, who, name, may)
 }

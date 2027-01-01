@@ -719,6 +719,9 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 	if meetingProvider(m) != "" {
 		return Joining{}, ErrElsewhere
 	}
+	if err := s.lockedDoor(ctx, q, m, v); err != nil {
+		return Joining{}, err
+	}
 	if err := s.knock(ctx, q, m, v); err != nil {
 		return Joining{}, err
 	}
@@ -733,7 +736,7 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 	if err != nil {
 		return Joining{}, orNoCall(err)
 	}
-	tok, err := s.callToken(ctx, q, row.ID, 0, v.identity(), v.Name)
+	tok, err := s.callToken(ctx, q, row.ID, 0, v.identity(), v.Name, []int64{v.identity()}) // lockedDoor let them by
 	if err != nil {
 		return Joining{}, err
 	}

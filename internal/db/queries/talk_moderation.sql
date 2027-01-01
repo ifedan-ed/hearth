@@ -4,13 +4,15 @@
 -- name: TalkCallRules :one
 SELECT * FROM talk_call_rules WHERE call_id = $1;
 
--- What the others may use (null: as it was), or only that something about
--- one person changed: a new version.
+-- What the others may use and whether the call is locked (null: as it was),
+-- or only that something about one person changed: a new version.
 -- name: TalkCallSetRules :one
-INSERT INTO talk_call_rules AS r (call_id, mic, camera, screen)
-VALUES (@call_id, coalesce(sqlc.narg('mic')::boolean, true), coalesce(sqlc.narg('camera')::boolean, true), coalesce(sqlc.narg('screen')::boolean, true))
+INSERT INTO talk_call_rules AS r (call_id, mic, camera, screen, board, locked)
+VALUES (@call_id, coalesce(sqlc.narg('mic')::boolean, true), coalesce(sqlc.narg('camera')::boolean, true), coalesce(sqlc.narg('screen')::boolean, true),
+    coalesce(sqlc.narg('board')::boolean, true), coalesce(sqlc.narg('locked')::boolean, false))
 ON CONFLICT (call_id) DO UPDATE SET mic = coalesce(sqlc.narg('mic')::boolean, r.mic), camera = coalesce(sqlc.narg('camera')::boolean, r.camera),
-    screen = coalesce(sqlc.narg('screen')::boolean, r.screen), version = r.version + 1
+    screen = coalesce(sqlc.narg('screen')::boolean, r.screen), board = coalesce(sqlc.narg('board')::boolean, r.board),
+    locked = coalesce(sqlc.narg('locked')::boolean, r.locked), version = r.version + 1
 RETURNING *;
 
 -- name: TalkCallPeopleRules :many

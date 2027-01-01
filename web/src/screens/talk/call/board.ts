@@ -24,6 +24,9 @@
 // every element deleted (a newer version each), which a host alone is
 // offered (Board.tsx).
 //
+// A host may keep the drawing to the hosts (breakouts.ts mayDraw): what
+// anyone else draws is then not sent, and not taken.
+//
 // Each of the call's rooms has its own board (breakouts.ts moves a tab
 // between them); a tab keeps the boards of the rooms it was in, so coming
 // back to the main room brings its board back with what the others kept.
@@ -31,6 +34,7 @@
 // in parts, and a stroke too long for one packet is thinned until it fits.
 import type { Room } from 'livekit-client'
 import { handheld } from '../../../lib/viewport'
+import { mayDraw } from './breakouts'
 import * as live from './live'
 
 export const TOPIC = 'hearth.board'
@@ -154,6 +158,7 @@ function received(payload: Uint8Array, from: string) {
     return
   }
   if ((m.t === 'e' || m.t === 's') && Array.isArray(m.els)) {
+    if (m.t === 'e' && !mayDraw(from)) return
     const took = merge(state.els, m.els)
     if (took.length) changed(took, { shown: state.shown || (m.t === 'e' && !closed) })
   } else if (m.t === 'q') {
@@ -227,6 +232,7 @@ function sendRaw(p: string, to?: string[]): Promise<void> {
 // draw takes elements changed here (the drawing engine's onChange): those
 // newer than the board's go to the room.
 export async function draw(els: readonly El[]) {
+  if (!mayDraw(live.lkRoom()?.localParticipant.identity ?? '')) return
   const took = merge(state.els, els as El[])
   if (!took.length) return
   changed([])
