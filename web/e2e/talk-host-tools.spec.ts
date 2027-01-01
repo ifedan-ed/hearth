@@ -136,7 +136,7 @@ test('a host asks a poll, keeps the whiteboard to the hosts and locks the call',
   await expect(call(cleo)).toHaveCount(0, { timeout: 15_000 })
   // The chat has the poll's results.
   await cleo.getByRole('list', { name: 'Chats' }).getByText(group).click()
-  await expect(cleo.getByText('2 people voted')).toBeVisible()
+  await expect(cleo.getByText('2 people voted', { exact: true })).toBeVisible()
   await join(cleo)
   await expect(call(cleo).getByText('Locked', { exact: true })).toBeVisible({ timeout: 30_000 })
   await panel.getByRole('switch', { name: 'Lock the call' }).click()

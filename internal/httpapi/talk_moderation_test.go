@@ -429,11 +429,12 @@ func TestTalkMeetingModeration(t *testing.T) {
 		t.Fatalf("new to a locked meeting: %s", got)
 	}
 	early(409)
-	ask("POST", meet+"/call", `{"video":false}`, 200)
 	must(t, a.do("PUT", meet+"/door", map[string]any{"open": true}), 200)
+	ask("POST", meet+"/call", `{"video":false}`, 200)
 	if got := open(403); got != "talk_call_locked" {
 		t.Fatalf("an open door, locked: %s", got)
 	}
+	early(200)
 	must(t, a.do("PUT", meet+"/door", map[string]any{"open": false}), 200)
 	early(200)
 	must(t, a.do("POST", base, map[string]any{"do": "lock"}), 200)

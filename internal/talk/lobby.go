@@ -138,8 +138,9 @@ func (s *Service) lockedDoor(ctx context.Context, q *store.Queries, m store.Talk
 	if err != nil || !r.shutTo(v.identity(), c.Joined) {
 		return err
 	}
+	m.OpenDoor = false // whoever the lobby knows is not new, its door open or not
 	at, err := lobbyOf(ctx, q, m, v)
-	if err == nil && (at == LobbyAsk || at == LobbyNone) {
+	if err == nil && at == LobbyAsk {
 		err = ErrLocked
 	}
 	return err
