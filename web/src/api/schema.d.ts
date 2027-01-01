@@ -56912,7 +56912,10 @@ export interface operations {
     "notes-page-create": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 16 random bytes in hex, made by the app for this request and sent again with it, so it lands once */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 id: number;
             };
@@ -61121,6 +61124,8 @@ export interface operations {
             header?: {
                 /** @description What the app can do in Talk that not every version can (docs/talk-servers.md); remembered with the registration */
                 "X-Hearth-Talk"?: string;
+                /** @description 32 random bytes in hex the app makes once and keeps on the phone through sign-outs. The same key takes the phone's token over from somebody whose sign-out there never reached Hearth */
+                "X-Hearth-Phone-Key"?: string;
             };
             path?: never;
             cookie?: never;
@@ -76754,7 +76759,10 @@ export interface operations {
     "task-create": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 16 random bytes in hex, made by the app for this request and sent again with it, so it lands once */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -76884,7 +76892,10 @@ export interface operations {
     "task-quick": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 16 random bytes in hex, made by the app for this request and sent again with it, so it lands once */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };

@@ -10,9 +10,12 @@ WHERE p.id = $1;
 SELECT id, etag, title FROM note_pages WHERE file_id = $1;
 
 -- Serialises indexing one file: the listing's reindex and the observer
--- once raced here and left a page out (TestIndexRace).
+-- once raced here and left a page out (TestIndexRace). Then the id its
+-- front matter claims: two files with one id written at once (a new page
+-- asked for twice) are indexed one after the other, so one has it.
 -- name: LockNoteFile :exec
-SELECT pg_advisory_xact_lock(hashtext('hearth-notes-file:' || sqlc.arg(file_id)::bigint::text));
+SELECT pg_advisory_xact_lock(hashtext('hearth-notes-file:' || sqlc.arg(file_id)::bigint::text)),
+       CASE WHEN sqlc.arg(page_id)::text <> '' THEN pg_advisory_xact_lock(hashtext('hearth-notes-page:' || sqlc.arg(page_id)::text)) END;
 
 -- The pages of these files (a section's listing).
 -- name: NotePagesByFiles :many

@@ -60,8 +60,8 @@ func TestNotificationsReachPhones(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false))
-	must(svc.Register(ctx, u.ID, ended.ID, PlatformIOS, hex("b"), EnvProduction, KindAlert, false))
+	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false, ""))
+	must(svc.Register(ctx, u.ID, ended.ID, PlatformIOS, hex("b"), EnvProduction, KindAlert, false, ""))
 	must(sessions.Delete(ctx, ended))
 
 	announce, err := notes.Notify(ctx, nil, u.ID, notifications.KindShare, "Ada shared Plans", "/files")
@@ -87,7 +87,7 @@ func TestNotificationsReachPhones(t *testing.T) {
 	}
 
 	// A dead token is forgotten when Apple says so.
-	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, "dead"+hex("c")[4:], EnvProduction, KindAlert, false))
+	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, "dead"+hex("c")[4:], EnvProduction, KindAlert, false, ""))
 	r, err := svc.Test(ctx, u.ID)
 	must(err)
 	if r.IOS.Sent != 1 || r.IOS.Failed != 1 {
@@ -101,11 +101,11 @@ func TestNotificationsReachPhones(t *testing.T) {
 	// that registered it lives, and moves once it has ended.
 	v, _ := us.Create(ctx, audit.Actor{}, users.NewUser{Username: "bob", Password: "long enough password"})
 	_, bobs, _ := sessions.Create(ctx, v.ID, session.Full, "password", "", "app", true)
-	if err := svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false); err != errTokenTaken {
+	if err := svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false, ""); err != errTokenTaken {
 		t.Fatalf("a live session's token taken over: %v", err)
 	}
 	must(sessions.Delete(ctx, live))
-	must(svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false))
+	must(svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false, ""))
 	if devs, _ = store.New(pool).ListPushDevices(ctx, store.ListPushDevicesParams{UserID: u.ID, Kind: KindAlert}); len(devs) != 0 {
 		t.Fatalf("token still Ada's: %+v", devs)
 	}
@@ -135,10 +135,10 @@ func TestBadgeAfterReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, phone, _ := sessions.Create(ctx, u.ID, session.Full, "password", "", "app", true)
-	if err := svc.Register(ctx, u.ID, phone.ID, PlatformIOS, strings.Repeat("a", 64), EnvProduction, KindAlert, false); err != nil {
+	if err := svc.Register(ctx, u.ID, phone.ID, PlatformIOS, strings.Repeat("a", 64), EnvProduction, KindAlert, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Register(ctx, u.ID, phone.ID, PlatformAndroid, strings.Repeat("b", 40), "", KindAlert, false); err != nil {
+	if err := svc.Register(ctx, u.ID, phone.ID, PlatformAndroid, strings.Repeat("b", 40), "", KindAlert, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	// Five unread, stored without a push of their own.
@@ -173,8 +173,8 @@ func TestBadgeAfterReads(t *testing.T) {
 		body, h := apple.got[i], apple.header[i]
 		apple.mu.Unlock()
 		aps := body["aps"].(map[string]any)
-		// The badge and the wake, nothing shown or sounded.
-		if len(aps) != 2 || aps["badge"] != float64(want) || aps["content-available"] != 1.0 || len(body) != 1 {
+		// The badge, the wake and whose it is, nothing shown or sounded.
+		if len(aps) != 2 || aps["badge"] != float64(want) || aps["content-available"] != 1.0 || body["account"] != float64(u.ID) || len(body) != 2 {
 			t.Fatalf("iPhone badge push: %v", body)
 		}
 		if h.Get("apns-push-type") != "alert" || h.Get("apns-priority") != "5" || h.Get("apns-collapse-id") != "badge" {

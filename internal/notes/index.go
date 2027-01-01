@@ -111,7 +111,7 @@ func (s *Service) indexDoc(ctx context.Context, e entryOf, meta doc.Meta, d *doc
 	renamed, unresolved := false, 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		if err := q.LockNoteFile(ctx, e.id); err != nil {
+		if err := q.LockNoteFile(ctx, store.LockNoteFileParams{FileID: e.id, PageID: meta.ID}); err != nil {
 			return err
 		}
 		prev, err := q.NotePageByFile(ctx, e.id)

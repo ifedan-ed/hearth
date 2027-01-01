@@ -24,8 +24,10 @@ import (
 	"time"
 
 	"github.com/emersion/go-ical"
+	"github.com/google/uuid"
 	"github.com/teambition/rrule-go"
 
+	"hearth/internal/db/store"
 	"hearth/internal/fault"
 )
 
@@ -643,6 +645,50 @@ func (s *Service) Task(ctx context.Context, u User, list Collection, uri string)
 
 // CreateTask adds a task to a list.
 func (s *Service) CreateTask(ctx context.Context, u User, list Collection, e TaskEdit) (Task, error) {
+	return s.CreateTaskAsked(ctx, u, list, e, "")
+}
+
+// askedSpace is the namespace of the UIDs of tasks made under a key.
+var askedSpace = uuid.MustParse("7461736b-6b65-4000-8000-686561727468")
+
+// askedUID is the UID of the task a person's request with a key makes: the
+// key is in the UID, so the task itself says that it was made.
+func askedUID(u User, key string) string {
+	return uuid.NewSHA1(askedSpace, []byte(strconv.FormatInt(u.ID, 10)+":"+key)).String()
+}
+
+// TaskAsked finds the task a person's request with this key made before, in
+// whichever list it is by now. No key, no task.
+func (s *Service) TaskAsked(ctx context.Context, u User, key string) (Task, bool, error) {
+	if key == "" {
+		return Task{}, false, nil
+	}
+	lists, err := s.TaskLists(ctx, u)
+	if err != nil {
+		return Task{}, false, err
+	}
+	ids := make([]int64, len(lists))
+	for i, l := range lists {
+		ids[i] = l.ID
+	}
+	rows, err := s.q.ObjectsByUIDIn(ctx, store.ObjectsByUIDInParams{Collections: ids, Uid: askedUID(u, key)})
+	if err != nil {
+		return Task{}, false, err
+	}
+	for _, r := range rows {
+		for _, l := range lists {
+			if l.ID == r.CollectionID {
+				t, ok := taskOf(objectOf(r), l.ID, l.zone())
+				return t, ok, nil
+			}
+		}
+	}
+	return Task{}, false, nil
+}
+
+// CreateTaskAsked is CreateTask for a request that may be sent again with
+// the same key: the task is made once (TaskAsked is asked first).
+func (s *Service) CreateTaskAsked(ctx context.Context, u User, list Collection, e TaskEdit, key string) (Task, error) {
 	if !list.Has(CompTodo) {
 		return Task{}, fault.Invalid("not_task_list", "This calendar does not hold tasks")
 	}
@@ -651,6 +697,9 @@ func (s *Service) CreateTask(ctx context.Context, u User, list Collection, e Tas
 	}
 	now := s.now()
 	uid := NewUID()
+	if key != "" {
+		uid = askedUID(u, key)
+	}
 	cal := ical.NewCalendar()
 	cal.Props.SetText(ical.PropVersion, "2.0")
 	cal.Props.SetText(ical.PropProductID, "-//Hearth//Tasks//EN")
@@ -672,6 +721,10 @@ func (s *Service) CreateTask(ctx context.Context, u User, list Collection, e Tas
 	}
 	o, _, err := s.PutObject(ctx, u, list, uid+".ics", data, Put{IfNoneMatch: true, Origin: "web"})
 	if err != nil {
+		// The same request, answered at the same time, was first.
+		if t, made, aerr := s.TaskAsked(ctx, u, key); aerr == nil && made {
+			return t, nil
+		}
 		return Task{}, err
 	}
 	if err := s.noteSection(ctx, list, e.Section); err != nil {

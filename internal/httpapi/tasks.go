@@ -39,7 +39,16 @@ type taskPath struct {
 
 type taskOutput struct{ Body pim.Task }
 
+// AskedAgain is the key of a request that makes something, sent again with
+// the same one when its answer was lost: a repeat by the same person is
+// answered with what the first made, as it is now. A header, so a server
+// that does not know it takes no notice.
+type AskedAgain struct {
+	Key string `header:"Idempotency-Key" pattern:"^[0-9a-f]{32}$" doc:"16 random bytes in hex, made by the app for this request and sent again with it, so it lands once"`
+}
+
 type taskCreateInput struct {
+	AskedAgain
 	Body struct {
 		List int64        `json:"list,omitempty" doc:"0 or left out: your default list (the Inbox unless you chose another)"`
 		Task pim.TaskEdit `json:"task"`
@@ -99,21 +108,28 @@ type taskMoveInput struct {
 	}
 }
 
-// quickInput is a line typed into quick add, read for its highlights or
+// quickInputBody is a line typed into quick add, read for its highlights or
 // to make the task.
-type quickInput struct {
-	Body struct {
-		Text string `json:"text" maxLength:"1000"`
-		// List is where the task goes unless the line names one (#list); 0
-		// for the person's default list.
-		List int64 `json:"list,omitempty"`
-		// Zone is the zone the person sees times in (the browser's): "9am"
-		// is nine there.
-		Zone string `json:"zone" maxLength:"64"`
-		// Task carries what the screen adds by itself (the open view's
-		// section, a parent, the order); what the line says wins.
-		Task pim.TaskEdit `json:"task,omitempty"`
-	}
+type quickInputBody struct {
+	Text string `json:"text" maxLength:"1000"`
+	// List is where the task goes unless the line names one (#list); 0
+	// for the person's default list.
+	List int64 `json:"list,omitempty"`
+	// Zone is the zone the person sees times in (the browser's): "9am"
+	// is nine there.
+	Zone string `json:"zone" maxLength:"64"`
+	// Task carries what the screen adds by itself (the open view's
+	// section, a parent, the order); what the line says wins.
+	Task pim.TaskEdit `json:"task,omitempty"`
+}
+
+// quickInput is a line to read.
+type quickInput struct{ Body quickInputBody }
+
+// quickAddInput is a line to make the task of.
+type quickAddInput struct {
+	AskedAgain
+	Body quickInputBody
 }
 
 // quickRead is a line read: what it would make and where its parts are.
@@ -232,6 +248,9 @@ func (s *Server) registerTasks() {
 		Summary: "Add a task", DefaultStatus: 201}, Device,
 		func(ctx context.Context, in *taskCreateInput) (*taskOutput, error) {
 			u := puser(principal(ctx))
+			if t, made, err := s.pim.TaskAsked(ctx, u, in.Key); made || err != nil {
+				return &taskOutput{Body: t}, err
+			}
 			var l pim.Collection
 			var err error
 			if in.Body.List == 0 {
@@ -242,7 +261,7 @@ func (s *Server) registerTasks() {
 			if err != nil {
 				return nil, err
 			}
-			t, err := s.pim.CreateTask(ctx, u, l, in.Body.Task)
+			t, err := s.pim.CreateTaskAsked(ctx, u, l, in.Body.Task, in.Key)
 			return &taskOutput{Body: t}, err
 		})
 
@@ -255,8 +274,11 @@ func (s *Server) registerTasks() {
 
 	register(s, huma.Operation{OperationID: "task-quick", Method: http.MethodPost, Path: "/tasks/quick", Tags: tags,
 		Summary: "Add a task from a quick-add line (\"Call the bank tomorrow 9am #Errands p1\")", DefaultStatus: 201}, Device,
-		func(ctx context.Context, in *quickInput) (*taskOutput, error) {
+		func(ctx context.Context, in *quickAddInput) (*taskOutput, error) {
 			u := puser(principal(ctx))
+			if t, made, err := s.pim.TaskAsked(ctx, u, in.Key); made || err != nil {
+				return &taskOutput{Body: t}, err
+			}
 			read, target, r, err := s.readQuick(ctx, u, in.Body.Text, in.Body.List, in.Body.Zone)
 			if err != nil {
 				return nil, err
@@ -288,7 +310,7 @@ func (s *Server) registerTasks() {
 				}
 				e.Categories = &labels
 			}
-			t, err := s.pim.CreateTask(ctx, u, target, e)
+			t, err := s.pim.CreateTaskAsked(ctx, u, target, e, in.Key)
 			return &taskOutput{Body: t}, err
 		})
 

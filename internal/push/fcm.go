@@ -75,7 +75,8 @@ func (f *FCM) Send(ctx context.Context, device string, m Message) error {
 	var msg fcmMessage
 	msg.Message.Token = device
 	msg.Message.Notification = map[string]string{"title": m.Title, "body": m.Body}
-	msg.Message.Data = map[string]string{"id": strconv.FormatInt(m.ID, 10), "kind": m.Kind, "link": m.Link}
+	msg.Message.Data = map[string]string{"id": strconv.FormatInt(m.ID, 10), "kind": m.Kind, "link": m.Link,
+		"account": strconv.FormatInt(m.Account, 10)}
 	msg.Message.Android.Priority = "high"
 	msg.Message.Android.Notification.Count = m.Badge
 	msg.Message.Android.Notification.Tag = fcmTag(m.ID)

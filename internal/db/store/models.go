@@ -2040,6 +2040,7 @@ type PushDevice struct {
 	LastUsedAt      time.Time
 	Kind            string
 	TalkServers     bool
+	PhoneKey        []byte
 }
 
 type ReaderAudiobook struct {

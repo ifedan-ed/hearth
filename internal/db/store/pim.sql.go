@@ -1158,6 +1158,50 @@ func (q *Queries) ObjectByUID(ctx context.Context, arg ObjectByUIDParams) (PimOb
 	return i, err
 }
 
+const objectsByUIDIn = `-- name: ObjectsByUIDIn :many
+SELECT id, collection_id, uri, uid, etag, component, data, size, first_start, last_end, title, search_text, created_at, modified_at FROM pim_objects WHERE collection_id = ANY($1::bigint[]) AND uid = $2
+`
+
+type ObjectsByUIDInParams struct {
+	Collections []int64
+	Uid         string
+}
+
+func (q *Queries) ObjectsByUIDIn(ctx context.Context, arg ObjectsByUIDInParams) ([]PimObject, error) {
+	rows, err := q.db.Query(ctx, objectsByUIDIn, arg.Collections, arg.Uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PimObject{}
+	for rows.Next() {
+		var i PimObject
+		if err := rows.Scan(
+			&i.ID,
+			&i.CollectionID,
+			&i.Uri,
+			&i.Uid,
+			&i.Etag,
+			&i.Component,
+			&i.Data,
+			&i.Size,
+			&i.FirstStart,
+			&i.LastEnd,
+			&i.Title,
+			&i.SearchText,
+			&i.CreatedAt,
+			&i.ModifiedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const objectsByURI = `-- name: ObjectsByURI :many
 SELECT id, collection_id, uri, uid, etag, component, data, size, first_start, last_end, title, search_text, created_at, modified_at FROM pim_objects WHERE collection_id = $1 AND uri = ANY($2::text[])
 `

@@ -196,6 +196,24 @@ An organiser allows recording with `PUT /api/v1/talk/meet/{token}/recording`
 (`{"allow": true}`) and lists the saved recordings with
 `GET /api/v1/talk/meet/{token}/recordings`.
 
+## Sending a request again
+
+When the answer to a request that makes something is lost, send it again
+with the same `Idempotency-Key` header: 16 random bytes in hex (32
+characters), made new for each thing to make. You then get what the first
+request made, as it is now, instead of a second one. These take it:
+
+- `POST /notes/sections/{id}/pages`
+- `POST /tasks`
+- `POST /tasks/quick`
+
+A key counts only for the person who sent it. If what it made was deleted
+meanwhile, it is made again.
+
+A Talk message carries its key in the message itself, and one to send later
+(`POST /talk/rooms/{id}/scheduled`) as well: seal it again with the same
+client id.
+
 ## Errors
 
 Every error is `application/problem+json` with the same shape:

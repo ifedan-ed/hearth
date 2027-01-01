@@ -96,7 +96,8 @@ type nDayInput struct {
 type nDayOutput struct{ Body notes.NoteDay }
 
 type nPageCreateInput struct {
-	ID   int64 `path:"id"`
+	ID int64 `path:"id"`
+	AskedAgain
 	Body notes.NewNotePage
 }
 
@@ -372,6 +373,7 @@ func (s *Server) registerNotes() {
 	register(s, reg(huma.Operation{OperationID: "notes-page-create", Method: http.MethodPost, Path: "/notes/sections/{id}/pages",
 		Summary: "Make a page in a section", DefaultStatus: 201}), Device,
 		func(ctx context.Context, in *nPageCreateInput) (*nPageOutput, error) {
+			in.Body.Key = in.Key
 			p, err := s.notebook.CreatePage(ctx, fuser(principal(ctx)), in.ID, in.Body)
 			return &nPageOutput{Body: p}, err
 		})

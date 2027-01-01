@@ -175,13 +175,21 @@ func (q *Queries) InitNoteYState(ctx context.Context, arg InitNoteYStateParams) 
 }
 
 const lockNoteFile = `-- name: LockNoteFile :exec
-SELECT pg_advisory_xact_lock(hashtext('hearth-notes-file:' || $1::bigint::text))
+SELECT pg_advisory_xact_lock(hashtext('hearth-notes-file:' || $1::bigint::text)),
+       CASE WHEN $2::text <> '' THEN pg_advisory_xact_lock(hashtext('hearth-notes-page:' || $2::text)) END
 `
 
+type LockNoteFileParams struct {
+	FileID int64
+	PageID string
+}
+
 // Serialises indexing one file: the listing's reindex and the observer
-// once raced here and left a page out (TestIndexRace).
-func (q *Queries) LockNoteFile(ctx context.Context, fileID int64) error {
-	_, err := q.db.Exec(ctx, lockNoteFile, fileID)
+// once raced here and left a page out (TestIndexRace). Then the id its
+// front matter claims: two files with one id written at once (a new page
+// asked for twice) are indexed one after the other, so one has it.
+func (q *Queries) LockNoteFile(ctx context.Context, arg LockNoteFileParams) error {
+	_, err := q.db.Exec(ctx, lockNoteFile, arg.FileID, arg.PageID)
 	return err
 }
 

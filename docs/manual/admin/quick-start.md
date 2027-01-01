@@ -177,8 +177,11 @@ diff <(curl -fsSL https://raw.githubusercontent.com/ifedan-ed/hearth/$old/$file)
 > Note: A new Office or call server ends the open documents' connections
 > and the calls under way. Update at a quiet time.
 
-Hearth never migrates a database back down: to go back, set the previous
-release in `HEARTH_TAG` and restore the dump taken before. See [Upgrades and migrations](upgrades.md).
+To go back, set the previous release in `HEARTH_TAG` and run
+`docker compose up -d --wait hearth`. The new Office and call servers can
+stay. The dump is for when the release notes ask for it or data was
+damaged: see [Going back to the previous
+version](upgrades.md#going-back-to-the-previous-version).
 
 ## Next steps
 

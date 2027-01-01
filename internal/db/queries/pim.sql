@@ -100,6 +100,9 @@ SELECT * FROM pim_objects WHERE id = $1;
 -- name: ObjectByUID :one
 SELECT * FROM pim_objects WHERE collection_id = $1 AND uid = $2;
 
+-- name: ObjectsByUIDIn :many
+SELECT * FROM pim_objects WHERE collection_id = ANY(sqlc.arg(collections)::bigint[]) AND uid = sqlc.arg(uid);
+
 -- name: ListObjects :many
 SELECT * FROM pim_objects WHERE collection_id = $1 ORDER BY uri;
 

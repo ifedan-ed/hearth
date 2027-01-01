@@ -60,9 +60,9 @@ func (s *Service) SendBadge(ctx context.Context, userID int64) (Report, error) {
 	}
 	return s.send(ctx, userID, KindAlert, "", func(d device) error {
 		if d.ios {
-			return s.d.APNs.SendBadge(ctx, d.env, d.token, n)
+			return s.d.APNs.SendBadge(ctx, d.env, d.token, userID, n)
 		}
-		return s.d.FCM.SendBadge(ctx, d.token, n)
+		return s.d.FCM.SendBadge(ctx, d.token, userID, n)
 	})
 }
 
@@ -75,7 +75,7 @@ func (s *Service) SendBadge(ctx context.Context, userID int64) (Report, error) {
 // carry no badge); priority 5, as Apple asks of a push with no alert or
 // sound, and one collapse id, so a phone that was off gets only the
 // latest count.
-func (a *APNs) SendBadge(ctx context.Context, env, device string, n int64) error {
+func (a *APNs) SendBadge(ctx context.Context, env, device string, account, n int64) error {
 	host, ok := a.hosts[env]
 	if !ok {
 		return errors.New("apns: unknown environment " + env)
@@ -85,8 +85,9 @@ func (a *APNs) SendBadge(ctx context.Context, env, device string, n int64) error
 			Badge            int64 `json:"badge"`
 			ContentAvailable int   `json:"content-available"`
 		} `json:"aps"`
+		Account int64 `json:"account"`
 	}
-	p.APS.Badge, p.APS.ContentAvailable = n, 1
+	p.APS.Badge, p.APS.ContentAvailable, p.Account = n, 1, account
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -99,7 +100,7 @@ func (a *APNs) SendBadge(ctx context.Context, env, device string, n int64) error
 // notification, so the app applies it), at normal priority: nothing
 // needs to wake a phone in Doze for it. One collapse key, so only the
 // latest count waits for a phone that was off.
-func (f *FCM) SendBadge(ctx context.Context, device string, n int64) error {
+func (f *FCM) SendBadge(ctx context.Context, device string, account, n int64) error {
 	var msg struct {
 		Message struct {
 			Token   string            `json:"token"`
@@ -111,7 +112,7 @@ func (f *FCM) SendBadge(ctx context.Context, device string, n int64) error {
 		} `json:"message"`
 	}
 	msg.Message.Token = device
-	msg.Message.Data = map[string]string{"kind": "badge", "badge": strconv.FormatInt(n, 10)}
+	msg.Message.Data = map[string]string{"kind": "badge", "badge": strconv.FormatInt(n, 10), "account": strconv.FormatInt(account, 10)}
 	msg.Message.Android.Priority, msg.Message.Android.CollapseKey = "normal", "badge"
 	body, err := json.Marshal(msg)
 	if err != nil {

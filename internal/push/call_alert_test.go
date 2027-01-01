@@ -59,11 +59,11 @@ func TestTalksNotificationsAreTalksAlone(t *testing.T) {
 	// Ada's Hearth on an iPhone and an iPad; Talk on the iPhone alone, signed
 	// in by itself. Ben's Hearth, on Ada's iPhone too.
 	talk := app(uid)
-	must(svc.Register(ctx, uid, app(uid).ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false))
-	must(svc.Register(ctx, uid, app(uid).ID, PlatformIOS, hex("b"), EnvProduction, KindAlert, false))
-	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindVoIP, false))
-	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("d"), EnvProduction, KindChat, false))
-	must(svc.Register(ctx, other, app(other).ID, PlatformIOS, hex("e"), EnvProduction, KindAlert, false))
+	must(svc.Register(ctx, uid, app(uid).ID, PlatformIOS, hex("a"), EnvProduction, KindAlert, false, ""))
+	must(svc.Register(ctx, uid, app(uid).ID, PlatformIOS, hex("b"), EnvProduction, KindAlert, false, ""))
+	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindVoIP, false, ""))
+	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("d"), EnvProduction, KindChat, false, ""))
+	must(svc.Register(ctx, other, app(other).ID, PlatformIOS, hex("e"), EnvProduction, KindAlert, false, ""))
 
 	const thread = "New replies in a thread in Trip"
 	told := []notifications.Notification{
@@ -126,7 +126,7 @@ func TestTalksNotificationsAreTalksAlone(t *testing.T) {
 	all := []int{2, 4, 2, 4, 2, 4, 2, 4}
 	must(svc.Unregister(ctx, uid, hex("c")))
 	equal("Talk's token gone", sent(uid), all...)
-	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindVoIP, false))
+	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindVoIP, false, ""))
 	equal("Talk back", sent(uid), 0, 1, 0, 1, 0, 1, 2, 1)
 	must(sessions.Delete(ctx, talk))
 	equal("Talk's session over", sent(uid), all...)
@@ -134,7 +134,7 @@ func TestTalksNotificationsAreTalksAlone(t *testing.T) {
 	parent := app(uid)
 	_, child, err := sessions.CreateAppChild(ctx, parent, "talk", "iPhone", "", "app")
 	must(err)
-	must(svc.Register(ctx, uid, child.ID, PlatformIOS, hex("f"), EnvProduction, KindVoIP, false))
+	must(svc.Register(ctx, uid, child.ID, PlatformIOS, hex("f"), EnvProduction, KindVoIP, false, ""))
 	equal("Talk signed in by Hearth", sent(uid), 0, 1, 0, 1, 0, 1, 2, 1)
 
 	// An answered call is read, that chat's alone.

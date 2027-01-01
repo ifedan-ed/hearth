@@ -205,6 +205,8 @@ test('notes: a diary shared to read opens its days and makes none; once the shar
   await page.goto(`/notes/s/${sec}`)
   await expect(await inCalendar(page, before(day, 1))).toBeDisabled()
   await expect(list(page).getByRole('button', { name: 'Today' })).toHaveCount(0)
+  // On the first of a month the day before turned the calendar back.
+  await page.reload()
   await (await inCalendar(page, day)).click()
   await expect(heading(page, day)).toBeVisible()
   await a.call('DELETE', `/shares/${share.id}`)

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -149,6 +150,66 @@ func TestPushTokenNotMoved(t *testing.T) {
 	// is free.
 	must(t, d.do("POST", "/api/v1/auth/signout", nil), 204)
 	must(t, v.do("POST", "/api/v1/push/devices", body), 204)
+}
+
+// TestPushTokenSamePhone: somebody signed out of a phone while Hearth was
+// out of reach, so their session lives on. The next person's registration
+// from that phone, which its key proves, takes the token over; anybody else
+// who knows the token, with another key or none, still does not.
+func TestPushTokenSamePhone(t *testing.T) {
+	e := newEnv(t)
+	dan := e.user("dan", false, "user")
+	eve := e.user("eve", false, "user")
+	e.user("mal", false, "user")
+	tok := strings.Repeat("ab", 32)
+	body := map[string]string{"platform": "ios", "token": tok, "environment": "production"}
+	phone, other := strings.Repeat("1f", 32), strings.Repeat("2e", 32)
+	register := func(c *client, key string) resp {
+		t.Helper()
+		if key != "" {
+			c.extra = http.Header{"X-Hearth-Phone-Key": {key}}
+		}
+		return c.do("POST", "/api/v1/push/devices", body)
+	}
+	owner := func() (id int64) {
+		t.Helper()
+		if err := e.app.Pool.QueryRow(t.Context(), `SELECT user_id FROM push_devices WHERE token = $1`, tok).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	app := func(name string) *client {
+		c := e.appClient()
+		must(t, c.signin(name, pw), 200)
+		return c
+	}
+	d, v, m := app("dan"), app("eve"), app("mal")
+
+	// Registered by an app that sends no key: no key opens it.
+	must(t, register(d, ""), 204)
+	for _, key := range []string{"", phone} {
+		if got := register(m, key); got.status != 409 || got.code() != "push_token_taken" {
+			t.Fatalf("a token without a key taken with %q: %d %s", key, got.status, got.raw)
+		}
+	}
+	must(t, register(d, phone), 204)
+	for _, key := range []string{"", other} {
+		if got := register(m, key); got.status != 409 || got.code() != "push_token_taken" {
+			t.Fatalf("another's token taken with %q: %d %s", key, got.status, got.raw)
+		}
+	}
+	if owner() != dan.ID {
+		t.Fatal("the token left Dan's phone")
+	}
+	must(t, register(v, phone), 204)
+	if owner() != eve.ID {
+		t.Fatal("the token is still Dan's")
+	}
+	// Dan's session itself is not touched.
+	must(t, d.do("GET", "/api/v1/tasks/lists", nil), 200)
+	if got := register(v, "short"); got.status != 422 {
+		t.Fatalf("a key of another shape: %d", got.status)
+	}
 }
 
 // TestGuestOnlyMailedCodes: a guest gets no passkey and no app password,

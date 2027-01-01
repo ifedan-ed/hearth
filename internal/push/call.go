@@ -47,6 +47,8 @@ type Call struct {
 	But string `json:"-"`
 	// Between as in ChatMessage.
 	Between bool `json:"-"`
+	// Account as in Message, beside the call in the push.
+	Account int64 `json:"-"`
 }
 
 var errNoVoIP = errors.New("apns: no VoIP topic (PUSH_APNS_VOIP_TOPIC)")
@@ -63,9 +65,10 @@ func (a *APNs) SendCall(ctx context.Context, env, device string, c Call) error {
 		return errors.New("apns: unknown environment " + env)
 	}
 	body, err := json.Marshal(struct {
-		APS  struct{} `json:"aps"`
-		Call Call     `json:"call"`
-	}{Call: c})
+		APS     struct{} `json:"aps"`
+		Call    Call     `json:"call"`
+		Account int64    `json:"account"`
+	}{Call: c, Account: c.Account})
 	if err != nil {
 		return err
 	}
@@ -91,7 +94,8 @@ func (f *FCM) SendCall(ctx context.Context, device string, c Call) error {
 	}
 	msg.Message.Token = device
 	msg.Message.Data = map[string]string{"kind": "call", "room": strconv.FormatInt(c.Room, 10),
-		"call": strconv.FormatInt(c.Call, 10), "caller": c.Caller, "video": strconv.FormatBool(c.Video), "state": c.State}
+		"call": strconv.FormatInt(c.Call, 10), "caller": c.Caller, "video": strconv.FormatBool(c.Video), "state": c.State,
+		"account": strconv.FormatInt(c.Account, 10)}
 	msg.Message.Android.Priority, msg.Message.Android.TTL = "high", callTTL
 	body, err := json.Marshal(msg)
 	if err != nil {
@@ -112,6 +116,7 @@ func (s *Service) Call(users []int64, c Call) {
 // (but those of the session c.But),
 // and the call's state to their browsers (web.go, callMessage).
 func (s *Service) SendCall(ctx context.Context, userID int64, c Call) (Report, error) {
+	c.Account = userID
 	r, err := s.send(ctx, userID, KindVoIP, "", func(d device) error {
 		if c.But != "" && d.session == c.But || c.Between && !d.talkServers {
 			return errLeftOut

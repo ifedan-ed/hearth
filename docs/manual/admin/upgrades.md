@@ -184,7 +184,13 @@ previous version working, you can usually go back by starting the
 previous version, rebuilt from its commit, on the database as it is, without
 restoring anything. Restore the dump only when the version you are
 leaving said it breaks the previous one, or when the upgrade itself
-damaged data. To go back with the dump:
+damaged data.
+
+Only Hearth has to go back. Leave the Office engine and the call server
+at their new versions: version 1.1.1 opens and saves documents and holds
+calls with them.
+
+To go back with the dump:
 
 1. Stop the Hearth containers.
 2. Restore the dump you made before the upgrade:

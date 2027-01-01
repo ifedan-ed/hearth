@@ -122,6 +122,8 @@ type apnsPayload struct {
 	ID   int64  `json:"id,omitempty"`
 	Kind string `json:"kind,omitempty"`
 	Link string `json:"link,omitempty"`
+	// Account as in Message.
+	Account int64 `json:"account"`
 }
 
 // bellCategory is the category of a push of the bell, which the app
@@ -140,7 +142,7 @@ func (a *APNs) Send(ctx context.Context, env, device string, m Message) error {
 	var p apnsPayload
 	p.APS.Alert.Title, p.APS.Alert.Body = m.Title, m.Body
 	p.APS.Badge, p.APS.Sound, p.APS.ThreadID = m.Badge, "default", m.Kind
-	p.ID, p.Kind, p.Link = m.ID, m.Kind, m.Link
+	p.ID, p.Kind, p.Link, p.Account = m.ID, m.Kind, m.Link, m.Account
 	if m.ID != 0 {
 		p.APS.Category = bellCategory
 	}

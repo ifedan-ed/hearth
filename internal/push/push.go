@@ -17,6 +17,8 @@ package push
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -56,6 +58,10 @@ type Message struct {
 	Link  string
 	// Badge is the unread count shown on the app's icon.
 	Badge int64
+	// Account is the number of the account it is for, as in every push to
+	// a phone: an app signed into another one by now (the first signed out
+	// while Hearth was out of reach) leaves it out. Never a name.
+	Account int64
 }
 
 // Count is how a send went on one platform.
@@ -254,6 +260,7 @@ func (s *Service) Send(ctx context.Context, userID int64, m Message) (Report, er
 			return Report{}, nil
 		}
 	}
+	m.Account = userID
 	return s.send(ctx, userID, KindAlert, "", func(d device) error {
 		if d.ios {
 			return s.d.APNs.Send(ctx, d.env, d.token, m)
@@ -412,8 +419,9 @@ var errDevice = fault.New(400, "bad_device", "Unknown platform, environment, kin
 // a person's app session. An iPhone must say which APNs environment its
 // build uses; Android must not. A chat token is an iPhone's alone: Talk's
 // Android token is its voip one, which carries its messages too.
-// talkServers: the app reads Encrypted chats between servers.
-func (s *Service) Register(ctx context.Context, userID int64, sessionID, platform, token, env, kind string, talkServers bool) error {
+// talkServers: the app reads Encrypted chats between servers. phoneKey is
+// the phone's own secret (mayTake), empty from an app that has none.
+func (s *Service) Register(ctx context.Context, userID int64, sessionID, platform, token, env, kind string, talkServers bool, phoneKey string) error {
 	if (kind != KindAlert && kind != KindVoIP && kind != KindChat) || (kind == KindChat && platform != PlatformIOS) {
 		return errDevice
 	}
@@ -431,8 +439,13 @@ func (s *Service) Register(ctx context.Context, userID int64, sessionID, platfor
 	default:
 		return errDevice
 	}
+	var key []byte
+	if phoneKey != "" {
+		sum := sha256.Sum256([]byte(phoneKey))
+		key = sum[:]
+	}
 	q := store.New(s.d.Pool)
-	if err := s.mayTake(ctx, q, userID, token); err != nil {
+	if err := s.mayTake(ctx, q, userID, token, key); err != nil {
 		return err
 	}
 	before, err := q.PushDeviceByToken(ctx, token)
@@ -440,7 +453,7 @@ func (s *Service) Register(ctx context.Context, userID int64, sessionID, platfor
 		return err
 	}
 	_, err = q.UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
-		Platform: platform, Token: token, ApnsEnvironment: envp, Kind: kind, TalkServers: talkServers})
+		Platform: platform, Token: token, ApnsEnvironment: envp, Kind: kind, TalkServers: talkServers, PhoneKey: key})
 	if err == nil && kind == KindVoIP && len(before) == 0 {
 		// Talk is new on this phone: the Hearth apps let go of what is
 		// Talk's (TalkOn), their icon's count with it.
@@ -458,13 +471,20 @@ var errTokenTaken = fault.Conflict("push_token_taken", "This phone's notificatio
 // ended (signed out, expired, ended from Sessions): a phone handed to
 // someone else, signed in again. While that session lives, the token is
 // refused rather than moved, so nobody who learns a phone's token can
-// silence its owner's notifications by registering it as theirs. There
-// is no device id to compare: a token is per app install, and an app
-// signed in again on the same phone has ended its previous session.
-func (s *Service) mayTake(ctx context.Context, q *store.Queries, userID int64, token string) error {
+// silence its owner's notifications by registering it as theirs.
+//
+// The same phone may: somebody signed out there while Hearth was out of
+// reach, so their session lives on here. The phone proves it with the
+// secret it registered the token with (key, its SHA-256), which the app
+// makes once and keeps through sign-outs. A token registered without one
+// waits for its session's end, as before.
+func (s *Service) mayTake(ctx context.Context, q *store.Queries, userID int64, token string, key []byte) error {
 	rows, err := q.PushDeviceByToken(ctx, token)
 	if err != nil || len(rows) == 0 || rows[0].UserID == userID {
 		return err
+	}
+	if len(key) > 0 && subtle.ConstantTimeCompare(key, rows[0].PhoneKey) == 1 {
+		return nil
 	}
 	alive, err := s.d.Sessions.Alive(ctx, rows[0].SessionID)
 	if err != nil {

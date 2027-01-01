@@ -199,6 +199,41 @@ update() {
   docker compose exec -T hearth /hearth version 2>/dev/null || true
   docker compose logs hearth --no-color --since 5m | { grep -i -E 'migrat|error|warn' || echo 'no warnings or errors'; } | tail -40
 }
+old_assistant() { # v1.1.1's office.md had people add this; upgrades.md has them take it out
+  cd /srv/hearth; curl -fsSL "https://raw.githubusercontent.com/ifedan-ed/hearth/$TAG/docs/manual/admin/office.md" > old-office.md
+  grep -q aiSettings old-office.md || { echo "nothing of it in $TAG"; return; }
+  echo "OFFICE_ENGINE_KEY=$(openssl rand -hex 32)" >> .env
+  python3 "$here/block.py" old-office.md "Enabling the editor's assistant" 0 | edit env
+  python3 - "$(python3 "$here/block.py" old-office.md "Enabling the editor's assistant" 1)" <<'P'
+import sys, textwrap
+s = open("docker-compose.yml").read(); a = "      JWT_SECRET: ${OFFICE_JWT_SECRET}\n"; assert s.count(a) == 1
+open("docker-compose.yml", "w").write(s.replace(a, a + textwrap.indent(textwrap.dedent(sys.argv[1]).strip("\n"), "      ") + "\n"))
+P
+  docker compose up -d --wait; ready; docker compose exec -T hearth-office printenv NODE_CONFIG | head -c 60; echo
+}
+new_services() { # quick-start.md: the new Office and call servers; upgrades.md: aiSettings out
+  cd /srv/hearth
+  b=$(block quick-start.md "Upgrading" 1 | sed "s/^old=.*/old=$TAG new=$NEXT/")
+  [[ $NEXT == v* ]] || b=$(sed "s|https://raw[^ ]*/\$new/|file://$repo/|" <<<"$b")
+  echo "$b"; bash -o pipefail -c "$b" | tee changes.diff || true
+  python3 - <<'P'
+import re
+s = open("docker-compose.yml").read(); n = 0
+for hunk in re.split(r"^[0-9,]+[acd][0-9,]+$", open("changes.diff").read(), flags=re.M):
+    old, new = (re.findall(r"^%s\s+image: (\S+)$" % c, hunk, re.M) for c in "<>")
+    if len(old) == len(new) == 1: assert s.count(old[0]) == 1; s = s.replace(old[0], new[0]); n += 1; print(old[0], "->", new[0])
+assert n, "no image changed"
+s = re.sub(r'^      NODE_CONFIG: >-\n(?:        .*\n)+', "", s, flags=re.M)
+s = re.sub(r"^  OFFICE_ENGINE_KEY: .*\n", "", s, flags=re.M); assert "aiSettings" not in s
+open("docker-compose.yml", "w").write(s)
+P
+  sed -i '/^OFFICE_ENGINE_KEY=/d' .env
+  docker compose up -d --wait; ready; docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
+  docker compose exec -T hearth-office env > office.env; ! grep -q aiSettings office.env || { echo "aiSettings is still there"; return 1; }
+  for i in $(seq 60); do docker compose exec -T hearth /hearth office show | tee "$out/office-show.txt" | grep -q '^status Connected' && break; sleep 3; done
+  grep '^status Connected' "$out/office-show.txt"
+}
+reopen() { check reopen; }
 back() { # Going back to the previous version, on the database as it is
   cd /srv/hearth; sed -i "s/^HEARTH_TAG=.*/HEARTH_TAG=$TAG/" .env; docker compose up -d --wait hearth; ready
 }
@@ -415,12 +450,19 @@ case ${PARTS:-} in proxies | source) ;; *)
   part "Calls, used" calls_use ;;
 esac
 if [ -n "$NEXT" ]; then
+  part "The editor's assistant as $TAG had it" old_assistant
   part "The update to $NEXT" update
   part "After the update: everything is there" after
   part "Office after the update, the old engine" office_use
   part "Calls after the update" calls_use
-  part "Back to $TAG" back
+  part "The new Office and call servers" new_services
+  part "The first document in the new Office" reopen
+  part "A new document in the new Office" office_use
+  part "Calls with the new server" calls_use
+  part "Back to $TAG, Hearth alone" back
   part "After going back" after
+  part "The first document after going back" reopen
+  part "Calls after going back" calls_use
 else
   case ${PARTS:-all} in all | recording)
     part "Recording, installed" recorder

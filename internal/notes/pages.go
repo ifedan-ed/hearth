@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -486,7 +487,14 @@ func (s *Service) placements(ctx context.Context, u files.User, row store.NotePa
 type NewNotePage struct {
 	Title string    `json:"title" maxLength:"200"`
 	Doc   *doc.Node `json:"doc,omitempty" doc:"The first content; empty for a blank page"`
+	// Key makes a request sent again land once (Idempotency-Key): the page
+	// is the one this person's request with the same key made. Empty: a
+	// page each time.
+	Key string `json:"-"`
 }
+
+// askedSpace is the namespace of the ids of pages made under a key.
+var askedSpace = uuid.MustParse("6e6f7465-6b65-4000-8000-686561727468")
 
 // CreatePage makes a page in a section, last among its pages.
 func (s *Service) CreatePage(ctx context.Context, u files.User, sectionID int64, in NewNotePage) (NotePage, error) {
@@ -508,9 +516,24 @@ func (s *Service) CreatePage(ctx context.Context, u files.User, sectionID int64,
 			meta.Order = order.Between(last, "")
 		}
 	}
-	id, _, err := s.writeNewPage(ctx, u, sec.Path, in.Title, meta, in.Doc, time.Time{})
+	if in.Key != "" {
+		// The key is in the page's id, so the page itself says that it was
+		// made. Asked after the listing above, which indexes a file left
+		// unindexed.
+		meta.ID = uuid.NewSHA1(askedSpace, []byte(strconv.FormatInt(u.ID, 10)+":"+in.Key)).String()
+		if p, err := s.Page(ctx, u, meta.ID); !errors.Is(err, ErrNotFound) {
+			return p, err
+		}
+	}
+	id, n, err := s.writeNewPage(ctx, u, sec.Path, in.Title, meta, in.Doc, time.Time{})
 	if err != nil {
 		return NotePage{}, err
+	}
+	if in.Key != "" && id != meta.ID {
+		// The same request, answered at the same time, was first.
+		if p, err := s.Page(ctx, u, meta.ID); err == nil {
+			return p, s.files.Delete(ctx, u, n.Path, nil)
+		}
 	}
 	return s.Page(ctx, u, id)
 }
@@ -519,15 +542,22 @@ func (s *Service) CreatePage(ctx context.Context, u files.User, sectionID int64,
 // from the title) and indexes it; it answers the page's id and its file.
 // mtime is the file's time (zero: now); importers keep the original's.
 func (s *Service) writeNewPage(ctx context.Context, u files.User, dir, title string, meta doc.Meta, d *doc.Node, mtime time.Time) (string, files.Node, error) {
-	_, children, err := s.files.List(ctx, u, dir)
-	if err != nil {
-		return "", files.Node{}, err
+	for tries := 0; ; tries++ {
+		_, children, err := s.files.List(ctx, u, dir)
+		if err != nil {
+			return "", files.Node{}, err
+		}
+		taken := map[string]bool{}
+		for _, c := range children {
+			taken[strings.ToLower(c.Name)] = true
+		}
+		id, n, err := s.writePageAt(ctx, u, freePath(dir, pageFileName(title), func(n string) bool { return taken[n] }), meta, d, mtime)
+		// Another page took the name since the listing: the next free one.
+		if errors.Is(err, files.ErrPrecondition) && tries < 10 {
+			continue
+		}
+		return id, n, err
 	}
-	taken := map[string]bool{}
-	for _, c := range children {
-		taken[strings.ToLower(c.Name)] = true
-	}
-	return s.writePageAt(ctx, u, freePath(dir, pageFileName(title), func(n string) bool { return taken[n] }), meta, d, mtime)
 }
 
 // writePageAt writes a new page file at p and indexes it; a file already

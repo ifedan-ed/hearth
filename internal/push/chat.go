@@ -114,11 +114,14 @@ type ChatPush struct {
 	// Unread is the number for Talk's icon (SendChat reads it as it sends);
 	// nil leaves the icon as it is.
 	Unread *int64
+	// Account as in Message.
+	Account int64
 }
 
 // SendChat delivers a chat push to a person's Talk phones now: iPhones by
 // their chat tokens, Android phones by Talk's token (a voip one).
 func (s *Service) SendChat(ctx context.Context, userID int64, c ChatPush) (Report, error) {
+	c.Account = userID
 	// Talk counts for its icon only while it runs: closed, the number
 	// comes with the push, up and down. It is of the chats the app shows.
 	unread := map[bool]*int64{}
@@ -188,7 +191,7 @@ func (a *APNs) SendChat(ctx context.Context, env, device string, c ChatPush) err
 			// Apple takes a badge in an alert push only (as SendBadge).
 			aps["badge"], pushType = *c.Unread, "alert"
 		}
-		body, err := json.Marshal(map[string]any{"aps": aps, "room": c.Room, "read": true})
+		body, err := json.Marshal(map[string]any{"aps": aps, "room": c.Room, "read": true, "account": c.Account})
 		if err != nil {
 			return err
 		}
@@ -204,11 +207,12 @@ func (a *APNs) SendChat(ctx context.Context, env, device string, c ChatPush) err
 			Sound    string `json:"sound"`
 			ThreadID string `json:"thread-id"`
 		} `json:"aps"`
-		Room int64 `json:"room"`
+		Room    int64 `json:"room"`
+		Account int64 `json:"account"`
 	}
 	p.APS.Alert.Title, p.APS.Alert.Body = c.Title, c.Body
 	p.APS.Badge = c.Unread
-	p.APS.Sound, p.APS.ThreadID, p.Room = "default", thread, c.Room
+	p.APS.Sound, p.APS.ThreadID, p.Room, p.Account = "default", thread, c.Room, c.Account
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -249,6 +253,7 @@ func (f *FCM) SendChat(ctx context.Context, device string, c ChatPush) error {
 		msg.Message.Data = map[string]string{"kind": "chat", "room": room, "title": c.Title, "body": c.Body}
 		msg.Message.Android.Priority, msg.Message.Android.TTL = "high", chatTTL
 	}
+	msg.Message.Data["account"] = strconv.FormatInt(c.Account, 10)
 	msg.Message.Android.CollapseKey = chatThread(c.Room)
 	body, err := json.Marshal(msg)
 	if err != nil {

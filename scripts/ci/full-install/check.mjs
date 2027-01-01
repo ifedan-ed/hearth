@@ -40,6 +40,15 @@ const words = async (p, path) => {
   writeFileSync('doc.zip', Buffer.from(b))
   try { return execFileSync('unzip', ['-p', 'doc.zip', 'word/document.xml'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().replace(/<[^>]+>/g, '') } catch { return '' }
 }
+// Into the open document, at its start, and saved.
+async function typed(a, line) {
+  await expect(a.locator('.office-stage[data-loaded-ms]')).toBeVisible({ timeout: 120000 })
+  await wait(5000)
+  for (let i = 0; i < 4; i++) for (const f of a.frames()) for (const s of ['button:has-text("Got it")', 'button:has-text("Skip")', 'button[aria-label="Close dialog"]']) { const e = f.locator(s).first(); if (await e.isVisible().catch(() => false)) await e.click({ timeout: 2000 }).catch(() => {}) }
+  const box = await a.locator('.office-frame').boundingBox()
+  await a.mouse.click(box.x + box.width / 2, box.y + box.height * 0.55)
+  await a.keyboard.press('Control+Home'); await a.keyboard.type(line, { delay: 30 }); await a.keyboard.press('Control+s')
+}
 const openTalk = async (p) => { await p.goto('/talk'); await expect(p.getByRole('list', { name: 'Chats' }).or(p.getByText('No chats yet')).first()).toBeVisible({ timeout: 20000 }) }
 const GROUP = 'Clinic'
 async function group(p) {
@@ -92,16 +101,22 @@ const parts = {
     await a.getByRole('menuitem', { name: 'New document' }).click()
     const d = a.getByRole('dialog', { name: 'New document' })
     await d.getByLabel('Name').fill(name); await d.getByRole('button', { name: 'Create' }).click()
-    await expect(a.locator('.office-stage[data-loaded-ms]')).toBeVisible({ timeout: 120000 })
-    await wait(5000)
-    for (let i = 0; i < 4; i++) for (const f of a.frames()) for (const s of ['button:has-text("Got it")', 'button:has-text("Skip")', 'button[aria-label="Close dialog"]']) { const e = f.locator(s).first(); if (await e.isVisible().catch(() => false)) await e.click({ timeout: 2000 }).catch(() => {}) }
-    const box = await a.locator('.office-frame').boundingBox()
-    await a.mouse.click(box.x + box.width / 2, box.y + box.height * 0.55)
-    await a.keyboard.press('Control+Home'); await a.keyboard.type(line, { delay: 30 }); await a.keyboard.press('Control+s')
+    await typed(a, line)
     await a.screenshot({ path: `${OUT}/office.png` })
     await until('the saved words', async () => (await words(a, `/${name}.docx`)).includes(line), 90000)
     writeFileSync('minutes', name)
+    try { writeFileSync('minutes-first', name, { flag: 'wx' }) } catch { /* the first one stays */ }
     console.log('office: typed, saved and read back from', name + '.docx')
+  },
+  // The first document, made before an update: opened, added to, saved.
+  async reopen() {
+    const a = await person('admin'), path = `/${readFileSync('minutes-first', 'utf8')}.docx`, line = `Added ${Date.now()} `
+    const file = (await ask(a, 'GET', '/files/list?path=%2F')).children.find((f) => `/${f.name}` === path)
+    await a.goto(`/office/${file.id}`); await typed(a, line)
+    await a.screenshot({ path: `${OUT}/reopen.png` })
+    const both = (t) => t.includes(line.trim()) && t.includes('Written in the browser')
+    await until('the old words and the new', async () => both(await words(a, path)), 90000)
+    console.log('reopen: the first document opened, added to and saved')
   },
   async call() {
     const [a, b] = await calling()

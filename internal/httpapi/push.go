@@ -14,7 +14,11 @@ import (
 // pushDevice is a phone's push registration.
 type pushDevice struct {
 	Talk string `header:"X-Hearth-Talk" doc:"What the app can do in Talk that not every version can (docs/talk-servers.md); remembered with the registration"`
-	Body struct {
+	// PhoneKey proves that a registration comes from the phone that
+	// registered the token before (internal/push mayTake). A header, as
+	// Talk's: a server that does not know it takes no notice.
+	PhoneKey string `header:"X-Hearth-Phone-Key" pattern:"^[0-9a-f]{64}$" doc:"32 random bytes in hex the app makes once and keeps on the phone through sign-outs. The same key takes the phone's token over from somebody whose sign-out there never reached Hearth"`
+	Body     struct {
 		Platform string `json:"platform" enum:"ios,android"`
 		Token    string `json:"token" minLength:"20" maxLength:"4096" doc:"The APNs device token (hex) or the FCM registration token"`
 		// Environment is required for an iPhone (which APNs service its
@@ -61,7 +65,7 @@ func (s *Server) registerPush() {
 			if err != nil {
 				return nil, err
 			}
-			return nil, s.push.Register(ctx, p.User.ID, p.Session.ID, in.Body.Platform, in.Body.Token, in.Body.Environment, cmp.Or(in.Body.Kind, push.KindAlert), readsBetween(in.Talk))
+			return nil, s.push.Register(ctx, p.User.ID, p.Session.ID, in.Body.Platform, in.Body.Token, in.Body.Environment, cmp.Or(in.Body.Kind, push.KindAlert), readsBetween(in.Talk), in.PhoneKey)
 		})
 	register(s, huma.Operation{OperationID: "push-unregister", Method: http.MethodDelete, Path: "/push/devices", Tags: tags,
 		Summary: "Stop push notifications to this phone", DefaultStatus: 204}, Browser,
