@@ -10,8 +10,14 @@
 //   {"t":"e","els":[...]}  elements changed (whole elements, newest wins);
 //   {"t":"q"}              someone came or opened the board and asks for it;
 //   {"t":"s","els":[...]}  the board so far, to the one who asked, from
-//                          the one in the room longest;
-//   {"t":"o"}              someone opened the board: it shows for everyone.
+//                          the one in the room longest, then "o" if it is
+//                          open;
+//   {"t":"o"}              someone opened the board: it shows for everyone;
+//   {"t":"c"}              the one who opened it closed it: it closes for
+//                          everyone, the drawing kept for the next opening.
+//                          A stroke still on its way does not open it again.
+// Anyone else closes only their own view. The newest thing shown is in
+// front: a screen someone else starts to share puts the board away here.
 // An element is newer by its version, and at the same version by the
 // lower versionNonce (Excalidraw's own rule, so every device settles on
 // the same drawing whatever the order things arrive in). Clearing is
@@ -37,8 +43,8 @@ export type El = { id: string; version: number; versionNonce: number; isDeleted?
 type State = {
   // els: the board of the room this tab is in, by id.
   els: Map<string, El>
-  // shown: someone in the room opened the board (it stays until the call
-  // ends or the tab moves room).
+  // shown: someone in the room opened the board (it stays until they
+  // close it, the call ends or the tab moves room).
   shown: boolean
   // Local choice survives minimising the call, never a room change.
   view: 'off' | 'side' | 'full'
@@ -53,6 +59,11 @@ const listeners = new Set<(remote: El[]) => void>()
 const boards = new Map<number, Map<string, El>>()
 let part = -1
 let call = 0
+// mine: this tab opened the board. closed: it was closed for everyone.
+let mine = false
+let closed = false
+// screens: who was sharing one when the call last changed.
+let screens: string[] = []
 let offs: (() => void)[] = []
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -113,13 +124,20 @@ export function follow() {
     offs = []
     boards.clear()
     part = -1
+    screens = []
     call = c
     if (!c) return changed([], { els: new Map(), shown: false })
     offs = [live.onData(TOPIC, (payload, from) => received(payload, from)), live.subscribe(() => follow())]
   }
   const now = l?.phase === 'in' && !l.reconnecting ? l.part : -1
-  if (now === part || now < 0) return
+  if (now < 0) return
+  const others = live.tiles().filter((t) => t.screen && !t.p.isLocal).map((t) => t.p.identity)
+  const fresh = others.some((id) => !screens.includes(id))
+  screens = others
+  if (fresh && state.view !== 'off') changed([], { view: 'off' })
+  if (now === part) return
   part = now
+  mine = closed = false
   let els = boards.get(part)
   if (!els) boards.set(part, (els = new Map()))
   changed([...els.values()], { els, shown: false })
@@ -137,11 +155,16 @@ function received(payload: Uint8Array, from: string) {
   }
   if ((m.t === 'e' || m.t === 's') && Array.isArray(m.els)) {
     const took = merge(state.els, m.els)
-    if (took.length) changed(took, { shown: state.shown || m.t === 'e' })
+    if (took.length) changed(took, { shown: state.shown || (m.t === 'e' && !closed) })
   } else if (m.t === 'q') {
     if (from && keeper(from)) void sendScene([from])
   } else if (m.t === 'o' && !state.shown) {
+    closed = false
     changed([], { shown: true })
+  } else if (m.t === 'c') {
+    mine = false
+    closed = true
+    changed([], { shown: false })
   }
 }
 
@@ -191,6 +214,8 @@ export function packets(t: string, els: El[]): string[] {
 
 async function sendScene(to: string[]) {
   for (const p of packets('s', [...state.els.values()])) await sendRaw(p, to)
+  // Open now: it shows for who came late too, who is not its opener.
+  if (state.shown) await send({ t: 'o' }, to)
 }
 
 function sendRaw(p: string, to?: string[]): Promise<void> {
@@ -210,13 +235,22 @@ export async function draw(els: readonly El[]) {
 
 const defaultView = () => handheld() ? 'full' : 'side'
 
-// Changing the layout never changes another participant's view.
+// setView lays the board out here. Closed by the one who opened it, it
+// closes for everyone; any other choice is this tab's own.
 export function setView(view: State['view']) {
-  changed([], { view })
+  if (view !== 'off' || !mine) return changed([], { view })
+  mine = false
+  closed = true
+  changed([], { shown: false })
+  void send({ t: 'c' })
 }
 
-// show opens the board for everyone in the room.
+// show opens the board: for everyone in the room, or only here again
+// when it is open and this tab had hidden it.
 export function show() {
+  if (state.shown) return changed([], { view: defaultView() })
+  mine = true
+  closed = false
   changed([], { shown: true, view: defaultView() })
   void send({ t: 'o' })
 }

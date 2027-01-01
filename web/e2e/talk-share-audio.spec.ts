@@ -168,6 +168,37 @@ test('calls: a shared screen carries its sound in Chromium', async ({ baseURL },
   await ben.ctx.close()
 })
 
+test('calls: a shared screen comes in front of the whiteboard, which its opener closes for both', async ({ baseURL }, info) => {
+  test.skip(isPhone(info), 'phones cannot share a screen')
+  test.setTimeout(150_000)
+  const { ada, ben, adaCall, benCall, ada0 } = await sharePair(baseURL!, info)
+  const board = (page: Page) => page.locator('.call-board')
+  const benScreen = benCall.locator(`.call-tile[data-identity="${ada0.id}"][data-screen] video`)
+
+  // Ada opens the board, Ben looks at it over the whole call; then Ada
+  // shares her screen: Ben sees that, and can bring the board back.
+  await adaCall.getByRole('button', { name: 'Whiteboard', exact: true }).click()
+  await expect(board(ben.page)).toBeVisible({ timeout: 20_000 })
+  await board(ben.page).getByRole('button', { name: 'Full view' }).click()
+  await adaCall.getByRole('button', { name: 'Share screen' }).click()
+  await expect(benScreen).toBeVisible({ timeout: 20_000 })
+  await expect(board(ben.page)).toHaveCount(0)
+  await expect(board(ada.page)).toBeVisible()
+  await shot(ben.page, info, 'sa2-screen-before-board')
+  await benCall.getByRole('button', { name: 'Whiteboard', exact: true }).click()
+  await expect(board(ben.page)).toBeVisible()
+
+  // Ada, who opened it, closes it: it closes for Ben too.
+  await board(ada.page).getByRole('button', { name: 'Close' }).click()
+  await expect(board(ben.page)).toHaveCount(0)
+  await expect(benScreen).toBeVisible()
+
+  await adaCall.getByRole('button', { name: 'Leave' }).click()
+  await expect(benCall).toHaveCount(0, { timeout: 10_000 })
+  await ada.ctx.close()
+  await ben.ctx.close()
+})
+
 // Fail just one publish on the replacement room of this tab. The first
 // connection and the rest of the rejoin use the real test LiveKit.
 async function refuseOnRejoin(page: Page, source: string) {

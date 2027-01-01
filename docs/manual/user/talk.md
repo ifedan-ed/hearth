@@ -684,7 +684,7 @@ device's default microphone.
 Select Whiteboard during a call to open a board that everyone in the
 call, or in the same breakout room, draws on together. It has a pen,
 shapes, text and an eraser, and shows what the others draw as they draw
-it.
+it. Someone who joins while it is open sees it too.
 
 - Choose Beside the videos or Full view for where the board sits.
 - Undo takes back your own strokes only.
@@ -695,8 +695,12 @@ it.
   folder in Files, shared with the chat's members, and posts it in the
   chat. Saving again saves over the same file. In a Talk meeting,
   select Download to save the board to your device.
-- Select Hide the whiteboard to go back to the videos. This hides it
-  only for you. Minimising and reopening the call keeps your choice.
+- Select Hide the whiteboard to go back to the videos. If you opened the
+  board, this closes it for everyone; the drawing is there when someone
+  opens it again. If someone else opened it, this hides it only for you.
+  Minimising and reopening the call keeps your choice.
+- When someone else starts to share their screen, the screen takes the
+  board's place. Select Whiteboard to bring the board back.
 
 In an Encrypted chat the drawing is encrypted end to end, as the call
 is.
