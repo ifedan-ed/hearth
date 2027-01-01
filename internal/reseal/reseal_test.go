@@ -29,6 +29,7 @@ var notSealed = map[string]string{
 	"app_password_holds.token_hash":     isHash, // the real hash, put back on release
 	"app_passwords.token_hash":          isHash,
 	"password_resets.token_hash":        isHash,   // a reset link's token, hashed
+	"push_devices.phone_key":            isHash,   // the key an app keeps on its phone
 	"signups.browser_hash":              isHash,   // the sign-up's browser binding, hashed
 	"signups.token_hash":                isHash,   // a confirmation link's token, hashed
 	"signups.webauthn_handle":           isPublic, // the account-to-be's WebAuthn user handle (users.webauthn_handle); looked up by value, so never sealed
