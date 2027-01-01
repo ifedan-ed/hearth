@@ -17,7 +17,6 @@
 // host's tab holds the poll, also over a reload; while they are in another
 // room or gone, nobody can vote. Part of the call's extras, for a call
 // whose hosts every device knows (breakouts.ts).
-import { RoomEvent, type Room } from 'livekit-client'
 import * as bo from './breakouts'
 import * as live from './live'
 import { eachRoom } from './rooms'
@@ -108,22 +107,21 @@ export function follow() {
   } catch { /* nothing kept */ }
   set({ polls, fresh: [] })
   const off = live.onData(TOPIC, heard)
-  eachRoom((room) => {
+  eachRoom(() => {
     // In the room and knowing its hosts: ask for their polls, give ours.
+    // Never before the room is fully there: LiveKit's client keeps the
+    // failure of a first message sent too early, and sends nothing after.
     let met = false
     const meet = () => {
-      if (met || !bo.getBreakouts().plan || !(room as Room).localParticipant.joinedAt) return
+      const l = live.getLive()
+      if (met || !bo.getBreakouts().plan || l?.phase !== 'in' || l.reconnecting) return
       met = true
       void publish({ t: 'q' }).catch(() => {})
-      for (const p of state.polls) if (p.mine) void give(p)
+      for (const p of state.polls) if (p.mine) void give(p).catch(() => {})
     }
-    const stop = bo.subscribe(meet)
-    room.on(RoomEvent.Connected, meet)
+    const stops = [bo.subscribe(meet), live.subscribe(meet)]
     meet()
-    return () => {
-      stop()
-      room.off(RoomEvent.Connected, meet)
-    }
+    return () => stops.forEach((stop) => stop())
   }, () => {
     off()
     if (call !== c) return

@@ -92,6 +92,7 @@ test('a host asks a poll, keeps the whiteboard to the hosts and locks the call',
   await polls(ben).getByRole('button', { name: 'Change vote' }).click()
   await expect(polls(ada)).toContainText('2 (100%)')
   await expect(polls(ada)).toContainText('2 people voted')
+  await shot(ada, info, 'tools1-votes')
   await polls(ada).getByRole('button', { name: 'Close and share results' }).click()
   for (const p of [ben, cleo]) await expect(polls(p)).toContainText('2 (100%)')
   await expect(polls(cleo)).toContainText(`Ben ${tag}`)
@@ -134,7 +135,8 @@ test('a host asks a poll, keeps the whiteboard to the hosts and locks the call',
   await press(cleo, 'Leave')
   await expect(call(cleo)).toHaveCount(0, { timeout: 15_000 })
   // The chat has the poll's results.
-  await expect(cleo.getByText('Poll: Where do we meet next?')).toBeVisible()
+  await cleo.getByRole('list', { name: 'Chats' }).getByText(group).click()
+  await expect(cleo.getByText('2 people voted')).toBeVisible()
   await join(cleo)
   await expect(call(cleo).getByText('Locked', { exact: true })).toBeVisible({ timeout: 30_000 })
   await panel.getByRole('switch', { name: 'Lock the call' }).click()

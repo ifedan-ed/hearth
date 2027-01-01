@@ -5,6 +5,7 @@
 .call-use { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: var(--font-size-300); }
 .call-panel-body > .actions { margin: 8px 0 16px; }
 .call-use .call-person-more { display: block; }
+.call-use + .call-people-head { margin-top: 16px; }
 .call-people { list-style: none; margin: 0 0 16px; padding: 0; }
 .call-people li { display: flex; align-items: center; gap: 4px; min-height: 48px; border-bottom: 1px solid var(--border); }
 .call-people li:last-child { border-bottom: 0; }
