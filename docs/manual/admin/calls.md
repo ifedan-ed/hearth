@@ -390,7 +390,8 @@ on your office network and a phone on mobile data.
 
 People can call those on other Hearth servers whom they
 [chat with](../user/talk.md#chatting-with-someone-on-another-server). There
-is nothing to turn on, but both servers need calls set up.
+is nothing to turn on, but both servers need calls set up and version 1.2.0
+or newer.
 
 The server where the chat was started carries the call. Its
 `CALLS_LIVEKIT_URL` must be `wss://` and a name, with a port if needed and

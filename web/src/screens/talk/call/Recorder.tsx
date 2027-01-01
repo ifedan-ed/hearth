@@ -10,6 +10,7 @@
 // listens for on the console.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type Schemas } from '../../../api/client'
+import { material } from '../callcrypt'
 import type { TalkEvent } from '../store'
 
 type RecorderCall = Schemas['TalkRecorderCall']
@@ -22,11 +23,10 @@ const KEY = 'hearth.key'
 const token = new URLSearchParams(location.search).get('token') ?? ''
 const ask = () => api<RecorderCall>('POST', '/talk/recorder', { token })
 
-// mediaKey is the call's key as LiveKit's createKeyMaterialFromBuffer makes
-// it (callcrypt.ts does the same for people's devices).
+// mediaKey is the call's key, made as people's devices make it.
 async function mediaKey(c: RecorderCall) {
   const raw = Uint8Array.from(atob(c.key!), (x) => x.charCodeAt(0))
-  return { key: await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveBits', 'deriveKey']), n: c.n }
+  return { key: await material(raw), n: c.n }
 }
 
 // wayIn joins the call as live.ts joins any, with no devices.

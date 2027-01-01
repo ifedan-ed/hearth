@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import { chromeArgs, framesOf, openTalk, person, soundLevel } from './calls'
 import { encryptedServer } from './encrypted-server'
-import { makeUser, shot, unique } from './helpers'
+import { isPhone, makeUser, shot, unique } from './helpers'
 import { CALLS, carry, goIn } from './other-calls'
 import { talkServer } from './other-server'
 
@@ -44,13 +44,14 @@ async function ben(info: TestInfo, baseURL: string, ask: (login: string) => Prom
   return { ...p, loads }
 }
 
-// media: each sees the other, and Ana is heard; the lock says what the
-// chat's kind makes true.
-async function media(page: Page, ana: { frames(): Promise<number> }, lock: 'Encrypted' | 'Encrypted end to end') {
+// media: each sees and hears the other; the lock says what the chat's kind
+// makes true.
+async function media(page: Page, ana: { frames(): Promise<number>; sound(): Promise<number> }, lock: 'Encrypted' | 'Encrypted end to end') {
   await expect(inCall(page).getByLabel(lock, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect.poll(async () => (await framesOf(page, '501')).frames, { timeout: 30_000 }).toBeGreaterThan(5)
   await expect.poll(() => soundLevel(page), { timeout: 15_000 }).toBeGreaterThan(0.01)
   await expect.poll(() => ana.frames(), { timeout: 30_000 }).toBeGreaterThan(5)
+  await expect.poll(() => ana.sound(), { timeout: 15_000 }).toBeGreaterThan(0.0001)
 }
 
 test('calls: a call the other server carries, from here and from there', async ({ baseURL }, info) => {
@@ -118,6 +119,19 @@ test('calls: an Encrypted chat with somebody elsewhere', async ({ baseURL }, inf
     there.calls.act(there.ana, { do: 'join' })
     await there.told()
     await media(page, ana, 'Encrypted end to end')
+    // What goes over the data channel (reactions, the whiteboard) is under
+    // the same key, and opens at both ends.
+    if (!isPhone(info)) {
+      await expect(async () => {
+        await ana.send('hearth.react', '👏')
+        await expect(inCall(page).getByRole('img', { name: 'Clapping' })).toBeVisible({ timeout: 2000 })
+      }).toPass({ timeout: 20_000 })
+      await inCall(page).getByRole('button', { name: 'React' }).click()
+      await inCall(page).getByRole('button', { name: 'Heart' }).click()
+      await expect.poll(() => ana.read()).toContain('hearth.react ❤️')
+      await inCall(page).getByRole('button', { name: 'Whiteboard', exact: true }).click()
+      await expect.poll(async () => (await ana.read()).filter((x) => x.startsWith('hearth.board ')).length).toBeGreaterThan(0)
+    }
     await inCall(page).getByRole('button', { name: 'Leave' }).click()
     await expect(line(page)).toHaveText(/^Video call, \d/)
     await ana.close()

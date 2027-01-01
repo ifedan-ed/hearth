@@ -24,11 +24,18 @@ export function callSeal(k: Kit, a: { room: number; gen: number; ref: number; pa
   return { body: k.tob64(body), client: k.hex(client) }
 }
 
+// material is a call's 32 bytes as LiveKit's frame encryption takes them,
+// not extractable. PBKDF2, because LiveKit's phone libraries derive the
+// frames' key that way and no other; its web library follows the key's own
+// algorithm (its createKeyMaterialFromBuffer would say HKDF, and the phones
+// could open nothing).
+export const material = (raw: Uint8Array) =>
+  crypto.subtle.importKey('raw', raw as Uint8Array<ArrayBuffer>, 'PBKDF2', false, ['deriveBits', 'deriveKey'])
+
 // callKey gives the media key of the call notice at seq, which must be
 // of the call that began with the notice at start: this device's own
 // notice (client), one already opened, or that one notice fetched and
-// opened. HKDF key material as LiveKit's createKeyMaterialFromBuffer makes
-// it, but not extractable; n is its place in LiveKit's ring.
+// opened. n is its place in LiveKit's ring.
 export async function callKey(k: Kit, a: { room: number; seq: number; start: number; client?: string }): Promise<{ key: CryptoKey; n: number }> {
   const at = `${a.room}/${a.seq}`
   const mine = a.client ? k.pendingCall.get(a.client) : undefined
@@ -45,6 +52,5 @@ export async function callKey(k: Kit, a: { room: number; seq: number; start: num
   }
   const got = k.callKeys.get(at)
   if (got?.start !== a.start) throw new Error('The call could not be opened')
-  const key = await crypto.subtle.importKey('raw', got.raw as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveBits', 'deriveKey'])
-  return { key, n: got.n }
+  return { key: await material(got.raw), n: got.n }
 }

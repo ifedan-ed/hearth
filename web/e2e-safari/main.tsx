@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import * as live from '../src/screens/talk/call/live'
 import LiveView from '../src/screens/talk/call/LiveView'
+import { material } from '../src/screens/talk/callcrypt'
 import '../src/styles.css'
 
 type Joining = Awaited<ReturnType<live.Way['join']>>['j']
@@ -13,7 +14,7 @@ type Joining = Awaited<ReturnType<live.Way['join']>>['j']
 // The call's keys by their notice's seq, as Talk's worker hands them out.
 const keys = new Map<number, { key: CryptoKey; n: number }>()
 async function addKey(seq: number, raw: number[], n: number) {
-  keys.set(seq, { key: await crypto.subtle.importKey('raw', new Uint8Array(raw), 'HKDF', false, ['deriveBits', 'deriveKey']), n })
+  keys.set(seq, { key: await material(new Uint8Array(raw)), n })
 }
 const callOf = (keySeq: number) => ({ id: 1, room: 1, startSeq: 1, keySeq, video: true, startedAt: new Date().toISOString() }) as unknown as Joining['call']
 

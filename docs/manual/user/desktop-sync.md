@@ -48,26 +48,26 @@ to the file. Open both, keep what you want and delete the copy.
 
 Hearth Desktop is in testing. This is what it does:
 
-- **One folder.** It keeps a folder on your computer, `Hearth` in your
+- One folder. It keeps a folder on your computer, `Hearth` in your
   home folder unless you choose another, the same as your files on
   Hearth, in both directions. It works from the tray or the menu bar.
-- **Signing in** happens in your browser, on the Connect a device page
+- Signing in happens in your browser, on the Connect a device page
   below. The app never asks for your password.
-- **Conflicts.** When a file was changed in two places, both versions
+- Conflicts. When a file was changed in two places, both versions
   stay, and the app lists them under Conflicts. Keep Both leaves two
   files. Keep This Copy puts the copy in the original's place and moves
   the original to your computer's trash. It is offered only when the app
   knows for certain which file is the original.
-- **Many files removed at once.** The app stops and asks before it sends
+- Many files removed at once. The app stops and asks before it sends
   a large removal to Hearth. Allow removes them there too; Keep Files
   brings them back to your computer.
-- **Files it cannot sync** are listed under Needs Attention, with the
+- Files it cannot sync are listed under Needs Attention, with the
   reason.
-- **Folders shared with you again.** When someone stops sharing a folder
+- Folders shared with you again. When someone stops sharing a folder
   and shares it again later, it comes fresh from Hearth. Your old copy is
   moved whole to `.hearthsync/recovered` in the synced folder. It is
   never uploaded or mixed with the new one.
-- **Signing out or uninstalling** leaves the folder and its files on your
+- Signing out or uninstalling leaves the folder and its files on your
   computer.
 
 On Windows the folder must be on a drive formatted as NTFS. Network

@@ -46,25 +46,47 @@ export async function carry(page: Page) {
   })
 }
 
-// goIn has Ana in the call with its key, her camera and microphone on.
-// frames counts the pictures of the other she sees in a second.
+// goIn has Ana in the call with its key as LiveKit's phone libraries take
+// it (docs/talk-format.md, "Calls"), her camera and microphone on: what she
+// sees, hears and reads she has opened, not only been sent. frames counts
+// the pictures of the other she sees in a second, sound is the energy of
+// what she hears in one, read what has come over the data channel, by
+// topic, and send sends there.
 export async function goIn(chrome: Browser, room: string, key: string) {
   const { ctx, page } = await outside(chrome)
   await page.evaluate(async ({ url, tok, key }) => {
     const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
     const keys = new LK.ExternalE2EEKeyProvider()
-    await keys.setKey(Uint8Array.from(atob(key), (c) => c.charCodeAt(0)).buffer)
+    const raw = Uint8Array.from(atob(key), (c) => c.charCodeAt(0))
+    ;(keys as unknown as { onSetEncryptionKey(k: CryptoKey): void }).onSetEncryptionKey(await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveBits', 'deriveKey']))
     const room = new LK.Room({ encryption: { keyProvider: keys, worker: (window as unknown as { e2eeWorker(): Worker }).e2eeWorker() } })
     const v = document.createElement('video')
     v.muted = true
     document.body.append(v)
-    room.on(LK.RoomEvent.TrackSubscribed, (t) => t.kind === 'video' && t.attach(v))
+    const read: string[] = []
+    Object.assign(window, { ana: { room, read } })
+    room.on(LK.RoomEvent.TrackSubscribed, (t) => void (t.kind === 'video' ? t.attach(v) : t.attach()))
+    room.on(LK.RoomEvent.DataReceived, (b, _p, _k, topic) => void read.push(`${topic} ${new TextDecoder().decode(b)}`))
     await room.setE2EEEnabled(true)
     await room.connect(url, tok)
     await room.localParticipant.enableCameraAndMicrophone()
   }, { url: `ws://127.0.0.1:${process.env.E2E_CALLS_PORT}`, tok: token(room, '501', true), key })
+  type Ana = { ana: { room: import('livekit-client').Room; read: string[] } }
   return {
     close: () => ctx.close(),
+    read: () => page.evaluate(() => (window as unknown as Ana).ana.read),
+    send: (topic: string, text: string) => page.evaluate(({ topic, text }) =>
+      (window as unknown as Ana).ana.room.localParticipant.publishData(new TextEncoder().encode(text), { reliable: true, topic }), { topic, text }),
+    sound: () => page.evaluate(async () => {
+      const energy = async () => {
+        let sum = 0
+        for (const p of (window as unknown as Ana).ana.room.remoteParticipants.values()) for (const t of p.audioTrackPublications.values()) (await t.track?.getRTCStatsReport())?.forEach((x) => { sum += x.type === 'inbound-rtp' ? x.totalAudioEnergy ?? 0 : 0 })
+        return sum
+      }
+      const was = await energy()
+      await new Promise((r) => setTimeout(r, 1000))
+      return await energy() - was
+    }),
     frames: () => page.evaluate(async () => {
       const v = document.querySelector('video')!
       let n = 0

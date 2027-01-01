@@ -172,6 +172,12 @@ needs no script.
   not stay. Take it out when you update, then run
   `docker compose up -d hearth-office`. `OFFICE_ENGINE_KEY` in `.env` can
   go too.
+- Calls: after version 1.1.1 the key for a call's sound and picture is made
+  in another way, so that the web app and the phone apps hear and see each
+  other. Update when no call is going on, and ask people to reload open
+  browser tabs before their next call. Until then, an old page and a new
+  one do not hear or see each other. Talk meetings by link are not
+  affected.
 - Mail in phone profiles is on by default. The upgrade turns it on unless
   the audit log shows an admin once saved it on and later off; check
   Administration > Mailboxes afterwards
