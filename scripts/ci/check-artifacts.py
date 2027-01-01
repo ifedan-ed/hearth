@@ -11,7 +11,8 @@ secret PUBLIC_DENYLIST, case-insensitive). Every file is read, and every
 zip inside (a trace, a blob report, a zip in a zip) is opened and read
 too, since the words would not show through the compression. A hit names
 the file and its member, never the text, and exits 1: the workflow then
-uploads nothing. An empty denylist also exits 1 (a copy without the
+uploads nothing. The apps' public names (ALLOW) are no hit, as in
+scripts/export/public-allow.txt and public-history.sh. An empty denylist also exits 1 (a copy without the
 secret must not upload unchecked).
 """
 
@@ -21,9 +22,11 @@ import re
 import sys
 import zipfile
 
+ALLOW = b"com.danvics.hearth"
+
 
 def scan(name, data, regex, hits, depth=0):
-    if regex.search(data):
+    if regex.search(data) and regex.search(data.replace(ALLOW, b" ")):
         hits.append(name)
     if depth < 4 and data[:4] == b"PK\x03\x04":
         try:

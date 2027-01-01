@@ -27,6 +27,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
-      - uses: ifedan-ed/app-release/actions/public-check@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
-        with:
-          denylist: ${{ secrets.PUBLIC_DENYLIST }}
+      - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --log-opts=--all --no-banner --redact
+      - run: scripts/ci/public-history.sh
+        env:
+          DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
