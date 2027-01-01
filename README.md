@@ -38,8 +38,8 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
   Connect, SAML and Kerberos, security policies, retention and legal
   holds, an audit log and backups with restic.
 - Native apps for iPhone, iPad and Android (hearth-native). Android:
-  [Hearth Suite](https://play.google.com/store/apps/details?id=com.maintainer.hearth)
-  and [Hearth Talk](https://play.google.com/store/apps/details?id=com.maintainer.hearth.talk)
+  [Hearth Suite](https://play.google.com/store/search?q=Hearth%20Suite&c=apps)
+  and [Hearth Talk](https://play.google.com/store/search?q=Hearth%20Talk&c=apps)
   on Google Play.
 
 ## Install
