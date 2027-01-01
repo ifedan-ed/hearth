@@ -295,8 +295,8 @@ previews and zips too.
 > Note: Some files are never marked: end-to-end encrypted files (the
 > server cannot read them), other kinds of file than PDFs, pictures and
 > (with Watermark in Office) Office documents, files fetched over WebDAV
-> and by the sync apps (they receive the stored file), and shares with
-> guests (not done yet).
+> and by the sync apps (they receive the stored file), and what guests
+> open.
 
 ## Auditing reads
 

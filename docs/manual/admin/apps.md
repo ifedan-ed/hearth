@@ -22,9 +22,10 @@ and [Desktop sync](../user/desktop-sync.md).
 
 ## Distributing the apps
 
-Hearth has no page that offers the apps: until they are in the stores,
-you send people a link to a build (see
-[Phone apps](../user/phone-apps.md)).
+The Android apps are on Google Play, and people type your server's
+address when they first open them. The iPhone and iPad apps are not in the
+App Store yet: you send people a link to a build. [Phone
+apps](../user/phone-apps.md) has the store links and the steps.
 
 A server can hold its own builds in the releases folder. Hearth hands
 them out to:

@@ -37,7 +37,10 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 - Administration: invitations, groups, passkeys, two-factor, OpenID
   Connect, SAML and Kerberos, security policies, retention and legal
   holds, an audit log and backups with restic.
-- Native apps for iPhone, iPad and Android (hearth-native).
+- Native apps for iPhone, iPad and Android (hearth-native). Android:
+  [Hearth Suite](https://play.google.com/store/apps/details?id=com.maintainer.hearth)
+  and [Hearth Talk](https://play.google.com/store/apps/details?id=com.maintainer.hearth.talk)
+  on Google Play.
 
 ## Install
 

@@ -681,6 +681,8 @@ Certificates (in Signing) holds the certificate your signatures use:
 
 ## Requesting signatures
 
+A PDF to sign or send for signing can be up to 100 MB.
+
 1. Open the PDF and click Request signatures, beside Sign (on a phone,
    More > Request signatures). You also find Request signatures in the
    PDF's menu in Files, in its details in Files and in a space's

@@ -8,9 +8,14 @@ Hearth: what you change on one side appears on the other. You can:
   installing anything;
 - see and remove the devices connected to your account.
 
-> Note: Hearth's own desktop sync app for Windows, macOS and Linux is not
-> released yet. Its sync engine is being built and does not sync real
-> folders yet. Until then, use a desktop sync app or WebDAV.
+> Note: Hearth Desktop, Hearth's own sync app for Windows, macOS and
+> Linux, is being tested and is not released yet, so there is no download
+> link here. Until then, use a desktop sync app or WebDAV.
+
+> Warning: Keep a synced folder out of any other sync program's folder,
+> such as OneDrive, iCloud or Dropbox, and let only one program sync it.
+> Those programs take files off the disk to save space, and a second sync
+> program can read that as a deletion.
 
 ## Syncing with a desktop sync app
 
@@ -38,6 +43,35 @@ to the file. Open both, keep what you want and delete the copy.
 > Note: What a sync replaces or deletes on Hearth is kept: an overwritten
 > file in the file's versions, a deleted one in the trash. See
 > [Files](files.md).
+
+## How Hearth Desktop works
+
+Hearth Desktop is in testing. This is what it does:
+
+- **One folder.** It keeps a folder on your computer, `Hearth` in your
+  home folder unless you choose another, the same as your files on
+  Hearth, in both directions. It works from the tray or the menu bar.
+- **Signing in** happens in your browser, on the Connect a device page
+  below. The app never asks for your password.
+- **Conflicts.** When a file was changed in two places, both versions
+  stay, and the app lists them under Conflicts. Keep Both leaves two
+  files. Keep This Copy puts the copy in the original's place and moves
+  the original to your computer's trash. It is offered only when the app
+  knows for certain which file is the original.
+- **Many files removed at once.** The app stops and asks before it sends
+  a large removal to Hearth. Allow removes them there too; Keep Files
+  brings them back to your computer.
+- **Files it cannot sync** are listed under Needs Attention, with the
+  reason.
+- **Folders shared with you again.** When someone stops sharing a folder
+  and shares it again later, it comes fresh from Hearth. Your old copy is
+  moved whole to `.hearthsync/recovered` in the synced folder. It is
+  never uploaded or mixed with the new one.
+- **Signing out or uninstalling** leaves the folder and its files on your
+  computer.
+
+On Windows the folder must be on a drive formatted as NTFS. Network
+drives, and USB sticks formatted as FAT or exFAT, are refused.
 
 ## Accessing Hearth with your file manager over WebDAV
 
@@ -73,7 +107,7 @@ copy on your computer.
 Hearth's own sync apps connect to your account through the Connect a
 device page in your browser, never by asking for your password. The
 Hearth phone app uses it today when you connect it for sync, and the
-desktop app will use it too.
+desktop app, now in testing, uses it too.
 
 1. Start the connection in the app. Your browser opens the Connect a
    device page; sign in if asked.

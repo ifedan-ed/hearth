@@ -126,8 +126,8 @@ Click Save after changing a setting.
 3. Set up LiteLLM ([Copilot and models](copilot.md)) with at least one
    embedding model. Until then Search contents by meaning offers only
    Off, and search works by words.
-4. In Administration > Search index, choose the model under Search by
-   meaning and click Save.
+4. In Administration > Search index, choose the model under Search
+   contents by meaning and click Save.
 
 > Note: Qdrant's data can be rebuilt from Hearth's database, so it need
 > not be in the backup. After a change of model, everything is embedded

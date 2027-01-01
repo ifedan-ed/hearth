@@ -47,7 +47,7 @@ organisation makes them part of a compliant practice.
   ([Encryption](encryption.md), [Encrypting new
   folders](security-policies.md#encrypting-new-folders)). They have no
   previews, search, Copilot or Office.
-- Talk's messages and calls are end-to-end encrypted.
+- Messages and calls in Talk's Encrypted chats are end-to-end encrypted.
 - Encrypted backups ([Backups and restore](backups.md)).
 
 ### Sharing

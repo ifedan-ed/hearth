@@ -79,6 +79,8 @@ a Hearth account.
    email address, or select Import a file for a CSV or Excel file.
 7. Select Work out timetable.
 
+A day can have up to 30 rooms with 8 interviewers each, and 100 applicants.
+
 If an applicant must not meet an interviewer, select the applicant and tick
 the interviewer under Never with, before you work the timetable out.
 

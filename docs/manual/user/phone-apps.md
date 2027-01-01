@@ -12,15 +12,14 @@ You can use Hearth on a phone or tablet in three ways:
 
 ## Available apps
 
-| App | State |
+| App | Where to get it |
 | --- | --- |
-| Hearth for iPhone and iPad (iOS 26 or later) | Available from your administrator, not in the App Store yet |
-| Hearth for Android (Android 10 or later) | Available from your administrator, not on Google Play yet |
-| Hearth Talk for iPhone and iPad, and for Android | Chats and calls in an app of their own; available from your administrator |
-| Hearth for Mac | Not released yet |
-| Hearth for Windows and Linux | Not released yet |
-| Phone sync apps | Work with Hearth for files |
-| DAVx5, Thunderbird and other CalDAV and CardDAV apps | Work with Hearth for calendars, contacts and tasks |
+| Hearth for Android (Android 10 or later) | [Hearth Suite on Google Play](https://play.google.com/store/apps/details?id=com.maintainer.hearth) |
+| Hearth Talk for Android (Android 10 or later), for chats and calls | [Hearth Talk on Google Play](https://play.google.com/store/apps/details?id=com.maintainer.hearth.talk) |
+| Hearth and Hearth Talk for iPhone and iPad (iOS 26 or later) | Not in the App Store yet; your administrator may have them for you |
+| Hearth for Windows, Mac and Linux, which syncs your files | In testing |
+| Phone sync apps | Work with Hearth for files ([how](#connecting-a-phone-sync-app)) |
+| DAVx5, Thunderbird and other CalDAV and CardDAV apps | Work with Hearth for calendars, contacts and tasks ([how](#connecting-a-calendar-or-contacts-app)) |
 
 > Note: The Hearth app has no Mail. On a phone or tablet, read your mail
 > in Hearth in the browser, or in the device's own mail app through
@@ -29,26 +28,28 @@ You can use Hearth on a phone or tablet in three ways:
 
 ## Installing the Hearth app
 
-Until the app is in the stores, your administrator sends you a link to it.
-The link works for a few days at most; when it is over, ask for a new one.
-
-- Android: the link downloads the app as an APK file. When you open it,
-  Android asks whether your browser may install apps; allow it for this
-  install, then select Install. For a later version, ask for a new
-  link and install it the same way.
-- iPhone and iPad: the app installs only on devices your organisation has
-  registered with Apple. Your administrator registers your device
-  first. Open the link in Safari on the device, select Install and confirm.
+- Android: open
+  [Hearth Suite on Google Play](https://play.google.com/store/apps/details?id=com.maintainer.hearth)
+  and select Install. On the phone the app is called Hearth. Google Play
+  also brings new versions.
+- iPhone and iPad: until the app is in the App Store, your administrator
+  sends you a link to it. The app installs only on devices your
+  organisation has registered with Apple, so your administrator registers
+  your device first. Open the link in Safari on the device, select Install
+  and confirm. The link works for a few days at most; when it is over, ask
+  for a new one.
 
 > Note: Hearth refuses an app version your organisation no longer
-> supports. The app then shows "Update Hearth". Install the newer version
-> the same way.
+> supports. The app then shows "Update Hearth". Update it in Google Play,
+> or on an iPhone or iPad ask your administrator for the newer version.
 
 ## Signing in to the app
 
 The app signs in the same way as the web app.
 
-1. Open Hearth. The app already knows your organisation's address.
+1. Open Hearth. In Server, type your Hearth's address, such as
+   `hearth.example.org`, and select Continue. The app asks for it only
+   once.
 2. Type your username or email address and your password.
 3. If two-factor authentication is on, give your authenticator code, a
    backup code or a passkey.
@@ -72,7 +73,8 @@ your sessions.
 - On a phone, the bar at the bottom has Home, Files, Notes and Library,
   each when your account has that app. Settings opens from the account
   button.
-- On an iPad or an Android tablet, a sidebar holds the same places.
+- On an iPad or an Android tablet, a sidebar holds the same places and
+  Tasks.
 - Home has quick actions (upload photos, upload files, scan, new folder)
   and your recent files.
 - Office documents, PDFs and books open full screen.
@@ -125,7 +127,7 @@ picker. You can open, add, edit, rename, move and delete files there.
 
 ### Sending to Hearth from other apps
 
-From any app's share sheet, choose Send to Hearth and pick a folder. The
+From any app's share sheet, choose Hearth and pick a folder. The
 file or text is uploaded there, and the upload carries on after the sheet
 closes.
 
@@ -263,9 +265,12 @@ The app gets its own app password, listed in Settings > App passwords.
 
 ## Opening Hearth links in the app
 
-When the Hearth app is installed, Hearth links you open on the phone (a
-public link, a folder or file, a Talk room, Calendar) open in the app.
-Sign-in pages, Mail and administration stay in the browser.
+An app opens the links of the servers it was built for. The apps in the
+stores are built for the Hearth of their makers: links of any other server
+open in the browser. With an app your organisation built for its own
+server, Hearth links you open on the phone (a public link, a folder or
+file, a Talk room, Calendar) open in the app. Sign-in pages, Mail and
+administration stay in the browser.
 
 ## Notifications
 

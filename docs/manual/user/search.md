@@ -76,13 +76,6 @@ Under the results, the search page says when it cannot find everything:
 Click the search box before typing to see your last six searches. They are
 kept in this browser only. To remove them, click Clear recent searches.
 
-Calendar events, tasks and contacts are found by their words too: an
-event by its title, place, description or attendees, a contact by name,
-organisation, address, phone number or note. Events show their
-day and calendar, and open on that day in
-Calendar. People lists teams and people of your organisation first,
-then your contacts, each under its address book.
-
 ## What is searched
 
 - Your files, files shared with you, and the libraries and published
@@ -91,6 +84,13 @@ then your contacts, each under its address book.
   code files. Scans and pictures are read by text recognition in the
   background, so their words become searchable some time after upload.
 - Your mail, unless you switch that off.
+
+Calendar events, tasks and contacts are found by their words too: an
+event by its title, place, description or attendees, a contact by name,
+organisation, address, phone number or note. Events show their
+day and calendar, and open on that day in
+Calendar. People lists teams and people of your organisation first,
+then your contacts, each under its address book.
 
 New and changed files are searchable a few seconds after they are saved.
 Very large office files and the far end of very large text files may

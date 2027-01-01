@@ -111,8 +111,8 @@ When scheduling is on, choose a connected account for a
 [single event](calendar.md#adding-a-video-meeting-to-an-event) or a
 [booking page](calendar.md#creating-a-booking-page). If you opened
 Meeting accounts from an editor, return to that tab and select Refresh
-services. BigBlueButton and Jitsi Meet use a shared server and need
-no personal account.
+services. BigBlueButton, Jitsi Meet and plugNmeet use a shared server
+and need no personal account.
 
 Select Disconnect and confirm to remove the saved access from Hearth.
 To revoke permission at the provider, remove the app there too.
@@ -122,6 +122,22 @@ different account requires disconnecting the first one.
 > Warning: Disconnecting can stop existing invitations and booking
 > pages from working. A new connection does not take over the old
 > meetings. Check your upcoming events and booking pages first.
+
+## Other servers
+
+The people on other Hearth servers you are in touch with. Invite makes an
+invitation link to send, and Accept takes a link or code somebody sent
+you. See [Inviting someone on another server](sharing.md#inviting-someone-on-another-server).
+
+## Immich
+
+Your own Immich, connected with your own key, so that its photos can be
+used in Hearth. See [Connecting your Immich](photos.md#connecting-your-immich).
+
+## Saved pages
+
+Your own ArchiveBox, connected with your own key. See
+[Connecting your ArchiveBox](saved-pages.md#connecting-your-archivebox).
 
 ## Talk
 
@@ -133,6 +149,8 @@ These settings control what others see of you in Talk:
 - Require two-factor to open messages: shown when you use two-factor
   authentication. When it is on, your Talk messages open only after a
   sign-in with your second step.
+- Link previews: whether a link you send in a Standard chat gets a
+  preview. On until you turn it off, for this browser only.
 
 See [Talk](talk.md).
 
@@ -311,6 +329,9 @@ to it, new tasks go to the Inbox again. See [Tasks](tasks.md).
 
 Upload folder: where Home's Upload button and uploads from a link put
 files. Select Change and pick a folder.
+
+Add shares to My files automatically: on until you turn it off. See
+[Using what others share with you](sharing.md#using-what-others-share-with-you).
 
 ## External storage
 

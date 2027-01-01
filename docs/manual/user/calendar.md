@@ -545,7 +545,7 @@ you let them in.
 > Jitsi Meet. Google Meet, Zoom, Microsoft Teams and Webex have a waiting
 > room of their own, which decides.
 
-For Google Meet, Zoom and Microsoft Teams, Start opens the service. Sign
+For Google Meet, Zoom, Microsoft Teams and Webex, Start opens the service. Sign
 in there with the connected account to be the host. Each service has its
 own waiting room settings, and Zoom does not let anyone in before the
 host.

@@ -97,8 +97,9 @@ Invitations, guests' codes and the weekly summary need outgoing mail.
   file.
 - An address the mail server refuses for good (a 5xx answer of 550 or
   above to the recipient) is not tried again. When the server is away, or
-  answers "try again later" (4xx), Hearth tries again for some minutes,
-  up to eight times. Administration > Jobs lists what failed.
+  answers "try again later" (4xx), Hearth tries calendar invitations,
+  booking and signing mail, and messages scheduled in Mail again for
+  about a day. Administration > Jobs lists what failed.
 - Mail is sent but not received: check the sending domain's SPF, DKIM
   and DMARC records with your mail provider, and that `MAIL_FROM` is an
   address the SMTP server may send as.

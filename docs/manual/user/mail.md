@@ -430,7 +430,8 @@ Select Mail settings at the foot of Mail's navigation.
 
 - Mailboxes: colours, the order, hiding and showing, signing in again,
   Out of office and Rules where the server offers them, and removing a
-  mailbox.
+  mailbox. If your administrator forwards a mailbox, the address it goes
+  to stands under it.
 - Writing: signatures, and the default font and size.
 - Invitations: which invitations go into your calendar by themselves.
 - Saving attachments: the senders whose attachments are saved into a

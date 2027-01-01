@@ -136,8 +136,8 @@ Bearer tokens. POST and DELETE need the usual CSRF token.
 | `GET /meeting-connections/{provider}/callback` | The provider's reply, followed by a 303 redirect to Settings > Meetings |
 | `DELETE /meeting-connections/{provider}/{id}` | Removes the selected account's saved credentials from Hearth |
 
-Use `google_meet`, `zoom` or `teams` as the provider. Use the connection
-ID from the list for DELETE. Refresh the list after a callback or if
+Use `google_meet`, `zoom`, `teams` or `webex` as the provider. Use the
+connection ID from the list for DELETE. Refresh the list after a callback or if
 the connection changed. A return address alone cannot confirm access.
 Keep consent URLs, query strings, cookies and response headers out of
 logs. See [Registering an application](meetings.md#registering-an-application).
@@ -151,7 +151,8 @@ When `scheduling` is true, use an available provider and the matching
 
 - Set `talkMeeting` to `new:<provider>:<id>` for a single event on
   the organiser's own calendar. Choose an end after the start.
-  Zoom requires a future start and a duration of at most 24 hours.
+  Zoom and Webex require a future start and a duration of at most 24
+  hours.
   Keep the returned meeting token on later edits. An empty value
   removes the link.
 - In booking page rules, set `conferenceProvider` and
@@ -161,8 +162,8 @@ When `scheduling` is true, use an available provider and the matching
 
 Use `GET /api/v1/talk/meet/{token}` for the invitation. A provider
 meeting can be `pending`, `ready`, `failed`, `uncertain` or `unavailable`
-in `providerState`. For Google Meet, Zoom, Teams, BigBlueButton and Jitsi Meet,
-request admission only on Join with
+in `providerState`. For Google Meet, Zoom, Teams, Webex, BigBlueButton and
+Jitsi Meet, request admission only on Join with
 `POST /api/v1/talk/meet/{token}/conference`. For plugNmeet use
 `POST /api/v1/talk/meet/{token}/plugnmeet`. Use the existing member
 session or the guest's `X-Talk-Guest` header for that invitation.
@@ -631,7 +632,7 @@ that the list changed.
 
 A room with somebody on another server has `far: true`. In a direct chat its
 `peer` has `address` and `state`: `asked` until they accept, `refused` when
-they take no messages, else left out. Calls, polls, pins, bots, the Copilot
+they take no messages, else left out. Polls, pins, bots, the Copilot
 and stickers named by a pack's number answer 409 `talk_only_here` there.
 Sending a message or an attachment answers 409 `talk_server_away` while the
 chat's own server cannot be reached; send the same body again, with the same

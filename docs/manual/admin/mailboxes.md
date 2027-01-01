@@ -360,7 +360,7 @@ is not offered (assign it to them instead). Revoking the profile's
 Hearth app password ends all of them.
 
 This is on by default. To switch it off, turn off Mail in phone profiles
-under Administration > Mailboxes, New members, and select Save. Profiles
+under Administration > Mailboxes, Members, and select Save. Profiles
 then carry contacts and calendars only.
 
 > Note: When you upgrade to the version that made it on by default, a

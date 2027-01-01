@@ -88,7 +88,7 @@ the chat. On the other server it is among their files, under Shared. In an
 Encrypted chat it is sent as a copy, up to 25 MB.
 
 Encrypted chats with people on other servers are in the browser. The phone
-apps show them from the next version of Hearth Talk.
+apps do not show them yet.
 
 #### Calls with people on other servers
 
