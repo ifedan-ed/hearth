@@ -112,17 +112,19 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 	// The page recognition reads next, when the text waits for it.
 	ocrNext := 0
 	waitReason := reasonNoText
-	if !s.ocrOn(set) {
+	if !s.ocrFor(set, kind) {
 		waitReason = reasonNoOCR
 	}
-	if ld.Skip == "" && ld.Picture && ld.Hash == nil {
+	// Read already and unchanged: it keeps its text whatever is on now.
+	same := had && old.Etag == ld.Doc.Etag && old.Hash != nil && old.State != StateFailed
+	if ld.Skip == "" && ld.Picture && ld.Hash == nil && !same && !(ld.Fetch && s.ocrFor(set, kind)) {
 		// A picture whose hash the file system has not worked out yet:
 		// not read here (photo libraries are large, and the background
 		// hashing reads them anyway); when its hash is stored the feed
 		// numbers it again and its text row is made then.
 		state, reason = StateWaiting, waitReason
 	} else if ld.Skip == "" {
-		if had && old.Etag == ld.Doc.Etag && old.Hash != nil && old.State != StateFailed && !s.cutBook(ctx, ld, old.Hash) {
+		if same && !s.cutBook(ctx, ld, old.Hash) {
 			// Unchanged content: only the place may have moved.
 			hash = old.Hash
 		} else if hash, err = s.textOf(ctx, ld, prio); errors.Is(err, extract.ErrUnsupported) {
@@ -167,7 +169,12 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 	if !had && ld.First != nil {
 		ld.First()
 	}
-	if ocrNext > 0 && s.ocrOn(set) {
+	if len(ld.With) > 0 {
+		if err := s.Queue(ctx, ld.With, prio); err != nil {
+			return err
+		}
+	}
+	if ocrNext > 0 && s.ocrFor(set, kind) {
 		// Queued once the row is there, as recognition reads the bytes
 		// through it; a job already waiting for that page stays one.
 		// At the document's own priority: a file just saved goes ahead
@@ -206,7 +213,7 @@ func staleText(t store.IndexText) bool {
 // textOf is the hash of the document's bytes, its text stored under it
 // (read at prio's pace: streamed reads of the backlog wait while the
 // server is busy).
-func (s *Service) textOf(ctx context.Context, ld Loaded, prio int) ([]byte, error) {
+func (s *Service) textOf(ctx context.Context, ld Loaded, prio int) (_ []byte, err error) {
 	if ld.Text != nil {
 		return s.sourceText(ctx, *ld.Text)
 	}
@@ -217,7 +224,13 @@ func (s *Service) textOf(ctx context.Context, ld Loaded, prio int) ([]byte, erro
 			return nil, err
 		}
 	}
-	if ld.Picture && ld.Hash != nil {
+	if ld.Picture && ld.Hash == nil {
+		// Its source knows no hash and has it read now (Fetch).
+		if ld.Hash, err = hashOf(ctx, ld); err != nil {
+			return nil, err
+		}
+	}
+	if ld.Picture {
 		// Nothing to read from a picture until recognition (S2b), which
 		// finds it by ocr_wanted.
 		return ld.Hash, s.q.AddIndexText(ctx, store.AddIndexTextParams{Hash: ld.Hash, State: "none", OcrWanted: true})

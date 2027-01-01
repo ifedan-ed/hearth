@@ -148,9 +148,14 @@ type Settings struct {
 	// OCR: scans and pictures are recognised in the background (ocr.go),
 	// at most OCRRateDay pages a minute by day and OCRRateNight in the
 	// night window.
-	OCR          bool `json:"ocr"`
-	OCRRateDay   int  `json:"ocrRateDay" minimum:"1" maximum:"10000"`
-	OCRRateNight int  `json:"ocrRateNight" minimum:"1" maximum:"10000"`
+	OCR bool `json:"ocr"`
+	// OCRMail is the same for the scans and pictures attached to mail, a
+	// switch of its own (OCR is then everything else), so an admin can
+	// have mail read without the files' backlog. A client from before it
+	// leaves it out, and it stays as it is.
+	OCRMail      *bool `json:"ocrMail,omitempty"`
+	OCRRateDay   int   `json:"ocrRateDay" minimum:"1" maximum:"10000"`
+	OCRRateNight int   `json:"ocrRateNight" minimum:"1" maximum:"10000"`
 	// Signals: personal ranking (rank.go; internal/signals). Off, nothing
 	// is recorded about what people open, edit and share, nothing of it
 	// is used, and what was recorded is deleted.
@@ -205,7 +210,7 @@ func (s *Service) behind(ctx context.Context) bool {
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	row, err := s.settings(ctx)
 	return Settings{Enabled: row.Enabled, EmbedModel: row.EmbedModel, EmbedPages: int(row.EmbedPages), MinScore: roundScore(row.EmbedMinScore),
-		RateDay: int(row.RateDay), RateNight: int(row.RateNight), OCR: row.Ocr, OCRRateDay: int(row.OcrRateDay), OCRRateNight: int(row.OcrRateNight), Signals: row.Signals}, err
+		RateDay: int(row.RateDay), RateNight: int(row.RateNight), OCR: row.Ocr, OCRMail: &row.OcrMail, OCRRateDay: int(row.OcrRateDay), OCRRateNight: int(row.OcrRateNight), Signals: row.Signals}, err
 }
 
 // ErrNoMeaning: an embedding model was chosen but the server has no
@@ -245,9 +250,12 @@ func (s *Service) SetSettings(ctx context.Context, in Settings) (Settings, error
 	if in.EmbedPages == 0 {
 		in.EmbedPages = int(old.EmbedPages)
 	}
+	if in.OCRMail == nil {
+		in.OCRMail = &old.OcrMail
+	}
 	row, err := s.q.SetIndexSettings(ctx, store.SetIndexSettingsParams{Enabled: in.Enabled, EmbedModel: in.EmbedModel, EmbedPages: int32(in.EmbedPages),
 		EmbedMinScore: float32(in.MinScore), RateDay: int32(in.RateDay), RateNight: int32(in.RateNight),
-		Ocr: in.OCR, OcrRateDay: int32(in.OCRRateDay), OcrRateNight: int32(in.OCRRateNight), Signals: in.Signals})
+		Ocr: in.OCR, OcrMail: *in.OCRMail, OcrRateDay: int32(in.OCRRateDay), OcrRateNight: int32(in.OCRRateNight), Signals: in.Signals})
 	if err != nil {
 		return Settings{}, err
 	}
@@ -285,8 +293,8 @@ func (s *Service) SetSettings(ctx context.Context, in Settings) (Settings, error
 			return Settings{}, err
 		}
 	}
-	if s.ocrOn(row) && !s.ocrOn(old) {
-		// Recognition back on: what waits is queued now, not at the next
+	if s.ocrFor(row, "file") && !s.ocrFor(old, "file") || s.ocrFor(row, kindMail) && !s.ocrFor(old, kindMail) {
+		// Recognition back on, for files or for mail: what waits is queued now, not at the next
 		// sweep.
 		if err := s.SweepOCR(ctx); err != nil {
 			return Settings{}, err

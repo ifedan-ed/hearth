@@ -63,6 +63,10 @@ any way you like, check that the page names your app and device, and select
 Allow. You are back in the app, signed in. If your organisation has its own
 sign-in, its button opens the same page.
 
+In Hearth Talk, with Hearth signed in on the same phone, select Continue as
+and your name on Android, or Continue with Hearth on iPhone, then Allow in
+Hearth.
+
 The app stays signed in until you sign out. It signs itself out only when
 you have not used it for a long time (six months unless your
 organisation chose otherwise), or when you or an administrator end all
@@ -73,11 +77,18 @@ your sessions.
 - On a phone, the bar at the bottom has Home, Files, Notes and Library,
   each when your account has that app. Settings opens from the account
   button.
-- On an iPad or an Android tablet, a sidebar holds the same places and
-  Tasks.
+- On an iPad or an Android tablet, a sidebar holds the same places. On an
+  Android tablet it has Tasks too.
 - Home has quick actions (upload photos, upload files, scan, new folder)
   and your recent files.
 - Office documents, PDFs and books open full screen.
+- Quick capture, in the New menu and in Notes, saves text, a link, photos
+  or a voice note to Quick Notes, also without a connection.
+- Press and hold the app's icon for Upload files, Upload photos, Scan and
+  your newest file.
+- On iPhone and iPad you can add the widgets Quick actions and Recent
+  files. Siri and Shortcuts have New Note, Quick Note, Search, Open Recent
+  File and Scan.
 - Talk is not in the Hearth app. A Talk link opens Hearth Talk, the app
   for chats and calls; without it, the app offers Get Hearth Talk.
 
@@ -88,11 +99,17 @@ Links and Offline. Folders open at once from the copy kept on the phone,
 also without a connection, and are then refreshed from Hearth.
 
 Each file and folder has a menu, beside the row or by pressing and
-holding it. From there you can open, share, mark as a favourite, keep
-offline, download or save to the phone, rename, move and delete.
+holding it. From there you can open, share, mark as a favourite, make
+available offline, download or save to the phone, rename, move and delete.
 
-- Keep offline keeps a copy on the phone and updates it when the file
-  changes on Hearth.
+- Make available offline keeps a copy on the phone and updates it when the
+  file changes on Hearth. Remove download takes the copy off the phone.
+- Swipe a file to the right for Make available offline, or to the left for
+  Add to favourites.
+- Sort a folder by Name, Date modified, Size or Kind, with Folders first if
+  you like.
+- Settings > Only on Wi-Fi updates offline files on Wi-Fi only. Remove all
+  downloads frees the space they use.
 - Changes you make without a connection are shown at once and sent when
   the phone is online again. If a folder you made offline has the name of
   a folder made on Hearth meanwhile, the two become one folder. If a
@@ -127,9 +144,12 @@ picker. You can open, add, edit, rename, move and delete files there.
 
 ### Sending to Hearth from other apps
 
-From any app's share sheet, choose Hearth and pick a folder. The
-file or text is uploaded there, and the upload carries on after the sheet
-closes.
+From any app's share sheet, choose Hearth, then Files or Note at the top.
+
+- Files uploads to the folder you pick, and the upload carries on after the
+  sheet closes. Photos and files start here.
+- Note saves words, links and pictures as a page in Quick Notes. Words and
+  links start here.
 
 ## Scanning documents
 
@@ -286,6 +306,11 @@ bell.
 
 Hearth Talk rings for calls the same way, also when the app is closed,
 with the phone's own call screen.
+
+## Reporting a problem
+
+Settings > Report a problem sends your administrator what you write under
+What went wrong? and the app's error codes, never a file's name or content.
 
 ## Securing a lost phone
 

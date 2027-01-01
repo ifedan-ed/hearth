@@ -417,6 +417,11 @@ Those are marked "Found by meaning".
 To list mail on the same subject as a message, select Similar messages
 in its More menu.
 
+The search box in the header also finds a message by the files it
+carries: their names, and the words in PDFs and Office documents. Words
+in scans and pictures are found when your administrator has turned on
+text recognition in mail.
+
 Mail also appears in Hearth's search box in the header
 ([Search](search.md)).
 

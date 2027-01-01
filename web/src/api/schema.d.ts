@@ -22838,6 +22838,7 @@ export interface components {
             /** Format: int64 */
             account: number;
             emailId: string;
+            files?: string[];
             from?: components["schemas"]["Address"];
             meaning: boolean;
             preview: string;
@@ -23615,6 +23616,7 @@ export interface components {
             /** Format: double */
             minScore: number;
             ocr: boolean;
+            ocrMail?: boolean;
             /** Format: int64 */
             ocrRateDay: number;
             /** Format: int64 */
@@ -23668,6 +23670,10 @@ export interface components {
             toReread: number;
             /** Format: int64 */
             waiting: number;
+            /** Format: int64 */
+            waitingFiles: number;
+            /** Format: int64 */
+            waitingMail: number;
             /** Format: int64 */
             withVectors: number;
         };

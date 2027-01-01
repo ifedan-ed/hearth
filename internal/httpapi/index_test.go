@@ -212,15 +212,22 @@ func TestIndexFindsAndNeverLeaks(t *testing.T) {
 	}
 	noLeak(bo, "budgetword", "budget.txt", "a team's space matched for someone not in it")
 
-	// A copy costs no reading and no embedding: same text row.
-	var texts, texts2 int
+	// A copy costs no reading and no embedding: same text row. The team's
+	// Home page is indexed in its own time, so one that arrives meanwhile
+	// is its own text and call.
+	var texts, texts2, pages, pages2 int
+	const numPages = `SELECT count(*) FROM index_docs WHERE kind = 'page' AND state = 'ready'`
+	_ = e.app.Pool.QueryRow(ctx, numPages).Scan(&pages)
 	_ = e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM index_texts`).Scan(&texts)
 	calls := llm.EmbedCalls()
 	must(t, al.do("POST", "/api/v1/files/copy", map[string]any{"from": "/Docs/invoice.txt", "to": "/Docs/invoice copy.txt"}), 200)
 	settle(t, e)
 	_ = e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM index_texts`).Scan(&texts2)
-	if texts2 != texts || llm.EmbedCalls() != calls {
-		t.Fatalf("a copy was read again: texts %d to %d, embedding calls %d to %d", texts, texts2, calls, llm.EmbedCalls())
+	_ = e.app.Pool.QueryRow(ctx, numPages).Scan(&pages2)
+	if late := pages2 - pages; texts2 != texts+late || llm.EmbedCalls() > calls+late {
+		var docs string
+		_ = e.app.Pool.QueryRow(ctx, `SELECT string_agg(kind || ' ' || ref || ' ' || path || ' ' || state || ' ' || indexed_at, E'\n' ORDER BY id) FROM index_docs`).Scan(&docs)
+		t.Fatalf("a copy was read again: texts %d to %d, embedding calls %d to %d; the documents:\n%s", texts, texts2, calls, llm.EmbedCalls(), docs)
 	}
 	if p := hitPaths(search(t, al, "INV-2026-0412")); len(p) != 2 {
 		t.Fatalf("copy not found: %v", p)

@@ -153,6 +153,10 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 		}
 		fmt.Fprintf(&b, "[%d] %s (%s, %s, dated %s, about %d words", num, h.Title, h.Kind, h.Path,
 			h.Date.In(c.Person.Location()).Format("2006-01-02"), h.Words)
+		// What read_mail takes; a hit in a message's file names the message.
+		if acct, id, ok := strings.Cut(h.Cite, ":"); ok && h.Kind == "mail" {
+			b.WriteString(", account " + acct + ", id " + id)
+		}
 		if h.Owner != "" {
 			b.WriteString(", owned by " + h.Owner)
 		}

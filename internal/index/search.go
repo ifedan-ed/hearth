@@ -40,6 +40,9 @@ type Query struct {
 	// Mimes narrows to documents of these types ("application/pdf"):
 	// Library's search reads books and PDFs only; empty: all.
 	Mimes []string
+	// NotMimes leaves documents of these types out (a word search of
+	// mail's attachments without the messages); word finders only.
+	NotMimes []string
 	// After and Before narrow by the document's date (zero: no bound).
 	After, Before time.Time
 	// Folder narrows to one of the person's folders ("/Projects").

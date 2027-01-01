@@ -61,7 +61,8 @@ func queryPage(ctx context.Context, c jmap.Conn, acct, anchor string) (ids []str
 	return out.IDs, out.Total, err
 }
 
-// getEmails fetches emails with what is embedded: headers and text body.
+// getEmails fetches emails with what is indexed: headers, text body and
+// what files they carry (not the files: files.go).
 func getEmails(ctx context.Context, c jmap.Conn, acct string, ids []string) ([]jmap.Email, error) {
 	var out struct {
 		List []jmap.Email `json:"list"`
@@ -69,7 +70,7 @@ func getEmails(ctx context.Context, c jmap.Conn, acct string, ids []string) ([]j
 	err := one(ctx, c, "Email/get", map[string]any{
 		"accountId":           acct,
 		"ids":                 ids,
-		"properties":          []string{"id", "subject", "from", "to", "cc", "receivedAt", "preview", "textBody", "bodyValues"},
+		"properties":          []string{"id", "subject", "from", "to", "cc", "receivedAt", "preview", "textBody", "htmlBody", "attachments", "bodyValues"},
 		"fetchTextBodyValues": true,
 		// About six chunks' worth; the rest of a long mail is not embedded.
 		"maxBodyValueBytes": 20000,

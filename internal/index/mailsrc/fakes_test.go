@@ -38,6 +38,9 @@ type fakeMail struct {
 	queries atomic.Int32
 	// gets counts Email/get requests (reading for the index; batch.go).
 	gets atomic.Int32
+	// blobs are the files' bytes by blob id; downloads counts fetches.
+	blobs     map[string]string
+	downloads atomic.Int32
 }
 
 type change struct{ created, destroyed []string }
@@ -57,6 +60,27 @@ func (f *fakeMail) add(id, subject, body string) {
 	f.order = append([]string{id}, f.order...)
 	f.log = append(f.log, change{created: []string{id}})
 	f.state++
+}
+
+// attach gives a mail a file; inBody puts it between the paragraphs, as an
+// iPhone sends a photo.
+func (f *fakeMail) attach(id, part, name, typ, data string, inBody bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.blobs == nil {
+		f.blobs = map[string]string{}
+	}
+	blob := id + "~" + part
+	f.blobs[blob] = data
+	e := f.emails[id]
+	p := jmap.BodyPart{PartID: part, BlobID: blob, Name: name, Type: typ, Size: int64(len(data))}
+	if inBody {
+		e.TextBody, e.HTMLBody = append(e.TextBody, p), append(e.HTMLBody, p)
+	} else {
+		p.Disposition = "attachment"
+		e.Attachments = append(e.Attachments, p)
+	}
+	f.emails[id] = e
 }
 
 func (f *fakeMail) remove(id string) {
@@ -139,8 +163,15 @@ func (f *fakeMail) answer(name string, a map[string]any, id string) jmap.Invocat
 func (f *fakeMail) Upload(context.Context, string, string, io.Reader) (jmap.Blob, error) {
 	return jmap.Blob{}, errors.New("read-only")
 }
-func (f *fakeMail) Download(context.Context, string, string) (io.ReadCloser, string, error) {
-	return nil, "", errors.New("read-only")
+func (f *fakeMail) Download(_ context.Context, acct, blob string) (io.ReadCloser, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	data, ok := f.blobs[blob]
+	if !ok || acct != f.acct {
+		return nil, "", errors.New("no such blob")
+	}
+	f.downloads.Add(1)
+	return io.NopCloser(strings.NewReader(data)), "application/octet-stream", nil
 }
 func (f *fakeMail) Watch(context.Context, []string, func(jmap.StateChange)) error {
 	return jmap.ErrNoPush

@@ -316,7 +316,7 @@ test('the admin view of the search index', async ({ page, baseURL }, info) => {
   // back as it was.
   const admin = await api(baseURL!, 'admin', adminPassword())
   const was = ((await admin.call('GET', '/admin/index')) as { settings: Record<string, unknown> }).settings
-  await admin.call('PUT', '/admin/index', { ...was, ocr: false })
+  await admin.call('PUT', '/admin/index', { ...was, ocr: false, ocrMail: false })
   try {
     await page.reload()
     await expect(counts.getByText('Text recognition off', { exact: true })).toBeVisible()
@@ -402,7 +402,7 @@ test('a picture of text is found once recognised in the background', async ({ pa
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   await page.goto('/admin/index')
-  await expect(page.getByRole('switch', { name: 'Text recognition' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('switch', { name: 'Text recognition in files' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('spinbutton', { name: 'Recognition by day, pages a minute' })).toBeVisible()
   await expect(page.getByLabel('Counts').getByText('Recognised', { exact: true })).toBeVisible()
   await shot(page, info, 'search-05-admin-recognition')

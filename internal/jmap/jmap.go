@@ -391,6 +391,29 @@ func (e Email) Text() (string, bool) {
 	return strings.Join(parts, "\n\n"), html
 }
 
+// Files are the email's files: what the server lists as attachments, and
+// the pictures and documents a sender put between two paragraphs, which
+// RFC 8621 counts to the body instead (an iPhone sends photos so). Each
+// part once, in order; the HTML body must have been asked for to have
+// those of a message with both bodies.
+func (e Email) Files() []BodyPart {
+	var out []BodyPart
+	seen := map[string]bool{}
+	for _, list := range [][]BodyPart{e.TextBody, e.HTMLBody, e.Attachments} {
+		for _, p := range list {
+			key := p.PartID + "|" + p.BlobID
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if p.BlobID != "" && (p.Disposition == "attachment" || p.Name != "" || !strings.HasPrefix(strings.ToLower(p.Type), "text/")) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 // htmlDocument finds a document's start: a doctype or <html> at the
 // beginning, or an <html ...> ... </html> pair anywhere.
 var (

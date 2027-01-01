@@ -573,6 +573,9 @@ phone rings, and the call says Calling. The tone stops when they answer
 or decline, when you end the call, or after 45 seconds; a call in a
 direct chat that nobody answers in that time ends with No answer.
 
+On a phone, a missed call leaves a notification that opens the chat. An
+ordinary phone call puts a Talk call on hold; select Resume to go on.
+
 During a call you can:
 
 - Mute and Unmute, Turn camera off and Turn camera on;

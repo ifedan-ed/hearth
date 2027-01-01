@@ -2,6 +2,7 @@ package mailapp
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,8 @@ type FoundMail struct {
 	Preview    string        `json:"preview"`
 	// Meaning: found by meaning only.
 	Meaning bool `json:"meaning"`
+	// Files are the names of the files the message found carries.
+	Files []string `json:"files,omitempty"`
 }
 
 // rrfK is the reciprocal rank fusion constant (Cormack et al., 2009).
@@ -92,14 +95,19 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 			parts[i] = p
 		}(i, a)
 	}
-	var meaning []mailsrc.Hit
+	var meaning, inFiles []mailsrc.Hit
 	if s.index != nil {
 		if prefs, _ := s.Prefs(ctx, u); prefs.Semantic {
 			ids := make([]int64, 0, len(accts))
 			for _, a := range accts {
 				ids = append(ids, a.ID)
 			}
+			// Beside the mail servers' searches, which read messages only:
+			// the words in the files they carry, and the meaning of both.
+			var both sync.WaitGroup
+			both.Go(func() { inFiles, _ = s.index.Words(ctx, u.ID, q, ids, depth) })
 			meaning, _ = s.index.Search(ctx, u.ID, q, ids, depth)
+			both.Wait()
 		}
 	}
 	wg.Wait()
@@ -131,10 +139,12 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 			byKey[key(p.acct.ID, id)] = e
 		}
 	}
-	// Meaning hits that the words did not find: fetch their rows.
+	// What the mail servers did not find: fetch their rows.
 	missing := map[int64][]string{}
-	for _, h := range meaning {
-		if _, ok := byKey[key(h.AccountID, h.EmailID)]; !ok {
+	asked := map[string]bool{}
+	for _, h := range slices.Concat(inFiles, meaning) {
+		if k := key(h.AccountID, h.EmailID); !asked[k] && byKey[k].ID == "" {
+			asked[k] = true
 			missing[h.AccountID] = append(missing[h.AccountID], h.EmailID)
 		}
 	}
@@ -145,12 +155,14 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 			}
 		}
 	}
-	byAcct := map[int64][]string{}
-	for _, h := range meaning {
-		byAcct[h.AccountID] = append(byAcct[h.AccountID], h.EmailID)
-	}
-	for acct, ids := range byAcct {
-		add(acct, ids, 1, true)
+	for i, list := range [][]mailsrc.Hit{inFiles, meaning} {
+		byAcct := map[int64][]string{}
+		for _, h := range list {
+			byAcct[h.AccountID] = append(byAcct[h.AccountID], h.EmailID)
+		}
+		for acct, ids := range byAcct {
+			add(acct, ids, 1, i == 1)
+		}
 	}
 
 	keys := make([]string, 0, len(score))
@@ -202,7 +214,7 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 		}
 		id, _ := strconv.ParseInt(acct, 10, 64)
 		f := FoundMail{Account: id, EmailID: e.ID, ThreadID: e.ThreadID, Subject: e.Subject, ReceivedAt: e.ReceivedAt, Preview: e.Preview,
-			Meaning: via[k][1] && !via[k][0]}
+			Meaning: via[k][1] && !via[k][0], Files: fileNames(e)}
 		if len(e.From) > 0 {
 			from := e.From[0]
 			f.From = &from
@@ -212,7 +224,18 @@ func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, a
 	return out, at + len(out), false, nil
 }
 
-var rowProps = []string{"id", "threadId", "mailboxIds", "subject", "from", "receivedAt", "preview"}
+var rowProps = []string{"id", "threadId", "mailboxIds", "subject", "from", "receivedAt", "preview", "textBody", "htmlBody", "attachments"}
+
+// fileNames are the names of the files a message carries.
+func fileNames(e jmap.Email) []string {
+	var out []string
+	for _, p := range e.Files() {
+		if p.Name != "" {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
 
 // searchOne is one account's words-anywhere and words-in-subject results.
 func (s *Service) searchOne(ctx context.Context, a MailAccount, q string, limit int, text, subject *[]string, rows map[string]jmap.Email, bins *[]string) error {

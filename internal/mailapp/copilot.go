@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"hearth/internal/fault"
+	"hearth/internal/index/mailsrc"
 	"hearth/internal/jmap"
 )
 
@@ -48,7 +49,7 @@ func (s *Service) ReadMail(ctx context.Context, u User, account int64, emailID s
 	}
 	r, _, err := s.run(ctx, a, jmap.Call("Email/get", map[string]any{
 		"ids": []string{emailID},
-		"properties": []string{"id", "subject", "from", "to", "cc", "replyTo", "receivedAt", "preview", "textBody", "attachments", "bodyValues",
+		"properties": []string{"id", "subject", "from", "to", "cc", "replyTo", "receivedAt", "preview", "textBody", "htmlBody", "attachments", "bodyValues",
 			"messageId", "references", "header:List-Id:asText"},
 		// Text parts only: an HTML-only message's HTML is in textBody.
 		"fetchTextBodyValues": true, "maxBodyValueBytes": 200000,
@@ -66,16 +67,26 @@ func (s *Service) ReadMail(ctx context.Context, u User, account int64, emailID s
 	e := g.List[0]
 	text, html := e.Text()
 	out := MailText{Account: account, EmailID: e.ID, Subject: e.Subject, From: e.From, To: e.To, Cc: e.Cc, ReceivedAt: e.ReceivedAt,
-		Text: text, HTML: html, Attachments: []string{}, MessageID: e.MessageID, References: e.References, ListID: listIDOf(r)}
+		Text: text, HTML: html, Attachments: fileNames(e), MessageID: e.MessageID, References: e.References, ListID: listIDOf(r)}
 	if len(e.ReplyTo) > 0 {
 		out.ReplyTo = e.ReplyTo
 	}
-	for _, p := range e.Attachments {
-		if p.Name != "" {
-			out.Attachments = append(out.Attachments, p.Name)
-		}
+	if out.Attachments == nil {
+		out.Attachments = []string{}
 	}
 	return out, nil
+}
+
+// MailFiles are the files of one of the person's messages with the text
+// the index read of them (none when their mail is not indexed).
+func (s *Service) MailFiles(ctx context.Context, u User, account int64, emailID string) ([]mailsrc.FileText, error) {
+	if _, err := s.Account(ctx, u, account); err != nil {
+		return nil, err
+	}
+	if s.index == nil {
+		return nil, nil
+	}
+	return s.index.FilesText(ctx, u.ID, account, emailID)
 }
 
 // Draft is a message to save in Drafts, plain text. InReplyTo and

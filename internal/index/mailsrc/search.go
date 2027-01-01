@@ -44,32 +44,39 @@ func (s *Source) query(ctx context.Context, userID int64, accountIDs []int64, li
 }
 
 // Search returns the person's messages in the named mailboxes nearest in
-// meaning to the query, best first, one entry a message.
+// meaning to the query, themselves or in a file they carry, best first,
+// one entry a message.
 func (s *Source) Search(ctx context.Context, userID int64, text string, accountIDs []int64, limit int) ([]Hit, error) {
-	q, err := s.query(ctx, userID, accountIDs, limit)
+	q, err := s.query(ctx, userID, accountIDs, 2*limit)
 	if err != nil {
 		return nil, err
 	}
 	q.Text = text
 	found, err := s.x.Meaning(ctx, index.Viewer{ID: userID}, q)
-	return hits(found), err
+	return hits(found, "", limit), err
 }
 
 // Similar returns the person's messages in the named mailboxes nearest
 // in meaning to one of their messages, that message left out.
 func (s *Source) Similar(ctx context.Context, userID, accountID int64, emailID string, accountIDs []int64, limit int) ([]Hit, error) {
-	q, err := s.query(ctx, userID, accountIDs, limit)
+	q, err := s.query(ctx, userID, accountIDs, 2*limit)
 	if err != nil {
 		return nil, err
 	}
 	found, err := s.x.Similar(ctx, index.Viewer{ID: userID}, Kind, Ref(accountID, emailID), q)
-	return hits(found), err
+	return hits(found, Ref(accountID, emailID), limit), err
 }
 
-func hits(found []index.Scored) []Hit {
+// hits are the messages of what was found, at most limit: a message and
+// its files are one entry, at the place of the best of them; except, a
+// message's ref, is left out with its files.
+func hits(found []index.Scored, except string, limit int) []Hit {
 	out := make([]Hit, 0, len(found))
+	seen := map[string]bool{except: true}
 	for _, f := range found {
-		if acct, email, ok := parseRef(f.Ref); ok {
+		acct, email, _, ok := parseRef(f.Ref)
+		if msg := Ref(acct, email); ok && !seen[msg] && len(out) < limit {
+			seen[msg] = true
 			out = append(out, Hit{AccountID: acct, EmailID: email, Score: f.Score})
 		}
 	}

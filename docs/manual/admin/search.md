@@ -62,7 +62,10 @@ Go to Administration > Search index.
   question about something nobody holds finds nothing. Hearth fills it
   in for models it has calibrated. Word matches are never cut off.
 - Backlog by day and Backlog at night: how fast the backfill goes.
-- Text recognition, with Recognition by day and Recognition at night:
+- Text recognition in files and Text recognition in mail,
+  each with how many scans and pictures are not read yet. They are
+  separate, so mail can be read without everything in Files. With
+  Recognition by day and Recognition at night:
   the pace of reading scans and pictures.
 - Personal ranking: among results that match equally well, what each
   person works with comes first. Only that person's own searches read

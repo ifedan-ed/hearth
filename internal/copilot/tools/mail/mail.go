@@ -92,7 +92,7 @@ func (m module) search() *tool.Tool {
 		Name:        "search_mail",
 		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
 		Title:       "Search mail",
-		Description: "Search the person's mail in all their mailboxes (words, and meaning where switched on). Returns numbered sources with account and id for read_mail. Only for a question about their mail.",
+		Description: "Search the person's mail in all their mailboxes (words, and meaning where switched on), the files attached to it included. Returns numbered sources with account and id for read_mail. Only for a question about their mail.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`,
 		Access:      access, Cites: []string{"mail"}, Parallel: true, Needs: m.on,
 		// Each mailbox is asked over the network.
@@ -117,6 +117,9 @@ func (m module) search() *tool.Tool {
 				if err != nil {
 					return tool.Result{}, err
 				}
+				if len(msg.Files) > 0 {
+					line += "\n    Attachments: " + tool.OneLine(strings.Join(msg.Files, ", "), 300)
+				}
 				lines = append(lines, line+"\n    "+tool.OneLine(msg.Preview, 200))
 			}
 			if len(lines) == 0 {
@@ -132,8 +135,9 @@ func (m module) read() *tool.Tool {
 		Name:        "read_mail",
 		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
 		Title:       "Read a message",
-		Description: "Read one message of the person's mail, by the account and id a search gave.",
-		Params:      `{"type":"object","properties":{"account":{"type":"integer"},"id":{"type":"string"}},"required":["account","id"]}`,
+		Description: "Read one message of the person's mail, by the account and id a search gave. " +
+			"attachment: the name of a file it carries, to read that file's text instead.",
+		Params:      `{"type":"object","properties":{"account":{"type":"integer"},"id":{"type":"string"},"attachment":{"type":"string","description":"An attached file's name"}},"required":["account","id"]}`,
 		Access:      access, Cites: []string{"mail"}, Parallel: true, Needs: m.on,
 		Timeout: 30 * time.Second, MaxResult: readSize + 2000,
 		Label: func(tool.Args) string { return "Reading a message" },
@@ -145,6 +149,10 @@ func (m module) read() *tool.Tool {
 			line, err := cite(ctx, c, msg.Account, msg.EmailID, msg.Subject, addrs(msg.From), msg.ReceivedAt)
 			if err != nil {
 				return tool.Result{}, err
+			}
+			if name := c.Args.Str("attachment"); name != "" {
+				text, err := m.file(ctx, c, msg, name)
+				return tool.Result{Text: line + "\n" + text, Note: tool.OneLine(name, 60)}, err
 			}
 			text := msg.Text
 			if msg.HTML {
@@ -162,6 +170,34 @@ func (m module) read() *tool.Tool {
 			return tool.Result{Text: b.String(), Note: tool.OneLine(msg.Subject, 60)}, nil
 		},
 	}
+}
+
+// file is the text of a file a message carries, as the index read it, or
+// why there is none: said plainly, so a picture nobody read is never
+// taken for one with nothing in it.
+func (m module) file(ctx context.Context, c *tool.Call, msg mailapp.MailText, name string) (string, error) {
+	files, err := m.Mail.MailFiles(ctx, c.Person.Mail, msg.Account, msg.EmailID)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range files {
+		if !strings.EqualFold(f.Name, name) {
+			continue
+		}
+		switch {
+		case f.Text != "":
+			return "Attachment " + f.Name + ":\n\n" + tool.Clip(f.Text, readSize), nil
+		case f.State == "waiting":
+			return "Attachment " + f.Name + " is a picture or a scan whose words have not been read; what it shows is not known.", nil
+		}
+		return "No text was found in the attachment " + f.Name + ".", nil
+	}
+	for _, n := range msg.Attachments {
+		if strings.EqualFold(n, name) {
+			return "The message carries " + n + ", but its text has not been read.", nil
+		}
+	}
+	return "", tool.Refuse("the message carries no file of that name; its files: " + strings.Join(msg.Attachments, ", "))
 }
 
 func (m module) draft() *tool.Tool {

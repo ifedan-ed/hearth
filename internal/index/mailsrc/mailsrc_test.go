@@ -16,6 +16,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,13 +28,14 @@ import (
 	"hearth/internal/testenv"
 )
 
-// noReader: mail hands its text over; nothing is read from a file.
+// noReader reads a .doc as the text it is: a message hands its text over,
+// and its files need a reader.
 type noReader struct{}
 
-func (noReader) Supported(string, string) bool { return false }
+func (noReader) Supported(name, _ string) bool { return strings.HasSuffix(name, ".doc") }
 func (noReader) Plain(string, string) bool     { return false }
-func (noReader) Read(context.Context, string, string, []byte) (index.Extracted, error) {
-	return index.Extracted{}, errors.New("no reader")
+func (noReader) Read(_ context.Context, _, _ string, data []byte) (index.Extracted, error) {
+	return index.Extracted{Text: string(data)}, nil
 }
 func (noReader) Streams(string, string) bool { return false }
 func (noReader) ReadStream(context.Context, string, string, index.Seekable, func(context.Context) error, func(int, string) error) (int, error) {
@@ -94,7 +96,7 @@ func newRig(t *testing.T, conns map[int64]jmap.Conn) *rig {
 			id, owner, "box"+strconv.FormatInt(id, 10)+"@example.org")
 	}
 	runner := jobs.New(pool, log, 4)
-	r.x = index.New(index.Deps{Pool: pool, Jobs: runner, Log: log, Reader: noReader{}, LiteLLMURL: r.llm.srv.URL, LiteLLMKey: "key",
+	r.x = index.New(index.Deps{Pool: pool, Jobs: runner, Log: log, Reader: noReader{}, OCR: pictureReader{}, LiteLLMURL: r.llm.srv.URL, LiteLLMKey: "key",
 		QdrantURL: qurl, QdrantKey: qkey, Collection: "test_mailsrc"})
 	r.s = New(pool, runner, log)
 	r.s.SetAccounts(&fakeAccounts{q: r.q, conns: conns})

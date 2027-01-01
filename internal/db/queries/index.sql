@@ -23,7 +23,7 @@ reset AS (
 )
 UPDATE index_settings
 SET enabled = sqlc.arg(enabled), embed_model = sqlc.arg(embed_model), embed_min_score = sqlc.arg(embed_min_score), rate_day = sqlc.arg(rate_day),
-    rate_night = sqlc.arg(rate_night), ocr = sqlc.arg(ocr), ocr_rate_day = sqlc.arg(ocr_rate_day), ocr_rate_night = sqlc.arg(ocr_rate_night),
+    rate_night = sqlc.arg(rate_night), ocr = sqlc.arg(ocr), ocr_mail = sqlc.arg(ocr_mail), ocr_rate_day = sqlc.arg(ocr_rate_day), ocr_rate_night = sqlc.arg(ocr_rate_night),
     signals = sqlc.arg(signals), embed_pages = sqlc.arg(embed_pages), updated_at = now()
 WHERE id AND EXISTS (SELECT 1 FROM previous)
 RETURNING *;
@@ -117,9 +117,11 @@ SELECT (SELECT count(*) FROM index_parts)::bigint AS parts,
          WHERE d.state = 'ready' AND d.vec_model <> sqlc.arg(model)::text)::bigint AS parts_to_embed;
 
 -- name: IndexProblems :many
--- What the admin view lists: documents not indexed, with the reason.
-SELECT kind, ref, path, state, reason, indexed_at FROM index_docs
-WHERE state IN ('failed', 'skipped', 'waiting')
+-- What the admin view lists: documents not indexed, with the reason. Of
+-- mail only the mailbox, never a subject or a file's name, and not what
+-- waits for recognition, which the view counts by its switch.
+SELECT kind, ref, (CASE WHEN kind = 'mail' THEN split_part(path, '/', 1) ELSE path END)::text AS path, state, reason, indexed_at FROM index_docs
+WHERE state IN ('failed', 'skipped', 'waiting') AND NOT (kind = 'mail' AND state = 'waiting')
 ORDER BY (state = 'failed') DESC, indexed_at DESC LIMIT sqlc.arg(lim);
 
 -- name: IndexFeed :one
@@ -262,9 +264,11 @@ UPDATE index_docs SET vec_model = '' WHERE hash = $1 AND vec_model <> '';
 -- text stays findable until the new one replaces it.
 UPDATE index_texts SET ocr_wanted = true, ocr_again = true, ocr_done = 0, ocr_pages = 0
 WHERE hash IN (
-    SELECT hash FROM index_texts
+    SELECT hash FROM index_texts t
     WHERE ocr AND NOT ocr_wanted AND NOT (ocr_models <@ '{small}'::text[])
       AND (ocr_reread_at IS NULL OR ocr_reread_at < now() - interval '1 day')
+      AND EXISTS (SELECT 1 FROM index_docs d WHERE d.hash = t.hash
+        AND CASE WHEN d.kind = 'mail' THEN sqlc.arg(mail)::boolean ELSE sqlc.arg(others)::boolean END)
     ORDER BY read_at DESC LIMIT sqlc.arg(lim)
 );
 
@@ -309,11 +313,15 @@ UPDATE index_docs SET reason = sqlc.arg(reason) WHERE hash = sqlc.arg(hash) AND 
 -- name: IndexOCRDue :many
 -- Texts waiting for recognition with no job queued for their next page
 -- (the sweep's; new ones are queued when they are found): the oldest
--- first. The job's key is the text's hash and the page.
+-- first. The job's key is the text's hash and the page. Only texts that
+-- may be read now: mail's attachments have a switch of their own (mail),
+-- everything else the other (others).
 SELECT t.hash, t.ocr_done, t.ocr_again FROM index_texts t
 WHERE t.ocr_wanted AND NOT EXISTS (
     SELECT 1 FROM jobs j WHERE j.kind = 'index.ocr' AND j.key = encode(t.hash, 'hex') || ':' || (t.ocr_done + 1)
       AND j.state IN ('pending', 'running'))
+  AND EXISTS (SELECT 1 FROM index_docs d WHERE d.hash = t.hash
+    AND CASE WHEN d.kind = 'mail' THEN sqlc.arg(mail)::boolean ELSE sqlc.arg(others)::boolean END)
 ORDER BY t.read_at LIMIT sqlc.arg(lim);
 
 -- name: IndexOCRCounts :one
@@ -332,18 +340,47 @@ SELECT (SELECT count(*) FROM index_docs d JOIN index_texts t ON t.hash = d.hash 
 -- sweep it changes nothing (index_docs_state keeps it to waiting rows).
 UPDATE index_docs d SET reason = sqlc.arg(reason)
 FROM index_texts t
-WHERE t.hash = d.hash AND t.ocr_wanted AND d.state = 'waiting' AND d.reason <> sqlc.arg(reason) AND d.reason NOT LIKE 'text recognition:%';
+WHERE t.hash = d.hash AND t.ocr_wanted AND d.state = 'waiting' AND d.reason <> sqlc.arg(reason) AND d.reason NOT LIKE 'text recognition:%'
+  AND CASE WHEN d.kind = 'mail' THEN sqlc.arg(mail)::boolean ELSE sqlc.arg(others)::boolean END;
 
 -- name: IndexScopeCounts :many
--- How many documents of each of these scopes are findable (a mailbox's
--- progress in the Mail settings).
+-- How many messages of each of these mailboxes are findable (its progress
+-- in the Mail settings); their attachments, whose refs have a third part,
+-- are not counted.
 SELECT scope, count(*)::int AS ready FROM index_docs
-WHERE scope = ANY(sqlc.arg(scopes)::text[]) AND state = 'ready' GROUP BY scope;
+WHERE scope = ANY(sqlc.arg(scopes)::text[]) AND state = 'ready' AND split_part(ref, ':', 3) = '' GROUP BY scope;
 
 -- name: IndexDocFacts :many
 -- What a source shows of documents it does not keep itself (a mail lives
 -- on its mail server): title and date as indexed.
-SELECT id, title, doc_date, size FROM index_docs WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+SELECT id, title, path, mime, doc_date, size FROM index_docs WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: IndexMailAttachments :many
+-- The attachments the index holds of these messages of a mailbox (a
+-- message was deleted: they go with it; one is read by its name).
+SELECT ref, title, state FROM index_docs
+WHERE scope = sqlc.arg(scope) AND kind = 'mail' AND split_part(ref, ':', 3) <> ''
+  AND split_part(ref, ':', 2) = ANY(sqlc.arg(emails)::text[])
+ORDER BY id;
+
+-- name: IndexMailPicturesWaiting :many
+-- Pictures in mail not fetched yet, as their words were not to be read
+-- (ocr_mail was off): queued when it is turned on.
+SELECT ref FROM index_docs
+WHERE kind = 'mail' AND state = 'waiting' AND hash IS NULL ORDER BY doc_date DESC;
+
+-- name: IndexOCRMayRead :one
+-- Whether a text may be read now: mail's switch for a text an attachment
+-- holds, the other for one anything else holds.
+SELECT EXISTS (SELECT 1 FROM index_docs d WHERE d.hash = sqlc.arg(hash)
+  AND CASE WHEN d.kind = 'mail' THEN sqlc.arg(mail)::boolean ELSE sqlc.arg(others)::boolean END)::boolean;
+
+-- name: IndexOCRWaiting :one
+-- Documents waiting for recognition, mail's attachments apart from the
+-- rest: what turning on either switch would read.
+SELECT count(*) FILTER (WHERE d.kind = 'mail')::bigint AS mail, count(*) FILTER (WHERE d.kind <> 'mail')::bigint AS others
+FROM index_docs d LEFT JOIN index_texts t ON t.hash = d.hash
+WHERE d.state = 'waiting' AND (d.hash IS NULL OR t.ocr_wanted);
 
 -- name: IndexPimLagging :many
 -- Calendars and address books changed since the index last compared

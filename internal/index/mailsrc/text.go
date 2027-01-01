@@ -37,9 +37,12 @@ type mailText struct {
 	Cc         []textAddress
 	Body       string // plain text, or HTML when BodyIsHTML
 	BodyIsHTML bool
+	// Files are the names of the files the mail carries.
+	Files []string
 }
 
-// header is the subject and correspondents, as lines.
+// header is the subject, the correspondents and the files' names, as
+// lines.
 func header(m mailText) string {
 	var b strings.Builder
 	b.WriteString("Subject: " + oneLine(m.Subject) + "\n")
@@ -52,19 +55,22 @@ func header(m mailText) string {
 	if len(m.Cc) > 0 {
 		b.WriteString("Cc: " + joinAddrs(m.Cc) + "\n")
 	}
+	if len(m.Files) > 0 {
+		b.WriteString("Attachments: " + oneLine(strings.Join(m.Files, ", ")) + "\n")
+	}
 	return b.String() + "\n"
 }
 
 // text is a mail as the index holds it: the subject and correspondents,
 // then the body without what it quotes. Empty when the mail has no
-// subject and no body (nothing to find it by).
+// subject, no body and no files (nothing to find it by).
 func text(m mailText) string {
 	body := m.Body
 	if m.BodyIsHTML {
 		body = htmlToText(body)
 	}
 	body = clean(stripQuoted(body))
-	if body == "" && strings.TrimSpace(m.Subject) == "" {
+	if body == "" && strings.TrimSpace(m.Subject) == "" && len(m.Files) == 0 {
 		return ""
 	}
 	return strings.TrimRight(header(m)+body, "\n")

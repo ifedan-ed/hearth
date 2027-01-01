@@ -118,6 +118,13 @@ type Loaded struct {
 	Skip string
 	// Picture: an image, whose words only recognition can read.
 	Picture bool
+	// Fetch: a picture whose hash nothing will work out by itself (an
+	// attachment on a mail server): the index fetches and hashes it, but
+	// only while recognition is on for its kind; until then it waits.
+	Fetch bool
+	// With are documents that come with this one (a message's
+	// attachments), queued once its row is written.
+	With []Ref
 }
 
 // Candidate is a document the filter and the ranking chose, before the

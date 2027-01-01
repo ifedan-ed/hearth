@@ -31,6 +31,9 @@ For Hearth with the core services only, start with:
 - a domain name for Hearth and a reverse proxy that gets certificates
   for it (examples below).
 
+What such a server can do, and what calls and Office need as more people
+use them, is under [Performance and sizing](performance.md).
+
 Each optional service adds to that:
 
 | Service | What it gives | Memory |

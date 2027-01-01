@@ -56,9 +56,14 @@ type Status struct {
 	// ToReread are the pages to be read again by the small model (read
 	// by ocrs before 2026-11-28, or by tiny while the server was busy).
 	ToRecognise int64 `json:"toRecognise"`
-	PagesRead   int64 `json:"pagesRead"`
-	Recognised  int64 `json:"recognised"`
-	ToReread    int64 `json:"toReread"`
+	// WaitingFiles and WaitingMail are the documents whose words wait
+	// for recognition, whether it is on or not, mail's attachments apart
+	// from everything else: what turning either on would read.
+	WaitingFiles int64 `json:"waitingFiles"`
+	WaitingMail  int64 `json:"waitingMail"`
+	PagesRead    int64 `json:"pagesRead"`
+	Recognised   int64 `json:"recognised"`
+	ToReread     int64 `json:"toReread"`
 	// OCRHeld says what holds recognition back now that the server is
 	// busy ("memory 86 %"); empty while it runs, waits only for its rate,
 	// or has nothing to do.
@@ -138,6 +143,11 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		return st, err
 	}
 	st.OCRPossible, st.ToRecognise, st.PagesRead, st.Recognised, st.ToReread = s.OCRPossible(), oc.DocsLeft, oc.PagesRead, oc.Recognised, oc.RereadPages
+	waits, err := s.q.IndexOCRWaiting(ctx)
+	if err != nil {
+		return st, err
+	}
+	st.WaitingFiles, st.WaitingMail = waits.Others, waits.Mail
 	lanes, err := s.Jobs.Lanes(ctx)
 	if err != nil {
 		return st, err

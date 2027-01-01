@@ -21,7 +21,9 @@
 //     (Changed); a sweep every ten minutes asks for every mailbox, which
 //     bounds how stale a lost nudge can leave one.
 //   - Reading: Load fetches one message's subject, correspondents and
-//     text body and writes the text the index keeps (text.go).
+//     text body and writes the text the index keeps (text.go), with the
+//     names of its files. Each file worth reading is a document beside it
+//     (files.go): the same mailbox, people and date, its link the message.
 //   - Answering for a person: their areas are their own mailboxes that
 //     are indexed, one statement on mail_accounts, and the same statement
 //     is the check of every hit. A hit's title and date are shown from
@@ -127,11 +129,13 @@ func Ref(accountID int64, emailID string) string {
 	return strconv.FormatInt(accountID, 10) + ":" + emailID
 }
 
-// parseRef splits a ref into its account and email id.
-func parseRef(ref string) (int64, string, bool) {
-	a, id, ok := strings.Cut(ref, ":")
+// parseRef splits a ref into its account, its email id and, for a
+// message's file, the part it is (files.go; "" for the message itself).
+func parseRef(ref string) (acct int64, emailID, part string, ok bool) {
+	a, rest, ok := strings.Cut(ref, ":")
 	acct, err := strconv.ParseInt(a, 10, 64)
-	return acct, id, ok && err == nil && id != ""
+	emailID, part, _ = strings.Cut(rest, ":")
+	return acct, emailID, part, ok && err == nil && emailID != ""
 }
 
 // Link is where a message opens in the web app (Mail reads ?open=).
@@ -379,6 +383,13 @@ func (s *Source) changes(ctx context.Context, conn jmap.Conn, acct string, id in
 			for i, e := range ch.Destroyed {
 				gone[i] = Ref(id, e)
 			}
+			files, err := s.q.IndexMailAttachments(ctx, store.IndexMailAttachmentsParams{Scope: Scope(id), Emails: ch.Destroyed})
+			if err != nil {
+				return err
+			}
+			for _, f := range files {
+				gone = append(gone, f.Ref)
+			}
 			if err := s.x.Forget(ctx, s.Kinds(), gone); err != nil {
 				return err
 			}
@@ -407,9 +418,9 @@ func refs(accountID int64, emailIDs []string) []index.Ref {
 }
 
 // Load implements index.Source: one message, fetched from its server and
-// written as the text the index keeps.
+// written as the text the index keeps, or one of its files (files.go).
 func (s *Source) Load(ctx context.Context, _, ref string) (index.Loaded, error) {
-	id, emailID, ok := parseRef(ref)
+	id, emailID, part, ok := parseRef(ref)
 	if !ok || s.accounts == nil {
 		return index.Loaded{}, index.ErrGone
 	}
@@ -428,8 +439,9 @@ func (s *Source) Load(ctx context.Context, _, ref string) (index.Loaded, error) 
 			return index.Loaded{}, err
 		}
 	}
+	files := filesOf(e)
 	body, isHTML := e.Text()
-	txt := text(mailText{Subject: e.Subject, From: addrs(e.From), To: addrs(e.To), Cc: addrs(e.Cc), Body: body, BodyIsHTML: isHTML})
+	txt := text(mailText{Subject: e.Subject, From: addrs(e.From), To: addrs(e.To), Cc: addrs(e.Cc), Body: body, BodyIsHTML: isHTML, Files: names(files)})
 	at, err := time.Parse(time.RFC3339, e.ReceivedAt)
 	if err != nil {
 		at = time.Now()
@@ -438,17 +450,29 @@ func (s *Source) Load(ctx context.Context, _, ref string) (index.Loaded, error) 
 	if title == "" {
 		title = "(no subject)"
 	}
+	if part != "" {
+		return s.loadFile(id, ref, owner.Username+"/"+title, e, files, part, at)
+	}
+	// A message's text never changes, so its id is all that says what was
+	// indexed; one with files says so too, as those indexed before files
+	// were read must be read again.
+	etag, with := emailID, []index.Ref(nil)
+	if len(files) > 0 {
+		etag += "+files"
+		for _, f := range files {
+			with = append(with, index.Ref{Kind: Kind, Ref: fileRef(id, emailID, f.PartID)})
+		}
+	}
 	var first func()
 	if to := sentTo(e, owner.Username); s.sent != nil && len(to) > 0 {
 		first = func() { s.sent(owner.UserID, to, at) }
 	}
 	return index.Loaded{
 		First: first,
-		Doc: index.Doc{Kind: Kind, Ref: ref, Scope: Scope(id), Title: title, Path: owner.Username + "/" + title, Mime: "message/rfc822",
+		With:  with,
+		Doc: index.Doc{Kind: Kind, Ref: ref, Scope: Scope(id), Title: title, Path: owner.Username + "/" + title, Mime: messageMime,
 			People: people(e), Date: at, Size: int64(len(txt)),
-			// A message's text never changes, so its id is all that says
-			// what was indexed.
-			Etag: emailID},
+			Etag: etag},
 		Text: &txt,
 	}, nil
 }
@@ -552,9 +576,9 @@ func (s *Source) Check(ctx context.Context, v index.Viewer, docs []index.Candida
 	if err != nil {
 		return nil, err
 	}
-	mine := map[int64]string{}
+	mine := map[int64]bool{}
 	for _, r := range rows {
-		mine[r.ID] = r.Username
+		mine[r.ID] = true
 	}
 	type place struct {
 		acct  int64
@@ -563,8 +587,8 @@ func (s *Source) Check(ctx context.Context, v index.Viewer, docs []index.Candida
 	at := map[int64]place{}
 	var ids []int64
 	for _, d := range docs {
-		if acct, email, ok := parseRef(d.Ref); ok {
-			if _, own := mine[acct]; own {
+		if acct, email, _, ok := parseRef(d.Ref); ok {
+			if mine[acct] {
 				at[d.ID] = place{acct, email}
 				ids = append(ids, d.ID)
 			}
@@ -580,8 +604,8 @@ func (s *Source) Check(ctx context.Context, v index.Viewer, docs []index.Candida
 	}
 	for _, f := range facts {
 		p := at[f.ID]
-		out[f.ID] = index.Shown{Title: f.Title, Path: "/" + mine[p.acct] + "/" + f.Title, Link: Link(p.acct, p.email),
-			Cite: Ref(p.acct, p.email), Date: f.DocDate, Size: f.Size, Mime: "message/rfc822"}
+		out[f.ID] = index.Shown{Title: f.Title, Path: "/" + f.Path, Link: Link(p.acct, p.email),
+			Cite: Ref(p.acct, p.email), Date: f.DocDate, Size: f.Size, Mime: f.Mime}
 	}
 	return out, nil
 }

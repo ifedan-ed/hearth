@@ -396,12 +396,14 @@ func (q *Queries) IndexDoc(ctx context.Context, arg IndexDocParams) (IndexDocRow
 }
 
 const indexDocFacts = `-- name: IndexDocFacts :many
-SELECT id, title, doc_date, size FROM index_docs WHERE id = ANY($1::bigint[])
+SELECT id, title, path, mime, doc_date, size FROM index_docs WHERE id = ANY($1::bigint[])
 `
 
 type IndexDocFactsRow struct {
 	ID      int64
 	Title   string
+	Path    string
+	Mime    string
 	DocDate time.Time
 	Size    int64
 }
@@ -420,6 +422,8 @@ func (q *Queries) IndexDocFacts(ctx context.Context, ids []int64) ([]IndexDocFac
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
+			&i.Path,
+			&i.Mime,
 			&i.DocDate,
 			&i.Size,
 		); err != nil {
@@ -846,6 +850,73 @@ func (q *Queries) IndexIsExcluded(ctx context.Context, arg IndexIsExcludedParams
 	return column_1, err
 }
 
+const indexMailAttachments = `-- name: IndexMailAttachments :many
+SELECT ref, title, state FROM index_docs
+WHERE scope = $1 AND kind = 'mail' AND split_part(ref, ':', 3) <> ''
+  AND split_part(ref, ':', 2) = ANY($2::text[])
+ORDER BY id
+`
+
+type IndexMailAttachmentsParams struct {
+	Scope  string
+	Emails []string
+}
+
+type IndexMailAttachmentsRow struct {
+	Ref   string
+	Title string
+	State string
+}
+
+// The attachments the index holds of these messages of a mailbox (a
+// message was deleted: they go with it; one is read by its name).
+func (q *Queries) IndexMailAttachments(ctx context.Context, arg IndexMailAttachmentsParams) ([]IndexMailAttachmentsRow, error) {
+	rows, err := q.db.Query(ctx, indexMailAttachments, arg.Scope, arg.Emails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IndexMailAttachmentsRow{}
+	for rows.Next() {
+		var i IndexMailAttachmentsRow
+		if err := rows.Scan(&i.Ref, &i.Title, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const indexMailPicturesWaiting = `-- name: IndexMailPicturesWaiting :many
+SELECT ref FROM index_docs
+WHERE kind = 'mail' AND state = 'waiting' AND hash IS NULL ORDER BY doc_date DESC
+`
+
+// Pictures in mail not fetched yet, as their words were not to be read
+// (ocr_mail was off): queued when it is turned on.
+func (q *Queries) IndexMailPicturesWaiting(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, indexMailPicturesWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		items = append(items, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const indexOCRCounts = `-- name: IndexOCRCounts :one
 SELECT (SELECT count(*) FROM index_docs d JOIN index_texts t ON t.hash = d.hash WHERE t.ocr_wanted AND NOT t.ocr_again)::bigint AS docs_left,
        (SELECT coalesce(sum(ocr_done), 0) FROM index_texts WHERE ocr_wanted AND NOT ocr_again)::bigint AS pages_read,
@@ -913,8 +984,16 @@ SELECT t.hash, t.ocr_done, t.ocr_again FROM index_texts t
 WHERE t.ocr_wanted AND NOT EXISTS (
     SELECT 1 FROM jobs j WHERE j.kind = 'index.ocr' AND j.key = encode(t.hash, 'hex') || ':' || (t.ocr_done + 1)
       AND j.state IN ('pending', 'running'))
-ORDER BY t.read_at LIMIT $1
+  AND EXISTS (SELECT 1 FROM index_docs d WHERE d.hash = t.hash
+    AND CASE WHEN d.kind = 'mail' THEN $1::boolean ELSE $2::boolean END)
+ORDER BY t.read_at LIMIT $3
 `
+
+type IndexOCRDueParams struct {
+	Mail   bool
+	Others bool
+	Lim    int32
+}
 
 type IndexOCRDueRow struct {
 	Hash     []byte
@@ -924,9 +1003,11 @@ type IndexOCRDueRow struct {
 
 // Texts waiting for recognition with no job queued for their next page
 // (the sweep's; new ones are queued when they are found): the oldest
-// first. The job's key is the text's hash and the page.
-func (q *Queries) IndexOCRDue(ctx context.Context, lim int32) ([]IndexOCRDueRow, error) {
-	rows, err := q.db.Query(ctx, indexOCRDue, lim)
+// first. The job's key is the text's hash and the page. Only texts that
+// may be read now: mail's attachments have a switch of their own (mail),
+// everything else the other (others).
+func (q *Queries) IndexOCRDue(ctx context.Context, arg IndexOCRDueParams) ([]IndexOCRDueRow, error) {
+	rows, err := q.db.Query(ctx, indexOCRDue, arg.Mail, arg.Others, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -953,6 +1034,26 @@ SELECT EXISTS (SELECT 1 FROM index_texts WHERE ocr_wanted AND NOT ocr_again)::bo
 // none to).
 func (q *Queries) IndexOCRFirstWaiting(ctx context.Context) (bool, error) {
 	row := q.db.QueryRow(ctx, indexOCRFirstWaiting)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const indexOCRMayRead = `-- name: IndexOCRMayRead :one
+SELECT EXISTS (SELECT 1 FROM index_docs d WHERE d.hash = $1
+  AND CASE WHEN d.kind = 'mail' THEN $2::boolean ELSE $3::boolean END)::boolean
+`
+
+type IndexOCRMayReadParams struct {
+	Hash   []byte
+	Mail   bool
+	Others bool
+}
+
+// Whether a text may be read now: mail's switch for a text an attachment
+// holds, the other for one anything else holds.
+func (q *Queries) IndexOCRMayRead(ctx context.Context, arg IndexOCRMayReadParams) (bool, error) {
+	row := q.db.QueryRow(ctx, indexOCRMayRead, arg.Hash, arg.Mail, arg.Others)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -985,6 +1086,26 @@ func (q *Queries) IndexOCRPages(ctx context.Context, hash []byte) ([]IndexOCRPag
 		return nil, err
 	}
 	return items, nil
+}
+
+const indexOCRWaiting = `-- name: IndexOCRWaiting :one
+SELECT count(*) FILTER (WHERE d.kind = 'mail')::bigint AS mail, count(*) FILTER (WHERE d.kind <> 'mail')::bigint AS others
+FROM index_docs d LEFT JOIN index_texts t ON t.hash = d.hash
+WHERE d.state = 'waiting' AND (d.hash IS NULL OR t.ocr_wanted)
+`
+
+type IndexOCRWaitingRow struct {
+	Mail   int64
+	Others int64
+}
+
+// Documents waiting for recognition, mail's attachments apart from the
+// rest: what turning on either switch would read.
+func (q *Queries) IndexOCRWaiting(ctx context.Context) (IndexOCRWaitingRow, error) {
+	row := q.db.QueryRow(ctx, indexOCRWaiting)
+	var i IndexOCRWaitingRow
+	err := row.Scan(&i.Mail, &i.Others)
+	return i, err
 }
 
 const indexPartsBatch = `-- name: IndexPartsBatch :many
@@ -1159,8 +1280,8 @@ func (q *Queries) IndexPimStale(ctx context.Context, arg IndexPimStaleParams) ([
 }
 
 const indexProblems = `-- name: IndexProblems :many
-SELECT kind, ref, path, state, reason, indexed_at FROM index_docs
-WHERE state IN ('failed', 'skipped', 'waiting')
+SELECT kind, ref, (CASE WHEN kind = 'mail' THEN split_part(path, '/', 1) ELSE path END)::text AS path, state, reason, indexed_at FROM index_docs
+WHERE state IN ('failed', 'skipped', 'waiting') AND NOT (kind = 'mail' AND state = 'waiting')
 ORDER BY (state = 'failed') DESC, indexed_at DESC LIMIT $1
 `
 
@@ -1173,7 +1294,9 @@ type IndexProblemsRow struct {
 	IndexedAt time.Time
 }
 
-// What the admin view lists: documents not indexed, with the reason.
+// What the admin view lists: documents not indexed, with the reason. Of
+// mail only the mailbox, never a subject or a file's name, and not what
+// waits for recognition, which the view counts by its switch.
 func (q *Queries) IndexProblems(ctx context.Context, lim int32) ([]IndexProblemsRow, error) {
 	rows, err := q.db.Query(ctx, indexProblems, lim)
 	if err != nil {
@@ -1203,7 +1326,7 @@ func (q *Queries) IndexProblems(ctx context.Context, lim int32) ([]IndexProblems
 
 const indexScopeCounts = `-- name: IndexScopeCounts :many
 SELECT scope, count(*)::int AS ready FROM index_docs
-WHERE scope = ANY($1::text[]) AND state = 'ready' GROUP BY scope
+WHERE scope = ANY($1::text[]) AND state = 'ready' AND split_part(ref, ':', 3) = '' GROUP BY scope
 `
 
 type IndexScopeCountsRow struct {
@@ -1211,8 +1334,9 @@ type IndexScopeCountsRow struct {
 	Ready int32
 }
 
-// How many documents of each of these scopes are findable (a mailbox's
-// progress in the Mail settings).
+// How many messages of each of these mailboxes are findable (its progress
+// in the Mail settings); their attachments, whose refs have a third part,
+// are not counted.
 func (q *Queries) IndexScopeCounts(ctx context.Context, scopes []string) ([]IndexScopeCountsRow, error) {
 	rows, err := q.db.Query(ctx, indexScopeCounts, scopes)
 	if err != nil {
@@ -1235,8 +1359,8 @@ func (q *Queries) IndexScopeCounts(ctx context.Context, scopes []string) ([]Inde
 
 const indexSettings = `-- name: IndexSettings :one
 
-WITH made AS (INSERT INTO index_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages)
-SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages FROM made UNION ALL SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages FROM index_settings WHERE id LIMIT 1
+WITH made AS (INSERT INTO index_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages, ocr_mail)
+SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages, ocr_mail FROM made UNION ALL SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages, ocr_mail FROM index_settings WHERE id LIMIT 1
 `
 
 type IndexSettingsRow struct {
@@ -1253,6 +1377,7 @@ type IndexSettingsRow struct {
 	OcrRateNight  int32
 	Signals       bool
 	EmbedPages    int32
+	OcrMail       bool
 }
 
 // The content index (internal/index). The search itself is written in
@@ -1277,6 +1402,7 @@ func (q *Queries) IndexSettings(ctx context.Context) (IndexSettingsRow, error) {
 		&i.OcrRateNight,
 		&i.Signals,
 		&i.EmbedPages,
+		&i.OcrMail,
 	)
 	return i, err
 }
@@ -1552,19 +1678,27 @@ func (q *Queries) LastIndexDocID(ctx context.Context) (int64, error) {
 const markIndexOCRAgain = `-- name: MarkIndexOCRAgain :execrows
 UPDATE index_texts SET ocr_wanted = true, ocr_again = true, ocr_done = 0, ocr_pages = 0
 WHERE hash IN (
-    SELECT hash FROM index_texts
+    SELECT hash FROM index_texts t
     WHERE ocr AND NOT ocr_wanted AND NOT (ocr_models <@ '{small}'::text[])
       AND (ocr_reread_at IS NULL OR ocr_reread_at < now() - interval '1 day')
-    ORDER BY read_at DESC LIMIT $1
+      AND EXISTS (SELECT 1 FROM index_docs d WHERE d.hash = t.hash
+        AND CASE WHEN d.kind = 'mail' THEN $1::boolean ELSE $2::boolean END)
+    ORDER BY read_at DESC LIMIT $3
 )
 `
+
+type MarkIndexOCRAgainParams struct {
+	Mail   bool
+	Others bool
+	Lim    int32
+}
 
 // Texts read by a reader other than the small model (ocrs before
 // 2026-11-28, tiny while the server was busy) are read again, newest
 // first, at most lim at a time; one given up on waits a day. Their old
 // text stays findable until the new one replaces it.
-func (q *Queries) MarkIndexOCRAgain(ctx context.Context, lim int32) (int64, error) {
-	result, err := q.db.Exec(ctx, markIndexOCRAgain, lim)
+func (q *Queries) MarkIndexOCRAgain(ctx context.Context, arg MarkIndexOCRAgainParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markIndexOCRAgain, arg.Mail, arg.Others, arg.Lim)
 	if err != nil {
 		return 0, err
 	}
@@ -1759,14 +1893,21 @@ const setIndexDocsWaitReason = `-- name: SetIndexDocsWaitReason :exec
 UPDATE index_docs d SET reason = $1
 FROM index_texts t
 WHERE t.hash = d.hash AND t.ocr_wanted AND d.state = 'waiting' AND d.reason <> $1 AND d.reason NOT LIKE 'text recognition:%'
+  AND CASE WHEN d.kind = 'mail' THEN $2::boolean ELSE $3::boolean END
 `
+
+type SetIndexDocsWaitReasonParams struct {
+	Reason string
+	Mail   bool
+	Others bool
+}
 
 // Documents whose text waits for recognition say so (the sweep's:
 // documents found before recognition was built, or while it was off,
 // said otherwise); a page count already shown stays. After the first
 // sweep it changes nothing (index_docs_state keeps it to waiting rows).
-func (q *Queries) SetIndexDocsWaitReason(ctx context.Context, reason string) error {
-	_, err := q.db.Exec(ctx, setIndexDocsWaitReason, reason)
+func (q *Queries) SetIndexDocsWaitReason(ctx context.Context, arg SetIndexDocsWaitReasonParams) error {
+	_, err := q.db.Exec(ctx, setIndexDocsWaitReason, arg.Reason, arg.Mail, arg.Others)
 	return err
 }
 
@@ -1799,17 +1940,17 @@ reset AS (
     UPDATE index_docs d SET vec_model = ''
     WHERE d.vec_model <> ''
       AND d.hash IN (SELECT hash FROM index_parts CROSS JOIN previous p
-                     WHERE p.embed_pages <> $10::int
+                     WHERE p.embed_pages <> $11::int
                        AND substring(heading FROM '^Page ([0-9]{1,5})$')::int
-                       BETWEEN least(p.embed_pages, $10::int) + 1
-                           AND greatest(p.embed_pages, $10::int))
+                       BETWEEN least(p.embed_pages, $11::int) + 1
+                           AND greatest(p.embed_pages, $11::int))
 )
 UPDATE index_settings
 SET enabled = $1, embed_model = $2, embed_min_score = $3, rate_day = $4,
-    rate_night = $5, ocr = $6, ocr_rate_day = $7, ocr_rate_night = $8,
-    signals = $9, embed_pages = $10, updated_at = now()
+    rate_night = $5, ocr = $6, ocr_mail = $7, ocr_rate_day = $8, ocr_rate_night = $9,
+    signals = $10, embed_pages = $11, updated_at = now()
 WHERE id AND EXISTS (SELECT 1 FROM previous)
-RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages
+RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages, ocr_mail
 `
 
 type SetIndexSettingsParams struct {
@@ -1819,6 +1960,7 @@ type SetIndexSettingsParams struct {
 	RateDay       int32
 	RateNight     int32
 	Ocr           bool
+	OcrMail       bool
 	OcrRateDay    int32
 	OcrRateNight  int32
 	Signals       bool
@@ -1835,6 +1977,7 @@ func (q *Queries) SetIndexSettings(ctx context.Context, arg SetIndexSettingsPara
 		arg.RateDay,
 		arg.RateNight,
 		arg.Ocr,
+		arg.OcrMail,
 		arg.OcrRateDay,
 		arg.OcrRateNight,
 		arg.Signals,
@@ -1855,6 +1998,7 @@ func (q *Queries) SetIndexSettings(ctx context.Context, arg SetIndexSettingsPara
 		&i.OcrRateNight,
 		&i.Signals,
 		&i.EmbedPages,
+		&i.OcrMail,
 	)
 	return i, err
 }

@@ -27,6 +27,7 @@ copilot
 comments
 passwords
 monitoring
+performance
 apps
 api
 upgrades

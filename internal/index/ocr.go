@@ -128,10 +128,22 @@ func (s *Service) ocrRate(now time.Time) int {
 	return int(set.OcrRateDay)
 }
 
-// ocrOn says whether recognition runs now: the server can, and the
-// index and its recognition are switched on.
+// kindMail is mail's kind (mailsrc.Kind): its attachments' recognition
+// has a switch of its own.
+const kindMail = "mail"
+
+// ocrOn says whether any recognition runs now: the server can, the index
+// is on, and recognition is, for mail's attachments or for the rest.
 func (s *Service) ocrOn(set store.IndexSetting) bool {
-	return s.OCR != nil && set.Enabled && set.Ocr
+	return s.OCR != nil && set.Enabled && (set.Ocr || set.OcrMail)
+}
+
+// ocrFor says whether documents of a kind are recognised now.
+func (s *Service) ocrFor(set store.IndexSetting, kind string) bool {
+	if kind == kindMail {
+		return s.ocrOn(set) && set.OcrMail
+	}
+	return s.ocrOn(set) && set.Ocr
 }
 
 // OCRPossible says whether this server can recognise text (the
@@ -152,7 +164,7 @@ func (s *Service) queueOCR(ctx context.Context, hash []byte, page, prio int) err
 // question). False when its text is not waiting for recognition.
 func (s *Service) HurryOCR(ctx context.Context, kind, ref string) (bool, error) {
 	set, err := s.settings(ctx)
-	if err != nil || !s.ocrOn(set) {
+	if err != nil || !s.ocrFor(set, kind) {
 		return false, err
 	}
 	d, err := s.q.IndexDoc(ctx, store.IndexDocParams{Kind: kind, Ref: ref})
@@ -180,13 +192,18 @@ func (s *Service) ocrDue(ctx context.Context, _ json.RawMessage) error {
 	}
 	// What waits says so (rows written while recognition was off, or
 	// before it was built, said otherwise).
-	if err := s.q.SetIndexDocsWaitReason(ctx, reasonNoText); err != nil {
+	if err := s.q.SetIndexDocsWaitReason(ctx, store.SetIndexDocsWaitReasonParams{Reason: reasonNoText, Mail: set.OcrMail, Others: set.Ocr}); err != nil {
 		return err
 	}
-	if err := s.markAgain(ctx); err != nil {
+	if set.OcrMail {
+		if err := s.queueMailPictures(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.markAgain(ctx, set); err != nil {
 		return err
 	}
-	rows, err := s.q.IndexOCRDue(ctx, 10000)
+	rows, err := s.q.IndexOCRDue(ctx, store.IndexOCRDueParams{Mail: set.OcrMail, Others: set.Ocr, Lim: 10000})
 	if err != nil || len(rows) == 0 {
 		return err
 	}
@@ -207,10 +224,26 @@ func (s *Service) ocrDue(ctx context.Context, _ json.RawMessage) error {
 	return s.Jobs.EnqueueMany(ctx, kindOCR, jobs.PriorityRework, again)
 }
 
+// queueMailPictures queues the pictures in mail that were left where they
+// are while their words were not to be read: indexing one now fetches it
+// and queues its page. One that cannot be read is failed by its job, so
+// none comes back here for ever.
+func (s *Service) queueMailPictures(ctx context.Context) error {
+	waiting, err := s.q.IndexMailPicturesWaiting(ctx)
+	if err != nil {
+		return err
+	}
+	refs := make([]Ref, len(waiting))
+	for i, r := range waiting {
+		refs[i] = Ref{Kind: kindMail, Ref: r}
+	}
+	return s.Queue(ctx, refs, Later)
+}
+
 // markAgain starts reading texts again (up to againBatch at once) when
 // no text waits for its first reading and the container has room for
 // the small model.
-func (s *Service) markAgain(ctx context.Context) error {
+func (s *Service) markAgain(ctx context.Context, set store.IndexSetting) error {
 	if model, _ := s.OCR.Choose(); model != bestModel {
 		return nil
 	}
@@ -222,7 +255,7 @@ func (s *Service) markAgain(ctx context.Context) error {
 	if err != nil || n >= againBatch {
 		return err
 	}
-	_, err = s.q.MarkIndexOCRAgain(ctx, int32(againBatch-n))
+	_, err = s.q.MarkIndexOCRAgain(ctx, store.MarkIndexOCRAgainParams{Mail: set.OcrMail, Others: set.Ocr, Lim: int32(againBatch - n)})
 	return err
 }
 
@@ -295,6 +328,9 @@ func (s *Service) recognisePage(ctx context.Context, hash []byte, prio int) erro
 		return err
 	case !t.OcrWanted:
 		return nil // finished meanwhile
+	}
+	if may, err := s.q.IndexOCRMayRead(ctx, store.IndexOCRMayReadParams{Hash: hash, Mail: set.OcrMail, Others: set.Ocr}); err != nil || !may {
+		return err // its switch was turned off since it was queued
 	}
 	model, _ := s.OCR.Choose()
 	if t.OcrAgain && model != bestModel {

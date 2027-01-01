@@ -5,8 +5,8 @@
 // one is chosen, as its cost) with its meaning cutoff (filled in with the
 // calibrated value when a model Hearth has measured is chosen), the
 // backlog's rates by day and night, text recognition of scans and
-// pictures (on or off, its pages a minute by day and night, what is left
-// and why it waits), the counts, and the documents not indexed with the
+// pictures (on or off for files and for mail's attachments, each with what
+// is not read yet, its pages a minute by day and night, and why it waits), the counts, and the documents not indexed with the
 // reason. "Read every file
 // again" sets every storage's place in the change feed back to the start.
 import { useEffect, useState, type FormEvent } from 'react'
@@ -17,7 +17,7 @@ import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
 import { ask, Button, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { NotNow } from '../../ui/waiting'
-import { countRows, recognitionOff, recognitionOn } from './counts'
+import { countRows, recognising, recognitionOff, recognitionOn } from './counts'
 import '../settings/settings.css'
 import './index.css'
 
@@ -29,7 +29,7 @@ export function SearchIndex() {
   const { data, error, reload } = useData(() => api<Status>('GET', '/admin/index'))
   useUsable(data !== null || error !== null)
   // The backlog moves by itself: look again while it does.
-  const moving = !!data && (data.queued > 0 || data.backfilling > 0 || (data.settings.ocr && data.toRecognise > 0))
+  const moving = !!data && (data.queued > 0 || data.backfilling > 0 || recognising(data) > 0)
   useEffect(() => {
     if (!moving) return
     const t = setInterval(() => void reload(), 5000)
@@ -56,13 +56,14 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
   const [day, setDay] = useState(String(s.rateDay))
   const [night, setNight] = useState(String(s.rateNight))
   const [ocr, setOcr] = useState(s.ocr)
+  const [ocrMail, setOcrMail] = useState(!!s.ocrMail)
   const [ocrDay, setOcrDay] = useState(String(s.ocrRateDay))
   const [ocrNight, setOcrNight] = useState(String(s.ocrRateNight))
   const [signals, setSignals] = useState(s.signals)
   useEffect(() => {
     setEnabled(s.enabled); setModel(s.embedModel); setCut(String(s.minScore)); setDay(String(s.rateDay)); setNight(String(s.rateNight))
-    setOcr(s.ocr); setOcrDay(String(s.ocrRateDay)); setOcrNight(String(s.ocrRateNight)); setSignals(s.signals)
-  }, [s.enabled, s.embedModel, s.minScore, s.rateDay, s.rateNight, s.ocr, s.ocrRateDay, s.ocrRateNight, s.signals])
+    setOcr(s.ocr); setOcrMail(!!s.ocrMail); setOcrDay(String(s.ocrRateDay)); setOcrNight(String(s.ocrRateNight)); setSignals(s.signals)
+  }, [s.enabled, s.embedModel, s.minScore, s.rateDay, s.rateNight, s.ocr, s.ocrMail, s.ocrRateDay, s.ocrRateNight, s.signals])
   // A model brings its calibrated cutoff; one not measured keeps what is
   // typed (0 when nothing is).
   const pick = (m: string) => {
@@ -76,7 +77,7 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
     if (model && model === s.embedModel && Number(pages) !== s.embedPages && !(await ask(`Rebuild search by meaning for affected documents with ${model}?`, 'Rebuild', false))) return
     await api('PUT', '/admin/index', {
       enabled, embedModel: model, embedPages: Number(pages), minScore: model ? Number(cut) : 0, rateDay: Number(day), rateNight: Number(night),
-      ocr, ocrRateDay: Number(ocrDay), ocrRateNight: Number(ocrNight), signals,
+      ocr, ocrMail, ocrRateDay: Number(ocrDay), ocrRateNight: Number(ocrNight), signals,
     })
     await reload()
     toast('Saved')
@@ -88,7 +89,7 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
     toast('Reading again')
   })
   const changed = enabled !== s.enabled || model !== s.embedModel || Number(pages) !== (s.embedPages ?? 200) || (!!model && Number(cut) !== s.minScore) || Number(day) !== s.rateDay || Number(night) !== s.rateNight ||
-    ocr !== s.ocr || Number(ocrDay) !== s.ocrRateDay || Number(ocrNight) !== s.ocrRateNight || signals !== s.signals
+    ocr !== s.ocr || ocrMail !== !!s.ocrMail || Number(ocrDay) !== s.ocrRateDay || Number(ocrNight) !== s.ocrRateNight || signals !== s.signals
   const models = data.models.includes(s.embedModel) || !s.embedModel ? data.models : [s.embedModel, ...data.models]
   return (
     <form className="stack" onSubmit={(e) => void save.run(e)}>
@@ -125,10 +126,14 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
       <Rate label="Backlog by day" value={day} onChange={setDay} max={100000} unit="documents a minute" />
       <Rate label="Backlog at night" value={night} onChange={setNight} max={100000} unit="documents a minute" />
       <div className="setting">
-        <span className="setting-label"><strong>Text recognition</strong></span>
-        <Switch checked={ocr && data.ocrPossible} onChange={setOcr} label="Text recognition" disabled={!data.ocrPossible} />
+        <span className="setting-label"><strong>Text recognition in files</strong><span className="muted small">{nf.format(data.waitingFiles)} not read yet</span></span>
+        <Switch checked={ocr && data.ocrPossible} onChange={setOcr} label="Text recognition in files" disabled={!data.ocrPossible} />
       </div>
-      {ocr && data.ocrPossible && (
+      <div className="setting">
+        <span className="setting-label"><strong>Text recognition in mail</strong><span className="muted small">{nf.format(data.waitingMail)} not read yet</span></span>
+        <Switch checked={ocrMail && data.ocrPossible} onChange={setOcrMail} label="Text recognition in mail" disabled={!data.ocrPossible} />
+      </div>
+      {(ocr || ocrMail) && data.ocrPossible && (
         <>
           <Rate label="Recognition by day" value={ocrDay} onChange={setOcrDay} max={10000} unit="pages a minute" />
           <Rate label="Recognition at night" value={ocrNight} onChange={setOcrNight} max={10000} unit="pages a minute" />
@@ -167,7 +172,7 @@ function Counts({ data }: { data: Status }) {
         {countRows(data).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{nf.format(v)}</dd></div>)}
       </dl>
       {data.tidiedAt && <p className="muted small">Leftovers cleared <time dateTime={data.tidiedAt} title={when(data.tidiedAt)}>{ago(data.tidiedAt)}</time>: {nf.format(data.tidied)} removed</p>}
-      {data.settings.ocr && data.ocrHeld && <p className="muted small" role="status">Text recognition paused: {data.ocrHeld}</p>}
+      {recognising(data) > 0 && data.ocrHeld && <p className="muted small" role="status">Text recognition paused: {data.ocrHeld}</p>}
     </>
   )
 }
@@ -184,7 +189,7 @@ function Problems({ data }: { data: Status }) {
       <ul className="ix-list">
         {pages.rows.map((p) => (
           <li key={p.kind + p.path + p.at}>
-            <span className="ix-row"><strong>{p.path}</strong><span className="badge">{p.state === 'waiting' && !recognitionOn(data) ? recognitionOff : states[p.state] ?? p.state}</span></span>
+            <span className="ix-row"><strong>{p.path}</strong><span className="badge">{p.state === 'waiting' && !recognitionOn(data, p.kind) ? recognitionOff : states[p.state] ?? p.state}</span></span>
             <span className="muted small">{p.reason} · <time dateTime={p.at} title={when(p.at)}>{ago(p.at)}</time></span>
           </li>
         ))}

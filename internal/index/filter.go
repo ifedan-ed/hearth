@@ -26,6 +26,7 @@ type filter struct {
 	refs      []string
 	kinds     []string
 	mimes     []string
+	notMimes  []string
 	after     *time.Time
 	before    *time.Time
 	person    string
@@ -47,7 +48,7 @@ func (f filter) legs() int {
 // newFilter builds the filter from the person's areas and the query's
 // narrowing.
 func newFilter(areas []Area, q Query) filter {
-	f := filter{whole: []string{}, subScopes: []string{}, subDirs: []int64{}, refs: []string{}, kinds: nonNilS(q.Kinds), mimes: nonNilS(q.Mimes),
+	f := filter{whole: []string{}, subScopes: []string{}, subDirs: []int64{}, refs: []string{}, kinds: nonNilS(q.Kinds), mimes: nonNilS(q.Mimes), notMimes: nonNilS(q.NotMimes),
 		person: strings.ToLower(strings.TrimSpace(q.Person))}
 	for _, a := range areas {
 		switch {
@@ -89,8 +90,9 @@ func (f filter) sql(first int) (string, []any) {
 		" AND (" + n(5) + "::timestamptz IS NULL OR d.doc_date >= " + n(5) + "::timestamptz)" +
 		" AND (" + n(6) + "::timestamptz IS NULL OR d.doc_date < " + n(6) + "::timestamptz)" +
 		" AND (" + n(7) + "::text = '' OR " + n(7) + "::text = ANY(d.people))" +
-		" AND (cardinality(" + n(8) + "::text[]) = 0 OR d.mime = ANY(" + n(8) + "::text[]))"
-	return cond, []any{f.whole, f.refs, f.subScopes, f.subDirs, f.kinds, f.after, f.before, f.person, f.mimes}
+		" AND (cardinality(" + n(8) + "::text[]) = 0 OR d.mime = ANY(" + n(8) + "::text[]))" +
+		" AND NOT d.mime = ANY(" + n(9) + "::text[])"
+	return cond, []any{f.whole, f.refs, f.subScopes, f.subDirs, f.kinds, f.after, f.before, f.person, f.mimes, f.notMimes}
 }
 
 // searches are the filter as Qdrant searches, one per tenant

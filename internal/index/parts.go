@@ -197,3 +197,12 @@ func keep(text string) (out string, cut bool) {
 	}
 	return text[:end], true
 }
+
+// Join is a text put back together from its parts, which tile it (Cut).
+func Join(parts []Part) string {
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(p.Body)
+	}
+	return b.String()
+}
