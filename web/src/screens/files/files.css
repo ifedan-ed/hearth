@@ -78,7 +78,7 @@
    top row (--files-head, sticky.ts) while the list scrolls, so the
    actions stay at hand after selecting far down. The bar's side margins
    are filled with the page, so rows do not show beside it. (On a phone
-   the bar is at the foot, fixed, and the column row is hidden.) */
+   the bar is at the foot, fixed.) */
 .files-main > .selbar:not(.foot), .flat-rows > .selbar:not(.foot), .flist > .frow.head, .files-main > .fgrid-head {
   position: sticky; top: calc(var(--bar) + var(--files-head, 52px)); z-index: 3;
 }
@@ -172,7 +172,10 @@
   .crumbs > span:nth-last-child(2) a { display: grid; place-items: center; width: var(--click); height: var(--click); padding: 0; flex: none; }
   .frow { grid-template-columns: 44px minmax(0, 1fr) 34px; padding: 0 4px; height: 56px; }
   .frow .c-size, .frow .c-date, .frow .c-fav, .frow .c-share { display: none; }
-  .frow.head, .fgrid-head { display: none; }
+  /* The heads to sort by stand side by side, as over the cards. */
+  .frow.head { display: flex; gap: 16px; height: 44px; padding: 0 12px; }
+  .frow.head > span { display: none; }
+  .frow.head .c-size, .frow.head .c-date { display: inline-flex; }
   /* The name takes the first line, the row's width (a long name was as
      wide as its text and ran over the row's menu button); the chips (the
      owner, Team, Sign) follow the size and date on the second line. Under

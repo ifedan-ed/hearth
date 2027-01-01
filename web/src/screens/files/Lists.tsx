@@ -21,6 +21,7 @@ import { useFileMenu } from './filemenu'
 import { FileIcon } from './FileIcon'
 import { iconOf, kindOf, parent, placeOf, routeOf, size } from './paths'
 import { signature, usePlace } from './place'
+import { SortHeads, sortItems, useSort } from './sorting'
 import { stickyHead } from './sticky'
 import '../../ui/shared.css'
 
@@ -43,18 +44,21 @@ const folderName = placeOf
 // after its work. Selected items download together; in Favourites they can
 // also leave the favourites at once. head draws what stands above the rows and is
 // given the list's Select; the views' heads stay while selecting, with
-// the bar under them.
-export function FlatRows({ title, items, empty, reload, favourites, head }: {
-  title: string; items: Item[] | null; empty: string; reload: () => void; favourites?: boolean; head?: (enter?: () => void) => React.ReactNode
+// the bar under them. sorted is the name its sorting is kept under, with
+// column heads; without it the rows come in the order given.
+export function FlatRows({ title, items, empty, reload, favourites, sorted, head }: {
+  title: string; items: Item[] | null; empty: string; reload: () => void; favourites?: boolean; sorted?: string; head?: (enter?: () => void) => React.ReactNode
 }) {
   useUsable(items !== null)
   const menu = useFileMenu(reload, (it) => openRow(it))
   const { fix } = menu
+  const { sort, by } = useSort(sorted ?? '')
   const all = useMemo(() => {
     if (!items) return null
     const now = fix(items)
-    return favourites ? now.filter((it) => it.favourite) : now
-  }, [items, fix, favourites])
+    const mine = favourites ? now.filter((it) => it.favourite) : now
+    return sorted ? sortItems(mine, sort.key, sort.asc) : mine
+  }, [items, fix, favourites, sorted, sort])
   const pages = useRows(all, (it) => it.path, `Search ${title}`, { of: title })
   const { rows, found } = pages
   const source = useMemo(() => arraySource(found, (it) => it.id), [found])
@@ -92,6 +96,9 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
           {pages.find}
           <SelectionBar sel={sel} actions={actions} label="Selection" />
           <div className="flist" role="grid" aria-label={title} {...sel.listProps} onKeyDown={undefined}>
+            {sorted && !(sel.selecting && !barAtFoot) && (
+              <div className="frow head" role="row"><span /><SortHeads sort={sort} by={(key) => { by(key); pages.go(1, true) }} /></div>
+            )}
             {rows.map((it, k) => { const i = pages.paged.first + k; return (
               <div key={it.id} role="row" {...sel.rowProps(i)} data-place={it.id} className="frow flat-row" onClick={() => openRow(it)}
                 onContextMenu={(e) => { e.preventDefault(); menu.ask({ file: it, at: { x: e.clientX, y: e.clientY }, from: e.currentTarget }) }}>
@@ -100,7 +107,7 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
                   <NameLink href={routeOf(it.path)} open={() => openRow(it)}>{it.name}</NameLink>
                   <span className="flat-path">{folderName(it.path)}</span>
                 </span>
-                <span className="fmeta c-size" role="gridcell">{it.isDir ? '' : size(it.size)}</span>
+                <span className="fmeta c-size" role="gridcell">{it.isDir && !sorted ? '' : size(it.size)}</span>
                 <span className="fmeta c-date" role="gridcell" title={when(it.mtime)}>{ago(it.mtime)}</span>
                 <span className="c-fav" role="gridcell">{it.favourite && <Icon name="star" size={18} filled />}</span>
                 <IconButton icon="more" label={`Actions for ${it.name}`} tabIndex={-1} className="icon-btn c-more" onClick={(e) => {
@@ -121,11 +128,11 @@ export function FlatRows({ title, items, empty, reload, favourites, head }: {
 // FlatList is a whole view of such items: its top row with Select, what
 // stands above (Tags' chips), the rows.
 // error is why items never came: said in their place.
-function FlatList({ title, items, empty, reload, favourites, above, error }: { title: string; items: Item[] | null; empty: string; reload: () => Promise<unknown>; favourites?: boolean; above?: React.ReactNode; error?: unknown }) {
+function FlatList({ title, items, empty, reload, favourites, sorted, above, error }: { title: string; items: Item[] | null; empty: string; reload: () => Promise<unknown>; favourites?: boolean; sorted?: string; above?: React.ReactNode; error?: unknown }) {
   if (error && !items) return <div className="files-main"><Head title={title} />{above}<NotNow error={error} retry={reload} /></div>
   return (
     <div className="files-main">
-      <FlatRows title={title} items={items} empty={empty} reload={reload} favourites={favourites} head={(enter) => <><Head title={title} onSelect={enter} />{above}</>} />
+      <FlatRows title={title} items={items} empty={empty} reload={reload} favourites={favourites} sorted={sorted} head={(enter) => <><Head title={title} onSelect={enter} />{above}</>} />
     </div>
   )
 }
@@ -139,7 +146,7 @@ export function Recent() {
 export function Favourites() {
   const { data, error, reload } = useData(() => filesApi.favourites())
   useRetryOnline(error, reload)
-  return <FlatList title="Favourites" error={error} items={data?.items ?? null} empty="No favourites" favourites reload={reload} />
+  return <FlatList title="Favourites" error={error} items={data?.items ?? null} empty="No favourites" favourites sorted="hearth-favourites" reload={reload} />
 }
 
 export function Tags({ id }: { id?: number }) {
@@ -163,7 +170,7 @@ export function Tags({ id }: { id?: number }) {
       )}
     </>
   )
-  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.of === id ? files.data?.items ?? null : null} empty="No files with this tag"
+  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} error={files.error} items={files.data?.of === id ? files.data?.items ?? null : null} empty="No files with this tag" sorted="hearth-tags"
     reload={() => Promise.all([files.reload(), tags.reload()])} />
   return <div className="files-main"><Head title="Tags" />{chips}</div>
 }

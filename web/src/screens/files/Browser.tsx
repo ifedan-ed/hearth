@@ -38,6 +38,7 @@ import { editPictures, makeOfPictures } from './pictureActions'
 import { mayRequest, requestHref } from '../signing/request'
 import { signature, topOfRow, usePlace } from './place'
 import { choose, isTimeline, loadMarks, saveMarks, settle } from './timelines'
+import { SortHeads, sortItems, store, stored, useSort, type SortKey } from './sorting'
 import { stickyHead } from './sticky'
 
 // An end-to-end folder has its own view, loaded only when one is opened.
@@ -57,7 +58,6 @@ const usePhone = () => useMedia('(max-width: 720px)')
 // FOUND_MS: how long a row brought into view stays marked.
 const FOUND_MS = 1600
 
-type SortKey = 'name' | 'size' | 'mtime'
 // timeline: the pictures and videos of the folder and its subfolders by
 // the date taken (photos/OwnTimeline, loaded when chosen).
 type View = 'list' | 'grid' | 'timeline'
@@ -66,32 +66,6 @@ const VIEWS: { id: View; label: string; icon: 'listView' | 'gridView' | 'photos'
   { id: 'grid', label: 'Grid', icon: 'gridView' },
   { id: 'timeline', label: 'Timeline', icon: 'photos' },
 ]
-
-function stored<T extends string>(key: string, fallback: T): T {
-  try {
-    return (localStorage.getItem(key) as T) || fallback
-  } catch {
-    return fallback
-  }
-}
-function store(key: string, v: string) {
-  try {
-    localStorage.setItem(key, v)
-  } catch {
-    /* not kept: fine */
-  }
-}
-
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-export function sortItems(items: Item[], key: SortKey, asc: boolean): Item[] {
-  const dir = asc ? 1 : -1
-  return [...items].sort((a, b) => {
-    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1 // folders first, always
-    const c = key === 'name' ? collator.compare(a.name, b.name) : key === 'size' ? a.size - b.size : a.mtime.localeCompare(b.mtime)
-    return (c || collator.compare(a.name, b.name)) * dir
-  })
-}
 
 // What is said when nothing is done to an item: someone moved or deleted
 // it meanwhile, or the folder could not be read again to know.
@@ -112,7 +86,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [error, setError] = useState<unknown>(null)
   // lost: the folder a ?open= link's file was not in (a share that ended).
   const [lost, setLost] = useState('')
-  const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>(() => ({ key: stored('hearth-files-sort', 'name') as SortKey, asc: stored('hearth-files-asc', '1') === '1' }))
+  const { sort, by } = useSort('hearth-files')
   // The view (docs/decisions.md, "Files' views"): List or Grid is the
   // person's way of seeing folders, kept for every folder; Timeline is
   // chosen for a folder of pictures and kept for that folder only, so
@@ -464,11 +438,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const narrowest = useMedia('(max-width: 430px)')
 
   const setSorting = (key: SortKey) => {
-    const s = { key, asc: sort.key === key ? !sort.asc : true }
-    setSort(s)
+    by(key)
     pages.go(1, true)
-    store('hearth-files-sort', s.key)
-    store('hearth-files-asc', s.asc ? '1' : '0')
   }
   const setViewMode = (v: View) => {
     if (visit !== null) {
@@ -744,13 +715,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   ]
   // Sorting, the list's first row: the selection bar takes its place
   // while selecting (on a computer), so nothing below moves.
-  const sortRow = (
-    <>
-      <button onClick={() => setSorting('name')} aria-label="Sort by name">Name{sort.key === 'name' && (sort.asc ? ' ↑' : ' ↓')}</button>
-      <button className="c-size" onClick={() => setSorting('size')} aria-label="Sort by size">Size{sort.key === 'size' && (sort.asc ? ' ↑' : ' ↓')}</button>
-      <button className="c-date" onClick={() => setSorting('mtime')} aria-label="Sort by date">Modified{sort.key === 'mtime' && (sort.asc ? ' ↑' : ' ↓')}</button>
-    </>
-  )
+  const sortRow = <SortHeads sort={sort} by={setSorting} />
   const bar = <SelectionBar sel={sel} actions={barActions} label="Selection" />
   const barInPlace = sel.selecting && !barAtFoot
   // Not while another folder is on its way: the page asked for is its own.

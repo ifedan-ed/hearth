@@ -48,8 +48,9 @@ The view buttons next to Select show your files as a List or a Grid,
 and a folder's pictures as a Timeline; the one in use is highlighted. On
 a phone they are in the menu at the top right. List or Grid is kept for every folder;
 Timeline is kept only for the folder you chose it in. All your pictures
-together are in [Photos](photos.md). In the list, click a column heading to sort by
-name, size or date.
+together are in [Photos](photos.md). Click Name, Size or
+Modified above the files to sort by it, and click it again to turn the
+order round. Folders stay above files.
 
 ## Opening files
 
@@ -332,6 +333,7 @@ Extensions are kept, and nothing is renamed while two names would clash.
 
 Click the star on a row, or choose Add to favourites from its menu.
 Favourites are listed under Favourites in the navigation and on Home.
+Favourites and the files of a tag sort by name, size or date as a folder does.
 Click the star again, or choose Remove from favourites, to take one off.
 
 ## Working with zip files and other archives
