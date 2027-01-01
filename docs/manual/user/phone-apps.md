@@ -32,6 +32,8 @@ You can use Hearth on a phone or tablet in three ways:
   [Hearth Suite on Google Play](https://play.google.com/store/apps/details?id=com.danvics.hearth)
   and select Install. On the phone the app is called Hearth. Google Play
   also brings new versions.
+- Android, without Google Play: see
+  [Downloading the Android apps](#downloading-the-android-apps).
 - iPhone and iPad: until the app is in the App Store, your administrator
   sends you a link to it. The app installs only on devices your
   organisation has registered with Apple, so your administrator registers
@@ -42,6 +44,23 @@ You can use Hearth on a phone or tablet in three ways:
 > Note: Hearth refuses an app version your organisation no longer
 > supports. The app then shows "Update Hearth". Update it in Google Play,
 > or on an iPhone or iPad ask your administrator for the newer version.
+
+### Downloading the Android apps
+
+These links always give the newest version:
+
+- [Hearth for Android](https://github.com/ifedan-ed/hearth-native/releases/download/phone-apps/hearth.apk)
+- [Hearth Talk for Android](https://github.com/ifedan-ed/hearth-native/releases/download/phone-apps/hearth-talk.apk)
+
+1. If you have the app from Google Play, remove it first. Android does not
+   install one over the other.
+2. Open the link on the phone. When the file has downloaded, open it and
+   allow the install.
+3. Open the app and sign in.
+
+To update, download the file again and open it. The
+[versions and checksums](https://github.com/ifedan-ed/hearth-native/releases/tag/phone-apps)
+are on the download page.
 
 ## Signing in to the app
 
