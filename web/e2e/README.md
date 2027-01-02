@@ -238,3 +238,5 @@ when the real model is used.
 
 Clean up: `docker rm -f` the containers .work/env-e2e.sh names on its
 "remove with" line.
+
+<!-- Office browser tests of the release, group 2. -->
