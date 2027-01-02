@@ -134,8 +134,8 @@ func (c countingReader) Seek(o int64, w int) (int64, error) {
 	return c.ReadSeekCloser.Seek(o, w)
 }
 
-// TestBlocks: PDFium reading a book through Blocks reads each block of
-// the file once, however it jumps about, and gets the same text.
+// TestBlocks: a book is read from its source a block at a time and each
+// block once, however PDFium jumps about, and through Blocks as well.
 func TestBlocks(t *testing.T) {
 	g := New(Config{PDFWorkers: 1, Timeout: 5 * time.Minute})
 	defer g.Close()
@@ -150,9 +150,9 @@ func TestBlocks(t *testing.T) {
 		t.Fatalf("through blocks: %v", err)
 	}
 	blocks := (len(data) + 16<<10 - 1) / (16 << 10)
-	t.Logf("%d bytes: %d jumps straight, %d block reads through Blocks (%d blocks)", len(data), direct, plain, blocks)
-	if plain > 2*blocks || plain >= direct {
-		t.Fatalf("%d block reads for %d blocks (%d jumps straight)", plain, blocks, direct)
+	t.Logf("%d bytes: %d reads straight, %d through Blocks (%d blocks)", len(data), direct, plain, blocks)
+	if plain > 2*blocks || direct > 2*blocks {
+		t.Fatalf("%d block reads for %d blocks, %d straight", plain, blocks, direct)
 	}
 }
 

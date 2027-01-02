@@ -619,7 +619,8 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	if err != nil {
 		return a, fmt.Errorf("FFMPEG_PATH: %w", err)
 	}
-	gen := preview.New(preview.Config{FFmpeg: ff, Images: a.Images})
+	gen := preview.New(preview.Config{FFmpeg: ff, Images: a.Images, Jail: cfg.Media.Jail})
+	a.cleanup = append(a.cleanup, func() { _ = gen.Close() })
 	// One adapter, so Files' thumbnails and Photos' tiers share its slots.
 	pv := &previews{g: gen, slots: make(chan struct{}, 4)}
 	a.Files.SetPreviewer(pv)

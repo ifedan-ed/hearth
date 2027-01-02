@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"hearth/internal/config"
+	"hearth/internal/preview"
 )
 
 // The throwaway mail server is pointed at Hearth's channel for the whole
@@ -43,7 +44,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "httpapi tests:", err)
 		os.Exit(1)
 	}
+	// One Generator open for the whole run: the tests' servers then share
+	// PDFium's compiled code (preview's pdfStarter).
+	pdfs := preview.New(preview.Config{})
 	code := m.Run()
+	_ = pdfs.Close()
 	stopDAV()
 	stop()
 	os.Exit(code)

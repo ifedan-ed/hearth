@@ -317,29 +317,7 @@ func (r *Runner) Run(ctx context.Context, d *Dir, args []string, stdin []byte, m
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.cfg.Path, args...)
-	switch {
-	case r.cfg.Jail != nil:
-		// The jail program confines itself, sets the limits and becomes
-		// the program (jail.go).
-		cmd = exec.CommandContext(ctx, r.cfg.Jail.Program)
-		read := append(append([]string{}, r.cfg.Jail.Read...), d.read...)
-		cmd.Args = jailArgs(d.dir, read, d.list, r.limits(), r.cfg.Path, args)
-	case r.cfg.MemoryMB > 0 || r.cfg.FileMB > 0 || r.cfg.Idle:
-		// The same program only sets the limits and becomes the engine:
-		// never prlimit after Start, which raced the engine (limitsArgs).
-		cmd = exec.CommandContext(ctx, r.cfg.Limiter)
-		cmd.Args = limitsArgs(r.limits(), r.cfg.Path, args)
-	}
-	// HOME and TMPDIR are the job's folder: a program's caches and its own
-	// temporary files stay inside the job (and its Landlock rules) and go
-	// with it, never to the server's TMPDIR (SCRATCH_DIR, shared by every
-	// job) or a small in-memory /tmp.
-	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "TZ=UTC", "HOME=" + d.dir, "TMPDIR=" + d.dir}, r.cfg.Env...)
-	cmd.Dir = d.dir
-	// Its own process group, so a timeout ends any threads' children too.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd := r.Command(ctx, d, args)
 	// An open file as stdin is handed over as the descriptor (os/exec
 	// passes an *os.File as it is); otherwise the bytes go through a pipe.
 	var in io.WriteCloser
@@ -376,6 +354,37 @@ func (r *Runner) Run(ctx context.Context, d *Dir, args []string, stdin []byte, m
 		res.Stderr = werr.Error()
 	}
 	return res, nil
+}
+
+// Command is the program with args in d, as Run starts it: confined, under
+// its limits, with none of Hearth's environment, its whole group killed when
+// ctx ends. For a caller that keeps the program running over many jobs (the
+// PDF reader, internal/preview); the slots and the time are then its own.
+func (r *Runner) Command(ctx context.Context, d *Dir, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, r.cfg.Path, args...)
+	switch {
+	case r.cfg.Jail != nil:
+		// The jail program confines itself, sets the limits and becomes
+		// the program (jail.go).
+		cmd = exec.CommandContext(ctx, r.cfg.Jail.Program)
+		read := append(append([]string{}, r.cfg.Jail.Read...), d.read...)
+		cmd.Args = jailArgs(d.dir, read, d.list, r.limits(), r.cfg.Path, args)
+	case r.cfg.MemoryMB > 0 || r.cfg.FileMB > 0 || r.cfg.Idle:
+		// The same program only sets the limits and becomes the engine:
+		// never prlimit after Start, which raced the engine (limitsArgs).
+		cmd = exec.CommandContext(ctx, r.cfg.Limiter)
+		cmd.Args = limitsArgs(r.limits(), r.cfg.Path, args)
+	}
+	// HOME and TMPDIR are the job's folder: a program's caches and its own
+	// temporary files stay inside the job (and its Landlock rules) and go
+	// with it, never to the server's TMPDIR (SCRATCH_DIR, shared by every
+	// job) or a small in-memory /tmp.
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "TZ=UTC", "HOME=" + d.dir, "TMPDIR=" + d.dir}, r.cfg.Env...)
+	cmd.Dir = d.dir
+	// Its own process group, so a timeout ends any threads' children too.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	return cmd
 }
 
 // limits are what the jail program sets on itself before the execve.

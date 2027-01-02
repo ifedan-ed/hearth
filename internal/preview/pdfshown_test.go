@@ -1,17 +1,18 @@
 package preview
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
-	"github.com/klippa-app/go-pdfium/responses"
 
 	"hearth/internal/pdfpage"
 	"hearth/internal/testpdf"
@@ -21,18 +22,27 @@ import (
 // both readers, plain and laid out, on pages that draw more than they
 // show, and of what PDFium says of such pages by itself.
 
+// pdfiumHere is PDFium in the test's own process, to ask it what no reader
+// of Hearth's asks.
+func pdfiumHere(t *testing.T) *pdfEngine {
+	t.Helper()
+	e, err := onePDFium()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+var onePDFium = sync.OnceValues(func() (*pdfEngine, error) { return newPDFEngine("") })
+
 // rawTexts is what PDFium gives for each page with nothing taken off:
 // the text of everything the page draws.
-func rawTexts(t *testing.T, g *Generator, src Source) []string {
+func rawTexts(t *testing.T, src BytesSource) []string {
 	t.Helper()
 	var out []string
-	err := g.withPDF(ctx, &g.pdfFast, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
-		n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
-		if err != nil {
-			return err
-		}
-		for i := 0; i < n.PageCount; i++ {
-			p, err := inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: i}}})
+	err := pdfiumHere(t).open(bytes.NewReader(src), src.Size(), func(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, pages int) error {
+		for i := 0; i < pages; i++ {
+			p, err := inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: i}}})
 			if err != nil {
 				return err
 			}
@@ -80,7 +90,7 @@ func TestSlicedBookReadsOnePageAPage(t *testing.T) {
 	defer g.Close()
 	const pages, per, lines = 45, 20, 40
 	src := BytesSource(testpdf.Sliced(pages, per, lines, map[int]string{17: "The zebrafish swims past the old lighthouse."}))
-	raw := rawTexts(t, g, src)
+	raw := rawTexts(t, src)
 	if len(raw) != pages {
 		t.Fatalf("%d pages", len(raw))
 	}
@@ -132,7 +142,7 @@ func TestWindowedPagesReadOnePageAPage(t *testing.T) {
 	defer g.Close()
 	const pages, lines = 12, 30
 	src := BytesSource(testpdf.Windows(pages, lines))
-	raw := rawTexts(t, g, src)
+	raw := rawTexts(t, src)
 	for _, p := range []int{1, 7, 12} {
 		n := strings.Count(raw[p-1], "Window page ")
 		t.Logf("PDFium alone, page %d: %d characters, %d lines", p, len(raw[p-1]), n)
@@ -203,7 +213,7 @@ func TestCroppedAndTurnedPages(t *testing.T) {
 		{[]string{"Within the media box."}, []string{"Beyond it."}},
 		{[]string{"Lower half, kept."}, []string{"Upper half"}},
 	}
-	raw := rawTexts(t, g, src)
+	raw := rawTexts(t, src)
 	for i, text := range raw {
 		t.Logf("PDFium alone, page %d: %q", i+1, text)
 	}
@@ -243,7 +253,7 @@ func TestOrdinaryPagesReadAsPDFiumGivesThem(t *testing.T) {
 		"layout":      testpdf.Layout(dosingPage(), wrappedPage(), twoColumnPage(), proseRuns()),
 	} {
 		src := BytesSource(data)
-		raw, plain := rawTexts(t, g, src), plainTexts(t, g, src)
+		raw, plain := rawTexts(t, src), plainTexts(t, g, src)
 		if len(raw) != len(plain) {
 			t.Fatalf("%s: %d pages, PDFium alone %d", name, len(plain), len(raw))
 		}
@@ -260,15 +270,16 @@ func TestOrdinaryPagesReadAsPDFiumGivesThem(t *testing.T) {
 		"sliced":  testpdf.Sliced(25, 20, 40, nil),
 		"windows": testpdf.Windows(4, 30),
 	} {
-		err := g.readPDF(ctx, &g.pdfFast, BytesSource(data), func(r *pdfpage.Reader, _ pdfium.Pdfium, _ references.FPDF_DOCUMENT, n int) (bool, error) {
+		err := pdfiumHere(t).open(bytes.NewReader(data), int64(len(data)), func(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) error {
+			r := pdfpage.On(inst, doc)
 			for i := 0; i < n; i++ {
 				text, err := r.Text(i)
 				if err != nil {
-					return false, err
+					return err
 				}
 				chars, err := r.Chars(i)
 				if err != nil {
-					return false, err
+					return err
 				}
 				var b strings.Builder
 				for _, c := range chars {
@@ -280,7 +291,7 @@ func TestOrdinaryPagesReadAsPDFiumGivesThem(t *testing.T) {
 					t.Errorf("%s, page %d: the two readers differ: %d and %d characters", name, i+1, len(text), b.Len())
 				}
 			}
-			return false, nil
+			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -365,7 +376,7 @@ func TestPageTextCost(t *testing.T) {
 	measure := func(name string, data []byte, pages, rounds int) (alone, read time.Duration) {
 		src := BytesSource(data)
 		var rawChars, chars int
-		alone = timeOf(rounds, func() { rawChars = lens(rawTexts(t, g, src)) })
+		alone = timeOf(rounds, func() { rawChars = lens(rawTexts(t, src)) })
 		read = timeOf(rounds, func() { chars = lens(plainTexts(t, g, src)) })
 		laid := timeOf(rounds, func() { laidTexts(t, g, src) })
 		t.Logf("%s: %d pages, %d bytes; PDFium alone %v a page (%d characters); the reader %v a page (%d characters); laid out %v a page",
@@ -380,9 +391,9 @@ func TestPageTextCost(t *testing.T) {
 	// by one through the public call).
 	each := func(name string, fn func(inst pdfium.Pdfium, page requests.Page) error) {
 		d := timeOf(5, func() {
-			err := g.withPDF(ctx, &g.pdfFast, BytesSource(dense), func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+			err := pdfiumHere(t).open(bytes.NewReader(dense), int64(len(dense)), func(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, _ int) error {
 				for i := 0; i < 300; i++ {
-					if err := fn(inst, requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: i}}); err != nil {
+					if err := fn(inst, requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: i}}); err != nil {
 						return err
 					}
 				}

@@ -375,7 +375,9 @@ func cutoffbenchCmd(args []string) error {
 // reader (step S2e) is measured against.
 func extractBench() error {
 	ctx := context.Background()
-	r := index.GoReader{X: extract.New(preview.New(preview.Config{}))}
+	pdfs := preview.New(preview.Config{})
+	defer pdfs.Close()
+	r := index.GoReader{X: extract.New(pdfs)}
 	type agg struct {
 		n     int
 		bytes int64

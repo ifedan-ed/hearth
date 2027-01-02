@@ -2,8 +2,9 @@
 // Hearth's picture engine (internal/imageops: decoded, turned upright and
 // scaled in a confined process of their own, every kind from JPEG to HEIC
 // and SVG, the SVG sanitised first); PDFs are
-// rendered by PDFium compiled to WebAssembly and run inside the Go process
-// (no cgo, no external program); a video's poster frame comes from an
+// rendered by PDFium compiled to WebAssembly (no cgo, no external program),
+// in a process of Hearth's own that is killed when it takes too long
+// (pdfprocess.go); a video's poster frame comes from an
 // ffmpeg binary, the one outside program, because decoding video is not a
 // job to rewrite, and it runs only in the jail (video.go, FFmpeg); an
 // audio file's thumbnail is its embedded cover.
@@ -55,10 +56,12 @@ type Config struct {
 	MaxPixels int
 	// Timeout bounds one generation; default 30 s.
 	Timeout time.Duration
-	// PDFWorkers is how many PDFium instances may render at once (each
-	// holds its own WebAssembly memory); default 2. PDFium starts on the
-	// first PDF, not at startup.
+	// PDFWorkers is how many PDFs may be read at once, each in a process
+	// of its own; default 2. The first starts with the first PDF.
 	PDFWorkers int
+	// Jail is the jail program (cmd/hearth-jail) the PDF processes run in;
+	// "": none.
+	Jail string
 	// JPEGQuality for photo thumbnails; default 82.
 	JPEGQuality int
 }
@@ -66,13 +69,7 @@ type Config struct {
 // Generator makes previews. Safe for concurrent use.
 type Generator struct {
 	cfg Config
-
-	// pdf draws pages and reads text in the background, and can be stopped;
-	// pdfFast reads the text somebody waits for (the Copilot's).
-	pdf, pdfFast pdfEngine
-	// pdfSlots bounds concurrent renders to the pool's size, so callers
-	// queue here (cancellable) rather than inside PDFium.
-	pdfSlots chan struct{}
+	pdf *pdfProcs
 }
 
 // New makes a Generator, filling in defaults for zero values.
@@ -89,19 +86,11 @@ func New(cfg Config) *Generator {
 	if cfg.JPEGQuality <= 0 || cfg.JPEGQuality > 100 {
 		cfg.JPEGQuality = 82
 	}
-	return &Generator{cfg: cfg, pdf: pdfEngine{stops: true}, pdfSlots: make(chan struct{}, cfg.PDFWorkers)}
+	return &Generator{cfg: cfg, pdf: newPDFProcs(cfg.PDFWorkers, cfg.Jail)}
 }
 
-// Close releases the PDFium pools that were started.
-func (g *Generator) Close() error {
-	var errs []error
-	for _, e := range []*pdfEngine{&g.pdf, &g.pdfFast} {
-		if e.pool != nil {
-			errs = append(errs, e.pool.Close())
-		}
-	}
-	return errors.Join(errs...)
-}
+// Close ends the PDF processes.
+func (g *Generator) Close() error { return g.pdf.close() }
 
 type kind int
 

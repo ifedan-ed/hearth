@@ -72,6 +72,15 @@ func (*diskFiles) Check(_ context.Context, _ index.Viewer, docs []index.Candidat
 func (*diskFiles) Backfill(context.Context, bool) error { return nil }
 func (*diskFiles) Reconcile(context.Context) error      { return nil }
 
+// TestMain keeps one Generator open, so that the tests' own share PDFium's
+// compiled code (preview's pdfStarter).
+func TestMain(m *testing.M) {
+	pdfs := preview.New(preview.Config{})
+	code := m.Run()
+	_ = pdfs.Close()
+	os.Exit(code)
+}
+
 // streamEnv is the index over diskFiles with the real reader, its PDFium
 // pool one instance wide (so a read that never gave its slot back would
 // hold every other PDF reader up).

@@ -17,7 +17,6 @@ import (
 	"github.com/klippa-app/go-pdfium/structs"
 
 	"hearth/internal/pdflayout"
-	"hearth/internal/pdfpage"
 )
 
 // The pictures embedded in a PDF's pages, for the Copilot to look at
@@ -63,31 +62,13 @@ const (
 // pages it has. A page with none has no entry.
 func (g *Generator) PDFPageFigures(ctx context.Context, src Source, pages []int) (out map[int][]PageFigure, count int, err error) {
 	out = map[int][]PageFigure{}
-	at := 0
-	err = g.readPDF(ctx, &g.pdf, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
-		count = n
-		for ; at < len(pages); at++ {
-			p := pages[at]
-			if p < 1 || p > count {
-				continue
-			}
-			if r.Spent() {
-				return true, nil
-			}
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-			figs, err := pageFigures(inst, doc, p-1, func() ([]pdflayout.Char, error) { return r.Chars(p - 1) })
-			if err != nil {
-				return false, fmt.Errorf("preview: pictures of page %d: %w", p, err)
-			}
-			if len(figs) > 0 {
-				out[p] = figs
-			}
+	a, err := g.pdf.do(ctx, src, pdfWork{Kind: workFigures, Pages: pages}, func(p pdfPage) pageReply {
+		if len(p.Figures) > 0 {
+			out[p.Page] = p.Figures
 		}
-		return false, nil
+		return pageReply{}
 	})
-	return out, count, err
+	return out, a.Count, err
 }
 
 // PDFPageTextFigures is PDFPageText and PDFPageFigures in one pass over
@@ -97,39 +78,18 @@ func (g *Generator) PDFPageFigures(ctx context.Context, src Source, pages []int)
 // without pictures has no entry in figs.
 func (g *Generator) PDFPageTextFigures(ctx context.Context, src Source, from, to int, figures func(page int) bool) (texts []string, figs map[int][]PageFigure, pages int, err error) {
 	figs = map[int][]PageFigure{}
-	p := max(from, 1)
-	e := &g.pdfFast
-	if figures != nil {
-		e = &g.pdf // it may draw
+	from = max(from, 1)
+	if figures == nil {
+		figures = func(int) bool { return false }
 	}
-	err = g.readPDF(ctx, e, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
-		pages = n
-		for ; p <= min(to, pages); p++ {
-			if r.Spent() {
-				return true, nil
-			}
-			if err := ctx.Err(); err != nil {
-				return false, err
-			}
-			chars, err := r.Chars(p - 1)
-			if err != nil {
-				return false, fmt.Errorf("preview: pdf text: %w", err)
-			}
-			texts = append(texts, pdflayout.Text(chars))
-			if figures == nil || !figures(p) {
-				continue
-			}
-			f, err := pageFigures(inst, doc, p-1, func() ([]pdflayout.Char, error) { return chars, nil })
-			if err != nil {
-				return false, fmt.Errorf("preview: pictures of page %d: %w", p, err)
-			}
-			if len(f) > 0 {
-				figs[p] = f
-			}
+	a, err := g.pdf.do(ctx, src, pdfWork{Kind: workPages, From: from, To: to, Laid: true, Figures: figures(from)}, func(p pdfPage) pageReply {
+		texts = append(texts, p.Text)
+		if len(p.Figures) > 0 {
+			figs[p.Page] = p.Figures
 		}
-		return false, nil
+		return pageReply{Figures: p.Page < to && figures(p.Page+1)}
 	})
-	return texts, figs, pages, err
+	return texts, figs, a.Count, err
 }
 
 // box is a rectangle in PDF page space: points, y up.

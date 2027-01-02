@@ -74,9 +74,14 @@ func opaque(img image.Image) bool {
 
 // encode writes the thumbnail: JPEG when opaque, else PNG.
 func (g *Generator) encode(img image.Image) ([]byte, string, error) {
+	return encode(img, g.cfg.JPEGQuality)
+}
+
+// encode is Generator.encode at a JPEG quality.
+func encode(img image.Image, quality int) ([]byte, string, error) {
 	var buf bytes.Buffer
 	if opaque(img) {
-		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: g.cfg.JPEGQuality}); err != nil {
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
 			return nil, "", err
 		}
 		return buf.Bytes(), "image/jpeg", nil
