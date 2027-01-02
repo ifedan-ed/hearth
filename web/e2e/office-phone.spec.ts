@@ -448,3 +448,59 @@ test('on a phone typing goes on after the formatting sheet', async ({ page, base
     await api.ctx.dispose()
   }
 })
+
+// The menu over chosen text is as wide as its buttons: while reading it has
+// Copy alone, which stood in a wide black bar (Hearth Office change 37).
+test('on a phone the menu over chosen text is as wide as its buttons', async ({ page, baseURL }, info) => {
+  test.skip(!/phone/.test(info.project.name), 'the phone editor is for phones')
+  const who = unique(info, 'ofm')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  // menu chooses a word by two quick taps and measures the menu.
+  const menu = async (ed: Frame, name: string) => {
+    const m = ed.locator('#idx-context-menu-popover.modal-in')
+    await expect(async () => {
+      await tapAt(page, 0.3, 0.2, true)
+      await expect(m).toBeVisible({ timeout: 2000 })
+    }).toPass({ timeout: 30_000 })
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: info.outputPath(`menu-${name}.png`) })
+    const box = (await m.boundingBox())!
+    const buttons = await m.locator('.list-button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().width))
+    expect(buttons.length, `${name}: buttons`).toBeGreaterThan(0)
+    expect(box.width - buttons.reduce((a, b) => a + b, 0), `${name}: no empty bar beside ${buttons.length} buttons`).toBeLessThanOrEqual(24)
+    const width = page.viewportSize()!.width
+    expect(box.x, `${name}: on screen`).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, `${name}: on screen`).toBeLessThanOrEqual(width)
+    const angle = (await m.locator('.popover-arrow').boundingBox())!
+    expect(angle.x + angle.width / 2, `${name}: its arrow is on it`).toBeGreaterThan(box.x)
+    expect(angle.x + angle.width / 2, `${name}: its arrow is on it`).toBeLessThan(box.x + box.width)
+    return buttons.length
+  }
+  try {
+    await signIn(page, who, password)
+    await signedIn(page)
+    const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Menu' })
+    await page.goto('/office/' + doc.id)
+    await loaded(page)
+    let ed = await phoneEditor(page)
+    await ed.locator('.fab').tap()
+    await expect(ed.locator('.fab')).toBeHidden()
+    await tapAt(page, 0.5, 0.2)
+    await page.waitForTimeout(800)
+    for (let i = 0; i < 6; i++) await page.keyboard.type('Wordenough anotherword lastwordhere ', { delay: 15 })
+    await page.waitForTimeout(500)
+    expect(await menu(ed, 'editing'), 'several buttons while editing').toBeGreaterThan(1)
+    await page.getByRole('button', { name: 'Back to files' }).click()
+    await expect(page.locator('.office-stage')).toHaveCount(0)
+    expect(await until(async () => zipPart(await api.bytes('/Menu.docx'), 'word/document.xml').includes('lastwordhere'), 90_000), 'saved').toBe(true)
+    await page.goto('/office/' + doc.id)
+    await loaded(page)
+    ed = await phoneEditor(page)
+    await expect(ed.locator('.fab')).toBeVisible()
+    await page.waitForTimeout(1500)
+    await menu(ed, 'reading')
+  } finally {
+    await api.ctx.dispose()
+  }
+})
