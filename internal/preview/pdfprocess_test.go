@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,7 +45,8 @@ func TestMain(m *testing.M) {
 }
 
 // endlessPDF is one page that would take hours to draw or to read: twelve
-// forms, each drawing the next ten times.
+// forms, each drawing the next ten times, the last one long to read and
+// with little to keep, so that it is time that runs out and not memory.
 func endlessPDF() []byte {
 	const forms = 12
 	objs := []string{
@@ -53,7 +56,7 @@ func endlessPDF() []byte {
 		"<< /Length 5 >>\nstream\n/F Do\nendstream",
 	}
 	for i := range forms {
-		content, uses := "1 0 0 rg 0 0 100 100 re f BT /H 12 Tf 10 10 Td (word) Tj ET", "/Font << /H << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+		content, uses := strings.Repeat("q Q ", 20000)+"1 0 0 rg 0 0 100 100 re f BT /H 12 Tf 10 10 Td (word) Tj ET", "/Font << /H << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
 		if i < forms-1 {
 			content, uses = strings.Repeat("/F Do ", 10), fmt.Sprintf("/XObject << /F %d 0 R >>", i+6)
 		}
@@ -156,7 +159,8 @@ func TestPDFProcessKilled(t *testing.T) {
 }
 
 // TestPDFMemoryBound: a small file whose page unpacks to more than a process
-// may hold ends its own process, and the server grows by none of it.
+// may hold fails by itself, and the server grows by none of it. What PDFium
+// may hold it gets.
 func TestPDFMemoryBound(t *testing.T) {
 	if raceOn {
 		t.Skip("the race detector's memory does not fit in the bound")
@@ -167,15 +171,15 @@ func TestPDFMemoryBound(t *testing.T) {
 	var z bytes.Buffer
 	w := zlib.NewWriter(&z)
 	// Text on text: PDFium keeps an object for every one.
-	line := strings.Repeat("BT /H 12 Tf 10 10 Td (many words on one page) Tj ET\n", 1000)
-	for range 2000 {
+	line := strings.Repeat("BT /H 9 Tf (a) Tj ET\n", 1000)
+	for range 10000 {
 		_, _ = io.WriteString(w, line)
 	}
 	_ = w.Close()
 	bomb := pdfOf([]string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents [4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R] /Resources << /Font << /H << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /Font << /H << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
 		fmt.Sprintf("<< /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream", z.Len(), z.Bytes()),
 	})
 	before, _ := memoryMB(t)
@@ -201,13 +205,16 @@ func TestPDFMemoryBound(t *testing.T) {
 	watch.Wait()
 	after, _ := memoryMB(t)
 	t.Logf("%d bytes of PDF: %v after %v; the processes (%v before) held %v MB at most, the server went from %d to %d MB", len(bomb), err, time.Since(t0), others, held, before, after)
-	if err == nil || !strings.Contains(err.Error(), "the PDF process ended") {
-		t.Errorf("a page past the bound: %v", err)
+	if err == nil {
+		t.Error("a page past the bound was read")
 	}
 	for pid, mb := range held {
-		if mb > pdfMemoryMB+200 {
+		if mb > pdfMemoryMB {
 			t.Errorf("process %d held %d MB", pid, mb)
 		}
+	}
+	if slices.Max(slices.Collect(maps.Values(held))) < pdfiumMB/10*9 {
+		t.Errorf("PDFium got far less than its %d MB", pdfiumMB)
 	}
 	if after > before+100 {
 		t.Errorf("the server holds %d MB more", after-before)

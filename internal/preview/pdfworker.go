@@ -51,8 +51,10 @@ func init() {
 
 const (
 	// pdfMemoryMB is the memory one PDF process may take, as for the other
-	// engines: past it the process ends, and with it the one PDF.
+	// engines, pdfiumMB of it PDFium's: past that the PDF fails, past the
+	// whole the process ends, and with it the one PDF.
 	pdfMemoryMB = 2048
+	pdfiumMB    = 1536
 	// A file is read in blocks of pdfBlock, the latest pdfBlocks of them
 	// kept (16 MB), whatever its size. Small blocks, as PDFium reads every
 	// page's dictionary up to the page asked for: a few hundred bytes each,
@@ -172,17 +174,43 @@ func pdfProcess(compile bool, cache string) int {
 // tidy up before it gets there. By the address space (RLIMIT_AS), not by
 // RLIMIT_DATA as the jail's engines: Go writes its heap's mappings over its
 // own reservations, and those the kernel lets past RLIMIT_DATA. goReserves
-// is what Go and wazero map and never fill. No core file: it would be
-// somebody's document.
+// is what Go maps and never fills (1,283 MB at rest). No core file: it
+// would be somebody's document.
 func boundMemory() error {
 	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil || raceOn {
 		return err
 	}
-	debug.SetMemoryLimit(pdfMemoryMB << 20 / 4 * 3)
-	const goReserves = 1280
+	const goReserves = 1408
 	const most = (pdfMemoryMB + goReserves) << 20
+	debug.SetMemoryLimit((pdfMemoryMB - pdfiumMB) << 20 / 4 * 3)
 	return unix.Setrlimit(unix.RLIMIT_AS, &unix.Rlimit{Cur: most, Max: most})
 }
+
+// pdfiumMemory is the memory PDFium works in, mapped at its full size once:
+// what is not touched costs nothing. As a slice of Go's it would be copied
+// whenever it grows, and the copies left behind count against the bound: of
+// 2 GB PDFium got 350 MB.
+type pdfiumMemory []byte
+
+func mapPDFium(_, _ uint64) experimental.LinearMemory {
+	b, err := unix.Mmap(-1, 0, pdfiumMB<<20, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_PRIVATE|unix.MAP_ANON|unix.MAP_NORESERVE)
+	if err != nil {
+		panic(fmt.Sprintf("preview: pdfium's memory: %v", err)) // the process's end
+	}
+	return pdfiumMemory(b)
+}
+
+// Reallocate implements experimental.LinearMemory; nil is "no more", which
+// ends the PDF.
+func (m pdfiumMemory) Reallocate(size uint64) []byte {
+	if size > uint64(len(m)) {
+		return nil
+	}
+	return m[:size:size]
+}
+
+// Free implements experimental.LinearMemory.
+func (m pdfiumMemory) Free() { _ = unix.Munmap(m) }
 
 // pdfEngine is PDFium, compiled. Each PDF gets an instance of its own, so
 // one leaves nothing behind for the next.
@@ -200,8 +228,9 @@ func newPDFEngine(cache string) (*pdfEngine, error) {
 		}
 		cfg = cfg.WithCompilationCache(c)
 	}
+	ctx := experimental.WithCompilationWorkers(context.Background(), runtime.GOMAXPROCS(0))
 	pool, err := webassembly.Init(webassembly.Config{
-		Context: experimental.WithCompilationWorkers(context.Background(), runtime.GOMAXPROCS(0)),
+		Context: experimental.WithMemoryAllocator(ctx, experimental.MemoryAllocatorFunc(mapPDFium)),
 		MinIdle: 0, MaxIdle: 1, MaxTotal: 1,
 		// No file system at all (the library would mount / by default).
 		FSConfig:      wazero.NewFSConfig(),

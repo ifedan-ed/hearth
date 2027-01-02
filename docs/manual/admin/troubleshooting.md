@@ -197,8 +197,8 @@ either way:
 | `PDFs are read in a process without the jail` | `hearth-jail` is missing, the kernel has no Landlock, or the temporary folder cannot be written; the rest of the line says which |
 | `PDFium is compiled by every PDF process for itself` | the temporary folder (`SCRATCH_DIR`) cannot be written or is full, so the first PDF after a pause takes about a second longer |
 
-A PDF that needs more than 2 GB of memory gets no thumbnail and no text;
-its process ends and the next PDF gets a new one.
+A PDF that needs more than 1.5 GB of memory to be read gets no thumbnail
+and no text; the other PDFs are not touched by it.
 
 ## Background work is slow or stuck
 

@@ -119,8 +119,10 @@ func (s *pdfStarter) command(ctx context.Context) *exec.Cmd {
 func (s *pdfStarter) find() error {
 	// Few processors: a PDF is read on one, and in the jail the process
 	// cannot see how many it may use.
+	// One arena: in a Hearth built with cgo the C library sets 64 MB of
+	// addresses aside for every thread, which the bound counts.
 	cfg := confined.Config{Path: s.program, Timeout: pdfCompile, Prefix: "hearth-pdfium-",
-		Env: []string{"GOMAXPROCS=" + strconv.Itoa(min(runtime.GOMAXPROCS(0), 4))}}
+		Env: []string{"GOMAXPROCS=" + strconv.Itoa(min(runtime.GOMAXPROCS(0), 4)), "MALLOC_ARENA_MAX=1"}}
 	if s.jail != "" {
 		jailed := cfg
 		jailed.Jail = &confined.Jail{Program: s.jail}
