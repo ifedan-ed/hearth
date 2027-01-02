@@ -325,6 +325,11 @@ func TestInterviewRounds(t *testing.T) {
 	if m := p["items"].([]any)[0].(map[string]any); p["here"] != false || m["finished"] != false {
 		t.Fatalf("moved to another day: %v", p)
 	}
+	// It takes place again there, and is finished again.
+	now = now.AddDate(0, 0, 1)
+	if m := line(anon.do("POST", item+"/finish", nil), 0); m["finished"] != true || m["closes"] != "2032-01-15T09:47:00Z" {
+		t.Fatalf("finished on the other day: %v", m)
+	}
 }
 
 // TestInterviewOverview: the organiser sees who is in which call, who has

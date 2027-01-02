@@ -62,7 +62,7 @@ function Ways({ m, onClose, onDone }: { m: Meeting | Detail } & Way) {
   if (d.canDelete) {
     return (
       <>
-        <p>{`Delete “${d.title}” from your past meetings, with who came?${d.files.length ? ' Its recordings stay in your files.' : ''}`}</p>
+        <p>{`Delete “${d.title}” from everyone’s past meetings, with who came?${d.files.length ? ' Its recordings stay in your files.' : ''}`}</p>
         {failed}
         <div className="actions">
           <Button onClick={onClose} autoFocus>Cancel</Button>

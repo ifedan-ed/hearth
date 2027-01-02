@@ -941,7 +941,7 @@ func (q *Queries) InterviewPlaceExtra(ctx context.Context, arg InterviewPlaceExt
 }
 
 const interviewPlaceFinish = `-- name: InterviewPlaceFinish :exec
-UPDATE interview_places SET finished_at = $3 WHERE room_id = $1 AND round = $2 AND finished_at IS NULL
+UPDATE interview_places SET finished_at = $3 WHERE room_id = $1 AND round = $2
 `
 
 type InterviewPlaceFinishParams struct {
@@ -950,6 +950,7 @@ type InterviewPlaceFinishParams struct {
 	FinishedAt *time.Time
 }
 
+// Over an older one too: of a day moved to a later time since.
 func (q *Queries) InterviewPlaceFinish(ctx context.Context, arg InterviewPlaceFinishParams) error {
 	_, err := q.db.Exec(ctx, interviewPlaceFinish, arg.RoomID, arg.Round, arg.FinishedAt)
 	return err

@@ -100,6 +100,7 @@ func TestChatsReachTalkPhones(t *testing.T) {
 	svc := New(Deps{Pool: pool, Sessions: sessions, Theming: theming.New(pool), APNs: a, FCM: f, Log: slog.Default()})
 	t.Cleanup(svc.Close)
 	svc.chatDelay = 200 * time.Millisecond
+	svc.badgeDelay = time.Hour // registering a device queues a badge of its own
 	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 	notes := notifications.New(pool, events.NewHub(kvc, slog.Default()), svc)
 	u, err := users.New(pool, password.NewHasher(fast, 2, ""), noSessions{}, notes).

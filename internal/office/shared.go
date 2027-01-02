@@ -74,8 +74,9 @@ func lightTheme(p theming.Palette) map[string]any {
 		"highlight-header-tab-underline-presentation": p.Accent,
 		"highlight-toolbar-tab-underline-document":    p.Accent, "highlight-toolbar-tab-underline-spreadsheet": p.Accent,
 		"highlight-toolbar-tab-underline-presentation": p.Accent,
-		"text-toolbar-header-on-background-document":   p.AccentHover, "text-toolbar-header-on-background-spreadsheet": p.AccentHover,
-		"text-toolbar-header-on-background-presentation": p.AccentHover,
+		// One's own initials, on a circle of icon-toolbar-header.
+		"text-toolbar-header-on-background-document": "#ffffff", "text-toolbar-header-on-background-spreadsheet": "#ffffff",
+		"text-toolbar-header-on-background-presentation": "#ffffff",
 		"background-normal": "#ffffff", "background-toolbar": "#ffffff", "background-toolbar-additional": "#f5f5f5",
 		"background-primary-dialog-button": p.Accent, "background-accent-button": p.Accent,
 		"highlight-button-hover": p.AccentSoft, "highlight-button-pressed": p.AccentSoftHover, "highlight-button-pressed-hover": p.AccentSoftHover,

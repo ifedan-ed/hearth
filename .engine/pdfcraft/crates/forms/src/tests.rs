@@ -3594,6 +3594,31 @@ fn appearance_box(doc: &Document, w: &Widget) -> (Vec<f64>, Option<Vec<f64>>) {
 }
 
 #[test]
+fn a_field_added_on_a_turned_page_reads_upright() {
+    for (rotate, turn) in [(0, 0), (90, 90), (180, 180), (270, 270), (-90, 270)] {
+        let mut doc = one_page();
+        let page = pdfcraft_model::pages(&doc)[0].obj;
+        doc.update_dict(page, |d| d.set(b"Rotate".to_vec(), Object::Int(rotate))).unwrap();
+        // As displayed on a quarter turn: 200 wide and 20 high.
+        let rect = if turn % 180 == 0 { [50.0, 700.0, 250.0, 720.0] } else { [50.0, 500.0, 70.0, 700.0] };
+        for (kind, name) in [
+            (NewField::Text { multiline: false }, "Text"),
+            (NewField::Combo { options: vec!["Ada".into()], editable: false }, "Combo"),
+            (NewField::Radio { group: None, export: "A".into() }, "Radio"),
+            (NewField::Button { caption: "Go".into() }, "Button"),
+            (NewField::Signature, "Signature"),
+        ] {
+            add_field(&mut doc, 0, rect, &kind, Some(name)).unwrap();
+            assert_eq!(field(&fields(&doc), name).widgets[0].rotation, turn, "{name} on /Rotate {rotate}");
+        }
+        set_value(&mut doc, "Text", &FieldValue::Text("Ada".into())).unwrap();
+        let (bbox, matrix) = appearance_box(&doc, &field(&fields(&doc), "Text").widgets[0]);
+        assert!(close(bbox[2], 200.0) && close(bbox[3], 20.0), "{bbox:?}");
+        assert_eq!(matrix.is_some(), turn != 0, "/Rotate {rotate}");
+    }
+}
+
+#[test]
 fn rotated_fields_draw_in_their_quadrant() {
     let mut doc = fixture();
     // No /R: the appearance is the widget rectangle and carries no /Matrix.

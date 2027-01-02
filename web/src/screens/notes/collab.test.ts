@@ -1,17 +1,19 @@
 // NoteSync with the network gone: the edit is kept and tried again at a
 // calm pace. It once asked again at once, thousands of times a second.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 import { ApiError } from '../../api/client'
 
 const push = vi.fn()
 const save = vi.fn()
 const join = vi.fn(async () => [])
 const missed = vi.fn(async () => ({ updates: [], last: 0 }))
+const page = vi.fn()
 const heard = new Map<string, (d: object) => void>()
 vi.mock('./napi', () => ({
-  fromB64: () => new Uint8Array(2), // an update with nothing in it
-  napi: { push, save, join, leave: async () => {}, updatesAfter: missed },
+  // (a test's own bytes, or an update with nothing in it)
+  fromB64: (s: unknown) => s instanceof Uint8Array ? s : new Uint8Array(2),
+  napi: { page, push, save, join, leave: async () => {}, updatesAfter: missed },
 }))
 vi.mock('../../lib/events', () => ({ on: (type: string, f: (d: object) => void) => { heard.set(type, f); return () => {} } }))
 
@@ -113,5 +115,32 @@ it('saves what another typed when nobody else does, and says so when it was lost
   expect(reload).toHaveBeenCalledWith(true)
   await vi.advanceTimersByTimeAsync(13_000)
   expect(changed).toHaveBeenCalledTimes(1)
+  sync.close()
+})
+
+it('takes a newer state in where it stands, and loads a text started again', async () => {
+  const folded = new ApiError(409, 'not_ready', 'Open the page again')
+  const first = new Y.Doc()
+  first.getText('t').insert(0, 'first ')
+  const opened = Y.encodeStateAsUpdate(first)
+  push.mockReset().mockRejectedValue(new TypeError('offline'))
+  const reload = vi.fn()
+  const sync = new NoteSync('u', true, opened, 1, { ...hooks, reload })
+  await vi.advanceTimersByTimeAsync(1)
+  sync.doc.getText('t').insert(6, 'mine ')
+  first.getText('t').insert(0, 'theirs ')
+  missed.mockRejectedValueOnce(folded)
+  page.mockResolvedValueOnce({ ystate: Y.encodeStateAsUpdate(first), yseq: 7 })
+  await sync.catchUp()
+  expect(sync.doc.getText('t').toString()).toBe('theirs first mine ')
+  expect([sync.seq, reload.mock.calls.length]).toEqual([7, 0])
+
+  const again = new Y.Doc()
+  again.getText('t').insert(0, 'another text')
+  missed.mockRejectedValueOnce(folded)
+  page.mockResolvedValueOnce({ ystate: Y.encodeStateAsUpdate(again), yseq: 9 })
+  await sync.catchUp()
+  expect(sync.doc.getText('t').toString()).toBe('theirs first mine ')
+  expect(reload).toHaveBeenCalledTimes(1)
   sync.close()
 })

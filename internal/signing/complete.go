@@ -8,7 +8,9 @@ package signing
 // and the sender (notify.go), each copy recorded in the trail.
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -225,12 +227,17 @@ func copyName(request, suffix string) string {
 	return truncate(request, 250-len(" 999")-len(suffix)) + suffix
 }
 
-// writeNew saves data as a new file named name in folder (a free name).
+// writeNew saves data as a new file named name in folder (a free name;
+// the next one when another request took it meanwhile).
 func (s *Service) writeNew(ctx context.Context, u files.User, folder, name string, data []byte) (string, error) {
-	p, err := s.freeName(ctx, u, folder, name)
-	if err != nil {
-		return "", err
+	for try := 1; ; try++ {
+		p, err := s.freeName(ctx, u, folder, name)
+		if err != nil {
+			return "", err
+		}
+		n, _, err := s.d.Files.Write(ctx, u, p, bytes.NewReader(data), int64(len(data)), files.WriteOptions{IfNoneMatch: "*"})
+		if !errors.Is(err, files.ErrPrecondition) || try == 50 {
+			return n.Path, err
+		}
 	}
-	n, _, err := s.d.Files.Write(ctx, u, p, strings.NewReader(string(data)), int64(len(data)), files.WriteOptions{IfNoneMatch: "*"})
-	return n.Path, err
 }

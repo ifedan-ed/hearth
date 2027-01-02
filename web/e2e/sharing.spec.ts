@@ -226,8 +226,8 @@ test('the owner stops what others shared on', async ({ page, baseURL }, info) =>
   await shot(page, info, 'sharing-shared-on')
   await row.getByRole('button', { name: 'Stop sharing with Cy Last' }).click()
   await expect(row).toHaveCount(0)
-  const left = (await o.call('GET', '/shares?path=%2FWork')).shares as { withId?: number }[]
-  expect(left.some((s) => s.withId === c.id)).toBe(false)
+  // The row goes at the press, the share with the server's answer.
+  await expect.poll(async () => ((await o.call('GET', '/shares?path=%2FWork')).shares as { withId?: number }[]).some((s) => s.withId === c.id)).toBe(false)
 
   const link = sharing.getByRole('article', { name: 'Link', exact: true })
   await page.route('**/api/v1/shares/*', (r) => (r.request().method() === 'PATCH'

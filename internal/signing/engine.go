@@ -75,9 +75,9 @@ func (s *Service) run(ctx context.Context, in map[string][]byte, steps []pdfengi
 
 // signature is one certificate signature to make.
 type signature struct {
-	// field signs an existing empty signature field; with box instead, a
-	// field is added there first (Box.Page set), or the signature is
-	// invisible (neither).
+	// field signs an existing empty signature field; with box too, a field
+	// of that name is added there first (Box.Page set). Neither: the
+	// signature is invisible.
 	field  string
 	box    *PageBox
 	reason string
@@ -118,9 +118,8 @@ func (s *Service) certSign(ctx context.Context, doc []byte, id identity, fill ma
 	}
 	for i, sg := range sigs {
 		field := sg.field
-		if field == "" && sg.box != nil {
+		if sg.box != nil {
 			// A new field, saved first (incrementally) and then signed.
-			field = fmt.Sprintf("HearthSignature%d", len(steps)+1)
 			steps = append(steps,
 				pdfengine.Step{Tool: "doc_open", Args: map[string]any{"path": cur}},
 				pdfengine.Step{Tool: "form_add_field", Args: map[string]any{"doc": openCount(steps) + 1, "page": sg.box.Page, "type": "signature", "rect": sg.box.rect(), "name": field}},

@@ -117,7 +117,8 @@ func TestDocumentExportOfASharedFolderIsTheReadersOwn(t *testing.T) {
 func TestMarkdownExport(t *testing.T) {
 	_, c := documentsEnv(t)
 	md := "# Title\n\nText with *emphasis*, `code`, a [link](https://example.com) and $5 and #read(\"/etc/passwd\") as words.\n\n" +
-		"| a | b |\n|---|--:|\n| 1 | 2 |\n\n- one\n- two\n  1. nested\n\n```go\nfunc main() {}\n```\n\n> quoted\n\n![missing](../outside.png)\n"
+		"| a | b |\n|---|--:|\n| 1 | 2 |\n\n- one\n- two\n  1. nested\n\n```go\nfunc main() {}\n```\n\n> quoted\n\n![missing](../outside.png)\n\n" +
+		"![gone](gone.png) ![hidden](.hidden.png) ![in the text](data:image/png;base64,iVBORw0KGgo=) ![](parts/)\n"
 	id := put(t, c, "/notes.md", md)
 	r := must(t, c.do("GET", fmt.Sprintf("/api/v1/documents/%d/pdf", id), nil), 200)
 	if !bytes.HasPrefix(r.raw, []byte("%PDF-")) {

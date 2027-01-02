@@ -311,7 +311,11 @@ func TestOfficeWOPITokens(t *testing.T) {
 	if err := o.app.Users.SetDisabled(context.Background(), auditActor(), alUser.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, "disabled account", o.wopi(t, "GET", id, "", token, nil, nil), 401)
+	// Refused for the account, or for the token once it is ended, which
+	// happens a moment later.
+	if r := o.wopi(t, "GET", id, "", token, nil, nil); r.status != 401 && r.status != 404 {
+		t.Fatalf("disabled account: status %d, want 401 or 404", r.status)
+	}
 }
 
 // adminOffice reads the Office settings as a new admin (a smoke check of

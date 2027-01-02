@@ -159,7 +159,18 @@ func (s *Service) compileMarkdown(ctx context.Context, src *folder, name string,
 		if u, err := url.PathUnescape(ref); err == nil {
 			ref = u
 		}
-		return typst.Clean(name, strings.SplitN(ref, "?", 2)[0])
+		p := typst.Clean(name, strings.SplitN(ref, "?", 2)[0])
+		if !typst.Usable(p) {
+			return ""
+		}
+		// A picture that is not there (or is written into the text as data:)
+		// is left out and named, not the end of the whole document.
+		r, _, err := src.Open(ctx, p)
+		if err != nil {
+			return ""
+		}
+		r.Close()
+		return p
 	})
 	src.main = &generated{name: markdownMain, text: doc}
 	return s.engine.Compile(ctx, src, markdownMain)

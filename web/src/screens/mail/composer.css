@@ -52,7 +52,7 @@
 .mail-attach-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-attach .icon-btn { width: 28px; height: 28px; }
 .mail-compose-foot { display: flex; align-items: center; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--border); }
-.mail-send-group { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
+.mail-send-group { display: inline-flex; align-items: center; }
 .mail-save { flex: 1; text-align: right; font-size: var(--font-size-200); padding-right: 4px; }
 
 @media (max-width: 720px) {

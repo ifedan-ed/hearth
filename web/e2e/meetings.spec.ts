@@ -212,6 +212,7 @@ test('past meetings are paged and found; a recording is shared; one is deleted',
   await expect(recordings.getByRole('button', { name: /^Share / })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Delete' })).toContainText('from everyone’s past meetings')
   await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page).toHaveURL(/\/meetings\/past$/)
   await expect(page.getByRole('link', { name: opened.title, exact: true })).toHaveCount(0)

@@ -120,7 +120,7 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 		sig := signature{field: in.Field, reason: strings.TrimSpace(in.Reason), mark: mark, hideDetails: in.HideDetails}
 		if in.Field == "" {
 			box := in.Box
-			sig.box = &box
+			sig.box, sig.field = &box, newFieldName(before)
 		}
 		if out, _, err = s.certSign(ctx, doc, id, nil, []signature{sig}, true); err != nil {
 			return SignedFile{}, err

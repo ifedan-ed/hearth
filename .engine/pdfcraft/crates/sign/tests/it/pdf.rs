@@ -1074,6 +1074,8 @@ fn embedding_ltv_evidence_adds_a_dss_and_keeps_signatures_valid() {
         doc2.get(doc2.root().unwrap()).as_dict().unwrap().get(b"DSS").map(|d| doc2.resolve(d)).and_then(|d| d.as_dict().cloned()).unwrap();
     let certs = dss2.get(b"Certs").map(|c| doc2.resolve(c)).and_then(|c| c.as_array().cloned()).unwrap();
     assert_eq!(certs.len(), 1, "byte-identical evidence is not duplicated");
+    let vri2 = dss2.get(b"VRI").map(|v| doc2.resolve(v)).and_then(|v| v.as_dict().cloned()).unwrap();
+    assert_eq!(vri2, vri, "the entry of a signature that has one is left as it is");
 }
 
 #[test]

@@ -49,6 +49,8 @@ const left = new Map<string, Promise<void>>()
 export class NoteSync {
   readonly doc: Y.Doc
   seq: number
+  // from: how far each writer had come in the text this tab opened.
+  private readonly from: Map<number, number>
   private applied = new Set<number>()
   private pending: Uint8Array[] = []
   private sending = false
@@ -62,6 +64,7 @@ export class NoteSync {
   constructor(private readonly id: string, private readonly canEdit: boolean, state: Uint8Array | null, seq: number, private readonly hooks: Hooks) {
     this.doc = new Y.Doc()
     if (state) Y.applyUpdate(this.doc, state, 'remote')
+    this.from = Y.decodeStateVector(Y.encodeStateVector(this.doc))
     this.seq = seq
     this.doc.on('update', (u: Uint8Array, origin: unknown) => {
       if (origin === 'remote' || this.closed) return
@@ -137,13 +140,28 @@ export class NoteSync {
   async catchUp(opening = false) {
     if (this.closed) return
     try {
-      const some = await this.takeMissed()
+      const some = await this.takeMissed().catch((e) => this.takeState(e))
       if (opening && some && this.canEdit && !this.closed) this.hooks.changed()
     } catch (e) {
-      // Folded into a newer state than ours, or started again: reload,
-      // unless the page was left meanwhile (its reload is not wanted).
+      // The text was started again: reload, unless the page was left
+      // meanwhile (its reload is not wanted).
       if (e instanceof ApiError && e.status === 409 && !this.closed) this.hooks.reload()
     }
+  }
+
+  // takeState takes in the newer state that holds what this tab missed (e:
+  // the answer that says so), under the hands of who types here. A text
+  // started again from its file is another one, not to be mixed with this.
+  private async takeState(e: unknown) {
+    if (!(e instanceof ApiError) || e.code !== 'not_ready' || this.closed) throw e
+    const p = await napi.page(this.id)
+    const state = p.ystate ? fromB64(p.ystate) : null
+    const has = state ? Y.decodeStateVector(Y.encodeStateVectorFromUpdate(state)) : null
+    if (!state || [...this.from].some(([who, n]) => (has!.get(who) ?? 0) < n)) throw e
+    Y.applyUpdate(this.doc, state, 'remote')
+    this.seq = Math.max(this.seq, p.yseq)
+    this.applied.clear()
+    return this.takeMissed()
   }
 
   private async takeMissed(doc = this.doc) {

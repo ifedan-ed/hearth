@@ -599,6 +599,15 @@ func TestSigningLegalArtefacts(t *testing.T) {
 	}
 	e.app.Signing.SetClock(time.Now)
 	save(id1, "one-link-blta-renewed")
+
+	// 5. One's own PDF signed in a box, and then in another: B-LT each time.
+	must(t, oc.do("POST", "/api/v1/signing/marks", map[string]any{"role": "signature", "source": "drawn", "png": signaturePNG()}), 200)
+	must(t, oc.do("POST", "/api/v1/signing/certificates/hearth", nil), 200)
+	doc = e.textPDF(fu, "/five.pdf", "Signed twice in boxes")
+	for _, x := range []float64{60, 320} {
+		must(t, oc.do("POST", "/api/v1/signing/sign", map[string]any{"fileId": doc.ID, "certificate": "hearth", "box": box(x)}), 200)
+	}
+	write("own-two-boxes-blt.pdf", download(t, oc, "/five.pdf"))
 }
 
 // TestSigningFieldRules: a request's text field with rules (an email

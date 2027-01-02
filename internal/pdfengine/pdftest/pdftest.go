@@ -243,6 +243,8 @@ type PyHankoSig struct {
 	Coverage     string `json:"coverage"`
 	Modification string `json:"modification"`
 	DocMDPOK     bool   `json:"docmdp_ok"`
+	// Why is what pyHanko found wrong with the changes after it.
+	Why string `json:"why"`
 }
 
 // PyHankoSignatures validates every signature in pdf with pyHanko,
@@ -270,7 +272,8 @@ for s in r.embedded_regular_signatures:
     out.append({'field': s.field_name, 'intact': bool(st.intact), 'valid': bool(st.valid), 'trusted': bool(st.trusted),
                 'coverage': st.coverage.name if st.coverage else '',
                 'modification': st.modification_level.name if st.modification_level else '',
-                'docmdp_ok': bool(st.docmdp_ok)})
+                'docmdp_ok': bool(st.docmdp_ok),
+                'why': str(st.diff_result) if isinstance(st.diff_result, Exception) else ''})
 print(json.dumps(out))
 `
 	out, _ := PyHankoScript(t, files, script)

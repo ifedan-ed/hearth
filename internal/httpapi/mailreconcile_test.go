@@ -729,7 +729,8 @@ func TestMailReconcileGoesOn(t *testing.T) {
 	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", reconcileOn(map[string]any{"enabled": true, "domain": dom, "pattern": "first.last", "quotaMb": 100, "retentionDays": 30})), 200)
 	proxy.refuseLogin.Store("amy.ash@" + dom)
 	rep := runReconcile(t, e)
-	if rep.Made != 2 || !reflect.DeepEqual(rep.Problems, []mailprov.ReconcileProblem{{Address: "amy.ash@" + dom, Reason: "unconnected"}}) {
+	// Made: theirs and the administrator's.
+	if rep.Made != 3 || !reflect.DeepEqual(rep.Problems, []mailprov.ReconcileProblem{{Address: "amy.ash@" + dom, Reason: "unconnected"}}) {
 		t.Fatalf("with one that does not connect: %+v", rep)
 	}
 	proxy.refuseLogin.Store("")

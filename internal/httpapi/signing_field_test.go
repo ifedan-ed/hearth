@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,8 +11,10 @@ import (
 	"time"
 
 	"hearth/internal/confined/jailtest"
+	"hearth/internal/files"
 	"hearth/internal/pdfengine"
 	"hearth/internal/pdfengine/pdftest"
+	"hearth/internal/pdfops/fidelity"
 )
 
 // signIn is a self-sign request (POST /signing/sign) for a document's own
@@ -342,4 +345,120 @@ func TestSigningInABoxKeepsEarlierSignatures(t *testing.T) {
 			t.Errorf("certified %v: the file is not what it should be", certified)
 		}
 	}
+}
+
+// One document signed in three boxes, twice by one person and then with
+// their own certificate: each signature gets a field of its own, and
+// pyHanko finds every one of them intact, valid and trusted.
+func TestSigningInABoxAgain(t *testing.T) {
+	e, pki, _ := signingEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	must(t, c.do("POST", "/api/v1/signing/marks", map[string]any{"role": "signature", "source": "drawn", "png": signaturePNG()}), 200)
+	must(t, c.do("POST", "/api/v1/signing/certificates/hearth", nil), 200)
+	must(t, c.do("PUT", "/api/v1/signing/certificates/own", map[string]any{"p12": pki.Identity(t, "Dan Own", "dan@example.org", "pw"), "password": "pw"}), 200)
+	id := newPDF(t, c, "/", "Deed", "Deed")
+	roots := [][]byte{hearthRoot(t, c), pki.CAPEM()}
+	for i, certificate := range []string{"hearth", "hearth", "own"} {
+		before := download(t, c, "/Deed.pdf")
+		must(t, c.do("POST", "/api/v1/signing/sign", map[string]any{"fileId": id, "certificate": certificate,
+			"box": map[string]any{"page": 1, "x": 100, "y": 100 + 120*i, "w": 160, "h": 50}}), 200)
+		after := download(t, c, "/Deed.pdf")
+		if !bytes.HasPrefix(after, before) {
+			t.Fatalf("signature %d rewrote the file instead of appending an update", i+1)
+		}
+		sigs := pdftest.PyHankoSignatures(t, roots, after)
+		if len(sigs) != i+1 {
+			t.Fatalf("after signature %d, pyHanko: %+v", i+1, sigs)
+		}
+		names := map[string]bool{}
+		for _, s := range sigs {
+			names[s.Field] = true
+			if !s.Intact || !s.Valid || !s.Trusted || !s.DocMDPOK {
+				t.Errorf("after signature %d, pyHanko on %s: %+v", i+1, s.Field, s)
+			}
+		}
+		if len(names) != i+1 {
+			t.Errorf("after signature %d the fields are %v", i+1, names)
+		}
+	}
+}
+
+// A page shown turned (/Rotate), as scanners and phones write them: a
+// certificate's signature in a box, and a field's words, stand on it as
+// they do on a page that is not turned.
+func TestSigningOnATurnedPage(t *testing.T) {
+	e, _, _ := signingEnv(t)
+	dan := files.User{ID: e.user("dan", false, "user").ID}
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	must(t, c.do("POST", "/api/v1/signing/marks", map[string]any{"role": "signature", "source": "drawn", "png": signaturePNG()}), 200)
+	must(t, c.do("POST", "/api/v1/signing/certificates/hearth", nil), 200)
+	reader, err := fidelity.NewPDFium()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	// Where they stand on the page as shown.
+	boxes := map[string]fidelity.Rect{"the signature": {100, 300, 300, 360}, "the field": {100, 400, 300, 420}}
+	upright := map[string]*image.RGBA{}
+	for _, turn := range []int{0, 90, 180, 270} {
+		name := fmt.Sprintf("Turned %d", turn)
+		id := newPDF(t, c, "/", name, "Deed")
+		etag := func() string { return info(t, c, id).body["etag"].(string) }
+		field := boxes["the field"]
+		ops := []map[string]any{{"op": "add_field", "page": 1, "type": "text", "rect": field[:], "name": "Name"}}
+		if turn != 0 {
+			ops = append([]map[string]any{{"op": "rotate", "pages": []int{1}, "degrees": turn}}, ops...)
+		}
+		must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag(), "ops": ops}), 200)
+		if _, err := e.app.PDFTools.FillForm(t.Context(), dan, id, etag(), map[string]any{"Name": "Filled and signed"}); err != nil {
+			t.Fatal(err)
+		}
+		b := boxes["the signature"]
+		must(t, c.do("POST", "/api/v1/signing/sign", map[string]any{"fileId": id, "certificate": "hearth",
+			"box": map[string]any{"page": 1, "x": b[0], "y": b[1], "w": b[2] - b[0], "h": b[3] - b[1]}}), 200)
+		pages, _, err := reader.Pages(download(t, c, "/"+name+".pdf"), "", []int{0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for part, box := range boxes {
+			img := fidelity.CropTo(pages[0].Image, box, pages[0].Scale)
+			if turn == 0 {
+				upright[part] = img
+				continue
+			}
+			// (A pixel's shift, and the clock in the signature, which goes on.)
+			if ink, off := inkOff(upright[part], img); ink < 200 || off > ink/3 {
+				t.Errorf("turned %d: %s is not drawn as on an upright page (%d of %d dark points elsewhere)", turn, part, off, ink)
+			}
+		}
+	}
+}
+
+// inkOff counts the dark points of want, and those with no dark point of
+// got within two pixels.
+func inkOff(want, got *image.RGBA) (ink, off int) {
+	dark := func(m *image.RGBA, x, y int) bool {
+		return image.Pt(x, y).In(m.Rect) && int(m.RGBAAt(x, y).R)+int(m.RGBAAt(x, y).G) < 260
+	}
+	for y := range want.Rect.Dy() {
+		for x := range want.Rect.Dx() {
+			if !dark(want, x, y) {
+				continue
+			}
+			ink++
+			near := false
+			for dy := -2; dy <= 2 && !near; dy++ {
+				for dx := -2; dx <= 2 && !near; dx++ {
+					near = dark(got, x+dx, y+dy)
+				}
+			}
+			if !near {
+				off++
+			}
+		}
+	}
+	return ink, off
 }

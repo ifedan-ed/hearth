@@ -22,6 +22,7 @@ package signing
 
 import (
 	"context"
+	"fmt"
 
 	"hearth/internal/fault"
 	"hearth/internal/pdfdetect"
@@ -121,6 +122,18 @@ func unsignedField(before map[string]sigField, name string) error {
 		return ErrFieldSigned
 	}
 	return nil
+}
+
+// newFieldName is a name for a signature field added to a document that
+// has the signature fields before: the first HearthSignature<n> none has,
+// so a document signed in a box can be signed in another.
+func newFieldName(before map[string]sigField) string {
+	for n := 1; ; n++ {
+		name := fmt.Sprintf("HearthSignature%d", n)
+		if _, taken := before[name]; !taken {
+			return name
+		}
+	}
 }
 
 // signedAlready says whether any of before holds a certificate signature

@@ -109,8 +109,9 @@ ON CONFLICT (room_id, round) DO UPDATE SET applicant_id = excluded.applicant_id,
     finished_at = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.finished_at END,
     extra = CASE WHEN interview_places.applicant_id = excluded.applicant_id THEN interview_places.extra ELSE 0 END;
 
+-- Over an older one too: of a day moved to a later time since.
 -- name: InterviewPlaceFinish :exec
-UPDATE interview_places SET finished_at = $3 WHERE room_id = $1 AND round = $2 AND finished_at IS NULL;
+UPDATE interview_places SET finished_at = $3 WHERE room_id = $1 AND round = $2;
 
 -- name: InterviewPlaceExtra :exec
 UPDATE interview_places SET extra = $3 WHERE room_id = $1 AND round = $2;

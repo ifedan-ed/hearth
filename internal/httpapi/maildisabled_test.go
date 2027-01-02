@@ -72,7 +72,8 @@ func TestMailDisabledPerson(t *testing.T) {
 	if err := e.app.Users.SetDisabled(ctx, audit.Actor{}, dan.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	wait("a disabled person's phone still signs in", func() bool { return signIn() == 401 })
+	// (401 from Hearth Mail, 403 from the servers it comes from.)
+	wait("a disabled person's phone still signs in", func() bool { got := signIn(); return got == 401 || got == 403 })
 	refused()
 	if err := e.app.Users.SetDisabled(ctx, audit.Actor{}, dan.ID, false); err != nil {
 		t.Fatal(err)

@@ -61,8 +61,8 @@ const markdownStyle = `#set page(paper: "a4", margin: (x: 2.3cm, y: 2.4cm), numb
 
 // MarkdownToTypst writes Markdown source as a Typst document. image
 // resolves a picture's reference to a path inside the folder ("" leaves
-// the picture out, shown as its description: one outside the folder or
-// on the web, which the compile could never fetch).
+// the picture out and says so, with its description: one that is missing,
+// outside the folder or on the web, which the compile could never fetch).
 func MarkdownToTypst(src []byte, image func(ref string) string) string {
 	doc := markdownParser.Parser().Parse(text.NewReader(src))
 	w := &mdWriter{src: src, image: image}
@@ -332,8 +332,11 @@ func (w *mdWriter) inline(n ast.Node) {
 			p = w.image(unescape(n.Destination))
 		}
 		if p == "" {
-			w.b.WriteString("[")
-			w.inlines(n)
+			w.b.WriteString("[Picture left out")
+			if n.HasChildren() {
+				w.b.WriteString(": ")
+				w.inlines(n)
+			}
 			w.b.WriteString("]")
 			return
 		}

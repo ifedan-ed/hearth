@@ -80,10 +80,15 @@ pub fn embed(doc: &Document, evidence: &Evidence) -> Result<Vec<u8>, SignError> 
     if let Some(l) = &crl_list {
         dss.set(b"CRLs".to_vec(), l.clone());
     }
-    // Keep any existing /VRI entries, then cover every signature in the file.
+    // Keep any existing /VRI entry as it is (pyHanko calls a changed one another modification of
+    // the document), and cover every signature that has none.
     let mut vri =
         existing.as_ref().and_then(|d| d.get(b"VRI").cloned()).map(|v| doc.resolve(&v)).and_then(|v| v.as_dict().cloned()).unwrap_or_default();
     for contents in crate::pdf::signature_contents(&doc) {
+        let key = vri_key(&contents).into_bytes();
+        if vri.contains(&key) {
+            continue;
+        }
         let mut e = Dict::new();
         e.set(b"Type".to_vec(), Object::name("VRI"));
         e.set(b"Cert".to_vec(), cert_list.clone());
@@ -93,7 +98,7 @@ pub fn embed(doc: &Document, evidence: &Evidence) -> Result<Vec<u8>, SignError> 
         if let Some(l) = &crl_list {
             e.set(b"CRL".to_vec(), l.clone());
         }
-        vri.set(vri_key(&contents).into_bytes(), Object::Dict(e));
+        vri.set(key, Object::Dict(e));
     }
     if !vri.is_empty() {
         dss.set(b"VRI".to_vec(), Object::Dict(vri));

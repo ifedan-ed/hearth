@@ -74,6 +74,14 @@ func TestMarkdownTextIsTheFiles(t *testing.T) {
 	}
 }
 
+// A picture that cannot be had is named in its place.
+func TestMarkdownPictureLeftOut(t *testing.T) {
+	out := MarkdownToTypst([]byte("![The *boat*](gone.png) and ![](data:image/png;base64,AAAA)"), func(string) string { return "" })
+	if got, want := strings.TrimSpace(out[len(markdownStyle):]), `[Picture left out: The #emph[boat];] and [Picture left out]`; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
 // Lists, quotes and emphasis inside each other without end are written in
 // good time, at a size like the file's, with their words: they used up the
 // server's memory or stack.

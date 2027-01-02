@@ -389,9 +389,6 @@ test('notes: a page clicked while the open one reloads stays open', async ({ pag
   expect(policy).toEqual([])
 })
 
-// A laptop that slept through a change made outside the editor, and through
-// another tab's opening of the page after it: what it types then does not
-// take the change, or the other tab's words, out of the file.
 test('notes: who types without a pause is saved all the same', async ({ page, baseURL }, info) => {
   test.setTimeout(90_000)
   const who = unique(info, 'nst')
@@ -412,6 +409,55 @@ test('notes: who types without a pause is saved all the same', async ({ page, ba
   await saved(page)
 })
 
+// Back from a moment without a connection, behind what another wrote and saved:
+// their words come in under the hands of who goes on typing.
+test('notes: who types as the connection comes back loses no word', async ({ page, baseURL, browser }, info) => {
+  test.setTimeout(90_000)
+  const who = unique(info, 'nnb')
+  await makeUser(baseURL!, who, { displayName: 'Nia Network' })
+  const a = await api(baseURL!, who, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Ward' })
+  const p = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Return' })
+  await a.dispose()
+  const file = '/Notebooks/Ward/General/Return.md'
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.route('**/api/v1/events', (r) => r.fulfill({ status: 502, body: 'gone' }))
+  await page.goto(`/notes/p/${p.id}`)
+  await editor(page).click()
+  await page.keyboard.type('Start. ')
+  await saved(page)
+  const other = await (await browser.newContext({ baseURL })).newPage()
+  await signIn(other, who, password)
+  await signedIn(other)
+  await other.goto(`/notes/p/${p.id}`)
+  await expect(editor(other)).toContainText('Start.')
+
+  const field = await editor(page).elementHandle()
+  let behind = 0
+  page.on('response', (r) => { if (r.status() === 409 && r.url().includes('/updates?after=')) behind++ })
+  await editor(other).click()
+  await other.keyboard.press('Control+End')
+  await other.keyboard.press('Enter')
+  await other.keyboard.type('Theirs.')
+  await expect.poll(() => fileText(other, file)).toContain('Theirs.')
+  const words: string[] = []
+  for (let more = 30; more > 0 && words.length < 400; more -= behind ? 1 : 0) {
+    words.push(`w${words.length}x`)
+    await page.keyboard.type(words.at(-1) + ' ', { delay: 30 })
+  }
+  expect(behind).toBeGreaterThan(0)
+  await expect(editor(page)).toContainText('Theirs.')
+  await expect(editor(page)).toContainText(words.join(' '))
+  expect(await field!.evaluate((el) => el.isConnected), 'the field typed in stays').toBe(true)
+  await expect.poll(() => fileText(other, file), { timeout: 20_000 }).toContain(words.join(' '))
+  expect(await fileText(other, file)).toContain('Theirs.')
+  await other.context().close()
+})
+
+// A laptop that slept through a change made outside the editor, and through
+// another tab's opening of the page after it: what it types then does not
+// take the change, or the other tab's words, out of the file.
 test('notes: a tab that slept does not overwrite what it missed', async ({ page, baseURL }, info) => {
   test.setTimeout(90_000)
   const who = unique(info, 'nsl')
