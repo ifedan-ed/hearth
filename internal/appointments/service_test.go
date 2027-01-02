@@ -33,6 +33,8 @@ type fakeJobs struct {
 	mu    sync.Mutex
 	kinds map[string]jobs.Kind
 	queue []queued
+	// refuse, when set, says why a job cannot be queued.
+	refuse func(kind string) error
 }
 
 type queued struct {
@@ -60,6 +62,11 @@ func (f *fakeJobs) Enqueue(_ context.Context, kind, key string, payload any, at 
 	raw, _ := json.Marshal(payload)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuse != nil {
+		if err := f.refuse(kind); err != nil {
+			return 0, err
+		}
+	}
 	if key != "" {
 		for i, q := range f.queue {
 			if q.kind == kind && q.key == key {
@@ -169,11 +176,12 @@ var testNow = time.Date(2026, 11, 29, 17, 0, 0, 0, time.UTC)
 func newEnv(t *testing.T) *env {
 	pool := testenv.Postgres(t)
 	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
-	e := &env{t: t, ctx: context.Background(), p: pim.New(pim.Deps{Pool: pool, Log: slog.Default()}),
+	var e *env
+	clock := func() time.Time { return e.now }
+	e = &env{t: t, ctx: context.Background(), p: pim.New(pim.Deps{Pool: pool, Log: slog.Default(), Now: clock}),
 		jobs: &fakeJobs{kinds: map[string]jobs.Kind{}}, mail: &fakeMail{}, notes: &fakeNotes{}, mux: http.NewServeMux(), now: testNow,
 		us: users.New(pool, password.NewHasher(fast, 2, ""), noSessions{}, notifications.New(pool, nil, nil)), limit: &countLimiter{}}
 	e.limit.left.Store(1 << 30)
-	clock := func() time.Time { return e.now }
 	// Calendar's scheduling, as the server runs it: the poll's event
 	// invites through it, and a booking's event must not.
 	sched.New(sched.Deps{Pool: pool, PIM: e.p, Mailer: e.mail, Notes: e.notes, Jobs: e.jobs, Log: slog.Default(),

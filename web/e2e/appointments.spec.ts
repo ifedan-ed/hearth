@@ -464,6 +464,51 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   expect(blocked).toEqual([])
 })
 
+// Deleting a calendar says how many bookings go with it, and its page then
+// tells the owner that it takes none.
+test('deleting a calendar cancels its bookings and meetings', async ({ page, browser, baseURL }, info) => {
+  const { a } = await owner(page, info, baseURL!)
+  const cal = await a.call('POST', '/pim/collections', { kind: 'calendar', name: 'Clinic', components: ['VEVENT'] })
+  const rest = { bufferBefore: 0, bufferAfter: 0, minNotice: 0, maxPerDay: 0, horizon: 30, step: 30, reminder: 0, description: '', location: 'Room 4', link: '', questions: [], overrides: [], busyCalendars: [], talkMeeting: false }
+  const pg = await a.call('POST', '/appointments/pages', { title: 'Visit', active: true, calendarId: cal.id,
+    rules: { ...rest, durations: [30], zone: 'Africa/Lagos', weekly: Array.from({ length: 7 }, () => [{ from: '09:00', to: '17:00' }]) } })
+  const b = await booker(browser, info, baseURL!, 'Africa/Lagos')
+  await b.page.goto(pg.url)
+  await pickTime(b.page)
+  await b.page.getByLabel('Name').fill('Sam Booker')
+  await b.page.getByLabel('Email').fill(`${unique(info, 'sam')}@hearth.test`)
+  await b.page.getByRole('button', { name: 'Book' }).click()
+  await expect(b.page.getByRole('status')).toHaveText('Booked')
+  const day = new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10)
+  await a.call('POST', `/pim/calendars/${cal.id}/events`, { title: 'Ward round', start: `${day}T10:00:00`, end: `${day}T11:00:00`, timeZone: 'Africa/Lagos',
+    attendees: [{ email: `${unique(info, 'kim')}@hearth.test`, name: 'Kim' }] })
+
+  await openApp(page, 'Calendar')
+  const remove = async (name: string) => {
+    await (await nav(page, 'Calendars')).getByRole('button', { name: `Actions for ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+    return page.getByRole('dialog', { name: 'Delete' })
+  }
+  let d = await remove('Personal')
+  await expect(d).toContainText('every event in it? This cannot be undone.')
+  await d.getByRole('button', { name: 'Cancel' }).click()
+  d = await remove('Clinic')
+  await expect(d).toContainText('1 upcoming booking and 1 upcoming meeting are cancelled, and the people invited are told.')
+  await shotThemes(page, info, 'appt-delete-calendar')
+  await d.getByRole('button', { name: 'Delete' }).click()
+  await expect(d).toBeHidden()
+  await expect.poll(async () => (await a.call('GET', '/appointments/bookings')).bookings.length).toBe(0)
+  await b.page.reload()
+  await expect(b.page.getByRole('status')).toHaveText('Cancelled')
+  await b.page.goto(pg.url)
+  await expect(b.page.locator('body')).toContainText('Not taking bookings')
+
+  await page.goto('/appointments')
+  await expect(page.getByRole('status').filter({ hasText: 'The calendar for its bookings was deleted or is no longer shared with you.' })).toBeVisible()
+  await shotThemes(page, info, 'appt-page-no-calendar')
+  await b.ctx.close()
+})
+
 test('ending a Talk invitation while a visitor changes time keeps the original booking cancellable', async ({ page, browser, baseURL }, info) => {
   test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 starts the local LiveKit server')
   const hearth = new URL(baseURL!)

@@ -271,6 +271,99 @@ func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]A
 	return items, nil
 }
 
+const apptCalendarBookings = `-- name: ApptCalendarBookings :many
+SELECT b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id, b.mail_refused FROM appt_bookings b
+WHERE b.calendar_id = $1::bigint AND b.status = 'booked' AND b.ends_at > $2::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL)
+ORDER BY b.starts_at, b.id
+`
+
+type ApptCalendarBookingsParams struct {
+	CalendarID int64
+	Since      time.Time
+}
+
+// The bookings to come in a calendar, which are cancelled when it is
+// deleted. As in ApptBookings, one whose meeting was ended is over.
+func (q *Queries) ApptCalendarBookings(ctx context.Context, arg ApptCalendarBookingsParams) ([]ApptBooking, error) {
+	rows, err := q.db.Query(ctx, apptCalendarBookings, arg.CalendarID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApptBooking{}
+	for rows.Next() {
+		var i ApptBooking
+		if err := rows.Scan(
+			&i.ID,
+			&i.PageID,
+			&i.OwnerID,
+			&i.Title,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Name,
+			&i.Email,
+			&i.Zone,
+			&i.Answers,
+			&i.Status,
+			&i.TokenHash,
+			&i.EventUid,
+			&i.CalendarID,
+			&i.EventUri,
+			&i.CreatedAt,
+			&i.CancelledAt,
+			&i.Meeting,
+			&i.BookedLocation,
+			&i.BookedLink,
+			&i.PlugnmeetConnectionID,
+			&i.PendingCalendarObjectID,
+			&i.PendingCalendarStart,
+			&i.PendingCalendarEnd,
+			&i.CalendarMoveRevision,
+			&i.ConferenceProvider,
+			&i.ConferenceConnectionID,
+			&i.BigbluebuttonConnectionID,
+			&i.JitsiConnectionID,
+			&i.MailRefused,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const apptCalendarOwners = `-- name: ApptCalendarOwners :many
+SELECT owner_id FROM appt_pages WHERE calendar_id = $1::bigint
+UNION SELECT owner_id FROM appt_bookings WHERE calendar_id = $1::bigint
+ORDER BY owner_id
+`
+
+// Whose booking pages and bookings a calendar holds: with a shared
+// calendar, not its owner's alone.
+func (q *Queries) ApptCalendarOwners(ctx context.Context, calendarID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, apptCalendarOwners, calendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var owner_id int64
+		if err := rows.Scan(&owner_id); err != nil {
+			return nil, err
+		}
+		items = append(items, owner_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const apptCancelBooking = `-- name: ApptCancelBooking :one
 UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now(),
     pending_calendar_object_id = NULL, pending_calendar_start = NULL, pending_calendar_end = NULL

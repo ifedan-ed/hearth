@@ -116,6 +116,21 @@ WHERE b.owner_id = $1 AND b.status = 'booked' AND b.ends_at > sqlc.arg(since)::t
   AND NOT EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL)
 ORDER BY b.starts_at LIMIT 500;
 
+-- Whose booking pages and bookings a calendar holds: with a shared
+-- calendar, not its owner's alone.
+-- name: ApptCalendarOwners :many
+SELECT owner_id FROM appt_pages WHERE calendar_id = sqlc.arg(calendar_id)::bigint
+UNION SELECT owner_id FROM appt_bookings WHERE calendar_id = sqlc.arg(calendar_id)::bigint
+ORDER BY owner_id;
+
+-- The bookings to come in a calendar, which are cancelled when it is
+-- deleted. As in ApptBookings, one whose meeting was ended is over.
+-- name: ApptCalendarBookings :many
+SELECT b.* FROM appt_bookings b
+WHERE b.calendar_id = sqlc.arg(calendar_id)::bigint AND b.status = 'booked' AND b.ends_at > sqlc.arg(since)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL)
+ORDER BY b.starts_at, b.id;
+
 -- The owner's bookings that are over, by their time or because their
 -- meeting was ended before it, and the cancelled ones, newest first from
 -- a cursor (the last row seen). One branch per partial index.

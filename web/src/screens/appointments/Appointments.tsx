@@ -85,6 +85,7 @@ function Pages() {
                 <Link className="appt-card-title" href={`/appointments/pages/${p.id}`}>{p.title}</Link>
                 {!p.active ? <Badge>Off</Badge> : !p.calendarId ? <Badge tone="warn">No calendar</Badge> : null}
               </div>
+              {p.active && !p.calendarId && <p className="appt-way-wrong" role="status">The calendar for its bookings was deleted or is no longer shared with you. This page takes no bookings until you choose another.</p>}
               {p.active && p.unavailable && (
                 <p className="appt-way-wrong" role="status">{p.unavailable.join(', ')} {p.unavailable.length > 1 ? 'are' : 'is'} unavailable.{p.closed && ' This page takes no bookings.'}</p>
               )}

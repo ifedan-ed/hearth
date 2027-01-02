@@ -12280,12 +12280,29 @@ export interface paths {
         get: operations["pim-collection"];
         put?: never;
         post?: never;
-        /** Delete a collection and everything in it (or leave one shared with you) */
+        /** Delete a collection and everything in it, cancelling its upcoming bookings and meetings (or leave one shared with you) */
         delete: operations["pim-collection-delete"];
         options?: never;
         head?: never;
         /** Change a collection (for everyone if yours; how you see it if shared with you); what is left out stays */
         patch: operations["pim-collection-update"];
+        trace?: never;
+    };
+    "/pim/collections/{id}/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many upcoming bookings and meetings deleting a calendar would cancel */
+        get: operations["pim-collection-bookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/pim/collections/{id}/publish": {
@@ -32212,6 +32229,12 @@ export interface components {
         };
         UnlockInputBody: {
             password: string;
+        };
+        Upcoming: {
+            /** Format: int64 */
+            bookings: number;
+            /** Format: int64 */
+            meetings: number;
         };
         Update: {
             /** @description CodeMirror's ChangeSet as JSON */
@@ -60557,6 +60580,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "pim-collection-bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Upcoming"];
                 };
             };
             /** @description Error */

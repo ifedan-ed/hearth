@@ -50,6 +50,8 @@ export const capi = {
   createCollection: (body: Record<string, unknown>) => api<Collection>('POST', '/pim/collections', body),
   updateCollection: (id: number, body: Record<string, unknown>) => api<Collection>('PATCH', `/pim/collections/${id}`, body),
   deleteCollection: (id: number) => api('DELETE', `/pim/collections/${id}`),
+  // What deleting a calendar cancels, to add to the question before it.
+  cancels: async (id: number) => cancelsText(await api<Schemas['Upcoming']>('GET', `/pim/collections/${id}/bookings`)),
   shares: async (id: number) => (await api<Schemas['PimSharesOutputBody']>('GET', `/pim/collections/${id}/shares`)).shares ?? [],
   share: (id: number, type: string, withId: number, writable: boolean) => api<CollectionShare>('POST', `/pim/collections/${id}/shares`, { type, withId, writable }),
   unshare: (id: number, share: number) => api('DELETE', `/pim/collections/${id}/shares/${share}`),
@@ -57,6 +59,17 @@ export const capi = {
   timeZone: async () => (await api<Schemas['TimeZoneBody']>('GET', '/me/timezone')).timeZone,
   setTimeZone: (timeZone: string) => api('PUT', '/me/timezone', { timeZone }),
   recipients: (q: string) => api<Schemas['Recipients']>('GET', `/shares/recipients?q=${enc(q)}`),
+}
+
+// cancelsText says what goes with a calendar and who hears of it, '' for
+// nothing.
+export function cancelsText({ bookings, meetings }: Schemas['Upcoming']): string {
+  const b = `${bookings} upcoming booking${bookings === 1 ? '' : 's'}`
+  const m = `${meetings} upcoming meeting${meetings === 1 ? '' : 's'}`
+  if (bookings && meetings) return ` ${b} and ${m} are cancelled, and the people invited are told.`
+  if (bookings) return bookings === 1 ? ` ${b} is cancelled and the visitor is told.` : ` ${b} are cancelled and the visitors are told.`
+  if (meetings) return ` ${m} ${meetings === 1 ? 'is' : 'are'} cancelled and the people invited are told.`
+  return ''
 }
 
 // DECK_CALENDAR is the calendar id Deck's due cards carry here: not a

@@ -26,7 +26,7 @@ import (
 func rawTexts(t *testing.T, g *Generator, src Source) []string {
 	t.Helper()
 	var out []string
-	err := g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+	err := g.withPDF(ctx, &g.pdfFast, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
 		n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
 		if err != nil {
 			return err
@@ -260,7 +260,7 @@ func TestOrdinaryPagesReadAsPDFiumGivesThem(t *testing.T) {
 		"sliced":  testpdf.Sliced(25, 20, 40, nil),
 		"windows": testpdf.Windows(4, 30),
 	} {
-		err := g.readPDF(ctx, BytesSource(data), func(r *pdfpage.Reader, _ pdfium.Pdfium, _ references.FPDF_DOCUMENT, n int) (bool, error) {
+		err := g.readPDF(ctx, &g.pdfFast, BytesSource(data), func(r *pdfpage.Reader, _ pdfium.Pdfium, _ references.FPDF_DOCUMENT, n int) (bool, error) {
 			for i := 0; i < n; i++ {
 				text, err := r.Text(i)
 				if err != nil {
@@ -380,7 +380,7 @@ func TestPageTextCost(t *testing.T) {
 	// by one through the public call).
 	each := func(name string, fn func(inst pdfium.Pdfium, page requests.Page) error) {
 		d := timeOf(5, func() {
-			err := g.withPDF(ctx, BytesSource(dense), func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+			err := g.withPDF(ctx, &g.pdfFast, BytesSource(dense), func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
 				for i := 0; i < 300; i++ {
 					if err := fn(inst, requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: i}}); err != nil {
 						return err

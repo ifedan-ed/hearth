@@ -45,19 +45,8 @@ func addr(v string) string {
 	return strings.ToLower(v)
 }
 
-// isMe says whether a calendar user address is this person: their
-// account's address, their own mailbox's (pim.User.Is), or their
-// principal's address (some clients write that).
-func isMe(u pim.User, value string) bool {
-	a := addr(value)
-	if a == "" {
-		return false
-	}
-	if u.Is(a) {
-		return true
-	}
-	return strings.TrimSuffix(a, "/") == strings.ToLower("/remote.php/dav/principals/users/"+u.Username)
-}
+// isMe says whether a calendar user address is this person.
+func isMe(u pim.User, value string) bool { return u.Organizes(value) }
 
 // items are a calendar's scheduling components (events and tasks; never
 // time zones).
@@ -82,12 +71,7 @@ func organizerOf(cal *ical.Calendar) (string, *ical.Prop) {
 	return "", nil
 }
 
-// serverSchedules says whether the server schedules for this property
-// (SCHEDULE-AGENT absent or SERVER; CLIENT and NONE mean hands off).
-func serverSchedules(p *ical.Prop) bool {
-	a := strings.ToUpper(p.Params.Get("SCHEDULE-AGENT"))
-	return a == "" || a == "SERVER"
-}
+func serverSchedules(p *ical.Prop) bool { return pim.ServerSchedules(p) }
 
 // ridKey names a component within its object: "" for the master, else
 // its RECURRENCE-ID as written.

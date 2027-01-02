@@ -28,7 +28,8 @@ type Page struct {
 	Title string `json:"title"`
 	// Active: the page takes bookings.
 	Active bool `json:"active"`
-	// CalendarID is where bookings go; 0 when that calendar was deleted
+	// CalendarID is where bookings go; 0 when that calendar was deleted or
+	// is no longer shared with them
 	// (the page takes no bookings until another is chosen).
 	CalendarID int64 `json:"calendarId"`
 	Rules      Rules `json:"rules"`
@@ -99,6 +100,9 @@ func (s *Service) Pages(ctx context.Context, u pim.User) ([]Page, error) {
 	}
 	out := make([]Page, 0, len(rows))
 	for _, r := range rows {
+		if r.CalendarID, err = s.pageCalendar(ctx, u, r); err != nil {
+			return nil, err
+		}
 		p, err := s.pageOf(r)
 		if err != nil {
 			return nil, err

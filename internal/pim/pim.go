@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/emersion/go-ical"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"hearth/internal/db/store"
@@ -119,6 +120,21 @@ func (u User) Is(address string) bool {
 		return false
 	}
 	return (u.Email != "" && a == FoldAddress(u.Email)) || (u.Mailbox != "" && a == FoldAddress(u.Mailbox))
+}
+
+// Organizes says whether an ORGANIZER or ATTENDEE value is the person: one
+// of their addresses, or their principal's (some clients write that).
+func (u User) Organizes(value string) bool {
+	a := strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(value)), "mailto:"), "/")
+	return a != "" && (u.Is(a) || a == strings.ToLower("/remote.php/dav/principals/users/"+u.Username))
+}
+
+// ServerSchedules says whether the server schedules for an ORGANIZER or
+// ATTENDEE (SCHEDULE-AGENT absent or SERVER; CLIENT and NONE mean hands
+// off).
+func ServerSchedules(p *ical.Prop) bool {
+	a := strings.ToUpper(p.Params.Get("SCHEDULE-AGENT"))
+	return a == "" || a == "SERVER"
 }
 
 // OrganizerAddress is the address the person organizes events as: their
@@ -219,6 +235,19 @@ type Change struct {
 	NoScheduleReply bool
 	// MailProgram as in Put.
 	MailProgram bool
+	// CollectionGone: the whole calendar was deleted, and Old was a booking
+	// or a meeting of its owner's to come in it (cancelled.go). Old has no
+	// Data when a booking had no event.
+	CollectionGone bool
+}
+
+// Booking is a booking's row as this change found it. The database has
+// taken a deleted calendar out of the row by the time the hooks read it.
+func (c Change) Booking(b store.ApptBooking) store.ApptBooking {
+	if c.CollectionGone && b.CalendarID == nil {
+		b.CalendarID = &c.Collection.ID
+	}
+	return b
 }
 
 // OriginImport marks what a person brings in from a file (.ics or .vcf

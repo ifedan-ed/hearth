@@ -21,6 +21,7 @@ import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toas
 import { NotNow } from '../../ui/waiting'
 import { closePanel } from '../../ui/leave'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { capi } from '../calendar/capi'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { TaskPanel } from './TaskPanel'
 import { DeckCards } from './DeckCards'
@@ -549,9 +550,9 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
   }
   const deleteList = async (l: Collection) => {
     const tasksIn = (tasks ?? []).filter((t) => t.list === l.id).length
-    const what = l.components?.includes('VEVENT') ? `${l.name} is also a calendar: deleting it deletes its events and ${tasksIn} tasks.` : `Delete ${l.name} and its ${tasksIn} tasks?`
-    if (!(await ask(l.owned ? what : `Stop seeing ${l.name}?`, l.owned ? 'Delete' : 'Leave'))) return
     try {
+      const what = l.components?.includes('VEVENT') ? `${l.name} is also a calendar: deleting it deletes its events and ${tasksIn} tasks.${l.owned ? await capi.cancels(l.id) : ''}` : `Delete ${l.name} and its ${tasksIn} tasks?`
+      if (!(await ask(l.owned ? what : `Stop seeing ${l.name}?`, l.owned ? 'Delete' : 'Leave'))) return
       await api('DELETE', `/pim/collections/${l.id}`)
       setView({ kind: 'all' })
       void load()

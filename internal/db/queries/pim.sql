@@ -53,6 +53,12 @@ UPDATE pim_collections SET name = @name, description = @description, color = @co
 WHERE id = @id
 RETURNING *;
 
+-- Holds a person's calendars, or their address books, while one of them
+-- is deleted: of two deletions at once, the second counts what the first
+-- left. In the order of MoveObjectWith's two.
+-- name: LockOwnCollections :many
+SELECT id FROM pim_collections WHERE owner_id = $1 AND kind = $2 ORDER BY id FOR UPDATE;
+
 -- name: DeleteCollection :exec
 DELETE FROM pim_collections WHERE id = $1;
 
@@ -122,6 +128,21 @@ WHERE collection_id = @collection_id
   AND (first_start IS NULL OR first_start < @range_end)
   AND (last_end IS NULL OR last_end > @range_start)
 ORDER BY first_start NULLS FIRST, id;
+
+-- name: MeetingsToCome :many
+-- A calendar's events with attendees or a meeting that may not be over, a
+-- batch at a time by id. Callers check who organizes one and its times
+-- (last_end is widened). Left out are bookings, which Appointments
+-- follows, and an event its owner also keeps in another calendar: that
+-- meeting goes on there.
+SELECT o.* FROM pim_objects o
+WHERE o.collection_id = @collection_id AND o.id > @after AND o.component = 'VEVENT'
+  AND (o.last_end IS NULL OR o.last_end > @since)
+  AND (strpos(o.data, chr(10) || 'ATTENDEE') > 0 OR strpos(o.data, chr(10) || @meeting_prop::text) > 0)
+  AND NOT EXISTS (SELECT 1 FROM appt_bookings b WHERE b.event_uid = o.uid)
+  AND NOT EXISTS (SELECT 1 FROM pim_objects x JOIN pim_collections c ON c.id = x.collection_id
+      WHERE x.uid = o.uid AND x.collection_id <> o.collection_id AND c.owner_id = @owner_id AND c.kind = 'calendar')
+ORDER BY o.id LIMIT @n;
 
 -- name: ObjectsOfComponent :many
 SELECT * FROM pim_objects WHERE collection_id = $1 AND component = $2 ORDER BY id;

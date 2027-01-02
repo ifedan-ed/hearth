@@ -36,6 +36,8 @@ type fakeJobs struct {
 	mu    sync.Mutex
 	kinds map[string]jobs.Kind
 	queue []queued
+	// refuse, when set, says which jobs cannot be queued.
+	refuse func(payload []byte) error
 }
 
 type queued struct {
@@ -63,6 +65,11 @@ func (f *fakeJobs) Enqueue(_ context.Context, kind, key string, payload any, at 
 	raw, _ := json.Marshal(payload)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuse != nil {
+		if err := f.refuse(raw); err != nil {
+			return 0, err
+		}
+	}
 	if key != "" {
 		for i, q := range f.queue {
 			if q.kind == kind && q.key == key {

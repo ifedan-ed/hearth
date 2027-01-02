@@ -331,3 +331,42 @@ func TestSubscriptionReadOnly(t *testing.T) {
 		t.Fatalf("the refresh writes: %v", err)
 	}
 }
+
+// Two deletions at once never take both of the last two calendars.
+func TestLastTwoCalendarsDeletedAtOnce(t *testing.T) {
+	e := newEnv(t)
+	a := e.user("ada")
+	e.cal(a, pim.DefaultCalendar)
+	for round := range 20 {
+		if _, err := e.p.CreateCollection(e.ctx, a, pim.NewCollection{Kind: pim.KindCalendar, Name: "Work", Components: []string{pim.CompEvent}}); err != nil {
+			t.Fatal(err)
+		}
+		all, err := e.p.Collections(e.ctx, a, pim.KindCalendar)
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs, start, n := make(chan error), make(chan struct{}), 0
+		for _, c := range all {
+			if !c.Has(pim.CompEvent) {
+				continue // the Inbox
+			}
+			n++
+			go func() {
+				<-start
+				errs <- e.p.DeleteCollection(e.ctx, a, c.ID)
+			}()
+		}
+		close(start)
+		refused := 0
+		for range n {
+			if err := <-errs; errors.Is(err, pim.ErrLastOne) {
+				refused++
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n != 2 || refused != 1 {
+			t.Fatalf("round %d: %d calendars, %d refused", round, n, refused)
+		}
+	}
+}

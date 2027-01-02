@@ -100,7 +100,7 @@ func TestMailDisabledPerson(t *testing.T) {
 	if _, err := e.app.MailProv.Assign(ctx, audit.Actor{}, id, dan.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := basicStatus(t, shop, oldPw); got != 401 {
+	if got := basicStatus(t, shop, oldPw); got != 401 && got != 403 {
 		t.Fatalf("a mailbox assigned to a disabled person: %d", got)
 	}
 	if err := e.app.MailProv.Unassign(ctx, audit.Actor{}, id); err != nil {

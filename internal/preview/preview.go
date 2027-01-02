@@ -23,10 +23,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/klippa-app/go-pdfium"
 
 	"hearth/internal/imageops"
 )
@@ -70,9 +67,9 @@ type Config struct {
 type Generator struct {
 	cfg Config
 
-	pdfOnce sync.Once
-	pdfPool pdfium.Pool
-	pdfErr  error
+	// pdf draws pages and reads text in the background, and can be stopped;
+	// pdfFast reads the text somebody waits for (the Copilot's).
+	pdf, pdfFast pdfEngine
 	// pdfSlots bounds concurrent renders to the pool's size, so callers
 	// queue here (cancellable) rather than inside PDFium.
 	pdfSlots chan struct{}
@@ -92,15 +89,18 @@ func New(cfg Config) *Generator {
 	if cfg.JPEGQuality <= 0 || cfg.JPEGQuality > 100 {
 		cfg.JPEGQuality = 82
 	}
-	return &Generator{cfg: cfg, pdfSlots: make(chan struct{}, cfg.PDFWorkers)}
+	return &Generator{cfg: cfg, pdf: pdfEngine{stops: true}, pdfSlots: make(chan struct{}, cfg.PDFWorkers)}
 }
 
-// Close releases the PDFium pool, if one was started.
+// Close releases the PDFium pools that were started.
 func (g *Generator) Close() error {
-	if g.pdfPool != nil {
-		return g.pdfPool.Close()
+	var errs []error
+	for _, e := range []*pdfEngine{&g.pdf, &g.pdfFast} {
+		if e.pool != nil {
+			errs = append(errs, e.pool.Close())
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 type kind int

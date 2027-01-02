@@ -509,6 +509,12 @@ A person sees only the bookings made with them.
   cancelled, newest first, 25 at a time. For the next page, send the
   answer's `next` back as `after`. The last page has no `next`.
 
+Deleting a calendar (`DELETE /api/v1/pim/collections/{id}`) cancels the
+coming bookings in it, and the coming meetings its owner organizes, and
+tells the people invited.
+`GET /api/v1/pim/collections/{id}/bookings` says how many that would be
+(`bookings` and `meetings`), to ask the person first.
+
 ## A diary's days
 
 A diary is a notebook of `kind` `diary` in `GET /api/v1/notes/notebooks`.

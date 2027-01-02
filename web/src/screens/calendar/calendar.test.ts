@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { movedOccurrence, placeDay, placeLanes, snap } from './layout'
 import { addDays, addMonths, hourLabel, daysBetween, instantOf, offsetAt, parseWall, startOfWeek, wallAt, wallString, weekday } from './tz'
 import { describeRule, parseRule, presetOn, ruleString } from './rrule'
-import { eventColours, isInvitation, palette } from './capi'
+import { cancelsText, eventColours, isInvitation, palette } from './capi'
 
 describe('zones', () => {
   it('reads wall clocks and offsets across summer time', () => {
@@ -158,5 +158,17 @@ describe('event colours', () => {
     const blue = eventColours('#0082c9').background
     expect(blue).not.toBe('#0082c9')
     expect(parseInt(blue.slice(5), 16)).toBeGreaterThan(170)
+  })
+})
+
+describe('what a deleted calendar cancels', () => {
+  it('says each combination, and one as one', () => {
+    expect(cancelsText({ bookings: 0, meetings: 0 })).toBe('')
+    expect(cancelsText({ bookings: 1, meetings: 0 })).toBe(' 1 upcoming booking is cancelled and the visitor is told.')
+    expect(cancelsText({ bookings: 3, meetings: 0 })).toBe(' 3 upcoming bookings are cancelled and the visitors are told.')
+    expect(cancelsText({ bookings: 0, meetings: 1 })).toBe(' 1 upcoming meeting is cancelled and the people invited are told.')
+    expect(cancelsText({ bookings: 0, meetings: 2 })).toBe(' 2 upcoming meetings are cancelled and the people invited are told.')
+    expect(cancelsText({ bookings: 1, meetings: 1 })).toBe(' 1 upcoming booking and 1 upcoming meeting are cancelled, and the people invited are told.')
+    expect(cancelsText({ bookings: 3, meetings: 2 })).toBe(' 3 upcoming bookings and 2 upcoming meetings are cancelled, and the people invited are told.')
   })
 })

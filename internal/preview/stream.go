@@ -26,9 +26,10 @@ const (
 	pagedKept  = 1024
 )
 
-// EachPage implements extract.PDFStream.
+// EachPage implements extract.PDFStream. Nobody waits for the index, and
+// what it reads comes from anyone: on the engine that can be stopped.
 func (p Paged) EachPage(ctx context.Context, src extract.Source, from, to int, fn func(page int, text string) bool) (int, error) {
-	return p.G.PDFEachPage(ctx, Blocks(src, pagedBlock, pagedKept), from, to, fn)
+	return p.G.eachPage(ctx, &p.G.pdf, Blocks(src, pagedBlock, pagedKept), from, to, plainPage, fn)
 }
 
 // PageAlone implements extract.PDFStream.

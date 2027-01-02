@@ -284,7 +284,7 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 	}
 	if !m.Cancelled {
 		m.Manage = s.origin + "/p/booking/" + token
-	} else if b.PageID != nil && o.page.Active {
+	} else if b.PageID != nil && o.page.Active && o.page.CalendarID != nil {
 		m.Move = s.origin + "/p/book/" + o.page.Slug
 	}
 	event := eventParts{Zone: o.rules.Zone, Sequence: seq}

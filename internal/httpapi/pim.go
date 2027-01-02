@@ -68,6 +68,8 @@ func sent[T any](v *T, was T) T {
 	return *v
 }
 
+type collectionUpcomingOutput struct{ Body pim.Upcoming }
+
 type collectionCreateInput struct{ Body collectionBody }
 
 type collectionUpdateInput struct {
@@ -190,8 +192,18 @@ func (s *Server) registerPIM() {
 			return &collectionOutput{Body: c}, err
 		})
 
+	register(s, huma.Operation{OperationID: "pim-collection-bookings", Method: http.MethodGet, Path: "/pim/collections/{id}/bookings", Tags: tags,
+		Summary: "How many upcoming bookings and meetings deleting a calendar would cancel"}, Browser,
+		func(ctx context.Context, in *idPath) (*collectionUpcomingOutput, error) {
+			if err := s.collectionOn(ctx, in.ID); err != nil {
+				return nil, err
+			}
+			n, err := s.pim.Upcoming(ctx, puser(principal(ctx)), in.ID)
+			return &collectionUpcomingOutput{Body: n}, err
+		})
+
 	register(s, huma.Operation{OperationID: "pim-collection-delete", Method: http.MethodDelete, Path: "/pim/collections/{id}", Tags: tags,
-		Summary: "Delete a collection and everything in it (or leave one shared with you)"}, Browser,
+		Summary: "Delete a collection and everything in it, cancelling its upcoming bookings and meetings (or leave one shared with you)"}, Browser,
 		func(ctx context.Context, in *idPath) (*empty, error) {
 			if err := s.collectionOn(ctx, in.ID); err != nil {
 				return nil, err

@@ -55,10 +55,11 @@ export function Sidebar(p: Props) {
   }
   const remove = async (c: Collection) => {
     const leaving = !c.owned
-    const ok = await ask(leaving ? `Stop seeing “${c.name}”? Its owner keeps it.` : `Delete “${c.name}” and every event in it? This cannot be undone.`,
-      leaving ? 'Leave' : 'Delete')
-    if (!ok) return
     try {
+      const cancels = leaving ? '' : await capi.cancels(c.id)
+      const ok = await ask(leaving ? `Stop seeing “${c.name}”? Its owner keeps it.` : `Delete “${c.name}” and every event in it?${cancels} This cannot be undone.`,
+        leaving ? 'Leave' : 'Delete')
+      if (!ok) return
       await capi.deleteCollection(c.id)
       p.reload()
       toast(leaving ? 'Left' : 'Deleted')

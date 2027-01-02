@@ -26,7 +26,7 @@ func TestShow(t *testing.T) {
 		t.Fatalf("refs %+v", refs)
 	}
 	var none *Prepared
-	if l, r := none.Show(1); l != "" || len(r) != 0 || none.Missing(1) {
+	if l, r := none.Show(1); l != "" || len(r) != 0 || none.Missing() != nil {
 		t.Fatal("nothing prepared, something shown")
 	}
 }

@@ -64,7 +64,7 @@ const (
 func (g *Generator) PDFPageFigures(ctx context.Context, src Source, pages []int) (out map[int][]PageFigure, count int, err error) {
 	out = map[int][]PageFigure{}
 	at := 0
-	err = g.readPDF(ctx, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
+	err = g.readPDF(ctx, &g.pdf, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
 		count = n
 		for ; at < len(pages); at++ {
 			p := pages[at]
@@ -98,7 +98,11 @@ func (g *Generator) PDFPageFigures(ctx context.Context, src Source, pages []int)
 func (g *Generator) PDFPageTextFigures(ctx context.Context, src Source, from, to int, figures func(page int) bool) (texts []string, figs map[int][]PageFigure, pages int, err error) {
 	figs = map[int][]PageFigure{}
 	p := max(from, 1)
-	err = g.readPDF(ctx, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
+	e := &g.pdfFast
+	if figures != nil {
+		e = &g.pdf // it may draw
+	}
+	err = g.readPDF(ctx, e, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
 		pages = n
 		for ; p <= min(to, pages); p++ {
 			if r.Spent() {

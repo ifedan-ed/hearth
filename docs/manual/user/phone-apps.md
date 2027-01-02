@@ -49,8 +49,8 @@ You can use Hearth on a phone or tablet in three ways:
 
 These links always give the newest version:
 
-- [Hearth for Android](https://github.com/ifedan-ed/hearth-native/releases/download/phone-apps/hearth.apk)
-- [Hearth Talk for Android](https://github.com/ifedan-ed/hearth-native/releases/download/phone-apps/hearth-talk.apk)
+- [Hearth for Android](https://github.com/Hearthsuite/hearth-native/releases/download/phone-apps/hearth.apk)
+- [Hearth Talk for Android](https://github.com/Hearthsuite/hearth-native/releases/download/phone-apps/hearth-talk.apk)
 
 1. If you have the app from Google Play, remove it first. Android does not
    install one over the other.
@@ -59,7 +59,7 @@ These links always give the newest version:
 3. Open the app and sign in.
 
 To update, download the file again and open it. The
-[versions and checksums](https://github.com/ifedan-ed/hearth-native/releases/tag/phone-apps)
+[versions and checksums](https://github.com/Hearthsuite/hearth-native/releases/tag/phone-apps)
 are on the download page.
 
 ## Signing in to the app

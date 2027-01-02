@@ -507,7 +507,9 @@ func (s *Service) UpdateCollection(ctx context.Context, u User, id int64, n NewC
 
 // DeleteCollection deletes a collection the user owns, with everything in
 // it; a sharee "deleting" one shared with them directly leaves it. The
-// last calendar with events and the last address book stay.
+// last calendar with events and the last address book stay. Bookings and
+// meetings to come are cancelled and the people told, as when the owner
+// deletes each one's event (cancelled.go).
 func (s *Service) DeleteCollection(ctx context.Context, u User, id int64) error {
 	c, err := s.Collection(ctx, u, id)
 	if err != nil {
@@ -516,29 +518,85 @@ func (s *Service) DeleteCollection(ctx context.Context, u User, id int64) error 
 	if c.Access != AccessOwner {
 		return s.q.DeleteUserPimShare(ctx, store.DeleteUserPimShareParams{CollectionID: id, WithUserID: &u.ID})
 	}
+	owner, err := s.UserByID(ctx, c.OwnerID)
+	if err != nil {
+		return err
+	}
+	users, _ := s.q.UsersWithAccess(ctx, id)
+	var cancelled []Change
+	if err := s.tx(ctx, func(q *store.Queries) error {
+		cancelled, err = s.deleteOwn(ctx, q, u, owner, c)
+		return err
+	}); err != nil {
+		return err
+	}
+	// It is deleted: closing the tab must not leave people untold.
+	ctx = context.WithoutCancel(ctx)
+	s.publish(ctx, users, "pim.collection", map[string]any{"id": id, "deleted": true})
+	for _, ch := range cancelled {
+		for _, h := range s.hooks {
+			h.Changed(ctx, ch)
+		}
+	}
+	return nil
+}
+
+// deleteOwn deletes a collection in q's transaction and returns what the
+// hooks hear once it is committed: each booking and meeting to come it held,
+// as if its event had been deleted. owner is u with their mailbox's address.
+func (s *Service) deleteOwn(ctx context.Context, q *store.Queries, u, owner User, c Collection) ([]Change, error) {
+	// Before the calendar's own lock, as a move and a booking take them.
+	// Nobody books, moves or cancels in it until it is gone.
+	owners, err := q.ApptCalendarOwners(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range owners {
+		if err := q.ApptLockOwner(ctx, o); err != nil {
+			return nil, err
+		}
+	}
+	own, err := q.LockOwnCollections(ctx, store.LockOwnCollectionsParams{OwnerID: u.ID, Kind: c.Kind})
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(own, c.ID) {
+		return nil, ErrNotFound // deleted meanwhile
+	}
 	// The last calendar with events and the last address book stay; a
 	// list of tasks only (the Inbox, a Reminders list) may always go.
 	var n int64
 	switch {
 	case c.Kind == KindAddressBook:
-		n, err = s.q.CountOwnCollections(ctx, store.CountOwnCollectionsParams{OwnerID: u.ID, Kind: c.Kind})
+		n, err = q.CountOwnCollections(ctx, store.CountOwnCollectionsParams{OwnerID: u.ID, Kind: c.Kind})
 	case c.Kind == KindCalendar && c.Has(CompEvent):
-		n, err = s.q.CountOwnEventCalendars(ctx, u.ID)
+		n, err = q.CountOwnEventCalendars(ctx, u.ID)
 	default:
 		n = 2
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if n <= 1 {
-		return ErrLastOne
+		return nil, ErrLastOne
 	}
-	users, _ := s.q.UsersWithAccess(ctx, id)
-	if err := s.q.DeleteCollection(ctx, id); err != nil {
-		return err
+	var out []Change
+	gone := func(o Object) {
+		out = append(out, Change{Actor: u, Collection: c, Old: &o, CollectionGone: true})
 	}
-	s.publish(ctx, users, "pim.collection", map[string]any{"id": id, "deleted": true})
-	return nil
+	if c.Kind == KindCalendar {
+		bookings, err := s.bookingsOf(ctx, q, c)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range bookings {
+			gone(o)
+		}
+		if err := s.meetingsOf(ctx, q, owner, c, func(o Object, _ bool) { gone(o) }); err != nil {
+			return nil, err
+		}
+	}
+	return out, q.DeleteCollection(ctx, c.ID)
 }
 
 // CollectionShare is a collection's share as its owner sees it.

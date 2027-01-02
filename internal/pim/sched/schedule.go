@@ -733,7 +733,11 @@ func (s *Service) updateCopies(ctx context.Context, from, to pim.User, method st
 					setSequence(c, sequence(c)+1)
 				}
 			}
-			if err := s.writeCopy(ctx, cp.CollectionID, cp.URI, cal, cp.ETag, fmt.Sprintf("%s cancelled %s", nameOf(from), title), to.ID); err != nil {
+			words := ""
+			if len(told) == 0 { // said once, in however many calendars they keep it
+				words = fmt.Sprintf("%s cancelled %s", nameOf(from), title)
+			}
+			if err := s.writeCopy(ctx, cp.CollectionID, cp.URI, cal, cp.ETag, words, to.ID); err != nil {
 				return err
 			}
 			told[cp.ID] = true

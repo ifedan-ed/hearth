@@ -49,6 +49,7 @@ func (s *Service) scheduleBooking(ctx context.Context, c pim.Change) (bool, erro
 	if err != nil {
 		return true, err
 	}
+	b = c.Booking(b)
 	var latest *pim.Object
 	if c.New != nil {
 		now, err := s.pim.ObjectByID(ctx, obj.ID)
@@ -292,10 +293,13 @@ func (s *Service) bookingMailCurrent(ctx context.Context, q queuedMail) (bool, e
 		return !isMe(owner, org) && q.UserID != owner.ID && !owner.Is(m.ReplyTo), nil
 	}
 	who := addr(m.To)
-	if b.ID != q.Booking.ID || b.CalendarID == nil || !isMe(owner, org) || who == addr(b.Email) {
+	if b.ID != q.Booking.ID || !isMe(owner, org) || who == addr(b.Email) {
 		return false, nil
 	}
 	cancel := m.Method == MethodCancel
+	if b.CalendarID == nil {
+		return cancel, nil // its calendar was deleted, and the event with it
+	}
 	obj, err := s.q.GetObject(ctx, store.GetObjectParams{CollectionID: *b.CalendarID, Uri: b.EventUri})
 	if db.NotFound(err) {
 		return cancel, nil

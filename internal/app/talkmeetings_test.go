@@ -368,3 +368,72 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 		})
 	}
 }
+
+// Deleting a calendar ends the Talk meetings to come of its owner's events,
+// with guests or without; one that is over, and one the person is only
+// invited to, are left alone.
+func TestTalkMeetingCalendarDeleted(t *testing.T) {
+	ctx := t.Context()
+	pool := testenv.Postgres(t)
+	q := store.New(pool)
+	owner, guest := calendarHookUser(t, q, "organiser"), calendarHookUser(t, q, "guest")
+	p := pim.New(pim.Deps{Pool: pool, Log: slog.Default()})
+	s := talk.New(talk.Deps{Pool: pool, LiveKit: &talk.LiveKit{}})
+	p.AddHook(talkMeetings{t: s, pim: p, log: slog.Default()})
+	calendar := func(u pim.User) pim.Collection {
+		t.Helper()
+		if _, err := p.DefaultCalendar(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		c, err := p.CreateCollection(ctx, u, pim.NewCollection{Name: "Work", Kind: pim.KindCalendar})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	mine, theirs := calendar(owner), calendar(guest)
+	event := func(token string, start time.Time, lines string) []byte {
+		return []byte(fmt.Sprintf("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\nUID:%s\r\n"+
+			"DTSTAMP:20310101T000000Z\r\nDTSTART:%s\r\nDURATION:PT1H\r\nSUMMARY:Meeting\r\n%s%s:%s\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+			token, start.UTC().Format("20060102T150405Z"), lines, pim.PropTalkMeeting, token))
+	}
+	invite := "ORGANIZER:mailto:" + owner.Email + "\r\nATTENDEE:mailto:" + guest.Email + "\r\n"
+	save := func(days int, lines string) (string, []byte) {
+		t.Helper()
+		start := time.Now().AddDate(0, 0, days)
+		end := start.Add(time.Hour)
+		m, err := s.CreateMeeting(ctx, owner.ID, "Meeting", start, &end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := event(m.Token, start, lines)
+		if _, _, err := p.PutObject(ctx, owner, mine, m.Token+".ics", data, pim.Put{Origin: "web", IfNoneMatch: true, IssuedMeeting: &m.Token}); err != nil {
+			t.Fatal(err)
+		}
+		return m.Token, data
+	}
+	invited, data := save(5, invite)
+	series, _ := save(-10, invite+"RRULE:FREQ=WEEKLY\r\n")
+	alone, _ := save(5, "")
+	past, _ := save(-5, invite)
+	if _, _, err := p.PutObject(ctx, guest, theirs, "copy.ics", data, pim.Put{Origin: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want map[string]bool) {
+		t.Helper()
+		for token, ended := range want {
+			r, err := q.TalkMeetingByToken(ctx, token)
+			if err != nil || (r.EndedAt != nil) != ended || ended && r.RoomID != nil {
+				t.Errorf("%s: meeting %+v, %v, want ended %v", when, r, err, ended)
+			}
+		}
+	}
+	if err := p.DeleteCollection(ctx, guest, theirs.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("the guest's calendar", map[string]bool{invited: false, series: false, alone: false, past: false})
+	if err := p.DeleteCollection(ctx, owner, mine.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("the organiser's calendar", map[string]bool{invited: true, series: true, alone: true, past: false})
+}

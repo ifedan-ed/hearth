@@ -66,9 +66,13 @@ func Begin(ctx context.Context, c *tool.Call, d Deps, n filesvc.Node, pages []in
 	return &Prepared{d: d, file: n, figs: figs, missing: missing}
 }
 
-// Missing says whether a page's pictures are still to be drawn.
-func (p *Prepared) Missing(page int) bool {
-	return p != nil && slices.Contains(p.missing, page)
+// Missing says of a page whether its pictures are still to be drawn; nil
+// when none are.
+func (p *Prepared) Missing() func(page int) bool {
+	if p == nil || len(p.missing) == 0 {
+		return nil
+	}
+	return func(page int) bool { return slices.Contains(p.missing, page) }
 }
 
 // Made takes the pictures the reader's pass drew for the missing pages

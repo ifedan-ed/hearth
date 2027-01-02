@@ -49,6 +49,15 @@ Share, Publish, Import, Export and Delete.
 For a calendar someone shared with you, Delete reads Leave. Changing the
 name or colour of a shared calendar changes only how you see it.
 
+Deleting a calendar also cancels the upcoming
+[bookings](#managing-bookings) in it, and each visitor gets an email. The
+upcoming meetings you organise in it are cancelled too: the people
+invited are told, and their Talk links stop working. The question before
+it says how many there are. Nobody is told about past meetings, or about
+meetings others invited you to. A meeting you also keep in another of
+your calendars goes on. Past bookings stay in Bookings. You cannot delete
+your last calendar.
+
 ## Sharing a calendar
 
 1. Select Actions next to the calendar, then Share.
@@ -409,6 +418,10 @@ and end at 02:30 UTC+01:00.
 Each page in the list shows its own link for visitors, with Copy, and
 Open to see the page as they do.
 
+If you delete the calendar a page books into, the page takes no more
+bookings, and the list says so. Select Edit, choose another calendar and
+save.
+
 Visitors get a confirmation email with the event attached, and links to
 add it to a web calendar, change the time or cancel. If you set a reminder, visitors who book
 before the reminder time also receive a reminder email.
@@ -456,7 +469,8 @@ Hearth link.
 Each booking is an event in your calendar with the visitor as an
 attendee. Moving or deleting it in Calendar moves or cancels the
 booking. The visitor gets an update. Deleting the event once its time
-has passed changes nothing in the booking and sends nothing. Each guest you add in Calendar
+has passed changes nothing in the booking and sends nothing. Deleting
+the whole calendar cancels all the bookings still to come in it. Each guest you add in Calendar
 gets a separate invitation with the public page title, time and meeting
 details. The invitation leaves out your event notes, form answers, the
 visitor's phone number and other guests' addresses.

@@ -1012,6 +1012,38 @@ func (q *Queries) ListObjects(ctx context.Context, collectionID int64) ([]PimObj
 	return items, nil
 }
 
+const lockOwnCollections = `-- name: LockOwnCollections :many
+SELECT id FROM pim_collections WHERE owner_id = $1 AND kind = $2 ORDER BY id FOR UPDATE
+`
+
+type LockOwnCollectionsParams struct {
+	OwnerID int64
+	Kind    string
+}
+
+// Holds a person's calendars, or their address books, while one of them
+// is deleted: of two deletions at once, the second counts what the first
+// left. In the order of MoveObjectWith's two.
+func (q *Queries) LockOwnCollections(ctx context.Context, arg LockOwnCollectionsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lockOwnCollections, arg.OwnerID, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockTaskPrefs = `-- name: LockTaskPrefs :one
 SELECT user_id, inbox_id, inbox_made, default_list FROM task_prefs WHERE user_id = $1 FOR UPDATE
 `
@@ -1026,6 +1058,73 @@ func (q *Queries) LockTaskPrefs(ctx context.Context, userID int64) (TaskPref, er
 		&i.DefaultList,
 	)
 	return i, err
+}
+
+const meetingsToCome = `-- name: MeetingsToCome :many
+SELECT o.id, o.collection_id, o.uri, o.uid, o.etag, o.component, o.data, o.size, o.first_start, o.last_end, o.title, o.search_text, o.created_at, o.modified_at FROM pim_objects o
+WHERE o.collection_id = $1 AND o.id > $2 AND o.component = 'VEVENT'
+  AND (o.last_end IS NULL OR o.last_end > $3)
+  AND (strpos(o.data, chr(10) || 'ATTENDEE') > 0 OR strpos(o.data, chr(10) || $4::text) > 0)
+  AND NOT EXISTS (SELECT 1 FROM appt_bookings b WHERE b.event_uid = o.uid)
+  AND NOT EXISTS (SELECT 1 FROM pim_objects x JOIN pim_collections c ON c.id = x.collection_id
+      WHERE x.uid = o.uid AND x.collection_id <> o.collection_id AND c.owner_id = $5 AND c.kind = 'calendar')
+ORDER BY o.id LIMIT $6
+`
+
+type MeetingsToComeParams struct {
+	CollectionID int64
+	After        int64
+	Since        *time.Time
+	MeetingProp  string
+	OwnerID      int64
+	N            int32
+}
+
+// A calendar's events with attendees or a meeting that may not be over, a
+// batch at a time by id. Callers check who organizes one and its times
+// (last_end is widened). Left out are bookings, which Appointments
+// follows, and an event its owner also keeps in another calendar: that
+// meeting goes on there.
+func (q *Queries) MeetingsToCome(ctx context.Context, arg MeetingsToComeParams) ([]PimObject, error) {
+	rows, err := q.db.Query(ctx, meetingsToCome,
+		arg.CollectionID,
+		arg.After,
+		arg.Since,
+		arg.MeetingProp,
+		arg.OwnerID,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PimObject{}
+	for rows.Next() {
+		var i PimObject
+		if err := rows.Scan(
+			&i.ID,
+			&i.CollectionID,
+			&i.Uri,
+			&i.Uid,
+			&i.Etag,
+			&i.Component,
+			&i.Data,
+			&i.Size,
+			&i.FirstStart,
+			&i.LastEnd,
+			&i.Title,
+			&i.SearchText,
+			&i.CreatedAt,
+			&i.ModifiedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const moveObject = `-- name: MoveObject :one

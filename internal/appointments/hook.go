@@ -1,8 +1,8 @@
 package appointments
 
 // Following what the owner does to a booking's event in Calendar (or any
-// calendar app): deleting or cancelling it cancels the booking, moving it
-// moves the booking and its reminder. The visitor hears from Appointments
+// calendar app): deleting or cancelling it cancels the booking, and so does
+// deleting its whole calendar; moving it moves the booking and its reminder. The visitor hears from Appointments
 // with their own copy. A calendar invitation from the owner's copy would
 // include the answers they gave, the callback number and private edits.
 
@@ -46,6 +46,7 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 		}
 		return
 	}
+	r = c.Booking(r)
 	// The attendee's copy (including an imported .ics) shares the UID.
 	// Only the specific resource the booking points at is authoritative.
 	matches := func(b store.ApptBooking) bool {
@@ -87,8 +88,11 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 			return err
 		}
 		current, err := q.ApptBookingByID(ctx, r.ID)
-		if err != nil || !matches(current) {
+		if err != nil {
 			return err
+		}
+		if current = c.Booking(current); !matches(current) {
+			return nil
 		}
 		// A later edit may have committed while this hook waited.
 		stored, err := q.GetObject(ctx, store.GetObjectParams{CollectionID: c.Collection.ID, Uri: obj.URI})
@@ -145,6 +149,10 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 	}
 	if moved.ID == 0 {
 		return
+	}
+	if c.CollectionGone && moved.Meeting != nil && s.meetings != nil {
+		// The event that names the meeting may have been missing.
+		defer s.endCancelledMeeting(ctx, moved)
 	}
 	owner, err := s.pim.UserByID(ctx, moved.OwnerID)
 	if err != nil {

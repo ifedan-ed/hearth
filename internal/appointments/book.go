@@ -123,9 +123,26 @@ func (s *Service) offerOf(ctx context.Context, r store.ApptPage) (offer, error) 
 		return o, err
 	}
 	o.owner = u
+	if o.page.CalendarID, err = s.pageCalendar(ctx, u, r); err != nil {
+		return o, err
+	}
 	here, err := s.q.TalkMeetingHostEnabled(ctx, r.OwnerID)
 	o.away = !here
 	return o, err
+}
+
+// pageCalendar is the calendar a page books into, nil when that was deleted
+// or is no longer shared with its owner for writing: the page then takes
+// no bookings.
+func (s *Service) pageCalendar(ctx context.Context, owner pim.User, r store.ApptPage) (*int64, error) {
+	if r.CalendarID == nil {
+		return nil, nil
+	}
+	c, err := s.pim.Collection(ctx, owner, *r.CalendarID)
+	if errors.Is(err, pim.ErrNotFound) || err == nil && !c.Writable {
+		return nil, nil
+	}
+	return r.CalendarID, err
 }
 
 // offerBySlug reads a page by its public address.

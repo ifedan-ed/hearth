@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"sync"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/requests"
@@ -14,28 +15,42 @@ import (
 	"github.com/tetratelabs/wazero/experimental"
 )
 
-// startPDF starts the PDFium pool on first use: compiling the WebAssembly
-// module takes a second or so and some memory, which a server that never
-// sees a PDF should not pay. The modules get no file system at all (the
+// compiledPDF keeps the compiled PDFium for every Generator of the process.
+// Each one compiled it anew, which took the tests many minutes.
+var compiledPDF = wazero.NewCompilationCache()
+
+// pdfEngine is a pool of PDFium instances, started on first use: compiling
+// the WebAssembly module takes a second or so and some memory, which a
+// server that never sees a PDF should not pay.
+type pdfEngine struct {
+	// stops: a call can be stopped in its middle (withPDF). It makes every
+	// call into PDFium dearer: laid-out text, which asks for each character,
+	// takes three to four times as long.
+	stops bool
+	once  sync.Once
+	pool  pdfium.Pool
+	err   error
+}
+
+// start starts the pool. The modules get no file system at all (the
 // library would mount / by default); documents are handed over as readers.
-func (g *Generator) startPDF() error {
-	g.pdfOnce.Do(func() {
-		g.pdfPool, g.pdfErr = webassembly.Init(webassembly.Config{
-			MinIdle: 0, MaxIdle: 1, MaxTotal: g.cfg.PDFWorkers,
+func (e *pdfEngine) start(workers int) error {
+	e.once.Do(func() {
+		e.pool, e.err = webassembly.Init(webassembly.Config{
+			MinIdle: 0, MaxIdle: 1, MaxTotal: workers,
 			FSConfig: wazero.NewFSConfig(),
-			// The library's own features, and a page being drawn can be
-			// stopped (withPDF).
+			// The library's own features.
 			RuntimeConfig: wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
-				WithCloseOnContextDone(true),
+				WithCloseOnContextDone(e.stops).WithCompilationCache(compiledPDF),
 		})
 	})
-	return g.pdfErr
+	return e.err
 }
 
 // fromPDF renders a PDF's first page.
 func (g *Generator) fromPDF(ctx context.Context, src Source, maxW, maxH int) ([]byte, string, error) {
 	var out *image.RGBA
-	err := g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+	err := g.withPDF(ctx, &g.pdf, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
 		page, err := inst.RenderPageInPixels(&requests.RenderPageInPixels{
 			Page:  requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: 0}},
 			Width: maxW, Height: maxH,
@@ -84,21 +99,21 @@ func drawOver(dst *image.RGBA, src image.Image) {
 // index and for comparing versions, on the same pool and slots as the
 // thumbnails. A scanned page without a text layer comes back empty.
 func (g *Generator) PDFText(ctx context.Context, data []byte, maxPages int) ([]string, error) {
-	return g.pdfTexts(ctx, data, maxPages, plainPage)
+	return g.pdfTexts(ctx, &g.pdf, data, maxPages, plainPage)
 }
 
 // PDFLaidText is PDFText laid out for reading (laidPage: tables as
 // Markdown, columns one after the other): what the Copilot reads of a PDF
 // file or attachment (extract's WithLayout).
 func (g *Generator) PDFLaidText(ctx context.Context, data []byte, maxPages int) ([]string, error) {
-	return g.pdfTexts(ctx, data, maxPages, laidPage)
+	return g.pdfTexts(ctx, &g.pdfFast, data, maxPages, laidPage)
 }
 
 // pdfTexts is the text of a PDF in memory, each page read by read, up to
 // maxPages.
-func (g *Generator) pdfTexts(ctx context.Context, data []byte, maxPages int, read pageReader) ([]string, error) {
+func (g *Generator) pdfTexts(ctx context.Context, e *pdfEngine, data []byte, maxPages int, read pageReader) ([]string, error) {
 	var out []string
-	_, err := g.eachPage(ctx, BytesSource(data), 1, maxPages, read, func(_ int, text string) bool {
+	_, err := g.eachPage(ctx, e, BytesSource(data), 1, maxPages, read, func(_ int, text string) bool {
 		out = append(out, text)
 		return true
 	})

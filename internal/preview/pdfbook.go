@@ -39,12 +39,12 @@ const (
 	maxOutlineDepth = 50
 )
 
-// withPDF opens a PDF from src on one of the pool's instances and calls
-// fn with it; the slot and the document are given back after. When ctx
-// ends first, the instance is killed in the middle of what it does: a
+// withPDF opens a PDF from src on one of e's instances and calls fn with
+// it; the slot and the document are given back after. When ctx ends first,
+// an engine that stops kills the instance in the middle of what it does: a
 // page can take hours to draw, and would keep its slot for as long.
-func (g *Generator) withPDF(ctx context.Context, src Source, fn func(pdfium.Pdfium, *responses.OpenDocument) error) (err error) {
-	if err := g.startPDF(); err != nil {
+func (g *Generator) withPDF(ctx context.Context, e *pdfEngine, src Source, fn func(pdfium.Pdfium, *responses.OpenDocument) error) (err error) {
+	if err := e.start(g.cfg.PDFWorkers); err != nil {
 		return fmt.Errorf("preview: pdfium: %w", err)
 	}
 	select {
@@ -53,23 +53,25 @@ func (g *Generator) withPDF(ctx context.Context, src Source, fn func(pdfium.Pdfi
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	inst, err := g.pdfPool.GetInstanceWithContext(ctx)
+	inst, err := e.pool.GetInstanceWithContext(ctx)
 	if err != nil {
 		return fmt.Errorf("preview: pdfium: %w", err)
 	}
-	killed := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		defer close(killed)
-		_ = inst.Kill()
-	})
-	defer func() {
-		if !stop() {
-			<-killed
-			// What came of it is half a reading, whatever fn made of it.
-			err = ctx.Err()
-		}
-		inst.Close()
-	}()
+	defer inst.Close()
+	if e.stops {
+		killed := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			defer close(killed)
+			_ = inst.Kill()
+		})
+		defer func() {
+			if !stop() {
+				<-killed
+				// What came of it is half a reading, whatever fn made of it.
+				err = ctx.Err()
+			}
+		}()
+	}
 	r, err := src.Open(ctx)
 	if err != nil {
 		return err
@@ -86,7 +88,7 @@ func (g *Generator) withPDF(ctx context.Context, src Source, fn func(pdfium.Pdfi
 // PDFOutline is a PDF's page count and its outline (nil when it has
 // none).
 func (g *Generator) PDFOutline(ctx context.Context, src Source) (pages int, outline []OutlineEntry, err error) {
-	err = g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+	err = g.withPDF(ctx, &g.pdf, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
 		n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
 		if err != nil {
 			return fmt.Errorf("preview: pdf pages: %w", err)
@@ -152,7 +154,7 @@ func outlineUnder(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, parent *refe
 // the other): the Copilot's read_pages gives the model these. A page
 // without a text layer comes back empty.
 func (g *Generator) PDFPageText(ctx context.Context, src Source, from, to int) (texts []string, pages int, err error) {
-	pages, err = g.eachPage(ctx, src, from, to, laidPage, func(_ int, text string) bool {
+	pages, err = g.eachPage(ctx, &g.pdfFast, src, from, to, laidPage, func(_ int, text string) bool {
 		texts = append(texts, text)
 		return true
 	})
@@ -163,15 +165,15 @@ func (g *Generator) PDFPageText(ctx context.Context, src Source, from, to int) (
 // once, and hands each page's text, as PDFium gives it (plainPage), to fn
 // until fn says to stop (false); it gives how many pages the PDF has. A
 // search over a whole book reads it this way, stopping when its time is
-// up, and so does the content index.
+// up. (The content index: Paged.)
 func (g *Generator) PDFEachPage(ctx context.Context, src Source, from, to int, fn func(page int, text string) bool) (pages int, err error) {
-	return g.eachPage(ctx, src, from, to, plainPage, fn)
+	return g.eachPage(ctx, &g.pdfFast, src, from, to, plainPage, fn)
 }
 
 // eachPage is PDFEachPage with each page read by read.
-func (g *Generator) eachPage(ctx context.Context, src Source, from, to int, read pageReader, fn func(page int, text string) bool) (pages int, err error) {
+func (g *Generator) eachPage(ctx context.Context, e *pdfEngine, src Source, from, to int, read pageReader, fn func(page int, text string) bool) (pages int, err error) {
 	next := max(from, 1)
-	err = g.readPDF(ctx, src, func(r *pdfpage.Reader, _ pdfium.Pdfium, _ references.FPDF_DOCUMENT, n int) (bool, error) {
+	err = g.readPDF(ctx, e, src, func(r *pdfpage.Reader, _ pdfium.Pdfium, _ references.FPDF_DOCUMENT, n int) (bool, error) {
 		pages = n
 		for ; next <= min(to, pages); next++ {
 			if r.Spent() {
@@ -200,10 +202,10 @@ func (g *Generator) eachPage(ctx context.Context, src Source, from, to int, read
 // than they show cost the instance memory it only gives back when it is
 // handed in), and the file is opened again on a fresh instance for fn to
 // carry on where it keeps its place. The slot is free between openings.
-func (g *Generator) readPDF(ctx context.Context, src Source, fn func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, pages int) (more bool, err error)) error {
+func (g *Generator) readPDF(ctx context.Context, e *pdfEngine, src Source, fn func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, pages int) (more bool, err error)) error {
 	for {
 		more := false
-		err := g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+		err := g.withPDF(ctx, e, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
 			n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
 			if err != nil {
 				return fmt.Errorf("preview: pdf pages: %w", err)
@@ -223,7 +225,7 @@ func (g *Generator) readPDF(ctx context.Context, src Source, fn func(r *pdfpage.
 // recognition can hand one page of a 300 MB scan to the engine as a file
 // of a few megabytes (internal/index ocr.go).
 func (g *Generator) PDFPageAlone(ctx context.Context, src Source, n int) (data []byte, pages int, err error) {
-	err = g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+	err = g.withPDF(ctx, &g.pdf, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
 		c, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
 		if err != nil {
 			return fmt.Errorf("preview: pdf pages: %w", err)

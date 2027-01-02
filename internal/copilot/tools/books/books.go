@@ -861,7 +861,7 @@ func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to in
 	if err != nil {
 		return nil, 0, err
 	}
-	texts, figs, total, err := m.PDF.PDFPageTextFigures(ctx, src, from, to, pics.Missing)
+	texts, figs, total, err := m.PDF.PDFPageTextFigures(ctx, src, from, to, pics.Missing())
 	if errors.Is(err, preview.ErrUnsupported) {
 		return nil, 0, tool.Refuse(b.node.Name + " could not be opened as a PDF (broken or protected by a password)")
 	}
