@@ -200,6 +200,9 @@ func (s *Service) ocrDue(ctx context.Context, _ json.RawMessage) error {
 			return err
 		}
 	}
+	if err := s.queueRecognised(ctx); err != nil {
+		return err
+	}
 	if err := s.markAgain(ctx, set); err != nil {
 		return err
 	}
@@ -236,6 +239,23 @@ func (s *Service) queueMailPictures(ctx context.Context) error {
 	refs := make([]Ref, len(waiting))
 	for i, r := range waiting {
 		refs[i] = Ref{Kind: kindMail, Ref: r}
+	}
+	return s.Queue(ctx, refs, Later)
+}
+
+// queueRecognised queues the documents left waiting though their text was
+// recognised: until 2 January 2027 a recognition that ended while the
+// document's own job was running left it so.
+func (s *Service) queueRecognised(ctx context.Context) error {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT d.kind, d.ref FROM index_docs d JOIN index_texts t ON t.hash = d.hash
+		WHERE d.state = 'waiting' AND NOT t.ocr_wanted`)
+	if err != nil {
+		return err
+	}
+	refs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Ref])
+	if err != nil {
+		return err
 	}
 	return s.Queue(ctx, refs, Later)
 }

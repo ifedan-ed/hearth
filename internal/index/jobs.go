@@ -308,11 +308,22 @@ func (s *Service) indexNow(ctx context.Context, kind, ref string, prio int) erro
 			return nil // gone or not indexable now: its next change says so
 		}
 		row, err := s.q.IndexDoc(ctx, store.IndexDocParams{Kind: ld.Doc.Kind, Ref: ref})
-		if err != nil || row.Etag == ld.Doc.Etag {
+		if err != nil || row.Etag == ld.Doc.Etag && !s.recognised(ctx, row) {
 			return nil
 		}
 	}
 	return nil
+}
+
+// recognised says whether a document still waits though its text was
+// recognised meanwhile: what recognition asked for at its end was merged
+// into the job that is running now.
+func (s *Service) recognised(ctx context.Context, d store.IndexDocRow) bool {
+	if d.State != StateWaiting || d.Hash == nil {
+		return false
+	}
+	t, err := s.q.IndexText(ctx, d.Hash)
+	return err == nil && !t.OcrWanted
 }
 
 // docFailed records a document whose job failed for good, so the admin

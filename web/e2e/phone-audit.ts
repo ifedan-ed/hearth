@@ -635,7 +635,7 @@ async function insetsAndKeyboard(page: Page): Promise<{ kind: string; detail: st
         // What shows of it: its box cut by every box that clips it. Only
         // what stays put counts (inside something fixed or sticky); what
         // a box can still scroll into the clear is the person's to scroll.
-        let top = r.top, bottom = r.bottom, stays = false, down = false, up = false
+        let top = r.top, bottom = r.bottom, stays = false, foot = false, down = false, up = false
         for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
           const cs = getComputedStyle(p)
           if (cs.overflowY !== 'visible') { const pr = p.getBoundingClientRect(); top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom) }
@@ -643,14 +643,16 @@ async function insetsAndKeyboard(page: Page): Promise<{ kind: string; detail: st
             if (p.scrollTop + p.clientHeight < p.scrollHeight - 1) down = true
             if (p.scrollTop > 0) up = true
           }
-          if (cs.position === 'fixed' || cs.position === 'sticky') { stays = true; break }
+          // What only sticks to the top is at the foot of the window as
+          // any line of the page is: it scrolls clear of a keyboard.
+          if (cs.position === 'fixed' || cs.position === 'sticky') { stays = true; foot = cs.position === 'fixed' || cs.bottom !== 'auto'; break }
         }
         if (bottom - top < 2) continue
         const n = `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || (el as HTMLElement).innerText || '').trim().slice(0, 30)}"`
         // The top of a page that is not scrolled cannot be scrolled out
         // from under the notch either: what lies there is under it.
         if (top < 47 - 0.5 && !up && (stays || scrollY === 0)) out.push({ kind: 'under-notch', detail: `${n} top ${Math.round(top)}` })
-        if (!stays) continue
+        if (!foot) continue
         // A field counts when it is hidden, not when its foot is: a tall
         // text box scrolls its caret into view itself.
         const field = el.matches('input, textarea, select')

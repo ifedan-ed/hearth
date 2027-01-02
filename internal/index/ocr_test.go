@@ -38,6 +38,8 @@ type ocrFiles struct {
 	// of a few bytes); such a file's bytes are read in place (Seek).
 	sizes map[string]int64
 	reads int // bytes opened, to see recognition read through Load
+	// loading, when set, is called at every Load, before it answers.
+	loading func(ref string)
 }
 
 type ocrFile struct {
@@ -59,6 +61,9 @@ func (b bytesSeek) Size() int64 { return int64(len(b)) }
 func (*ocrFiles) Kinds() []string   { return []string{"file"} }
 func (*ocrFiles) Register(*Service) {}
 func (f *ocrFiles) Load(_ context.Context, kind, ref string) (Loaded, error) {
+	if f.loading != nil {
+		f.loading(ref)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	x, ok := f.files[ref]
@@ -777,5 +782,83 @@ func TestRecognitionReadsOlderReadingsAgain(t *testing.T) {
 		if tx, _ := s.q.IndexText(ctx, sha(old)); tx.OcrAgain {
 			t.Fatalf("%s: tried again within the day", c.what)
 		}
+	}
+}
+
+// TestRecognitionOverBeforeItsDocument: a picture is recognised while the
+// job that indexed it is still at its end. What recognition then asks for
+// (the document indexed again) is merged into that running job, which has
+// to notice: the picture stayed waiting for ever, its words never found.
+func TestRecognitionOverBeforeItsDocument(t *testing.T) {
+	s, src, _ := ocrService(t)
+	ctx, stop := context.WithCancel(context.Background())
+	src.files["note.png"] = ocrFile{"note.png", "image/png", []byte("surfactant")}
+	count := func(sql string) (n int) {
+		if err := s.Pool.QueryRow(ctx, sql).Scan(&n); err != nil && ctx.Err() == nil {
+			t.Error(err)
+		}
+		return n
+	}
+	wait := func(what string, cond func() bool) {
+		for end := time.Now().Add(30 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Errorf("never happened: %s", what)
+				return
+			}
+		}
+	}
+	// Once the document is stored, its job's next look at the source
+	// waits until recognition is over and has asked for it again.
+	var held atomic.Bool
+	src.loading = func(string) {
+		if count(`SELECT count(*) FROM index_docs WHERE state = 'waiting'`) == 1 &&
+			count(`SELECT count(*) FROM jobs WHERE kind = 'index.ocr' AND state = 'running'`) == 0 && held.CompareAndSwap(false, true) {
+			wait("the picture recognised", func() bool {
+				return count(`SELECT count(*) FROM index_texts WHERE ocr AND NOT ocr_wanted`) == 1 &&
+					count(`SELECT count(*) FROM jobs WHERE kind = 'index.ocr'`) == 0
+			})
+		}
+	}
+	if err := s.Queue(ctx, []Ref{{Kind: "file", Ref: "note.png"}}, Now); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = s.Jobs.Run(ctx); close(done) }()
+	defer func() { stop(); <-done }()
+	wait("the picture ready", func() bool { return count(`SELECT count(*) FROM index_docs WHERE state = 'ready'`) == 1 })
+}
+
+// TestSweepFindsRecognisedButWaiting: documents left waiting though their
+// text was recognised (before the fix above) are indexed again by the
+// sweep.
+func TestSweepFindsRecognisedButWaiting(t *testing.T) {
+	s, src, _ := ocrService(t)
+	ctx := context.Background()
+	src.files["note.png"] = ocrFile{"note.png", "image/png", []byte("surfactant")}
+	if err := s.IndexNow(ctx, "file", "note.png"); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("surfactant"))
+	if err := s.RecognisePage(ctx, sum[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool.Exec(ctx, `DELETE FROM jobs`); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := ocrDoc(t, s, "note.png"); state != StateWaiting {
+		t.Fatalf("before the sweep: %s", state)
+	}
+	if err := s.SweepOCR(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = 'index.doc' AND key = 'file:note.png'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("queued by the sweep: %d %v", n, err)
+	}
+	if err := s.IndexNow(ctx, "file", "note.png"); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := ocrDoc(t, s, "note.png"); state != StateReady {
+		t.Fatalf("after it: %s", state)
 	}
 }
