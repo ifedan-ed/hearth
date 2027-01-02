@@ -243,6 +243,9 @@ back_dump() { # upgrades.md, with the dump the update made: the newer version's 
   b=$(block upgrades.md "Going back to the previous version" 0 | sed "s/hearth-<date>.dump/$dump/"); echo "$b"; limited "$b"
   docker compose up -d --wait hearth; ready
   does upgrades.md "Going back to the previous version" 1
+  does upgrades.md "Going back to the previous version" 2
+  local due="SELECT count(*) FROM jobs WHERE kind = 'files.scan' AND (state = 'running' OR state = 'pending' AND run_at <= now())"
+  for _ in $(seq 60); do [ "$(docker compose exec -T hearth-postgres psql -U hearth -d hearth -Atc "$due")" = 0 ] && break; sleep 2; done
   cp "$here/minutes-first" "$here/minutes" # the later documents came after the dump
 }
 mail() {
