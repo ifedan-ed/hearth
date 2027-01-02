@@ -1,5 +1,7 @@
 /* The call's polls (PollPanel.tsx), in the breakout rooms' panel. */
 .call-poll + .call-poll { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.call-panel-body > .actions + .call-poll { margin-top: 16px; }
+.call-poll .actions { margin-top: 12px; }
 .call-poll h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; overflow-wrap: anywhere; }
 .call-poll p, .call-poll-names { margin: 4px 0; color: var(--muted); font-size: var(--font-size-200); overflow-wrap: anywhere; }
 .call-poll fieldset { border: 0; margin: 0; padding: 0; }
