@@ -324,7 +324,7 @@ func TestTalkBotsOutgoing(t *testing.T) {
 	// Owners add only bots that may go in any room.
 	must(t, b.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/bots/%d", other, id), nil), 403)
 	must(t, admin.do("PATCH", fmt.Sprintf("/api/v1/admin/talk/bots/%d", id), map[string]any{"anyRoom": true}), 200)
-	must(t, a.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/bots/%d", other, id), nil), 403) // not its owner
+	must(t, a.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/bots/%d", other, id), nil), 403)  // not its owner
 	must(t, b.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/bots/%d", sealed, id), nil), 403) // a member, not its owner
 	must(t, a.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/bots/%d", sealed, id), nil), 409)
 	must(t, b.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/bots/%d", other, id), nil), 204)
@@ -354,6 +354,11 @@ func TestTalkBotsOutgoing(t *testing.T) {
 	if n := e.dbCount(`SELECT count(*) FROM jobs WHERE kind = $1 AND (payload::text LIKE '%ping%' OR last_error LIKE '%s3cr3t%')`, talkbots.DeliverKind); n != 0 {
 		t.Fatal("a delivery's job holds the message or the address")
 	}
+
+	// One sent later is given to the bot as it goes.
+	must(t, a.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/scheduled", room), map[string]any{
+		"body": plainBody(room, a.p.User, 1, 0, text("sent later")), "at": time.Now()}), 200)
+	waitLine(room, "pong: sent later")
 
 	// Turned off: nothing is sent.
 	must(t, admin.do("PATCH", fmt.Sprintf("/api/v1/admin/talk/bots/%d", id), map[string]any{"enabled": false}), 200)
@@ -426,5 +431,21 @@ func TestTalkCommands(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("reminders not said: %v, %d notifications", lines, notes)
 		}
+	}
+
+	// A disabled account's reminder goes with it.
+	cmd(b, room, "/remind here in 5m too late", 200)
+	for _, q := range []string{`UPDATE users SET disabled_at = now() WHERE username = 'bob'`, `UPDATE jobs SET run_at = now() WHERE kind = 'talk.remind' AND state = 'pending'`} {
+		if _, err := e.app.Pool.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for end := time.Now().Add(10 * time.Second); e.dbCount(`SELECT count(*) FROM jobs WHERE kind = 'talk.remind' AND state IN ('pending', 'running')`) > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the last reminder's job did not end")
+		}
+	}
+	if lines := botLines(t, a, room); len(lines) != 2 {
+		t.Fatalf("a disabled account's reminder was said: %v", lines)
 	}
 }

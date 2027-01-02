@@ -102,6 +102,10 @@ func (s *Server) registerPictures() {
 	op := func(id, method, path, summary string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Tags: tags}
 	}
+	// Drawings on a picture are SVG of up to 4 MB inside the edit, and the
+	// code view sends a whole SVG (16 MB); both grow by JSON's escapes.
+	large := func(o huma.Operation, limit int64) huma.Operation { o.MaxBodyBytes = limit; return o }
+	const drawnBody, svgBody = 6 << 20, 20 << 20
 	p := s.pictures
 	me := func(ctx context.Context) files.User { return fuser(principal(ctx)) }
 
@@ -110,12 +114,12 @@ func (s *Server) registerPictures() {
 			info, err := p.Info(ctx, me(ctx), in.FileID)
 			return &pictureInfoOutput{Body: info}, err
 		})
-	register(s, op("picture-edit", http.MethodPost, "/pictures/{id}/edit", "Apply an edit and save it as a new version or a copy"), Browser,
+	register(s, large(op("picture-edit", http.MethodPost, "/pictures/{id}/edit", "Apply an edit and save it as a new version or a copy"), drawnBody), Browser,
 		func(ctx context.Context, in *pictureEditInput) (*pictureNodeOutput, error) {
 			n, err := p.Edit(ctx, me(ctx), in.FileID, in.Body.ETag, in.Body.Recipe, in.Body.Save)
 			return s.pictureNode(ctx, n, err)
 		})
-	register(s, op("picture-estimate", http.MethodPost, "/pictures/{id}/estimate", "The size an edit's result would have"), Browser,
+	register(s, large(op("picture-estimate", http.MethodPost, "/pictures/{id}/estimate", "The size an edit's result would have"), drawnBody), Browser,
 		func(ctx context.Context, in *pictureEstimateInput) (*pictureEstimateOutput, error) {
 			e, err := p.Estimate(ctx, me(ctx), in.FileID, in.Body.Recipe)
 			return &pictureEstimateOutput{Body: e}, err
@@ -125,7 +129,7 @@ func (s *Server) registerPictures() {
 			n, err := p.Strip(ctx, me(ctx), in.FileID, in.Body.ETag, in.Body.What)
 			return s.pictureNode(ctx, n, err)
 		})
-	register(s, op("svg-clean-text", http.MethodPost, "/pictures/svg/clean", "Sanitise SVG text (the code view's preview)"), Browser,
+	register(s, large(op("svg-clean-text", http.MethodPost, "/pictures/svg/clean", "Sanitise SVG text (the code view's preview)"), svgBody), Browser,
 		func(ctx context.Context, in *svgTextInput) (*svgCleanOutput, error) {
 			clean, rep, err := pictures.CleanSVGText(in.Body.Text)
 			out := &svgCleanOutput{}
@@ -154,7 +158,7 @@ func (s *Server) registerPictures() {
 			n, err := p.ExportSVG(ctx, me(ctx), in.FileID, in.Body.Width, in.Body.Format)
 			return s.pictureNode(ctx, n, err)
 		})
-	register(s, op("picture-batch", http.MethodPost, "/pictures/batch", "Start a batch action on a selection of pictures"), Browser,
+	register(s, large(op("picture-batch", http.MethodPost, "/pictures/batch", "Start a batch action on a selection of pictures"), drawnBody), Browser,
 		func(ctx context.Context, in *batchInput) (*batchOutput, error) {
 			st, err := p.StartBatch(ctx, me(ctx), in.Body)
 			return &batchOutput{Body: st}, err

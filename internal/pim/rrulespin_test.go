@@ -1,18 +1,19 @@
 package pim
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
 
 // A recurrence rule the expander can walk for ever without finding an
-// occurrence is refused when stored, and never expanded when read. With
+// occurrence is never expanded: the event is kept and takes place once. With
 // BYSETPOS on a rule of a day or less, each set holds one time, so a
 // position past it never matches: the iterator steps second by second
 // (or hour by hour) up to the year 9999 inside one call, and the
 // request's goroutine spins a core long after the request is gone. One
 // such PUT per core stopped the server (security review B, 2026-12-07).
-func TestSpinningRuleRefused(t *testing.T) {
+func TestSpinningRuleNotFollowed(t *testing.T) {
 	for _, rule := range []string{
 		"FREQ=SECONDLY;BYSETPOS=2;COUNT=1",
 		"FREQ=MINUTELY;BYSETPOS=-2;COUNT=1",
@@ -29,16 +30,17 @@ func TestSpinningRuleRefused(t *testing.T) {
 			go func() {
 				o, err := readObject(c, time.UTC)
 				if err == nil {
-					// Stored before the check: the reads stay bounded too.
 					o.bounds()
-					o.Occurrences(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 0)
+					if got := o.Occurrences(time.Time{}, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 0); len(got) != 1 || got[0].Recurring {
+						err = fmt.Errorf("takes place %d times", len(got))
+					}
 				}
 				done <- err
 			}()
 			select {
 			case err := <-done:
-				if err == nil {
-					t.Fatal("the rule was accepted")
+				if err != nil {
+					t.Fatal(err)
 				}
 			case <-time.After(10 * time.Second):
 				t.Fatal("reading the event did not finish in 10 seconds")

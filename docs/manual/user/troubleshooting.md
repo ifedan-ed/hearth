@@ -161,7 +161,8 @@ details unless your administrator tells you it was a false alarm.
 ### "The file is locked"
 
 Someone, or an app, has the file open for editing and locked it. Wait
-until they close it, or ask them.
+until they close it, or ask them. A document you just closed in Office is
+free again after a few seconds.
 
 ### "Something is already there", "The destination exists"
 

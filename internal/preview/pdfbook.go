@@ -29,13 +29,21 @@ type OutlineEntry struct {
 	Children []OutlineEntry
 }
 
-// maxOutline bounds the outline lines read: a hostile file can claim a
-// tree of millions.
-const maxOutline = 5000
+// maxOutline bounds the outline lines read, and maxOutlineDepth how deep
+// they go: a hostile file can claim a tree of millions, one under the
+// other, or one that leads back into itself. So the outline is walked here,
+// line by line; PDFium's wrapper (GetBookmarks) reads it whole first,
+// calling itself for each level, and a stack used up ends the process.
+const (
+	maxOutline      = 5000
+	maxOutlineDepth = 50
+)
 
 // withPDF opens a PDF from src on one of the pool's instances and calls
-// fn with it; the slot and the document are given back after.
-func (g *Generator) withPDF(ctx context.Context, src Source, fn func(pdfium.Pdfium, *responses.OpenDocument) error) error {
+// fn with it; the slot and the document are given back after. When ctx
+// ends first, the instance is killed in the middle of what it does: a
+// page can take hours to draw, and would keep its slot for as long.
+func (g *Generator) withPDF(ctx context.Context, src Source, fn func(pdfium.Pdfium, *responses.OpenDocument) error) (err error) {
 	if err := g.startPDF(); err != nil {
 		return fmt.Errorf("preview: pdfium: %w", err)
 	}
@@ -49,7 +57,19 @@ func (g *Generator) withPDF(ctx context.Context, src Source, fn func(pdfium.Pdfi
 	if err != nil {
 		return fmt.Errorf("preview: pdfium: %w", err)
 	}
-	defer inst.Close()
+	killed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(killed)
+		_ = inst.Kill()
+	})
+	defer func() {
+		if !stop() {
+			<-killed
+			// What came of it is half a reading, whatever fn made of it.
+			err = ctx.Err()
+		}
+		inst.Close()
+	}()
 	r, err := src.Open(ctx)
 	if err != nil {
 		return err
@@ -72,38 +92,58 @@ func (g *Generator) PDFOutline(ctx context.Context, src Source) (pages int, outl
 			return fmt.Errorf("preview: pdf pages: %w", err)
 		}
 		pages = n.PageCount
-		b, err := inst.GetBookmarks(&requests.GetBookmarks{Document: doc.Document})
-		if err != nil {
-			// A broken outline is no outline: the pages still read.
-			return nil
-		}
 		left := maxOutline
-		outline = outlineOf(b.Bookmarks, &left)
+		if outline, err = outlineUnder(inst, doc.Document, nil, 1, &left); err != nil {
+			// A broken outline is no outline: the pages still read.
+			outline = nil
+		}
 		return nil
 	})
 	return pages, outline, err
 }
 
-// outlineOf turns PDFium's bookmarks into outline lines, at most *left
-// of them in all.
-func outlineOf(bs []responses.GetBookmarksBookmark, left *int) []OutlineEntry {
-	var out []OutlineEntry
-	for _, b := range bs {
-		if *left <= 0 {
-			break
-		}
-		*left--
-		e := OutlineEntry{Title: strings.Join(strings.Fields(b.Title), " ")}
-		switch {
-		case b.DestInfo != nil:
-			e.Page = b.DestInfo.PageIndex + 1
-		case b.ActionInfo != nil && b.ActionInfo.DestInfo != nil:
-			e.Page = b.ActionInfo.DestInfo.PageIndex + 1
-		}
-		e.Children = outlineOf(b.Children, left)
-		out = append(out, e)
+// outlineUnder reads the outline lines under parent (nil: the top ones),
+// which are at this depth, and what is under each, using up left. A very
+// long title counts as many lines: one title may stand in thousands.
+func outlineUnder(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, parent *references.FPDF_BOOKMARK, depth int, left *int) ([]OutlineEntry, error) {
+	if depth > maxOutlineDepth || *left <= 0 {
+		return nil, nil
 	}
-	return out
+	first, err := inst.FPDFBookmark_GetFirstChild(&requests.FPDFBookmark_GetFirstChild{Document: doc, Bookmark: parent})
+	if err != nil {
+		return nil, err
+	}
+	var out []OutlineEntry
+	for b := first.Bookmark; b != nil && *left > 0; {
+		title, err := inst.FPDFBookmark_GetTitle(&requests.FPDFBookmark_GetTitle{Bookmark: *b})
+		if err != nil {
+			return nil, err
+		}
+		*left -= 1 + len(title.Title)/1000
+		e := OutlineEntry{Title: strings.Join(strings.Fields(title.Title), " ")}
+		// The line's own place, or its action's.
+		dest, err := inst.FPDFBookmark_GetDest(&requests.FPDFBookmark_GetDest{Document: doc, Bookmark: *b})
+		if err != nil {
+			return nil, err
+		}
+		if dest.Dest != nil {
+			page, err := inst.FPDFDest_GetDestPageIndex(&requests.FPDFDest_GetDestPageIndex{Document: doc, Dest: *dest.Dest})
+			if err != nil {
+				return nil, err
+			}
+			e.Page = page.Index + 1
+		}
+		if e.Children, err = outlineUnder(inst, doc, b, depth+1, left); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+		next, err := inst.FPDFBookmark_GetNextSibling(&requests.FPDFBookmark_GetNextSibling{Document: doc, Bookmark: *b})
+		if err != nil {
+			return nil, err
+		}
+		b = next.Bookmark
+	}
+	return out, nil
 }
 
 // PDFPageText is the text of pages from to to (1-based, inclusive; to

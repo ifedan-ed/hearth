@@ -1,7 +1,7 @@
 package webdav
 
 import (
-	"bytes"
+	"bufio"
 	"errors"
 	"net/http"
 	"strconv"
@@ -52,7 +52,7 @@ func (h *Handler) uploadRoot(req *request) error {
 	if req.r.Method != "PROPFIND" {
 		return fault.New(405, "method_not_allowed", "Method not allowed here")
 	}
-	return h.multistatus(req, func(b *bytes.Buffer) {
+	return h.multistatus(req, func(b *bufio.Writer) {
 		b.WriteString("<d:response><d:href>" + xmlEscape(req.base+"/") + "</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")
 	})
 }
@@ -148,7 +148,7 @@ func (h *Handler) uploadList(req *request) error {
 	if err != nil {
 		return err
 	}
-	return h.multistatus(req, func(b *bytes.Buffer) {
+	return h.multistatus(req, func(b *bufio.Writer) {
 		dir := req.base + "/" + req.upload + "/"
 		b.WriteString("<d:response><d:href>" + xmlEscape(dir) + "</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")
 		for _, c := range up.Chunks {

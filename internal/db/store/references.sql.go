@@ -21,6 +21,22 @@ func (q *Queries) LockRefItem(ctx context.Context, id int64) error {
 	return err
 }
 
+const lockRefItems = `-- name: LockRefItems :exec
+SELECT id FROM ref_items WHERE id = ANY($1::bigint[]) AND library_id = $2 ORDER BY id FOR UPDATE
+`
+
+type LockRefItemsParams struct {
+	Ids       []int64
+	LibraryID int64
+}
+
+// Records held until the transaction ends, in one order, so that two
+// changes of many at once wait for each other and never both for ever.
+func (q *Queries) LockRefItems(ctx context.Context, arg LockRefItemsParams) error {
+	_, err := q.db.Exec(ctx, lockRefItems, arg.Ids, arg.LibraryID)
+	return err
+}
+
 const refAddToCollection = `-- name: RefAddToCollection :exec
 
 INSERT INTO ref_item_collections (item_id, collection_id)
@@ -115,13 +131,14 @@ func (q *Queries) RefCheckEdited(ctx context.Context, arg RefCheckEditedParams) 
 const refCollectionAncestors = `-- name: RefCollectionAncestors :many
 WITH RECURSIVE up(id, parent_id) AS (
     SELECT c.id, c.parent_id FROM ref_collections c WHERE c.id = $1
-    UNION ALL
+    UNION
     SELECT c.id, c.parent_id FROM ref_collections c JOIN up ON c.id = up.parent_id
 )
 SELECT id FROM up
 `
 
 // The collection and those above it (moving one under itself is refused).
+// UNION: each once, so two stored inside each other end it.
 func (q *Queries) RefCollectionAncestors(ctx context.Context, id int64) ([]int64, error) {
 	rows, err := q.db.Query(ctx, refCollectionAncestors, id)
 	if err != nil {
@@ -688,6 +705,7 @@ JOIN ref_libraries l ON l.uid = split_part(r.ref, '/', 1)
 JOIN ref_item_aliases a ON a.library_id = l.id AND a.key = split_part(r.ref, '/', 2)
 JOIN ref_items i ON i.id = a.item_id
 WHERE l.id = ANY($2::bigint[])
+  AND NOT EXISTS (SELECT 1 FROM ref_items b WHERE b.library_id = l.id AND b.key = a.key AND b.deleted_at IS NULL)
 `
 
 type RefItemsByAliasParams struct {
@@ -705,7 +723,8 @@ type RefItemsByAliasRow struct {
 }
 
 // Lookup by library and former key for references merged into another
-// record. Resolve validates each library/key pair before sending it.
+// record. Resolve validates each library/key pair before sending it. A
+// merged record restored from the trash stands for itself again.
 func (q *Queries) RefItemsByAlias(ctx context.Context, arg RefItemsByAliasParams) ([]RefItemsByAliasRow, error) {
 	rows, err := q.db.Query(ctx, refItemsByAlias, arg.Refs, arg.Libraries)
 	if err != nil {

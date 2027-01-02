@@ -3,6 +3,7 @@ package mailadmin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,8 +57,8 @@ type HearthUse struct {
 	// as theirs (0 for one connected by hand only): the admin may move it
 	// to someone else or leave it unassigned. Assigned: an admin gave it
 	// to them, as against their own mailbox made or linked for them.
-	UserID   int64 `json:"userId,omitempty"`
-	Assigned bool  `json:"assigned,omitempty"`
+	UserID    int64      `json:"userId,omitempty"`
+	Assigned  bool       `json:"assigned,omitempty"`
 	KeptUntil *time.Time `json:"keptUntil,omitempty"`
 	// RenameTo: the address's local part offered for a member whose name
 	// changed since the address was made (mailprov.RenameOffer).
@@ -633,6 +634,11 @@ func (s *Service) SetPassword(ctx context.Context, actor audit.Actor, id, passwo
 	}
 	if err := c.Call(ctx, "x:Account/set", map[string]any{"update": map[string]any{id: map[string]any{
 		"credentials/" + slot: map[string]any{"@type": "Password", "secret": password}}}}, nil); err != nil {
+		return s.refusal(ctx, err)
+	}
+	// Shut with the disabled person whose it was (mailprov access.go), it
+	// opens to the new password.
+	if err := c.SetSignIn(ctx, id, true); err != nil && !errors.Is(err, mailprov.ErrUnknownMethod) {
 		return s.refusal(ctx, err)
 	}
 	return s.record(ctx, actor, "mailbox.password", a.Address, nil)

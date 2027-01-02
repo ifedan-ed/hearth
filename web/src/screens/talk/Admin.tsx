@@ -47,8 +47,12 @@ export default function TalkAdmin() {
     await reload()
   })
   const put = useAction(async (list: FileList) => {
-    for (const f of Array.from(list)) await upload(into, f)
-    await reload()
+    // Those before one that was refused are in: the list shows them.
+    try {
+      for (const f of Array.from(list)) await upload(into, f)
+    } finally {
+      await reload()
+    }
   })
   const drop = useAction(async (path: string, what: string) => {
     if (!(await ask(`Delete ${what}?`, 'Delete'))) return

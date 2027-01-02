@@ -263,6 +263,9 @@ func webAddress(raw string) bool {
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }
 
+// maxNote is the longest note, and the longest text a formula gives.
+const maxNote = 10000
+
 // CheckValue checks and normalises one value for its column; nil for an
 // empty value. People and looked-up rows come back as ids (int64 or
 // []int64); whether they exist is the caller's to check (one query for a
@@ -292,7 +295,7 @@ func CheckValue(col Column, v any) (any, error) {
 		if max == 0 {
 			max = 255
 			if col.Kind == "note" {
-				max = 10000
+				max = maxNote
 			}
 		}
 		if col.Kind == "url" {
@@ -329,9 +332,6 @@ func CheckValue(col Column, v any) (any, error) {
 				return nil, bad("expected a number")
 			}
 		}
-		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil, bad("expected a number")
-		}
 		if col.Kind == "rating" {
 			if f != math.Trunc(f) || f < 1 || f > 5 {
 				return nil, bad("a rating is 1 to 5")
@@ -343,6 +343,9 @@ func CheckValue(col Column, v any) (any, error) {
 			f = math.Round(f*p) / p
 		} else if col.Kind == "currency" {
 			f = math.Round(f*100) / 100
+		}
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, bad("expected a number")
 		}
 		if col.Settings.Min != nil && f < *col.Settings.Min || col.Settings.Max != nil && f > *col.Settings.Max {
 			return nil, bad("out of range")

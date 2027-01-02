@@ -42,6 +42,7 @@ func tidy(e *Entry) bool {
 		}
 		it.PMCID = p
 	}
+	e.settle()
 	e.Tags = uniqueTrimmed(e.Tags)
 	e.Notes = nonEmptyTrimmed(e.Notes)
 	files := e.Files[:0]
@@ -86,19 +87,16 @@ func cslType(t string) string {
 	return "document"
 }
 
-// keep stores a source field with no CSL home in e.Extra; repeated
-// fields are kept one per line.
+// keep stores a source field with no CSL home for e.Extra (settle);
+// repeated fields are kept one per line.
 func keep(e *Entry, key, val string) {
 	if strings.TrimSpace(val) == "" {
 		return
 	}
-	if e.Extra == nil {
-		e.Extra = map[string]string{}
+	if e.kept == nil {
+		e.kept = map[string][]string{}
 	}
-	if old, ok := e.Extra[key]; ok {
-		val = old + "\n" + val
-	}
-	e.Extra[key] = val
+	e.kept[key] = append(e.kept[key], val)
 }
 
 // idLine reads one "PMID: 123", "PMCID: PMC123" or "DOI: 10.1/x" line
@@ -165,6 +163,26 @@ func nonEmptyTrimmed(ss []string) []string {
 	}
 	return nilIfEmpty(out)
 }
+
+// serials gathers a record's ISSNs or ISBNs, each once.
+type serials struct {
+	list []string
+	seen map[string]bool
+}
+
+func (s *serials) add(v string) {
+	if s.seen[v] {
+		return
+	}
+	if s.seen == nil {
+		s.seen = map[string]bool{}
+	}
+	s.seen[v] = true
+	s.list = append(s.list, v)
+}
+
+// String is the list as one variable holds it.
+func (s *serials) String() string { return strings.Join(s.list, ", ") }
 
 func nilIfEmpty[T any](s []T) []T {
 	if len(s) == 0 {

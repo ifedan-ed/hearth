@@ -28,6 +28,7 @@ export function Duplicates({ lib, name, coll, collections, canEdit, canDelete, o
   useEffect(() => {
     let live = true
     setGroups(null)
+    setError(null)
     rapi.duplicates(lib, coll || undefined).then((g) => { if (live) setGroups(g) }, (e) => { if (live) setError(e) })
     return () => { live = false }
   }, [lib, coll, version])
@@ -56,7 +57,7 @@ export function Duplicates({ lib, name, coll, collections, canEdit, canDelete, o
         </select>
       </div>
       <ErrorText error={error} />
-      {groups === null ? <Loading /> : groups.length === 0 ? <Empty icon="checkSquare" text="No duplicates found" /> : (
+      {groups === null ? (error ? <Button onClick={() => setVersion((v) => v + 1)}>Try again</Button> : <Loading />) : groups.length === 0 ? <Empty icon="checkSquare" text="No duplicates found" /> : (
         <ul className="ref-dupes">
           {groups.map((g) => (
             <li key={g.reason + g.ids.join('-')} className="ref-dupe">

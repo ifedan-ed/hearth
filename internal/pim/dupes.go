@@ -78,6 +78,10 @@ func similarNames(a, b string) bool {
 	return closeNames(a, b)
 }
 
+// maxCloseName is the longest name, in letters, looked at for typos; longer
+// ones are the same only when they are equal.
+const maxCloseName = 200
+
 func closeNames(a, b string) bool {
 	if a == "" || b == "" {
 		return false
@@ -87,6 +91,10 @@ func closeNames(a, b string) bool {
 	}
 	n := min(len([]rune(a)), len([]rune(b)))
 	switch {
+	case n > maxCloseName:
+		// Every letter of one is compared with every letter of the other:
+		// two names of a million letters took hours.
+		return false
 	case n >= 10:
 		return levenshtein(a, b, 2) <= 2
 	case n >= 5:
@@ -297,6 +305,10 @@ func (s *Service) MergeContacts(ctx context.Context, u User, colls map[int64]Col
 var singleProps = map[string]bool{"PHOTO": true, "BDAY": true, "ANNIVERSARY": true, "GENDER": true, "ORG": true, "TITLE": true,
 	"ROLE": true, "NICKNAME": true, "KIND": true, "TZ": true, "GEO": true, "LOGO": true}
 
+// groupNotes say something of another line of their group: Apple's label
+// of a number, and the country an address is written for.
+var groupNotes = map[string]bool{"X-ABLABEL": true, "X-ABADR": true}
+
 // skipProps are never copied: identity and bookkeeping.
 var skipProps = map[string]bool{"VERSION": true, "UID": true, "REV": true, "PRODID": true, "FN": true, "N": true, "CLIENTPIDMAP": true}
 
@@ -347,6 +359,8 @@ func mergeInto(target, other *vCardLines) {
 	for _, l := range other.Lines {
 		switch {
 		case skipProps[l.Name]:
+		case l.Group != "" && groupNotes[l.Name]:
+			// With the line they are about, below.
 		case l.Name == "CATEGORIES":
 			for _, g := range splitEsc(l.Value, ',') {
 				targetGroups = append(targetGroups, g)
@@ -392,6 +406,12 @@ func mergeInto(target, other *vCardLines) {
 				nl.regroup(fresh(l.Group))
 				target.Lines = append(target.Lines, nl)
 			}
+		}
+	}
+	for _, l := range other.Lines {
+		if _, copied := rename[l.Group]; copied && groupNotes[l.Name] {
+			l.regroup(fresh(l.Group))
+			target.Lines = append(target.Lines, l)
 		}
 	}
 	setCategories(target, targetGroups)

@@ -83,7 +83,7 @@ func (s *Service) Authorize(ctx context.Context, r Request) (*Access, error) {
 			return nil, errGone
 		}
 		late = s.now().Sub(time.UnixMilli(g.EndedAt)) > lastSaves
-		g = Grant{FileID: g.FileID, UserID: g.For, Name: g.Name, Write: true}
+		g = Grant{FileID: g.FileID, UserID: g.For, Name: g.Name, Write: true, EndedAt: g.EndedAt}
 	}
 	a, err := s.reach(ctx, set, g)
 	if err != nil {
@@ -103,7 +103,9 @@ func (s *Service) reach(ctx context.Context, set OfficeSettings, g Grant) (*Acce
 		if err != nil && !db.NotFound(err) {
 			return nil, err
 		}
-		if err != nil || row.DisabledAt != nil {
+		// For the last save after an access ended the person is only the
+		// name it is kept in: the owner, when theirs is the account disabled.
+		if err != nil || row.DisabledAt != nil && g.EndedAt == 0 {
 			return nil, errToken
 		}
 		a.Person = &row
@@ -226,18 +228,18 @@ func (s *Service) mayUse(ctx context.Context, set OfficeSettings, userID int64) 
 }
 
 // inGroups says whether a person belongs to any of ids.
-func (s *Service) inGroups(ctx context.Context, userID int64, ids []int64) bool {
+func (s *Service) inGroups(ctx context.Context, userID int64, ids []int64) (bool, error) {
 	if userID == 0 || len(ids) == 0 {
-		return false
+		return false, nil
 	}
 	gs, err := s.q.GroupsOfUser(ctx, userID)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, g := range gs {
 		if slices.Contains(ids, g.ID) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

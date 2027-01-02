@@ -37,6 +37,6 @@ export function decodeEntities(s: string): string {
   return s.replace(reference, (whole, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
     if (hex) return codePoint(parseInt(hex, 16))
     if (dec) return codePoint(parseInt(dec, 10))
-    return (name && named[name]) ?? whole
+    return name && Object.hasOwn(named, name) ? named[name] : whole
   })
 }

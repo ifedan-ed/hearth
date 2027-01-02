@@ -43,16 +43,14 @@ export function getState() {
 
 export function subscribe(l: () => void) {
   listeners.add(l)
-  return () => {
-    listeners.delete(l)
-  }
+  return () => void listeners.delete(l)
 }
 
 function setState(p: Partial<State>) {
   // The call layer puts itself on the page, once, as it loads.
   if (p.live || p.ringing?.length) void import('./Layer')
   state = { ...state, ...p, version: state.version + 1 }
-  for (const l of listeners) l()
+  listeners.forEach((l) => l())
 }
 
 const me = () => currentBoot()?.user?.id ?? 0

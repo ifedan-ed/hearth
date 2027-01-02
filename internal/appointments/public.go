@@ -150,6 +150,8 @@ type view struct {
 	MailedTo           string
 	Calendars          []link
 	Cancelled, Confirm bool
+	// Over: its time has passed, so nothing about it can change.
+	Over bool
 	// Recorded: the booked meeting may be recorded.
 	Recorded bool
 	// Waits: the booker waits at the link until the owner lets them in.
@@ -309,6 +311,9 @@ func (s *Service) moving(ctx context.Context, r *http.Request, o offer) (*store.
 		b.OwnerID != o.owner.ID || form.Has("moveRevision") && (len(form["moveRevision"]) != 1 || form.Get("moveRevision") != moveRevision(b)) {
 		return nil, "", ErrBookingChanged
 	}
+	if !b.EndsAt.After(s.now()) {
+		return nil, "", ErrOver
+	}
 	return &b, tok, nil
 }
 
@@ -352,7 +357,8 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 	d := s.bookingView(ctx, o, b, v)
 	d.Done = doneWords[r.URL.Query().Get("done")]
 	d.Self, d.ICS, d.CancelURL = v.with(self, nil), self+"/event.ics", v.with(self+"/cancel", nil)
-	d.AskCancel, d.Confirm = v.with(self, url.Values{"cancel": {"1"}}), r.URL.Query().Get("cancel") == "1"
+	d.Over = !b.EndsAt.After(s.now())
+	d.AskCancel, d.Confirm = v.with(self, url.Values{"cancel": {"1"}}), !d.Over && r.URL.Query().Get("cancel") == "1"
 	d.MoveRevision, d.ZonesURL = moveRevision(b), "/p/zones?to="+url.QueryEscape(r.URL.RequestURI())
 	if d.Cancelled {
 		d.Done = "Cancelled"
@@ -367,8 +373,11 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 		if closed {
 			d.Link, d.LinkHost, d.Calendars = "", "", s.webCalendars(o, b, "", "")
 			d.Recorded, d.Waits = false, false
-			d.LinkNote = "The video invitation is closed. You can still cancel this booking."
-		} else if err == nil && o.bookable() && s.canMoveInvitation(ctx, s.q, b, m) {
+			d.LinkNote = "The video invitation is closed."
+			if !d.Over {
+				d.LinkNote += " You can still cancel this booking."
+			}
+		} else if err == nil && !d.Over && o.bookable() && s.canMoveInvitation(ctx, s.q, b, m) {
 			d.Move = v.with("/p/book/"+o.page.Slug, url.Values{"r": {tok}})
 		}
 	}
@@ -489,8 +498,16 @@ func (s *Service) servePoll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, err := s.pim.UserByID(ctx, row.OwnerID)
+	here := false
+	if err == nil {
+		here, err = s.q.TalkMeetingHostEnabled(ctx, row.OwnerID)
+	}
 	if err != nil {
 		s.message(w, r, http.StatusInternalServerError, p.Title, errorText(err))
+		return
+	}
+	if !here { // a disabled account's poll is closed, as its booking page is
+		s.message(w, r, http.StatusNotFound, "Not found", "This poll does not exist.")
 		return
 	}
 	v := visitorOf(r, p.Zone)

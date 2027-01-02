@@ -38,6 +38,13 @@ export const columnKinds: { kind: Column['kind']; name: string }[] = [
 // key, with their names.
 export const rowBuiltIns: Record<string, string> = { id: 'ID', created: 'Created', modified: 'Modified', created_by: 'Created by', modified_by: 'Modified by' }
 
+// The conditions of a filter, as its chip and the Filter dialog name them.
+export const filterOps: { op: Filter['op']; name: string }[] = [
+  { op: 'eq', name: 'is' }, { op: 'ne', name: 'is not' }, { op: 'contains', name: 'contains' },
+  { op: 'lt', name: 'is less than' }, { op: 'gt', name: 'is more than' }, { op: 'le', name: 'is at most' }, { op: 'ge', name: 'is at least' },
+  { op: 'empty', name: 'is empty' }, { op: 'notempty', name: 'is not empty' },
+]
+
 // ------------------------------------------------------------------ app --
 
 export type Table = Schemas['Table']
@@ -87,6 +94,7 @@ export const tapi = {
     api<Page>('GET', `/tables/${id}/rows?${params(a, { offset: at.after ? undefined : at.offset, after: at.after, limit: at.limit })}`),
   summary: (id: number, a: Ask, summary?: Record<string, string>) =>
     api<Summary>('GET', `/tables/${id}/summary?${params(a, { summary: summary ? JSON.stringify(summary) : undefined })}`),
+  row: (id: number, row: number) => api<Row>('GET', `/tables/${id}/rows/${row}`),
   add: (id: number, rows: Record<string, unknown>[]) => api<{ rows: Row[] }>('POST', `/tables/${id}/rows`, { rows }).then((r) => r.rows),
   patch: (id: number, changes: RowChange[]) => api<{ rows: Row[] }>('PATCH', `/tables/${id}/rows`, { changes }).then((r) => r.rows),
   removeRows: (id: number, ids: number[]) => api('POST', `/tables/${id}/rows/delete`, { ids }),
@@ -96,9 +104,25 @@ export const tapi = {
   removeView: (id: number, view: number) => api('DELETE', `/tables/${id}/views/${view}`),
   removeColumn: (id: number, col: number) => api('DELETE', `/tables/${id}/columns/${col}`),
   grants: (id: number) => api<{ grants: Schemas['Grant'][] }>('GET', `/tables/${id}/permissions`).then((r) => r.grants),
-  setGrants: (id: number, grants: Schemas['Grant'][]) =>
-    api<{ grants: Schemas['Grant'][] }>('PUT', `/tables/${id}/permissions`, { grants }).then((r) => r.grants),
+  setGrants: (id: number, grants: Schemas['Grant'][], before: Schemas['Grant'][]) =>
+    api<{ grants: Schemas['Grant'][] }>('PUT', `/tables/${id}/permissions`, { grants, before }).then((r) => r.grants),
 }
+
+// The most rows one request writes (internal/tables MaxBatch); more go in
+// several.
+export const MOST = 1000
+
+// filled is a filter with what its fields show: Yes/No shows Yes before it
+// is touched.
+export function filled(w: Where, columns: Column[]): Where {
+  return { ...w, filters: w.filters.map((f) => !f.value && f.op !== 'empty' && f.op !== 'notempty' && columns.find((c) => c.key === f.column)?.kind === 'boolean'
+    ? { ...f, value: 'true' } : f) }
+}
+
+// isPerson is whether a column's values are people: a Person column's, and
+// the built-in Created by and Modified by.
+export const isPerson = (key: string, columns: Column[]) =>
+  key in rowBuiltIns ? key.endsWith('_by') : columns.find((c) => c.key === key)?.kind === 'person'
 
 // viewEdit is a view as the server takes it back (to save a change).
 export function viewEdit(v: View): ViewEdit {

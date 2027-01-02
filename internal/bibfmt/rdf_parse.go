@@ -31,11 +31,14 @@ var rdfPrefixes = map[string]string{
 	"http://www.w3.org/2006/vcard/ns#":               "vcard2",
 }
 
-func qname(n xml.Name) string {
+// qname is a name with its prefix, or with its whole namespace when that
+// is not one of rdfPrefixes: declared once, it is then repeated by every
+// element that uses it.
+func (g *rdfGraph) qname(n xml.Name) string {
 	if p, ok := rdfPrefixes[n.Space]; ok {
 		return p + ":" + n.Local
 	}
-	if n.Space == "" {
+	if n.Space == "" || !g.b.repeat(len(n.Space)) {
 		return n.Local
 	}
 	return n.Space + n.Local
@@ -60,8 +63,9 @@ type rdfProp struct {
 }
 
 // rdfGraph is the parsed file: nodes by id, and the top-level ones in
-// the order written.
+// the order written, each once.
 type rdfGraph struct {
+	b     *builder
 	byID  map[string]*rdfNode
 	order []*rdfNode
 	blank int
@@ -70,7 +74,8 @@ type rdfGraph struct {
 // parseRDF reads the whole file into a graph. Literal text is bounded by
 // the field limit; nesting by the XML reader.
 func parseRDF(x *xmlReader, b *builder) (*rdfGraph, error) {
-	g := &rdfGraph{byID: map[string]*rdfNode{}}
+	g := &rdfGraph{b: b, byID: map[string]*rdfNode{}}
+	listed := map[*rdfNode]bool{}
 	inRoot := false
 	for {
 		tok, err := x.token()
@@ -79,7 +84,7 @@ func parseRDF(x *xmlReader, b *builder) (*rdfGraph, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if !inRoot && qname(t.Name) == "rdf:RDF" {
+			if !inRoot && g.qname(t.Name) == "rdf:RDF" {
 				inRoot = true
 				continue
 			}
@@ -90,9 +95,13 @@ func parseRDF(x *xmlReader, b *builder) (*rdfGraph, error) {
 			if err != nil {
 				return g, err
 			}
-			g.order = append(g.order, n)
+			// A resource written in several places is one node.
+			if !listed[n] {
+				listed[n] = true
+				g.order = append(g.order, n)
+			}
 		case xml.EndElement:
-			if qname(t.Name) == "rdf:RDF" {
+			if g.qname(t.Name) == "rdf:RDF" {
 				return g, nil
 			}
 		}
@@ -102,11 +111,11 @@ func parseRDF(x *xmlReader, b *builder) (*rdfGraph, error) {
 // node reads a node element whose start tag was just read.
 func (g *rdfGraph) node(x *xmlReader, b *builder, start xml.StartElement) (*rdfNode, error) {
 	n := &rdfNode{}
-	if typ := qname(start.Name); typ != "rdf:Description" {
+	if typ := g.qname(start.Name); typ != "rdf:Description" {
 		n.typ = typ
 	}
 	for _, a := range start.Attr {
-		switch qname(a.Name) {
+		switch name := g.qname(a.Name); name {
 		case "rdf:about":
 			n.id = a.Value
 		case "rdf:ID":
@@ -114,8 +123,8 @@ func (g *rdfGraph) node(x *xmlReader, b *builder, start xml.StartElement) (*rdfN
 		case "rdf:nodeID":
 			n.id = "_:" + a.Value
 		default:
-			if a.Name.Space != "" && a.Name.Space != "xmlns" && !strings.HasPrefix(qname(a.Name), "rdf:") {
-				n.props = append(n.props, rdfProp{pred: qname(a.Name), lit: a.Value})
+			if a.Name.Space != "" && a.Name.Space != "xmlns" && !strings.HasPrefix(name, "rdf:") {
+				n.props = append(n.props, rdfProp{pred: name, lit: a.Value})
 			}
 		}
 	}
@@ -159,11 +168,11 @@ func (g *rdfGraph) register(n *rdfNode) *rdfNode {
 
 // property reads a property element whose start tag was just read.
 func (g *rdfGraph) property(x *xmlReader, b *builder, start xml.StartElement) (rdfProp, error) {
-	p := rdfProp{pred: qname(start.Name)}
+	p := rdfProp{pred: g.qname(start.Name)}
 	resourceParse := false
 	var attrProps []rdfProp
 	for _, a := range start.Attr {
-		switch qname(a.Name) {
+		switch name := g.qname(a.Name); name {
 		case "rdf:resource":
 			p.ref = a.Value
 		case "rdf:nodeID":
@@ -171,8 +180,8 @@ func (g *rdfGraph) property(x *xmlReader, b *builder, start xml.StartElement) (r
 		case "rdf:parseType":
 			resourceParse = a.Value == "Resource"
 		default:
-			if a.Name.Space != "" && a.Name.Space != "xmlns" && !strings.HasPrefix(qname(a.Name), "rdf:") {
-				attrProps = append(attrProps, rdfProp{pred: qname(a.Name), lit: a.Value})
+			if a.Name.Space != "" && a.Name.Space != "xmlns" && !strings.HasPrefix(name, "rdf:") {
+				attrProps = append(attrProps, rdfProp{pred: name, lit: a.Value})
 			}
 		}
 	}
@@ -227,6 +236,24 @@ func (g *rdfGraph) resolve(p rdfProp) *rdfNode {
 		return g.byID[p.ref]
 	}
 	return nil
+}
+
+// follow is resolve for a reader that takes what the node holds: any
+// number of items may point at one node, so each time counts as its text
+// repeated (builder.repeat), and past the bound there is no node.
+func (g *rdfGraph) follow(p rdfProp) *rdfNode {
+	n := g.resolve(p)
+	if n == nil || g.b.repeats < 0 {
+		return nil
+	}
+	size := 16
+	for _, q := range n.props {
+		size += 16 + len(q.lit) + len(q.ref)
+	}
+	if !g.b.repeat(size) {
+		return nil
+	}
+	return n
 }
 
 // first is the first literal of pred on n.

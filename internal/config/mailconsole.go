@@ -29,6 +29,10 @@ type MailConsole struct {
 	// private key (PEM, PKCS #8: `openssl genpkey -algorithm ed25519`).
 	// The mail server is given the matching public key.
 	Key ed25519.PrivateKey
+	// OnHearthsHost: the settings are complete, but MAIL_CONSOLE_URL is
+	// another port of Hearth's own host, so the console stays off
+	// (internal/app says so in the log).
+	OnHearthsHost bool
 }
 
 // On says whether the console signs in through Hearth.
@@ -74,14 +78,19 @@ func (r *reader) mailConsole(hearth *url.URL) MailConsole {
 		r.fail("MAIL_CONSOLE_ACCOUNT must be the mail server admin account's address, like admin@example.org")
 	}
 
-	// The gate's cookie and Hearth's own must never share a host.
-	if m.URL != nil && hearth != nil && m.URL.Host == hearth.Host {
-		r.fail("MAIL_CONSOLE_URL is Hearth's own address; the console has a host of its own")
+	// The gate's cookie and Hearth's own must never share a host, and
+	// cookies know no ports. Another port was allowed once: a server set up
+	// so starts, without the console.
+	if m.URL != nil && hearth != nil {
+		if m.URL.Host == hearth.Host {
+			r.fail("MAIL_CONSOLE_URL is Hearth's own address; the console has a host of its own")
+		}
+		m.OnHearthsHost = strings.EqualFold(strings.TrimSuffix(m.URL.Hostname(), "."), strings.TrimSuffix(hearth.Hostname(), "."))
 	}
 
 	m.Key = r.ed25519Key("MAIL_CONSOLE_SIGNING_KEY_FILE")
-	if m.Key == nil {
-		// Failed above with its reason; Off, not half on.
+	if m.Key == nil || m.OnHearthsHost {
+		// Off, not half on.
 		m.URL = nil
 	}
 	return m

@@ -77,6 +77,9 @@ type jobPayload struct {
 	IdentityID string     `json:"identityId,omitempty"`
 	RemindAt   *time.Time `json:"remindAt,omitempty"`
 	Subject    string     `json:"subject,omitempty"`
+	// Again: an arrived cancellation found nothing to cancel, and this is
+	// its second look (itipArrived).
+	Again bool `json:"again,omitempty"`
 	// Rule is a save rule's id (mail_save_rules).
 	Rule int64 `json:"rule,omitempty"`
 }
@@ -353,7 +356,7 @@ func (s *Service) RegisterJobs() {
 	s.jobs.Register(jobs.Kind{Name: jobSentHistory, Handler: handle(s.sentHistory), Lane: sentHistoryLane, MaxAttempts: 8, Timeout: 2 * time.Minute, Forget: true})
 	// A rule's copies: a few retries for a mail server or store that is
 	// briefly away; saveParts skips what an earlier try saved.
-	s.jobs.Register(jobs.Kind{Name: jobSaveRule, Handler: handle(s.saveDue), MaxAttempts: 5, Timeout: 15 * time.Minute})
+	s.jobs.Register(jobs.Kind{Name: jobSaveRule, Handler: handle(s.saveDue), MaxAttempts: 5, Timeout: 15 * time.Minute, OnFail: s.saveFailed})
 	s.jobs.Register(jobs.Kind{Name: jobSend, Handler: handle(s.sendDue), MaxAttempts: jobs.MailAttempts,
 		OnFail: func(ctx context.Context, raw json.RawMessage, err error) {
 			var p jobPayload
@@ -387,7 +390,8 @@ func (s *Service) notify(ctx context.Context, a MailAccount, subject, emailID st
 
 // roleIDs maps roles to mailbox ids. Snoozed and Scheduled may be plain
 // folders of those names on servers that do not know the roles (the web
-// app makes them so, mail/mailboxes.ts).
+// app makes them so, mail/mailboxes.ts), at the top or under the Inbox,
+// where some servers keep every folder.
 func roleIDs(list []jmap.Mailbox) map[string]string {
 	out := map[string]string{}
 	for _, m := range list {
@@ -395,11 +399,13 @@ func roleIDs(list []jmap.Mailbox) map[string]string {
 			out[m.Role] = m.ID
 		}
 	}
-	for _, m := range list {
-		n := strings.ToLower(m.Name)
-		if m.Role == "" && m.ParentID == "" && (n == "snoozed" || n == "scheduled") {
-			if _, ok := out[n]; !ok {
-				out[n] = m.ID
+	for _, parent := range []string{"", out["inbox"]} {
+		for _, m := range list {
+			n := strings.ToLower(m.Name)
+			if m.Role == "" && m.ParentID == parent && (n == "snoozed" || n == "scheduled") {
+				if _, ok := out[n]; !ok {
+					out[n] = m.ID
+				}
 			}
 		}
 	}
@@ -529,11 +535,12 @@ func (s *Service) remindDue(ctx context.Context, a MailAccount, p jobPayload) er
 
 // sendDue submits a scheduled message: from Scheduled into Sent once the
 // server accepted it. A message no longer in Scheduled (taken back to
-// Drafts, deleted) is not sent.
+// Drafts, deleted) is not sent; when the folder itself is gone (renamed in
+// another mail program) the person is told.
 func (s *Service) sendDue(ctx context.Context, a MailAccount, p jobPayload) error {
 	r, _, err := s.run(ctx, a,
 		jmap.Call("Mailbox/get", map[string]any{"properties": mailboxProps}, "m"),
-		jmap.Call("Email/get", map[string]any{"ids": []string{p.EmailID}, "properties": []string{"id", "mailboxIds", "messageId"}}, "e"))
+		jmap.Call("Email/get", map[string]any{"ids": []string{p.EmailID}, "properties": []string{"id", "mailboxIds", "keywords", "messageId"}}, "e"))
 	if err != nil {
 		return err
 	}
@@ -546,6 +553,9 @@ func (s *Service) sendDue(ctx context.Context, a MailAccount, p jobPayload) erro
 		return err
 	}
 	roles := roleIDs(boxes.List)
+	if len(got.List) > 0 && roles["scheduled"] == "" && got.List[0].Keywords["$draft"] {
+		return jobs.Permanent(errors.New("this mailbox has no Scheduled folder any more"))
+	}
 	if len(got.List) == 0 || !got.List[0].MailboxIDs[roles["scheduled"]] {
 		return nil
 	}

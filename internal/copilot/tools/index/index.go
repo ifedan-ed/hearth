@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hearth/internal/copilot/tool"
 	filesvc "hearth/internal/files"
@@ -242,7 +243,9 @@ func clip(s string) string {
 	}
 	cut := strings.LastIndex(s[:passageChars], " ")
 	if cut < passageChars/2 {
-		cut = passageChars
+		// No space there (Chinese, Japanese, Thai): between characters.
+		for cut = passageChars; !utf8.RuneStart(s[cut]); cut-- {
+		}
 	}
 	return s[:cut] + " …"
 }

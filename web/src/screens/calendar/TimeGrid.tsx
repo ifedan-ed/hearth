@@ -95,7 +95,8 @@ export function TimeGrid({ ctx, first, count, events, phone }: { ctx: Ctx; first
         continue
       }
       for (let i = 0; i < days.length; i++) {
-        if (e <= starts[i] || s >= starts[i + 1] || (e === s && s === starts[i + 1])) continue
+        // (One of no length at midnight is in the day it begins.)
+        if ((e <= starts[i] && s !== starts[i]) || s >= starts[i + 1]) continue
         const sm = s <= starts[i] ? 0 : minutesOf(s, ctx.tz)
         const em = e >= starts[i + 1] ? 1440 : minutesOf(e, ctx.tz)
         perDay[i].push({ item: o, start: sm, end: Math.max(em, sm) })

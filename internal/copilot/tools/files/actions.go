@@ -585,7 +585,7 @@ func (m module) sharing(ctx context.Context, c *tool.Call) (filesvc.Node, []shar
 		if !ok {
 			return n, nil, nil, tool.Refuse("expires is a day, YYYY-MM-DD")
 		}
-		end := day.Add(24*time.Hour - time.Second)
+		end := tool.DayEnd(day).Add(59 * time.Second)
 		if end.Before(time.Now()) {
 			return n, nil, nil, tool.Refuse("expires is in the past")
 		}

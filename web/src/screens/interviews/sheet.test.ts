@@ -50,3 +50,17 @@ it('tries again after a lost connection, and not after a refusal', async () => {
   await vi.advanceTimersByTimeAsync(10_000)
   expect(send).toHaveBeenCalledTimes(3)
 })
+
+it('knows what has not reached the server yet, also while it is sent', async () => {
+  let fail = () => {}
+  const send = vi.fn(async (d: Draft) => view(d)).mockImplementationOnce(() => new Promise((_, no) => { fail = () => no(new TypeError('Failed to fetch')) }))
+  const k = new Keeper('/s', send)
+  k.put(draft('a'), 0)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(k.waiting?.notes).toBe('a')
+  fail()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(k.waiting?.notes).toBe('a')
+  await vi.advanceTimersByTimeAsync(3100)
+  expect(k.waiting).toBeNull()
+})

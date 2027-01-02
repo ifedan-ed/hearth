@@ -212,7 +212,7 @@ func (s *Service) SendFar(ctx context.Context, p Person, room int64, body []byte
 	if err != nil {
 		return Sent{}, err
 	}
-	payload, err := hostFiles(ctx, q, room, farOut(pl.Payload, s.addressHere(u.Username)))
+	payload, err := s.hostFiles(ctx, q, p.ID, room, f, farOut(pl.Payload, s.addressHere(u.Username)))
 	if err != nil {
 		return Sent{}, err
 	}
@@ -906,6 +906,36 @@ func (s *Service) reachOne(ctx context.Context, room int64, server string) error
 // retrySoon is when a server that did not take a chat's news is tried again.
 const retrySoon = 10 * time.Second
 
+// noChat says whether an answer is a Hearth's own word that it does not
+// have a chat. A proxy whose Hearth is being restarted may answer 404 too.
+func noChat(status int, answer []byte) bool {
+	var no struct {
+		Code string `json:"code"`
+	}
+	return status == http.StatusNotFound && json.Unmarshal(answer, &no) == nil && no.Code == ErrNoRoom.Code
+}
+
+// dropEmpty ends sending a group to a server nobody of which is in it any
+// more, and says whether it did. Such a server says itself that the group
+// is gone there; what it is sent does not hang on that.
+func (s *Service) dropEmpty(ctx context.Context, room int64, server string) (gone bool, err error) {
+	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		// Under the room's lock nobody of theirs is added meanwhile.
+		if _, err := q.TalkRoomForUpdate(ctx, room); err != nil {
+			return orNoRoomIfMissing(err)
+		}
+		there, err := q.TalkFarMembersOf(ctx, store.TalkFarMembersOfParams{RoomID: room, Server: server})
+		if gone = err == nil && len(there) == 0; !gone {
+			return err
+		}
+		if err := q.TalkDropFollower(ctx, store.TalkDropFollowerParams{RoomID: room, Server: server}); err != nil {
+			return err
+		}
+		return q.TalkNotFar(ctx, room)
+	})
+	return gone, err
+}
+
 // bring sends a server all it lacks of a chat numbered here.
 func (s *Service) bring(ctx context.Context, room int64, server string) error {
 	q := store.New(s.d.Pool)
@@ -928,11 +958,11 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 		status, data, err := s.d.Servers.Post(ctx, ocm.CloudID{Server: server}.BaseURL(), "/talk/update", u)
 		var has farHas
 		switch {
-		case err == nil && status == http.StatusNotFound:
+		case err == nil && noChat(status, data):
 			return s.leftFar(ctx, room, server)
 		case err != nil:
 			err = errors.Join(ErrAway, err)
-		case status >= http.StatusBadGateway && status <= http.StatusGatewayTimeout:
+		case status == http.StatusNotFound || status >= http.StatusBadGateway && status <= http.StatusGatewayTimeout:
 			// Its proxy is there, its Hearth is not.
 			err = fmt.Errorf("%w: answered %d", ErrAway, status)
 		case status != http.StatusOK:
@@ -951,6 +981,11 @@ func (s *Service) bring(ctx context.Context, room int64, server string) error {
 				})
 			}
 			return errors.Join(err, q.TalkFollowerAway(ctx, store.TalkFollowerAwayParams(key)))
+		}
+		if u.Group != nil {
+			if gone, err := s.dropEmpty(ctx, room, server); err != nil || gone {
+				return err
+			}
 		}
 		if err := s.keysThere(ctx, r, has.Gen); err != nil {
 			return err

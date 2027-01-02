@@ -283,7 +283,9 @@ test('set up a vault, every kind of item, generator, search, trash', async ({ pa
   await expect(page.getByRole('tab', { name: 'Passphrase' })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('tab', { name: 'Password' }).click()
   await expect(page.getByLabel('Generated')).toHaveText(/.{20}/)
-  await page.getByLabel('Length').last().fill('32')
+  // Typed a digit at a time, as a person does.
+  await page.getByLabel('Length').last().fill('')
+  await page.getByLabel('Length').last().pressSequentially('32')
   await expect(page.getByLabel('Generated')).toHaveText(/^.{32}$/)
   await page.getByLabel('!@#$%^&*').uncheck()
   await expect(page.getByLabel('Generated')).toHaveText(/^[A-Za-z0-9]{32}$/)
@@ -861,6 +863,10 @@ test('sharing through an organisation between two people', async ({ page, browse
   await page.getByLabel('Name', { exact: true }).fill('Fake family router')
   await page.getByLabel('User name', { exact: true }).fill('family')
   await page.getByLabel('Password', { exact: true }).fill('Family-Fake-Pa55')
+  await page.getByRole('button', { name: 'Add field' }).click()
+  await page.getByLabel('Field 1 name').fill('Door code')
+  await page.getByLabel('Field 1 value').fill('Fake-Door-4711')
+  await page.getByLabel('Field 1 kind').selectOption({ label: 'Hidden' })
   await save(page)
   await expect(page.getByRole('article', { name: 'Fake family router' }).getByText('Fake family › Shared')).toBeVisible()
 
@@ -870,9 +876,17 @@ test('sharing through an organisation between two people', async ({ page, browse
   await bpage.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake family router/ }).click()
   const seen = bpage.getByRole('article', { name: 'Fake family router' })
   await expect(seen.getByText('family', { exact: true })).toBeVisible()
-  await expect(seen.getByText('Hidden by the organisation')).toBeVisible()
+  await expect(seen.getByText('Hidden by the organisation')).toHaveCount(2)
+  await expect(seen.getByText('Door code')).toBeVisible()
+  await expect(seen.getByText('Fake-Door-4711')).toHaveCount(0)
   await expect(seen.getByRole('button', { name: 'Edit' })).toHaveCount(0)
   await shot(bpage, info, 'passwords-shared-view')
+  // The editor's address shows the same view.
+  const item = new URL(bpage.url()).pathname
+  await bpage.goto(item.replace('/item/', '/edit/'))
+  await expect(seen.getByText('Hidden by the organisation')).toHaveCount(2)
+  await expect(bpage.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+  await bpage.goto(item)
 
   // Ada lets her edit; Bea now sees the password.
   await (await navOf(page)).getByRole('link', { name: /^Fake family/ }).click()
@@ -884,6 +898,39 @@ test('sharing through an organisation between two people', async ({ page, browse
   await bpage.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake family router/ }).click()
   await seen.getByRole('button', { name: 'Show password' }).click()
   await expect(seen.getByText('Family-Fake-Pa55')).toBeVisible()
+
+  // An editor with changes asks before a link takes its place.
+  if (!isPhone(info)) {
+    await seen.getByRole('button', { name: 'Edit' }).click()
+    const user = bpage.getByLabel('User name', { exact: true })
+    await user.fill('not saved yet')
+    await bpage.getByRole('link', { name: /^Favourites/ }).click()
+    const sure = bpage.getByRole('dialog').filter({ hasText: 'Discard your changes to this item?' })
+    await sure.getByRole('button', { name: 'Cancel' }).click()
+    await expect(user).toHaveValue('not saved yet')
+    await bpage.getByRole('link', { name: /^Favourites/ }).click()
+    await sure.getByRole('button', { name: 'Discard' }).click()
+    await expect(bpage).toHaveURL(/\/passwords\/favourites$/)
+  }
+
+  // A User sees the collections, not the members, and can leave.
+  await (await navOf(bpage)).getByRole('link', { name: /^Fake family/ }).click()
+  await expect(bpage.locator('.pw-members').getByText('Shared', { exact: true })).toBeVisible()
+  await expect(bpage.getByRole('tab', { name: 'Members' })).toHaveCount(0)
+  await expect(bpage.getByText('The password server did not answer')).toHaveCount(0)
+  await bpage.getByRole('button', { name: 'Leave organisation' }).click()
+  await bpage.getByRole('dialog').getByRole('button', { name: 'Leave organisation' }).click()
+  await expect(bpage).toHaveURL(/\/passwords$/)
+  await expect((await navOf(bpage)).getByRole('link', { name: /^Fake family/ })).toHaveCount(0)
+
+  // Its owner deletes it.
+  await (await navOf(page)).getByRole('link', { name: /^Fake family/ }).click()
+  await page.getByRole('button', { name: 'Delete organisation' }).click()
+  const del = page.getByRole('dialog', { name: 'Delete organisation' })
+  await del.getByLabel('Vault password').fill(VAULT_PW)
+  await del.getByRole('button', { name: 'Delete organisation' }).click()
+  await expect(page).toHaveURL(/\/passwords$/)
+  await expect((await navOf(page)).getByRole('link', { name: /^Fake family/ })).toHaveCount(0)
   await bctx.close()
 })
 
@@ -1005,4 +1052,26 @@ test('dark mode', async ({ page }, info) => {
   await (await navOf(page)).getByRole('button', { name: 'Lock' }).click()
   await expect(page.getByRole('heading', { name: 'Passwords is locked' })).toBeVisible()
   await shot(page, info, 'passwords-dark-locked')
+})
+
+test('a vault deleted in a Bitwarden app is set up again', async ({ page }, info) => {
+  test.setTimeout(120_000)
+  const name = await newUserWithVault(page, info, 'pwgone')
+  // Deleted at the vault server, as a Bitwarden app's Delete account does.
+  const vw = process.env.TEST_VAULTWARDEN_URL!
+  const admin = await fetch(`${vw}/admin`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ token: process.env.TEST_VAULTWARDEN_ADMIN_TOKEN! }) })
+  const cookie = admin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  const user = await (await fetch(`${vw}/admin/users/by-mail/${encodeURIComponent(`${name}@vault.hearth.test`)}`, { headers: { cookie } })).json() as { id: string }
+  const gone = await fetch(`${vw}/admin/users/${user.id}/delete`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  expect(gone.status).toBe(200)
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Set up Passwords' })).toBeVisible()
+  await expect(page.getByText('Your old vault was deleted in a Bitwarden app.')).toBeVisible()
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth - document.scrollingElement!.clientWidth)).toBeLessThanOrEqual(0)
+  await shot(page, info, 'passwords-deleted-elsewhere')
+  await page.getByLabel('Vault password', { exact: true }).fill(VAULT_PW)
+  await page.getByLabel('Repeat the vault password').fill(VAULT_PW)
+  await page.getByRole('button', { name: 'Create vault' }).click()
+  await expect(page.getByRole('heading', { name: 'All items', level: 1 })).toBeVisible({ timeout: 30_000 })
 })

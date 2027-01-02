@@ -62,9 +62,10 @@ func (s *Service) rotate(ctx context.Context, c *store.ConferenceConnection, cfg
 	write, cancel := checkpoint(ctx)
 	defer cancel()
 	if err != nil {
-		if errors.Is(err, conferenceapi.ErrRateLimited) {
-			// A definite rejection did not rotate the credential. Leave
-			// the provider's requested backoff available to the scheduler.
+		if errors.Is(err, conferenceapi.ErrRateLimited) || errors.Is(err, conferenceapi.ErrNotDispatched) {
+			// A definite rejection, or a request that never left, did not
+			// rotate the credential. Leave the provider's requested backoff
+			// available to the scheduler.
 			if release := s.transition(write, c, ready); release != nil {
 				return release
 			}

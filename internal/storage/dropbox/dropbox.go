@@ -295,6 +295,9 @@ func (o *ops) Create(ctx context.Context, p string, r io.Reader, size int64) err
 		cursor := map[string]any{"session_id": s.ID, "offset": offset}
 		endpoint, arg := "files/upload_session/append_v2", map[string]any{"cursor": cursor, "close": false}
 		last := rerr != nil
+		if last && size >= 0 && offset+int64(n) != size {
+			return io.ErrUnexpectedEOF // as above: a part is not the file
+		}
 		if last {
 			endpoint, arg = "files/upload_session/finish", map[string]any{"cursor": cursor, "commit": commit}
 		}

@@ -17,7 +17,7 @@ import { keepForMail, returnFromMail } from '../../lib/signinReturn'
 import { useUsable } from '../../lib/usable'
 import * as webauthn from '../../lib/webauthn'
 import { dropSignup, heldSignup, keepSignup, readToken } from './flow'
-import { Btn, Notice, Secret, Sent, Text, type Frame } from './parts'
+import { Again, Btn, Notice, Secret, Sent, Text, type Frame } from './parts'
 
 const usernamePattern = '[A-Za-z0-9][A-Za-z0-9._@\\-]*'
 
@@ -160,11 +160,12 @@ export function ConfirmForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boo
 }
 
 // Gone is a link that cannot be used, with the way to the sign-in page.
-function Gone({ Frame, title, error }: { Frame: Frame; title: string; error: unknown }) {
+function Gone({ Frame, title, error, again }: { Frame: Frame; title: string; error: unknown; again?: () => void }) {
   return (
     <Frame title={title}>
       <div className="sx-form">
         <Notice error={error} />
+        {again && <Again error={error} onClick={again} />}
         <Btn kind="quiet" onClick={() => location.assign('/')}>Sign in</Btn>
       </div>
     </Frame>
@@ -182,12 +183,15 @@ export function ResetForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   useUsable(info !== null || gone !== null)
-  useEffect(() => {
-    if (!token) {
-      setGone(new ApiError(404, 'reset_gone', 'This link can no longer be used'))
-      return
-    }
+  const open = () => {
+    setGone(null)
     api<Schemas['ResetOpened']>('POST', '/auth/reset/open', { token }).then(setInfo, setGone)
+  }
+  useEffect(() => {
+    if (token) open()
+    else setGone(new ApiError(404, 'reset_gone', 'This link can no longer be used'))
+    // Once per link.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
 
   const submit = async (e: FormEvent) => {
@@ -208,7 +212,7 @@ export function ResetForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot)
   }
 
   const title = info?.first ? 'Set password' : 'New password'
-  if (gone) return <Gone Frame={Frame} title="New password" error={gone} />
+  if (gone) return <Gone Frame={Frame} title="New password" error={gone} again={open} />
   if (!info) return <Frame title="New password"><div className="sx-form" aria-busy="true" /></Frame>
   return (
     <Frame title={title}>

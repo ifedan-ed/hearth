@@ -101,7 +101,8 @@ export function reloadOnce(now = Date.now(), load: () => void = whenBack): boole
 // never a proxy's error). An answer at once is the load of what the
 // person just asked for (a screen opened from the header's search box,
 // which keeps the focus: search-states.spec), so it goes then; once the
-// page has had to wait, never from under a field in use since.
+// page has had to wait, never from under a field in use since, nor what
+// is not saved yet or a call (holdPage).
 // (wait above its first 500 ms: the page has waited.)
 let wait = 500
 export function whenBack() {
@@ -110,7 +111,7 @@ export function whenBack() {
   // internal/web sends the page as no-store. Not yet: thrown, and asked
   // again.)
   fetch(location.href).then((r) => {
-    if (!r.ok || (wait > 500 && typing())) throw 0
+    if (!r.ok || (wait > 500 && inUse())) throw 0
     location.replace(marked(true))
   }).catch(() => setTimeout(whenBack, (wait = Math.min(wait * 2, 15e3))))
 }
@@ -187,6 +188,7 @@ export function holdPage(busy: () => boolean, ask = false): () => void {
 // typing: a field is in use (a message being written, a search). Text
 // a screen has not saved is gone with the page.
 const typing = () => !!document.activeElement?.matches('input,textarea,[contenteditable]')
+const inUse = () => typing() || [...holds].some((busy) => busy())
 
 // takeNavigation is asked by the router at every move to another address
 // of the app: when a newer build is deployed and nothing holds the page,
@@ -200,8 +202,7 @@ export function takeNavigation(to: string, load = (to: string) => location.assig
   // router's own pushState refuses. "//host" and "/\host" are another
   // site's, and a browser drops tabs and line ends before it reads one.
   if (!/^\/(?![/\\])[^\t\n\r]*$/.test(to)) return false
-  if (!newer || reloading || typing()) return false
-  for (const busy of holds) if (busy()) return false
+  if (!newer || reloading || inUse()) return false
   reloading = true
   load(to)
   return true

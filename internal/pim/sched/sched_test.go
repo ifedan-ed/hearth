@@ -374,6 +374,101 @@ func TestInvitationRound(t *testing.T) {
 	}
 }
 
+// Guests who answer at the same moment are all heard.
+func TestAnswersTogether(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada")
+	adaCal := e.personal(ada)
+	names := []string{"bob", "cleo", "dora", "emil", "finn"}
+	var guests []pim.User
+	var mails []string
+	for _, n := range names {
+		guests = append(guests, e.user(n))
+		mails = append(mails, n+"@example.org")
+	}
+	if err := e.put(ada, adaCal, "m.ics", event("20271201T090000Z", "Planning", mails...)); err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		u    pim.User
+		c    pim.Collection
+		uri  string
+		data []byte
+	}
+	var answers []answer
+	for i, u := range guests {
+		c := e.personal(u)
+		copies, err := e.p.CopiesOf(e.ctx, u.ID, "meet-1")
+		if err != nil || len(copies) != 1 {
+			t.Fatalf("%s: %v %v", names[i], copies, err)
+		}
+		cal := e.get(u, c, copies[0].URI)
+		attendee(cal, mails[i]).Params.Set("PARTSTAT", "ACCEPTED")
+		data, err := pim.EncodeICS(cal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answers = append(answers, answer{u, c, copies[0].URI, data})
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, a := range answers {
+		wg.Go(func() {
+			<-start
+			if _, _, err := e.p.PutObject(e.ctx, a.u, a.c, a.uri, a.data, pim.Put{Origin: "dav"}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	cal := e.get(ada, adaCal, "m.ics")
+	for _, m := range mails {
+		if s := attendee(cal, m).Params.Get("PARTSTAT"); s != "ACCEPTED" {
+			t.Errorf("%s is shown as %s", m, s)
+		}
+	}
+	if n := len(e.notes.list()); n < 2*len(mails) { // an invitation and an answer each
+		t.Errorf("%d notifications", n)
+	}
+}
+
+// A guest taken out of one day of a series no longer has that day, also
+// after the organizer's next change; the others keep it.
+func TestTakenOutOfOneOccurrence(t *testing.T) {
+	e := newEnv(t)
+	ada, bob, cleo := e.user("ada"), e.user("bob"), e.user("cleo")
+	adaCal := e.personal(ada)
+	series := func(title string) string {
+		return strings.Replace(event("20271201T090000Z", title, "bob@example.org", "cleo@example.org"), "DURATION", "RRULE:FREQ=DAILY;COUNT=3\nDURATION", 1)
+	}
+	if err := e.put(ada, adaCal, "m.ics", series("Planning")); err != nil {
+		t.Fatal(err)
+	}
+	one := strings.Replace(event("20271202T090000Z", "Planning", "cleo@example.org"), "DURATION", "RECURRENCE-ID:20271202T090000Z\nDURATION", 1)
+	one = one[strings.Index(one, "BEGIN:VEVENT"):]
+	for _, title := range []string{"Planning", "Planning again"} {
+		if err := e.put(ada, adaCal, "m.ics", strings.Replace(series(title), "END:VCALENDAR\n", one, 1)); err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range []struct {
+			u    pim.User
+			days int
+		}{{bob, 2}, {cleo, 3}} {
+			copies, err := e.p.CopiesOf(e.ctx, g.u.ID, "meet-1")
+			if err != nil || len(copies) != 1 {
+				t.Fatalf("%v %v", copies, err)
+			}
+			cal := e.get(g.u, e.personal(g.u), copies[0].URI)
+			from := time.Date(2027, 11, 30, 0, 0, 0, 0, time.UTC)
+			occs, err := pim.OccurrencesIn(cal, time.UTC, from, from.AddDate(0, 0, 10), 10)
+			if err != nil || len(occs) != g.days {
+				t.Errorf("%s: %s has %d days, want %d (%v)", title, g.u.Username, len(occs), g.days, err)
+			}
+		}
+	}
+}
+
 // Someone elsewhere answers through the link in their mail: a page first
 // (mail scanners open links), the answer only on the button.
 func TestAnswerLink(t *testing.T) {
@@ -511,12 +606,13 @@ func TestReminderOnTime(t *testing.T) {
 	}
 	ada, _ := p.UserByID(ctx, u.ID)
 	cal, _ := p.DefaultCalendar(ctx, ada)
+	lagos, _ := time.LoadLocation("Africa/Lagos")
 	var lates []time.Duration
 	for i := 0; i < 3; i++ {
 		start := time.Now().UTC().Truncate(time.Second).Add(time.Duration(4+i) * time.Second)
 		fire := start.Add(-2 * time.Second)
-		data := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:r" + string(rune('0'+i)) + "\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:" +
-			start.Format("20060102T150405Z") + "\r\nDURATION:PT30M\r\nSUMMARY:Call " + string(rune('A'+i)) +
+		data := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:r" + string(rune('0'+i)) + "\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=Africa/Lagos:" +
+			start.In(lagos).Format("20060102T150405") + "\r\nDURATION:PT30M\r\nSUMMARY:Call " + string(rune('A'+i)) +
 			"\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT2S\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 		if _, _, err := p.PutObject(ctx, ada, cal, "r"+string(rune('0'+i))+".ics", []byte(data), pim.Put{Origin: "web"}); err != nil {
 			t.Fatal(err)
@@ -533,7 +629,8 @@ func TestReminderOnTime(t *testing.T) {
 		if late < -50*time.Millisecond || late > time.Second {
 			t.Fatalf("reminder %d came %v from its time", i, late)
 		}
-		if !strings.Contains(got[i].subject, "Reminder: Call") {
+		// With no zone picked, the time is the event's own.
+		if !strings.Contains(got[i].subject, "Reminder: Call") || !strings.Contains(got[i].subject, start.In(lagos).Format("15:04")) {
 			t.Fatalf("subject %q", got[i].subject)
 		}
 		lates = append(lates, late)

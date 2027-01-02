@@ -50,7 +50,7 @@ func (s *Service) registerHoldJobs(r *jobs.Runner) {
 		if err := json.Unmarshal(p, &in); err != nil || in.Hold == "" {
 			return jobs.Permanent(errors.New("mailprov: a release without a hold"))
 		}
-		return s.ReleaseMailHold(ctx, in.Hold)
+		return s.releaseUnused(ctx, in.Hold)
 	}})
 	r.Register(jobs.Kind{Name: kindHolds, Every: time.Hour, Timeout: 5 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		return s.PlaceHolds(ctx, 0)
@@ -126,6 +126,17 @@ func without(list, have []string) []string {
 		}
 	}
 	return out
+}
+
+// releaseUnused is the job's release: not of a hold that is in use again.
+// A person held anew while the mail server was away keeps the hold that
+// was to be released, when that job runs first (PlaceHolds finds it by
+// its reference).
+func (s *Service) releaseUnused(ctx context.Context, id string) error {
+	if used, err := store.New(s.d.Pool).MailHoldInUse(ctx, id); err != nil || used {
+		return err
+	}
+	return s.ReleaseMailHold(ctx, id)
 }
 
 // ReleaseMailHold releases a hold on the mail server (the job

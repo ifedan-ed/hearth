@@ -9,6 +9,7 @@ import type { IconName } from '../../../ui/icons'
 import { LineIcon as Icon } from '../../../ui/lineIcons'
 import { Avatar } from '../../../ui/ui'
 import * as live from './live'
+import { bareName } from '../../interviews/names'
 import { guestMark } from './names'
 import './live.css'
 
@@ -47,9 +48,10 @@ export default function LiveView({ full, tools, aside, onTile, onLeave }: { full
   const off = l.phase !== 'in'
   // What the call says above the tiles: the connection being mended
   // first, then the other of a direct call cut off (not hung up: that
-  // ends the call, "Call ended"), then the ring.
+  // ends the call, "Call ended"), then the ring (a meeting, room 0, rings
+  // nobody).
   const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting || l.stalled ? 'Reconnecting'
-    : l.waitingFor ? `Waiting for ${l.waitingFor} to reconnect` : waiting ? 'Calling' : ''
+    : l.waitingFor ? `Waiting for ${l.waitingFor} to reconnect` : waiting && l.room ? 'Calling' : ''
   const phone = handheld()
   // The others' sound goes on whichever view is shown, from the same
   // elements: only the full view had it, and a call made small was silent.
@@ -140,12 +142,12 @@ function TileView({ t, small, onTile }: { t: Tile; small?: boolean; onTile?: OnT
   const poor = !t.screen && (t.p.connectionQuality === ConnectionQuality.Poor || t.p.connectionQuality === ConnectionQuality.Lost)
   return (
     <div className={`call-tile${t.p.isSpeaking && !t.screen ? ' speaking' : ''}${small ? ' small' : ''}`} data-identity={t.p.identity} data-screen={t.screen || undefined}>
-      {video ? <Video track={video} mirror={t.p.isLocal && !t.screen} contain={t.screen || !small} /> : <span className="call-tile-avatar"><Avatar name={t.p.name || name} size={small ? 40 : 72} /></span>}
+      {video ? <Video track={video} mirror={t.p.isLocal && !t.screen} contain={t.screen || !small} /> : <span className="call-tile-avatar"><Avatar name={bareName(t.p.name || name)} size={small ? 40 : 72} /></span>}
       <span className="call-tile-name">
         {t.p.attributes.hand === '1' && <span className="call-hand" aria-label="Hand raised"><Icon name="hand" size={16} /></span>}
         {muted && !t.screen && <Icon name="micOff" size={16} label="Muted" />}
         {poor && <span className="call-poor" role="img" aria-label={t.p.connectionQuality === ConnectionQuality.Lost ? 'Connection lost' : 'Weak connection'} />}
-        {name}{guestMark(t.p.identity)}{t.screen && ': screen'}
+        <span className="call-tile-who">{name}{guestMark(t.p.identity)}{t.screen && ': screen'}</span>
         {t.screen && t.p.getTrackPublication(Track.Source.ScreenShareAudio) && <Icon name="shareSound" size={16} label="With sound" />}
       </span>
       {!t.p.isLocal && !t.screen && onTile?.(Number(t.p.identity), name)}

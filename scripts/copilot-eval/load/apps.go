@@ -112,9 +112,9 @@ func pim(ada *Client, docs []*corpus.Doc) error {
 // equipment register.
 func sitesOf(ada, ben *Client, byOwner map[string][]*corpus.Doc) error {
 	for _, s := range []struct {
-		slug       string
-		owner      *Client
-		adaReads   bool
+		slug        string
+		owner       *Client
+		adaReads    bool
 		hasRegister bool
 	}{{corpus.SiteIntranet, ada, true, true}, {corpus.SiteClinic, ben, true, true}, {corpus.SiteBoard, ben, false, false}} {
 		var site struct {

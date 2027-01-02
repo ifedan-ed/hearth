@@ -230,3 +230,16 @@ test('nothing extra on load; one read per pause in typing', async ({ page, baseU
   expect(lists).toEqual([`/${TOP}/${DEEP[0]}`])
   await page.keyboard.press('Escape')
 })
+
+test('Ctrl+A right after a folder opens selects its files', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info), 'keys are a computer\'s')
+  const name = unique(info, 'fa')
+  await seed(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto(route(`/${TOP}/${DEEP[0]}`))
+  const rows = page.locator('.files-main [data-sel-index]')
+  await expect(rows).toHaveCount(2)
+  await page.keyboard.press('Control+a')
+  await expect(page.locator('.files-main [data-sel-index][aria-selected="true"]')).toHaveCount(2)
+})

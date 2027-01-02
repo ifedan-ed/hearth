@@ -9,6 +9,7 @@ import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { iconOf, isMarkdown, kindOf, parent } from '../files/paths'
 import { isPDF } from '../../modules/pdf'
+import { sortItems } from '../files/sorting'
 import { sendChunks } from '../files/upload'
 import { useRows } from '../../ui/find'
 import { Button, ErrorText, Loading } from '../../ui/ui'
@@ -170,17 +171,25 @@ function size(n: number) {
 function Show({ token, item, name, printAt }: { token: string; item: { path: string; mime: string; preview: boolean; size: number }; name: string; printAt: HTMLElement | null }) {
   const src = contentURL(token, item.path)
   const [text, setText] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const markdown = isMarkdown(name)
   const typst = /\.typ$/i.test(name)
   const isText = (item.mime.startsWith('text/') || markdown || typst) && item.size < 512 * 1024
   useEffect(() => {
+    setText(null)
+    setFailed(false)
     if (!isText) return
-    fetch(src, { credentials: 'same-origin' }).then((r) => r.text()).then(setText).catch(() => setText(''))
+    fetch(src, { credentials: 'same-origin' }).then((r) => {
+      // A refusal's body is not the file (the link ended meanwhile).
+      if (!r.ok) throw new Error(r.statusText)
+      return r.text()
+    }).then(setText).catch(() => setFailed(true))
   }, [src, isText])
   if (isPDF(name, item.mime)) return <div className="public-pdf"><Suspense fallback={<Loading />}><PdfView key={src} url={src} print={{ into: printAt }} /></Suspense></div>
   if (item.mime.startsWith('image/') && item.mime !== 'image/heic') return <img className="pub-media" src={src} alt={name} />
   if (item.mime.startsWith('video/')) return <video className="pub-media" src={src} controls preload="metadata" />
   if (item.mime.startsWith('audio/')) return <audio src={src} controls preload="metadata" />
+  if (isText && failed) return <p className="error-text" role="alert">This file could not be read</p>
   if (isText && markdown && text !== null) return <PublicMarkdown token={token} path={item.path} text={text} />
   if (isText && typst && text !== null) {
     // A file shared on its own reaches nothing beside it.
@@ -234,9 +243,12 @@ function File({ share }: { share: PublicShare }) {
   )
 }
 
+// inOrder: as Files lists a folder, folders first and note 2 before note 10.
+const inOrder = (items: PublicItem[]) => sortItems(items, 'name', true)
+
 function Folder({ share }: { share: PublicShare }) {
   const [path, setPath] = useState('/')
-  const [items, setItems] = useState<PublicItem[]>(share.items)
+  const [items, setItems] = useState<PublicItem[]>(() => inOrder(share.items))
   const [open, setOpen] = useState<PublicItem | null>(null)
   const [editing, setEditing] = useState<PublicItem | null>(null)
   const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
@@ -244,7 +256,7 @@ function Folder({ share }: { share: PublicShare }) {
   const load = async (p: string) => {
     try {
       const r = await api<Schemas['PublicListOutputBody']>('GET', `/public/${encodeURIComponent(share.token)}/list?path=${encodeURIComponent(p)}`)
-      setItems(r.items)
+      setItems(inOrder(r.items))
       setPath(p)
       pages.go(1)
       photos.go(1)
@@ -264,6 +276,10 @@ function Folder({ share }: { share: PublicShare }) {
   const rows = gallery ? items.filter((it) => !pictures.includes(it)) : items
   const pages = useRows(rows, (it) => it.name, 'Search this folder', { own: true, of: path })
   const photos = useRows(pictures, () => '', '', { own: true, of: path })
+  // The folder on screen: an upload that ends reads it again only when it
+  // is still the one it went to.
+  const shown = useRef(path)
+  shown.current = path
   const at = open ? pictures.findIndex((it) => it.path === open.path) : -1
   useEffect(() => {
     if (!open) return
@@ -285,7 +301,7 @@ function Folder({ share }: { share: PublicShare }) {
           ))}
         </nav>
         <div className="pub-actions">
-          {share.canUpload && <Uploader share={share} dir={path} onDone={() => void load(path)} compact />}
+          {share.canUpload && <Uploader share={share} dir={path} onDone={() => { if (shown.current === path) void load(path) }} compact />}
           {!share.hideDownload && (
             <a className="btn" href={`${base(share.token)}/zip?path=${encodeURIComponent(path)}`} download><span>Download all</span></a>
           )}
@@ -379,6 +395,7 @@ function Uploader({ share, dir, onDone, compact }: { share: PublicShare; dir: st
   const [over, setOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const counter = useRef(0)
+  const failed = jobs.filter((j) => j.state === 'failed').length
   const send = async (files: FileList | File[]) => {
     const list = Array.from(files)
     const added = list.map((f) => ({ id: ++counter.current, name: f.name, done: 0, total: f.size, state: 'sending' as const }))
@@ -412,7 +429,7 @@ function Uploader({ share, dir, onDone, compact }: { share: PublicShare; dir: st
       <>
         {picker}
         <button className="btn" onClick={() => input.current?.click()}><Glyph name="upload" size={18} /><span>Upload</span></button>
-        {jobs.length > 0 && <span className="muted pub-progress">{jobs.filter((j) => j.state === 'done').length}/{jobs.length}</span>}
+        {jobs.length > 0 && <span className="muted pub-progress">{jobs.filter((j) => j.state === 'done').length}/{jobs.length}{failed > 0 && `, ${failed} failed`}</span>}
       </>
     )
   }

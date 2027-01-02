@@ -234,6 +234,100 @@ func TestDeckNotifySettings(t *testing.T) {
 	}
 }
 
+// TestDeckImportOthers: a file says what it likes about other people. Only
+// the importer's own comments and cards are put in somebody's name, and a
+// team they are not in is not shared with.
+func TestDeckImportOthers(t *testing.T) {
+	w := newDeckWorld(t)
+	must(t, w.carol.do("POST", "/api/v1/teams", map[string]string{"name": "Crew"}), 201)
+	must(t, w.dan.do("POST", "/api/v1/teams", map[string]string{"name": "Diggers"}), 201)
+	file := `{"version":"1.19.0","boards":[{"id":1,"title":"Plan","owner":"dan","color":"31CC7C","labels":[],
+"acl":[{"participant":{"uid":"Crew","displayname":"Crew","type":7},"type":7,"permissionEdit":true},
+{"participant":{"uid":"Diggers","displayname":"Diggers","type":7},"type":7,"permissionEdit":true}],
+"stacks":[{"id":1,"title":"To do","cards":[{"id":1,"title":"Dig","owner":{"uid":"ann","displayname":"Ann","type":0},
+"comments":[{"message":"I agree","actorId":"ann","actorDisplayName":"Ann","creationDateTime":"2026-12-01T10:00:00+00:00"},
+{"message":"Mine","actorId":"dan","actorDisplayName":"Dan","creationDateTime":"2026-12-01T11:00:00+00:00"}]}]}]}]}`
+	r := must(t, w.dan.do("POST", "/api/v1/deck/import", []byte(file)), 200).body
+	if fmt.Sprint(r["unmatched"]) != "[Crew]" {
+		t.Errorf("unmatched: %v", r["unmatched"])
+	}
+	v := must(t, w.dan.do("GET", fmt.Sprintf("/api/v1/deck/boards/%d", num(t, r["boards"].([]any)[0].(map[string]any), "id")), nil), 200)
+	if acl := v.body["acl"].([]any); len(acl) != 1 || !strings.Contains(fmt.Sprint(acl), "Diggers") {
+		t.Errorf("shared with %v", acl)
+	}
+	card := v.body["cards"].([]any)[0].(map[string]any)
+	if num(t, card, "ownerId") != w.ids["dan"] {
+		t.Errorf("the card is in the name of %v", card["ownerId"])
+	}
+	raw := string(must(t, w.dan.do("GET", fmt.Sprintf("/api/v1/deck/cards/%d/comments", num(t, card, "id")), nil), 200).raw)
+	if !strings.Contains(raw, `"Ann: I agree"`) || strings.Contains(raw, `"name":"ann"`) || !strings.Contains(raw, `"Mine"`) || !strings.Contains(raw, `"name":"dan"`) {
+		t.Errorf("comments: %s", raw)
+	}
+}
+
+// TestDeckMoveLeavesFiles: a card moved to another board leaves off the
+// files of those who cannot read that board, and says how many.
+func TestDeckMoveLeavesFiles(t *testing.T) {
+	w := newDeckWorld(t)
+	for c, name := range map[*client]string{w.dan: "dans.txt", w.ann: "anns.txt"} {
+		must(t, c.do("PUT", "/api/v1/files/content?path=/"+name, []byte(name)), 200)
+		must(t, c.do("POST", fmt.Sprintf("/api/v1/deck/cards/%d/attachments", w.card), map[string]any{"path": "/" + name}), 201)
+	}
+	move := func(stack int64) map[string]any {
+		t.Helper()
+		return must(t, w.dan.do("POST", fmt.Sprintf("/api/v1/deck/cards/%d/move", w.card), map[string]any{"stackId": stack, "after": 0}), 200).body
+	}
+	names := func() string {
+		t.Helper()
+		return string(must(t, w.dan.do("GET", fmt.Sprintf("/api/v1/deck/cards/%d/attachments", w.card), nil), 200).raw)
+	}
+	if r := move(w.doing); r["leftOff"] != nil || !strings.Contains(names(), "anns.txt") {
+		t.Errorf("moved on its own board: %v %s", r["leftOff"], names())
+	}
+	other := num(t, must(t, w.dan.do("POST", "/api/v1/deck/boards", map[string]any{"title": "Other", "color": "0082c9"}), 201).body, "id")
+	stack := num(t, must(t, w.dan.do("POST", fmt.Sprintf("/api/v1/deck/boards/%d/stacks", other), map[string]any{"title": "Inbox"}), 200).body, "id")
+	r := move(stack)
+	if num(t, r, "leftOff") != 1 || num(t, r["cards"].([]any)[0].(map[string]any), "attachments") != 1 {
+		t.Errorf("moved to another board: %v", r)
+	}
+	if got := names(); strings.Contains(got, "anns.txt") || !strings.Contains(got, "dans.txt") {
+		t.Errorf("attached now: %s", got)
+	}
+	// The file itself stays ann's.
+	must(t, w.ann.do("GET", "/api/v1/files/content?path=/anns.txt", nil), 200)
+}
+
+// TestDeckDueGone: the maker of a card who may no longer read its board is
+// not told that it is due.
+func TestDeckDueGone(t *testing.T) {
+	w := newDeckWorld(t)
+	w.e.runJobs()
+	w.share(t, "user", w.ids["eve"], true, false, false)
+	due := time.Now().Add(2 * time.Second).UTC()
+	for c, name := range map[*client]string{w.ann: "By ann", w.eve: "By eve"} {
+		id := w.newCard(t, c, w.todo, name)
+		must(t, c.do("PATCH", fmt.Sprintf("/api/v1/deck/cards/%d", id), map[string]any{"dueAt": due}), 200)
+	}
+	for _, e := range must(t, w.dan.do("GET", fmt.Sprintf("/api/v1/deck/boards/%d", w.board), nil), 200).body["acl"].([]any) {
+		e := e.(map[string]any)
+		if s := e["subject"].(map[string]any); s["kind"] == "user" && num(t, s, "id") == w.ids["ann"] {
+			must(t, w.dan.do("DELETE", fmt.Sprintf("/api/v1/deck/boards/%d/acl/%d", w.board, num(t, e, "id")), nil), 204)
+		}
+	}
+	told := func(c *client, card string) bool {
+		return strings.Contains(string(must(t, c.do("GET", "/api/v1/notifications", nil), 200).raw), card)
+	}
+	for end := time.Now().Add(10 * time.Second); !told(w.eve, "By eve"); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no reminder for a maker who can read the board")
+		}
+	}
+	time.Sleep(500 * time.Millisecond)
+	if told(w.ann, "By ann") {
+		t.Error("someone who left the board was told of its card")
+	}
+}
+
 // TestDeckAttachmentsTravel: export, import and duplicate keep the
 // attachments whose files the person can open in their own Files, and
 // name the ones they cannot; a cover travels with its picture.
@@ -296,4 +390,47 @@ func TestDeckAttachmentsTravel(t *testing.T) {
 	if got, _ := names(w.eve, num(t, obj(r["boards"].([]any)[0]), "id")); got != "plan.txt" {
 		t.Fatalf("by path: %s", got)
 	}
+}
+
+// TestDeckDescriptionVersion: a description written from an earlier
+// version of the card is refused, so nobody's text is written over unseen;
+// the other fields need no version, and a description sent without one
+// (the apps that send none) is taken.
+func TestDeckDescriptionVersion(t *testing.T) {
+	w := newDeckWorld(t)
+	card := fmt.Sprintf("/api/v1/deck/cards/%d", w.card)
+	v := num(t, must(t, w.dan.do("GET", card, nil), 200).body, "version")
+	must(t, w.ann.do("PATCH", card, map[string]any{"description": "Ann's", "version": v}), 200)
+	if r := must(t, w.dan.do("PATCH", card, map[string]any{"description": "Dan's", "version": v}), 409); r.body["code"] != "changed" {
+		t.Fatalf("refused with %s", r.raw)
+	}
+	if got := must(t, w.dan.do("PATCH", card, map[string]any{"title": "Order bulbs", "version": v}), 200).body["description"]; got != "Ann's" {
+		t.Fatalf("the description is %q", got)
+	}
+	now := num(t, must(t, w.dan.do("GET", card, nil), 200).body, "version")
+	must(t, w.dan.do("PATCH", card, map[string]any{"description": "Dan's", "version": now}), 200)
+	if got := must(t, w.ann.do("PATCH", card, map[string]any{"description": "From an old app"}), 200).body["description"]; got != "From an old app" {
+		t.Fatalf("the description is %q", got)
+	}
+}
+
+// TestDeckAssignAfterLeaving: a card keeps being assignable when someone
+// on it has lost the board; they are never put back once taken off.
+func TestDeckAssignAfterLeaving(t *testing.T) {
+	w := newDeckWorld(t)
+	url := fmt.Sprintf("/api/v1/deck/cards/%d/assignees", w.card)
+	who := func(names ...string) map[string]any {
+		out := []map[string]any{}
+		for _, n := range names {
+			out = append(out, map[string]any{"kind": "user", "id": w.ids[n]})
+		}
+		return map[string]any{"assignees": out}
+	}
+	must(t, w.dan.do("PUT", url, who("ann")), 200)
+	must(t, w.ann.do("DELETE", fmt.Sprintf("/api/v1/deck/boards/%d/membership", w.board), nil), 204)
+	if got := must(t, w.dan.do("PUT", url, who("ann", "dan")), 200).body["assignees"].([]any); len(got) != 2 {
+		t.Fatalf("assigned: %v", got)
+	}
+	must(t, w.dan.do("PUT", url, who("dan")), 200)
+	must(t, w.dan.do("PUT", url, who("dan", "ann")), 422)
 }

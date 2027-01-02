@@ -14,7 +14,6 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 	gomessage "github.com/emersion/go-message"
-	"github.com/emersion/go-message/charset"
 )
 
 var defaultEmailProps = []string{"id", "blobId", "threadId", "mailboxIds", "keywords", "size", "receivedAt", "messageId",
@@ -95,17 +94,20 @@ func (c *Conn) emailGet(ctx context.Context, _ *exchange, raw json.RawMessage) (
 		list = append(list, found{r, f, m})
 		byFolder[f] = append(byFolder[f], m)
 	}
-	parsedBy := map[string]*parsed{}
+	threads := c.threadsNow()
+	whole := map[string]any{} // the answers that needed the message itself
 	if needBody {
 		for f, msgs := range byFolder {
-			raws, err := c.fetchRaw(ctx, f, msgs)
-			if err != nil {
-				return reply{}, err
-			}
-			for uid, b := range raws {
-				p, err := parseMessage(b)
-				if err == nil {
-					parsedBy[emailRef{f.id, f.uidValidity, uid}.id()] = p
+			for _, batch := range batches(msgs) {
+				raws, err := c.fetchRaw(ctx, f, batch)
+				if err != nil {
+					return reply{}, err
+				}
+				for _, m := range batch {
+					if b := raws[m.uid]; b != nil {
+						id := emailRef{f.id, f.uidValidity, m.uid}.id()
+						whole[id] = c.emailObject(id, f, m, parseMessage(b), threads, props, args)
+					}
 				}
 			}
 		}
@@ -116,13 +118,33 @@ func (c *Conn) emailGet(ctx context.Context, _ *exchange, raw json.RawMessage) (
 			}
 		}
 	}
-	threads := c.threadsNow()
 	out := []any{}
 	for _, it := range list {
 		id := it.ref.id()
-		out = append(out, c.emailObject(id, it.f, it.m, parsedBy[id], threads, props, args))
+		if o, ok := whole[id]; ok {
+			out = append(out, o)
+		} else {
+			out = append(out, c.emailObject(id, it.f, it.m, nil, threads, props, args))
+		}
 	}
 	return reply{name: "Email/get", args: map[string]any{"accountId": c.account, "state": stateString(c.tag, c.acct.seq), "list": out, "notFound": notFound}}, nil
+}
+
+// batchBytes is about how much mail is read at once: the files of fifty
+// messages together could be more than the process has memory for.
+const batchBytes = 20 << 20
+
+// batches splits msgs into runs of batchBytes at most, or one message.
+func batches(msgs []*message) [][]*message {
+	var out [][]*message
+	from, size := 0, int64(0)
+	for i, m := range msgs {
+		if size += m.size; i > from && size > batchBytes {
+			out = append(out, msgs[from:i])
+			from, size = i, m.size
+		}
+	}
+	return append(out, msgs[from:])
 }
 
 // emailObject builds one Email with the asked properties.
@@ -135,7 +157,8 @@ func (c *Conn) emailObject(id string, f *folder, m *message, p *parsed, threads 
 		if m.preview == nil {
 			pv := ""
 			if len(text) > 0 {
-				pv = previewOf(string(text[0].data), text[0].typ == "text/html")
+				s, _ := text[0].text()
+				pv = previewOf(s, text[0].typ == "text/html")
 			}
 			m.preview = &pv
 		}
@@ -443,13 +466,9 @@ func decodePartial(data []byte, enc, cs string) string {
 	case "quoted-printable":
 		r = quotedprintable.NewReader(r)
 	}
-	if cs != "" && cs != "utf-8" && cs != "us-ascii" {
-		if cr, err := charset.Reader(cs, r); err == nil {
-			r = cr
-		}
-	}
 	b, _ := io.ReadAll(r)
-	return string(bytes.ToValidUTF8(b, []byte("�")))
+	s, _ := toUTF8(b, cs)
+	return s
 }
 
 // rawCache keeps the last whole messages read, so opening a message after

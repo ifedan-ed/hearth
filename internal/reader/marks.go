@@ -133,12 +133,23 @@ func (s *Service) Hub(ctx context.Context, u files.User, q HubQuery) ([]HubMark,
 			return nil, false, err
 		}
 		for i, r := range rows {
-			if i == limit || len(out) == limit {
+			if len(out) == limit {
 				return out, true, nil
 			}
+			if i == limit {
+				break // the page is not full: read on from the last one looked at
+			}
 			before, beforeID = r.CreatedAt, r.ID
-			if !shown[r.FileID] {
+			n, ok := shown[r.FileID]
+			if !ok {
 				continue
+			}
+			// Taken out of the Library, a file has only its own name.
+			if r.Title == "" {
+				r.Title = n.Name
+			}
+			if r.Kind == "" {
+				r.Kind = kindOfFile(n)
 			}
 			m := markOf(store.ReaderMark{ID: r.ID, UserID: r.UserID, FileID: r.FileID, Anchor: r.Anchor, Quote: r.Quote, Note: r.Note, Color: r.Color, Style: r.Style, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
 			out = append(out, HubMark{Mark: m, FileID: r.FileID, Title: r.Title, Kind: r.Kind, Where: s.where(ctx, u, r.FileID, r.Kind, r.Anchor)})
@@ -150,8 +161,8 @@ func (s *Service) Hub(ctx context.Context, u files.User, q HubQuery) ([]HubMark,
 	return out, true, nil
 }
 
-// readable says which of the rows' files the person can still read.
-func (s *Service) readable(ctx context.Context, u files.User, rows []store.ListAllReaderMarksRow) (map[int64]bool, error) {
+// readable is those of the rows' files the person can still read.
+func (s *Service) readable(ctx context.Context, u files.User, rows []store.ListAllReaderMarksRow) (map[int64]files.Node, error) {
 	ids := []int64{}
 	for _, r := range rows {
 		if !slices.Contains(ids, r.FileID) {
@@ -162,9 +173,11 @@ func (s *Service) readable(ctx context.Context, u files.User, rows []store.ListA
 	if err != nil {
 		return nil, err
 	}
-	ok := map[int64]bool{}
+	ok := map[int64]files.Node{}
 	for _, n := range nodes {
-		ok[n.ID] = !n.IsDir && n.Perm.Has(files.PermRead)
+		if !n.IsDir && n.Perm.Has(files.PermRead) {
+			ok[n.ID] = n
+		}
 	}
 	return ok, nil
 }

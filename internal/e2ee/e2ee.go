@@ -162,15 +162,11 @@ func (s *Identities) Put(ctx context.Context, uid int64, id Identity, replace bo
 		return Identity{}, ErrBadIdentity
 	}
 	id.Fingerprint = fp
-	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		if _, err := q.CryptIdentity(ctx, uid); err == nil && !replace {
-			return ErrHasIdentity
-		} else if err != nil && !db.NotFound(err) {
-			return err
-		}
-		return q.PutCryptIdentity(ctx, store.PutCryptIdentityParams{UserID: uid, PublicBundle: id.Public, Fingerprint: fp,
-			SealedPrivate: id.SealedPrivate, PassWrap: id.PassWrap, RecoveryWrap: id.RecoveryWrap})
-	})
+	n, err := store.New(s.pool).PutCryptIdentity(ctx, store.PutCryptIdentityParams{UserID: uid, PublicBundle: id.Public, Fingerprint: fp,
+		SealedPrivate: id.SealedPrivate, PassWrap: id.PassWrap, RecoveryWrap: id.RecoveryWrap, Replace: replace})
+	if err == nil && n == 0 {
+		err = ErrHasIdentity
+	}
 	return id, err
 }
 

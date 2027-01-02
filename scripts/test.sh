@@ -92,7 +92,7 @@ cleanup() {
   declare -F ext_down >/dev/null && ext_down
   true
 }
-$keep || trap cleanup EXIT
+trap cleanup EXIT
 
 # The mail server's image first, before any service starts: a missing or
 # unlabelled Hearth Mail image stops the run here, not after five
@@ -249,6 +249,8 @@ if $keep; then
   # Dovecot ones, and their browser tests skipped without a word.
   for v in "${!MAIL_TEST_@}"; do printf 'export %s=%q\n' "$v" "${!v}"; done
   echo "# remove with: docker rm -f $pg $kv $s3 $vw $qd $mailc; rm -rf $maild $chkey"
+  # Everything started: it stays. A start that failed is cleaned up.
+  trap - EXIT
   exit 0
 fi
 

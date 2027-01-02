@@ -30,6 +30,7 @@ import { adoptServerSignatures, reloadSignatures } from './signatures'
 const DEBOUNCE_MS = 150
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 let started = false
+let lists = false
 let stopLive: (() => void) | null = null
 
 /**
@@ -86,7 +87,6 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   await Promise.all(live.filter((a) => !firstScreens[a.id]).map((a) => loadAccount(a)))
   if (!preloaded) await openHome(initial.view === 'all' ? null : initial.view || null)
   state.booted = true
-  follow()
   startIndexStatus()
   // Group mailboxes' folders and counts: now that the view is on screen.
   void loadGroups()
@@ -139,8 +139,20 @@ async function loadAccount(a: MailAccount) {
   }
 }
 
-/** Listen to Hearth's event stream for this screen's accounts. */
-function follow() {
+/**
+ * Listen to Hearth's event stream for this screen's accounts, from each
+ * time the screen is opened until it is left (teardown). `again`: it was
+ * left before, and what happened meanwhile was not heard: looked at now.
+ */
+export function follow(again: boolean) {
+  if (again) nudgeAll()
+  if (!lists) {
+    // The list of mailboxes and the signatures change seldom: followed for
+    // as long as the page lives, with the screen left too.
+    lists = true
+    on('mail.accounts', () => void reloadAccounts())
+    on('mail.signatures', () => void reloadSignatures().catch(() => undefined))
+  }
   if (started) return
   started = true
   const offs = [
@@ -150,8 +162,6 @@ function follow() {
       const a = account(String(d.account))
       if (a) a.unread = d.unread
     }),
-    on('mail.accounts', () => void reloadAccounts()),
-    on('mail.signatures', () => void reloadSignatures().catch(() => undefined)),
     // A reconnected stream may have missed events: look at everything.
     on('hello', () => nudgeAll()),
   ]

@@ -1,0 +1,5 @@
+/* The people found under a Person field (columns.tsx), in Tables and Spaces. */
+.space-picks { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 220px; overflow: auto; }
+.space-picks button { width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; color: var(--text); }
+.space-picks button:hover, .space-picks button:focus-visible { background: var(--surface-2); }
+.tv-filter:has(.space-picks) { align-items: start; }

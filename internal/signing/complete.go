@@ -11,6 +11,8 @@ import (
 	"context"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"hearth/internal/db/store"
 	"hearth/internal/files"
 )
@@ -23,7 +25,7 @@ func (s *Service) complete(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if r.Status == "completed" && r.RecordSha256 != "" && r.ResultPath != "" {
+	if r.Status == "completed" && r.RecordSha256 != "" && r.CertificatePath != "" {
 		return nil
 	}
 	d, err := s.q.SignRequestDoc(ctx, id)
@@ -33,7 +35,7 @@ func (s *Service) complete(ctx context.Context, id int64) error {
 	archive := s.archiving(ctx)
 	final := d.Doc
 	if r.Status != "completed" {
-		if final, err = s.markCompleted(ctx, id, d, archive); err != nil {
+		if final, err = s.markCompleted(ctx, id, d, archive); err != nil || final == nil {
 			return err
 		}
 	}
@@ -44,22 +46,22 @@ func (s *Service) complete(ctx context.Context, id int64) error {
 			return err
 		}
 		record = rec.Record
-	} else {
-		if record, err = s.sealRecord(ctx, id); err != nil {
+	} else if record, err = s.sealRecord(ctx, id); err != nil {
+		return err
+	}
+	// When to renew the archive timestamps; none on a document completed
+	// before the instance archived.
+	if _, unstamped := lastTimestamp(final); archive && r.ArchiveDue == nil && unstamped == nil {
+		due, err := s.nextRenewal(final, record)
+		if err != nil {
 			return err
 		}
-		if archive {
-			due, err := s.nextRenewal(final, record)
-			if err != nil {
-				return err
-			}
-			if err := s.q.SetSignRequestArchive(ctx, store.SetSignRequestArchiveParams{ID: id, Archive: true, ArchiveDue: &due}); err != nil {
-				return err
-			}
+		if err := s.q.SetSignRequestArchive(ctx, store.SetSignRequestArchiveParams{ID: id, Archive: true, ArchiveDue: &due}); err != nil {
+			return err
 		}
 	}
-	if r.ResultPath != "" {
-		// Copies saved and everyone told on an earlier run.
+	if r.CertificatePath != "" {
+		// Everyone told and the sender's copies saved on an earlier run.
 		return nil
 	}
 	return s.deliver(ctx, r, final, record)
@@ -67,7 +69,9 @@ func (s *Service) complete(ctx context.Context, id int64) error {
 
 // markCompleted adds the validation data (and an archive timestamp when
 // archiving) and marks the request completed, in one transaction with
-// its trail event; it returns the completed document.
+// its trail event; it returns the completed document, or none when the
+// request changed meanwhile (cancelled, or a signer added): what changed
+// it finishes it in its turn.
 func (s *Service) markCompleted(ctx context.Context, id int64, d store.SignRequestDocRow, archive bool) ([]byte, error) {
 	certs, err := s.q.SignRequestEvidence(ctx, id)
 	if err != nil {
@@ -90,6 +94,17 @@ func (s *Service) markCompleted(ctx context.Context, id int64, d store.SignReque
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
+	now, err := q.GetSignRequestForUpdate(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	signers, err := q.ListSigners(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if now.Status != "active" || now.DocSha256 != d.DocSha256 || !everyoneSigned(signers) {
+		return nil, nil
+	}
 	if err := q.SetSignRequestDoc(ctx, store.SetSignRequestDocParams{ID: id, Doc: final, DocSha256: finalSum, Certs: [][]byte{}}); err != nil {
 		return nil, err
 	}
@@ -102,12 +117,69 @@ func (s *Service) markCompleted(ctx context.Context, id int64, d store.SignReque
 	return final, tx.Commit(ctx)
 }
 
-// deliver saves the copies for the sender and the signers with Hearth
-// accounts and tells everyone (notify.go).
+// deliver tells the signers and the sender (notify.go) and saves their
+// copies in their Hearth files. The signers come first: theirs do not wait
+// for room in the sender's files. Run again, it goes on with whoever the
+// trail names no copy for, and with the sender's copy still missing.
 func (s *Service) deliver(ctx context.Context, r store.GetSignRequestRow, final, record []byte) error {
 	id := r.ID
+	signers, err := s.q.ListSigners(ctx, id)
+	if err != nil {
+		return err
+	}
+	events, err := s.q.ListSignEvents(ctx, id)
+	if err != nil {
+		return err
+	}
+	// partly: a signer's files took the document and not the certificate.
+	const partly = "; the signing certificate is not saved yet"
+	has, half := map[int64]bool{}, map[int64]bool{}
+	for _, e := range events {
+		if e.SignerID != nil && (e.Kind == evCopySaved || e.Kind == evCopySent) {
+			if strings.HasSuffix(e.Detail, partly) {
+				half[*e.SignerID] = true
+			} else {
+				has[*e.SignerID] = true
+			}
+		}
+	}
+	signed, certificate := copyName(r.Name, " (signed).pdf"), copyName(r.Name, " (signing certificate).pdf")
+	for _, sg := range signers {
+		if has[sg.ID] {
+			continue
+		}
+		s.tellSigner(ctx, id, sg, "completed")
+		if sg.UserID == nil || *sg.UserID == r.OwnerID {
+			continue
+		}
+		u, err := s.userByID(ctx, *sg.UserID)
+		if err != nil {
+			continue
+		}
+		var saved []string
+		if !half[sg.ID] {
+			p, err := s.writeNew(ctx, u.files(), "/", signed, final)
+			if err != nil {
+				s.d.Log.WarnContext(ctx, "signing: copy for a signer not saved", "request", id, "err", err)
+				continue
+			}
+			saved = append(saved, p)
+		}
+		more := ""
+		if p, err := s.writeNew(ctx, u.files(), "/", certificate, record); err == nil {
+			saved = append(saved, p)
+		} else {
+			s.d.Log.WarnContext(ctx, "signing: certificate for a signer not saved", "request", id, "err", err)
+			more = partly
+		}
+		if len(saved) > 0 {
+			sid := sg.ID
+			_ = s.recordEvent(ctx, id, entry{signer: &sid, kind: evCopySaved, actor: "Hearth", detail: "Saved in " + u.Username + "'s files: " + strings.Join(saved, ", ") + more})
+		}
+	}
 	// The sender's copies, beside the document they sent (or at the top of
-	// their files when that folder is gone or read-only).
+	// their files when that folder is gone or read-only), each kept as
+	// saved at once: run again, only the other is made.
 	owner, err := s.userByID(ctx, r.OwnerID)
 	if err != nil {
 		return err
@@ -117,42 +189,40 @@ func (s *Service) deliver(ctx context.Context, r store.GetSignRequestRow, final,
 	if n, err := s.d.Files.Stat(ctx, fu, folder); err != nil || !n.Perm.Has(files.PermCreate) {
 		folder = "/"
 	}
-	resultPath, err := s.writeNew(ctx, fu, folder, r.Name+" (signed).pdf", final)
-	if err != nil {
-		return err
-	}
-	certPath, err := s.writeNew(ctx, fu, folder, r.Name+" (signing certificate).pdf", record)
-	if err != nil {
-		return err
-	}
-	if err := s.q.SetSignRequestResult(ctx, store.SetSignRequestResultParams{ID: id, ResultPath: resultPath, CertificatePath: certPath}); err != nil {
-		return err
-	}
-	if err := s.recordEvent(ctx, id, entry{kind: evCopySaved, actor: "Hearth", detail: "Saved for " + owner.name() + ": " + resultPath + ", " + certPath}); err != nil {
-		return err
-	}
-	signers, err := s.q.ListSigners(ctx, id)
-	if err != nil {
-		return err
-	}
-	for _, sg := range signers {
-		if sg.UserID != nil && *sg.UserID != r.OwnerID {
-			if u, err := s.userByID(ctx, *sg.UserID); err == nil {
-				p1, err1 := s.writeNew(ctx, u.files(), "/", r.Name+" (signed).pdf", final)
-				p2, err2 := s.writeNew(ctx, u.files(), "/", r.Name+" (signing certificate).pdf", record)
-				if err1 != nil || err2 != nil {
-					s.d.Log.WarnContext(ctx, "signing: copy for a signer not saved", "request", id, "err", err1, "err2", err2)
-				} else {
-					sid := sg.ID
-					_ = s.recordEvent(ctx, id, entry{signer: &sid, kind: evCopySaved, actor: "Hearth", detail: "Saved in " + u.Username + "'s files: " + p1 + ", " + p2})
-				}
-			}
+	at := store.SetSignRequestResultParams{ID: id, ResultPath: r.ResultPath}
+	if at.ResultPath == "" {
+		if at.ResultPath, err = s.writeNew(ctx, fu, folder, signed, final); err != nil {
+			return err
 		}
-		s.tellSigner(ctx, id, sg, "completed")
+		if err := s.q.SetSignRequestResult(ctx, at); err != nil {
+			return err
+		}
+	}
+	if at.CertificatePath, err = s.writeNew(ctx, fu, folder, certificate, record); err != nil {
+		return err
+	}
+	if err := s.q.SetSignRequestResult(ctx, at); err != nil {
+		return err
+	}
+	if err := s.recordEvent(ctx, id, entry{kind: evCopySaved, actor: "Hearth", detail: "Saved for " + owner.name() + ": " + at.ResultPath + ", " + at.CertificatePath}); err != nil {
+		return err
 	}
 	s.mailOwner(ctx, id, "completed", 0)
 	s.tellOwner(ctx, id, "completed", "")
 	return nil
+}
+
+// copyName is the file name of a request's copy: the request's name, what
+// no file name may have replaced, and cut so that the whole, with a number
+// writeNew may add, is a name Files takes (250 bytes).
+func copyName(request, suffix string) string {
+	request = strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' || r < 0x20 || r == 0x7f {
+			return '-'
+		}
+		return r
+	}, norm.NFC.String(request))
+	return truncate(request, 250-len(" 999")-len(suffix)) + suffix
 }
 
 // writeNew saves data as a new file named name in folder (a free name).

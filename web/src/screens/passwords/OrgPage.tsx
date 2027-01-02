@@ -39,25 +39,29 @@ export function OrgPage({ vault: v, orgId }: { vault: Vault; orgId: string }) {
   const [members, setMembers] = useState<Member[] | null>(null)
   const [tab, setTab] = useState<'members' | 'collections'>('members')
   const [dialog, setDialog] = useState<null | 'add' | 'rename' | 'delete' | { member: Member } | { collection?: string; name: string }>(null)
-  const load = useAction(async () => setMembers(await v.members(orgId)))
-  useEffect(() => {
-    setMembers(null)
-    void load.run()
-  }, [orgId])
+  const manage = org?.type === ORG_OWNER || org?.type === ORG_ADMIN
+  // Vaultwarden tells a User nothing of the members, and a Manager only
+  // with every collection: they see the collections alone.
+  const load = useAction(async () => {
+    if (manage) setMembers(await v.members(orgId))
+    else if (org?.type === ORG_MANAGER) setMembers(await v.members(orgId).catch(() => null))
+  })
+  const act = useAction(async (f: () => Promise<unknown>) => f())
+  useEffect(() => { void load.run() }, [orgId])
   if (!org) return <NoAccess what="organisation" />
-  const manage = org.type === ORG_OWNER || org.type === ORG_ADMIN
   const colls = v.collections.filter((c) => c.orgId === orgId)
-  const me = members?.find((m) => m.userId === v.userId)
+  const listed = manage || !!members
+  const at = listed ? tab : 'collections'
 
   return (
     <Page title={org.name} action={manage ? <Button icon="pencil" onClick={() => setDialog('rename')}>Rename</Button> : undefined}>
       <div className="pw-page pw-org">
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'members'} onClick={() => setTab('members')}>Members</button>
-          <button role="tab" aria-selected={tab === 'collections'} onClick={() => setTab('collections')}>Collections</button>
+          {listed && <button role="tab" aria-selected={at === 'members'} onClick={() => setTab('members')}>Members</button>}
+          <button role="tab" aria-selected={at === 'collections'} onClick={() => setTab('collections')}>Collections</button>
         </div>
-        <ErrorText error={load.error} />
-        {tab === 'members' && (
+        <ErrorText error={load.error || act.error} />
+        {at === 'members' && (
           <>
             {manage && <div className="pw-org-actions"><Button kind="primary" icon="userPlus" onClick={() => setDialog('add')}>Add people</Button></div>}
             <ul className="pw-members">
@@ -76,7 +80,7 @@ export function OrgPage({ vault: v, orgId }: { vault: Vault; orgId: string }) {
             </ul>
           </>
         )}
-        {tab === 'collections' && (
+        {at === 'collections' && (
           <>
             {manage && <div className="pw-org-actions"><Button kind="primary" icon="plus" onClick={() => setDialog({ name: '' })}>New collection</Button></div>}
             <ul className="pw-members">
@@ -88,20 +92,20 @@ export function OrgPage({ vault: v, orgId }: { vault: Vault; orgId: string }) {
                     <span className="muted pw-member-sub">{v.items.filter((i) => !i.deletedDate && i.collectionIds.includes(c.id)).length} items</span>
                   </div>
                   {manage && <IconButton icon="pencil" label={`Rename ${c.name}`} onClick={() => setDialog({ collection: c.id, name: c.name })} />}
-                  {manage && <IconButton icon="trash" label={`Delete ${c.name}`} onClick={async () => {
+                  {manage && <IconButton icon="trash" label={`Delete ${c.name}`} onClick={() => void act.run(async () => {
                     if (await ask(`"${c.name}" and the items only it holds are deleted for everyone.`, 'Delete collection')) await v.deleteCollection(orgId, c.id)
-                  }} />}
+                  })} />}
                 </li>
               ))}
             </ul>
           </>
         )}
         <div className="pw-danger">
-          {me && me.type !== ORG_OWNER && <Button kind="danger" icon="logout" onClick={async () => {
+          {org.type !== ORG_OWNER && <Button kind="danger" icon="logout" busy={act.busy} onClick={() => void act.run(async () => {
             if (!(await ask(`You lose access to "${org.name}" and its items.`, 'Leave organisation'))) return
             await v.leaveOrg(org)
             navigate('/passwords')
-          }}>Leave organisation</Button>}
+          })}>Leave organisation</Button>}
           {org.type === ORG_OWNER && <Button kind="danger" icon="trash" onClick={() => setDialog('delete')}>Delete organisation</Button>}
         </div>
       </div>
@@ -169,6 +173,7 @@ function AddPeople({ vault: v, orgId, members, close }: { vault: Vault; orgId: s
     return () => clearTimeout(t)
   }, [q])
   const add = (ps: Person[]) => setPicked((cur) => [...cur, ...ps.filter((p) => !cur.some((c) => c.id === p.id) && !inOrg.has(p.email) && p.email !== mine)])
+  const team = useAction(async (id: number) => add((await api<{ people: Person[] }>('GET', `/passwords/teams/${id}`)).people))
   const act = useAction(async () => {
     await v.addMembers(orgId, picked.map((p) => p.email), role, access)
     toast(picked.length === 1 ? 'Added' : `${picked.length} added`)
@@ -193,7 +198,7 @@ function AddPeople({ vault: v, orgId, members, close }: { vault: Vault; orgId: s
         <div className="pw-team-pick">
           <span className="muted">Whole team</span>
           {teams.map((t) => (
-            <Button key={t.id} type="button" kind="ghost" icon="users" onClick={() => void api<{ people: Person[] }>('GET', `/passwords/teams/${t.id}`).then((r) => add(r.people))}>{t.name}</Button>
+            <Button key={t.id} type="button" kind="ghost" icon="users" onClick={() => void team.run(t.id)}>{t.name}</Button>
           ))}
         </div>
       )}
@@ -213,7 +218,7 @@ function AddPeople({ vault: v, orgId, members, close }: { vault: Vault; orgId: s
         </select>
       </div>
       {role !== ORG_OWNER && role !== ORG_ADMIN && <AccessPicker vault={v} orgId={orgId} value={access} onChange={setAccess} />}
-      <ErrorText error={act.error} />
+      <ErrorText error={act.error || team.error} />
       <div className="actions"><Button type="button" onClick={close}>Cancel</Button><Button kind="primary" type="submit" busy={act.busy} disabled={!picked.length}>Add</Button></div>
     </form>
   )

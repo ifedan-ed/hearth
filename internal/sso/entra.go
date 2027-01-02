@@ -125,11 +125,17 @@ func (s *Service) FrontchannelLogout(ctx context.Context, iss, sid string) error
 	if a == nil || a.client == nil || sid == "" || (iss != "" && iss != a.row.Issuer) {
 		return nil // nothing to end; the frame is empty either way
 	}
+	return s.endBySID(ctx, sid, "Front-channel")
+}
+
+// endBySID ends the browser sessions of a provider session when the
+// provider named only that (channel: how it told, for the audit log).
+func (s *Service) endBySID(ctx context.Context, sid, channel string) error {
 	n, err := s.d.Auth.EndSSOSessionsBySID(ctx, sid)
 	if err != nil || n == 0 {
 		return err
 	}
-	return audit.Record(ctx, store.New(s.d.Pool), audit.Actor{Name: "identity provider"}, audit.SSOLogout, audit.Target{Type: "sso", Name: "Front-channel"},
+	return audit.Record(ctx, store.New(s.d.Pool), audit.Actor{Name: "identity provider"}, audit.SSOLogout, audit.Target{Type: "sso", Name: channel},
 		map[string]any{"sessions": n})
 }
 

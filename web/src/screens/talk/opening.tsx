@@ -8,7 +8,7 @@
 // chunk, fetched when something is first opened.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useTitle } from '../../lib/title'
 import { useRegistry } from '../../shell/registry'
@@ -39,7 +39,7 @@ async function shared(c: Card): Promise<Item> {
   const { shares } = await api<{ shares: Schemas['RemoteShare'][] }>('GET', '/shares/remote')
   const mine = Object.values(c.shares ?? {})
   const s = shares.find((x) => x.accepted && x.path && x.owner.toLowerCase() === c.home?.by.toLowerCase() && mine.includes(x.remoteId))
-  if (!s) throw new Error()
+  if (!s) throw new ApiError(404, 'not_found', '')
   return filesApi.stat(s.path!)
 }
 
@@ -59,9 +59,9 @@ function OpenFile({ what, onClose }: { what: { card: Card } | { item: Item }; on
       return
     }
     let live = true
-    ;(c.file ? filesApi.byId(c.file) : shared(c)).then((it) => live && setItem(it), () => {
+    ;(c.file ? filesApi.byId(c.file) : shared(c)).then((it) => live && setItem(it), (e) => {
       if (!live) return
-      toast('Not shared with you')
+      toast(e instanceof ApiError && [403, 404].includes(e.status) ? 'Not shared with you' : 'Not opened')
       onClose()
     })
     return () => {

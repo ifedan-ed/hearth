@@ -29,13 +29,19 @@ type dns struct {
 	answers map[string][]netip.Addr
 	// next answers given from the second lookup of a name on (a name
 	// that rebinds).
-	next  map[string][]netip.Addr
-	calls atomic.Int32
-	seen  map[string]int
+	next map[string][]netip.Addr
+	// failing is how many lookups fail before any is answered.
+	failing int
+	calls   atomic.Int32
+	seen    map[string]int
 }
 
 func (d *dns) lookup(_ context.Context, host string) ([]netip.Addr, error) {
 	d.calls.Add(1)
+	if d.failing > 0 {
+		d.failing--
+		return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+	}
 	if d.seen == nil {
 		d.seen = map[string]int{}
 	}
@@ -46,7 +52,7 @@ func (d *dns) lookup(_ context.Context, host string) ([]netip.Addr, error) {
 	if a, ok := d.answers[host]; ok {
 		return a, nil
 	}
-	return nil, errors.New("no such host")
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 }
 
 func addrs(s ...string) []netip.Addr {
@@ -373,6 +379,12 @@ func TestNamesAndTypes(t *testing.T) {
 			_, _ = io.WriteString(w, png)
 		case "html":
 			_, _ = io.WriteString(w, html)
+		case "readme":
+			_, _ = io.WriteString(w, "<h1 align=\"center\">Hearth</h1>\n\nText.\n")
+		case "mpeg":
+			_, _ = io.WriteString(w, "\xff\xfb\x90\x64\x00\x0f\xf0\x00\x00\x69")
+		case "m4v":
+			_, _ = io.WriteString(w, "\x00\x00\x00\x18ftypM4V \x00\x00\x00\x01M4V isom")
 		case "bompdf":
 			_, _ = io.WriteString(w, "\xef\xbb\xbf"+pdf)
 		default:
@@ -395,6 +407,9 @@ func TestNamesAndTypes(t *testing.T) {
 		{"/notes?ct=application/octet-stream", "notes.txt", "text/plain"},
 		{"/book.txt", "book.txt", "text/plain"},
 		{"/page.html?body=html", "page.html", "text/html"},
+		{"/README.md?body=readme&ct=text/plain", "README.md", "text/html"},
+		{"/song.mp3?body=mpeg&ct=audio/mpeg", "song.mp3", "application/octet-stream"},
+		{"/film.mp4?body=m4v&ct=video/mp4", "film.mp4", "application/octet-stream"},
 		{"/" + strings.Repeat("n", 300) + ".pdf?body=pdf", strings.Repeat("n", 196) + ".pdf", "application/pdf"},
 	} {
 		dl, err := open(f, base+c.path, 1<<20)
@@ -413,6 +428,7 @@ func TestNamesAndTypes(t *testing.T) {
 		{"/article?body=pdf&ct=text/html", "article.pdf", "application/pdf"},
 		{"/article?body=pdf&ct=application/octet-stream", "article.pdf", "application/pdf"},
 		{"/paper.pdf?body=bompdf", "paper.pdf", "application/pdf"},
+		{"/pdf/2301.12345?body=pdf", "2301.12345.pdf", "application/pdf"},
 		{"/photo.jpg?body=png", "photo.png", "image/png"},
 	} {
 		dl, err := open(f, base+c.path, 1<<20)
@@ -426,7 +442,7 @@ func TestNamesAndTypes(t *testing.T) {
 		}
 	}
 	// A web page where a file was asked for says so plainly.
-	for _, p := range []string{"/report.pdf?body=html", "/x?body=html&cd=" + qe(`attachment; filename="sheet.xlsx"`), "/?body=html"} {
+	for _, p := range []string{"/report.pdf?body=html", "/notes.md?body=html&ct=text/html", "/x?body=html&cd=" + qe(`attachment; filename="sheet.xlsx"`), "/?body=html"} {
 		if _, err := open(f, base+p, 1<<20); !errors.Is(err, ErrWebPage) || !strings.HasSuffix(err.Error(), "This link opens a web page, not a file") {
 			t.Errorf("%s: %v", p, err)
 		}

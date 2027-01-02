@@ -351,6 +351,31 @@ func (b *Backend) objectsUnder(ctx context.Context, p string) ([]minio.ObjectInf
 	return out, nil
 }
 
+// LeavesOut implements storage.LeavesOut: a key under the folder with a
+// part that is no name here ("a//b") is never listed.
+func (b *Backend) LeavesOut(ctx context.Context, raw string) (bool, error) {
+	p, err := storage.CleanPath(raw)
+	if err != nil {
+		return false, err
+	}
+	objs, err := b.objectsUnder(ctx, p)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range objs {
+		rel := strings.TrimSuffix(strings.TrimPrefix(o.Key, b.dirKey(p)), "/")
+		if o.Key == b.dirKey(p) {
+			continue
+		}
+		for _, n := range strings.Split(rel, "/") {
+			if !storage.ValidName(n) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // removeKeys deletes keys in batches (DeleteObjects, up to 1000 a request).
 func (b *Backend) removeKeys(ctx context.Context, keys []string) error {
 	ch := make(chan minio.ObjectInfo)

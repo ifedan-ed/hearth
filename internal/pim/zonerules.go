@@ -67,7 +67,7 @@ func zoneByRules(tz *ical.Component) *time.Location {
 		offsets[after] = true
 		if p := sub.Props.Get(ical.PropRecurrenceRule); p != nil {
 			opt, err := rrule.StrToROption(p.Value)
-			if err != nil || opt.Freq != rrule.YEARLY || opt.Interval > 1 {
+			if err != nil || opt.Freq != rrule.YEARLY || opt.Interval > 1 || inTables(opt) != nil {
 				return nil
 			}
 			// From this year: Outlook's rules start in 1601, further back

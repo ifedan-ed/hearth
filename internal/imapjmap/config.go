@@ -13,6 +13,7 @@
 // Shape of the work:
 //   - config.go   what an account is (servers, sign-in, identities)
 //   - conn.go     the Conn: connections, the request loop, the session
+//   - guard.go    what a server may send at most
 //   - request.go  result references and creation ids (RFC 8620 3.7, 5.3)
 //   - ids.go      how mailboxes, emails, threads and blobs are named
 //   - folders.go  Mailbox/get and /set, roles from SPECIAL-USE and names

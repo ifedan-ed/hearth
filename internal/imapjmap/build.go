@@ -275,11 +275,21 @@ func (c *Conn) writeBlobPart(ctx context.Context, w *gomessage.Writer, a partIn)
 	if err != nil {
 		return fmt.Errorf("attachment %s: %w", a.Name, err)
 	}
+	typ, params, _ := mime.ParseMediaType(typ)
 	if a.Type != "" {
 		typ = a.Type
+	} else if typ == "" {
+		typ = "application/octet-stream"
 	}
 	var ah mail.AttachmentHeader
-	ah.SetContentType(typ, nil)
+	// The writer refuses a part that names any other charset: such a text
+	// goes as it is, its charset not named.
+	switch cs := strings.ToLower(params["charset"]); {
+	case strings.HasPrefix(typ, "text/") && (cs == "utf-8" || cs == "us-ascii"):
+		ah.SetContentType(typ, map[string]string{"charset": cs})
+	default:
+		ah.SetContentType(typ, nil)
+	}
 	if a.Name != "" {
 		ah.SetFilename(a.Name)
 	}

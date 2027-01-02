@@ -8,13 +8,14 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
-import { Button, IconButton, toast } from '../../ui/ui'
+import { Button, ErrorText, IconButton, toast } from '../../ui/ui'
 import { dapi, type Card, type CardLinks } from './dapi'
 
 type Found = { id: number; boardId: number; title: string; board: string; stack: string }
 
 export function Links({ card, tick, canEdit }: { card: Card; tick: number; canEdit: boolean }) {
   const [links, setLinks] = useState<CardLinks | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [finding, setFinding] = useState(false)
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Found[]>([])
@@ -23,9 +24,11 @@ export function Links({ card, tick, canEdit }: { card: Card; tick: number; canEd
     const n = ++latest.current
     try {
       const l = await dapi.links(card.id)
-      if (n === latest.current) setLinks(l)
-    } catch {
-      if (n === latest.current) setLinks({ cards: [], hidden: 0 })
+      if (n !== latest.current) return
+      setLinks(l)
+      setError(null)
+    } catch (e) {
+      if (n === latest.current) setError(e)
     }
   }
   // Nothing to ask for while the card has no links (most cards).
@@ -59,6 +62,7 @@ export function Links({ card, tick, canEdit }: { card: Card; tick: number; canEd
   const list = links?.cards ?? []
   return (
     <div className="deck-links">
+      <ErrorText error={error} />
       {list.length > 0 && (
         <ul className="deck-link-list" aria-label="Linked cards">
           {list.map((l) => (

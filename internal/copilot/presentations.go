@@ -30,6 +30,7 @@ import (
 	"hearth/internal/slides/draw"
 	"hearth/internal/slides/layout"
 	"hearth/internal/slides/poster"
+	"hearth/internal/slides/postercompose"
 	"hearth/internal/slides/pptx"
 	slideprompt "hearth/internal/slides/prompt"
 	"hearth/internal/slides/spec"
@@ -378,6 +379,74 @@ func (s *Service) MakePresentation(ctx context.Context, raw json.RawMessage) err
 	return nil
 }
 
+// PresentationFailed hears that a presentation's, a report's or an
+// infographic's job failed for good (its time ran out or its file could
+// not be written, each time it was tried): what is still being made is
+// marked failed, what was written of it kept, and the person's tabs are
+// told, so its card ends in words instead of waiting for ever.
+func (s *Service) PresentationFailed(ctx context.Context, raw json.RawMessage, _ error) {
+	var p presentationJob
+	if json.Unmarshal(raw, &p) != nil {
+		return
+	}
+	row, err := s.q.GetCopilotPresentation(ctx, p.ID)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && row.Status != "building" {
+		return
+	}
+	if err == nil {
+		err = s.failPresentation(ctx, row)
+	}
+	if err != nil && s.log != nil {
+		s.log.ErrorContext(ctx, "copilot: presentation not marked failed", "presentation", p.ID, "err", err)
+	}
+}
+
+// failPresentation marks a row still being made as failed, with the state
+// its job had kept.
+func (s *Service) failPresentation(ctx context.Context, row store.CopilotPresentation) error {
+	const why = " could not be made: the server could not finish it. Ask for it again."
+	// end keeps the state and tells the tabs.
+	end := func(title string, st any, tell func()) error {
+		if title == "" {
+			title = row.Title
+		}
+		out, err := json.Marshal(st)
+		if err != nil {
+			return err
+		}
+		if err := s.q.FinishCopilotPresentation(ctx, store.FinishCopilotPresentationParams{ID: row.ID, Status: "failed", Title: title, State: out}); err != nil {
+			return err
+		}
+		row.Status = "failed"
+		tell()
+		return nil
+	}
+	switch row.Kind {
+	case "report":
+		var st reportcompose.State
+		if err := s.live(ctx, row.ID, &st); err != nil {
+			return err
+		}
+		st.Status, st.Error = reportcompose.StatusFailed, "The report"+why
+		return end(st.Title, st, func() { s.tellReport(ctx, row, st) })
+	case "infographic":
+		var st postercompose.State
+		if err := s.live(ctx, row.ID, &st); err != nil {
+			return err
+		}
+		var req presentationRequest
+		_ = json.Unmarshal(row.Request, &req) // only for the card's shape
+		st.Status, st.Error = postercompose.StatusFailed, "The infographic"+why
+		return end(st.Head.Title, st, func() { s.tellInfographic(ctx, row, req, st) })
+	}
+	st, err := s.liveState(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	st.Status, st.Error = compose.StatusFailed, "The presentation"+why
+	return end(st.Title, st, func() { s.tell(ctx, row, st) })
+}
+
 // writePresentation lays out every slide and writes the .pptx, with its
 // pictures whole.
 func (s *Service) writePresentation(ctx context.Context, row store.CopilotPresentation, req presentationRequest, st compose.State) ([]byte, error) {
@@ -521,6 +590,14 @@ type SlideTimes struct {
 	Done       int64 `json:"done,omitempty"`
 }
 
+// slideVersion names a slide's picture by what is drawn on it: another
+// picture, text or theme is another version.
+func slideVersion(drawn any, theme string) string {
+	raw, _ := json.Marshal(drawn)
+	sum := sha256.Sum256(append(raw, theme...))
+	return hex.EncodeToString(sum[:6])
+}
+
 // presentationView is the card's view of row in state st.
 func presentationView(row store.CopilotPresentation, st compose.State) PresentationView {
 	status := row.Status
@@ -548,16 +625,14 @@ func presentationView(row store.CopilotPresentation, st compose.State) Presentat
 		if written[i] {
 			// The slide as drawn, its picture and theme with it: a new
 			// picture or look is a new version the card fetches.
-			raw, _ := json.Marshal(deck.Slides[i])
-			sum := sha256.Sum256(append(raw, row.Theme...))
-			state.Version = hex.EncodeToString(sum[:6])
+			state.Version = slideVersion(deck.Slides[i], row.Theme)
 			state.Notes = sl.Spec.Notes
 		}
 		v.Slides = append(v.Slides, state)
 	}
 	if status == "done" {
-		if len(layout.Cited(st.Deck(req.job(row.Theme)))) > 0 {
-			v.Slides = append(v.Slides, SlideState{Ready: true, Sources: true, Version: "sources"})
+		if cited := layout.Cited(st.Deck(req.job(row.Theme))); len(cited) > 0 {
+			v.Slides = append(v.Slides, SlideState{Ready: true, Sources: true, Version: slideVersion([]any{cited, title, len(st.Slides)}, row.Theme)})
 		}
 	}
 	return v

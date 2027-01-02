@@ -49,6 +49,8 @@ type Props = {
   name?: (it: Shown) => string
   // open the viewer at photo i.
   onOpen: (i: number) => void
+  // The library is an older one: its parent reads it again.
+  onStale?: () => void
   sel: SelectionApi<number>
   // Tells the parent the layout: scrolling a photo into view (the
   // viewer's, when it closes; the keyboard's) and where an arrow key goes.
@@ -56,7 +58,7 @@ type Props = {
   stepRef?: { current: ((i: number, key: string) => number) | null }
 }
 
-export function Timeline({ lib, head = cachedDayLabel, name, onOpen, sel, scrollToRef, stepRef }: Props) {
+export function Timeline({ lib, head = cachedDayLabel, name, onOpen, onStale, sel, scrollToRef, stepRef }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [view, setView] = useState({ top: 0, height: 0 })
@@ -148,16 +150,25 @@ export function Timeline({ lib, head = cachedDayLabel, name, onOpen, sel, scroll
   }
 
   // Fetch the windows the tiles near the screen need, once movement
-  // slows.
+  // slows; one that did not come, again after a moment.
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
     if (fast || end <= first) return
     let live = true
     // One fetch brings many photos: each is waited for once.
     const wants = new Set<Promise<unknown>>()
     for (let i = first; i < end; i++) if (!lib.window(i)) wants.add(lib.load(i))
-    for (const p of wants) p.then((w) => { if (live && w) setTick((t) => t + 1) }, () => {})
-    return () => { live = false }
-  }, [lib, first, end, fast])
+    let t: number | undefined
+    for (const p of wants) p.then((w) => {
+      if (!live) return
+      if (w) setTick((t) => t + 1)
+      else if (w === null) onStale?.()
+    }, () => {
+      if (live) t ??= window.setTimeout(() => setRetry((n) => n + 1), 3000)
+    })
+    return () => { live = false; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lib, first, end, fast, retry])
 
   useUsable(lay !== null)
 
@@ -254,7 +265,7 @@ const Tile = memo(function Tile({ i, x, y, w, h, id, src, hash, flags, duration,
       tabIndex={focused ? 0 : -1} style={{ transform: `translate(${x}px,${y}px)`, width: w, height: h }}>
       <div className="ph-pic" style={bg}>
         {id !== 0 && !fast && (
-          <img ref={letGo} src={src} alt="" decoding="async" fetchPriority={near ? 'high' : 'low'} draggable={false}
+          <img key={src} ref={letGo} src={src} alt="" decoding="async" fetchPriority={near ? 'high' : 'low'} draggable={false}
             onLoad={(e) => { onLoaded(id); (e.target as HTMLImageElement).classList.add('in') }}
             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
         )}
@@ -270,7 +281,7 @@ const Tile = memo(function Tile({ i, x, y, w, h, id, src, hash, flags, duration,
 function Marks({ flags, duration }: { flags: number; duration: number }) {
   return (
     <>
-      {flags & F.video ? <span className="ph-mark ph-duration"><Icon name="play" size={14} />{clock(duration)}</span> : null}
+      {flags & F.video ? <span className="ph-mark ph-duration"><Icon name="play" size={14} />{duration > 0 && clock(duration)}</span> : null}
       {flags & F.live ? <span className="ph-mark ph-live" title="Live Photo">LIVE</span> : null}
       {flags & F.raw ? <span className="ph-mark ph-raw" title="RAW and JPEG">RAW</span> : null}
       {flags & F.favourite ? <span className="ph-fav"><Icon name="starFilled" size={16} /></span> : null}
@@ -289,9 +300,15 @@ function labelOf(flags: number, day: number): string {
 }
 
 // Day names are asked for every tile on every frame; formatting a date is
-// not free, so each day's name is made once.
+// not free, so each day's name is made once; Today and Yesterday are other
+// days after midnight.
 const dayNames = new Map<number, string>()
+let midnight = 0
 function cachedDayLabel(day: number): string {
+  if (Date.now() >= midnight) {
+    dayNames.clear()
+    midnight = new Date().setHours(24, 0, 0, 0)
+  }
   let s = dayNames.get(day)
   if (s === undefined) {
     s = dayLabel(day)

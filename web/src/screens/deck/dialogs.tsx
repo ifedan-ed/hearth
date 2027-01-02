@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
-import { Button, Dialog, ErrorText, Field, Loading } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Field, Loading, useAction } from '../../ui/ui'
 import { type Item } from '../files/fapi'
 import { Crumbs, useFolder } from '../files/pick'
 import { stacksOf } from './board'
@@ -116,6 +116,7 @@ function StackChooser({ boards, board, setBoard, stack, setStack }: {
   const [view, setView] = useState<BoardView | null>(null)
   useEffect(() => {
     setView(null)
+    setStack(0) // never one of the board chosen before
     if (!board) return
     let live = true
     void dapi.board(board).then((v) => {
@@ -151,27 +152,25 @@ export function NewCardDialog({ open, boards, onClose }: { open: boolean; boards
   const [board, setBoard] = useState(0)
   const [stack, setStack] = useState(0)
   const [title, setTitle] = useState('')
-  const [error, setError] = useState<unknown>(null)
-  useEffect(() => { if (open) { setBoard(boards[0]?.id ?? 0); setTitle(''); setError(null) } }, [open, boards])
-  const go = async () => {
-    try {
-      const c = await dapi.createCard(stack, title)
-      onClose()
-      navigate(`/deck/board/${c.boardId}/card/${c.id}`)
-    } catch (e) {
-      setError(e)
-    }
-  }
+  const { run, busy, error, setError } = useAction(async () => {
+    const c = await dapi.createCard(stack, title)
+    onClose()
+    navigate(`/deck/board/${c.boardId}/card/${c.id}`)
+  })
+  useEffect(() => { if (open) { setBoard(0); setTitle(''); setError(null) } }, [open, setError])
+  // The first board, once the boards are there; a list that only changed
+  // leaves what was chosen and typed.
+  useEffect(() => { if (open && !boards.some((b) => b.id === board)) setBoard(boards[0]?.id ?? 0) }, [open, boards, board])
   return (
     <Dialog open={open} title="New card" onClose={onClose}>
       {boards.length === 0 ? <p className="muted">No board to add a card to</p> : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); void go() }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void run() }}>
           <StackChooser boards={boards} board={board} setBoard={setBoard} stack={stack} setStack={setStack} />
           <Field label="Title" value={title} maxLength={255} required onChange={(e) => setTitle(e.target.value)} />
           <ErrorText error={error} />
           <div className="actions">
             <Button type="button" onClick={onClose}>Cancel</Button>
-            <Button type="submit" kind="primary" disabled={!stack || !title.trim()}>Create</Button>
+            <Button type="submit" kind="primary" busy={busy} disabled={!stack || !title.trim()}>Create</Button>
           </div>
         </form>
       )}
@@ -185,24 +184,16 @@ export function MoveCardDialog({ open, boards, from, onMove, onClose }: {
 }) {
   const [board, setBoard] = useState(from)
   const [stack, setStack] = useState(0)
-  const [error, setError] = useState<unknown>(null)
-  useEffect(() => { if (open) { setBoard(from); setError(null) } }, [open, from])
+  const { run, busy, error, setError } = useAction(async () => { await onMove(stack, board); onClose() })
+  useEffect(() => { if (open) { setBoard(from); setError(null) } }, [open, from, setError])
   return (
     <Dialog open={open} title="Move card" onClose={onClose}>
-      <form className="stack" onSubmit={async (e) => {
-        e.preventDefault()
-        try {
-          await onMove(stack, board)
-          onClose()
-        } catch (err) {
-          setError(err)
-        }
-      }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void run() }}>
         <StackChooser boards={boards} board={board} setBoard={setBoard} stack={stack} setStack={setStack} />
         <ErrorText error={error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>
-          <Button type="submit" kind="primary" disabled={!stack}>Move</Button>
+          <Button type="submit" kind="primary" busy={busy} disabled={!stack}>Move</Button>
         </div>
       </form>
     </Dialog>
@@ -212,7 +203,7 @@ export function MoveCardDialog({ open, boards, from, onMove, onClose }: {
 // FilesPicker chooses files from Hearth Files (folders open on click,
 // files tick on and off); they are attached where they are. Drawn only
 // while open (it lists a folder as soon as it is).
-export function FilesPicker({ open, onPick, onClose }: { open: boolean; onPick: (files: Item[]) => Promise<void>; onClose: () => void }) {
+export function FilesPicker({ open, onPick, onClose }: { open: boolean; onPick: (file: Item) => Promise<unknown>; onClose: () => void }) {
   const [path, setPath] = useState('/')
   const [chosen, setChosen] = useState<Map<number, Item>>(new Map())
   const [error, setError] = useState<unknown>(null)
@@ -245,7 +236,11 @@ export function FilesPicker({ open, onPick, onClose }: { open: boolean; onPick: 
         <Button kind="primary" busy={busy} disabled={chosen.size === 0} onClick={async () => {
           setBusy(true)
           try {
-            await onPick([...chosen.values()])
+            // One attached is no longer chosen: after a failure Attach goes on with the rest.
+            for (const it of chosen.values()) {
+              await onPick(it)
+              setChosen((now) => new Map([...now].filter(([id]) => id !== it.id)))
+            }
             onClose()
           } catch (e) {
             setError(e instanceof ApiError ? e : new ApiError(0, 'error', 'Not attached'))

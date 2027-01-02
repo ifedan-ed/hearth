@@ -96,7 +96,7 @@ export function Reader({ layout, onBack }: { layout: Layout; onBack: () => void 
   const printThread = async () => {
     await loadBodies(messages.map(refOf))
     const all = threadEmails(threadRef)
-    printEmails(all, await cidsOf(all))
+    printEmails(all, await Promise.all(all.map(cidsOf)))
   }
 
   return (
@@ -105,7 +105,7 @@ export function Reader({ layout, onBack }: { layout: Layout; onBack: () => void 
         {layout === 'phone' && <IconButton icon="back" label="Back" onClick={onBack} />}
         <div className="mail-tools" role="toolbar" aria-label="Conversation">
           {role !== 'archive' && <Tool icon="archive" label="Archive (e)" onClick={() => void archive(threadRef)} />}
-          <Tool icon="trash" label="Delete (#)" onClick={() => trash(threadRef)} />
+          <Tool icon="trash" label="Delete (#)" onClick={() => void trash(threadRef)} />
           {role !== 'junk' && <Tool icon="junk" label="Junk (!)" onClick={() => markJunk(threadRef)} />}
           {canSnooze(role, acct) && <Tool icon="snooze" label="Snooze (b)" onClick={() => { snoozing.thread = threadRef }} />}
           <MenuButton icon="folderInput" label="Move to" align="left">
@@ -174,16 +174,14 @@ function ownOf(acct: string): Set<string> {
   return new Set([a?.username ?? '', ...(a?.identities ?? []).map((i) => i.email)].map((x) => x.toLowerCase()))
 }
 
-async function cidsOf(list: Email[]): Promise<Record<string, string>> {
+async function cidsOf(e: Email): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
-  for (const e of list) {
-    for (const p of e.attachments ?? []) {
-      if (!p.cid || !p.blobId) continue
-      try {
-        out[cidName(p.cid)] = await client(e.acct).blobObjectUrl(p.blobId, p.name ?? 'image', p.type)
-      } catch {
-        // A missing picture leaves a gap in the print.
-      }
+  for (const p of e.attachments ?? []) {
+    if (!p.cid || !p.blobId) continue
+    try {
+      out[cidName(p.cid)] = await client(e.acct).blobObjectUrl(p.blobId, p.name ?? 'image', p.type)
+    } catch {
+      // A missing picture leaves a gap in the print.
     }
   }
   return out
@@ -298,7 +296,7 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
                   <button type="button" role="menuitem" onClick={() => void replyTo('forward', email)}><Icon name="forward" size={17} />Forward</button>
                   <button type="button" role="menuitem" onClick={() => void setKeyword([refOf(email)], '$seen', false)}><Icon name="mail" size={17} />Mark as unread</button>
                   <button type="button" role="menuitem" onClick={() => void findSimilar(refOf(email))}><Icon name="sparkles" size={17} />Similar messages</button>
-                  <button type="button" role="menuitem" onClick={async () => printEmails([email], await cidsOf([email]))}><Icon name="print" size={17} />Print</button>
+                  <button type="button" role="menuitem" onClick={async () => printEmails([email], [await cidsOf(email)])}><Icon name="print" size={17} />Print</button>
                   {way && !unsubscribed && <button type="button" role="menuitem" onClick={() => void doUnsubscribe()}><Icon name="mailMinus" size={17} />Unsubscribe</button>}
                   {canBlock && <button type="button" role="menuitem" onClick={() => void doBlock()}><Icon name="ban" size={17} />Block sender</button>}
                 </div>

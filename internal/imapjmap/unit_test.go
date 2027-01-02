@@ -110,12 +110,9 @@ const multipartMail = "From: Ann <ann@example.org>\r\nTo: bob@example.org\r\nSub
 	"--outer\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0=\r\n--outer--\r\n"
 
 func TestParseStructure(t *testing.T) {
-	p, err := parseMessage([]byte(multipartMail))
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := parseMessage([]byte(multipartMail))
 	text, html, atts := bodies(p.root)
-	if len(text) != 1 || text[0].path != "1.1" || string(text[0].data) != "Hallöchen" {
+	if len(text) != 1 || text[0].path != "1.1" || string(text[0].data) != "Hall\xf6chen" {
 		t.Fatalf("text %+v", text)
 	}
 	if len(html) != 1 || html[0].path != "1.2" {
@@ -130,6 +127,10 @@ func TestParseStructure(t *testing.T) {
 	}
 	if previewOf("<style>x{}</style><p>Hi &amp; bye</p>\n> quoted", true) != "Hi & bye" {
 		t.Fatal("preview of HTML")
+	}
+	// The start of a newsletter ends inside its style sheet.
+	if got := previewOf("<header>Hi</header> there<style>body{margin:0} .a{col", true); got != "Hi there" {
+		t.Fatalf("preview of a start with an open style: %q", got)
 	}
 }
 
@@ -158,10 +159,7 @@ func TestBuildAndStrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := parseMessage(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := parseMessage(raw)
 	text, html, atts := bodies(p.root)
 	if len(text) != 1 || string(text[0].data) != "See attached." || len(html) != 1 || len(atts) != 1 || string(atts[0].data) != "a,b\n" {
 		t.Fatalf("built message: %d %d %d", len(text), len(html), len(atts))
@@ -221,10 +219,7 @@ func TestBuildRelated(t *testing.T) {
 	if !strings.Contains(head, "multipart/mixed") || rel == -1 || rel > strings.Index(both, "image/png") || strings.Index(both, "image/png") > strings.Index(both, "text/csv") {
 		t.Fatalf("pictures and a file:\n%s", both)
 	}
-	p, err := parseMessage([]byte(both))
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := parseMessage([]byte(both))
 	text, html, atts := bodies(p.root)
 	if len(text) != 1 || string(text[0].data) != "See the plan." || len(html) != 1 || len(atts) != 2 {
 		t.Fatalf("read back: %d %d %d", len(text), len(html), len(atts))

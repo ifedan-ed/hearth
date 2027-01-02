@@ -89,7 +89,7 @@ export function MessageList() {
     { label: anyUnread ? 'Mark as read' : 'Mark as unread', icon: anyUnread ? 'mailOpen' : 'mail', run: () => { setRead(threads(), anyUnread); sel.clear() } },
     { label: allFlagged ? 'Remove star' : 'Star', icon: 'star', run: () => { setFlag(threads(), !allFlagged); sel.clear() } },
     { label: 'Archive', icon: 'archive', hidden: !canArchive, run: () => { void archive(...threads()); sel.clear() } },
-    { label: 'Delete', icon: 'trash', danger: true, run: () => { trash(...threads()); sel.clear() } },
+    { label: 'Delete', icon: 'trash', danger: true, run: () => void trash(...threads()).then((done) => done && sel.clear()) },
     { label: 'Junk', icon: 'junk', hidden: currentRole() === 'junk', run: () => { markJunk(...threads()); sel.clear() } },
   ]
 
@@ -240,7 +240,7 @@ const Row = memo(function Row({ email: e, info, showFolder, showAccount, outgoin
           <IconButton icon={unread ? 'mailOpen' : 'mail'} tabIndex={-1} label={unread ? 'Mark as read' : 'Mark as unread'} onClick={() => toggleRead(thread)} />
           <IconButton icon="star" filled={flagged} className={`icon-btn${flagged ? ' starred' : ''}`} tabIndex={-1} label={flagged ? 'Unstar' : 'Star'} onClick={() => setFlag([thread], !flagged)} />
           {canArchive && <IconButton icon="archive" tabIndex={-1} label="Archive" onClick={() => void archive(thread)} />}
-          <IconButton icon="trash" tabIndex={-1} label="Delete" onClick={() => trash(thread)} />
+          <IconButton icon="trash" tabIndex={-1} label="Delete" onClick={() => void trash(thread)} />
         </span>
       </div>
       <div className="mail-row-subject">

@@ -151,6 +151,18 @@ test('one kind and a time, kept in the address', async ({ page, baseURL }, info)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
 })
 
+test('the same word again after the field was emptied', async ({ page, baseURL }, info) => {
+  await person(page, baseURL!, info)
+  await mockSearch(page, {})
+  await page.goto('/search?q=budget')
+  const best = page.getByRole('region', { name: 'Best matches' }).locator('li'), word = page.getByRole('searchbox', { name: 'Search' })
+  await expect(best).toHaveCount(4)
+  await word.fill('')
+  await expect(best).toHaveCount(0)
+  await word.fill('budget')
+  await expect(best).toHaveCount(4)
+})
+
 test('a source that does not answer, and nothing found', async ({ page, baseURL }, info) => {
   await person(page, baseURL!, info)
   await mockSearch(page, usual, { fails: 'mail' })

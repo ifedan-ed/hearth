@@ -2,10 +2,13 @@ package httpapi_test
 
 import (
 	"bufio"
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"hearth/internal/db/store"
 )
 
 func TestAdminManagesAccountsAndGroups(t *testing.T) {
@@ -217,6 +220,49 @@ func TestTeamsNotificationsAndLiveEvents(t *testing.T) {
 	must(t, third.signin("mem", "another long password"), 200)
 	must(t, third.do("DELETE", "/api/v1/me/sessions/others", nil), 204)
 	waitFor(t, lines2, "event: session_ended")
+}
+
+// Two owners leaving a team at the same moment: the second waits for the
+// first, then is the last owner and may not leave.
+func TestTwoOwnersLeavingAtOnce(t *testing.T) {
+	e := newEnv(t)
+	first, second := e.user("first", false, "user"), e.user("second", false, "user")
+	o, s := e.client(), e.client()
+	must(t, o.signin("first", pw), 200)
+	must(t, s.signin("second", pw), 200)
+	tm := must(t, o.do("POST", "/api/v1/teams", map[string]string{"name": "Pair"}), 201)
+	tid := int64(tm.body["team"].(map[string]any)["id"].(float64))
+	must(t, o.do("PUT", "/api/v1/teams/"+itoa(tid)+"/members/"+itoa(second.ID), map[string]string{"role": "owner"}), 200)
+
+	// The first's leaving, stopped before it is committed.
+	ctx := context.Background()
+	tx, err := e.app.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := store.New(tx)
+	if err := q.LockTeam(ctx, tid); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.RemoveTeamMember(ctx, store.RemoveTeamMemberParams{TeamID: tid, UserID: first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	left := make(chan resp, 1)
+	go func() {
+		left <- s.do("DELETE", "/api/v1/teams/"+itoa(tid)+"/members/"+itoa(second.ID), nil)
+	}()
+	select {
+	case r := <-left:
+		t.Fatalf("the second did not wait: %d %s", r.status, r.raw)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := must(t, <-left, 409); r.code() != "last_owner" {
+		t.Fatal(r.code())
+	}
 }
 
 // Clear all removes every notification up to the newest one the asker

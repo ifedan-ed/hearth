@@ -15,6 +15,23 @@ UPDATE crypt_keys SET retired_at = now() WHERE owner = $1 AND retired_at IS NULL
 -- name: CryptKeyOwnerExists :one
 SELECT EXISTS (SELECT 1 FROM crypt_keys WHERE owner = $1);
 
+-- name: CryptKeyOwners :many
+SELECT id, owner FROM crypt_keys;
+
+-- name: StoredFilesAfter :many
+-- The files of the primary store by id, a page at a time, with their
+-- versions and the storage they belong to (a trash item's: the one it
+-- was deleted from).
+SELECT e.id, e.storage_key, e.path, coalesce(t.owner_key, e.storage_key)::text AS home,
+       ARRAY(SELECT v.version_id FROM file_versions v WHERE v.file_id = e.id)::bigint[] AS versions
+FROM fs_entries e
+LEFT JOIN trash_items t ON t.id = CASE WHEN starts_with(e.storage_key, 'trash:') THEN substr(e.storage_key, 7)::bigint END
+WHERE e.id > sqlc.arg(after)::bigint AND NOT e.is_dir AND split_part(e.storage_key, ':', 1) IN ('home', 'tf', 'lib', 'trash')
+ORDER BY e.id LIMIT 500;
+
+-- name: LibraryStorages :many
+SELECT storage_key FROM space_libraries;
+
 -- Encrypted folders (internal/files, encryption.go).
 
 -- name: CryptFoldersOfStorage :many
@@ -77,12 +94,15 @@ SELECT * FROM crypt_identities WHERE user_id = $1;
 SELECT u.id, u.username, i.public_bundle, i.fingerprint FROM crypt_identities i JOIN users u ON u.id = i.user_id
 WHERE lower(u.username) = lower($1);
 
--- name: PutCryptIdentity :exec
+-- name: PutCryptIdentity :execrows
+-- No row: there are keys already, and they are not to be replaced (decided
+-- here, so of two first set-ups at once only one is stored).
 INSERT INTO crypt_identities (user_id, public_bundle, fingerprint, sealed_private, pass_wrap, recovery_wrap)
-VALUES ($1, $2, $3, $4, $5, $6)
+VALUES (@user_id, @public_bundle, @fingerprint, @sealed_private, @pass_wrap, @recovery_wrap)
 ON CONFLICT (user_id) DO UPDATE SET public_bundle = EXCLUDED.public_bundle, fingerprint = EXCLUDED.fingerprint,
     sealed_private = EXCLUDED.sealed_private, pass_wrap = EXCLUDED.pass_wrap, recovery_wrap = EXCLUDED.recovery_wrap,
-    updated_at = now();
+    updated_at = now()
+WHERE @replace::boolean;
 
 -- name: SetCryptPassWrap :execrows
 -- A new passphrase: only the wrap of the account key changes.
@@ -94,8 +114,14 @@ DELETE FROM crypt_identities WHERE user_id = $1;
 -- name: CryptMetadata :one
 SELECT * FROM crypt_metadata WHERE entry_id = $1;
 
+-- name: LockCryptMetadata :one
+-- A folder's metadata, held until the transaction ends: a link made and a
+-- new generation stored at once go one after the other, so no link of the
+-- old one stays.
+SELECT envelope FROM crypt_metadata WHERE entry_id = $1 FOR UPDATE;
+
 -- name: InsertCryptMetadata :exec
-INSERT INTO crypt_metadata (entry_id, counter, envelope, updated_by) VALUES ($1, $2, $3, $4);
+INSERT INTO crypt_metadata (entry_id, counter, envelope, updated_by, signer_public) VALUES ($1, $2, $3, $4, $5);
 
 -- name: UpdateCryptMetadata :one
 -- Only the next counter replaces the stored one (the count of rows
@@ -104,7 +130,8 @@ INSERT INTO crypt_metadata (entry_id, counter, envelope, updated_by) VALUES ($1,
 -- new metadata's go: a new folder key shuts out whoever was removed,
 -- and a link must not outlive it.
 WITH upd AS (
-    UPDATE crypt_metadata SET counter = sqlc.arg(counter), envelope = sqlc.arg(envelope), updated_by = sqlc.arg(updated_by), updated_at = now()
+    UPDATE crypt_metadata SET counter = sqlc.arg(counter), envelope = sqlc.arg(envelope), updated_by = sqlc.arg(updated_by),
+        signer_public = sqlc.arg(signer_public), updated_at = now()
     WHERE crypt_metadata.entry_id = sqlc.arg(folder) AND crypt_metadata.counter = sqlc.arg(counter)::bigint - 1
     RETURNING crypt_metadata.entry_id
 ), gone AS (
@@ -116,7 +143,7 @@ SELECT count(*) FROM upd;
 -- An end-to-end folder's metadata with its links, in one statement (what
 -- a member's device needs to seal a link's manifest again after a
 -- change: elinks.Keep's fields).
-SELECT m.counter, m.envelope,
+SELECT m.counter, m.envelope, m.signer_public,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'token', l.token, 'entry', l.entry_id, 'name', e.name, 'gen', l.gen,
         'dir', l.is_dir, 'keep', translate(encode(l.keep, 'base64'), E'\n', '')) ORDER BY l.id)
       FROM e2ee_links l JOIN fs_entries e ON e.id = l.entry_id WHERE l.folder_id = m.entry_id), '[]'::jsonb)::jsonb AS links
@@ -124,5 +151,8 @@ FROM crypt_metadata m WHERE m.entry_id = $1;
 
 -- name: DeleteCryptKeys :exec
 -- An owner's at-rest keys, once their storage is gone: nothing sealed
--- with them can be opened any more, even from an old backup.
-DELETE FROM crypt_keys WHERE owner = $1;
+-- with them can be opened any more, even from an old backup. They stay
+-- while the storage holds a file (again), or its trash an item.
+DELETE FROM crypt_keys WHERE owner = $1
+  AND NOT EXISTS (SELECT 1 FROM fs_entries e WHERE e.storage_key = $1 AND NOT e.is_dir)
+  AND NOT EXISTS (SELECT 1 FROM trash_items t WHERE t.owner_key = $1);

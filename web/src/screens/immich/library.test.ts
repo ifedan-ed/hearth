@@ -64,6 +64,9 @@ describe('ImmichLibrary', () => {
     expect(now?.count).toBe(503)
     expect(now?.at(202)?.id).toBe('p202')
     expect(now?.at(0)?.id).toBe('p0')
+    // Photos picked in such a month are never left out without a word.
+    const other = new ImmichLibrary(months, async () => items(5, 198), () => {}, [items(0, 5)])
+    await expect(other.picsOf([0, 6])).rejects.toThrow('Select them again')
   })
 
   it('leaves out photos moved to the trash, and a month left empty', async () => {

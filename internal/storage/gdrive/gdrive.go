@@ -27,6 +27,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,6 +194,12 @@ func quote(s string) string {
 // children lists a folder's items (Docs left out), following pages.
 // With name set, only items of that name (oldest first).
 func (o *ops) children(ctx context.Context, parent, name string) ([]file, error) {
+	all, err := o.everything(ctx, parent, name)
+	return slices.DeleteFunc(all, file.native), err
+}
+
+// everything is children with the Docs.
+func (o *ops) everything(ctx context.Context, parent, name string) ([]file, error) {
 	q := quote(parent) + " in parents and trashed = false"
 	if name != "" {
 		q += " and name = " + quote(name)
@@ -212,11 +219,7 @@ func (o *ops) children(ctx context.Context, parent, name string) ([]file, error)
 		if err := o.call(ctx, http.MethodGet, o.ep.API+"/files?"+v.Encode(), nil, &page); err != nil {
 			return nil, err
 		}
-		for _, f := range page.Files {
-			if !f.native() {
-				out = append(out, f)
-			}
-		}
+		out = append(out, page.Files...)
 		if page.Next == "" {
 			return out, nil
 		}
@@ -311,6 +314,27 @@ func (o *ops) List(ctx context.Context, dir string) ([]storage.Info, error) {
 		out = append(out, f.info())
 	}
 	return out, nil
+}
+
+// Omits implements treefs.Omitter: a folder with a Docs document, or with
+// two items of one name, holds more than List gives.
+func (o *ops) Omits(ctx context.Context, dir string) (bool, error) {
+	id, err := o.id(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	list, err := o.everything(ctx, id, "")
+	if err != nil {
+		return false, err
+	}
+	seen := map[string]bool{}
+	for _, f := range list {
+		if f.native() || seen[f.Name] {
+			return true, nil
+		}
+		seen[f.Name] = true
+	}
+	return false, nil
 }
 
 func (o *ops) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, error) {

@@ -8,7 +8,7 @@ const fold = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').to
 function haystack(it: Item): string {
   const parts = [it.name, it.notes]
   if (it.login) parts.push(it.login.username, ...it.login.uris.map((u) => u.uri))
-  if (it.card) parts.push(it.card.cardholderName, it.card.brand)
+  if (it.card) parts.push(it.card.cardholderName, it.card.brand, it.card.number.slice(-4))
   if (it.identity) parts.push(...Object.values(it.identity))
   for (const f of it.fields) if (f.type !== 1) parts.push(f.name, f.value)
   return fold(parts.join('\n'))

@@ -418,6 +418,23 @@ func (c *Client) UserByEmail(ctx context.Context, email string) (string, error) 
 	return u.ID, err
 }
 
+// IsNoUser reports whether err is Vaultwarden itself saying that the
+// account is not there, not another server's or a proxy's 404.
+func IsNoUser(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusNotFound && e.Message == "User doesn't exist"
+}
+
+// HasUser says whether the account is still there: its person can delete
+// it in a Bitwarden app. Anything but a plain answer is an error.
+func (c *Client) HasUser(ctx context.Context, id string) (bool, error) {
+	err := c.adminCall(ctx, http.MethodGet, "/admin/users/"+url.PathEscape(id), nil, nil)
+	if IsNoUser(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // DeleteUser deletes an account and everything it owns alone (its
 // items, folders, devices). Vaultwarden refuses while it is the last
 // owner of an organisation: HandOver first.

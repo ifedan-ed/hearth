@@ -512,6 +512,53 @@ func (c *Client) SetPassword(ctx context.Context, id, password string) error {
 		"credentials": map[string]any{"0": map[string]any{"@type": "Password", "secret": password}}}}}, nil)
 }
 
+// SetSignIn says whether anybody may sign in to an account at all: with
+// its password, an app password or a key. Its mail still arrives, and
+// every password stays as it is, so they open it again once it is
+// allowed. It is the account's "authenticate" permission, the way Stalwart
+// and Inbuxa switch an account off themselves (Inbuxa for a directory's
+// inactive person). The rest of the account's permissions are left alone.
+// ErrUnknownMethod: the server tells no permissions. An account that is
+// gone is nothing to change.
+func (c *Client) SetSignIn(ctx context.Context, id string, allowed bool) error {
+	const signIn = "authenticate"
+	var r struct {
+		List []struct {
+			Permissions map[string]any `json:"permissions"`
+		} `json:"list"`
+	}
+	if err := c.call(ctx, "x:Account/get", map[string]any{"ids": []string{id}, "properties": []string{"permissions"}}, &r); err != nil {
+		return err
+	}
+	if len(r.List) == 0 {
+		return nil
+	}
+	p := r.List[0].Permissions
+	off, _ := p["disabledPermissions"].(map[string]any)
+	if _, shut := off[signIn]; shut != allowed {
+		return nil // as asked already
+	}
+	on, _ := p["enabledPermissions"].(map[string]any)
+	switch {
+	case p["@type"] == nil:
+		return fmt.Errorf("%w: account permissions", ErrUnknownMethod)
+	case allowed:
+		delete(off, signIn)
+		if p["@type"] == "Merge" && len(off) == 0 && len(on) == 0 {
+			p = map[string]any{"@type": "Inherit"}
+		}
+	case p["@type"] == "Inherit":
+		p = map[string]any{"@type": "Merge", "enabledPermissions": map[string]any{}, "disabledPermissions": map[string]any{signIn: true}}
+	default:
+		if off == nil {
+			off = map[string]any{}
+			p["disabledPermissions"] = off
+		}
+		off[signIn] = true
+	}
+	return c.call(ctx, "x:Account/set", map[string]any{"update": map[string]any{id: map[string]any{"permissions": p}}}, nil)
+}
+
 // AppPassword is a password of its own on an account for one device's
 // mail app (a phone's IMAP and SMTP sign-in): the server makes the
 // secret, answers it once, and it is revoked alone, leaving the person's

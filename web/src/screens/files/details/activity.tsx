@@ -10,7 +10,7 @@ import { filesApi, type Item } from '../fapi'
 
 // What each recorded action reads as after the person's name.
 const actionText: Record<string, string> = {
-  created: 'created', changed: 'changed', deleted: 'deleted', moved: 'moved', copied: 'copied', restored: 'restored',
+  created: 'created', changed: 'changed', deleted: 'deleted', moved: 'moved', renamed: 'renamed', copied: 'copied', restored: 'restored',
   restored_version: 'restored a version of', commented: 'commented on', virus_found: 'had a virus refused in',
   shared: 'shared', unshared: 'stopped sharing',
 }

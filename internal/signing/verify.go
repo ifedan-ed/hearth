@@ -139,27 +139,49 @@ func (s *Service) Verify(ctx context.Context, u User, fileID int64) (SignatureVe
 
 // checkAttachedTrail finds a Hearth audit trail attached to doc and
 // checks it: every event's hash, and that the head it states is the one
-// the events give.
+// the events give. The events are read one at a time and not kept: a few
+// bytes of a file anyone may have made are an event of two hundred here.
 func checkAttachedTrail(ctx context.Context, doc []byte) (*TrailCheck, error) {
 	js, err := attachedJSON(ctx, doc, trail.Format)
 	if err != nil || js == nil {
 		return nil, err
 	}
-	var ex trail.Export
+	// Of trail.Export only what is looked at.
+	var ex struct {
+		Request  int64                `json:"request"`
+		Origin   string               `json:"origin"`
+		Document trail.ExportDocument `json:"document"`
+		Events   json.RawMessage      `json:"events"`
+		Head     string               `json:"head"`
+	}
 	if err := json.Unmarshal(js, &ex); err != nil {
 		return nil, nil
 	}
-	tc := &TrailCheck{Request: ex.Request, Origin: ex.Origin, Document: ex.Document.Name, SignedSHA256: ex.Document.SignedSHA256,
-		SignedBytes: ex.Document.SignedBytes, Events: len(ex.Events), Head: ex.Head}
-	head, err := trail.Verify(ex.Request, ex.Events)
-	switch {
-	case err != nil:
-		tc.Broken = err.Error()
-	case head != ex.Head:
-		tc.Broken = "the stated head is not the last event's hash"
-	default:
-		tc.Intact = true
+	dec := json.NewDecoder(bytes.NewReader(ex.Events))
+	if t, _ := dec.Token(); t != json.Delim('[') {
+		return nil, nil
 	}
+	tc := &TrailCheck{Request: ex.Request, Origin: ex.Origin, Document: ex.Document.Name, SignedSHA256: ex.Document.SignedSHA256,
+		SignedBytes: ex.Document.SignedBytes, Head: ex.Head}
+	head, e := "", trail.Event{}
+	for dec.More() {
+		e = trail.Event{}
+		if dec.Decode(&e) != nil {
+			return nil, nil
+		}
+		tc.Events++
+		if tc.Broken != "" {
+			continue
+		}
+		if err := trail.Follows(ex.Request, tc.Events, head, e); err != nil {
+			tc.Broken = err.Error()
+		}
+		head = e.Hash
+	}
+	if tc.Broken == "" && head != ex.Head {
+		tc.Broken = "the stated head is not the last event's hash"
+	}
+	tc.Intact = tc.Broken == ""
 	return tc, nil
 }
 
@@ -247,7 +269,7 @@ func attachedJSON(ctx context.Context, doc []byte, format string) ([]byte, error
 // far more than the longest trail unpacked.
 const (
 	maxLooked   = 200_000
-	maxUnpacked = 128 << 20
+	maxUnpacked = 16 << 20
 )
 
 // errTrailUnread: the file holds too much to look through for a trail.

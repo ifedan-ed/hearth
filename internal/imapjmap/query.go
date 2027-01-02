@@ -317,7 +317,7 @@ func (e *evaluator) condition(cond map[string]json.RawMessage) (uidSet, error) {
 			if err != nil {
 				return nil, err
 			}
-			keep(func(u uint32, _ *message) bool { return found[u] })
+			keep(func(u uint32, _ *message) bool { return found.Contains(imap.UID(u)) })
 		}
 	}
 	return out, nil
@@ -356,9 +356,17 @@ func addrMatch(list []jmap.Address, needle string) bool {
 	return false
 }
 
+// uidsIn is the set a SEARCH found. It is asked about the messages known,
+// never written out as a list: a server may answer a range of thousands of
+// millions in one line.
+func uidsIn(d *imap.SearchData) imap.UIDSet {
+	s, _ := d.All.(imap.UIDSet)
+	return s
+}
+
 // search runs SEARCH in one folder and returns the UIDs found.
-func (c *Conn) search(ctx context.Context, f *folder, crit *imap.SearchCriteria) (uidSet, error) {
-	out := uidSet{}
+func (c *Conn) search(ctx context.Context, f *folder, crit *imap.SearchCriteria) (imap.UIDSet, error) {
+	var out imap.UIDSet
 	err := c.withIMAP(ctx, func(l *link) error {
 		if l.selected != f.name {
 			if _, err := l.selectFolder(f.name); err != nil {
@@ -369,9 +377,7 @@ func (c *Conn) search(ctx context.Context, f *folder, crit *imap.SearchCriteria)
 		if err != nil {
 			return err
 		}
-		for _, u := range d.AllUIDs() {
-			out[uint32(u)] = true
-		}
+		out = uidsIn(d)
 		return nil
 	})
 	return out, err

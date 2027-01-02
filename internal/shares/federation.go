@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
@@ -278,6 +279,11 @@ func (s *Service) Receive(ctx context.Context, from ocm.Request, in IncomingShar
 	name := strings.Trim(storage.Name(strings.Trim(in.Name, "/")), " ")
 	if name == "" || name == "." {
 		return "", ocmError(400, "Bad name")
+	}
+	// Nor by what the database would not keep.
+	if len(in.ProviderID) > 1000 || len(in.Owner) > 1000 ||
+		strings.ContainsFunc(in.ShareWith+in.Name+string(in.ProviderID)+in.Owner+in.SenderDisplayName+in.SharedByDisplayName+in.OwnerDisplayName+uri, unicode.IsControl) {
+		return "", ocmError(400, "Bad text")
 	}
 	if !s.offerAllowed(ctx, to.User) {
 		return "", errTooManyOffers

@@ -42,8 +42,8 @@ export async function original(id: string): Promise<File> {
   if (!r.ok) throw new Error('Immich did not send the photo')
   const blob = await r.blob()
   const cd = r.headers.get('Content-Disposition') ?? ''
-  const m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"/i.exec(cd)
-  const name = m ? decodeURIComponent(m[1] ?? m[2]) : `${id}.jpg`
+  const whole = /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1] // with every letter
+  const name = whole ? decodeURIComponent(whole) : /filename="([^"]+)"/i.exec(cd)?.[1] ?? `${id}.jpg`
   return new File([blob], name, { type: blob.type || 'image/jpeg' })
 }
 

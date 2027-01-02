@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"hearth/internal/pim"
 	"hearth/internal/pim/sched"
@@ -76,6 +77,14 @@ func TestSubscriptionRefresh(t *testing.T) {
 	e.s.Refresh(e.ctx, sub.ID)
 	if sub, _ = e.p.Collection(e.ctx, ada, sub.ID); sub.SyncToken != tok {
 		t.Fatal("an unchanged feed moved the sync token")
+	}
+	// Nor for one that only stamps its items with the time of the fetch.
+	mu.Lock()
+	body = strings.ReplaceAll(body, "DTSTAMP:2026", "DTSTAMP:2027")
+	mu.Unlock()
+	e.s.Refresh(e.ctx, sub.ID)
+	if sub, _ = e.p.Collection(e.ctx, ada, sub.ID); sub.SyncToken != tok {
+		t.Fatal("a new DTSTAMP alone moved the sync token")
 	}
 	mu.Lock()
 	status = 500
@@ -173,5 +182,114 @@ func TestPublished(t *testing.T) {
 	e.p.Publish(e.ctx, ada, cal.ID, false)
 	if res, _ := http.Get(srv.URL + "/p/calendar/" + tok + ".ics"); res.StatusCode != 404 {
 		t.Fatalf("unpublished %d", res.StatusCode)
+	}
+}
+
+// One item that cannot be written is left out of the feed; one without
+// DTSTAMP is in it. The page leaves out what was cancelled.
+func TestPublishedWithOddItems(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada")
+	cal := e.personal(ada)
+	tomorrow := time.Now().UTC().Add(24 * time.Hour).Format("20060102T150405Z")
+	for uid, lines := range map[string]string{
+		"good":  "DTSTAMP:20260101T000000Z\nSUMMARY:Open day\n",
+		"bare":  "SUMMARY:Concert\n",
+		"twice": "DTSTAMP:20260101T000000Z\nSUMMARY:One name\nSUMMARY:Another name\n",
+		"off":   "DTSTAMP:20260101T000000Z\nSUMMARY:Called off\nSTATUS:CANCELLED\n",
+	} {
+		if err := e.put(ada, cal, uid+".ics", "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:"+uid+"\nDTSTART:"+tomorrow+"\nDURATION:PT1H\n"+lines+"END:VEVENT\nEND:VCALENDAR\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tok, err := e.p.Publish(e.ctx, ada, cal.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(e.mux)
+	defer srv.Close()
+	read := func(path string) string {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != 200 {
+			t.Fatalf("%s: %d", path, res.StatusCode)
+		}
+		return string(b)
+	}
+	feed := read("/p/calendar/" + tok + ".ics")
+	if !strings.Contains(feed, "Open day") || !strings.Contains(feed, "Concert") || strings.Contains(feed, "Another name") {
+		t.Errorf("the feed:\n%s", feed)
+	}
+	page := read("/p/calendar/" + tok)
+	if !strings.Contains(page, "Open day") || strings.Contains(page, "Called off") {
+		t.Errorf("the page:\n%s", page)
+	}
+}
+
+// Without a zone picked, the page shows the events' own times and names
+// their zone.
+func TestPublishedNamesItsZone(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada")
+	cal := e.personal(ada)
+	day := time.Now().UTC().Add(48 * time.Hour).Format("20060102")
+	if err := e.put(ada, cal, "noon.ics", "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:noon\nDTSTAMP:20260101T000000Z\nDTSTART;TZID=Europe/Berlin:"+
+		day+"T120000\nDURATION:PT1H\nSUMMARY:Lunch\nEND:VEVENT\nEND:VCALENDAR\n"); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := e.p.Publish(e.ctx, ada, cal.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(e.mux)
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/p/calendar/" + tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	page, _ := io.ReadAll(res.Body)
+	if !strings.Contains(string(page), "12:00") || !strings.Contains(string(page), "Times in Europe/Berlin") {
+		t.Errorf("the page:\n%s", page)
+	}
+}
+
+// A feed with a rule that cannot be expanded is refreshed with that event
+// taking place once, and the subscriptions after it are refreshed as well.
+func TestBadRuleDoesNotStopSubscriptions(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bad.ics" {
+			io.WriteString(w, feedText(strings.Replace(holiday("b1", "20270201", "Never"), "SUMMARY", "RRULE:FREQ=MONTHLY;BYDAY=53MO;COUNT=2\r\nSUMMARY", 1), holiday("b2", "20270202", "Once")))
+			return
+		}
+		io.WriteString(w, feedText(holiday("g1", "20270203", "Good")))
+	}))
+	defer srv.Close()
+	var subs []pim.Collection
+	for _, n := range []string{"bad", "good"} {
+		c, err := e.p.CreateCollection(e.ctx, ada, pim.NewCollection{Kind: pim.KindSubscription, Name: n, SourceURL: srv.URL + "/" + n + ".ics"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		subs = append(subs, c)
+	}
+	if err := e.s.RefreshDue(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range subs {
+		now, err := e.p.Collection(e.ctx, ada, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		objs, err := e.p.Objects(e.ctx, ada, now)
+		if want := map[string]int{"bad": 2, "good": 1}[c.Name]; err != nil || len(objs) != want || now.RefreshedAt == nil {
+			t.Errorf("%s: %d objects, refreshed %v, %v", c.Name, len(objs), now.RefreshedAt, err)
+		}
 	}
 }

@@ -61,4 +61,8 @@ func TestMerge3(t *testing.T) {
 			t.Errorf("Merge3(%q, %q) = %q, want %q", c.ours, c.theirs, got, c.want)
 		}
 	}
+	// No newline at the end of the file: the two sides stay two lines.
+	if got := Merge3("one\nend", "one\nend\nx", "one\nend\ny"); !strings.Contains(got, "x\n") || !strings.HasSuffix(got, "\ny") {
+		t.Errorf("without a last newline: %q", got)
+	}
 }

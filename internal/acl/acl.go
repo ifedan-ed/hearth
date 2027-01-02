@@ -111,7 +111,8 @@ func Grants(ctx context.Context, q *store.Queries, scope int64) ([]Grant, error)
 
 // SetGrants replaces a scope's grants with these. Every grant must name a
 // level and someone who exists, and one must keep full control, so nobody
-// locks the owners out.
+// locks the owners out. A disabled account keeps its grant, for when it is
+// enabled again, but is not the one who keeps control.
 func SetGrants(ctx context.Context, q *store.Queries, scope int64, grants []Grant) error {
 	return setGrants(ctx, q, scope, grants, true)
 }
@@ -127,6 +128,60 @@ func SetReaders(ctx context.Context, q *store.Queries, scope int64, grants []Gra
 	return setGrants(ctx, q, scope, grants, false)
 }
 
+// Merged is the whole list to set when one manager saves theirs: before is
+// the list they were shown, want what they made of it. Only what they
+// changed is changed; a grant another manager gave, took away or raised
+// meanwhile stays as it is now. Without before (nil: a page from before
+// this, or another client) it is want, as it always was. It holds the scope
+// until the transaction ends, so two saves never work from one list.
+func Merged(ctx context.Context, q *store.Queries, scope int64, before, want []Grant) ([]Grant, error) {
+	if before == nil {
+		return want, nil
+	}
+	if err := q.LockScope(ctx, scope); err != nil {
+		return nil, err
+	}
+	now, err := Grants(ctx, q, scope)
+	if err != nil {
+		return nil, err
+	}
+	return merge(now, before, want), nil
+}
+
+// merge is now with the changes from before to want made to it.
+func merge(now, before, want []Grant) []Grant {
+	type holder struct {
+		kind string
+		id   int64
+	}
+	levels := func(gs []Grant) map[holder]string {
+		m := make(map[holder]string, len(gs))
+		for _, g := range gs {
+			m[holder{g.Kind, g.ID}] = g.Level
+		}
+		return m
+	}
+	was, wanted, held := levels(before), levels(want), levels(now)
+	out := []Grant{}
+	for _, g := range now {
+		h := holder{g.Kind, g.ID}
+		// "" is no grant: a holder in neither list is another manager's.
+		if wanted[h] == was[h] {
+			out = append(out, g)
+		} else if wanted[h] != "" {
+			g.Level = wanted[h]
+			out = append(out, g)
+		}
+	}
+	for _, g := range want {
+		h := holder{g.Kind, g.ID}
+		if held[h] == "" && was[h] != g.Level {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 // setGrants replaces a scope's grants; needFull: one must keep full
 // control.
 func setGrants(ctx context.Context, q *store.Queries, scope int64, grants []Grant, needFull bool) error {
@@ -136,14 +191,14 @@ func setGrants(ctx context.Context, q *store.Queries, scope int64, grants []Gran
 		if lv == None {
 			return fault.Invalid("grant_level", "Unknown level")
 		}
-		ok, err := q.PrincipalExists(ctx, store.PrincipalExistsParams{Kind: g.Kind, ID: g.ID})
+		who, err := q.PrincipalExists(ctx, store.PrincipalExistsParams{Kind: g.Kind, ID: g.ID})
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !who.Found {
 			return fault.Invalid("grant_principal", "No such person, group or team")
 		}
-		full = full || lv == Full
+		full = full || lv == Full && !who.Disabled
 	}
 	if needFull && !full {
 		return fault.Invalid("grant_owner", "Someone must keep full control")

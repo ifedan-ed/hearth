@@ -23,7 +23,7 @@ function store(t: number) {
   try { localStorage.setItem(key, String(t)) } catch { /* private mode: this tab alone */ }
 }
 
-export default function IdleWatch({ minutes, signOut }: { minutes: number; signOut: () => void }) {
+export default function IdleWatch({ minutes, signOut }: { minutes: number; signOut: (idle: boolean) => void }) {
   const limit = minutes * 60_000
   const last = useRef(Date.now())
   const [left, setLeft] = useState<number | null>(null)
@@ -49,7 +49,7 @@ export default function IdleWatch({ minutes, signOut }: { minutes: number; signO
       const idle = Date.now() - last.current
       if (idle >= limit && !gone) {
         gone = true
-        out.current()
+        out.current(true)
       } else setLeft(idle >= limit - warnMs ? limit - idle : null)
     }, 1000)
     return () => {

@@ -23,18 +23,18 @@ afterEach(() => {
   host.remove()
 })
 
-const combo = (options: string[]): FormField => ({ name: 'Drop-down 1', type: 'combo', page: 1, rect: [100, 100, 200, 120], options })
+const combo = (options: FormField['options']): FormField => ({ name: 'Drop-down 1', type: 'combo', page: 1, rect: [100, 100, 200, 120], options })
 
-function draw(field: FormField, change: (ops: PDFOp[]) => Promise<boolean>) {
+function draw(field: FormField, change: (ops: PDFOp[]) => Promise<boolean>, rulesOpen = false) {
   act(() => root.render(<FieldProps field={field} phone={false} size={0} change={change} rename={async () => true} resize={async () => {}}
-    duplicate={async () => {}} remove={() => {}} rulesOpen={false} setRulesOpen={() => {}} ruleDrafts={new Map()} />))
+    duplicate={async () => {}} remove={() => {}} rulesOpen={rulesOpen} setRulesOpen={() => {}} ruleDrafts={new Map()} />))
 }
 
 // type puts text into the box as a person's typing does (React reads the
 // native value setter's change).
-function type(box: HTMLTextAreaElement, text: string) {
+function type(box: HTMLTextAreaElement | HTMLInputElement, text: string) {
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value')!.set!.call(box, text)
     box.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
@@ -56,4 +56,31 @@ test('choices not being typed follow the file (an undo, a change elsewhere)', ()
   draw(combo(['Choice 1', 'Choice 2']), vi.fn(async () => true))
   draw(combo(['Small', 'Large']), vi.fn(async () => true))
   expect(host.querySelector('textarea')!.value).toBe('Small\nLarge')
+})
+
+test('choices with hidden values are shown and left alone', () => {
+  const change = vi.fn(async () => true)
+  draw(combo([{ value: 'DE', label: 'Germany' }, { value: 'FR', label: 'France' }]), change)
+  expect(host.querySelector('textarea')!.value).toBe('Germany\nFrance')
+  expect(host.querySelector('textarea')!.readOnly).toBe(true)
+  expect([...host.querySelectorAll('button')].find((b) => b.textContent === 'Duplicate')!.disabled).toBe(true)
+  expect(host.textContent).toContain('hidden values')
+})
+
+test('a limit takes a comma as its point, and what is no number is said and not sent', async () => {
+  const change = vi.fn(async (_ops: PDFOp[]) => true)
+  draw({ ...combo(undefined), type: 'text', rules: { kind: 'number', decimals: 2, min: 1, required: false } }, change, true)
+  const min = [...host.querySelectorAll('label')].find((l) => l.textContent === 'Minimum')!.parentElement!.querySelector('input')!
+  const leave = async (v: string) => {
+    act(() => min.focus())
+    type(min, v)
+    await act(async () => { min.blur() })
+  }
+  await leave('1.2.3')
+  expect(change).not.toHaveBeenCalled()
+  expect(host.querySelector('[role=alert]')!.textContent).toBe('Not a number')
+  await leave('1,5')
+  expect(change).toHaveBeenCalledTimes(1)
+  expect(change.mock.calls[0][0][0].rules).toMatchObject({ kind: 'number', min: 1.5 })
+  expect(host.querySelector('[role=alert]')).toBeNull()
 })

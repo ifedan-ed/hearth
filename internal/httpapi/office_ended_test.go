@@ -367,6 +367,100 @@ func TestOfficeLinkPasswordEnds(t *testing.T) {
 	open()
 }
 
+// TestOfficeAccountDisabled: somebody whose account is disabled while they
+// edit is taken out of the document, and what was typed before is saved.
+func TestOfficeAccountDisabled(t *testing.T) {
+	o, de := newDropEnv(t)
+	o.user("alice", false, "user")
+	bob := o.user("bob", false, "user")
+	al, bo := o.client(), o.client()
+	must(t, al.signin("alice", pw), 200)
+	must(t, bo.signin("bob", pw), 200)
+	id := upload(t, al, "/both.docx", "as opened")
+	shareTo(t, al, map[string]any{"path": "/both.docx", "type": "user", "withId": bob.ID, "permissions": 3})
+	o.open(t, al, id, "edit")
+	tb, sess := o.open(t, bo, id, "edit")
+	if sess["mode"] != "edit" {
+		t.Fatalf("opened as %v", sess["mode"])
+	}
+	lock := map[string]string{"X-WOPI-Override": "LOCK", "X-WOPI-Lock": "L"}
+	wantStatus(t, "LOCK", o.wopi(t, "POST", id, "", tb, lock, nil), 200)
+	if err := o.app.Users.SetDisabled(t.Context(), auditActor(), bob.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	de.dropped(t, "disabled", fmt.Sprintf("%d u%d", id, bob.ID))
+	wantStatus(t, "opening again", o.wopi(t, "GET", id, "", tb, nil, nil), 404)
+	wantStatus(t, "the last words", o.wopi(t, "POST", id, "/contents", tb, map[string]string{"X-WOPI-Lock": "L"}, []byte("typed before")), 200)
+	if _, b := al.raw("GET", "/api/v1/files/content?path="+q("/both.docx"), nil, nil); string(b) != "typed before" {
+		t.Fatalf("in the file: %q", b)
+	}
+}
+
+// TestOfficeOwnerDisabled: the account disabled is the one whose file it is:
+// what the owner typed before is saved all the same, and whoever they
+// shared the file with goes on in it (docs/decisions.md: what an account
+// shared of its own files stays).
+func TestOfficeOwnerDisabled(t *testing.T) {
+	o, de := newDropEnv(t)
+	alice, bob := o.user("alice", false, "user"), o.user("bob", false, "user")
+	al, bo := o.client(), o.client()
+	must(t, al.signin("alice", pw), 200)
+	must(t, bo.signin("bob", pw), 200)
+	id := upload(t, al, "/both.docx", "as opened")
+	shareTo(t, al, map[string]any{"path": "/both.docx", "type": "user", "withId": bob.ID, "permissions": 3})
+	ta, _ := o.open(t, al, id, "edit")
+	tb, _ := o.open(t, bo, id, "edit")
+	wantStatus(t, "LOCK", o.wopi(t, "POST", id, "", tb, map[string]string{"X-WOPI-Override": "LOCK", "X-WOPI-Lock": "L"}, nil), 200)
+	if err := o.app.Users.SetDisabled(t.Context(), auditActor(), alice.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	de.dropped(t, "disabled", fmt.Sprintf("%d u%d", id, alice.ID))
+	wantStatus(t, "bob reading on", o.wopi(t, "GET", id, "", tb, nil, nil), 200)
+	wantStatus(t, "alice opening again", o.wopi(t, "GET", id, "", ta, nil, nil), 404)
+	for who, tok := range map[string]string{"alice's last words": ta, "bob": tb} {
+		wantStatus(t, who, o.wopi(t, "POST", id, "/contents", tok, map[string]string{"X-WOPI-Lock": "L"}, []byte("typed by "+who)), 200)
+		if b := o.readFile(files.User{ID: alice.ID, Username: "alice"}, "/both.docx"); string(b) != "typed by "+who {
+			t.Fatalf("in the file: %q", b)
+		}
+	}
+	o.endedAgo(t, ta, 2*time.Minute)
+	wantStatus(t, "alice later", o.wopi(t, "POST", id, "/contents", ta, map[string]string{"X-WOPI-Lock": "L", "X-LOOL-WOPI-IsModifiedByUser": "true"}, []byte("too late")), 401)
+}
+
+// TestOfficeLinkUsedUp: the last download a link allows ends the document
+// another visitor has open through it, and what they typed is saved.
+func TestOfficeLinkUsedUp(t *testing.T) {
+	o, de := newDropEnv(t)
+	o.user("alice", false, "user")
+	al, visitor, other := o.client(), o.client(), o.client()
+	must(t, al.signin("alice", pw), 200)
+	id := upload(t, al, "/memo.docx", "memo")
+	l := must(t, al.do("POST", "/api/v1/shares", map[string]any{"path": "/memo.docx", "type": "link", "permissions": 3, "downloadLimit": 2}), 201)
+	link, token := int64(l.body["id"].(float64)), l.body["token"].(string)
+	s := must(t, visitor.do("POST", "/api/v1/public/"+token+"/office/open", map[string]any{"mode": "edit", "path": "/", "visitor": "visitor-123456", "name": "Ann"}), 200)
+	tok := s.body["fields"].(map[string]any)["access_token"].(string)
+	wantStatus(t, "LOCK", o.wopi(t, "POST", id, "", tok, map[string]string{"X-WOPI-Override": "LOCK", "X-WOPI-Lock": "L"}, nil), 200)
+	sub, stop := o.app.Office.VisitorEnded(link, "visitor-123456")
+	defer stop()
+	download := func() {
+		t.Helper()
+		if res, b := other.raw("GET", "/api/v1/public/"+token+"/content?path=/&download=true", nil, nil); res.StatusCode != 200 || string(b) != "memo" {
+			t.Fatalf("download: %d %q", res.StatusCode, b)
+		}
+	}
+	download()
+	de.dropped(t, "one download left")
+	download()
+	if e := toldEnded(t, "used up", sub); e.File != id || e.View {
+		t.Fatalf("told %+v", e)
+	}
+	de.dropped(t, "used up", fmt.Sprintf("%d link-%d-visitor-123456", id, link))
+	wantStatus(t, "the last words", o.wopi(t, "POST", id, "/contents", tok, map[string]string{"X-WOPI-Lock": "L"}, []byte("typed before")), 200)
+	if _, b := al.raw("GET", "/api/v1/files/content?path="+q("/memo.docx"), nil, nil); string(b) != "typed before" {
+		t.Fatalf("in the file: %q", b)
+	}
+}
+
 // endedAgo moves the end of a token's access back in time.
 func (o *officeEnv) endedAgo(t *testing.T, token string, d time.Duration) {
 	t.Helper()

@@ -189,7 +189,9 @@ when you create one with Account set to Guest (above).
 
 A guest who has not signed in for 180 days is switched off, and whoever
 shared with them is told. `GUEST_IDLE_DAYS` sets the number of days; 0
-turns this off.
+turns this off. Sharing with them again switches them back on. A guest an
+admin disabled or deleted stays so: sharing with that address is refused
+until an admin enables the account.
 
 ## Making a guest a member
 
@@ -357,14 +359,18 @@ versions, previews, trash, shares and sessions.
   have passed. Until then, Undo in the account's details gives it back.
 - You cannot delete yourself, or the last admin.
 - An account under a [legal hold](retention.md#placing-a-legal-hold-on-people)
-  cannot be deleted until the hold is released.
+  cannot be deleted until the hold is released. Neither can the only
+  member of a team whose space is under one.
 - If Mailboxes are on, the person's Hearth Mail mailbox is locked at once
   and deleted after the number of days set there. Their mail programs
   are refused at once.
 - Their place in spaces, on Deck boards and cards and in Talk meetings
   goes with them. A Talk group they alone owned passes to the member who
   has been in it longest; a chat nobody else is in is deleted with its
-  bots, unless someone under a legal hold wrote in it. Deleting a group
+  bots, unless someone under a legal hold wrote in it.
+- A team they alone owned passes to its longest-serving admin, or else its
+  longest-serving member. A disabled account takes over only when nobody
+  else is left, and a guest never does. Deleting a group
   or a team removes its place in spaces and on boards the same way.
 
 To delete an account from the command line, run:

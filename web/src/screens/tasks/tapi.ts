@@ -18,7 +18,7 @@ const enc = encodeURIComponent
 
 export const tapi = {
   lists: async () => (await api<{ lists: Schemas['Collection'][] | null }>('GET', '/tasks/lists')).lists ?? [],
-  all: async () => (await api<{ tasks: Task[] | null }>('GET', '/tasks')).tasks ?? [],
+  all: async () => (await api<{ tasks: Task[] | null }>('GET', '/tasks?lists=all')).tasks ?? [],
   create: (list: number, task: TaskEdit) => api<Task>('POST', '/tasks', { list, task }),
   update: (t: Task, edit: TaskEdit) => api<Task>('PATCH', `/tasks/${t.list}/${enc(t.uri)}`, { etag: t.etag, task: edit }),
   complete: async (t: Task, done: boolean, children = false) => (await api<{ tasks: Task[] | null }>('POST', `/tasks/${t.list}/${enc(t.uri)}/complete`, { etag: t.etag, done, children })).tasks ?? [],

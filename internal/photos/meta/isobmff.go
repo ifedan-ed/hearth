@@ -499,7 +499,7 @@ func movieKeys(r io.ReaderAt, size int64, m box, out map[string]string) {
 		}
 		// Type 1 is UTF-8 text; the others used here are text too.
 		if t := binary.BigEndian.Uint32(d) & 0xFFFFFF; t == 1 || t == 4 {
-			out[names[idx-1]] = strings.TrimSpace(string(d[8:]))
+			out[names[idx-1]] = text(d[8:])
 		}
 	}
 }

@@ -217,7 +217,7 @@ func (s *Service) RespondInvitation(ctx context.Context, u User, account int64, 
 		return Answered{}, fault.New(400, "no_organizer", "The invitation names no organiser to answer")
 	}
 	obj, coll, old := s.existing(ctx, u, sum.UID)
-	copyCal, ok := mergeRequest(cal, old)
+	copyCal, ok := answerCopy(cal, old)
 	if !ok {
 		return Answered{}, fault.New(409, "outdated", "A newer version of this event is already in your calendar")
 	}
@@ -235,12 +235,12 @@ func (s *Service) RespondInvitation(ctx context.Context, u User, account int64, 
 	if err != nil {
 		return Answered{}, err
 	}
-	uri := sum.UID + ".ics"
-	ifMatch := ""
+	// An event in the calendar keeps its name, whatever it is.
+	uri, ifMatch := safeURI(sum.UID+".ics"), ""
 	if obj != nil {
 		uri, ifMatch = obj.URI, obj.ETag
 	}
-	if _, _, err := s.pim.PutObject(ctx, u.pim(), coll, safeURI(uri), data, pim.Put{IfMatch: ifMatch, Origin: sched.OriginDelivered}); err != nil {
+	if _, _, err := s.pim.PutObject(ctx, u.pim(), coll, uri, data, pim.Put{IfMatch: ifMatch, Origin: sched.OriginDelivered}); err != nil {
 		return Answered{}, err
 	}
 	reply, err := pim.EncodeICS(buildReply(cal, as, u.Name, answer, time.Now()))

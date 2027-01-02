@@ -3,6 +3,7 @@
 // show, and, when the admins allow it, their own colour (internal/
 // theming). There is no background of one's own: the signed-in pages
 // stand on neutral surfaces, as Google's do. Changes show at once.
+import { useRef } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { applyTheming, homeLayouts, useTheming } from '../../lib/theming'
@@ -30,10 +31,23 @@ export function Appearance() {
   // "the instance's" is); members may read the public parts through Boot.
   const me = useData(() => api<Schemas['Boot']>('GET', '/auth/me'))
   useUsable(mine.data !== null)
-  const save = useAction(async (p: Personal) => {
-    // Shown at once; the server's answer replaces it.
+  // Shown at once, so a second change made before the answer carries the
+  // first too; only the last answer is taken. settle: a colour still being
+  // dragged is sent once it rests.
+  const last = useRef(0)
+  const save = useAction(async (p: Personal, settle = false) => {
+    const n = ++last.current
     mine.setData(p)
-    mine.setData(await api<Personal>('PUT', '/me/theming', p))
+    if (settle) await new Promise((r) => setTimeout(r, 300))
+    if (n !== last.current) return
+    try {
+      const next = await api<Personal>('PUT', '/me/theming', p)
+      if (n !== last.current) return
+      mine.setData(next)
+    } catch (e) {
+      if (n === last.current) void mine.reload()
+      throw e
+    }
     // The new colours' stylesheet and attributes, as the server makes them.
     applyTheming((await api<Schemas['Boot']>('GET', '/auth/me')).theming)
   })
@@ -42,7 +56,7 @@ export function Appearance() {
   const registry = useRegistry()
   const p = mine.data
   if (!p || !me.data) return <Waiting error={mine.error ?? me.error} retry={() => Promise.all([mine.reload(), me.reload()])} />
-  const set = (patch: Partial<Personal>) => void save.run({ ...p, ...patch })
+  const set = (patch: Partial<Personal>, settle?: boolean) => void save.run({ ...p, ...patch }, settle)
   const effective = me.data.theming
   // The person's own list as just changed (shown before the server
   // answers), or the admins' while they follow it.
@@ -76,7 +90,7 @@ export function Appearance() {
       {effective?.userTheming && (
         <SettingRow icon="palette" title="Primary colour">
           <input type="color" aria-label="Primary colour" value={p.primary === 'instance' ? effective?.primary ?? '#0082c9' : p.primary}
-            onChange={(e) => set({ primary: e.target.value })} />
+            onChange={(e) => set({ primary: e.target.value }, true)} />
           {p.primary !== 'instance' && <Button kind="ghost" onClick={() => set({ primary: 'instance' })}>Use the instance's</Button>}
         </SettingRow>
       )}

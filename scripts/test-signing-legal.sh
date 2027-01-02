@@ -70,9 +70,14 @@ for pdf in "$work"/art/*.pdf; do
   scripts/dss/validate.sh "$pdf" "${anchors[@]}" "$work/dss-$name" >/dev/null 2>"$work/dss-$name.err" || true
   cp "$work/dss-$name/simple-report.xml" "$work/dss-$name/summary.json" "$out/"
   # Offline, DSS cannot fetch revocation data a B-T document does not
-  # carry yet: INDETERMINATE is the right answer there, not a failure.
+  # carry yet: INDETERMINATE is the right answer there, not a failure, and
+  # the only one besides TOTAL_PASSED.
   if ! dss=$(python3 -I scripts/signing-legal/dss_line.py "$work/dss-$name/summary.json"); then
-    case $name in *-bt) dss+=" (expected: no validation data yet, and none fetched offline)" ;; *) fail=1 ;; esac
+    if [[ $name == *-bt && $dss == *INDETERMINATE* && $dss != *FAILED* ]]; then
+      dss+=" (expected: no validation data yet, and none fetched offline)"
+    else
+      fail=1
+    fi
   fi
   line="$name: pyHanko $ph; DSS $dss"
   # The trail attached to each signing certificate, by the outside checker.

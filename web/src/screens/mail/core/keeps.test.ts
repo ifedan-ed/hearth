@@ -3,9 +3,9 @@ import * as nc from './api'
 import { boot } from './accounts'
 import { emptyDraft } from './compose'
 import { MethodError } from './errors'
-import { send, sendLater } from './outgoing'
+import { saveDraft, send, sendLater } from './outgoing'
 import { emails, newAccount, runtimes, state, threads, type Runtime } from './state'
-import { destroyThreads, listFrom, moveThreads, refreshAccount } from './store'
+import { destroyThreads, listFrom, moveThreads, refreshAccount, reloadList, runSearch } from './store'
 import type { AccountInfo } from './api'
 import type { Email, Invocation, Mailbox } from './types'
 
@@ -105,7 +105,28 @@ describe('a message the server would not send', () => {
     vi.spyOn(nc, 'addSendLater').mockRejectedValue(new Error('Choose a time in the future, within a year'))
     const d = draft()
     await expect(sendLater(d, null, new Date(), null)).rejects.toThrow('Choose a time')
-    expect([d.savedId, d.savedAccount]).toEqual(['s2', '1'])
+    expect([d.savedId, d.savedAccount, d.unsaved]).toEqual(['s2', '1', true])
+  })
+})
+
+describe('a saved draft', () => {
+  const draft = () => ({ ...emptyDraft('1', null), to: [{ name: null, email: 'bob@example.net' }], subject: 'Hi', savedId: 'd1', savedAccount: '1' })
+  const destroyed = () => asked.flat().flatMap(([name, args]) => (name === 'Email/set' ? (args.destroy as string[] | undefined) ?? [] : []))
+  const refused = { type: 'forbidden', description: 'The mailbox is full' }
+
+  it('stays when the next save, or the send, is refused', async () => {
+    connect((calls) => Object.fromEntries(calls.map(([name, , id]) => [id, { name, args: { notCreated: { d: refused, draft: refused, sub: refused } } }])))
+    await expect(saveDraft(draft())).rejects.toThrow('mailbox is full')
+    await expect(send(draft(), null)).rejects.toThrow('mailbox is full')
+    await expect(sendLater(draft(), null, new Date(), null)).rejects.toThrow('mailbox is full')
+    expect(destroyed()).toEqual([])
+  })
+
+  it('goes once the new one is there, after it was asked for', async () => {
+    connect(() => ({ s: { name: 'Email/set', args: { created: { d: { id: 'd2' } }, destroyed: ['d1'] } } }))
+    expect(await saveDraft(draft())).toEqual({ id: 'd2', acct: '1' })
+    expect(asked.map(([[, args]]) => Object.keys(args).filter((k) => k !== 'accountId'))).toEqual([['create'], ['destroy']])
+    expect(destroyed()).toEqual(['d1'])
   })
 })
 
@@ -146,5 +167,43 @@ describe('a list with more messages than the server gives at once', () => {
     })
     const r = await listFrom('1', { inMailbox: 'in' }, 0, 50)
     expect((r.e.args.list as unknown[]).length).toBe(700)
+  })
+})
+
+describe('several mailboxes together', () => {
+  // Two mailboxes, whose servers answer when their promise does.
+  const two = (answers: Record<string, Promise<void>>) => {
+    emails.clear(); threads.clear()
+    state.accounts = ['1', '2'].map((id) => ({ ...newAccount({ ...info, id: Number(id) }), connected: true, mailboxes: [box('in', 'inbox')] }))
+    for (const id of ['1', '2']) {
+      runtimes.set(id, { client: { accountId: 'a', request: async () => {
+        await answers[id]
+        const email = { id: `m${id}`, threadId: 't', mailboxIds: { in: true }, keywords: {}, receivedAt: `2026-12-25T00:00:0${id}Z` }
+        return { q: { name: '', args: { ids: [email.id], total: 1 } }, s: { name: '', args: { ids: [] } }, t: { name: '', args: { list: [{ id: 't', emailIds: [email.id] }] } }, e: { name: '', args: { list: [email] } } }
+      } }, emailState: 's' } as unknown as Runtime)
+    }
+  }
+
+  it('show the news of each, though another was asked after it', async () => {
+    let answer = () => {}
+    two({ 1: new Promise((done) => { answer = done }) })
+    state.view = { kind: 'unified', role: 'inbox' }
+    state.page = 1
+    const slow = reloadList(true, '1')
+    await reloadList(true, '2')
+    expect(state.list).toEqual(['2:m2'])
+    answer()
+    await slow
+    expect(state.list).toEqual(['2:m2', '1:m1'])
+  })
+
+  it('say when one could not be searched, above what the others had', async () => {
+    const down = Promise.reject(new Error('The mailbox does not answer'))
+    down.catch(() => {})
+    two({ 1: down })
+    state.view = null
+    await runSearch('clinic')
+    expect(state.list).toEqual(['2:m2'])
+    expect(state.listError).toBe('The mailbox does not answer')
   })
 })

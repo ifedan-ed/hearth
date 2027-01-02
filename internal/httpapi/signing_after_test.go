@@ -1,8 +1,10 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -111,5 +113,34 @@ func TestSignedFormCompletedAfterSigning(t *testing.T) {
 	}
 	if info(t, c, id).body["etag"] != etag {
 		t.Fatal("a refused change was saved")
+	}
+
+	// 5. What the browser wrote itself (pdf.js's comments and field values)
+	// asks the same when told to check: the turned page is refused until
+	// agreed, the comment is saved.
+	save := func(body []byte, check bool) (int, []byte) {
+		at := info(t, c, id).body["etag"].(string)
+		res, b := c.raw("PUT", fmt.Sprintf("/api/v1/pdf/%d/content?etag=%s&check=%t", id, url.QueryEscape(at), check), bytes.NewReader(body), nil)
+		return res.StatusCode, b
+	}
+	commented := download(t, c, path)
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag, "breakSignatures": true, "ops": []map[string]any{
+		{"op": "rotate", "pages": []int{1}, "degrees": 90},
+	}}), 200)
+	turned := download(t, c, path)
+	if st, b := save(commented, false); st != 200 {
+		t.Fatalf("the version before, saved again: %d %s", st, b)
+	}
+	if st, b := save(turned, true); st != 409 || !bytes.Contains(b, []byte("breaks_signatures")) {
+		t.Fatalf("a save that breaks the signature: %d %s", st, b)
+	}
+	if !bytes.Equal(download(t, c, path), commented) {
+		t.Fatal("a refused save was stored")
+	}
+	if st, b := save(append(commented, "\n"...), true); st != 200 {
+		t.Fatalf("a save the signature permits: %d %s", st, b)
+	}
+	if st, b := save(turned, false); st != 200 {
+		t.Fatalf("a save agreed to: %d %s", st, b)
 	}
 }

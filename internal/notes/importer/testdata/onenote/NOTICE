@@ -8,7 +8,8 @@ notebook.onepkg
   "New Section 1.one" and the folder "New Section Group" (its
   "Open Notebook.onetoc2", "New Section 1.one", "New Section 2.one").
   The table of contents also lists "Schnelle Notizen.one", left out here
-  for size. Copyright Markus Siemens, Mozilla Public License 2.0
+  for size. group.onetoc2 is the section group's own table of contents,
+  taken out of it. Copyright Markus Siemens, Mozilla Public License 2.0
   (https://mozilla.org/MPL/2.0/; source:
   https://github.com/msiemens/onenote.rs).
 

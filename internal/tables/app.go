@@ -145,17 +145,33 @@ func (s *Service) Grants(ctx context.Context, open Open) ([]acl.Grant, error) {
 // SetGrants replaces who reaches a person's table (full control; someone
 // keeps full control).
 func (s *Service) SetGrants(ctx context.Context, open Open, grants []acl.Grant) error {
-	return db.InTx(ctx, s.pool, func(q *store.Queries) error {
+	return s.ChangeGrants(ctx, open, nil, grants)
+}
+
+// ChangeGrants is SetGrants for a manager who was shown before: what
+// others changed since stays (acl.Merged).
+func (s *Service) ChangeGrants(ctx context.Context, open Open, before, grants []acl.Grant) error {
+	var table int64
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
 			return err
 		}
+		table = t.ID
 		scope, err := ownScope(t, a)
 		if err != nil {
 			return err
 		}
+		if grants, err = acl.Merged(ctx, q, scope, before, grants); err != nil {
+			return err
+		}
 		return acl.SetGrants(ctx, q, scope, grants)
 	})
+	if err == nil {
+		// Who has it open sees at once what they may still do with it.
+		s.tellWatchers(ctx, Change{Table: table})
+	}
+	return err
 }
 
 func ownScope(t store.TblTable, a Access) (int64, error) {

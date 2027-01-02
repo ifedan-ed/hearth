@@ -109,11 +109,30 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
     if (k !== undefined) setState((s) => M.toggle(s, k))
     setFocus(i)
   }, [])
-  const extendTo = useCallback((i: number) => {
-    setState((s) => M.extend(s, live.current.source, i))
-    setFocus(i)
+  // grow selects rows a to b. Where some are still to be fetched, the rows
+  // held are selected at once and the others when they have come, unless
+  // the selection was changed meanwhile.
+  const grow = useCallback((a: number, b: number, change: (s: M.Selection<K>) => M.Selection<K>) => {
+    const more = live.current.source.fetch?.(a, b)
+    if (!more) return setState(change)
+    const next = change(stateRef.current)
+    stateRef.current = next
+    setState(next)
+    more.then(() => setState((s) => (s === next ? change(s) : s)), () => { /* the list says so; what is selected shows */ })
   }, [])
-  const selectAll = useCallback(() => setState((s) => M.all(s, live.current.source)), [])
+  const extendTo = useCallback((i: number) => {
+    const src = live.current.source
+    const k = src.keyAt(i)
+    const { anchor } = stateRef.current
+    const from = anchor === null ? i : src.indexOf(anchor)
+    grow(Math.min(from < 0 ? i : from, i), Math.max(from, i), (s) => {
+      const now = live.current.source
+      const to = k === undefined ? i : now.indexOf(k)
+      return to < 0 ? s : M.extend(s, now, to)
+    })
+    setFocus(i)
+  }, [grow])
+  const selectAll = useCallback(() => grow(0, live.current.source.count - 1, (s) => M.all(s, live.current.source)), [grow])
   const clear = useCallback(() => setState(live.current.pick ? M.enter(M.empty<K>()) : M.clear<K>()), [])
   const enter = useCallback(() => setState((s) => M.enter(s)), [])
   const setKeys = useCallback((keys: K[]) => setState((s) => ({ ...s, keys: new Set(keys), base: new Set(keys) })), [])
@@ -236,17 +255,17 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
       to = Math.max(0, Math.min(n - 1, to))
       if (e.shiftKey) {
         // Shift from a row with no anchor yet anchors where the focus was.
-        setState((s) => {
-          const from = s.anchor === null ? -1 : o.source.indexOf(s.anchor)
-          const k = o.source.keyAt(cur)
-          const anchored = from >= 0 || k === undefined ? s : { ...s, anchor: k, base: s.keys }
-          return M.extend(anchored, o.source, to)
-        })
+        const { anchor } = stateRef.current
+        const from = anchor === null ? -1 : o.source.indexOf(anchor)
+        const k = o.source.keyAt(cur)
+        const a = from < 0 ? cur : from
+        grow(Math.min(a, to), Math.max(a, to), (s) => M.extend(from >= 0 || k === undefined ? s : { ...s, anchor: k, base: s.keys }, o.source, to))
       }
       focusRow(to)
     }
     const arrow = (key: ArrowKey) => (o.step ? o.step(cur, key) : key === 'ArrowLeft' ? cur - 1 : key === 'ArrowRight' ? cur + 1 : key === 'ArrowUp' ? cur - cols : cur + cols)
-    switch (e.key) {
+    // With Alt, Ctrl or Cmd an arrow is the browser's (Back), or the list's own.
+    if (!(e.key.startsWith('Arrow') && (e.altKey || e.ctrlKey || e.metaKey))) switch (e.key) {
       case 'ArrowDown': case 'ArrowUp': return go(arrow(e.key))
       case 'ArrowLeft': case 'ArrowRight': if (cols > 1 || o.step) return go(arrow(e.key)); break
       case 'Home': return go(0)
@@ -270,7 +289,7 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
         return clear()
     }
     if (o.keys?.(e, cur)) e.preventDefault()
-  }, [focus])
+  }, [focus, grow])
 
   const setList = useCallback((el: HTMLElement | null) => { listRef.current = el }, [])
   const has = useCallback((k: K) => state.keys.has(k), [state])

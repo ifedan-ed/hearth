@@ -132,6 +132,8 @@ Because the server cannot read the files, these are not available there:
 - web pages (HTML) working: their text is shown;
 - compressing and extracting archives;
 - the desktop and phone sync apps;
+- moving the folder into a space's library, unless the library was once a
+  team folder;
 - adding files by WebDAV or any program without your keys: Hearth refuses
   a file there that is not encrypted.
 

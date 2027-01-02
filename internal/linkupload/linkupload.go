@@ -393,10 +393,15 @@ func (s *Service) Job() jobs.Kind {
 }
 
 // SweepJob deletes finished uploads' rows a week old, and staged bytes
-// no download has touched for a day, daily.
+// no download has touched for a day, and ends the uploads no job is left
+// for, daily.
 func (s *Service) SweepJob() jobs.Kind {
 	return jobs.Kind{Name: SweepKind, Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		if _, err := store.New(s.d.Pool).SweepLinkUploads(ctx); err != nil {
+		q := store.New(s.d.Pool)
+		if err := q.EndLostLinkUploads(ctx, Kind); err != nil {
+			return err
+		}
+		if _, err := q.SweepLinkUploads(ctx); err != nil {
 			return err
 		}
 		return sweepStaging(s.stagingDir(), time.Now())

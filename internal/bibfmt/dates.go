@@ -269,10 +269,11 @@ func dateText(d *csl.Date) string {
 	return d.Literal
 }
 
-// formatISO is p as yyyy, yyyy-mm or yyyy-mm-dd.
+// formatISO is p as yyyy, yyyy-mm or yyyy-mm-dd. A month above 12 is a
+// season, which has no place there: the year alone.
 func formatISO(p ymd) string {
 	s := fmt.Sprintf("%04d", p.y)
-	if p.m > 0 {
+	if p.m > 0 && p.m <= 12 {
 		s += fmt.Sprintf("-%02d", p.m)
 		if p.d > 0 {
 			s += fmt.Sprintf("-%02d", p.d)

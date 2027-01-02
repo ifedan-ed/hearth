@@ -6,7 +6,7 @@ import type { CSSProperties } from 'react'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileCover, folderOf, Glyph, Head, MenuRow, None, since, taskHref, touchLine, until, useFiles, useUnread, WhereLine } from '../parts'
+import { clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileCover, folderOf, Glyph, Head, MenuRow, None, since, startOf, taskHref, touchLine, until, useFiles, useUnread, WhereLine } from '../parts'
 
 // Calendar: the coming event large, with how long until it starts, then
 // the ones after it.
@@ -17,14 +17,14 @@ export function Next({ data }: SectionProps) {
       <Head id="hmc-next" title="Next" href="/calendar" link="Calendar" />
       {!next ? <None text="Nothing planned" /> : <>
         <Link href={eventHref(next)} className="hmc-lead" style={{ '--c': next.color || 'var(--accent)' } as CSSProperties}>
-          <span className="hmc-until">{until(new Date(next.start), new Date(next.end))}</span>
+          <span className="hmc-until">{until(next)}</span>
           <span className="hmc-lead-title">{next.title || '(no title)'}</span>
           <span className="hmc-lead-meta">{next.allDay ? 'All day' : `${clock(new Date(next.start))} – ${clock(new Date(next.end))}`}{next.location && <><Glyph d={mdiMapMarkerOutline} size={16} />{next.location}</>}</span>
         </Link>
         <ul className="hm-list hmc-rest">
           {rest.slice(0, 4).map((e) => (
             <li key={eventKey(e)}><Link href={eventHref(e)} className="hm-event">
-              <span className="hm-time hmc-when"><b>{dayName(new Date(e.start))}</b>{e.allDay ? 'All day' : clock(new Date(e.start))}</span>
+              <span className="hm-time hmc-when"><b>{dayName(startOf(e))}</b>{e.allDay ? 'All day' : clock(new Date(e.start))}</span>
               <i style={{ background: e.color || 'var(--accent)' }} />
               <span className="hm-two"><span className="hm-name">{e.title || '(no title)'}</span>{e.location && <span className="hm-sub">{e.location}</span>}</span>
             </Link></li>

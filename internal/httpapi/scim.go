@@ -269,10 +269,13 @@ func (s *Server) scimListUsers(w http.ResponseWriter, r *http.Request) error {
 	switch attr {
 	case "":
 		list, total, err = s.scim.ListUsers(r.Context(), "", "", start, count)
-	case "username":
-		list, total, err = s.scim.ListUsers(r.Context(), v, "", start, count)
-	case "externalid":
-		list, total, err = s.scim.ListUsers(r.Context(), "", v, start, count)
+	case "username", "externalid":
+		// An empty value is nobody's (to ListUsers it means no filter).
+		if v != "" && attr == "username" {
+			list, total, err = s.scim.ListUsers(r.Context(), v, "", start, count)
+		} else if v != "" {
+			list, total, err = s.scim.ListUsers(r.Context(), "", v, start, count)
+		}
 	case "id":
 		id, perr := scim.ParseID(v)
 		if perr == nil {
@@ -321,10 +324,24 @@ type scimUserIn struct {
 		GivenName  string `json:"givenName"`
 		FamilyName string `json:"familyName"`
 	} `json:"name"`
-	Emails []struct {
-		Value   string `json:"value"`
-		Primary any    `json:"primary"`
-	} `json:"emails"`
+	Emails []scimEmail `json:"emails"`
+}
+
+type scimEmail struct {
+	Value   string `json:"value"`
+	Primary any    `json:"primary"`
+}
+
+// primaryEmail is the primary address of a list, else its first; nil for
+// an empty one.
+func primaryEmail(list []scimEmail) *string {
+	var out *string
+	for i, e := range list {
+		if p, _ := scimBool(e.Primary); p || i == 0 {
+			out = &e.Value
+		}
+	}
+	return out
 }
 
 // change makes the resource a change: the display name from
@@ -341,12 +358,7 @@ func (in scimUserIn) change() (scim.UserChange, error) {
 			c.DisplayName = &n
 		}
 	}
-	for i, e := range in.Emails {
-		if p, _ := scimBool(e.Primary); p || i == 0 {
-			v := e.Value
-			c.Email = &v
-		}
-	}
+	c.Email = primaryEmail(in.Emails)
 	if in.Active != nil {
 		a, ok := scimBool(in.Active)
 		if !ok {
@@ -522,16 +534,30 @@ func userAttr(c *scim.UserChange, given, family **string, path string, raw json.
 		*given, err = text()
 	case p == "name.familyname":
 		*family, err = text()
+	case p == "name" && !remove:
+		// The whole name: its parts, as if each were named.
+		var n struct {
+			Formatted  *string `json:"formatted"`
+			GivenName  *string `json:"givenName"`
+			FamilyName *string `json:"familyName"`
+		}
+		if json.Unmarshal(raw, &n) != nil {
+			return scim.ErrInvalid
+		}
+		if n.Formatted != nil && *n.Formatted != "" && c.DisplayName == nil {
+			c.DisplayName = n.Formatted
+		}
+		if n.GivenName != nil {
+			*given = n.GivenName
+		}
+		if n.FamilyName != nil {
+			*family = n.FamilyName
+		}
 	case emailPath.MatchString(p):
-		var v any
-		if !remove && json.Unmarshal(raw, &v) == nil {
-			if list, ok := v.([]any); ok && len(list) > 0 {
-				if m, ok := list[0].(map[string]any); ok {
-					s, _ := m["value"].(string)
-					c.Email = &s
-					return nil
-				}
-			}
+		var list []scimEmail
+		if !remove && json.Unmarshal(raw, &list) == nil && len(list) > 0 {
+			c.Email = primaryEmail(list)
+			return nil
 		}
 		c.Email, err = text()
 	default:
@@ -567,10 +593,12 @@ func (s *Server) scimListGroups(w http.ResponseWriter, r *http.Request) error {
 	switch attr {
 	case "":
 		list, total, err = s.scim.ListGroups(r.Context(), "", "", start, count)
-	case "displayname":
-		list, total, err = s.scim.ListGroups(r.Context(), v, "", start, count)
-	case "externalid":
-		list, total, err = s.scim.ListGroups(r.Context(), "", v, start, count)
+	case "displayname", "externalid":
+		if v != "" && attr == "displayname" {
+			list, total, err = s.scim.ListGroups(r.Context(), v, "", start, count)
+		} else if v != "" {
+			list, total, err = s.scim.ListGroups(r.Context(), "", v, start, count)
+		}
 	case "id":
 		if id, perr := scim.ParseID(v); perr == nil {
 			var g scim.Group
@@ -704,6 +732,9 @@ func (s *Server) scimPatchGroup(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	for _, op := range in.Operations {
 		kind := strings.ToLower(op.Op)
+		if kind != "add" && kind != "replace" && kind != "remove" {
+			return errSCIMSyntax
+		}
 		path := strings.ToLower(op.Path)
 		var members []scimMember
 		switch {

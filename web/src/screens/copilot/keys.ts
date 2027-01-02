@@ -8,6 +8,9 @@
 // the app beside it has its own shortcuts.
 import { useEffect, useRef } from 'react'
 
+/** later fetches what the chat does not need to be drawn (later.tsx), right after it is. */
+export const later = () => import('./later')
+
 /** Handlers are what the screen-wide keys do. */
 export type Handlers = {
   focus: () => void
@@ -27,32 +30,14 @@ export function touchScreen(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches
 }
 
-function typing(t: EventTarget | null): boolean {
-  return !!(t as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')
-}
-
 /** useChatKeys listens for the shortcuts while the chat screen is open. */
 export function useChatKeys(h: Handlers) {
   const now = useRef(h)
   now.current = h
   useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      // Dialogs and menus handle their own keys.
-      if (e.defaultPrevented || document.querySelector('dialog[open], [role=menu], .cp-models')) return
-      const run = (fn: () => void) => { e.preventDefault(); fn() }
-      const k = now.current
-      if (e.key === 'Escape' && e.shiftKey) return run(k.focus)
-      if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        if (e.code === 'KeyN') return run(k.fresh)
-        if (e.code === 'KeyR') return run(k.again)
-        if (e.code === 'KeyC') return run(k.copy)
-        return
-      }
-      if (typing(e.target) || e.ctrlKey || e.metaKey) return
-      if (e.key === '?') return run(k.help)
-      if (e.key === 'Escape') return run(k.stop)
-    }
-    window.addEventListener('keydown', on)
-    return () => window.removeEventListener('keydown', on)
+    let off: (() => void) | undefined
+    let live = true
+    void later().then((m) => { if (live) off = m.watchKeys(now) })
+    return () => { live = false; off?.() }
   }, [])
 }

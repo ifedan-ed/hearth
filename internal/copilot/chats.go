@@ -6,12 +6,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"hearth/internal/copilot/citeorder"
 	"hearth/internal/copilot/tool"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -241,7 +243,34 @@ func (s *Service) Shared(ctx context.Context, token string, v View) (Chat, error
 		return Chat{}, err
 	}
 	c.Owner = name
+	c.Sources = drawnSources(c)
 	return c, nil
+}
+
+// drawnSources are the sources a reader of a shared chat is given: those
+// what is drawn cites or attaches. A chat numbers its sources once for
+// all its branches, so the rest may come from a question the owner edited
+// away, which the page does not show.
+func drawnSources(c Chat) []ChatSource {
+	known := map[int]bool{}
+	for _, src := range c.Sources {
+		known[src.N] = true
+	}
+	drawn := map[int]bool{}
+	for _, it := range c.Items {
+		for _, text := range []string{it.Text, it.Reasoning} {
+			_, cited := citeorder.Renumber(text, func(n int) bool { return known[n] })
+			for _, n := range cited {
+				drawn[n] = true
+			}
+		}
+	}
+	for _, t := range c.Turns {
+		for _, a := range t.Attachments {
+			drawn[a.Source] = true
+		}
+	}
+	return slices.DeleteFunc(c.Sources, func(src ChatSource) bool { return !drawn[src.N] })
 }
 
 // Branch shows the branch through a message (a question: its newest

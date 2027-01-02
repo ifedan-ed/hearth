@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/xml"
 	"errors"
@@ -38,8 +39,13 @@ type Cell struct {
 	Formula string
 }
 
-// Workbook reads an .xlsx or .xlsm file's sheets in workbook order.
-func Workbook(data []byte) ([]Sheet, error) {
+// Workbook reads an .xlsx or .xlsm file's sheets in workbook order, whole:
+// one with a part past maxPart is refused.
+func Workbook(data []byte) ([]Sheet, error) { return workbook(data, openWhole) }
+
+// workbook reads a workbook's parts with open: cut at maxPart for its
+// text, whole for its cells.
+func workbook(data []byte, open func(*zip.Reader, string) ([]byte, error)) ([]Sheet, error) {
 	z, err := parts(data)
 	if err != nil {
 		return nil, err

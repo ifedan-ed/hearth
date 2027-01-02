@@ -66,9 +66,11 @@ func (m module) search() *tool.Tool {
 			var lines []string
 			for _, space := range list {
 				hits, err := m.Spaces.Search(ctx, c.Person.Spaces, space.ID, q)
+				if _, gone := tool.Refusal(err); gone {
+					continue // it became unreadable meanwhile
+				}
 				if err != nil {
-					// A space that became unreadable meanwhile is left out.
-					continue
+					return tool.Result{}, err
 				}
 				for _, h := range hits {
 					if len(lines) == maxSpaceHits {

@@ -12,7 +12,8 @@ import { beforeRoute } from '../../lib/router'
 declare global {
   interface Window {
     // Embedded clients own their Back button and do the navigation.
-    hearthOfficeClose?: () => Promise<boolean>
+    // go: what to do then, kept for Leave without saving.
+    hearthOfficeClose?: (go?: () => void) => Promise<boolean>
   }
 }
 
@@ -67,18 +68,23 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
     })
   }
 
+  const close = async (go?: () => void) => {
+    const ok = await check()
+    if (!ok && go) refused = go
+    return ok
+  }
   const send = () => check(false, true)
   const stop = () => {
     stopped = true
     if (sendChanges === send) sendChanges = nothing
     pending?.finish(false)
-    if (window.hearthOfficeClose === check) {
+    if (window.hearthOfficeClose === close) {
       delete window.hearthOfficeClose
       if (supported) beforeRoute()
     }
   }
 
-  window.hearthOfficeClose = check
+  window.hearthOfficeClose = close
   sendChanges = send
   return {
     enable() {

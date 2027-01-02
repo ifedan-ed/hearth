@@ -185,17 +185,25 @@ func (q *Queries) IncludePhotoMount(ctx context.Context, arg IncludePhotoMountPa
 
 const linkLivePhoto = `-- name: LinkLivePhoto :many
 
-UPDATE photo_assets v SET parent_id = s.file_id, role = 'live'
-FROM photo_assets s, fs_entries ve, fs_entries se
-WHERE v.live_id = $1::text AND s.live_id = $1::text AND v.kind = 'video' AND s.kind = 'photo'
-  AND ve.id = v.file_id AND se.id = s.file_id AND ve.storage_key = se.storage_key
-  AND v.parent_id IS DISTINCT FROM s.file_id
+UPDATE photo_assets v SET parent_id = b.still_id, role = 'live'
+FROM (
+    SELECT DISTINCT ON (m.file_id) m.file_id AS video_id, s.file_id AS still_id
+    FROM photo_assets m JOIN fs_entries me ON me.id = m.file_id
+    JOIN photo_assets s ON s.live_id = m.live_id AND s.kind = 'photo'
+    JOIN fs_entries se ON se.id = s.file_id AND se.storage_key = me.storage_key
+    WHERE m.live_id = $1::text AND m.kind = 'video'
+    ORDER BY m.file_id, se.parent_id IS DISTINCT FROM me.parent_id, s.role = 'raw',
+        lower(regexp_replace(se.name, '\.[^.]*$', '')) <> lower(regexp_replace(me.name, '\.[^.]*$', '')), s.file_id
+) b
+WHERE v.file_id = b.video_id AND v.parent_id IS DISTINCT FROM b.still_id
 RETURNING v.file_id
 `
 
 // ---------------------------------------------------------------- links --
 // Pair a Live Photo: the video under the still with the same identifier
-// in the same storage.
+// in the same storage: one still for each video, whatever order the files
+// are read in, or copies of one Live Photo would take each other's. The
+// one beside it first, then the one of its name, then the oldest.
 func (q *Queries) LinkLivePhoto(ctx context.Context, liveID string) ([]int64, error) {
 	rows, err := q.db.Query(ctx, linkLivePhoto, liveID)
 	if err != nil {
@@ -217,13 +225,18 @@ func (q *Queries) LinkLivePhoto(ctx context.Context, liveID string) ([]int64, er
 }
 
 const linkRawPairs = `-- name: LinkRawPairs :many
-UPDATE photo_assets r SET parent_id = j.file_id, role = 'raw'
-FROM fs_entries re, fs_entries je, photo_assets j
-WHERE re.id = r.file_id AND je.parent_id = re.parent_id AND je.id = j.file_id AND j.file_id <> r.file_id
-  AND re.parent_id = $1::bigint
-  AND r.mime = ANY($2::text[]) AND j.mime = ANY($3::text[])
-  AND lower(regexp_replace(re.name, '\.[^.]*$', '')) = lower(regexp_replace(je.name, '\.[^.]*$', ''))
-  AND r.parent_id IS DISTINCT FROM j.file_id
+UPDATE photo_assets r SET parent_id = b.still_id, role = 'raw'
+FROM (
+    SELECT DISTINCT ON (m.file_id) m.file_id AS raw_id, j.file_id AS still_id
+    FROM photo_assets m JOIN fs_entries me ON me.id = m.file_id
+    JOIN fs_entries je ON je.parent_id = me.parent_id AND je.id <> me.id
+    JOIN photo_assets j ON j.file_id = je.id
+    WHERE me.parent_id = $1::bigint
+      AND m.mime = ANY($2::text[]) AND j.mime = ANY($3::text[])
+      AND lower(regexp_replace(me.name, '\.[^.]*$', '')) = lower(regexp_replace(je.name, '\.[^.]*$', ''))
+    ORDER BY m.file_id, j.file_id
+) b
+WHERE r.file_id = b.raw_id AND r.parent_id IS DISTINCT FROM b.still_id
 RETURNING r.file_id
 `
 
@@ -233,8 +246,9 @@ type LinkRawPairsParams struct {
 	StillMimes []string
 }
 
-// Stack a RAW under the JPEG or HEIC of the same shot (same folder, same
-// name before the extension).
+// Stack a RAW under the JPEG or HEIC of the same shot (same folder,
+// same name before the extension): the oldest, so a picture exported
+// later does not take it.
 func (q *Queries) LinkRawPairs(ctx context.Context, arg LinkRawPairsParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, linkRawPairs, arg.FolderID, arg.RawMimes, arg.StillMimes)
 	if err != nil {
@@ -1467,4 +1481,38 @@ FROM photo_assets a WHERE a.file_id = i.file_id AND a.file_id = $1
 func (q *Queries) SyncPhotoItems(ctx context.Context, fileID int64) error {
 	_, err := q.db.Exec(ctx, syncPhotoItems, fileID)
 	return err
+}
+
+const unlinkRawPairs = `-- name: UnlinkRawPairs :many
+UPDATE photo_assets r SET parent_id = NULL, role = ''
+FROM fs_entries me, fs_entries je
+WHERE me.id = r.file_id AND je.id = r.parent_id AND r.role = 'raw'
+  AND (r.file_id = $1::bigint OR r.parent_id = $1::bigint)
+  AND (me.parent_id IS DISTINCT FROM je.parent_id
+       OR lower(regexp_replace(me.name, '\.[^.]*$', '')) <> lower(regexp_replace(je.name, '\.[^.]*$', '')))
+  AND NOT starts_with(me.storage_key, 'trash:') AND NOT starts_with(je.storage_key, 'trash:')
+RETURNING r.file_id
+`
+
+// A file moved or renamed: a RAW no longer beside its picture under the
+// same name is a photo of its own. What is in the trash stays paired, to be
+// put back together.
+func (q *Queries) UnlinkRawPairs(ctx context.Context, fileID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, unlinkRawPairs, fileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var file_id int64
+		if err := rows.Scan(&file_id); err != nil {
+			return nil, err
+		}
+		items = append(items, file_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

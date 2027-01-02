@@ -288,7 +288,10 @@ fn dispatch(root: &Path, job: &Job, t: &mut Timing) -> Result<Report> {
             let pic = decode::decode(&data, &job.limits, decode::Want::Fit(mw, mh))?;
             t.decode_ms = at.elapsed().as_millis() as u64;
             let at = Instant::now();
-            let small = ops::fit_inside(&pic.pixels, mw, mh)?;
+            let mut small = ops::fit_inside(&pic.pixels, mw, mh)?;
+            // It is written without a profile, so in sRGB. A profile that
+            // cannot be read leaves the colours as they came.
+            let _ = colour::to_srgb(&mut small, pic.meta.icc.as_deref());
             t.ops_ms = at.elapsed().as_millis() as u64;
             let at = Instant::now();
             let fmt = if small.is_opaque() { encode::Format::Jpeg } else { encode::Format::Png };
@@ -332,6 +335,8 @@ fn dispatch(root: &Path, job: &Job, t: &mut Timing) -> Result<Report> {
                     Err(_) if fmt.carries_profile() => {}
                     Err(_) => carried.icc = None,
                 }
+            } else if carried.icc.as_deref().is_some_and(colour::not_rgb) {
+                carried.icc = None;
             }
             t.ops_ms = at.elapsed().as_millis() as u64;
             let at = Instant::now();

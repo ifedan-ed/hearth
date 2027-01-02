@@ -26,6 +26,7 @@ func TestInternet(t *testing.T) {
 		// documentation and discard blocks; 6to4 judged by the IPv4
 		// address it carries.
 		"fec0::1": false, "::7f00:1": false, "::a00:1": false, "2001::1": false, "2001:db8::1": false, "100::1": false,
+		"64:ff9b::a00:5%eth0": false, "fec0::1%eth0": false, "2001::1%eth0": false,
 		"2002:7f00:1::1": false, "2002:a00:1::1": false, "2002:a9fe:a9fe::1": false, "2002:808:808::1": true,
 	} {
 		if got := Internet(netip.MustParseAddr(s)); got != want {

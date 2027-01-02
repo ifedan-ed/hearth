@@ -101,17 +101,27 @@ func (b *Broken) Error() string {
 func Verify(request int64, events []Event) (string, error) {
 	prev := ""
 	for i, e := range events {
-		switch {
-		case e.Seq != i+1:
-			return "", &Broken{Seq: i + 1, Reason: fmt.Sprintf("numbered %d", e.Seq)}
-		case e.Prev != prev:
-			return "", &Broken{Seq: e.Seq, Reason: "does not follow the event before it"}
-		case Hash(request, e) != e.Hash:
-			return "", &Broken{Seq: e.Seq, Reason: "changed after it was recorded"}
+		if err := Follows(request, i+1, prev, e); err != nil {
+			return "", err
 		}
 		prev = e.Hash
 	}
 	return prev, nil
+}
+
+// Follows checks one event of a trail: that it is the n-th (from 1), linked
+// to the one whose hash is prev, its own hash right. It returns nil or a
+// *Broken.
+func Follows(request int64, n int, prev string, e Event) error {
+	switch {
+	case e.Seq != n:
+		return &Broken{Seq: n, Reason: fmt.Sprintf("numbered %d", e.Seq)}
+	case e.Prev != prev:
+		return &Broken{Seq: e.Seq, Reason: "does not follow the event before it"}
+	case Hash(request, e) != e.Hash:
+		return &Broken{Seq: e.Seq, Reason: "changed after it was recorded"}
+	}
+	return nil
 }
 
 // Export is a trail as it travels inside a signing record (an attachment

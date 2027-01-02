@@ -137,8 +137,11 @@ func words(ss []span) []word {
 
 // lineCount is how many lines a paragraph's words take in a width (em
 // thousandths), wrapped at spaces as the engines do; a word longer than
-// a line is broken where the line ends.
+// a line is broken where the line ends. No line is taken as narrower
+// than one wide character: a table of very many columns leaves its cells
+// less than their insets, and a width below zero would never be filled.
 func lineCount(ws []word, width float64) int {
+	width = max(width, 1000)
 	n, x := 1, 0.0
 	for _, w := range ws {
 		if w.br {

@@ -272,7 +272,7 @@ func (s *Server) registerTalkThreads(need func() error) {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-schedule", Method: http.MethodPost, Path: "/talk/rooms/{room}/scheduled", Tags: tags,
-		Summary: "Keep a sealed message to send later"}, TalkRoom,
+		Summary: "Keep a sealed message to send later", MaxBodyBytes: generationBody}, TalkRoom,
 		func(ctx context.Context, in *talkScheduleInput) (*talkScheduledOutput, error) {
 			sc, err := s.talk.Schedule(ctx, talkPerson(principal(ctx)), in.Room, in.Body.Body, in.Body.At, in.Body.Generation)
 			return &talkScheduledOutput{Body: sc}, err
@@ -288,7 +288,7 @@ func (s *Server) registerTalkThreads(need func() error) {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-schedule-edit", Method: http.MethodPut, Path: "/talk/rooms/{room}/scheduled/{id}", Tags: tags,
-		Summary: "Change one of the person's messages to send later: its text (sealed again) or its time"}, TalkRoom,
+		Summary: "Change one of the person's messages to send later: its text (sealed again) or its time", MaxBodyBytes: generationBody}, TalkRoom,
 		func(ctx context.Context, in *talkScheduleEditInput) (*talkScheduledOutput, error) {
 			sc, err := s.talk.ScheduleEdit(ctx, talkPerson(principal(ctx)), in.Room, in.ID, in.Body.Body, in.Body.At, in.Body.Generation)
 			return &talkScheduledOutput{Body: sc}, err

@@ -11,7 +11,7 @@ import { Link } from '../../lib/router'
 import { ask, Button, Dialog, ErrorText, Field, useAction } from '../../ui/ui'
 import { linkActive, linkName, startLink, useLinkUpload } from './links'
 import { Bar, stateWords, StopQuestion } from './linkrow'
-import { folderWords } from './paths'
+import { folderWords } from './names'
 import type { NewFileDialogProps } from '../../shell/modules'
 import './link.css'
 

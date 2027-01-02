@@ -160,6 +160,8 @@ const (
 	noteSaveBody  = 48 << 20
 	// A paste: its HTML and text at their longest, JSON's escapes included.
 	notePasteBody = 16 << 20
+	// An edit sent to the page's other editors: a large paste is one.
+	noteUpdateBody = 6 << 20
 )
 
 type nYInitInput struct {
@@ -371,7 +373,7 @@ func (s *Server) registerNotes() {
 			return &nDayOutput{Body: d}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-page-create", Method: http.MethodPost, Path: "/notes/sections/{id}/pages",
-		Summary: "Make a page in a section", DefaultStatus: 201}), Device,
+		Summary: "Make a page in a section", DefaultStatus: 201, MaxBodyBytes: noteSaveBody}), Device,
 		func(ctx context.Context, in *nPageCreateInput) (*nPageOutput, error) {
 			in.Body.Key = in.Key
 			p, err := s.notebook.CreatePage(ctx, fuser(principal(ctx)), in.ID, in.Body)
@@ -438,7 +440,7 @@ func (s *Server) registerNotes() {
 			return &empty{}, s.notebook.InitY(ctx, fuser(principal(ctx)), in.ID, in.Body.State, in.Body.ETag)
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-page-update", Method: http.MethodPost, Path: "/notes/pages/{id}/updates",
-		Summary: "Send an edit to the page's other editors"}), Device,
+		Summary: "Send an edit to the page's other editors", MaxBodyBytes: noteUpdateBody}), Device,
 		func(ctx context.Context, in *nYUpdateInput) (*nYUpdateOutput, error) {
 			p := principal(ctx)
 			seq, err := s.notebook.PushUpdate(ctx, fuser(p), sessionOf(p), in.ID, in.Body.Data)
@@ -522,7 +524,7 @@ func (s *Server) registerNotes() {
 	// pictures from the web: a member's, like uploads from a link (Member,
 	// never Browser, which lets a guest's browser in).
 	register(s, reg(huma.Operation{OperationID: "notes-clip", Method: http.MethodPost, Path: "/notes/clip",
-		Summary: "Make a page from the web clipper's selection or page", DefaultStatus: 201}), Member,
+		Summary: "Make a page from the web clipper's selection or page", DefaultStatus: 201, MaxBodyBytes: notePasteBody}), Member,
 		func(ctx context.Context, in *nClipInput) (*nByFileOutput, error) {
 			id, err := s.notebook.ClipPage(ctx, fuser(principal(ctx)), in.Body)
 			out := &nByFileOutput{}

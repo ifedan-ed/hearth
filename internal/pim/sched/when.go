@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"strings"
 	"time"
 
 	"github.com/emersion/go-ical"
@@ -56,4 +57,92 @@ func repeats(cal *ical.Calendar) string {
 		}
 	}
 	return ""
+}
+
+// changedDates names the dates of a series that now moves or drops against
+// was: "Monday 15 February 2027: now Monday 15 February 2027, 15:00 to
+// 16:00 (Europe/Berlin)", "Wednesday 17 February 2027: cancelled". Empty
+// when the series itself changed, for a single event and for more dates
+// than one reads (five).
+func changedDates(was, now *ical.Calendar) string {
+	if was == nil || now == nil {
+		return ""
+	}
+	before, after := map[string]*ical.Component{}, map[string]*ical.Component{}
+	for _, c := range items(was) {
+		before[ridKey(c)] = c
+	}
+	for _, c := range items(now) {
+		after[ridKey(c)] = c
+	}
+	series := after[""]
+	if series == nil || before[""] == nil || series.Props.Get(ical.PropRecurrenceRule) == nil || said(before[""]) != said(series) {
+		return ""
+	}
+	var out []string
+	zone := time.UTC
+	if occ, ok := pim.FirstOccurrenceOf(now, time.UTC); ok && !occ.AllDay {
+		zone = occ.Start.Location()
+	}
+	day := func(p ical.Prop) string {
+		t, err := p.DateTime(zone)
+		if err != nil {
+			return p.Value
+		}
+		if len(p.Value) > len("20060102") {
+			t = t.In(zone)
+		}
+		return t.Format("Monday 2 January 2006")
+	}
+	gone := map[string]bool{}
+	for _, p := range before[""].Props[ical.PropExceptionDates] {
+		for _, v := range strings.Split(p.Value, ",") {
+			gone[v] = true
+		}
+	}
+	for _, p := range series.Props[ical.PropExceptionDates] {
+		for _, v := range strings.Split(p.Value, ",") {
+			if !gone[v] {
+				p.Value = v
+				out = append(out, day(p)+": cancelled")
+			}
+		}
+	}
+	for _, c := range items(now) {
+		rid := c.Props.Get(ical.PropRecurrenceID)
+		if rid == nil || before[rid.Value] != nil && said(before[rid.Value]) == said(c) {
+			continue
+		}
+		one := ical.NewCalendar()
+		one.Props = now.Props
+		for _, z := range now.Children {
+			if z.Name == ical.CompTimezone || z == c {
+				one.Children = append(one.Children, z)
+			}
+		}
+		occ, ok := pim.FirstOccurrenceOf(one, time.UTC)
+		switch {
+		case strings.EqualFold(text(c, ical.PropStatus), "CANCELLED"):
+			out = append(out, day(*rid)+": cancelled")
+		case ok:
+			out = append(out, day(*rid)+": now "+occurrenceText(occ, nil))
+		}
+	}
+	if len(out) > 5 {
+		return ""
+	}
+	return strings.Join(out, "; ")
+}
+
+// said is what of an event its guests are told.
+func said(c *ical.Component) string {
+	var b strings.Builder
+	for _, n := range []string{ical.PropDateTimeStart, ical.PropDateTimeEnd, ical.PropDuration, ical.PropRecurrenceRule, ical.PropRecurrenceDates,
+		ical.PropStatus, ical.PropSummary, ical.PropLocation, ical.PropDescription} {
+		for _, p := range c.Props[n] {
+			b.WriteString(p.Params.Get(ical.PropTimezoneID) + p.Value)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }

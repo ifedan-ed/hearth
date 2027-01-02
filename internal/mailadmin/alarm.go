@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -397,9 +398,15 @@ func (s *Service) tell(ctx context.Context, n news) {
 		s.d.Log.ErrorContext(ctx, "mailadmin: admins not found to mail", "err", err)
 		return
 	}
+	// All at once: with a slow outgoing server the first two would take the
+	// whole time this look has.
+	var wg sync.WaitGroup
 	for _, addr := range to {
-		if err := s.d.Mailer.Send(ctx, hmail.MailAlarm(addr, n.text, s.d.Origin, n.over)); err != nil {
-			s.d.Log.ErrorContext(ctx, "mailadmin: admin not mailed", "to", addr, "err", err)
-		}
+		wg.Go(func() {
+			if err := s.d.Mailer.Send(ctx, hmail.MailAlarm(addr, n.text, s.d.Origin, n.over)); err != nil {
+				s.d.Log.ErrorContext(ctx, "mailadmin: admin not mailed", "to", addr, "err", err)
+			}
+		})
 	}
+	wg.Wait()
 }

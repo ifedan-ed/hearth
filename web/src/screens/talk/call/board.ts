@@ -11,7 +11,8 @@
 //   {"t":"q"}              someone came or opened the board and asks for it;
 //   {"t":"s","els":[...]}  the board so far, to the one who asked, from
 //                          the one in the room longest, then "o" if it is
-//                          open;
+//                          open; to everyone, from one whose connection
+//                          was away;
 //   {"t":"o"}              someone opened the board: it shows for everyone;
 //   {"t":"c"}              the one who opened it closed it: it closes for
 //                          everyone, the drawing kept for the next opening.
@@ -57,11 +58,15 @@ let state: State = { els: new Map(), shown: false, view: 'off', drawn: false, ve
 const listeners = new Set<(remote: El[]) => void>()
 // boards: each room's board this tab held, by the room's number.
 const boards = new Map<number, Map<string, El>>()
+// files: where a board was saved (Board.tsx); each later Save goes over it.
+export const files = new WeakMap<Map<string, El>, string>()
 let part = -1
 let call = 0
 // mine: this tab opened the board. closed: it was closed for everyone.
 let mine = false
 let closed = false
+// lost: the connection was away, and what was drawn meanwhile with it.
+let lost = false
 // screens: who was sharing one when the call last changed.
 let screens: string[] = []
 let offs: (() => void)[] = []
@@ -124,18 +129,25 @@ export function follow() {
     offs = []
     boards.clear()
     part = -1
+    lost = false
     screens = []
     call = c
     if (!c) return changed([], { els: new Map(), shown: false })
     offs = [live.onData(TOPIC, (payload, from) => received(payload, from)), live.subscribe(() => follow())]
   }
+  if (l?.reconnecting) lost = true
   const now = l?.phase === 'in' && !l.reconnecting ? l.part : -1
   if (now < 0) return
   const others = live.tiles().filter((t) => t.screen && !t.p.isLocal).map((t) => t.p.identity)
   const fresh = others.some((id) => !screens.includes(id))
   screens = others
   if (fresh && state.view !== 'off') changed([], { view: 'off' })
-  if (now === part) return
+  const back = lost
+  lost = false
+  if (now === part) {
+    if (back) void catchUp()
+    return
+  }
   part = now
   mine = closed = false
   let els = boards.get(part)
@@ -143,6 +155,14 @@ export function follow() {
   changed([...els.values()], { els, shown: false })
   // The room's board so far, from whoever keeps it.
   send({ t: 'q' })
+}
+
+// catchUp: the connection is back in the same room. It asks for what the
+// others drew, and gives them what is here; each keeps the newer.
+async function catchUp() {
+  await send({ t: 'q' })
+  for (const p of packets('s', [...state.els.values()])) await sendRaw(p)
+  if (mine) await send({ t: 'o' })
 }
 
 // received takes one packet from someone in the room.

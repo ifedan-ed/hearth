@@ -56,6 +56,9 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 		return
 	}
 	cancelled := c.New == nil || eventCancelled(obj.Data)
+	if cancelled && !r.EndsAt.After(s.now()) {
+		return // held already: clearing out old events cancels nothing
+	}
 	var start, end time.Time
 	if !cancelled {
 		occ, ok := pim.FirstOccurrence([]byte(obj.Data), c.Collection.Zone(time.UTC))

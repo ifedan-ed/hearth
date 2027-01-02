@@ -328,11 +328,7 @@ func (q calQuery) onePropMatches(pf *propFilter, p ical.Prop) bool {
 		}
 	}
 	if pf.text != nil {
-		v, err := p.Text()
-		if err != nil {
-			v = p.Value
-		}
-		if !pf.text.matches(v) {
+		if !pf.text.matches(pim.TextOf(&p)) {
 			return false
 		}
 	}
@@ -384,6 +380,9 @@ func readCalFilter(n *node, zone *time.Location) (calQuery, error) {
 	if n == nil {
 		return calQuery{}, errBadFilter
 	}
+	if err := boundTests(n.size()); err != nil {
+		return calQuery{}, err
+	}
 	root := n.child(nsCal, "comp-filter")
 	if root == nil {
 		return calQuery{}, errBadFilter
@@ -419,6 +418,9 @@ func readCardFilter(n *node) (cardQuery, error) {
 	var q cardQuery
 	if n == nil {
 		return q, nil
+	}
+	if err := boundTests(n.size()); err != nil {
+		return q, err
 	}
 	q.allOf = n.attr("test") == "allof"
 	for _, p := range n.all(nsCard, "prop-filter") {

@@ -376,8 +376,14 @@ test('Photos: uploaded and viewed', async ({ browser }, info) => {
   const c = await client(A)
   await c.call('POST', '/files/folder', { path: '/Photos' }).catch(() => {})
   await c.dispose()
-  await page.goto('/photos')
-  const before = await page.locator('.ph-tile').count()
+  // Opened again and its tiles drawn before they are counted: the other
+  // project's pictures are there already, and count neither way.
+  const tiles = async () => {
+    await page.goto('/photos')
+    await page.locator('.ph-tile').first().waitFor({ timeout: 15_000 }).catch(() => {})
+    return page.locator('.ph-tile').count()
+  }
+  const before = await tiles()
   const dir = fileURLToPath(new URL('../e2e/fixtures/', import.meta.url))
   // The same pictures under this project's names (a second upload of
   // equal bytes is still a file of its own).
@@ -389,12 +395,7 @@ test('Photos: uploaded and viewed', async ({ browser }, info) => {
   })))
   // The three uploads are done in the Transfers panel.
   await expect(page.getByRole('region', { name: 'Transfers' }).locator('li.done')).toHaveCount(3, { timeout: 60_000 })
-  await expect.poll(async () => {
-    // Opened again, its tiles drawn first.
-    await page.goto('/photos')
-    await page.locator('.ph-tile').first().waitFor({ timeout: 15_000 }).catch(() => {})
-    return page.locator('.ph-tile').count()
-  }, { timeout: 90_000, intervals: [3000] }).toBeGreaterThanOrEqual(before + 3)
+  await expect.poll(tiles, { timeout: 90_000, intervals: [3000] }).toBeGreaterThanOrEqual(before + 3)
   await expect.poll(async () => page.locator('.ph-tile img.in').count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(3)
   await shot(page, info, 'photos-1-timeline')
   await page.locator('.ph-tile .ph-open').first().click()

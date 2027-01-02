@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -90,4 +91,53 @@ func TestReaderLibraryThings(t *testing.T) {
 	}
 	must(t, ev.do("DELETE", "/api/v1/reader/library/shelves/"+sid, nil), 404)
 	must(t, d.do("DELETE", "/api/v1/reader/library/shelves/"+sid, nil), 204)
+}
+
+// TestHighlightsBehindAWithdrawnShare: highlights in a file one can no
+// longer read fill no page of the hub or the export: the older ones
+// behind them are listed.
+func TestHighlightsBehindAWithdrawnShare(t *testing.T) {
+	e := newEnv(t)
+	dan := e.user("dan", false, "user")
+	e.user("eve", false, "user")
+	d, ev := e.client(), e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, ev.signin("eve", pw), 200)
+	mine := upload(t, d, "/book.epub", string(readerBook(t)))
+	lent := upload(t, ev, "/lent.epub", string(readerBook(t)))
+	share := shareTo(t, ev, map[string]any{"path": "/lent.epub", "type": "user", "withId": dan.ID, "permissions": 1})
+	mark := func(book int64, words string) {
+		t.Helper()
+		must(t, d.do("POST", "/api/v1/reader/"+itoa(book)+"/marks", map[string]any{"anchor": map[string]any{"chapter": 0, "start": 0, "end": 4}, "quote": words}), 201)
+	}
+	mark(mine, "the oldest")
+	mark(mine, "the older")
+	mark(lent, "the newest")
+	// More of the lent book's than any page holds.
+	if _, err := e.app.Pool.Exec(context.Background(), `INSERT INTO reader_marks (user_id, file_id, anchor, quote, created_at)
+		SELECT user_id, file_id, anchor, quote, created_at FROM reader_marks, generate_series(1, 600) WHERE file_id = $1`, lent); err != nil {
+		t.Fatal(err)
+	}
+	if h := must(t, d.do("GET", "/api/v1/reader/library/highlights?limit=2", nil), 200); h.body["more"] != true || !strings.Contains(string(h.raw), "the newest") {
+		t.Fatalf("while it is shared: %s", h.raw)
+	}
+	must(t, ev.do("DELETE", "/api/v1/shares/"+itoa(pnum(share.body["id"])), nil), 204)
+
+	h := must(t, d.do("GET", "/api/v1/reader/library/highlights?limit=2", nil), 200)
+	list := objects(h.body["marks"])
+	if len(list) != 2 || list[0]["quote"] != "the older" || list[1]["quote"] != "the oldest" || h.body["more"] != false {
+		t.Errorf("after: %s", h.raw)
+	}
+	// Taken out of the Library, the book still has a name.
+	must(t, d.do("DELETE", "/api/v1/reader/"+itoa(mine), nil), 204)
+	if l := objects(must(t, d.do("GET", "/api/v1/reader/library/highlights?limit=2", nil), 200).body["marks"]); len(l) != 2 || l[0]["title"] != "book.epub" || l[0]["kind"] != "epub" {
+		t.Errorf("out of the Library: %v", l)
+	}
+	if h := must(t, d.do("GET", "/api/v1/reader/library/highlights?limit=1", nil), 200); len(objects(h.body["marks"])) != 1 || h.body["more"] != true {
+		t.Errorf("a page of one: %s", h.raw)
+	}
+	csv := d.do("GET", "/api/v1/reader/library/highlights/export?file=0&format=csv", nil)
+	if s := string(csv.raw); csv.status != 200 || !strings.Contains(s, "the oldest") || !strings.Contains(s, "the older") || strings.Contains(s, "the newest") {
+		t.Errorf("export: %d %.300s", csv.status, s)
+	}
 }

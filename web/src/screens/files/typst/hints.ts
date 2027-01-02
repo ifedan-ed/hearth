@@ -19,7 +19,9 @@ import type { Extension } from '@codemirror/state'
 import { hoverTooltip } from '@codemirror/view'
 import names from './completions.json'
 
-type Entry = { name: string; kind: string; doc: string; params: { name: string; doc: string }[] }
+// scope: a name that does not stand at the top: 'math', known by itself
+// inside $...$ only, or 'inner', a module's or an element's own (calc.pow).
+type Entry = { name: string; scope?: string; kind: string; doc: string; params: { name: string; doc: string }[] }
 const library = names as Entry[]
 const byName = new Map(library.map((e) => [e.name, e]))
 
@@ -33,11 +35,13 @@ export type HintSources = {
 
 const kinds: Record<string, string> = { function: 'function', element: 'function', type: 'type', module: 'namespace' }
 
-// libraryOptions are the library's names as completions.
-const libraryOptions: Completion[] = library.map((e) => ({
+// The library's names as completions: after #, only what typst knows there.
+const options = (list: Entry[]): Completion[] => list.map((e) => ({
   label: e.name, type: kinds[e.kind] ?? 'variable', info: e.doc, detail: e.kind,
   apply: e.kind === 'function' || e.kind === 'element' ? e.name + '(' : e.name,
 }))
+const topOptions = options(library.filter((e) => !e.scope))
+const wordOptions = options(library.filter((e) => e.scope !== 'inner'))
 
 // callAt finds the function whose argument list the position is in
 // ("#heading(lev|" is in heading), when it is a library name.
@@ -58,7 +62,18 @@ function callAt(text: string): Entry | undefined {
   return undefined
 }
 
-function complete(src: HintSources) {
+// inCode: the text goes on in code or maths, not in plain sentences, where
+// the library's names are ordinary words.
+function inCode(text: string): boolean {
+  const para = text.slice(text.lastIndexOf('\n\n') + 1)
+  const line = text.slice(text.lastIndexOf('\n') + 1)
+  const count = (c: string) => para.split(c).length
+  return !!callAt(text) || count('{') > count('}') || para.replaceAll('\\$', '').split('$').length % 2 === 0
+    || /#(let|set|show|if|for|while|return|import|include|context)\b[^[\]]*$/.test(line)
+}
+
+// complete is the completion source (exported for its test).
+export function complete(src: HintSources) {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
     const before = ctx.state.sliceDoc(Math.max(0, ctx.pos - 2000), ctx.pos)
     // A path in a string: the folder's files.
@@ -97,9 +112,9 @@ function complete(src: HintSources) {
     }
     // A name after # (markup) or in code.
     const hash = ctx.matchBefore(/#[a-z][a-z0-9-]*|#/)
-    if (hash) return { from: hash.from + 1, options: libraryOptions, validFor: /^[a-z0-9-]*$/ }
-    if (word && (ctx.explicit || word.to - word.from >= 2) && /[\s(=:,{]$|^$/.test(before.slice(0, word.from - ctx.pos + before.length).slice(-1))) {
-      return { from: word.from, options: libraryOptions, validFor: /^[a-z0-9-]*$/ }
+    if (hash) return { from: hash.from + 1, options: topOptions, validFor: /^[a-z0-9-]*$/ }
+    if (word && (ctx.explicit || word.to - word.from >= 2 && inCode(before)) && /[\s(=:,{]$|^$/.test(before.slice(0, word.from - ctx.pos + before.length).slice(-1))) {
+      return { from: word.from, options: wordOptions, validFor: /^[a-z0-9-]*$/ }
     }
     return null
   }

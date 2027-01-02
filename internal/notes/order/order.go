@@ -16,11 +16,15 @@ const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 
 func digit(c byte) int { return strings.IndexByte(alphabet, c) }
 
+// maxKey is how long a key may be: a diary's newest day goes before all the
+// others, which takes another character every five days or so.
+const maxKey = 4096
+
 // Valid reports whether s is a key Hearth wrote or could have: alphabet
 // characters, not empty, not ending in '0' (no key sorts between "a" and
 // "a0", so Between never makes one).
 func Valid(s string) bool {
-	if s == "" || s[len(s)-1] == '0' || len(s) > 64 {
+	if s == "" || s[len(s)-1] == '0' || len(s) > maxKey {
 		return false
 	}
 	for i := 0; i < len(s); i++ {

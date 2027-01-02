@@ -42,7 +42,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   )
 }
 
-type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; ref?: Ref<HTMLInputElement> }
+export type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; ref?: Ref<HTMLInputElement> }
 
 export function Field({ label, error, id, className, ...rest }: FieldProps) {
   const auto = useId()
@@ -52,27 +52,6 @@ export function Field({ label, error, id, className, ...rest }: FieldProps) {
       <label htmlFor={fid}>{label}</label>
       <input id={fid} aria-invalid={error ? true : undefined} {...rest} />
       {error && <div className="field-error" role="alert">{error}</div>}
-    </div>
-  )
-}
-
-// PasswordField is a password box with a button to show what was typed
-// (and hide it again): a mistyped password is seen instead of guessed at.
-// The box stays one input, so password managers and passkey autofill
-// treat it as any other.
-export function PasswordField({ label, id, className, ...rest }: Omit<FieldProps, 'type' | 'error'>) {
-  const auto = useId()
-  const fid = id ?? auto
-  const [shown, setShown] = useState(false)
-  return (
-    <div className={`field field-secret${className ? ' ' + className : ''}`}>
-      <label htmlFor={fid}>{label}</label>
-      <div className="field-secret-box">
-        <input id={fid} type={shown ? 'text' : 'password'} {...rest} />
-        <button type="button" className="icon-btn" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
-          <Icon name={shown ? 'eyeOff' : 'eye'} size={18} />
-        </button>
-      </div>
     </div>
   )
 }
@@ -169,6 +148,19 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
     return false
   }
   useBackCloses(open, tryClose, desktopBack)
+  // A guarded dialog takes Escape before the browser does: Chrome lets a
+  // page refuse to close only once for each real press of something else,
+  // and then closes it whatever the guard would say.
+  useEffect(() => {
+    if (!open || !guard) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || [...document.querySelectorAll('dialog[open]')].pop() !== ref.current) return
+      e.preventDefault()
+      tryClose()
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  })
   useEffect(() => {
     const d = ref.current
     if (!d) return
@@ -198,14 +190,6 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
       )}
     </dialog>
   )
-}
-
-// PhoneNote stands where editing is limited on a phone (the PDF
-// workspace's edit tools): a few words, shown only on a
-// touch phone (styles.css), never blocking anything and never on a screen
-// that only shows (docs/design.md, "Phone").
-export function PhoneNote() {
-  return <span className="phone-note">Best on a computer</span>
 }
 
 // Page is a screen's frame: its title and an optional action.
@@ -249,22 +233,7 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
 
 function initialsOf(name: string) {
   const p = name.trim().split(/\s+/).filter(Boolean)
-  return ((p[0]?.[0] ?? '?') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase()
-}
-
-// Copy shows a secret with a button that copies it.
-export function Copy({ value, label }: { value: string; label: string }) {
-  const [done, setDone] = useState(false)
-  return (
-    <div className="copy">
-      <code aria-label={label}>{value}</code>
-      <IconButton icon={done ? 'check' : 'copy'} label={done ? 'Copied' : 'Copy'} onClick={async () => {
-        await navigator.clipboard?.writeText(value).catch(() => {})
-        setDone(true)
-        setTimeout(() => setDone(false), 1500)
-      }} />
-    </div>
-  )
+  return ([...p[0] ?? '?'][0] + (p.length > 1 ? [...p[p.length - 1]][0] : '')).toUpperCase()
 }
 
 // Toasts: short notes after an action, gone by themselves. A toast with

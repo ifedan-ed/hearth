@@ -170,7 +170,7 @@ func (s *Service) Upload(ctx context.Context, a Actor, g Grant, cardID int64, na
 	if err != nil {
 		return Attachment{}, err
 	}
-	dir := path.Join(uploadsRoot, strings.ReplaceAll(b.Title, "/", "-"))
+	dir := path.Join(uploadsRoot, folderName(b.Title))
 	u := a.files()
 	if err := s.mkdirAll(ctx, u, dir); err != nil {
 		return Attachment{}, err
@@ -184,6 +184,19 @@ func (s *Service) Upload(ctx context.Context, a Actor, g Grant, cardID int64, na
 		return Attachment{}, err
 	}
 	return s.attachNode(ctx, a, g, cardID, n)
+}
+
+// folderName is a board's title as a folder's name: without slashes, as
+// long as Files takes, and another where Files has no such name ("..").
+func folderName(title string) string {
+	name := strings.NewReplacer("/", "-", "\\", "-").Replace(title)
+	if len(name) > 250 {
+		name = strings.TrimSpace(strings.ToValidUTF8(name[:250], ""))
+	}
+	if !files.ValidName(name) {
+		return "Board"
+	}
+	return name
 }
 
 // mkdirAll makes a folder and its parents in a person's Files.

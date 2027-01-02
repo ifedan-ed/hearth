@@ -42,12 +42,14 @@ function afterGeneration(room: number, s: { gen: number; generation?: unknown; j
 }
 
 // schedule seals text now and has the server send it at the time; ref:
-// the thread it replies in (0 for the chat).
-export async function schedule(room: number, text: string, at: Date, ref = 0) {
-  const s = await sealFor(room, { v: 1, text }, ref, newClient())
+// the thread it replies in (0 for the chat); reply: the message it quotes.
+// Once the server has it, it is scheduled, whether or not the list could
+// be read again.
+export async function schedule(room: number, text: string, at: Date, ref = 0, reply?: Payload['reply']) {
+  const s = await sealFor(room, { v: 1, text, ...(reply ? { reply } : {}) }, ref, newClient())
   await api('POST', `/talk/rooms/${room}/scheduled`, { body: s.body, at: at.toISOString(), ...(s.generation ? { generation: s.generation } : {}) })
   afterGeneration(room, s)
-  await refresh()
+  await refresh().catch(() => {})
 }
 
 // list opens the person's messages to send later in a room.
@@ -77,19 +79,19 @@ export async function edit(room: number, item: Later, change: { text?: string; a
   }
   await api('PUT', `/talk/rooms/${room}/scheduled/${item.id}`, body)
   if (s) afterGeneration(room, s)
-  await refresh()
+  await refresh().catch(() => {})
 }
 
 // sendNow sends one at once.
 export async function sendNow(room: number, id: number) {
   await api('POST', `/talk/rooms/${room}/scheduled/${id}/send`)
-  await refresh()
+  await refresh().catch(() => {})
 }
 
 // remove deletes one.
 export async function remove(room: number, id: number) {
   await api('DELETE', `/talk/rooms/${room}/scheduled/${id}`)
-  await refresh()
+  await refresh().catch(() => {})
 }
 
 // resealStale seals again, in the rooms' current keys, the messages the

@@ -1,6 +1,11 @@
 -- name: GetShare :one
 SELECT * FROM shares WHERE id = $1;
 
+-- The share as it is now, held until the change being made to it is
+-- written: two changes at once do not undo each other.
+-- name: LockShare :one
+SELECT * FROM shares WHERE id = $1 FOR UPDATE;
+
 -- name: GetShareByToken :one
 SELECT * FROM shares WHERE token = $1;
 

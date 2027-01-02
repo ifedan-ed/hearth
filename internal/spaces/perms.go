@@ -134,8 +134,10 @@ func (s *Service) permissionsOf(ctx context.Context, q *store.Queries, a access,
 // SetPermissions changes an object's permissions (full control on it):
 // inherit again (its own scope is removed), or keep exactly these grants
 // in its own scope (made from the parent's when inheritance breaks). Some
-// grant must keep full control, so nobody locks the owners out.
-func (s *Service) SetPermissions(ctx context.Context, actor Actor, spaceID int64, o Object, inherit bool, grants []acl.Grant) (Permissions, error) {
+// grant must keep full control, so nobody locks the owners out. before is
+// the list the manager was shown (nil: not said): what others changed in
+// the object's own scope since stays (acl.Merged).
+func (s *Service) SetPermissions(ctx context.Context, actor Actor, spaceID int64, o Object, inherit bool, before, grants []acl.Grant) (Permissions, error) {
 	var out Permissions
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		a, err := s.open(ctx, q, actor, spaceID)
@@ -176,6 +178,8 @@ func (s *Service) SetPermissions(ctx context.Context, actor Actor, spaceID int64
 				return err
 			}
 			t.own = scope
+		} else if grants, err = acl.Merged(ctx, q, *scope, before, grants); err != nil {
+			return err
 		}
 		if err := acl.SetGrants(ctx, q, *scope, grants); err != nil {
 			return err

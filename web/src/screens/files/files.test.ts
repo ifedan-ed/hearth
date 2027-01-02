@@ -1,7 +1,9 @@
 // Unit tests for the Files app's paths and upload planning.
 import { describe, expect, it } from 'vitest'
-import { archiveBase, basename, crumbs, isArchive, iconOf, join, kindOf, parent, pathOf, placeOf, routeOf, size, splitExt, uniqueName, validName } from './paths'
+import { archiveBase, basename, crumbs, isArchive, iconOf, join, kindOf, parent, pathOf, placeOf, routeOf, size } from './paths'
+import { splitExt, uniqueName, validName } from './names'
 import { chunksOf, missing, resumeKey } from './upload'
+import { downloadItems, urls } from './fapi'
 
 describe('paths', () => {
   it('knows the archives Files extracts, as the server does (archive.KindOf)', () => {
@@ -116,5 +118,18 @@ describe('windowing', () => {
     const w = windowFor(1000, 200, 5, 0, 2000, 800)
     expect(w.start % 5).toBe(0)
     expect(w.padTop).toBe(Math.max(0, 10 - 8) * 200)
+  })
+})
+
+describe('a download of many', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1_000_000 + i, path: `/Family photos/2026 summer/IMG_${i}.jpg` }))
+  it('names them by path, and by id when the address would be too long', () => {
+    expect(urls.zip(many(2), 'x')).toContain('path=%2FFamily%20photos')
+    const long = urls.zip(many(1000), 'x')
+    expect(long).toContain('&id=1000999')
+    expect(long.length).toBeLessThan(16_000)
+  })
+  it('says when there are more than a zip takes', () => {
+    expect(downloadItems(many(1001), 'x')).toBe(false)
   })
 })

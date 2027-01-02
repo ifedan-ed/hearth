@@ -115,8 +115,8 @@ func listIDOf(r *jmap.Response) string {
 }
 
 // SaveDraft puts a draft in the mailbox's Drafts folder, from the
-// identity with the person's address (else the mailbox's first), and
-// returns its id. Nothing is sent.
+// identity the person writes from there (ownIdentity), and returns its id.
+// Nothing is sent.
 func (s *Service) SaveDraft(ctx context.Context, u User, account int64, d Draft) (string, error) {
 	a, err := s.Account(ctx, u, account)
 	if err != nil {
@@ -140,12 +140,7 @@ func (s *Service) SaveDraft(ctx context.Context, u User, account int64, d Draft)
 	if drafts == "" {
 		return "", fault.New(409, "no_drafts", "This mailbox has no Drafts folder")
 	}
-	var from *jmap.Identity
-	for i := range ids.List {
-		if from == nil || strings.EqualFold(ids.List[i].Email, u.Email) {
-			from = &ids.List[i]
-		}
-	}
+	from := ownIdentity(ids.List, a, u)
 	email := map[string]any{
 		"mailboxIds": map[string]bool{drafts: true},
 		"keywords":   map[string]bool{"$seen": true, "$draft": true},

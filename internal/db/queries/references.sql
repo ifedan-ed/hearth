@@ -90,9 +90,10 @@ ORDER BY id LIMIT 1;
 
 -- name: RefCollectionAncestors :many
 -- The collection and those above it (moving one under itself is refused).
+-- UNION: each once, so two stored inside each other end it.
 WITH RECURSIVE up(id, parent_id) AS (
     SELECT c.id, c.parent_id FROM ref_collections c WHERE c.id = $1
-    UNION ALL
+    UNION
     SELECT c.id, c.parent_id FROM ref_collections c JOIN up ON c.id = up.parent_id
 )
 SELECT id FROM up;
@@ -147,6 +148,11 @@ FROM ref_items WHERE id = $1;
 -- each start from what the other left.
 -- name: LockRefItem :exec
 SELECT id FROM ref_items WHERE id = $1 FOR UPDATE;
+
+-- name: LockRefItems :exec
+-- Records held until the transaction ends, in one order, so that two
+-- changes of many at once wait for each other and never both for ever.
+SELECT id FROM ref_items WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND library_id = sqlc.arg(library_id) ORDER BY id FOR UPDATE;
 
 -- name: RefItemsByIDs :many
 SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items
@@ -478,13 +484,15 @@ ON CONFLICT (library_id, key) DO UPDATE SET item_id = excluded.item_id;
 
 -- name: RefItemsByAlias :many
 -- Lookup by library and former key for references merged into another
--- record. Resolve validates each library/key pair before sending it.
+-- record. Resolve validates each library/key pair before sending it. A
+-- merged record restored from the trash stands for itself again.
 SELECT a.key AS alias, i.id, i.library_id, l.uid, i.key, i.csl
 FROM unnest(sqlc.arg(refs)::text[]) AS r(ref)
 JOIN ref_libraries l ON l.uid = split_part(r.ref, '/', 1)
 JOIN ref_item_aliases a ON a.library_id = l.id AND a.key = split_part(r.ref, '/', 2)
 JOIN ref_items i ON i.id = a.item_id
-WHERE l.id = ANY(sqlc.arg(libraries)::bigint[]);
+WHERE l.id = ANY(sqlc.arg(libraries)::bigint[])
+  AND NOT EXISTS (SELECT 1 FROM ref_items b WHERE b.library_id = l.id AND b.key = a.key AND b.deleted_at IS NULL);
 
 -- name: RefTrashItems :exec
 UPDATE ref_items SET deleted_at = now() WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND library_id = sqlc.arg(library_id) AND deleted_at IS NULL;

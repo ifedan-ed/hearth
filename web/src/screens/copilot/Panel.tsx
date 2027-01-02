@@ -50,6 +50,13 @@ export default function Panel({ boot, path, onClose, minimise }: PanelProps) {
   }, [])
   const registry = useRegistry()
   const [history, setHistory] = useState(false)
+  // Back from the chats, one types on (touch keeps its keyboard away).
+  const field = useRef<HTMLTextAreaElement>(null)
+  const was = useRef(false)
+  useEffect(() => {
+    if (was.current && !history) field.current?.focus()
+    was.current = history
+  }, [history])
   const [version, setVersion] = useState(0)
   // Before the first paint, so a remembered chat never flashes the welcome.
   useLayoutEffect(() => { void store.open(remembered()) }, [store])
@@ -81,12 +88,14 @@ export default function Panel({ boot, path, onClose, minimise }: PanelProps) {
         <IconButton icon="maximize" label="Open full screen" onClick={() => navigate(info?.id ? `/copilot/c/${info.id}` : '/copilot')} />
         <IconButton icon="x" label="Close Copilot" onClick={onClose} />
       </div>
-      {history ? (
+      {history && (
         <History active={info?.id ?? null} version={version} onPick={(c) => show(c.id)}
           onChanged={(c) => store.renamed(c)} onGone={(id) => { if (id === info?.id) show(null) }} />
-      ) : (
-        <Conversation store={store} page={page} autoFocus empty={<Welcome onPick={(t) => void store.send({ text: t, ...page() })} />} />
       )}
+      {/* Under the chats it stays as it is: the words typed, the files and a question waiting. */}
+      <div className="cp-panel-chat" hidden={history}>
+        <Conversation store={store} page={page} autoFocus field={field} empty={<Welcome onPick={(t) => void store.send({ text: t, ...page() })} />} />
+      </div>
     </div>
   )
 }

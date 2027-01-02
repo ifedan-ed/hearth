@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { Icon } from '../../ui/icons'
-import { Copy } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
 import { meetingPage, providerName, providers } from './providers'
 
 // GRACE: how long after the end a link the organiser typed is offered,

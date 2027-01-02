@@ -12,9 +12,18 @@ type RoomView = Schemas['TalkRoomView']
 // have keys.
 export async function makeGeneration(id: number, gen: number) {
   const details = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${id}`)
-  const ids = details.members.filter((m) => !m.pending).map((m) => m.user)
-  const keys = await api<Schemas['TalkPeopleKeysOutputBody']>('GET', `/talk/people/keys?ids=${ids.join(',')}`)
-  return call('generate', { room: id, gen, members: keys.keys.map((k) => ({ user: k.user, public: k.public })) })
+  const keys = await publicKeys(details.members.filter((m) => !m.pending).map((m) => m.user))
+  return call('generate', { room: id, gen, members: keys.map((k) => ({ user: k.user, public: k.public })) })
+}
+
+// publicKeys gives people's keys, asked for some hundreds at a time: the
+// ids go in the address, whose length proxies limit.
+export async function publicKeys(ids: number[]) {
+  const keys: Schemas['TalkPeopleKeysOutputBody']['keys'] = []
+  for (let i = 0; i < ids.length; i += 500) {
+    keys.push(...(await api<Schemas['TalkPeopleKeysOutputBody']>('GET', `/talk/people/keys?ids=${ids.slice(i, i + 500).join(',')}`)).keys)
+  }
+  return keys
 }
 
 // joinable: people can join the room by themselves (open, or a link).

@@ -67,15 +67,16 @@ type mergeSet struct {
 	fields []map[string]json.RawMessage // each record's CSL, by variable
 }
 
-// readMerge reads the records (all of the library, none in the trash).
-func (s *Service) readMerge(ctx context.Context, a Actor, g Grant, ids []int64) (mergeSet, error) {
+// readMerge reads the records with get (all of the library, none in the
+// trash).
+func readMerge(ids []int64, get func(id int64) (Record, error)) (mergeSet, error) {
 	ids = uniq(ids)
 	if len(ids) < 2 || len(ids) > maxMerge {
 		return mergeSet{}, fault.Invalid("references_merge", fmt.Sprintf("Merge 2 to %d references", maxMerge))
 	}
 	var m mergeSet
 	for _, id := range ids {
-		r, err := s.Get(ctx, a, g, id)
+		r, err := get(id)
 		if err != nil {
 			return mergeSet{}, err
 		}
@@ -100,7 +101,7 @@ func (s *Service) readMerge(ctx context.Context, a Actor, g Grant, ids []int64) 
 // PlanMerge says what merging the records would do, keeping keep (0:
 // the fullest record).
 func (s *Service) PlanMerge(ctx context.Context, a Actor, g Grant, ids []int64, keepID int64) (MergePlan, error) {
-	m, err := s.readMerge(ctx, a, g, ids)
+	m, err := readMerge(ids, func(id int64) (Record, error) { return s.Get(ctx, a, g, id) })
 	if err != nil {
 		return MergePlan{}, err
 	}
@@ -318,13 +319,28 @@ func shown(name string, v json.RawMessage) string {
 // every tag, extra field, collection, note and linked file; the others
 // go to the trash and their keys name the kept record.
 func (s *Service) Merge(ctx context.Context, a Actor, g Grant, req MergeRequest) (Record, error) {
-	m, err := s.readMerge(ctx, a, g, req.IDs)
+	err := s.tx(ctx, func(q *store.Queries) error { return s.merge(ctx, q, g, req) })
 	if err != nil {
 		return Record{}, err
 	}
+	return s.Get(ctx, a, g, req.Keep)
+}
+
+// merge is Merge's transaction.
+func (s *Service) merge(ctx context.Context, q *store.Queries, g Grant, req MergeRequest) error {
+	// The records are held while they are read and written: an edit made
+	// meanwhile is in the merge or comes after it, and of two merges of the
+	// same records at once the second finds one in the trash.
+	if err := q.LockRefItems(ctx, store.LockRefItemsParams{Ids: req.IDs, LibraryID: g.Library}); err != nil {
+		return err
+	}
+	m, err := readMerge(req.IDs, func(id int64) (Record, error) { return s.stored(ctx, q, g, id) })
+	if err != nil {
+		return err
+	}
 	keep := slices.IndexFunc(m.recs, func(r Record) bool { return r.ID == req.Keep })
 	if keep < 0 {
-		return Record{}, fault.Invalid("references_merge", "The reference to keep is not among those merged")
+		return fault.Invalid("references_merge", "The reference to keep is not among those merged")
 	}
 	fields, _ := m.plan(keep)
 	at := map[int64]int{}
@@ -352,7 +368,7 @@ func (s *Service) Merge(ctx context.Context, a Actor, g Grant, req MergeRequest)
 		from := f.Pick
 		if p, ok := req.Picks[f.Field]; ok {
 			if !slices.ContainsFunc(f.Options, func(o MergeOption) bool { return o.From == p }) {
-				return Record{}, fault.Invalid("references_merge", "Pick "+f.Field+" from one of the references' values")
+				return fault.Invalid("references_merge", "Pick "+f.Field+" from one of the references' values")
 			}
 			from = p
 		}
@@ -361,14 +377,14 @@ func (s *Service) Merge(ctx context.Context, a Actor, g Grant, req MergeRequest)
 	shortTitle(merged, m.fields)
 	raw, err := json.Marshal(merged)
 	if err != nil {
-		return Record{}, err
+		return err
 	}
 	var it csl.Item
 	if err := json.Unmarshal(raw, &it); err != nil {
-		return Record{}, err
+		return err
 	}
 	if err := checkItem(&it); err != nil {
-		return Record{}, err
+		return err
 	}
 	it.ID = m.recs[keep].Key
 	var tags []string
@@ -385,34 +401,33 @@ func (s *Service) Merge(ctx context.Context, a Actor, g Grant, req MergeRequest)
 			others = append(others, r.ID)
 		}
 	}
-	extraJSON, err := json.Marshal(cleanExtra(extra))
+	extra = cleanExtra(extra)
+	extraJSON, err := json.Marshal(extra)
 	if err != nil {
-		return Record{}, err
+		return err
 	}
 	id := m.recs[keep].ID
-	err = s.tx(ctx, func(q *store.Queries) error {
-		if err := q.RefMergeCollections(ctx, store.RefMergeCollectionsParams{Keep: id, Others: others}); err != nil {
-			return err
-		}
-		if err := q.RefMergeNotes(ctx, store.RefMergeNotesParams{Keep: id, Others: others}); err != nil {
-			return err
-		}
-		if err := q.RefMergeFiles(ctx, store.RefMergeFilesParams{Keep: id, Others: others}); err != nil {
-			return err
-		}
-		if err := q.RefMergeAliases(ctx, store.RefMergeAliasesParams{Keep: id, Others: others}); err != nil {
-			return err
-		}
-		if err := q.RefTrashItems(ctx, store.RefTrashItemsParams{Ids: others, LibraryID: g.Library}); err != nil {
-			return err
-		}
-		// Written last: the copied notes feed its search text.
-		return s.rewrite(ctx, q, id, it, extraJSON, cleanTags(tags))
-	})
-	if err != nil {
-		return Record{}, err
+	if err := q.RefMergeCollections(ctx, store.RefMergeCollectionsParams{Keep: id, Others: others}); err != nil {
+		return err
 	}
-	return s.Get(ctx, a, g, id)
+	if err := q.RefMergeNotes(ctx, store.RefMergeNotesParams{Keep: id, Others: others}); err != nil {
+		return err
+	}
+	if err := q.RefMergeFiles(ctx, store.RefMergeFilesParams{Keep: id, Others: others}); err != nil {
+		return err
+	}
+	if err := q.RefMergeAliases(ctx, store.RefMergeAliasesParams{Keep: id, Others: others}); err != nil {
+		return err
+	}
+	if err := q.RefTrashItems(ctx, store.RefTrashItemsParams{Ids: others, LibraryID: g.Library}); err != nil {
+		return err
+	}
+	// Written last: the copied notes feed its search text.
+	if err := s.rewrite(ctx, q, id, it, extraJSON, cleanTags(tags)); err != nil {
+		return err
+	}
+	// What the person picked stands, as an edit does (Update).
+	return q.RefCheckEdited(ctx, store.RefCheckEditedParams{ID: id, Reset: identOf(m.recs[keep].CSL, m.recs[keep].Extra) != identOf(it, extra)})
 }
 
 // shortTitle keeps a journal's abbreviation as the short title when the

@@ -627,7 +627,7 @@ func (s *Server) registerSyncWrites(op func(id, method, path, summary string) hu
 			if err != nil {
 				return nil, err
 			}
-			var opt files.DeleteOptions
+			opt := files.DeleteOptions{KeepUnlisted: true}
 			if row.IsDir {
 				// A folder goes only if nothing at or below it changed
 				// since the client's cursor (9.7). A cursor that is not a

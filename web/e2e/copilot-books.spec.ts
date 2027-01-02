@@ -75,5 +75,7 @@ test('copilot: a book open in the reader, searched on every page and cited by pa
   // The number opens the book at the page.
   await cite.click()
   await expect(page).toHaveURL(new RegExp(`/reader/${id}\\?page=377$`))
+  await expect(page.locator('.reader-where')).toContainText('Page 377 of 400')
+  await expect(page.locator('.rpdf-page[data-page="377"]')).toBeInViewport()
   await shot(page, info, 'b2-book-page')
 })

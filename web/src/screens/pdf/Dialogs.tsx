@@ -3,7 +3,7 @@
 // new PDF form (opened in Prepare
 // form), merging PDFs, and turning an office file into a PDF. Files' New
 // menu and the PDF home open them.
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { navigate } from '../../lib/router'
 import type { NewFileDialogProps, SelectionDialogProps } from '../../shell/modules'
@@ -13,9 +13,11 @@ import { convertible, folderOf, pdfApi } from './api'
 import { PickFiles } from '../files/pick'
 import { PickFolder } from '../files/PickFolder'
 import { FileIcon } from '../files/FileIcon'
-import { basename, folderWords, splitExt } from '../files/paths'
+import { basename } from '../files/paths'
+import { folderWords, splitExt } from '../files/names'
 import { Ordered } from './Ordered'
 import { isPagePicture, isPdfItem, recentPdfs } from './Pick'
+import { useStop } from './stop'
 import { PAPER, PaperFields, PicturePages } from './PicturePages'
 
 /** The New menu's "New PDF". */
@@ -27,13 +29,14 @@ export function NewPdf({ folder, onDone, onClose }: NewFileDialogProps) {
   const [images, setImages] = useState<Item[]>([])
   const [paper, setPaper] = useState(PAPER)
   const [picking, setPicking] = useState(false)
+  const signal = useStop()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
     try {
-      const n = await pdfApi.create({ folder, name: name.trim(), from, pages: Number(pages) || 1, text, images: images.map((i) => i.id), ...(from === 'images' ? paper : {}) })
+      const n = await pdfApi.create({ folder, name: name.trim(), from, pages: Number(pages) || 1, text, images: images.map((i) => i.id), ...(from === 'images' ? paper : {}) }, signal())
       onDone(n as unknown as Item)
     } catch (err) {
       setError(err)
@@ -83,11 +86,9 @@ export function PicturesToPdf({ items, onDone, onClose }: SelectionDialogProps) 
   const [paper, setPaper] = useState(PAPER)
   const folder = folderOf(items[0].path)
   const [name, setName] = useState(items.length === 1 ? splitExt(items[0].name)[0] : basename(folder) || 'Pictures')
-  const stop = useRef<AbortController>(undefined)
-  useEffect(() => () => stop.current?.abort(), [])
+  const signal = useStop()
   const make = useAction(async () => {
-    stop.current = new AbortController()
-    const n = await pdfApi.create({ folder, name: name.trim(), from: 'images', images: pages.map((p) => p.id), ...paper }, stop.current.signal)
+    const n = await pdfApi.create({ folder, name: name.trim(), from: 'images', images: pages.map((p) => p.id), ...paper }, signal())
     toast(`Made ${n.name}`, { label: 'Open', run: () => navigate(`/pdf/${n.id}`) })
     onDone()
     onClose()
@@ -118,6 +119,7 @@ export function NewPdfForm({ folder, onClose }: NewFileDialogProps) {
   const [from, setFrom] = useState<'blank' | 'file'>('blank')
   const [file, setFile] = useState<Item | null>(null)
   const [picking, setPicking] = useState(false)
+  const signal = useStop()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const submit = async (e: FormEvent) => {
@@ -125,9 +127,9 @@ export function NewPdfForm({ folder, onClose }: NewFileDialogProps) {
     setBusy(true)
     try {
       let id: number
-      if (from === 'blank') id = (await pdfApi.create({ folder, name: name.trim(), from: 'blank', pages: 1 })).id
+      if (from === 'blank') id = (await pdfApi.create({ folder, name: name.trim(), from: 'blank', pages: 1 }, signal())).id
       else if (file && isPdfItem(file)) id = file.id
-      else id = (await pdfApi.convert(file!.id)).id
+      else id = (await pdfApi.convert(file!.id, signal())).id
       onClose()
       navigate(`/pdf/${id}?prepare=1`)
     } catch (err) {
@@ -173,6 +175,7 @@ export function MergeDialog({ onDone, onClose }: { onDone: (id: number) => void;
   const [name, setName] = useState('Merged')
   const [folder, setFolder] = useState('')
   const [choosingFolder, setChoosingFolder] = useState(false)
+  const signal = useStop()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const where = folder || (files[0] ? folderOf(files[0].path) : '/')
@@ -181,7 +184,7 @@ export function MergeDialog({ onDone, onClose }: { onDone: (id: number) => void;
       <form className="stack" onSubmit={async (e) => {
         e.preventDefault()
         setBusy(true)
-        try { onDone((await pdfApi.merge(files.map((f) => f.id), where, name.trim())).id) } catch (err) { setError(err) } finally { setBusy(false) }
+        try { onDone((await pdfApi.merge(files.map((f) => f.id), where, name.trim(), signal())).id) } catch (err) { setError(err) } finally { setBusy(false) }
       }}>
         {files.length > 0 && <Ordered label="PDFs in order" items={files} onChange={setFiles} buttons picture={(it) => <FileIcon item={it} size={28} thumb={128} />} />}
         <Button type="button" icon="plus" onClick={() => setPicking(true)}>Add PDFs…</Button>
@@ -206,6 +209,7 @@ export function MergeDialog({ onDone, onClose }: { onDone: (id: number) => void;
 /** Turn a document, spreadsheet or presentation into a PDF next to it. */
 export function ConvertDialog({ onDone, onClose }: { onDone: (id: number) => void; onClose: () => void }) {
   const [error, setError] = useState<unknown>(null)
+  const signal = useStop()
   const [busy, setBusy] = useState('')
   if (busy || error) {
     return (
@@ -218,6 +222,6 @@ export function ConvertDialog({ onDone, onClose }: { onDone: (id: number) => voi
   }
   return <PickFiles title="Convert to PDF" action="Convert" accept={(it) => convertible.test(it.name)} onClose={onClose} onPick={async ([it]) => {
     setBusy(it.name)
-    try { onDone((await pdfApi.convert(it.id)).id) } catch (e) { setError(e); setBusy('') }
+    try { onDone((await pdfApi.convert(it.id, signal())).id) } catch (e) { setError(e); setBusy('') }
   }} />
 }

@@ -12,6 +12,7 @@ import { NoAccess } from '../shell/noaccess'
 import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../ui/ui'
 import { Waiting } from '../ui/waiting'
 import { BackButton } from '../ui/BackButton'
+import { refused } from './spaces/steady'
 
 type Team = Schemas['Team']
 type Member = Schemas['MemberInfo']
@@ -107,7 +108,7 @@ function TeamView({ id, user, onChanged }: { id: number; user: User; onChanged: 
   const [adding, setAdding] = useState(false)
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn() })
   useUsable(data !== null)
-  if (error) return <NoAccess what="team" error={error}><Link href="/teams" className="btn btn-secondary">Teams</Link></NoAccess>
+  if (error && (!data || refused(error))) return <NoAccess what="team" error={error}><Link href="/teams" className="btn btn-secondary">Teams</Link></NoAccess>
   if (!data) return <Loading />
   const { team, members } = data
   const manage = team.role === 'owner' || team.role === 'admin'
@@ -179,11 +180,15 @@ function AddMember({ open, teamId, existing, onClose, onAdded }: { open: boolean
   })
   useEffect(() => {
     if (!q.trim()) return setPeople([])
+    let old = false
     const t = setTimeout(async () => {
       const r = await api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q.trim())}`).catch(() => null)
-      setPeople((r?.people ?? []).filter((p) => !existing.includes(p.id)))
+      if (!old) setPeople((r?.people ?? []).filter((p) => !existing.includes(p.id)))
     }, 150)
-    return () => clearTimeout(t)
+    return () => {
+      old = true
+      clearTimeout(t)
+    }
   }, [q, existing])
   return (
     <Dialog open={open} title="Add to team" onClose={onClose}>

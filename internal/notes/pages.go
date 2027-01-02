@@ -418,19 +418,27 @@ func (s *Service) refs(ctx context.Context, u files.User, fileIDs []int64, byFil
 	if err != nil {
 		return nil, err
 	}
-	paths := map[int64]string{}
+	ids := make([]int64, 0, len(vis))
 	for _, v := range vis {
-		paths[v.ID] = v.Path
+		ids = append(ids, v.ID)
+	}
+	rows, err := s.q().EntriesByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	// (A subpage's section is its page's, as in whereIs.)
+	at := map[int64]place{}
+	for _, e := range rows {
+		at[e.ID], _ = storagePlace(e.StorageKey, e.Path)
 	}
 	out := []NotePageRef{}
 	for _, f := range fileIDs {
-		p, ok := paths[f]
+		pl, ok := at[f]
 		if !ok {
 			continue
 		}
 		r := byFile[f]
-		r.Section = path.Base(path.Dir(p))
-		r.Notebook = path.Base(path.Dir(path.Dir(p)))
+		r.Section, r.Notebook = pl.section, pl.notebook
 		out = append(out, r)
 	}
 	return out, nil
@@ -573,6 +581,9 @@ func (s *Service) writePageAt(ctx context.Context, u files.User, p string, meta 
 		meta.Created = time.Now().UTC().Truncate(time.Second)
 	}
 	content := doc.Render(meta, d)
+	if len(content) > maxPage {
+		return "", files.Node{}, ErrTooLarge // Notes could not open it again
+	}
 	n, _, err := s.files.Write(context.WithValue(ctx, savingKey{}, meta.ID), u, p, bytes.NewReader(content), int64(len(content)), files.WriteOptions{IfNoneMatch: "*", MTime: mtime})
 	if err != nil {
 		return "", files.Node{}, err
@@ -637,8 +648,14 @@ func (s *Service) SavePage(ctx context.Context, u files.User, id string, in Note
 		// An editor's state from before an outside change: the change
 		// dropped the stored state (reindexed), and the editor was told
 		// to load the page again. Its document does not hold the outside
-		// change, so it may not overwrite it (P5).
-		if y, err := s.q().NoteYState(ctx, id); err == nil && y.Ystate == nil {
+		// change, so it may not overwrite it (P5), and neither when
+		// another editor has started a new state since. A state behind
+		// the stored one is either that or a save overtaken by a newer.
+		y, err := s.q().NoteYState(ctx, id)
+		if err != nil {
+			return NoteSaved{}, err
+		}
+		if y.Ystate == nil || in.YSeq < y.Yseq {
 			return NoteSaved{}, ErrChanged
 		}
 	}
@@ -655,8 +672,14 @@ func (s *Service) SavePage(ctx context.Context, u files.User, id string, in Note
 			return NoteSaved{}, err
 		}
 	}
+	if out.Written && len(in.YState) == 0 {
+		// Written without the co-editing state (a program's save): the
+		// stored state no longer says what the file does, and the next
+		// editor would open the text from before and save it back.
+		s.reindexed(ctx, id)
+	}
 	if out.Written {
-		s.tellViewers(ctx, id, "", "notes.saved", map[string]any{"page": id, "etag": out.ETag})
+		s.tellViewers(ctx, id, "notes.saved", map[string]any{"page": id, "etag": out.ETag})
 	}
 	return out, nil
 }
@@ -673,14 +696,15 @@ func (s *Service) write(ctx context.Context, u files.User, id string, n files.No
 	}
 	rw := s.linkWriter(ctx, u, e)
 	saved := f.Save(d, doc.SaveOptions{Meta: mc, Rewrite: rw})
-	if saved.Changed && (f.Meta.ID != id || f.Meta.Created.IsZero()) {
+	if saved.Changed && (f.Meta.ID != id || !f.Meta.HasCreated()) {
 		// The first real change of a page another tool made: its id and
 		// creation time go in with it (never on their own: an opening
-		// writes nothing, P1).
+		// writes nothing, P1). A time of creation the file has stays as it
+		// is written there.
 		if f.Meta.ID != id {
 			mc.ID = &id
 		}
-		if f.Meta.Created.IsZero() {
+		if !f.Meta.HasCreated() {
 			c := n.MTime.UTC().Truncate(time.Second)
 			mc.Created = &c
 		}
@@ -694,6 +718,9 @@ func (s *Service) write(ctx context.Context, u files.User, id string, n files.No
 	}
 	if !saved.Changed {
 		return NoteSaved{ETag: n.ETag, Updated: n.MTime}, nil
+	}
+	if len(saved.Bytes) > maxPage {
+		return NoteSaved{}, ErrTooLarge // Notes could not open it again
 	}
 	wn, _, err := s.files.Write(context.WithValue(ctx, savingKey{}, id), u, n.Path, bytes.NewReader(saved.Bytes), int64(len(saved.Bytes)), files.WriteOptions{IfMatch: n.ETag})
 	if errors.Is(err, files.ErrPrecondition) {
@@ -775,20 +802,12 @@ func (s *Service) ChangePage(ctx context.Context, u files.User, id string, in No
 		}
 	}
 	if in.Title != "" && in.Title != titleOf(n.Name) {
-		dir := path.Dir(n.Path)
-		_, children, err := s.files.List(ctx, u, dir)
+		to, err := s.freeFor(ctx, u, n, path.Dir(n.Path), pageFileName(in.Title))
 		if err != nil {
 			return NotePage{}, err
 		}
-		taken := map[string]bool{}
-		for _, c := range children {
-			if c.ID != n.ID {
-				taken[strings.ToLower(c.Name)] = true
-			}
-		}
-		to := freePath(dir, pageFileName(in.Title), func(x string) bool { return taken[x] })
 		if to != n.Path {
-			if n, _, err = s.files.Move(ctx, u, n.Path, to, false, nil); err != nil {
+			if n, err = s.moveWithSubpages(ctx, u, n, to); err != nil {
 				return NotePage{}, err
 			}
 		}
@@ -887,9 +906,11 @@ func placeKeys(sib []orderedItem, at int) (string, bool) {
 // spreadKeys are n order keys evenly apart.
 func spreadKeys(n int) []string { return order.Spread(n) }
 
-// movePage moves a page's file to another section; into another
-// notebook, the files it shows are copied to that notebook's _resources
-// (other pages may still use the originals).
+// movePage moves a page's file to another section. The files it shows are
+// beside its folder ("../_resources/"): another notebook's there, and a
+// section's own for a subpage. Where that is another folder they are
+// copied to it (other pages may still use the originals). Its subpages go
+// with it.
 func (s *Service) movePage(ctx context.Context, u files.User, n files.Node, sectionID int64) (files.Node, error) {
 	sec, _, err := s.visibleDir(ctx, u, sectionID, "section")
 	if err != nil {
@@ -899,43 +920,103 @@ func (s *Service) movePage(ctx context.Context, u files.User, n files.Node, sect
 	if sec.Path == fromDir {
 		return n, nil
 	}
-	_, children, err := s.files.List(ctx, u, sec.Path)
+	to, err := s.freeFor(ctx, u, n, sec.Path, n.Name)
 	if err != nil {
 		return n, err
 	}
-	taken := map[string]bool{}
-	for _, c := range children {
-		taken[strings.ToLower(c.Name)] = true
+	if err := s.takePageResources(ctx, u, n, sec.Path); err != nil {
+		return n, err
 	}
-	fromNB, toNB := notebookDir(n.Path), path.Dir(sec.Path)
-	if fromNB != toNB {
-		content, _, err := s.readPage(ctx, u, n.Path)
-		if err != nil {
-			return n, err
-		}
-		_, d := doc.Parse(content)
-		if err := s.copyResources(ctx, u, doc.Resources(d), fromDir, toNB); err != nil {
-			return n, err
-		}
-	}
-	moved, _, err := s.files.Move(ctx, u, n.Path, freePath(sec.Path, n.Name, func(x string) bool { return taken[x] }), false, nil)
-	return moved, err
+	return s.moveWithSubpages(ctx, u, n, to)
 }
 
-// notebookDir is the notebook folder of a page at a path in u's tree: the
-// folder two levels above a section's page (more for a subpage).
-func notebookDir(userPath string) string {
-	parts := strings.Split(userPath, "/")
-	for i, p := range parts {
-		if p == Root && i+1 < len(parts) {
-			return strings.Join(parts[:i+2], "/")
+// subpagesPath is where the folder of a page's subpages is: beside it,
+// with its name.
+func subpagesPath(page string) string { return strings.TrimSuffix(page, path.Ext(page)) }
+
+// freeFor is a free path for page n in dir, as name or with a number; for a
+// page with subpages one that is free for their folder too.
+func (s *Service) freeFor(ctx context.Context, u files.User, n files.Node, dir, name string) (string, error) {
+	_, children, err := s.files.List(ctx, u, dir)
+	if err != nil {
+		return "", err
+	}
+	kids, err := s.files.Stat(ctx, u, subpagesPath(n.Path))
+	if err != nil && !errors.Is(err, files.ErrNotFound) {
+		return "", err
+	}
+	taken := map[string]bool{}
+	for _, c := range children {
+		switch {
+		case c.ID == n.ID || kids.IsDir && c.ID == kids.ID:
+		case c.IsDir && kids.IsDir:
+			taken[strings.ToLower(c.Name+path.Ext(name))] = true
+		default:
+			taken[strings.ToLower(c.Name)] = true
 		}
 	}
-	return path.Dir(path.Dir(userPath))
+	return freePath(dir, name, func(x string) bool { return taken[x] }), nil
+}
+
+// moveWithSubpages moves a page's file to another name or folder, and the
+// folder of its subpages with it, the folder first (docs/notes-v2.md,
+// "Subpages").
+func (s *Service) moveWithSubpages(ctx context.Context, u files.User, n files.Node, to string) (files.Node, error) {
+	kids, err := s.files.Stat(ctx, u, subpagesPath(n.Path))
+	if err != nil && !errors.Is(err, files.ErrNotFound) {
+		return n, err
+	}
+	if !kids.IsDir {
+		moved, _, err := s.files.Move(ctx, u, n.Path, to, false, nil)
+		return moved, err
+	}
+	pages, was, err := s.linksBefore(ctx, u, kids.Path)
+	if err != nil {
+		return n, err
+	}
+	// The folder holds the files that deeper subpages show; those of the
+	// first level are beside it.
+	for _, p := range pages {
+		if path.Dir(p.node.Path) == kids.Path {
+			if err := s.takePageResources(ctx, u, p.node, subpagesPath(to)); err != nil {
+				return n, err
+			}
+		}
+	}
+	if _, _, err := s.files.Move(ctx, u, kids.Path, subpagesPath(to), false, nil); err != nil {
+		return n, err
+	}
+	// From here on both go, or neither.
+	ctx = context.WithoutCancel(ctx)
+	moved, _, err := s.files.Move(ctx, u, n.Path, to, false, nil)
+	if err != nil {
+		if _, _, back := s.files.Move(ctx, u, subpagesPath(to), kids.Path, false, nil); back != nil {
+			s.log.ErrorContext(ctx, "notes: subpages moved without their page", "path", to, "err", back)
+		}
+		return n, err
+	}
+	s.relink(ctx, u, was)
+	return moved, nil
+}
+
+// takePageResources copies the files a page shows to where its addresses
+// for them lead from another folder, when that is another place.
+func (s *Service) takePageResources(ctx context.Context, u files.User, n files.Node, toDir string) error {
+	fromDir := path.Dir(n.Path)
+	if path.Dir(fromDir) == path.Dir(toDir) {
+		return nil
+	}
+	content, _, err := s.readPage(ctx, u, n.Path)
+	if err != nil {
+		return err
+	}
+	_, d := doc.Parse(content)
+	return s.copyResources(ctx, u, doc.Resources(d), fromDir, path.Dir(toDir))
 }
 
 // copyResources copies a page's files (relative to the page's folder)
-// into another notebook's _resources, keeping their names.
+// into the _resources of another folder, a notebook or for subpages a
+// section, keeping their names.
 func (s *Service) copyResources(ctx context.Context, u files.User, srcs []string, pageDir, toNotebook string) error {
 	if len(srcs) == 0 {
 		return nil
@@ -983,6 +1064,14 @@ func (s *Service) PageByFile(ctx context.Context, u files.User, fileID int64) (s
 		return "", ErrNotFound
 	}
 	ix, err := s.indexNode(ctx, u, ns[0])
+	if lookback.Refused(err) {
+		// A copy keeps the index of that night.
+		p, err := s.q().NotePageByFile(ctx, fileID)
+		if err != nil {
+			return "", ErrNotFound
+		}
+		return p.ID, nil
+	}
 	if err != nil {
 		return "", err
 	}

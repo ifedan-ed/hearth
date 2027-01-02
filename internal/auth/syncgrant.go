@@ -17,6 +17,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/audit"
+	"hearth/internal/auth/tries"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/kv"
@@ -79,6 +80,12 @@ const (
 	// grantKept: a grant's key outlives its expiry by this, so a late poll
 	// is told "expired" (410) rather than "no such grant" (404).
 	grantKept = 10 * time.Minute
+	// grantStartsPerNetwork and grantStartsOverall are how many grants may
+	// begin in a minute (startGate): at about a kilobyte and a half each,
+	// kept twenty minutes at the longest, some 30 MB of Valkey at the very
+	// most.
+	grantStartsPerNetwork = 60
+	grantStartsOverall    = 1000
 )
 
 // Grant states.
@@ -168,7 +175,8 @@ type grantState struct {
 	// LastPoll is when the token was last asked for (unix milliseconds):
 	// polls faster than the interval are refused.
 	LastPoll int64 `json:"lastPoll,omitempty"`
-	// IP is the address that started it: its open grants are counted.
+	// IP is the address that started it: its network's open grants are
+	// counted.
 	IP string `json:"ip"`
 	// Wrong counts the wrong codes typed; the fifth denies the grant.
 	Wrong int `json:"wrong,omitempty"`
@@ -196,11 +204,11 @@ func sameNetwork(a, b netip.Addr) bool {
 
 func grantKey(id string) string { return kv.Prefix + "sgrant:" + id }
 
-func grantIPKey(c Client) string { return ipGrantsKey(c.ip()) }
+// openGrantsKey is the set of open grants of the network ip is in (an IPv4
+// address, an IPv6 /64, as tries.Network counts everywhere).
+func openGrantsKey(ip netip.Addr) string { return kv.Prefix + "sgrant-ip:" + tries.Network(ip) }
 
-func ipGrantsKey(ip string) string { return kv.Prefix + "sgrant-ip:" + ip }
-
-// openGrantScript admits a grant when its address has fewer than ARGV[2]
+// openGrantScript admits a grant when its network has fewer than ARGV[2]
 // open ones: a sorted set of grant ids scored by when they expire, from
 // which expired ones are dropped first (ARGV[1] is now). It answers 0
 // when the grant is admitted, and otherwise when the first of the open
@@ -217,10 +225,11 @@ redis.call('ZADD', KEYS[1], ARGV[4], ARGV[3])
 redis.call('PEXPIREAT', KEYS[1], redis.call('ZRANGE', KEYS[1], -1, -1, 'WITHSCORES')[2])
 return 0`)
 
-// closeGrant ends a grant's count against its address (collected, or
+// closeGrant ends a grant's count against its network (collected, or
 // its cancellation told).
 func (s *Service) closeGrant(ctx context.Context, id string, g grantState) {
-	_ = s.kv.Do(context.WithoutCancel(ctx), s.kv.B().Zrem().Key(ipGrantsKey(g.IP)).Member(id).Build()).Error()
+	ip, _ := netip.ParseAddr(g.IP)
+	_ = s.kv.Do(context.WithoutCancel(ctx), s.kv.B().Zrem().Key(openGrantsKey(ip)).Member(id).Build()).Error()
 }
 
 // validGrantID: "g_" and 22 base64url characters, as newGrantID makes.
@@ -321,13 +330,17 @@ func (s *Service) StartGrant(ctx context.Context, c Client, r GrantRequest) (Gra
 	if !ok {
 		return Grant{}, fault.Invalid("invalid", "Unknown approval")
 	}
+	// Anyone may ask, and each grant is kept for minutes.
+	if err := s.grantStarts.begin(ctx, c); err != nil {
+		return Grant{}, err
+	}
 	id := newGrantID()
 	started := now()
 	expires := started.Add(kind.ttl)
-	// At most five open grants per address, of both kinds together: each
-	// open grant is a member of the address's set until it is collected,
+	// At most five open grants per network, of both kinds together: each
+	// open grant is a member of the network's set until it is collected,
 	// cancelled and told, or expired.
-	full, err := openGrantScript.Exec(ctx, s.kv, []string{grantIPKey(c)},
+	full, err := openGrantScript.Exec(ctx, s.kv, []string{openGrantsKey(c.IP)},
 		[]string{strconv.FormatInt(started.UnixMilli(), 10), strconv.Itoa(grantsPerIP), id, strconv.FormatInt(expires.UnixMilli(), 10)}).AsInt64()
 	if err != nil {
 		return Grant{}, err

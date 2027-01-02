@@ -25,7 +25,8 @@ WHERE id = sqlc.arg(id);
 DELETE FROM backup_places WHERE id = $1;
 
 -- name: BackupPlaceSaved :exec
-UPDATE backup_places SET last_ok_at = now() WHERE id = $1;
+-- Only while it is the address the backup went to.
+UPDATE backup_places SET last_ok_at = now() WHERE id = $1 AND kind = $2 AND params = $3;
 
 -- name: BackupPlacePruned :exec
 UPDATE backup_places SET last_prune_at = now() WHERE id = $1;
@@ -91,6 +92,10 @@ SELECT * FROM personal_backups WHERE user_id = $1 ORDER BY id;
 -- name: PersonalBackup :one
 SELECT * FROM personal_backups WHERE id = $1;
 
+-- name: PersonalBackupForUpdate :one
+-- The backup, held against other changes until the transaction ends.
+SELECT * FROM personal_backups WHERE id = $1 FOR UPDATE;
+
 -- name: CreatePersonalBackup :one
 INSERT INTO personal_backups (user_id, name, kind, params, folders, age_recipient, mirror, enabled)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;
@@ -124,8 +129,14 @@ WHERE id = sqlc.arg(id) RETURNING failures;
 -- name: PersonalBackupFiles :many
 SELECT entry_id, path, etag, size FROM personal_backup_files WHERE backup_id = $1;
 
--- name: PutPersonalBackupFile :exec
-INSERT INTO personal_backup_files (backup_id, entry_id, path, etag, size) VALUES ($1, $2, $3, $4, $5)
+-- name: PutPersonalBackupFile :execrows
+-- Records a copy only while the backup is as the run read it: every save
+-- of a backup seals its secrets anew, so they say so. The row is held
+-- until the record is in, so a save that forgets the files forgets it too.
+INSERT INTO personal_backup_files (backup_id, entry_id, path, etag, size)
+SELECT b.id, sqlc.arg(entry_id)::bigint, sqlc.arg(path)::text, sqlc.arg(etag)::text, sqlc.arg(size)::bigint
+FROM personal_backups b WHERE b.id = sqlc.arg(backup_id) AND b.secret_sealed IS NOT DISTINCT FROM sqlc.narg(secret_sealed)::bytea
+FOR SHARE OF b
 ON CONFLICT (backup_id, entry_id) DO UPDATE SET path = excluded.path, etag = excluded.etag, size = excluded.size;
 
 -- name: DeletePersonalBackupFile :exec

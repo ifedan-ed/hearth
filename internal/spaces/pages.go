@@ -188,7 +188,7 @@ func (s *Service) pageOut(ctx context.Context, q *store.Queries, a access, r sto
 		}
 		out.Backlinks = []PageInfo{}
 		for _, b := range rows {
-			if a.at(b.ScopeID) >= acl.Read {
+			if lv := a.at(b.ScopeID); lv >= acl.Edit || lv >= acl.Read && !b.IsTemplate {
 				out.Backlinks = append(out.Backlinks, PageInfo{ID: b.ID, Kind: "wiki", Slug: b.Slug, Title: b.Title, Icon: b.Icon})
 			}
 		}
@@ -300,6 +300,12 @@ func (s *Service) makePage(ctx context.Context, q *store.Queries, space store.Sp
 	if kind != "page" && kind != "news" && kind != "wiki" {
 		return store.SpacePage{}, fault.Invalid("page_kind", "Unknown kind")
 	}
+	if parentID != 0 {
+		// The parent stays out of the trash until this page is under it.
+		if err := lockTree(ctx, q, space.ID); err != nil {
+			return store.SpacePage{}, err
+		}
+	}
 	parent, err := s.checkParent(ctx, q, space.ID, kind, parentID, 0)
 	if err != nil {
 		return store.SpacePage{}, err
@@ -346,16 +352,17 @@ func (s *Service) checkParent(ctx context.Context, q *store.Queries, spaceID int
 
 // PageEdit is a saved draft.
 type PageEdit struct {
-	Title    string  `json:"title" maxLength:"200"`
-	ParentID int64   `json:"parentId,omitempty"`
+	Title string `json:"title" maxLength:"200"`
+	// ParentID is a wiki page's parent (0: at the top); nil leaves it
+	// where it is.
+	ParentID *int64  `json:"parentId,omitempty"`
 	Content  Content `json:"content,omitempty"`
 	Comment  string  `json:"comment,omitempty" maxLength:"500"`
 	// Over, when set, is the version ("1.2") the edit was made from: the
 	// save is refused when the page has moved on since, in the same
-	// transaction as the save, so a change confirmed later is never
-	// written over someone else's (the Copilot's edit_space_page). The
-	// web editor does not send it.
-	Over string `json:"-"`
+	// transaction as the save, so a change is never written over someone
+	// else's unseen (the editors', and the Copilot's edit_space_page).
+	Over string `json:"version,omitempty" maxLength:"32"`
 }
 
 // ErrPageChanged refuses a save over a version not the latest (Over).
@@ -371,6 +378,11 @@ func (s *Service) SavePage(ctx context.Context, actor Actor, spaceID, id int64, 
 	}
 	var out Page
 	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		if e.ParentID != nil && *e.ParentID != 0 {
+			if err := lockTree(ctx, q, spaceID); err != nil {
+				return err
+			}
+		}
 		a, r, err := s.lockEditable(ctx, q, actor, spaceID, id)
 		if err != nil {
 			return err
@@ -434,10 +446,13 @@ func (s *Service) editable(ctx context.Context, q *store.Queries, actor Actor, s
 	return a, r, acl.Need(lv, acl.Edit)
 }
 
-func (s *Service) saveDraft(ctx context.Context, q *store.Queries, a access, r store.SpacePage, title string, parentID int64, c Content, comment string) (store.SpacePage, error) {
-	parent, err := s.checkParent(ctx, q, a.space.ID, r.Kind, parentID, r.ID)
-	if err != nil {
-		return r, err
+func (s *Service) saveDraft(ctx context.Context, q *store.Queries, a access, r store.SpacePage, title string, parentID *int64, c Content, comment string) (store.SpacePage, error) {
+	parent := r.ParentID
+	if parentID != nil {
+		var err error
+		if parent, err = s.checkParent(ctx, q, a.space.ID, r.Kind, *parentID, r.ID); err != nil {
+			return r, err
+		}
 	}
 	if err := s.checkContent(ctx, q, a.space.ID, &c); err != nil {
 		return r, err
@@ -460,7 +475,13 @@ func (s *Service) saveDraft(ctx context.Context, q *store.Queries, a access, r s
 
 // publish makes the latest version the next major one, which readers see.
 func (s *Service) publish(ctx context.Context, q *store.Queries, r store.SpacePage, by *int64, comment string) (store.SpacePage, error) {
-	next, err := q.PublishPage(ctx, store.PublishPageParams{ID: r.ID, SpaceID: r.SpaceID, Major: r.Major + 1, PublishedBy: by})
+	return s.publishOf(ctx, q, r, by, by, comment)
+}
+
+// publishOf is publish for a page writer wrote and by let through: readers
+// see the writer's name, the versions say who approved.
+func (s *Service) publishOf(ctx context.Context, q *store.Queries, r store.SpacePage, writer, by *int64, comment string) (store.SpacePage, error) {
+	next, err := q.PublishPage(ctx, store.PublishPageParams{ID: r.ID, SpaceID: r.SpaceID, Major: r.Major + 1, PublishedBy: writer})
 	if err != nil {
 		return r, err
 	}
@@ -569,18 +590,23 @@ func (s *Service) RestorePageVersion(ctx context.Context, actor Actor, spaceID, 
 	if err != nil {
 		return Page{}, err
 	}
-	p, err := s.Page(ctx, actor, spaceID, id)
-	if err != nil {
-		return Page{}, err
-	}
-	return s.SavePage(ctx, actor, spaceID, id, PageEdit{Title: old.Title, ParentID: p.ParentID, Content: *old.Content, Comment: "Restored " + v})
+	return s.SavePage(ctx, actor, spaceID, id, PageEdit{Title: old.Title, Content: *old.Content, Comment: "Restored " + v})
 }
 
+// errPagesBelow names no page: the person may not know of it.
+var errPagesBelow = fault.New(403, "pages_below", "There are pages under this one that are not yours to delete")
+
 // DeletePage moves a page, and every page under it, to the space's
-// trash (editors; wiki.go has the trash). The space's home stays.
+// trash (editors; wiki.go has the trash). The space's home stays, and so
+// does a page with one below it that is not the person's to edit.
 func (s *Service) DeletePage(ctx context.Context, actor Actor, spaceID, id int64) error {
-	var gone []int64
+	var gone []store.TrashPageTreeRow
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		// A page given this one as its parent meanwhile goes with it, or
+		// is refused the parent.
+		if err := lockTree(ctx, q, spaceID); err != nil {
+			return err
+		}
 		a, _, err := s.lockEditable(ctx, q, actor, spaceID, id)
 		if err != nil {
 			return err
@@ -592,7 +618,10 @@ func (s *Service) DeletePage(ctx context.Context, actor Actor, spaceID, id int64
 			return err
 		}
 		for _, g := range gone {
-			if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "page", TargetID: g}); err != nil {
+			if a.at(g.ScopeID) < acl.Edit {
+				return errPagesBelow
+			}
+			if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "page", TargetID: g.ID}); err != nil {
 				return err
 			}
 		}
@@ -600,7 +629,7 @@ func (s *Service) DeletePage(ctx context.Context, actor Actor, spaceID, id int64
 	})
 	if err == nil {
 		for _, g := range gone {
-			s.changed(ctx, Change{SpaceID: spaceID, PageID: g, Gone: true})
+			s.changed(ctx, Change{SpaceID: spaceID, PageID: g.ID, Gone: true})
 		}
 	}
 	return err

@@ -111,8 +111,14 @@ func (m module) create() *tool.Tool {
 			if err != nil {
 				return tool.Proposal{}, err
 			}
+			// Of two notebooks with one name, theirs and a shared one, the
+			// card says which.
+			in := nb.Name
+			if nb.Shared && nb.Owner != "" {
+				in += " (shared by " + nb.Owner + ")"
+			}
 			return tool.Proposal{Summary: "Write the page " + strconv.Quote(c.Args.Str("title")) + " in " + nb.Name, Fields: []tool.ActionField{
-				{Label: "Notebook", Value: nb.Name}, {Label: "Section", Value: sec.Name}, {Label: "Title", Value: c.Args.Str("title")},
+				{Label: "Notebook", Value: in}, {Label: "Section", Value: sec.Name}, {Label: "Title", Value: c.Args.Str("title")},
 				{Label: "Text", Value: shown(text)}}}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {

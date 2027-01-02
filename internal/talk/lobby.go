@@ -269,10 +269,7 @@ func (s *Service) putOut(ctx context.Context, q *store.Queries, room, who int64)
 	if err != nil {
 		return
 	}
-	if err := s.d.LiveKit.removeParticipant(ctx, c.ID, who); err != nil {
-		s.d.Log.WarnContext(ctx, "talk: not taken out of the meeting", "call", c.ID, "err", err)
-	}
-	s.removeFromBreakouts(ctx, c.ID, who)
+	s.outOfCall(ctx, c.ID, who)
 }
 
 // SetMeetingDoor is the organiser's "Let people in directly": open, nobody

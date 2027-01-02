@@ -298,6 +298,8 @@ new app passwords.
 
 To leave a mailbox without a Hearth account, choose None and select
 Unassign. It stays on the mail server with its mail.
+If the account was disabled, the mailbox stays shut until you give it a
+new password.
 
 > Warning: Nobody can sign in to a mailbox that has no Hearth account,
 > until you assign it again: Hearth Mail takes only Hearth app
@@ -367,6 +369,22 @@ then carry contacts and calendars only.
 > server whose switch was off is turned on, unless the audit log shows an
 > admin once saved it on: then the off was a choice and stays. If your
 > audit log was trimmed since, check the switch after the upgrade.
+
+### Mail of a disabled member
+
+When you disable an account, nobody can sign in to the mailboxes it owns
+any more, from a phone or a mail program either. Mail still arrives in
+them. When you enable the account again, its phones and mail programs go
+on with the passwords they have, and its Mail on the web connects by
+itself.
+
+If the mail server does not let Hearth shut a mailbox, Hearth revokes the
+passwords of the person's phone profiles for it instead. After you enable
+the account, the phone then needs a new profile.
+
+> Note: An account that was disabled before you upgraded to the version
+> that does this stays as it was. To shut its mailboxes, enable it and
+> disable it again.
 
 ### Removing a member's mailbox
 
@@ -741,6 +759,8 @@ Goes out later marks a message its sender scheduled.
 3. Select Search. Each message says Delivered, Marked as spam, Waiting,
    Refused, or No result.
 4. Select one to see each step, with what the other server answered.
+
+No recipient marks mail that was turned away before it named one.
 
 The mail server keeps these records for two weeks (30 days on one set up
 before December 2026). They show addresses,

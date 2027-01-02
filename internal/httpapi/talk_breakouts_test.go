@@ -293,7 +293,7 @@ func TestTalkBreakoutsDirect(t *testing.T) {
 // TestTalkMeetingBreakouts: a meeting's organiser splits its call, a
 // guest is placed and gets their room's token alone.
 func TestTalkMeetingBreakouts(t *testing.T) {
-	e, _ := callsEnv(t)
+	e, lk := callsEnv(t)
 	a := newTalker(t, e, "alice")
 	cals := must(t, a.do("GET", "/api/v1/pim/collections?kind=calendar", nil), 200).body["collections"].([]any)
 	day := time.Now().UTC().Format("2006-01-02")
@@ -353,5 +353,13 @@ func TestTalkMeetingBreakouts(t *testing.T) {
 	// Nobody with neither a session nor a guest's token.
 	if res, _ := e.client().raw("GET", base, nil, nil); res.StatusCode != 401 {
 		t.Fatalf("nobody: %d", res.StatusCode)
+	}
+
+	// The meeting ended: nobody stays behind in a breakout room.
+	must(t, a.do("POST", meet+"/end", nil), 204)
+	for n := 1; n <= 2; n++ {
+		if !strings.Contains(lk.closed(), fmt.Sprintf("hearth-call-%d-r%d", call, n)) {
+			t.Errorf("breakout room %d still runs; closed: %s", n, lk.closed())
+		}
 	}
 }

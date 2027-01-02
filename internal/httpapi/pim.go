@@ -30,24 +30,42 @@ type collectionsOutput struct {
 
 type collectionOutput struct{ Body pim.Collection }
 
-// collectionBody is a new collection or a change to one.
+// collectionBody is a new collection or a change to one. A change that
+// leaves a field out keeps what the collection has: a page or an app
+// sends only what it knows of.
 type collectionBody struct {
 	Kind        string   `json:"kind,omitempty" enum:"calendar,addressbook,subscription" doc:"On create only"`
 	URI         string   `json:"uri,omitempty" maxLength:"100" doc:"On create only; made from the name when empty"`
 	Name        string   `json:"name" maxLength:"200"`
-	Description string   `json:"description,omitempty" maxLength:"2000"`
-	Color       string   `json:"color,omitempty" maxLength:"9"`
-	Order       int32    `json:"order,omitempty"`
-	TimeZone    string   `json:"timeZone,omitempty" maxLength:"64"`
+	Description *string  `json:"description,omitempty" maxLength:"2000"`
+	Color       *string  `json:"color,omitempty" maxLength:"9"`
+	Order       *int32   `json:"order,omitempty"`
+	TimeZone    *string  `json:"timeZone,omitempty" maxLength:"64"`
 	Components  []string `json:"components,omitempty" maxItems:"3"`
-	SourceURL   string   `json:"sourceUrl,omitempty" maxLength:"2000" doc:"Subscriptions: the calendar's web address"`
-	Refresh     int32    `json:"refreshSeconds,omitempty" doc:"Subscriptions: how often to fetch it"`
-	Hidden      bool     `json:"hidden,omitempty" doc:"Leave it out of your views"`
+	SourceURL   *string  `json:"sourceUrl,omitempty" maxLength:"2000" doc:"Subscriptions: the calendar's web address"`
+	Refresh     *int32   `json:"refreshSeconds,omitempty" doc:"Subscriptions: how often to fetch it"`
+	Hidden      *bool    `json:"hidden,omitempty" doc:"Leave it out of your views"`
 }
 
-func (b collectionBody) new() pim.NewCollection {
-	return pim.NewCollection{Kind: b.Kind, URI: b.URI, Name: b.Name, Description: b.Description, Color: b.Color, Order: b.Order,
-		TimeZone: b.TimeZone, Components: b.Components, SourceURL: b.SourceURL, Refresh: b.Refresh}
+// over is the collection the body asks for, with c's own values for what
+// it leaves out (none for a new one).
+func (b collectionBody) over(c pim.Collection) pim.NewCollection {
+	n := pim.NewCollection{Kind: b.Kind, URI: b.URI, Name: b.Name, Description: sent(b.Description, c.Description), Color: sent(b.Color, c.Color),
+		Order: sent(b.Order, c.Order), TimeZone: sent(b.TimeZone, c.TimeZone), Components: b.Components,
+		SourceURL: sent(b.SourceURL, c.SourceURL), Refresh: sent(b.Refresh, c.Refresh)}
+	if n.Components == nil {
+		n.Components = c.Components
+	}
+	return n
+}
+
+// sent is a change's value for a field, or the one there was when the
+// change leaves it out.
+func sent[T any](v *T, was T) T {
+	if v == nil {
+		return was
+	}
+	return *v
 }
 
 type collectionCreateInput struct{ Body collectionBody }
@@ -139,7 +157,7 @@ func (s *Server) registerPIM() {
 	register(s, huma.Operation{OperationID: "pim-collection-create", Method: http.MethodPost, Path: "/pim/collections", Tags: tags,
 		Summary: "Make a calendar, address book or subscription", DefaultStatus: 201}, Member,
 		func(ctx context.Context, in *collectionCreateInput) (*collectionOutput, error) {
-			n := in.Body.new()
+			n := in.Body.over(pim.Collection{})
 			if err := s.collectionOff(ctx, pim.Collection{Kind: n.Kind, Components: n.Components}); err != nil {
 				return nil, err
 			}
@@ -158,12 +176,17 @@ func (s *Server) registerPIM() {
 		})
 
 	register(s, huma.Operation{OperationID: "pim-collection-update", Method: http.MethodPatch, Path: "/pim/collections/{id}", Tags: tags,
-		Summary: "Change a collection (for everyone if yours; how you see it if shared with you)"}, Browser,
+		Summary: "Change a collection (for everyone if yours; how you see it if shared with you); what is left out stays"}, Browser,
 		func(ctx context.Context, in *collectionUpdateInput) (*collectionOutput, error) {
 			if err := s.collectionOn(ctx, in.ID); err != nil {
 				return nil, err
 			}
-			c, err := s.pim.UpdateCollection(ctx, puser(principal(ctx)), in.ID, in.Body.new(), in.Body.Hidden)
+			u := puser(principal(ctx))
+			was, err := s.pim.Collection(ctx, u, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			c, err := s.pim.UpdateCollection(ctx, u, in.ID, in.Body.over(was), sent(in.Body.Hidden, was.Hidden))
 			return &collectionOutput{Body: c}, err
 		})
 

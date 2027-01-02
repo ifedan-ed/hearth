@@ -31,7 +31,9 @@ export default function Guest({ link }: { link: string }) {
   const [token, setToken] = useState(() => localStorage.getItem(keyOf(link)) ?? '')
   const [room, setRoom] = useState<GuestRoom | null>(null)
   const [peek, setPeek] = useState<Schemas['TalkOpenRoom'] | null>(null)
-  const [gone, setGone] = useState(false)
+  // failed: why it did not open; no such link (any more), or try again.
+  const [failed, setFailed] = useState<unknown>(null)
+  const [tries, setTries] = useState(0)
   const forget = useCallback(() => {
     localStorage.removeItem(keyOf(link))
     setToken('')
@@ -43,12 +45,22 @@ export default function Guest({ link }: { link: string }) {
   // With a token kept from before: the chat; without: what the link opens.
   useEffect(() => {
     if (token) {
-      void api<GuestRoom>('GET', '/talk/guest/room', undefined, { headers: { 'X-Talk-Guest': token } }).then(setRoom, (e) => (e instanceof ApiError && e.status === 401 ? forget() : setGone(true)))
+      void api<GuestRoom>('GET', '/talk/guest/room', undefined, { headers: { 'X-Talk-Guest': token } }).then(setRoom, (e) => (e instanceof ApiError && e.status === 401 ? forget() : setFailed(e)))
       return
     }
-    void api<Schemas['TalkOpenRoom']>('GET', `/talk/guest/${link}`).then(setPeek, () => setGone(true))
-  }, [token, link, forget])
-  if (gone) return <main className="tg-page tg-center"><p className="tg-muted">This link is not open</p></main>
+    void api<Schemas['TalkOpenRoom']>('GET', `/talk/guest/${link}`).then(setPeek, setFailed)
+  }, [token, link, forget, tries])
+  if (failed instanceof ApiError && failed.status === 404) return <main className="tg-page tg-center"><p className="tg-muted">This link is not open</p></main>
+  if (failed) {
+    return (
+      <main className="tg-page tg-center">
+        <div className="tg-join">
+          <ErrorText error={failed} />
+          <Button onClick={() => (setFailed(null), setTries(tries + 1))}>Try again</Button>
+        </div>
+      </main>
+    )
+  }
   if (token && room) return <Chat token={token} room={room} onOut={forget} />
   if (token || !peek) return <main className="tg-page tg-center"><Loading /></main>
   return <Join link={link} peek={peek} onJoined={(s) => (localStorage.setItem(keyOf(link), s.token), setToken(s.token), setRoom(s.room))} />
@@ -122,17 +134,35 @@ function Chat({ token, room, onOut }: { token: string; room: GuestRoom; onOut: (
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const last = useRef(0)
-  const people = room.people
+  // first: where the oldest page read begins; more: there are older ones.
+  const first = useRef(0)
+  const [more, setMore] = useState(false)
+  // changes: the edits and deletions read so far. They come after their
+  // message, so an older page's messages may have theirs here already.
+  const changes = useRef<Wire[]>([])
+  const people = useRef(room.people)
   const box = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  const ask = useCallback(async (after: number) => {
+  // ask reads what came after a message, the page before one, or (neither
+  // given) the newest.
+  const ask = useCallback(async (after: number, before = 0) => {
+    const headers = { 'X-Talk-Guest': token }
     try {
-      const page = await api<Schemas['TalkPage']>('GET', `/talk/guest/messages?limit=100${after ? `&after=${after}` : ''}`, undefined, { headers: { 'X-Talk-Guest': token } })
+      const page = await api<Schemas['TalkPage']>('GET', `/talk/guest/messages?limit=100${after ? `&after=${after}` : before ? `&before=${before}` : ''}`, undefined, { headers })
       const msgs = page.messages ?? []
-      for (const m of msgs) last.current = Math.max(last.current, m.seq)
+      // Someone who joined since: their name.
+      if (msgs.some((m) => m.kind === 1 && m.sender > 0 && !(m.sender in people.current))) {
+        people.current = (await api<GuestRoom>('GET', '/talk/guest/room', undefined, { headers }).catch(() => room)).people
+      }
+      for (const m of msgs) {
+        last.current = Math.max(last.current, m.seq)
+        first.current = Math.min(first.current || m.seq, m.seq)
+        if (m.kind !== 1) changes.current.push(m)
+      }
+      if (!after) setMore(page.more)
       // Nothing tells a guest that a message expired: its own time does.
       setLines((ls) => {
-        const now = apply(ls, msgs, people).filter((l) => !l.expires || Date.parse(l.expires) > Date.now())
+        const now = apply(ls, [...msgs, ...changes.current], people.current).filter((l) => !l.expires || Date.parse(l.expires) > Date.now())
         // A quote goes with the message it quotes; one gone before the
         // page was read is cut by the server.
         const left = new Set(ls.map((l) => l.seq))
@@ -144,25 +174,46 @@ function Chat({ token, room, onOut }: { token: string; room: GuestRoom; onOut: (
     } finally {
       setLoading(false)
     }
-  }, [token, people, onOut])
+  }, [token, room, onOut])
   useEffect(() => {
     void ask(0)
     const t = setInterval(() => document.visibilityState === 'visible' && void ask(last.current), POLL)
     return () => clearInterval(t)
   }, [ask])
+  // A new message brings the view to the end; older ones, added above,
+  // leave what is read where it is.
+  const fromEnd = useRef<number | null>(null)
+  const oldest = lines[0]?.seq
+  useLayoutEffect(() => {
+    if (box.current && fromEnd.current !== null) box.current.scrollTop = box.current.scrollHeight - fromEnd.current
+    fromEnd.current = null
+  }, [oldest])
   useLayoutEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight
-  }, [lines.length])
+  }, [lines[lines.length - 1]?.seq])
+  const older = async () => {
+    setBusy(true)
+    const el = box.current
+    fromEnd.current = el && el.scrollHeight - el.scrollTop
+    await ask(0, first.current)
+    setBusy(false)
+  }
+  // unsent: the message last tried and the number it was sent under. Its
+  // answer may have been lost: tried again, it is the same message.
+  const unsent = useRef({ text: '', client: '' })
   const send = async () => {
     const el = field.current
-    const text = el?.value.trim()
+    const written = el?.value ?? ''
+    const text = written.trim()
     if (!el || !text || busy) return
     setBusy(true)
     setError(null)
-    const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+    if (unsent.current.text !== text) unsent.current = { text, client: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') }
     try {
-      await api('POST', '/talk/guest/messages', { text, client }, { headers })
-      el.value = ''
+      await api('POST', '/talk/guest/messages', unsent.current, { headers })
+      unsent.current = { text: '', client: '' }
+      // What was typed meanwhile stays.
+      if (el.value.startsWith(written)) el.value = el.value.slice(written.length)
       await ask(last.current)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onOut()
@@ -185,8 +236,9 @@ function Chat({ token, room, onOut }: { token: string; room: GuestRoom; onOut: (
       </header>
       <div ref={box} className="tg-messages" role="log" aria-label="Messages" aria-live="polite">
         {loading && <Loading />}
+        {more && <Button className="tg-older" disabled={busy} onClick={() => void older()}>Older messages</Button>}
         {lines.map((l, i) => {
-          const first = i === 0 || lines[i - 1].sender !== l.sender
+          const first = i === 0 || lines[i - 1].sender !== l.sender || lines[i - 1].name !== l.name
           return (
             <div key={l.seq} className={`tg-msg${first ? ' first' : ''}${l.bot ? ' bot' : ''}`}>
               {first && <div className="tg-name">{l.bot && <Icon name="bot" size={14} />}{l.name}{l.guest && <span className="tg-muted"> Guest</span>}</div>}

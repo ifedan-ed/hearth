@@ -120,6 +120,20 @@ func readFont(path string) (fontFile, error) {
 	if _, err := io.ReadFull(fh, head[:]); err != nil {
 		return fontFile{}, err
 	}
+	// A collection (.ttc, .otc): its first font, whose place follows the
+	// number of fonts.
+	if string(head[:4]) == "ttcf" {
+		var at [4]byte
+		if _, err := io.ReadFull(fh, at[:]); err != nil {
+			return fontFile{}, err
+		}
+		if _, err := fh.Seek(int64(binary.BigEndian.Uint32(at[:])), io.SeekStart); err != nil {
+			return fontFile{}, err
+		}
+		if _, err := io.ReadFull(fh, head[:]); err != nil {
+			return fontFile{}, err
+		}
+	}
 	n := int(binary.BigEndian.Uint16(head[4:6]))
 	dirb := make([]byte, 16*n)
 	if _, err := io.ReadFull(fh, dirb); err != nil {

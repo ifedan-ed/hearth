@@ -528,6 +528,21 @@ func TestCopilotMailActions(t *testing.T) {
 	eventually(t, "the forward to arrive", 20*time.Second, func() bool { return len(inbox(bob, b1, jb, "Fwd: Invoice "+run)) == 1 })
 	noDraft("a forward")
 
+	// A long message is forwarded to its last line.
+	last := "the last line of " + run
+	sam.send(s1, js, users[2].login, users[0].login, "Long "+run, strings.Repeat("A line of a long report.\n", 12000)+last)
+	eventually(t, "the long message to arrive", 20*time.Second, func() bool { return len(inbox(ada, a1, ja, "Long "+run)) == 1 })
+	fw = proposal(t, ada.ask(chat, fmt.Sprintf(`/tool forward_mail {"account":%d,"id":%q,"to":[%q]}`, a1, inbox(ada, a1, ja, "Long "+run)[0], users[1].login)))
+	if got := decided(t, ada.decide(chat, fw, true)); got.State != "done" {
+		t.Fatalf("forward of a long message: %+v", got)
+	}
+	eventually(t, "the long forward to arrive", 20*time.Second, func() bool { return len(inbox(bob, b1, jb, "Fwd: Long "+run)) == 1 })
+	whole := bob.jm(b1, []any{"Email/get", map[string]any{"accountId": jb, "ids": inbox(bob, b1, jb, "Fwd: Long "+run),
+		"properties": []string{"bodyValues", "textBody"}, "fetchTextBodyValues": true}, "g"})
+	if !strings.Contains(fmt.Sprint(whole["g"]["list"]), last) {
+		t.Fatal("the forward of a long message lost its end")
+	}
+
 	// Forward with a file added from Files: the card lists what the
 	// message carries already, then the file; both arrive.
 	sent := in(ada, a1, ja, "sent", "Report "+run)[0]

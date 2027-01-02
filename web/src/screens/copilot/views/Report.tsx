@@ -13,7 +13,7 @@
 import { currentBoot } from '../../../lib/boot'
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
-import { on } from '../../../lib/events'
+import { on, onCatchUp } from '../../../lib/events'
 import type { ToolStep } from '../capi'
 import type { StepViewProps } from './registry'
 import './presentation.css'
@@ -74,6 +74,9 @@ export default function ReportCard({ step }: StepViewProps) {
   const key = (step as ToolStep & { view: { report: string } }).view.report
   const [v, setV] = useState<ReportView | null>(null)
   const [gone, setGone] = useState(false)
+  // lost: it could not be read; asked counts the tries.
+  const [lost, setLost] = useState(false)
+  const [asked, setAsked] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState<{ id: number; path: string } | null>(null)
   const [err, setErr] = useState('')
@@ -83,16 +86,27 @@ export default function ReportCard({ step }: StepViewProps) {
     const off = on('copilot_report', (d: ReportView) => {
       if (d.key === key) setV((old) => newer(old, d))
     })
-    api<ReportView>('GET', `/copilot/reports/${encodeURIComponent(key)}`)
+    const load = () => api<ReportView>('GET', `/copilot/reports/${encodeURIComponent(key)}`)
       .then((d) => live && setV((old) => newer(old, d)))
-      .catch((e) => live && e instanceof ApiError && e.status === 404 && setGone(true))
+      .catch((e) => live && (e instanceof ApiError && e.status === 404 ? setGone(true) : setLost(true)))
+    void load()
+    const back = onCatchUp(() => void load())
     return () => {
       live = false
       off()
+      back()
     }
-  }, [key])
+  }, [key, asked])
 
   if (gone) return <div className="cp-deck" data-surface="card"><p className="cp-deck-line">No longer available</p></div>
+  if (!v && lost) {
+    return (
+      <div className="cp-deck" data-surface="card">
+        <p className="cp-deck-line" role="status" data-failed>Could not load</p>
+        <button type="button" className="btn btn-secondary" onClick={() => { setLost(false); setAsked((n) => n + 1) }}>Try again</button>
+      </div>
+    )
+  }
   if (!v) return <div className="cp-deck" data-surface="card" aria-busy="true"><p className="cp-deck-line">Planning</p></div>
 
   const save = async () => {

@@ -97,3 +97,28 @@ func TestParseVersion(t *testing.T) {
 		}
 	}
 }
+
+// A filter on a day takes the whole day, and a file without a date is no
+// earlier than any.
+func TestMatchesDates(t *testing.T) {
+	at := "2027-01-02T15:04:05Z"
+	for _, c := range []struct {
+		v             any
+		kind, op, day string
+		want          bool
+	}{
+		{nil, "date", "lt", "2027-01-02", false},
+		{"", "date", "le", "2027-01-02", false},
+		{nil, "date", "ne", "2027-01-02", true},
+		{"2027-01-01", "date", "lt", "2027-01-02", true},
+		{at, "datetime", "eq", "2027-01-02", true},
+		{at, "datetime", "le", "2027-01-02", true},
+		{at, "datetime", "gt", "2027-01-02", false},
+		{at, "datetime", "lt", "2027-01-03", true},
+		{at, "datetime", "gt", "2027-01-02T15:00:00Z", true},
+	} {
+		if got := matches(c.v, c.kind, cols.Filter{Op: c.op, Value: c.day}, 0); got != c.want {
+			t.Errorf("%v %s %s: %v", c.v, c.op, c.day, got)
+		}
+	}
+}

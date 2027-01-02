@@ -13,6 +13,7 @@
    --cp-compose is the composer's height (Conversation.tsx). */
 .cp-main { --cp-compose: 132px; position: relative; display: flex; flex-direction: column; height: var(--frame-h); min-width: 0; min-height: 0; flex: 1; }
 .cp-frame .cp-main { flex: none; height: calc(var(--frame-h) - var(--kb)); }
+.cp-panel-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cp-panel .cp-main { height: auto; flex: 1; min-height: 0; }
 .cp-frame .app-content { display: flex; min-width: 0; }
 .cp-head { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 12px 4px 8px; border-bottom: 1px solid var(--border); }
@@ -47,6 +48,8 @@
 .cp-arrows { display: inline-flex; align-items: center; }
 .cp-arrows-at { font-size: var(--font-size-200); font-variant-numeric: tabular-nums; min-width: 3ch; text-align: center; }
 .cp-arrows .icon-btn:disabled { opacity: .35; }
+/* While an answer is written the chat takes no other version or answer. */
+.cp-busy :is(.cp-arrows, .cp-user-tools [aria-label=Edit], .cp-answer-tools [aria-label^=Answer]) { visibility: hidden; }
 .cp-model { font-size: var(--font-size-200); margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-run-note { margin: 0; color: var(--muted); font-size: var(--font-size-300); }
 .cp-continue { display: flex; }
@@ -67,7 +70,8 @@
 .cp-attached { list-style: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0; padding: 0; max-width: 80%; }
 .cp-file { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
 .cp-file-document { padding: 6px 10px; font-size: var(--font-size-300); max-width: 260px; }
-.cp-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (A button where it opens the document.) */
+.cp-file-name { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-file-picture img { display: block; width: 88px; height: 88px; object-fit: cover; }
 
 /* Code: its language and a copy button over the block. */
@@ -126,6 +130,8 @@
 .cp-send:not(:disabled):hover { background: var(--accent-hover); }
 .cp-send:disabled { opacity: .4; }
 .cp-stop { background: var(--text); color: var(--surface) !important; border-radius: 50%; }
+.cp-stop:hover { background: var(--text); }
+.cp-stop:hover { opacity: .85; }
 .cp-model-pick { display: inline-flex; align-items: center; gap: 2px; max-width: 220px; height: 34px; padding: 0 6px 0 10px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--muted); font: inherit; font-size: var(--font-size-300); cursor: pointer; }
 .cp-model-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-model-pick:hover, .cp-model-pick[aria-expanded='true'] { background: var(--surface-2); color: var(--text); }

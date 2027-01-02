@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"os"
@@ -221,6 +222,47 @@ func TestOneNoteDamagedSectionSkipped(t *testing.T) {
 		t.Fatalf("pages: %+v", pages)
 	}
 	if len(rep.Skipped) != 1 || rep.Skipped[0] != "truncated: could not be read" {
+		t.Errorf("skipped: %v", rep.Skipped)
+	}
+}
+
+// A section group whose only section is password-protected is named in the
+// report, and a notebook that holds nothing else says why it is refused.
+func TestOneNoteProtectedGroupNamed(t *testing.T) {
+	if !onenote.Built() {
+		t.Skip("the OneNote reader is not built (scripts/build-onenote.sh)")
+	}
+	read := func(files map[string]string) (OneNoteReport, error) {
+		var buf bytes.Buffer
+		z := zip.NewWriter(&buf)
+		for name, from := range files {
+			b, err := os.ReadFile("testdata/onenote/" + from)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, err := z.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return OneNoteFile(context.Background(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), FormatFolder, "NB.zip", "NB", func(Page) error { return nil })
+	}
+	group := map[string]string{"NB/Private/Open Notebook.onetoc2": "group.onetoc2", "NB/Private/New Section 1.one": "Encryption.one"}
+	if _, err := read(group); err == nil || !strings.Contains(err.Error(), "password-protected") {
+		t.Errorf("nothing but a protected section: %v", err)
+	}
+	group["NB/Open.one"] = "OneWithFileData.one"
+	rep, err := read(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Skipped) != 1 || !strings.HasPrefix(rep.Skipped[0], "New Section 1: password-protected") {
 		t.Errorf("skipped: %v", rep.Skipped)
 	}
 }

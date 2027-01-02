@@ -11,7 +11,8 @@ import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import './settings.css'
-import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { Waiting } from '../../ui/waiting'
 import '../../ui/sheet.css'
 
@@ -571,10 +572,10 @@ export function Sessions() {
 export function TimeZone() {
   const browser = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const [zone, setZone] = useState<string | null>(null)
-  useEffect(() => {
-    api<{ timeZone: string }>('GET', '/me/timezone').then((r) => setZone(r.timeZone)).catch(() => setZone(''))
-  }, [])
-  useUsable(zone !== null)
+  const [error, setError] = useState<unknown>(null)
+  const load = () => api<{ timeZone: string }>('GET', '/me/timezone').then((r) => setZone(r.timeZone), setError)
+  useEffect(() => { void load() }, [])
+  useUsable(zone !== null || error !== null)
   const zones = useMemo(() => {
     const f = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf
     const list = f ? f('timeZone') : []
@@ -584,7 +585,7 @@ export function TimeZone() {
     await api('PUT', '/me/timezone', { timeZone: zone ?? '' })
     toast('Saved')
   })
-  if (zone === null) return <Loading />
+  if (zone === null) return <Waiting error={error} retry={load} />
   return (
     <SettingsGroup label="Time zone">
     <SettingsPad>

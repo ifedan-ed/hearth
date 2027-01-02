@@ -115,6 +115,8 @@ type taggedReader struct {
 	sp, ep   string
 	an, db   string
 	keywords []string
+	issn     serials
+	isbn     serials
 }
 
 // readTagged is the Entry of a record of RIS type ty (EndNote records
@@ -229,7 +231,7 @@ func (r *taggedReader) field(tag, val string) {
 	case "NV":
 		setTextOnce(it, "number-of-volumes", line)
 	case "M1":
-		if v := m1Var(t); v != "" && getText(it, v) == "" {
+		if v := m1Var(t); v != "" && !hasText(it, v) {
 			setText(it, v, line)
 		} else {
 			r.keep(tag, val)
@@ -347,7 +349,7 @@ func (r *taggedReader) keep(tag, val string) { keep(&r.e, r.extraKey(tag), val) 
 func (r *taggedReader) names(v, val string) {
 	for _, l := range lines(val) {
 		if n := parseNameComma(l); n != (csl.Name{}) {
-			addName(&r.e.Item, v, n)
+			addName(&r.e, v, n)
 		}
 	}
 }
@@ -366,14 +368,10 @@ func (r *taggedReader) serial(val string) {
 		if strings.HasPrefix(s, "(") {
 			continue // "(Print)", "(Electronic)"
 		}
-		v := "ISBN"
 		if issnRe.MatchString(s) {
-			v = "ISSN"
-		}
-		if old := getText(it, v); old == "" {
-			setText(it, v, s)
-		} else if !strings.Contains(old, s) {
-			setText(it, v, old+", "+s)
+			r.issn.add(s)
+		} else {
+			r.isbn.add(s)
 		}
 	}
 }
@@ -382,6 +380,7 @@ func (r *taggedReader) serial(val string) {
 // Y1, the pages, PubMed accession numbers, tags.
 func (r *taggedReader) finish() {
 	it := &r.e.Item
+	it.ISSN, it.ISBN = r.issn.String(), r.isbn.String()
 	it.Issued = risIssued(r.dates["DA"], r.dates["PY"], r.dates["Y1"])
 	// Some publishers (Nature) give only the journal's abbreviation.
 	if it.ContainerTitle == "" && it.ContainerTitleShort != "" && t2Var(r.typ) == "container-title" {
@@ -517,7 +516,9 @@ func writeTags(e *Entry) (ty string, tags []tagVal) {
 	}
 	addNames("AU", "author")
 	addNames("A2", a2Var(t))
-	addNames("A3", a3Var(t))
+	if a3Var(t) != a2Var(t) {
+		addNames("A3", a3Var(t))
+	}
 	addNames("A4", a4Var(t))
 	if a2Var(t) != "editor" && a3Var(t) != "editor" {
 		addNames("ED", "editor")

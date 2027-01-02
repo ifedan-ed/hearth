@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { useRows } from '../../../ui/find'
-import { Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, ask, useAction } from '../../../ui/ui'
+import { Copy } from '../../../ui/copy'
+import { Button, Dialog, ErrorText, Field, IconButton, Loading, Switch, ask, useAction } from '../../../ui/ui'
 import { NotNow } from '../../../ui/waiting'
 import './bots.css'
 
@@ -28,11 +29,12 @@ const formOf = (b: Bot): Form => ({ kind: b.kind, name: b.name, url: b.url ?? ''
 function RoomChoice({ value, one, onChange }: { value: RoomRef[]; one: boolean; onChange: (v: RoomRef[]) => void }) {
   const [q, setQ] = useState('')
   const [found, setFound] = useState<RoomRef[] | null>(null)
+  const [failed, setFailed] = useState<unknown>(null)
   useEffect(() => {
     let live = true
     const t = setTimeout(() => {
       void api<Schemas['TalkBotRoomsOutputBody']>('GET', `/admin/talk/bot-rooms?q=${encodeURIComponent(q.trim())}`)
-        .then((r) => live && setFound(r.rooms)).catch(() => live && setFound([]))
+        .then((r) => live && (setFound(r.rooms), setFailed(null))).catch((e) => live && (setFound([]), setFailed(e)))
     }, 200)
     return () => {
       live = false
@@ -56,9 +58,10 @@ function RoomChoice({ value, one, onChange }: { value: RoomRef[]; one: boolean; 
               </label>
             </li>
           ))}
-          {!shown.length && <li className="muted">None</li>}
+          {!shown.length && !failed && <li className="muted">None</li>}
         </ul>
       )}
+      <ErrorText error={failed} />
     </div>
   )
 }

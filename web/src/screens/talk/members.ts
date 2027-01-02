@@ -8,12 +8,15 @@
 // In the panels' chunk with them: nothing here is on a chat's first draw.
 import { api, type Schemas } from '../../api/client'
 import { call, csrf } from './crypt'
-import { joinable } from './generation'
+import { joinable, publicKeys } from './generation'
 import { keepsSealedCopy, refresh, type Room } from './store'
 
+// reread brings the list up to date after a change. The change is made
+// whether or not that works: the next event or visit reads it again.
+export const reread = () => refresh().catch(() => {})
+
 export async function addMembers(room: Room, users: number[]) {
-  const keys = await api<Schemas['TalkPeopleKeysOutputBody']>('GET', `/talk/people/keys?ids=${users.join(',')}`)
-  const byUser = new Map(keys.keys.map((k) => [k.user, k.public]))
+  const byUser = new Map((await publicKeys(users)).map((k) => [k.user, k.public]))
   const joiners = []
   for (const user of users) {
     const pub = byUser.get(user)
@@ -26,18 +29,18 @@ export async function addMembers(room: Room, users: number[]) {
     joiners.push({ user, wraps })
   }
   await api('POST', `/talk/rooms/${room.id}/members`, { joiners })
-  await refresh()
+  await reread()
 }
 
 export async function leave(room: number, me: number) {
   await api('DELETE', `/talk/rooms/${room}/members/${me}`)
-  await refresh()
+  await reread()
 }
 
 // setAbout names and describes a group again.
 export async function setAbout(room: number, name: string, description: string) {
   await api('PUT', `/talk/rooms/${room}/about`, { name, description })
-  await refresh()
+  await reread()
 }
 
 // setPicture makes a picture the group's (the server makes it small);
@@ -45,21 +48,21 @@ export async function setAbout(room: number, name: string, description: string) 
 export async function setPicture(room: number, file: File | null) {
   if (file) await api('PUT', `/talk/rooms/${room}/picture`, undefined, { raw: file, type: file.type || 'application/octet-stream' })
   else await api('DELETE', `/talk/rooms/${room}/picture`)
-  await refresh()
+  await reread()
 }
 
 // startConversation makes a group with only the person in it (people are
 // added later), named and described, open to whom open says.
 export async function startConversation(name: string, description: string, openTo: Schemas['TalkOpenness'], standard: boolean) {
   const r = await api<{ id: number }>('POST', '/talk/rooms', { kind: 'group', name, description, members: [], open: openTo, standard })
-  await refresh()
+  await reread()
   return r.id
 }
 
 // noteToSelf opens the person's Note to self, made on first use.
 export async function noteToSelf() {
   const r = await api<{ id: number }>('POST', '/talk/self')
-  await refresh()
+  await reread()
   return r.id
 }
 
@@ -67,7 +70,7 @@ export async function noteToSelf() {
 // come through the worker (its join).
 export async function join(to: { room: number } | { token: string }) {
   const r = await call('join', { ...to, csrf: csrf() })
-  await refresh()
+  await reread()
   return r.room
 }
 
@@ -79,6 +82,6 @@ export async function setAccess(room: Room, openTo: Schemas['TalkOpenness'], lin
   if (now && !joinable(room) && keepsSealedCopy() && room.gen > 0) {
     await call('putCopies', { room: room.id, gens: Array.from({ length: room.gen }, (_, i) => i + 1), csrf: csrf() }).catch(() => {})
   }
-  await refresh()
+  await reread()
   return r
 }

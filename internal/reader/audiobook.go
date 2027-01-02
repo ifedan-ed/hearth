@@ -225,6 +225,8 @@ type readPart struct {
 	node files.Node
 	info audiometa.Info
 	err  error
+	// failed is the storage's error, when it was not the file's fault.
+	failed error
 }
 
 // readAudiobook reads a book's files and puts the book together.
@@ -240,12 +242,21 @@ func (s *Service) readAudiobook(ctx context.Context, u files.User, n files.Node,
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			parts[i].node = node
-			parts[i].info, parts[i].err = audiometa.Read(&fileAt{ctx: ctx, files: s.files, u: u, path: node.Path, size: node.Size}, node.Size)
+			at := &fileAt{ctx: ctx, files: s.files, u: u, path: node.Path, size: node.Size}
+			parts[i].info, parts[i].err = audiometa.Read(at, node.Size)
+			parts[i].failed = at.failed
 		}()
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
 		return audioMeta{}, err
+	}
+	// A storage that did not answer says nothing of the file: the book is
+	// read again next time, not kept without that part.
+	for _, p := range parts {
+		if p.failed != nil {
+			return audioMeta{}, p.failed
+		}
 	}
 	if !n.IsDir {
 		switch p := parts[0]; {
@@ -310,7 +321,11 @@ func (s *Service) readAudiobook(ctx context.Context, u files.User, n files.Node,
 	}
 	// The cover: the folder's picture, else the first one inside a file.
 	if picture != nil {
-		if mime := s.pictureType(ctx, u, *picture); mime != "" {
+		mime, err := s.pictureType(ctx, u, *picture)
+		if err != nil {
+			return audioMeta{}, err
+		}
+		if mime != "" {
 			m.CoverAt = &coverPlace{File: picture.ID, Mime: mime}
 		}
 	}
@@ -328,17 +343,17 @@ func (s *Service) readAudiobook(ctx context.Context, u files.User, n files.Node,
 
 // pictureType names a picture file by its first bytes ("" when it is
 // not a JPEG, PNG or WebP, whatever its name says).
-func (s *Service) pictureType(ctx context.Context, u files.User, n files.Node) string {
+func (s *Service) pictureType(ctx context.Context, u files.User, n files.Node) (string, error) {
 	if n.Size < 12 {
-		return ""
+		return "", nil
 	}
 	r, _, err := s.files.Read(ctx, u, n.Path, 0, 12)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer r.Close()
-	head, _ := io.ReadAll(io.LimitReader(r, 12))
-	return audiometa.PictureMime(head)
+	head, err := io.ReadAll(io.LimitReader(r, 12))
+	return audiometa.PictureMime(head), err
 }
 
 // orderParts puts a folder's files in playing order: by their track tags
@@ -410,6 +425,9 @@ type fileAt struct {
 	// came in.
 	windows map[int64][]byte
 	order   []int64
+	// failed is the last read that failed: the tag reader calls any error
+	// a file that is not audio.
+	failed error
 }
 
 // The windows' size and how many are kept.
@@ -425,6 +443,7 @@ func (f *fileAt) ReadAt(p []byte, off int64) (int, error) {
 		base := at / audioWindow * audioWindow
 		w, err := f.window(base)
 		if err != nil {
+			f.failed = err
 			return n, err
 		}
 		if at-base >= int64(len(w)) {
@@ -511,11 +530,16 @@ func (s *Service) part(ctx context.Context, u files.User, book files.Node, fileI
 }
 
 // Track is track n of an audiobook the person can read: the file to
-// stream, and the type to stream it as.
-func (s *Service) Track(ctx context.Context, u files.User, id int64, n int) (files.Node, string, error) {
+// stream, and the type to stream it as. With a file it is that file's
+// track wherever it is now: the folder may have been opened with other
+// files in it since the player read the list n counts in.
+func (s *Service) Track(ctx context.Context, u files.User, id int64, n int, file int64) (files.Node, string, error) {
 	book, m, err := s.stored(ctx, u, id)
 	if err != nil {
 		return files.Node{}, "", err
+	}
+	if file != 0 {
+		n = slices.IndexFunc(m.Tracks, func(t AudioTrack) bool { return t.File == file })
 	}
 	if n < 0 || n >= len(m.Tracks) {
 		return files.Node{}, "", errNoTrack

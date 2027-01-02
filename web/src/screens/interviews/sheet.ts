@@ -15,12 +15,19 @@ export type State = 'saved' | 'saving' | 'failed'
 
 export class Keeper {
   private draft: Draft | null = null
+  private sending: Draft | null = null
   private timer: ReturnType<typeof setTimeout> | undefined
   private busy: Promise<void> | null = null
   // told hears each answer and state while the sheet is on the screen.
   told: ((state: State, view?: SheetView, error?: unknown) => void) | null = null
   // keepalive: a sheet closed and the page left at once still arrives.
   constructor(readonly url: string, private readonly send = (d: Draft) => api<SheetView>('PUT', url, d, { keepalive: true })) {}
+
+  // waiting is what was filled in and has not reached the server yet: newer
+  // than the sheet the server answers with.
+  get waiting(): Draft | null {
+    return this.draft ?? this.sending
+  }
 
   put(d: Draft, wait = PAUSE) {
     // A Done still waiting is not lost to what is typed after it.
@@ -41,17 +48,22 @@ export class Keeper {
     while (this.draft) {
       const d = this.draft
       this.draft = null
+      this.sending = d
       try {
         const view = await this.send(d)
+        this.sending = null
         this.told?.(this.draft ? 'saving' : 'saved', view)
       } catch (e) {
+        this.sending = null
         // Refused (scoring closed, taken off the day): it will not be taken
         // later either. Anything else is tried again.
         const refused = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429
+        if (!refused) {
+          const later: Draft | null = this.draft
+          this.draft = later ? { ...later as Draft, done: (later as Draft).done || d.done } : d
+        }
         this.told?.('failed', undefined, e)
         if (refused) return
-        const later: Draft | null = this.draft
-        this.draft = later ? { ...later as Draft, done: (later as Draft).done || d.done } : d
         clearTimeout(this.timer)
         this.timer = setTimeout(() => void this.flush(), AGAIN)
         return

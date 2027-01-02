@@ -221,18 +221,10 @@ func (s *Service) scope(ctx context.Context, g Grant, colls []int64, deep bool) 
 // Get reads one record in full (its notes, collections and the linked
 // files the actor can see).
 func (s *Service) Get(ctx context.Context, a Actor, g Grant, id int64) (Record, error) {
-	row, err := s.q.RefItem(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && row.LibraryID != g.Library {
-		return Record{}, ErrNotFound
-	}
+	r, err := s.stored(ctx, s.q, g, id)
 	if err != nil {
 		return Record{}, err
 	}
-	r, err := s.record(g.UID, row.ID, row.LibraryID, row.Key, row.Csl, row.Extra, row.Tags, row.CreatedAt, row.UpdatedAt, row.DeletedAt)
-	if err != nil {
-		return Record{}, err
-	}
-	r.Check = Check{State: row.CheckState, Source: row.CheckSource, Checked: row.CheckedAt}
 	if r.Collections, err = s.q.RefCollectionsOfItem(ctx, id); err != nil {
 		return Record{}, err
 	}
@@ -243,6 +235,21 @@ func (s *Service) Get(ctx context.Context, a Actor, g Grant, id int64) (Record, 
 		return Record{}, err
 	}
 	return r, nil
+}
+
+// stored is a record of the library without what is linked to it (its
+// collections, notes and files).
+func (s *Service) stored(ctx context.Context, q *store.Queries, g Grant, id int64) (Record, error) {
+	row, err := q.RefItem(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && row.LibraryID != g.Library {
+		return Record{}, ErrNotFound
+	}
+	if err != nil {
+		return Record{}, err
+	}
+	r, err := s.record(g.UID, row.ID, row.LibraryID, row.Key, row.Csl, row.Extra, row.Tags, row.CreatedAt, row.UpdatedAt, row.DeletedAt)
+	r.Check = Check{State: row.CheckState, Source: row.CheckSource, Checked: row.CheckedAt}
+	return r, err
 }
 
 // record builds a Record from its stored parts.
@@ -522,6 +529,13 @@ func (s *Service) Apply(ctx context.Context, g Grant, b Batch) error {
 		}
 	}
 	return s.tx(ctx, func(q *store.Queries) error {
+		if len(b.AddTags)+len(b.RemoveTags) > 0 {
+			// Held before their tags are read: a tag someone adds to one
+			// of them meanwhile stays.
+			if err := q.LockRefItems(ctx, store.LockRefItemsParams{Ids: b.IDs, LibraryID: g.Library}); err != nil {
+				return err
+			}
+		}
 		if b.AddTo > 0 {
 			if err := q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: b.AddTo, Ids: b.IDs, LibraryID: g.Library}); err != nil {
 				return err

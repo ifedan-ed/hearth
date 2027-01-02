@@ -16,7 +16,8 @@ import { useRows } from '../../ui/find'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { NotNow, Waiting } from '../../ui/waiting'
 import { Feed } from './details/activity'
-import { download, filesApi, urls, type Item } from './fapi'
+import { wordsOf } from '../../api/client'
+import { downloadItems, filesApi, type Item } from './fapi'
 import { useFileMenu } from './filemenu'
 import { FileIcon } from './FileIcon'
 import { iconOf, kindOf, parent, placeOf, routeOf, size } from './paths'
@@ -81,10 +82,14 @@ export function FlatRows({ title, items, empty, reload, favourites, sorted, head
   const barAtFoot = useBarAtFoot()
   const chosen = found.filter((it) => sel.keys.has(it.id))
   const actions: BarAction[] = [
-    { label: 'Download', icon: 'download', run: () => download(chosen.length === 1 && !chosen[0].isDir ? urls.content(chosen[0].path, true) : urls.zip(chosen.map((c) => c.path), title)) },
+    { label: 'Download', icon: 'download', run: () => { if (!downloadItems(chosen, title)) toast('A download holds 1,000 items at most') } },
     { label: 'Remove from favourites', icon: 'star', hidden: !favourites, run: async () => {
-      await Promise.all(chosen.map((c) => filesApi.favourite(c.path, false)))
-      sel.clear()
+      try {
+        await Promise.all(chosen.map((c) => filesApi.favourite(c.path, false)))
+        sel.clear()
+      } catch (e) {
+        toast(wordsOf(e))
+      }
       reload()
     } },
   ]
@@ -193,9 +198,12 @@ export function Trash() {
     }
   }, [reload])
   const act = useAction(async (fn: () => Promise<unknown>, done: string) => {
-    await fn()
-    toast(done)
-    await reload()
+    try {
+      await fn()
+      toast(done)
+    } finally {
+      await reload()
+    }
   })
   useUsable(data !== null)
   const items = data?.items ?? null
@@ -207,11 +215,18 @@ export function Trash() {
   const barAtFoot = useBarAtFoot()
   const chosen = found.filter((t) => sel.keys.has(t.id))
   const many = (what: string) => (chosen.length === 1 ? chosen[0].name : `${chosen.length} items`) + ' ' + what
+  // One that fails keeps none of the others; it stays chosen.
+  const each = async (fn: (id: number) => Promise<unknown>) => {
+    const failed: unknown[] = []
+    for (const t of chosen) await fn(t.id).catch((e) => failed.push(e))
+    if (failed.length) throw failed[0]
+    sel.clear()
+  }
   const actions: BarAction[] = [
-    { label: 'Restore', icon: 'restore', run: () => act.run(async () => { for (const t of chosen) await filesApi.restore(t.id); sel.clear() }, many('restored')) },
+    { label: 'Restore', icon: 'restore', run: () => act.run(() => each(filesApi.restore), many('restored')) },
     { label: 'Delete for good', icon: 'trash', danger: true, run: async () => {
       if (await ask(`Delete ${chosen.length === 1 ? chosen[0].name : `${chosen.length} items`} for good?`, 'Delete')) {
-        await act.run(async () => { for (const t of chosen) await filesApi.purge(t.id); sel.clear() }, many('deleted'))
+        await act.run(() => each(filesApi.purge), many('deleted'))
       }
     } },
   ]

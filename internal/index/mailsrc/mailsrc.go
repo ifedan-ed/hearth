@@ -668,7 +668,7 @@ func (s *Source) ForgetUser(ctx context.Context, userID int64) error {
 func shortError(err error) string {
 	msg := err.Error()
 	if len(msg) > 300 {
-		msg = msg[:300]
+		msg = strings.ToValidUTF8(msg[:300], "") // the cut may split a letter
 	}
 	return msg
 }

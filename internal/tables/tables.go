@@ -93,6 +93,9 @@ type Write struct {
 	Values map[string]any
 	// Pending: the write waits for content approval.
 	Pending bool
+	// Approved: an owner's write over a row that was not approved, which
+	// approves it.
+	Approved bool
 }
 
 // Hooks is what a table's home adds to a write, in its transaction:
@@ -260,6 +263,7 @@ func (s *Service) Change(ctx context.Context, open Open, e TableEdit) (Table, er
 		return Table{}, err
 	}
 	var out Table
+	switched := false
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
@@ -267,6 +271,18 @@ func (s *Service) Change(ctx context.Context, open Open, e TableEdit) (Table, er
 		}
 		if err := acl.Need(a.Level, acl.Full); err != nil {
 			return err
+		}
+		if switched = t.ContentApproval != e.ContentApproval; switched {
+			// After the writes in flight, which may still ask for approval.
+			if err := lockForColumns(ctx, q, t.ID); err != nil {
+				return err
+			}
+			if err := q.ForgetRowApprovals(ctx, t.ID); err != nil {
+				return err
+			}
+			if err := q.CancelRowApprovals(ctx, t.ID); err != nil {
+				return err
+			}
 		}
 		form, _ := json.Marshal(e.Form)
 		err = q.UpdateTable(ctx, store.UpdateTableParams{ID: t.ID, Title: e.Title, Description: e.Description, Icon: e.Icon,
@@ -283,6 +299,9 @@ func (s *Service) Change(ctx context.Context, open Open, e TableEdit) (Table, er
 		out = Out(t, a.Level)
 		return nil
 	})
+	if err == nil && switched {
+		s.changed(ctx, Change{Table: out.ID})
+	}
 	return out, err
 }
 

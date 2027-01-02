@@ -33,6 +33,8 @@ import (
 	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
+
+	"hearth/internal/mdtable"
 )
 
 //go:embed blank/new.*
@@ -79,7 +81,7 @@ func Make(ext, title string, md []byte) ([]byte, error) {
 // parser reads Markdown as the Markdown viewer and the PDF export do
 // (internal/typst): CommonMark with tables, strikethrough, task lists
 // and bare links.
-var parser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList, extension.Linkify))
+var parser = goldmark.New(goldmark.WithParser(mdtable.NewParser()), goldmark.WithExtensions(mdtable.Table, extension.Strikethrough, extension.TaskList, extension.Linkify))
 
 // esc is text as XML character data: escaped, with the characters XML
 // 1.0 may not hold (most control characters) left out.

@@ -11,6 +11,7 @@ import { call } from './crypt'
 import { send } from './store'
 import { clock } from './media/Voice'
 import { recordType } from './voicetype'
+import './voice.css'
 
 // MAX_SECONDS: a voice message stops itself after ten minutes.
 const MAX_SECONDS = 600
@@ -32,18 +33,28 @@ export function waveOf(samples: number[]): string {
   return btoa(String.fromCharCode(...out))
 }
 
+type Recording = {
+  mr: MediaRecorder; stream: MediaStream; ctx: AudioContext; chunks: Blob[]; samples: number[]; started: number; tick?: ReturnType<typeof setInterval>
+  // secs: its length, once stopped. keep: Send (or not, Cancel) was
+  // pressed; neither when the microphone went away by itself.
+  secs: number; keep?: boolean
+}
+
 // Recorder takes the composer's place while recording: the time, the
-// level, Cancel and Send.
+// level, Cancel and Send. It goes once the message is in the chat: one
+// that could not be stored, or whose microphone went away, can still be
+// sent.
 export function Recorder({ room, thread = 0, onDone }: { room: number; thread?: number; onDone: () => void }) {
   const [seconds, setSeconds] = useState(0)
   const [level, setLevel] = useState(0)
-  const rec = useRef<{ mr: MediaRecorder; stream: MediaStream; ctx: AudioContext; chunks: Blob[]; samples: number[]; started: number; keep: boolean } | null>(null)
+  const [state, setState] = useState<'recording' | 'sending' | 'stopped'>('recording')
+  const rec = useRef<Recording | null>(null)
   useEffect(() => {
     let live = true
-    let tick: ReturnType<typeof setInterval> | undefined
+    let stream: MediaStream | undefined
     void (async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
         if (!live) return stream.getTracks().forEach((t) => t.stop())
         const type = recordType()
         const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined)
@@ -58,12 +69,12 @@ export function Recorder({ room, thread = 0, onDone }: { room: number; thread?: 
         an.fftSize = 512
         ctx.createMediaStreamSource(stream).connect(an)
         const buf = new Uint8Array(an.fftSize)
-        const r = { mr, stream, ctx, chunks: [] as Blob[], samples: [] as number[], started: Date.now(), keep: false }
+        const r: Recording = { mr, stream, ctx, chunks: [], samples: [], started: Date.now(), secs: 0 }
         rec.current = r
         mr.ondataavailable = (e) => e.data.size && r.chunks.push(e.data)
-        mr.onstop = () => void finish(r)
+        mr.onstop = () => stopped(r)
         mr.start(250)
-        tick = setInterval(() => {
+        r.tick = setInterval(() => {
           an.getByteTimeDomainData(buf)
           let peak = 0
           for (const v of buf) peak = Math.max(peak, Math.abs(v - 128) / 128)
@@ -74,50 +85,60 @@ export function Recorder({ room, thread = 0, onDone }: { room: number; thread?: 
           if (s >= MAX_SECONDS) stop(true)
         }, 100)
       } catch {
+        stream?.getTracks().forEach((t) => t.stop())
         toast('The microphone is not available')
         onDone()
       }
     })()
     return () => {
       live = false
-      clearInterval(tick)
-      const r = rec.current
-      if (r && r.mr.state !== 'inactive') {
-        r.keep = false
-        r.mr.stop()
+      if (rec.current && rec.current.mr.state !== 'inactive') {
+        rec.current.keep = false
+        rec.current.mr.stop()
       }
     }
   }, [])
-  // finish seals and sends what was recorded, if it is to be kept.
-  const finish = async (r: NonNullable<typeof rec.current>) => {
+  // stopped lets go of the microphone; what was recorded is sent, if asked.
+  const stopped = (r: Recording) => {
+    clearInterval(r.tick)
     r.stream.getTracks().forEach((t) => t.stop())
     void r.ctx.close()
-    if (!r.keep) return
+    r.secs = Math.max(1, Math.round((Date.now() - r.started) / 1000))
+    if (r.keep) return void put(r)
+    if (r.keep === false) return
+    setState('stopped')
+    toast('The recording stopped')
+  }
+  // put seals the recording into the chat and sends it.
+  const put = async (r: Recording) => {
     const mime = (r.mr.mimeType || 'audio/webm').split(';')[0]
-    const bytes = new Uint8Array(await new Blob(r.chunks, { type: mime }).arrayBuffer())
-    const dur = Math.max(1, Math.round((Date.now() - r.started) / 1000))
     try {
+      const bytes = new Uint8Array(await new Blob(r.chunks, { type: mime }).arrayBuffer())
       const { id, key } = await call('sealFile', { room, bytes, csrf: csrfToken() })
-      await send(room, '', { voice: { id, key, mime, dur, wave: waveOf(r.samples) } }, undefined, thread)
+      if (!r.keep) return
+      void send(room, '', { voice: { id, key, mime, dur: r.secs, wave: waveOf(r.samples) } }, undefined, thread)
+      onDone()
     } catch (e) {
+      if (!r.keep) return
       toast(e instanceof Error ? e.message : 'The voice message was not sent')
+      setState('stopped')
     }
   }
   const stop = (keep: boolean) => {
     const r = rec.current
-    if (r && r.mr.state !== 'inactive') {
-      r.keep = keep
-      r.mr.stop()
-    }
-    onDone()
+    if (r) r.keep = keep
+    if (r && r.mr.state !== 'inactive') r.mr.stop()
+    else if (r && keep) void put(r)
+    if (r && keep) setState('sending')
+    else onDone()
   }
   return (
     <div className="talk-recorder" role="group" aria-label="Recording">
       <IconButton icon="trash" label="Cancel recording" onClick={() => stop(false)} />
-      <span className="talk-rec-dot" aria-hidden />
+      {state === 'recording' && <span className="talk-rec-dot" aria-hidden />}
       <span className="talk-voice-time" role="timer">{clock(seconds)}</span>
-      <span className="talk-rec-level" aria-hidden><span style={{ transform: `scaleX(${Math.min(1, level * 2)})` }} /></span>
-      <IconButton icon="send" label="Send voice message" className="icon-btn talk-send" onClick={() => stop(true)} />
+      <span className="talk-rec-level" aria-hidden><span style={{ transform: `scaleX(${state === 'recording' ? Math.min(1, level * 2) : 0})` }} /></span>
+      <IconButton icon="send" label="Send voice message" className="icon-btn talk-send" disabled={state === 'sending'} onClick={() => stop(true)} />
     </div>
   )
 }

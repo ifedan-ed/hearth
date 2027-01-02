@@ -10,11 +10,13 @@ import { Icon, type IconName } from '../../ui/icons'
 import { usePages, useRows } from '../../ui/find'
 import { RowMenu } from '../../ui/rowmenu'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
-import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Switch, toast, useAction } from '../../ui/ui'
 import { Waiting } from '../../ui/waiting'
 import { ExportDialog, KeepDialog, Reads, VerifyDialog } from './Reads'
 import '../settings/settings.css'
 import '../../ui/shared.css'
+import { allUsers } from './allUsers'
 import { ConnectedServers } from './ConnectedServers'
 import { Moderation } from './Moderation'
 
@@ -107,7 +109,7 @@ function Users({ me }: { me: User }) {
       {pages.pager(data?.users?.length, data?.total)}
       <CreateUser open={creating} groups={groups.data?.groups ?? []} onClose={() => setCreating(false)} onCreated={() => { void reload(); void groups.reload() }} />
       <AddByEmail open={adding} groups={groups.data?.groups ?? []} onClose={() => setAdding(false)} onAdded={() => { void reload(); void groups.reload() }} />
-      <UserDialog user={open} me={me} groups={groups.data?.groups ?? []} onClose={() => setOpen(null)} onChanged={(u) => { setOpen(u); void reload(); void groups.reload() }} />
+      <UserDialog user={open} me={me} groups={groups.data?.groups ?? []} onClose={() => setOpen(null)} onChanged={(u) => { setOpen((o) => (!u || o?.id === u.id ? u : o)); void reload(); void groups.reload() }} />
     </div>
   )
 }
@@ -277,7 +279,7 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
           </div>
         )}
         {groups.length > 0 && (
-          <GroupPicker groups={groups} value={user.groups.map((g) => g.id)} onChange={(ids) => patch({ groupIds: ids })} />
+          <GroupPicker groups={groups} value={user.groups.map((g) => g.id)} disabled={act.busy} onChange={(ids) => patch({ groupIds: ids })} />
         )}
         <QuotaSetting user={user} onSave={(quota) => patch({ quota })} />
         {user.kind !== 'guest' && (
@@ -698,7 +700,7 @@ export function Spaces() {
 function SpaceDialog({ space, onClose, onSaved }: { space: Schemas['AdminSpace'] | null; onClose: () => void; onSaved: (close: boolean) => void }) {
   const [quotas, setQuotas] = useState<Record<number, string>>({})
   const [pick, setPick] = useState('')
-  const people = useData(async () => (space ? api<Schemas['UsersListOutputBody']>('GET', '/admin/users?limit=200') : null), [space?.id])
+  const people = useData(async () => (space ? allUsers() : null), [space?.id])
   useEffect(() => {
     setQuotas(Object.fromEntries((space?.libraries ?? []).map((l) => [l.id, l.quota >= 0 ? String(l.quota / GB) : ''])))
     setPick('')
@@ -722,7 +724,7 @@ function SpaceDialog({ space, onClose, onSaved }: { space: Schemas['AdminSpace']
     await api('DELETE', `/admin/spaces/${space.id}`)
     onSaved(true)
   })
-  const members = (people.data?.users ?? []).filter((u) => u.kind !== 'guest')
+  const members = (people.data ?? []).filter((u) => u.kind !== 'guest')
   const bad = (space?.libraries ?? []).some((l) => Number.isNaN(gbOrNone(quotas[l.id] ?? '')))
   return (
     <Dialog open={space !== null} title={space?.title ?? ''} onClose={onClose}>
@@ -741,7 +743,7 @@ function SpaceDialog({ space, onClose, onSaved }: { space: Schemas['AdminSpace']
             <Button type="button" icon="plus" disabled={!pick} busy={manager.busy} onClick={() => void manager.run()}>Add</Button>
           </div>
         </div>
-        <ErrorText error={save.error || manager.error || del.error} />
+        <ErrorText error={save.error || manager.error || del.error || people.error} />
         <div className="actions">
           {space && !space.teamName && <Button kind="danger" type="button" icon="trash" onClick={() => void del.run()}>Delete</Button>}
           <span className="grow" />
@@ -1017,8 +1019,10 @@ export function Security() {
 // everyone's policy; every value stays editable in it afterwards.
 function RegulatedDialog({ open, onClose, onApplied }: { open: boolean; onClose: () => void; onApplied: () => void }) {
   const [lines, setLines] = useState<string[] | null>(null)
+  const load = useAction(async () => setLines((await api<Schemas['RegulatedOutputBody']>('GET', '/admin/security/regulated')).lines ?? []))
   useEffect(() => {
-    if (open && lines === null) void api<Schemas['RegulatedOutputBody']>('GET', '/admin/security/regulated').then((r) => setLines(r.lines ?? []), () => setLines([]))
+    if (open && lines === null) void load.run()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, lines])
   const apply = useAction(async () => {
     await api('POST', '/admin/security/regulated')
@@ -1027,9 +1031,9 @@ function RegulatedDialog({ open, onClose, onApplied }: { open: boolean; onClose:
   return (
     <Dialog open={open} title="Regulated preset" onClose={onClose}>
       <div className="stack">
-        {lines === null ? <Loading /> : <ul className="regulated-lines" aria-label="What it sets">{lines.map((l) => <li key={l}>{l}</li>)}</ul>}
+        {lines === null ? <Waiting error={load.error} retry={load.run} /> : <ul className="regulated-lines" aria-label="What it sets">{lines.map((l) => <li key={l}>{l}</li>)}</ul>}
         <ErrorText error={apply.error} />
-        <div className="actions"><Button kind="primary" busy={apply.busy} onClick={() => void apply.run()}>Apply to everyone</Button></div>
+        <div className="actions"><Button kind="primary" busy={apply.busy} disabled={!lines} onClick={() => void apply.run()}>Apply to everyone</Button></div>
       </div>
     </Dialog>
   )
@@ -1238,11 +1242,14 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
 // (SignInProvider.tsx, which loads this chunk for it rather than a chunk
 // of its own: each new chunk's name lands in the first page). Real form
 // checkboxes, not row selection (AGENTS.md, "Lists: selecting rows").
-export function GroupPicker({ groups, value, onChange, legend = 'Groups' }: {
+export function GroupPicker({ groups, value, onChange, legend = 'Groups', disabled }: {
   groups: { id: number; name: string }[]; value: number[]; onChange: (v: number[]) => void; legend?: string
+  // disabled: while a tick is being saved. Each sends the whole list, and a
+  // second from the list before the first would take that one back.
+  disabled?: boolean
 }) {
   return (
-    <fieldset className="choice">
+    <fieldset className="choice" disabled={disabled}>
       <legend>{legend}</legend>
       {groups.map((g) => (
         <label key={g.id}>

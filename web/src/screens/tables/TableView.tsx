@@ -14,23 +14,29 @@ import { ApiError } from '../../api/client'
 import { useMedia } from '../../lib/media'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
-import { AppSidebar } from '../../ui/layout'
 import { PermissionsDialog } from '../../ui/perms'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { rangeSource, SelectBox, SelectionBar, useSelection } from '../../ui/selection'
+import { SelectBox, SelectionBar, useSelection, type ListSource } from '../../ui/selection'
 import { NoAccess } from '../../shell/noaccess'
-import { ask as confirmIt, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
-import { ColumnDialog, formatValue, ValueInput, type Names } from './columns'
-import { Grid, makerName, valueOf, type Change, type GridCol } from './Grid'
+import { ask as confirmIt, Badge, Button, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { ColumnDialog, formatValue, type Names } from './columns'
+import { Grid, late, makerName, valueOf, type Change, type GridCol } from './Grid'
 import { RowMarks } from './marks'
 import { useRows } from './rows'
 import './tables.css'
-import { columnKinds, exportHref, rowBuiltIns, tapi, viewEdit, type Ask, type Column, type Filter, type Row, type Sort, type Summary, type View, type Where } from './tapi'
+import { exportHref, filterOps, isPerson, MOST, rowBuiltIns, tapi, viewEdit, type Ask, type Column, type Filter, type Row, type Sort, type Summary, type View, type Where } from './tapi'
 import { download } from '../../lib/download'
+import { whenIdle } from '../../lib/idle'
 import { useKept } from '../../lib/kept'
 
 // The import dialog loads when it is first opened (TableImport.tsx).
 const TableImport = lazy(() => import('./TableImport'))
+// The record and the dialogs come with the rest of late.ts.
+const Record = lazy(() => late().then((m) => ({ default: m.Record })))
+const FilterDialog = lazy(() => late().then((m) => ({ default: m.FilterDialog })))
+const SortDialog = lazy(() => late().then((m) => ({ default: m.SortDialog })))
+const NewView = lazy(() => late().then((m) => ({ default: m.NewView })))
+const ShowColumns = lazy(() => late().then((m) => ({ default: m.ShowColumns })))
 
 type Props = {
   id: number
@@ -51,12 +57,6 @@ type Props = {
 
 const defaultWidth: Record<string, number> = { note: 260, boolean: 90, rating: 120, number: 120, currency: 130, date: 140, datetime: 190, person: 180 }
 
-const ops: { op: Filter['op']; name: string; kinds?: string[] }[] = [
-  { op: 'eq', name: 'is' }, { op: 'ne', name: 'is not' }, { op: 'contains', name: 'contains' },
-  { op: 'lt', name: 'is less than' }, { op: 'gt', name: 'is more than' }, { op: 'le', name: 'is at most' }, { op: 'ge', name: 'is at least' },
-  { op: 'empty', name: 'is empty' }, { op: 'notempty', name: 'is not empty' },
-]
-
 export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookupLists, onOpenRow, refresh, untitled }: Props) {
   // What is shown but not saved in the view yet.
   const [draft, setDraft] = useState<{ where?: Where; sort?: Sort[]; group?: string; summary?: Record<string, string>; widths?: Record<string, number>; columns?: string[] }>({})
@@ -75,6 +75,10 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
   }, [refresh])
   useUsable(!!page || !!store.error)
   const phone = useMedia('(max-width: 720px)')
+  // Once the rows stand, what the first look did without is fetched, so
+  // that the first paste, filter or record waits for nothing.
+  const shown = !!page
+  useEffect(() => (shown ? whenIdle(() => void late()) : undefined), [shown])
 
   const view: View | undefined = page?.views.find((v) => v.id === page.viewId)
   const where = draft.where ?? view?.where ?? { match: 'all' as const, filters: [] }
@@ -107,6 +111,8 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
   // again after a change (a moment later, so typing is not slowed).
   const [summary, setSummary] = useState<Summary | null>(null)
   const [tick, setTick] = useState(0)
+  // The groups of another grouping are never shown under this one.
+  useEffect(() => setSummary(null), [id, group])
   const wantSummary = Object.keys(summaries).length > 0 || !!group
   useEffect(() => {
     if (!page || !wantSummary) { setSummary(null); return }
@@ -156,81 +162,181 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     return keys
   }, [sort, group, where])
   const moved = useCallback((keys: string[]) => keys.some((k) => ordered.has(k)), [ordered])
-  const undoStack = useRef<{ i: number; id: number; before: Record<string, unknown> }[][]>([])
-  // The saves still on their way: Undo waits for them, so it changes the
-  // rows as the server has them (their new versions), never a stale one.
-  const inflight = useRef<Promise<unknown>>(Promise.resolve())
+  // A step of undo: values to put back, and rows added to take out again
+  // (their ids, once the server has answered).
+  type Step = { changes: Change[]; added?: Promise<number[]> }
+  const undoStack = useRef<Step[]>([])
+  const remember = useCallback((step: Step) => {
+    undoStack.current.push(step)
+    if (undoStack.current.length > 100) undoStack.current.shift()
+  }, [])
+  useEffect(() => { undoStack.current = [] }, [id])
+  // Saves go one after the other, each over the version the one before
+  // left: two quick changes of a row never refuse each other. What waits
+  // or is on its way is kept by row, to stay on screen when the answer to
+  // an earlier change brings the row without it.
+  const inflight = useRef<Promise<void>>(Promise.resolve())
+  const waiting = useRef(new Map<number, Change[]>())
+  const versions = useRef(new Map<number, number>())
   const save = useCallback((changes: Change[], record = true) => {
+    const over = (row: Row): Row => (waiting.current.get(row.id) ?? []).reduce((r, c) => ({ ...r, data: { ...r.data, ...c.data } }), row)
+    const settled = (c: Change) => {
+      const left = (waiting.current.get(c.row.id) ?? []).filter((x) => x !== c)
+      if (left.length) waiting.current.set(c.row.id, left)
+      else waiting.current.delete(c.row.id)
+    }
+    const newest = (row: Row) => Math.max(row.version, store.find(row.id)?.version ?? 0, versions.current.get(row.id) ?? 0)
     // On screen at once; the server's answer (its version, calculated
     // columns) replaces it, a refusal puts the old values back. The undo
     // step is kept at once too, so Ctrl+Z right after works.
-    const before = changes.map((c) => {
+    const before: Change[] = changes.map((c) => {
       const old: Record<string, unknown> = {}
       for (const k of Object.keys(c.data)) old[k] = c.row.data[k] ?? null
-      store.put(c.i, { ...c.row, data: { ...c.row.data, ...c.data } })
-      return { i: c.i, id: c.row.id, before: old }
+      waiting.current.set(c.row.id, [...waiting.current.get(c.row.id) ?? [], c])
+      store.put(over(store.find(c.row.id) ?? c.row))
+      return { row: c.row, data: old }
     })
-    if (record) {
-      undoStack.current.push(before)
-      if (undoStack.current.length > 100) undoStack.current.shift()
-    }
-    const done = tapi.patch(id, changes.map((c) => ({ id: c.row.id, version: c.row.version, data: c.data }))).then((rows) => {
-      rows.forEach((r, k) => store.put(changes[k].i, r))
-      if (moved(changes.flatMap((c) => Object.keys(c.data)))) store.reload()
+    if (record) remember({ changes: before })
+    inflight.current = inflight.current.then(async () => {
+      let done = 0
+      try {
+        for (; done < changes.length; done += MOST) {
+          const part = changes.slice(done, done + MOST)
+          const rows = await tapi.patch(id, part.map((c) => ({ id: c.row.id, version: newest(c.row), data: c.data })))
+          part.forEach(settled)
+          for (const r of rows) {
+            versions.current.set(r.id, r.version)
+            store.put(over(r))
+          }
+        }
+      } catch (e) {
+        const left = before.splice(done)
+        changes.slice(done).forEach(settled)
+        for (const u of left) {
+          const now = store.find(u.row.id)
+          if (now) store.put(over({ ...now, data: { ...now.data, ...u.data } }))
+        }
+        if (!done) undoStack.current = undoStack.current.filter((u) => u.changes !== before || u.added)
+        const why = e instanceof ApiError ? e.message : 'Not saved'
+        toast(done ? `${done} of ${changes.length} rows saved. ${why}` : why)
+        // Changed by someone else: shown as it is now, so that the next
+        // change of the row is not refused as well.
+        if (e instanceof ApiError && e.status === 409) store.reload()
+      }
+      if (done && moved(changes.flatMap((c) => Object.keys(c.data)))) store.reload()
       setTick((t) => t + 1)
-    }, (e) => {
-      changes.forEach((c) => store.put(c.i, c.row))
-      undoStack.current = undoStack.current.filter((u) => u !== before)
-      toast(e instanceof ApiError ? e.message : 'Not saved')
     })
-    inflight.current = inflight.current.then(() => done)
-  }, [id, store, moved])
+  }, [id, store, moved, remember])
+  // By the rows' ids: a row that its change moved, or took out of the view,
+  // comes back as well.
   const undo = useCallback(() => {
     const last = undoStack.current.pop()
-    if (!last) return
-    void inflight.current.then(() => {
-      const changes: Change[] = []
-      for (const u of last) {
-        const row = store.at(u.i)
-        if (row && row.id === u.id) changes.push({ i: u.i, row, data: u.before })
+    if (last?.changes.length) save(last.changes, false)
+    const added = last?.added
+    // After the saves on their way: one of them may be of a row that goes.
+    if (added) inflight.current = inflight.current.then(async () => {
+      const ids = await added
+      if (!ids.length) return
+      try {
+        for (let i = 0; i < ids.length; i += MOST) await tapi.removeRows(id, ids.slice(i, i + MOST))
+      } catch (e) {
+        toast(e instanceof ApiError ? e.message : 'Not undone')
       }
-      if (changes.length) save(changes, false)
+      store.reload()
+      setTick((t) => t + 1)
     })
-  }, [save, store])
-  const add = useCallback((rows: Record<string, unknown>[]) => {
+  }, [id, store, save])
+  const begun = useRef<Record<string, unknown>>(undefined)
+  const add = useCallback(async (rows: Record<string, unknown>[], joined?: boolean) => {
+    // A row typed in the grid that needs more than that cell: the rest is
+    // asked for in its record.
+    const [one, two] = rows
+    if (!two && !joined && store.page?.columns.some((c) => c.required && c.kind !== 'calculated' && one[c.key] === undefined)) {
+      begun.current = one
+      setRecordId(0)
+      return
+    }
+    let done = 0
+    const ids: number[] = []
+    let answered = (_: number[]) => {}
+    const added = new Promise<number[]>((ok) => { answered = ok })
+    const last = undoStack.current.at(-1)
+    if (joined && last) last.added = added
+    else remember({ changes: [], added })
+    try {
+      for (; done < rows.length; done += MOST) ids.push(...(await tapi.add(id, rows.slice(done, done + MOST))).map((r) => r.id))
+    } catch (e) {
+      const why = e instanceof ApiError ? e.message : 'Not added'
+      toast(done ? `${done} of ${rows.length} rows added. ${why}` : why)
+      // Nothing came of it: there is nothing to undo.
+      if (!done) undoStack.current = undoStack.current.filter((u) => u.added !== added || u.changes.length)
+    }
+    answered(ids)
     // Fetched again: a new row takes its place in the view's order, with
     // the names it mentions.
-    tapi.add(id, rows).then(() => { store.reload(); setTick((t) => t + 1) }, (e) => toast(e instanceof ApiError ? e.message : 'Not added'))
-  }, [id, store])
+    if (done) {
+      store.reload()
+      setTick((t) => t + 1)
+    }
+  }, [id, store, remember])
 
   // -------------------------------------------------------- selection --
-  const source = useMemo(() => rangeSource(store.total), [store.total])
-  const [record, setRecordAt] = useState<number | null>(null)
+  // Rows are ticked by their id, never by their place: others' changes
+  // and a sort move them while they are ticked.
+  const source: ListSource<number> = useMemo(() => ({
+    count: store.total,
+    keyAt: (i) => store.at(i)?.id,
+    indexOf: store.indexOf,
+    partial: store.partial,
+    fetch: (a, b) => {
+      const more = store.load(a, b)
+      more?.catch(() => toast('Not all rows could be selected'))
+      return more
+    },
+    // The store is a new object each time it draws; its version says when
+    // the rows in it changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [store.version, store.total, store.partial])
+  // The record open beside the grid: its row's id, or 0 for a new row.
+  const [record, setRecordId] = useState<number | null>(null)
   const setRecord = useCallback((i: number | null) => {
     const row = i === null || i < 0 ? undefined : store.at(i)
     if (row && onOpenRow) onOpenRow(row, store.names, store.page?.columns ?? [])
-    else setRecordAt(i)
+    else setRecordId(i === null ? null : row?.id ?? (i < 0 ? 0 : null))
+    begun.current = undefined
   }, [store, onOpenRow])
-  const sel = useSelection({ source, version: store.total, reset: `${id}:${JSON.stringify(ask)}`, open: (i) => setRecord(i) })
+  const sel = useSelection({ source, version: store.version, reset: `${id}:${JSON.stringify(ask)}`, open: (i) => setRecord(i) })
   const removeSelected = async () => {
-    const idx = sel.selected()
-    const ids = idx.map((i) => store.at(i)?.id).filter((x): x is number => !!x)
-    if (!ids.length) return
-    if (!(await confirmIt(`Delete ${ids.length === 1 ? 'this row' : `${ids.length} rows`}?`, 'Delete'))) return
+    let done = 0
+    let ids: number[] = []
     try {
-      for (let k = 0; k < ids.length; k += 1000) await tapi.removeRows(id, ids.slice(k, k + 1000))
+      // A ticked row not among those held is in a window not fetched again
+      // since, or gone: all are fetched, so the question says how many rows
+      // there are to delete.
+      if (sel.selected().length < sel.size) await store.load(0, store.total - 1)
+      ids = sel.selected()
+      if (!ids.length) return sel.clear()
+      if (!(await confirmIt(`Delete ${ids.length === 1 ? 'this row' : `${ids.length} rows`}?`, 'Delete'))) return
+      for (; done < ids.length; done += MOST) await tapi.removeRows(id, ids.slice(done, done + MOST))
       sel.clear()
-      store.reload()
-      setTick((t) => t + 1)
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Not deleted')
+      const why = e instanceof ApiError ? e.message : 'Not deleted'
+      toast(done ? `${done} of ${ids.length} rows deleted. ${why}` : why)
     }
+    store.reload()
+    setTick((t) => t + 1)
   }
 
   // ----------------------------------------------------------- menus --
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
   const [dialog, setDialog] = useState<'' | 'column' | 'filter' | 'sort' | 'view' | 'share' | 'settings' | 'import'>('')
   const closeDialog = useCallback(() => setDialog(''), [])
+  // The column a header's "Filter by this" opened the filters for: a filter
+  // without its value yet, applied with the dialog and not before.
+  const [filterBy, setFilterBy] = useState('')
+  // The people the filters name, who may be in none of the rows found.
+  const known = useRef<Names['people']>({})
+  Object.assign(known.current, store.names.people)
   const [editing, setEditing] = useState<Column | undefined>()
 
   const setColumns = (keys: string[]) => setDraft((d) => ({ ...d, columns: keys }))
@@ -239,7 +345,7 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     const actions: MenuAction[] = [
       { label: 'Sort A to Z', icon: 'sort', run: () => setDraft((d) => ({ ...d, sort: [{ column: gc.key }] })), hidden: gc.kind === 'calculated' },
       { label: 'Sort Z to A', icon: 'sort', run: () => setDraft((d) => ({ ...d, sort: [{ column: gc.key, desc: true }] })), hidden: gc.kind === 'calculated' },
-      { label: 'Filter by this', icon: 'filter', run: () => { setDraft((d) => ({ ...d, where: { ...where, filters: [...where.filters, { column: gc.key, op: 'eq', value: '' }] } })); setDialog('filter') }, hidden: gc.kind === 'calculated' },
+      { label: 'Filter by this', icon: 'filter', run: () => { setFilterBy(gc.key); setDialog('filter') }, hidden: gc.kind === 'calculated' },
       { label: 'Summary', icon: 'sigma', run: () => footerMenu(gc, x, y), hidden: gc.kind === 'note' },
       { label: group === gc.key ? 'Stop grouping' : 'Group by this', icon: 'group', run: () => setDraft((d) => ({ ...d, group: group === gc.key ? '' : gc.key })), hidden: gc.kind === 'calculated' },
       'sep',
@@ -313,9 +419,12 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     } },
   ]
 
-  if (store.error) return <div className="tv"><NoAccess what="table" error={store.error} /></div>
+  // A filter the server refuses, or a dropped line, is said above the rows
+  // held, with the view and its unsaved changes still there.
+  const held = page?.table.id === id && !(store.error instanceof ApiError && [403, 404].includes(store.error.status))
+  if (store.error && !held) return <div className="tv"><NoAccess what="table" error={store.error} /></div>
   if (!page) return <div className="tv"><Loading /></div>
-  const rowAt = record === null ? undefined : store.at(record)
+  const recordRow = record ? store.find(record) : undefined
   const filterCount = where.filters.length + (where.groups?.length ?? 0)
 
   return (
@@ -358,13 +467,14 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
           {where.filters.length > 1 && <span className="muted">{where.match === 'any' ? 'Any of' : 'All of'}</span>}
           {where.filters.map((f, k) => (
             <span key={k} className="chip">
-              <button type="button" className="chip-label" onClick={() => setDialog('filter')}>{filterText(f, columns)}</button>
+              <button type="button" className="chip-label" onClick={() => setDialog('filter')}>{filterText(f, columns, known.current)}</button>
               <IconButton icon="x" label="Remove filter" onClick={() => setDraft((d) => ({ ...d, where: { ...where, filters: where.filters.filter((_, j) => j !== k) } }))} />
             </span>
           ))}
         </div>
       )}
       <ErrorText error={saveView.error} />
+      {!!store.error && <div className="tv-failed"><ErrorText error={store.error} /><Button onClick={store.reload}>Try again</Button></div>}
       {phone ? (
         <Cards store={store} cols={cols} view={view} onOpen={setRecord} canAdd={page.canAdd} onAdd={() => setRecord(-1)} sel={sel} label={page.table.title} />
       ) : (
@@ -377,39 +487,41 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
       )}
       <SelectionBar sel={sel} label="Selection" actions={[{ label: 'Delete', icon: 'trash', danger: true, run: () => void removeSelected(), hidden: !page.canAdd && level === 'read' }]} />
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
-      {record !== null && (
-        <Record key={record} table={id} row={record >= 0 ? rowAt : undefined} index={record} columns={columns} names={store.names}
-          phone={phone} canAdd={page.canAdd}
-          onSaved={(r, i, keys) => {
-            if (i >= 0) store.put(i, r)
-            else { store.reload(); setRecord(null) }
-            if (i >= 0 && moved(keys)) store.reload()
-            setTick((t) => t + 1)
-          }}
-          close={() => setRecord(null)} />
-      )}
-      {dialog === 'import' && (
-        <Suspense fallback={null}>
-          <TableImport open onClose={closeDialog} table={{ id, columns }} onDone={store.reload} />
-        </Suspense>
-      )}
+      <Suspense fallback={null}>
+        {record !== null && (
+          <Record key={record} table={id} row={recordRow} start={begun.current} columns={columns} names={store.names}
+            phone={phone} canAdd={page.canAdd}
+            onSaved={(r, keys) => {
+              if (record) store.put(r)
+              else {
+                remember({ changes: [], added: Promise.resolve([r.id]) })
+                setRecord(null)
+              }
+              if (!record || moved(keys)) store.reload()
+              setTick((t) => t + 1)
+            }}
+            close={() => setRecord(null)} />
+        )}
+        {dialog === 'import' && <TableImport open onClose={closeDialog} table={{ id, columns }} onDone={store.reload} />}
+        {dialog === 'filter' && (
+          <FilterDialog where={filterBy ? { ...where, filters: [...where.filters, { column: filterBy, op: 'eq', value: '' }] } : where} columns={columns} names={{ ...store.names, people: known.current }}
+            onClose={() => { closeDialog(); setFilterBy('') }} onApply={(w) => setDraft((d) => ({ ...d, where: w }))} />
+        )}
+        {dialog === 'sort' && (
+          <SortDialog sort={sort} columns={columns} onClose={closeDialog} onApply={(s) => setDraft((d) => ({ ...d, sort: s }))} />
+        )}
+        {dialog === 'view' && (
+          <NewView full={full} onClose={closeDialog} onSave={(title, personal) => { setDialog(''); void saveView.run({ title, personal }) }} />
+        )}
+        {dialog === 'settings' && (
+          <ShowColumns columns={columns} shown={shownKeys} onClose={closeDialog} onApply={setColumns} />
+        )}
+      </Suspense>
       <ColumnDialog open={dialog === 'column'} onClose={closeDialog} at={{ path: `/tables/${id}`, self: id }} column={editing}
         lists={lookupLists ?? []} onSaved={() => store.reload()} />
-      {dialog === 'filter' && (
-        <FilterDialog where={where} columns={columns} onClose={closeDialog} onApply={(w) => setDraft((d) => ({ ...d, where: w }))} />
-      )}
-      {dialog === 'sort' && (
-        <SortDialog sort={sort} columns={columns} onClose={closeDialog} onApply={(s) => setDraft((d) => ({ ...d, sort: s }))} />
-      )}
-      {dialog === 'view' && (
-        <NewView full={full} onClose={closeDialog} onSave={(title, personal) => { setDialog(''); void saveView.run({ title, personal }) }} />
-      )}
-      {dialog === 'settings' && (
-        <ShowColumns columns={columns} shown={shownKeys} onClose={closeDialog} onApply={setColumns} />
-      )}
       <PermissionsDialog open={dialog === 'share'} onClose={closeDialog} title={page.table.title}
         load={async () => ({ inherits: false, grants: await tapi.grants(id) })}
-        save={async (_inherits, grants) => ({ inherits: false, grants: await tapi.setGrants(id, grants) })} />
+        save={async (_inherits, grants, before) => ({ inherits: false, grants: await tapi.setGrants(id, grants, before) })} />
     </div>
   )
 }
@@ -422,127 +534,12 @@ function builtinCol(key: string): GridCol | undefined {
   return { key, title: rowBuiltIns[key], kind: 'builtin', builtin: true, width: 160, col: { id: 0, key, title: rowBuiltIns[key], kind, required: false, settings: {}, position: 0 } as Column }
 }
 
-function filterText(f: Filter, columns: Column[]) {
+function filterText(f: Filter, columns: Column[], people: Names['people']) {
   const c = columns.find((x) => x.key === f.column)
-  const op = ops.find((o) => o.op === f.op)?.name ?? f.op
+  const op = filterOps.find((o) => o.op === f.op)?.name ?? f.op
   const name = c?.title ?? rowBuiltIns[f.column] ?? f.column
-  return f.op === 'empty' || f.op === 'notempty' ? `${name} ${op}` : `${name} ${op} ${f.value ?? ''}`
-}
-
-// FilterDialog edits the filters: each a column, a condition and a value
-// ([Me] and [Today] stand for the reader and the day), all or any of them.
-function FilterDialog({ where, columns, onClose, onApply }: { where: Where; columns: Column[]; onClose: () => void; onApply: (w: Where) => void }) {
-  const [w, setW] = useState<Where>(where)
-  const queryable = [...columns.filter((c) => c.kind !== 'calculated').map((c) => ({ key: c.key, title: c.title })),
-    ...Object.entries(rowBuiltIns).map(([key, title]) => ({ key, title }))]
-  const set = (k: number, f: Partial<Filter>) => setW((x) => ({ ...x, filters: x.filters.map((y, j) => (j === k ? { ...y, ...f } : y)) }))
-  return (
-    <Dialog open title="Filter" onClose={onClose} wide>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); onApply(w); onClose() }}>
-        {w.filters.length > 1 && (
-          <div className="field">
-            <label htmlFor="tv-match">Show rows that match</label>
-            <select id="tv-match" value={w.match} onChange={(e) => setW((x) => ({ ...x, match: e.target.value as Where['match'] }))}>
-              <option value="all">All of these</option><option value="any">Any of these</option>
-            </select>
-          </div>
-        )}
-        {w.filters.map((f, k) => (
-          <div className="field-row tv-filter" key={k}>
-            <select aria-label="Column" value={f.column} onChange={(e) => set(k, { column: e.target.value })}>
-              {queryable.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
-            </select>
-            <select aria-label="Condition" value={f.op} onChange={(e) => set(k, { op: e.target.value as Filter['op'] })}>
-              {ops.map((o) => <option key={o.op} value={o.op}>{o.name}</option>)}
-            </select>
-            {f.op !== 'empty' && f.op !== 'notempty' && (
-              <FilterValue column={columns.find((c) => c.key === f.column)} value={f.value ?? ''} onChange={(v) => set(k, { value: v })} />
-            )}
-            <IconButton icon="x" label="Remove filter" type="button" onClick={() => setW((x) => ({ ...x, filters: x.filters.filter((_, j) => j !== k) }))} />
-          </div>
-        ))}
-        <div><Button type="button" kind="ghost" icon="plus" onClick={() => setW((x) => ({ ...x, filters: [...x.filters, { column: queryable[0]?.key ?? 'title', op: 'eq', value: '' }] }))}>Add filter</Button></div>
-        <div className="actions">
-          <Button type="button" kind="ghost" onClick={() => { onApply({ match: 'all', filters: [] }); onClose() }}>Clear</Button>
-          <Button kind="primary" type="submit">Apply</Button>
-        </div>
-      </form>
-    </Dialog>
-  )
-}
-
-function FilterValue({ column, value, onChange }: { column?: Column; value: string; onChange: (v: string) => void }) {
-  if (column?.kind === 'choice' || column?.kind === 'multichoice') {
-    return (
-      <select aria-label="Value" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Pick one</option>
-        {(column.settings?.choices ?? []).map((c) => <option key={c}>{c}</option>)}
-      </select>
-    )
-  }
-  if (column?.kind === 'boolean') {
-    return <select aria-label="Value" value={value || 'true'} onChange={(e) => onChange(e.target.value)}><option value="true">Yes</option><option value="false">No</option></select>
-  }
-  const type = column?.kind === 'date' ? 'date' : 'text'
-  return <input aria-label="Value" className="grow" type={type} value={value} placeholder={column?.kind === 'person' ? '[Me]' : ''} onChange={(e) => onChange(e.target.value)} />
-}
-
-function SortDialog({ sort, columns, onClose, onApply }: { sort: Sort[]; columns: Column[]; onClose: () => void; onApply: (s: Sort[]) => void }) {
-  const [s, setS] = useState<Sort[]>(sort)
-  const queryable = [...columns.filter((c) => c.kind !== 'calculated').map((c) => ({ key: c.key, title: c.title })),
-    ...Object.entries(rowBuiltIns).map(([key, title]) => ({ key, title }))]
-  return (
-    <Dialog open title="Sort" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); onApply(s); onClose() }}>
-        {s.map((x, k) => (
-          <div className="field-row" key={k}>
-            <select aria-label="Column" value={x.column} onChange={(e) => setS((v) => v.map((y, j) => (j === k ? { ...y, column: e.target.value } : y)))}>
-              {queryable.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
-            </select>
-            <select aria-label="Order" value={x.desc ? 'desc' : 'asc'} onChange={(e) => setS((v) => v.map((y, j) => (j === k ? { ...y, desc: e.target.value === 'desc' } : y)))}>
-              <option value="asc">A to Z, low to high</option><option value="desc">Z to A, high to low</option>
-            </select>
-            <IconButton icon="x" label="Remove sort" type="button" onClick={() => setS((v) => v.filter((_, j) => j !== k))} />
-          </div>
-        ))}
-        {s.length < 5 && <div><Button type="button" kind="ghost" icon="plus" onClick={() => setS((v) => [...v, { column: queryable[0]?.key ?? 'title' }])}>Add sort</Button></div>}
-        <div className="actions"><Button kind="primary" type="submit">Apply</Button></div>
-      </form>
-    </Dialog>
-  )
-}
-
-function NewView({ full, onClose, onSave }: { full: boolean; onClose: () => void; onSave: (title: string, personal: boolean) => void }) {
-  const [title, setTitle] = useState('')
-  const [everyone, setEveryone] = useState(false)
-  return (
-    <Dialog open title="New view" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); onSave(title, !everyone) }}>
-        <Field label="Name" required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-        {full && <label className="check-row"><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />Everyone sees it</label>}
-        <div className="actions"><Button kind="primary" type="submit">Save</Button></div>
-      </form>
-    </Dialog>
-  )
-}
-
-function ShowColumns({ columns, shown, onClose, onApply }: { columns: Column[]; shown: string[]; onClose: () => void; onApply: (keys: string[]) => void }) {
-  const [keys, setKeys] = useState(shown)
-  const all = [...columns.map((c) => ({ key: c.key, title: c.title, kind: c.kind })), ...Object.entries(rowBuiltIns).map(([key, title]) => ({ key, title, kind: 'builtin' }))]
-  return (
-    <Dialog open title="Columns" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); onApply(keys.length ? keys : shown); onClose() }}>
-        <fieldset className="choice">
-          <legend>Shown</legend>
-          {all.map((c) => (
-            <label key={c.key}><input type="checkbox" checked={keys.includes(c.key)} onChange={(e) => setKeys((k) => (e.target.checked ? [...k, c.key] : k.filter((x) => x !== c.key)))} />
-              {c.title}<span className="muted"> {columnKinds.find((k) => k.kind === c.kind)?.name ?? ''}</span></label>
-          ))}
-        </fieldset>
-        <div className="actions"><Button kind="primary" type="submit">Apply</Button></div>
-      </form>
-    </Dialog>
-  )
+  const value = f.value === '[Me]' ? 'Me' : isPerson(f.column, columns) ? people[f.value ?? ''] ?? f.value : c?.kind === 'boolean' ? f.value === 'true' ? 'Yes' : 'No' : f.value ?? ''
+  return f.op === 'empty' || f.op === 'notempty' ? `${name} ${op}` : `${name} ${op} ${value}`
 }
 
 // Cards are the rows on a phone: the title and up to three fields (the
@@ -598,58 +595,4 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
       {canAdd && <Button kind="primary" icon="plus" className="tv-fab" onClick={onAdd}>New row</Button>}
     </div>
   )
-}
-
-// Record is a row's whole record: every column, each saved as it is
-// changed, and its earlier versions. In the side pane on a computer, a
-// full sheet on a phone; with no row, a new one.
-function Record({ table, row, index, columns, names, phone, canAdd, onSaved, close }: {
-  table: number; row?: Row; index: number; columns: Column[]; names: ReturnType<typeof useRows>['names']; phone: boolean; canAdd: boolean
-  onSaved: (r: Row, i: number, keys: string[]) => void; close: () => void
-}) {
-  const [draft, setDraft] = useState<Record<string, unknown>>(row?.data ?? {})
-  const [current, setCurrent] = useState(row)
-  const [versions, setVersions] = useState<null | Awaited<ReturnType<typeof tapi.versions>>>(null)
-  const editable = current ? current.canEdit : canAdd
-  const saveField = useAction(async (key: string, v: unknown) => {
-    if (!current) return
-    const [r] = await tapi.patch(table, [{ id: current.id, version: current.version, data: { [key]: v } }])
-    setCurrent(r)
-    onSaved(r, index, [key])
-  })
-  const create = useAction(async () => {
-    const [r] = await tapi.add(table, [draft])
-    onSaved(r, -1, Object.keys(draft))
-  })
-  const fields = (
-    <div className="stack tv-record">
-      {columns.filter((c) => c.kind !== 'calculated' || current).map((c) => c.kind === 'calculated' || !editable ? (
-        <div className="field" key={c.key}><span className="setting-label">{c.title}</span><span>{formatValue(c, current?.data[c.key], names) || '—'}</span></div>
-      ) : (
-        <div key={c.key} onBlur={(e) => {
-          if (!current || e.currentTarget.contains(e.relatedTarget as Node)) return
-          if (JSON.stringify(draft[c.key] ?? null) !== JSON.stringify(current.data[c.key] ?? null)) void saveField.run(c.key, draft[c.key] ?? null)
-        }}>
-          <ValueInput col={c} value={draft[c.key]} names={names} onChange={(v) => {
-            setDraft((d) => ({ ...d, [c.key]: v }))
-            // Choices, yes and no, and people are saved as they are picked.
-            if (current && ['choice', 'boolean', 'multichoice', 'person', 'rating', 'lookup', 'date'].includes(c.kind)) void saveField.run(c.key, v ?? null)
-          }} />
-        </div>
-      ))}
-      <ErrorText error={saveField.error ?? create.error} />
-      {!current && <div className="actions"><Button kind="primary" onClick={() => void create.run()} busy={create.busy}>Add</Button></div>}
-      {current && (
-        <details className="tv-history" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !versions) tapi.versions(table, current.id).then(setVersions, () => setVersions([])) }}>
-          <summary>History</summary>
-          {!versions ? <Loading /> : versions.length === 0 ? <p className="muted">No earlier versions</p> : (
-            <ul className="tv-versions">{versions.map((v) => <li key={v.version}><span>{new Date(v.modified).toLocaleString()}</span> <span className="muted">{v.modifiedBy}</span></li>)}</ul>
-          )}
-        </details>
-      )}
-    </div>
-  )
-  const title = current ? String(current.data.title ?? 'Untitled') : 'New row'
-  if (phone) return <Dialog open title={title} onClose={close} wide="full">{fields}</Dialog>
-  return <AppSidebar title={title} label="Row" onClose={close}>{fields}</AppSidebar>
 }

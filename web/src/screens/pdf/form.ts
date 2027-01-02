@@ -30,7 +30,8 @@ export const kindOf = (id: Kind) => kinds.find((k) => k.id === id)!
 export const startChoices = ['Choice 1', 'Choice 2']
 
 // Widget is one place of a field on a page (a radio group has several).
-export type Widget = { page: number; rect: Box }
+// at is its number in the engine's list, which counts places without a box.
+export type Widget = { page: number; rect: Box; at: number }
 
 // FormField is a field as /pdf/{id}/fields lists it (the engine's
 // form_fields), with the places of all its widgets.
@@ -49,9 +50,17 @@ export type FormField = {
 
 // widgetsOf is every place of a field, in the engine's order.
 export function widgetsOf(f: FormField): Widget[] {
-  if (f.widgets?.length) return f.widgets.filter((w) => w.rect).map((w) => ({ page: w.page, rect: w.rect as Box }))
-  return f.rect?.length === 4 ? [{ page: f.page, rect: f.rect }] : []
+  if (f.widgets?.length) return f.widgets.flatMap((w, i) => (w.rect ? [{ page: w.page, rect: w.rect, at: i + 1 }] : []))
+  return f.rect?.length === 4 ? [{ page: f.page, rect: f.rect, at: 1 }] : []
 }
+
+// numbered names widget i for an edit, where the field has several places.
+const numbered = (f: FormField, i: number) => ((f.widgets?.length ?? 0) > 1 ? { widget: widgetsOf(f)[i]?.at ?? i + 1 } : {})
+
+// hiddenValues: a drop-down made elsewhere may hand on another value than
+// it shows ("DE" for Germany). The engine writes names only, so changing
+// one choice would lose the values of all: such a list is not changed here.
+export const hiddenValues = (f: FormField) => f.type !== 'radio' && !!f.options?.some((o) => typeof o !== 'string' && !!o.label && o.label !== o.value)
 
 // choicesOf is a drop-down's choices as names.
 export const choicesOf = (f: FormField) => (f.options ?? []).map((o) => (typeof o === 'string' ? o : o.label || o.value))
@@ -159,12 +168,12 @@ export function nextValue(values: (string | null)[]): string {
 // taken out and put back: the chosen button's group lost its answer, and
 // a text field shown twice could not be moved.)
 export function moveOps(f: FormField, i: number, box: Box): PDFOp[] {
-  return [{ op: 'field_props', field: f.name, rect: box, ...(widgetsOf(f).length > 1 ? { widget: i + 1 } : {}) }]
+  return [{ op: 'field_props', field: f.name, rect: box, ...numbered(f, i) }]
 }
 
 // deleteOps remove widget i of f (a radio button), or the whole field.
 export function deleteOps(f: FormField, i: number): PDFOp[] {
-  return widgetsOf(f).length > 1 ? [{ op: 'delete_field', field: f.name, widget: i + 1 }] : [{ op: 'delete_field', field: f.name }]
+  return [{ op: 'delete_field', field: f.name, ...numbered(f, i) }]
 }
 
 // kindFromField reads a listed field back as a palette kind.

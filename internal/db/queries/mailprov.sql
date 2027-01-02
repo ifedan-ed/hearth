@@ -94,8 +94,8 @@ SELECT * FROM mail_device_passwords WHERE app_password_id = $1 ORDER BY id;
 -- Every member with what Hearth knows of their mailbox, in one
 -- statement however many people there are: their own mailbox, the one
 -- Hearth made or linked (p; the mailboxes an admin assigned to them are
--- AssignedMailboxes'), their native mailbox's address, and whether the group
--- rule covers them (in_group is true when no group is set). Guests get
+-- AssignedMailboxes'), their native mailbox's address and whether it is
+-- signed out, and whether the group rule covers them (in_group is true when no group is set). Guests get
 -- no mailbox; an account waiting out its deletion (deleted_at) keeps
 -- the one it has.
 SELECT u.id, u.username, u.display_name, lower(coalesce(u.email, ''))::text AS email,
@@ -106,7 +106,8 @@ SELECT u.id, u.username, u.display_name, lower(coalesce(u.email, ''))::text AS e
        coalesce(p.remote_id, '')::text AS remote_id, p.quota_mb AS own_quota_mb,
        coalesce(p.quota_read, true)::bool AS quota_read,
        coalesce(p.named_for, '')::text AS named_for,
-       coalesce(lower(m.username), '')::text AS native_address
+       coalesce(lower(m.username), '')::text AS native_address,
+       coalesce(m.needs_signin, false)::bool AS native_signed_out
 FROM users u
 LEFT JOIN mail_provisioned p ON p.user_id = u.id AND NOT p.assigned
 LEFT JOIN mail_accounts m ON m.user_id = u.id AND m.native
@@ -239,6 +240,14 @@ FROM mail_provisioned WHERE user_id IS NOT NULL AND delete_at IS NULL;
 SELECT p.user_id, p.address, p.password_format AS format, u.username
 FROM mail_provisioned p JOIN users u ON u.id = p.user_id
 WHERE p.password_import = 'unsupported' AND p.delete_at IS NULL ORDER BY p.address LIMIT 500;
+
+-- name: DetachDevicePasswordsOf :many
+-- A disabled person's phone passwords, but for the mailboxes the mail
+-- server itself now lets nobody sign in to.
+UPDATE mail_device_passwords d SET app_password_id = NULL
+FROM app_passwords a
+WHERE a.id = d.app_password_id AND a.user_id = @user_id::bigint AND lower(d.address) <> ALL(@shut::text[])
+RETURNING d.*;
 
 -- name: DetachMailDevicePasswords :many
 -- A new owner's phone can already be set up when cleanup starts.

@@ -26,6 +26,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import DOMPurify from 'dompurify'
 import { DictateInterim } from '../../ui/dictate/editor'
+import { toast } from '../../ui/ui'
 import { fileURL, napi, resolvePath } from './napi'
 import { mayNeedReading } from './paste'
 import { TagMarks } from './tagkey'
@@ -188,7 +189,7 @@ function pasteFiles(view: EditorView, files: File[], ctx: PageCtx, at?: number) 
       const node = f.type.startsWith('image/') ? schema.nodes.image.create({ src, alt: f.name || null }) : schema.nodes.attachment.create({ src, name: f.name || 'file' })
       const tr = at !== undefined ? view.state.tr.insert(Math.min(at, view.state.doc.content.size), node) : view.state.tr.insert(view.state.selection.to, node)
       view.dispatch(tr.scrollIntoView())
-    })
+    }, () => toast(`${f.name || 'The picture'} could not be added`))
   }
 }
 
@@ -288,7 +289,7 @@ const PasteDrop = Extension.create<{ ctx: PageCtx | null }>({
             }
             if (html) {
               e.preventDefault()
-              view.dispatch(view.state.tr.replaceSelection(htmlSlice(view, html)).scrollIntoView())
+              if (ctx.canEdit) view.dispatch(view.state.tr.replaceSelection(htmlSlice(view, html)).scrollIntoView())
               return true
             }
             return false
@@ -306,7 +307,7 @@ const PasteDrop = Extension.create<{ ctx: PageCtx | null }>({
             const html = dt.getData('text/html')
             if (html && at !== undefined) {
               e.preventDefault()
-              view.dispatch(view.state.tr.replaceRange(at, at, htmlSlice(view, html)))
+              if (ctx.canEdit) view.dispatch(view.state.tr.replaceRange(at, at, htmlSlice(view, html)))
               return true
             }
             return false

@@ -59,7 +59,9 @@ With the keyboard, press Space on a card (or a stack's heading) to pick
 it up, move it with the arrow keys, and press Space again to drop it.
 
 To send a card to a stack on another board, select Move card in the
-card's menu.
+card's menu. Attachments added by someone who cannot open that board are
+left off the card, and Hearth says how many; the files stay in that
+person's Files.
 
 ## Archiving and deleting cards
 
@@ -85,7 +87,9 @@ phone.
 - Linked cards: other cards this one is linked to. See Linking cards.
 - Description: written in Markdown. Lines that start with `- [ ]`
   become a checklist that you tick on the card. The card's tile shows
-  how many are done, such as 2/3.
+  how many are done, such as 2/3. If someone else changes the
+  description while you are writing, their text is shown above yours:
+  select Use theirs, or Keep mine and then Save.
 - Attachments holds the files people have put on the card.
 - Comments: type in the comment field and select Post. Type @ to
   mention someone; they are told. Comments take Markdown (see
@@ -147,8 +151,8 @@ For a longer document, enter the Page number and press Enter.
 
 ## Seeing upcoming cards
 
-Upcoming cards lists the cards with a due date across all your boards,
-grouped as Overdue, Today, Tomorrow, Next 7 days and Later.
+Upcoming cards lists the cards with a due date across all your boards
+that are assigned to you or to nobody, grouped as Overdue, Today, Tomorrow, Next 7 days and Later.
 
 Cards with a due date also show in Calendar in their board's colour,
 from their start date when they have one, and on Home. In Tasks, Deck
@@ -190,3 +194,5 @@ search box in the header finds boards and cards across Deck.
 Export board writes a board in the same format. Attachments travel
 with the board when you can open them in your own Files; on import,
 Hearth finds them in your Files and names those it cannot find.
+Imported cards are yours, and a comment somebody else wrote is kept with
+their name before its text. A team is shared with only when you are in it.

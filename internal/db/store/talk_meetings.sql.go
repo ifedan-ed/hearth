@@ -82,10 +82,13 @@ func (q *Queries) TalkCalendarOwner(ctx context.Context, arg TalkCalendarOwnerPa
 }
 
 const talkCallRefused = `-- name: TalkCallRefused :one
-SELECT EXISTS (SELECT 1 FROM talk_calls c
+SELECT (EXISTS (SELECT 1 FROM talk_calls c
     JOIN talk_meetings m ON m.room_id = c.room_id
     JOIN talk_meeting_waits w ON w.room_id = c.room_id AND w.who = $1::bigint AND w.state = 'refused'
-    WHERE c.id = $2::bigint AND m.owner_id <> $1::bigint AND NOT m.invitees @> ARRAY[$1::bigint])::boolean
+    WHERE c.id = $2::bigint AND m.owner_id <> $1::bigint AND NOT m.invitees @> ARRAY[$1::bigint])
+  OR EXISTS (SELECT 1 FROM talk_calls c JOIN talk_rooms r ON r.id = c.room_id AND r.kind <> 'meeting'
+    WHERE c.id = $2::bigint AND NOT EXISTS (SELECT 1 FROM talk_members t WHERE t.room_id = c.room_id AND t.user_id = $1::bigint))
+  OR EXISTS (SELECT 1 FROM users u WHERE u.id = $1::bigint AND u.kind <> 'remote' AND u.disabled_at IS NOT NULL))::boolean
 `
 
 type TalkCallRefusedParams struct {
@@ -94,8 +97,8 @@ type TalkCallRefusedParams struct {
 }
 
 // Whether someone who came into a call was turned away from its meeting
-// (a join ticket outlives the decision by minutes). Never the organiser
-// or an invited person.
+// (a join ticket outlives the decision by minutes), never the organiser
+// or an invited person; or is not in the chat any more, or disabled.
 func (q *Queries) TalkCallRefused(ctx context.Context, arg TalkCallRefusedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, talkCallRefused, arg.Who, arg.Call)
 	var column_1 bool

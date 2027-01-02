@@ -70,7 +70,7 @@ type OtherContact struct {
 }
 
 // Recipient is one address of a sent message as kept: folded, with the
-// name the mail gave it ('' for none).
+// name the mail gave it (” for none).
 type Recipient struct{ Email, Name string }
 
 // sentRecipients is a sent message's To, Cc and Bcc, folded, each once,

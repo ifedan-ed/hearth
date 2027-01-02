@@ -37,7 +37,7 @@ function translate() {
 const at = '2026-12-28T10:00:00Z'
 const msg = (replies: number): Msg => ({ seq: 1, sender: 2, at, kind: 1, client: 'aa', text: 'Hello', ok: true, thread: { replies, lastAt: at, unread: replies } })
 const row = (replies: number) => (
-  <MessageRow m={msg(replies)} mine={false} first day={null} name="Ben" me={1} room={1} active={false} setActive={() => {}} onMore={() => {}} onThread={() => {}} />
+  <MessageRow m={msg(replies)} mine={false} first day={null} name="Ben" me={1} room={1} active={0} setActive={() => {}} onMore={() => {}} onThread={() => {}} />
 )
 const call = (endedAt?: string) => ({ id: 1, room: 1, startSeq: 1, keySeq: 1, startedBy: 2, video: false, startedAt: at, answeredAt: at, endedAt, people: [], joined: [1, 2] }) as Call
 const line = (c: Call) => <CallLine m={{ ...msg(0), notice: 'call' }} call={c} mine={false} me={1} />

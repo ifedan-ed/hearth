@@ -1,10 +1,16 @@
 package watermark
 
 import (
+	"context"
+	"errors"
+	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"hearth/internal/pdfengine"
 )
 
 // TestText: the line names who and the minute in UTC, and a long name is
@@ -24,6 +30,37 @@ func TestText(t *testing.T) {
 	if LinkWho(7, false, "x@y.org") != "Public link 7" || LinkWho(7, true, "x@y.org") != "x@y.org" {
 		t.Fatal("link names")
 	}
+}
+
+// TestFewReadAtOnce: however many copies are asked for together, only
+// maxDrawn of them read their file; the rest wait first.
+func TestFewReadAtOnce(t *testing.T) {
+	s := New(&pdfengine.Engine{}, nil)
+	opened, release := make(chan struct{}, 3*maxDrawn), make(chan struct{})
+	gone := errors.New("gone")
+	var wg sync.WaitGroup
+	for i := range 3 * maxDrawn {
+		wg.Go(func() {
+			_, err := s.Apply(context.Background(), Key{FileID: int64(i)}, KindPDF, "application/pdf", Mark{}, func() (io.ReadCloser, error) {
+				opened <- struct{}{}
+				<-release
+				return nil, gone
+			})
+			if !errors.Is(err, gone) {
+				t.Errorf("err %v", err)
+			}
+		})
+	}
+	for range maxDrawn {
+		<-opened
+	}
+	select {
+	case <-opened:
+		t.Error("more files were read than are drawn at once")
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	wg.Wait()
 }
 
 // TestKindOf: PDFs and the pictures the engine reads are marked; the rest

@@ -25,6 +25,8 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [picking, setPicking] = useState<null | 'copy' | 'move'>(null)
   const [adding, setAdding] = useState('')
+  // One change of the groups at a time: each needs the version before it.
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -46,6 +48,7 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
   // Group changes show at once and are undone if the server refuses.
   const setGroups = async (next: string[]) => {
     const before = c
+    setSaving(true)
     setC({ ...c, groups: next })
     try {
       const saved = await capi.update(ref_, c.etag, { ...c, groups: next })
@@ -54,6 +57,8 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
     } catch (e) {
       setC(before)
       toast(e instanceof ApiError ? e.message : 'Could not change the groups')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -102,7 +107,7 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
         <h2>Groups</h2>
         <div className="chips">
           {(c.groups ?? []).map((g) => (
-            <span key={g} className="chip">{g}{writable && <button aria-label={`Remove from ${g}`} onClick={() => void setGroups((c.groups ?? []).filter((x) => x !== g))}><Icon name="x" size={14} /></button>}</span>
+            <span key={g} className="chip">{g}{writable && <button aria-label={`Remove from ${g}`} disabled={saving} onClick={() => void setGroups((c.groups ?? []).filter((x) => x !== g))}><Icon name="x" size={14} /></button>}</span>
           ))}
           {(c.groups ?? []).length === 0 && <span className="muted">In no group</span>}
         </div>
@@ -115,7 +120,7 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
           }}>
             <input list="known-groups" placeholder="Add to a group" aria-label="Add to a group" value={adding} onChange={(e) => setAdding(e.target.value)} maxLength={200} />
             <datalist id="known-groups">{known.map((g) => <option key={g} value={g} />)}</datalist>
-            <Button type="submit" disabled={!adding.trim()}>Add</Button>
+            <Button type="submit" disabled={!adding.trim() || saving}>Add</Button>
           </form>
         )}
       </section>

@@ -25,7 +25,8 @@ pictures load.
 Some photos carry a mark:
 
 - LIVE: a Live Photo, the still picture and its short video together.
-- RAW: a RAW file and the JPEG beside it, shown as one photo.
+- RAW: a RAW file and the JPEG beside it, shown as one photo. Moved away
+  from the JPEG or given another name, the RAW is a photo of its own.
 
 Each such pair is deleted and restored together.
 

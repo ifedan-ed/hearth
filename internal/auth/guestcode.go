@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -47,6 +48,8 @@ import (
 const (
 	guestCodeTTL    = 10 * time.Minute
 	guestCodeResend = 30 * time.Second
+	// guestMailWait is how long the page waits for the mail server.
+	guestMailWait = 10 * time.Second
 )
 
 // The sign-in link's paths: the app's (in the association files, so it
@@ -62,6 +65,9 @@ const (
 type GuestMailer interface {
 	Enabled() bool
 	Send(ctx context.Context, msg hmail.Message) error
+	// SignIn says whether the mail server takes Hearth's sign-in, sending
+	// nothing.
+	SignIn(ctx context.Context) error
 }
 
 // SetGuestMailer wires mail in (internal/app).
@@ -133,8 +139,11 @@ func (s *Service) settings(ctx context.Context) (signinways.Ways, error) {
 // GuestCodeStart mails a sign-in code to the account address names (a
 // guest's address; a member's username or address) and answers the
 // sign-in's state (see above). It answers alike, with a state, for a
-// name no code is mailed for. (The name is the guests': theirs was the
-// first code, and the apps call the route by it.)
+// name no code is mailed for, and before anything is looked up or mailed,
+// so the answer's time tells nothing either. A mail server that is down is
+// asked first and said to everybody; a mail it refuses later is only in
+// the log. (The name is the guests':
+// theirs was the first code, and the apps call the route by it.)
 func (s *Service) GuestCodeStart(ctx context.Context, c Client, address string) (string, error) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	if address == "" || len(address) > 254 {
@@ -146,43 +155,64 @@ func (s *Service) GuestCodeStart(ctx context.Context, c Client, address string) 
 	if err := s.mails.network(ctx, c); err != nil {
 		return "", err
 	}
+	ask, cancel := context.WithTimeout(ctx, guestMailWait)
+	defer cancel()
+	if err := s.guestMail.SignIn(ask); err != nil {
+		s.log.ErrorContext(ctx, "sign-in code not sent: the mail server does not answer", "err", err)
+		return "", fault.New(502, "mail_failed", "The mail could not be sent")
+	}
 	state, err := s.guestState(ctx, address)
 	if err != nil {
 		return "", err
 	}
+	s.later.Go(ctx, func(ctx context.Context) {
+		if err := s.mailGuestCode(ctx, c, address, state); err != nil {
+			s.log.ErrorContext(ctx, "sign-in code not sent", "err", err)
+		}
+	})
+	return state, nil
+}
+
+// mailGuestCode makes the code of the sign-in with this state and mails
+// it, when address names an account codes are mailed for.
+func (s *Service) mailGuestCode(ctx context.Context, c Client, address, state string) error {
 	row, ok, err := s.codeAccount(ctx, address)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if !ok || !s.mails.account(ctx, s.log, row.ID) {
-		return state, nil
+	if !ok {
+		return nil
 	}
-	// One code per 30 seconds, whoever asks.
+	// One code per 30 seconds, whoever asks; asked for sooner, it is no
+	// mail and not one of the hour's (sendlimit.go).
 	switch err := s.kv.Do(ctx, s.kv.B().Set().Key(guestCodeSent(row.ID)).Value("1").Nx().Px(guestCodeResend).Build()).Error(); {
 	case valkey.IsValkeyNil(err):
-		return state, nil // one was sent moments ago, with this state
+		return nil // one was sent moments ago, with this state
 	case err != nil:
-		return "", err
+		return err
+	}
+	if !s.mails.account(ctx, s.log, row.ID) {
+		return nil
 	}
 	code, err := mailedCode()
 	if err != nil {
-		return "", err
+		return err
 	}
 	// The state is kept beside the code's hash, so a link's completion can
 	// be held to the sign-in it came from (GuestCodeFinish).
 	if err := s.kv.Do(ctx, s.kv.B().Hset().Key(guestCodeKey(row.ID)).FieldValue().FieldValue("hash", hashCode(code)).FieldValue("state", state).Build()).Error(); err != nil {
-		return "", err
+		return err
 	}
 	if err := s.kv.Do(ctx, s.kv.B().Pexpire().Key(guestCodeKey(row.ID)).Milliseconds(guestCodeTTL.Milliseconds()).Build()).Error(); err != nil {
-		return "", err
+		return err
 	}
 	link := s.SigninLink(c.App, address, code, state)
 	msg := hmail.SignInCode(*row.Email, code, link, guestCodeTTL, s.origin)
 	if err := s.guestMail.Send(ctx, msg); err != nil {
-		s.log.ErrorContext(ctx, "guest code not sent", "user", row.ID, "err", err)
-		return "", fault.New(502, "mail_failed", "The mail could not be sent")
+		s.forget(ctx, guestCodeSent(row.ID))
+		return fmt.Errorf("user %d: %w", row.ID, err)
 	}
-	return state, nil
+	return nil
 }
 
 // SigninLink is a sign-in mail's link back to where the sign-in began:

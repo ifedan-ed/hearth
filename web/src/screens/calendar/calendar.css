@@ -93,11 +93,14 @@
 .tg-now::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
 
 /* month */
-.mv { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
+.mv { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden auto;
   height: calc(var(--frame-h) - 72px); min-height: 420px; }
-.mv-head { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font-size: var(--font-size-200); color: var(--muted); border-bottom: 1px solid var(--border); flex: none; }
+.mv-head { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font-size: var(--font-size-200); color: var(--muted); border-bottom: 1px solid var(--border); flex: none;
+  position: sticky; top: 0; z-index: 2; background: var(--surface); }
 .mv-head span { padding: 6px 8px; }
-.mv-week { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 28px repeat(3, 22px) 1fr; row-gap: 2px; border-bottom: 1px solid var(--border); position: relative; min-height: 0; }
+.mv-week { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 28px repeat(3, 22px) 1fr; row-gap: 2px; border-bottom: 1px solid var(--border); position: relative;
+  /* The day's number, three events and "+N more": a low window scrolls. */
+  min-height: 124px; }
 .mv-week:last-child { border-bottom: 0; }
 .mv-day { grid-row: 1 / -1; border-left: 1px solid var(--border); display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 2px 4px 2px; min-width: 0; cursor: cell; }
 .mv-day:first-child { border-left: 0; }
@@ -313,3 +316,6 @@
      The day's number, touched 44 px wide, opens the same day. */
   .mv-more { min-height: 0; min-width: 0; }
 }
+
+/* The narrowest phones: a date and its time under each other, the year whole. */
+@media (max-width: 359px) { .ed-times .dt { flex-wrap: wrap; } .ed-times .dt input { flex: 1 1 100%; } }

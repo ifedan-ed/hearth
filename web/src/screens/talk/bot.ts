@@ -56,13 +56,13 @@ function window(msgs: Msg[], upTo: number, names: Record<number, string>) {
 export async function answer(room: number, question: string, seq: number) {
   const r = roomOf(room)
   if (!r?.copilot) return
-  const details = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`)
   const client = newClient()
   const draft: Msg = { seq: 0, sender: me(), at: new Date().toISOString(), kind: 1, client, text: '', ok: true, pending: true, bot: 'copilot' }
   showDraft(room, draft)
   let text = ''
   const ctl = new AbortController()
   try {
+    const details = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`)
     await streamTurn(`/talk/rooms/${room}/copilot/ask`, {
       question: question.replace(/^\s*@copilot\b[\s,:]*/i, '').trim() || 'summarise',
       messages: window(roomState(room).messages, seq, details.people),
@@ -82,7 +82,9 @@ export async function answer(room: number, question: string, seq: number) {
 // draftReply writes the Copilot's draft of a reply to the message at seq
 // into the composer, as it comes (a Standard room the Copilot is in: the
 // server reads the chat itself, POST /talk/rooms/{room}/copilot/draft).
-// The draft is the person's to change and send; nothing is sent.
+// The draft is the person's to change and send; nothing is sent. Words
+// already in the field stay, before it; it takes no others until the draft
+// is done.
 export async function draftReply(room: number, seq: number, field: HTMLTextAreaElement) {
   const put = (v: string) => {
     field.value = v
@@ -91,13 +93,16 @@ export async function draftReply(room: number, seq: number, field: HTMLTextAreaE
   const before = field.value
   let text = ''
   field.focus()
+  field.readOnly = true
   try {
     await streamTurn(`/talk/rooms/${room}/copilot/draft`, { seq }, (e) => {
-      if (e.type === 'text' && e.text) put((text += e.text))
+      if (e.type === 'text' && e.text) put((before.trim() ? `${before.trimEnd()}\n\n` : '') + (text += e.text))
       else if (e.type === 'error') throw new Error(e.error || 'Copilot could not answer')
     }, new AbortController().signal)
   } catch (e) {
     put(before)
     throw e
+  } finally {
+    field.readOnly = false
   }
 }

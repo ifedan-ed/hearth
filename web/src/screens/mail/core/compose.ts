@@ -69,6 +69,8 @@ export interface Draft {
   sentFrom?: string
   /** What another screen gave it to attach, until the composer has. */
   given?: Given
+  /** Mail was left with this message open and not all of it in Drafts. */
+  unsaved?: boolean
 }
 
 export function emptyDraft(account: string, identity: Identity | null): Draft {

@@ -95,11 +95,13 @@ impl Reader {
                     continue;
                 }
             };
-            if nb.entries().is_empty() {
-                continue;
-            }
+            // First what could not be read: it is in no entry, and may be
+            // all the folder holds.
             for w in nb.report().warnings() {
                 self.notebook_warning(pkg, w.message());
+            }
+            if nb.entries().is_empty() {
+                continue;
             }
             for e in nb.entries() {
                 if let SectionEntry::Section(s) = e {

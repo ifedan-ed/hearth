@@ -178,18 +178,21 @@ type recorder struct{ s *Service }
 
 func (r recorder) Look(ctx context.Context) error {
 	rooms, err := r.s.q.BigBlueButtonRecordingRooms(ctx, r.s.ConnectionID())
-	if err != nil || len(rooms) == 0 {
-		return err
-	}
-	list, err := r.s.client.recordings(ctx, rooms)
 	if err != nil {
 		return err
 	}
-	for _, v := range list {
-		if err := r.s.q.BigBlueButtonRecordingFound(ctx, store.BigBlueButtonRecordingFoundParams{
-			ConnectionID: r.s.ConnectionID(), RoomID: v.Room, RecordID: v.ID, RecordedAt: v.startedAt(time.Now()).UTC(),
-		}); err != nil {
+	// Some at a time: the rooms are in the request's address.
+	for some := range slices.Chunk(rooms, 50) {
+		list, err := r.s.client.recordings(ctx, some)
+		if err != nil {
 			return err
+		}
+		for _, v := range list {
+			if err := r.s.q.BigBlueButtonRecordingFound(ctx, store.BigBlueButtonRecordingFoundParams{
+				ConnectionID: r.s.ConnectionID(), RoomID: v.Room, RecordID: v.ID, RecordedAt: v.startedAt(time.Now()).UTC(),
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

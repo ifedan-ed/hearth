@@ -408,8 +408,8 @@ func (s *Service) confirmed(ctx context.Context, a *active, rec flowRec, si sign
 // one (enabled again if only the provider had disabled it), else the
 // open invitation of the verified address, else (accounts made at first
 // sign-in) a new one. An existing account with that verified address is
-// linked only once its owner gives its password (a ticket). A code is a
-// refusal.
+// linked only once its owner gives its password (a ticket), or at once
+// when the directory made it without one. A code is a refusal.
 func (s *Service) resolve(ctx context.Context, a *active, si signin, rec flowRec) (uid int64, ticket, code string, err error) {
 	q := store.New(s.d.Pool)
 	claims, refresh := si.Claims, si.Refresh
@@ -449,9 +449,19 @@ func (s *Service) resolve(ctx context.Context, a *active, si signin, rec flowRec
 		switch {
 		case err == nil:
 			// The address is an account's already: linked only by its
-			// owner's password, never by the address alone.
-			if row.Kind == users.KindGuest || row.PasswordHash == password.None {
+			// owner's password, never by the address alone, but for the
+			// directory's own accounts (directoryMade).
+			if row.Kind == users.KindGuest {
 				return 0, "", CodeNoAccount, nil
+			}
+			made := false
+			if row.PasswordHash == password.None {
+				if made, err = s.directoryMade(ctx, q, row); err != nil {
+					return 0, "", "", err
+				}
+				if !made {
+					return 0, "", CodeNoAccount, nil
+				}
 			}
 			if _, err := q.LinkOfUser(ctx, store.LinkOfUserParams{Issuer: a.row.Issuer, UserID: row.ID}); err == nil {
 				return 0, "", CodeOther, nil
@@ -460,6 +470,12 @@ func (s *Service) resolve(ctx context.Context, a *active, si signin, rec flowRec
 			}
 			if row.DisabledAt != nil {
 				return 0, "", CodeDisabled, nil
+			}
+			if made {
+				if err := s.linkMade(ctx, a, row, si.Subject, refresh); err != nil {
+					return 0, "", "", err
+				}
+				return row.ID, "", "", s.syncGroups(ctx, a, row.ID, values, over)
 			}
 			ticket := randomToken()
 			err := s.put(ctx, linkKey(ticket), signinRec{UserID: row.ID, MFA: si.MFA, SID: si.SID, App: rec.App, Challenge: rec.Challenge,
@@ -497,6 +513,34 @@ func (s *Service) resolve(ctx context.Context, a *active, si signin, rec flowRec
 		return 0, "", CodeNoAccount, nil
 	}
 	return u.ID, "", "", err
+}
+
+// directoryMade says whether an account without a password may be linked
+// by the provider's verified address alone: one the organisation's
+// directory keeps (internal/scim), whose way in the provider is. Never an
+// admin's, and never one with a second step of its own, which a link
+// would walk around (ConfirmLink).
+func (s *Service) directoryMade(ctx context.Context, q *store.Queries, row store.User) (bool, error) {
+	if row.IsAdmin {
+		return false, nil
+	}
+	if _, err := q.SCIMUser(ctx, row.ID); err != nil {
+		return false, errOr(err, nil)
+	}
+	second, err := s.d.Auth.OwnSecondStep(ctx, row.ID)
+	return !second, err
+}
+
+// linkMade links a directory's account to the provider's subject at its
+// first sign-in there.
+func (s *Service) linkMade(ctx context.Context, a *active, row store.User, subject string, refresh []byte) error {
+	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		if _, err := q.CreateLink(ctx, store.CreateLinkParams{UserID: row.ID, Issuer: a.row.Issuer, Subject: subject, LinkedBy: "email", RefreshEnc: refresh}); err != nil {
+			return err
+		}
+		return audit.Record(ctx, q, audit.Actor{ID: row.ID, Name: row.Username}, audit.IdentityLinked, audit.UserTarget(row.ID, row.Username),
+			map[string]any{"how": "directory", "provider": a.row.Name})
+	})
 }
 
 // syncGroups makes the mapped groups follow the claim; over leaves them

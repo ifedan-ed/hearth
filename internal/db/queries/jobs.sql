@@ -24,14 +24,17 @@ RETURNING id;
 UPDATE jobs SET key = NULL WHERE kind = $1 AND key = $2 AND state = 'running';
 
 -- Many keyed jobs of one kind in one statement (a rescan's backlog),
--- each as EnqueueJob would.
+-- each as EnqueueJob would, but a backlog's (priority 0 and under) leaves
+-- a job waiting to be tried again its time: a sweep repeated every few
+-- minutes would use up its tries.
 -- name: EnqueueJobs :execrows
 INSERT INTO jobs (kind, key, payload, run_at, max_attempts, lane, priority)
 SELECT sqlc.arg(kind)::text, k.key, p.payload, now(), sqlc.arg(max_attempts)::int, sqlc.arg(lane)::text, sqlc.arg(priority)::int
 FROM unnest(sqlc.arg(keys)::text[]) WITH ORDINALITY AS k(key, n)
 JOIN unnest(sqlc.arg(payloads)::jsonb[]) WITH ORDINALITY AS p(payload, n) USING (n)
 ON CONFLICT (kind, key) WHERE state IN ('pending', 'running') AND key IS NOT NULL
-DO UPDATE SET payload = EXCLUDED.payload, priority = greatest(jobs.priority, EXCLUDED.priority);
+DO UPDATE SET payload = EXCLUDED.payload, priority = greatest(jobs.priority, EXCLUDED.priority),
+    run_at = CASE WHEN EXCLUDED.priority > 0 THEN least(jobs.run_at, EXCLUDED.run_at) ELSE jobs.run_at END;
 
 -- Claim the due jobs (and ones whose instance died mid-run), each by one
 -- instance only.
@@ -75,10 +78,11 @@ UPDATE jobs SET locked_until = now() + make_interval(secs => sqlc.arg(lease_seco
 WHERE id = sqlc.arg(id) AND locked_by = sqlc.arg(locked_by) AND state = 'running';
 
 -- A job an instance stopped on shutdown: due again at once, the attempt
--- not counted (it did not fail).
--- name: ReleaseJob :exec
+-- not counted (it did not fail). One enqueued again meanwhile has another
+-- time: no row, and ReopenJob has it wait for that.
+-- name: ReleaseJob :execrows
 UPDATE jobs SET state = 'pending', run_at = now(), attempts = greatest(attempts - 1, 0), locked_by = '', locked_until = NULL
-WHERE id = $1 AND locked_by = $2 AND state = 'running';
+WHERE id = $1 AND locked_by = $2 AND run_at = $3 AND state = 'running';
 
 -- A laned job that gave its place back (jobs.Yield): due again at once,
 -- so behind every job of its priority already waiting, at the priority it
@@ -134,6 +138,12 @@ SELECT count(*) FROM jobs WHERE (sqlc.arg(state)::text = '' OR state = sqlc.arg(
 
 -- name: RequeueJob :execrows
 UPDATE jobs SET state = 'pending', run_at = now(), attempts = 0, last_error = '' WHERE id = $1 AND state = 'failed';
+
+-- A failed job asked for again whose key another waiting job holds (a
+-- recurring one's next run): that one runs now.
+-- name: RunWaitingTwinNow :exec
+UPDATE jobs w SET run_at = now() FROM jobs f
+WHERE f.id = $1 AND w.kind = f.kind AND w.key = f.key AND w.state = 'pending';
 
 -- name: DeleteJob :execrows
 DELETE FROM jobs WHERE id = $1 AND state <> 'running';

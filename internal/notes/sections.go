@@ -103,7 +103,7 @@ func (s *Service) MoveSection(ctx context.Context, u files.User, sectionID, note
 	// as it can be, and what cannot is logged, not answered as a failure.
 	ctx = context.WithoutCancel(ctx)
 	s.carrySettings(ctx, u, sec, nb, moved.Name)
-	s.refile(ctx, u, sec, path.Base(nbEntry.Path)+"/"+moved.Name)
+	s.refile(ctx, u, sec.entry, nbEntry.Path+"/"+moved.Name)
 	s.relink(ctx, u, was)
 	return NoteSection{ID: moved.ID, Name: moved.Name}, nil
 }
@@ -163,8 +163,7 @@ func (s *Service) MergeSection(ctx context.Context, u files.User, fromID, intoID
 	// From here on the sections are merged, as in MoveSection.
 	ctx = context.WithoutCancel(ctx)
 	s.putAfter(ctx, u, first, then)
-	place, _ := placeName(into.entry.Path)
-	s.refile(ctx, u, from, place)
+	s.refile(ctx, u, from.entry, into.entry.Path)
 	s.relink(ctx, u, was)
 	s.dropSettings(ctx, u, from.nb, from.Name)
 	s.dropEmpty(ctx, u, from.Path)
@@ -397,17 +396,16 @@ func (s *Service) dropSettings(ctx context.Context, u files.User, nb files.Node,
 	}
 }
 
-// refile has the pages filed in a section from elsewhere filed where it is
-// now ("Notebook/Section"); one that lives there itself is no longer
+// refile has the pages filed in a section, or in any section of a
+// notebook, from elsewhere filed where it is now: e is the folder as it
+// was, to its storage path now. One that lives there itself is no longer
 // filed.
-func (s *Service) refile(ctx context.Context, u files.User, sec sectionAt, to string) {
-	was, ok := placeName(sec.entry.Path)
-	if !ok {
-		return
-	}
-	rows, err := s.q().NotePagesAlsoIn(ctx, store.NotePagesAlsoInParams{StorageKey: sec.entry.StorageKey, Place: was})
+func (s *Service) refile(ctx context.Context, u files.User, e store.NoteEntryRow, to string) {
+	was := strings.TrimPrefix(e.Path, Root+"/")
+	to = strings.TrimPrefix(to, Root+"/")
+	rows, err := s.q().NotePagesAlsoInUnder(ctx, store.NotePagesAlsoInUnderParams{StorageKey: e.StorageKey, Place: was})
 	if err != nil {
-		s.log.WarnContext(ctx, "notes: pages filed in a section not found", "section", sec.ID, "err", err)
+		s.log.WarnContext(ctx, "notes: pages filed in a folder not found", "folder", e.ID, "err", err)
 		return
 	}
 	for _, r := range rows {
@@ -420,10 +418,15 @@ func (s *Service) refile(ctx context.Context, u files.User, sec sectionAt, to st
 			for _, p := range row.AlsoIn {
 				if p == was {
 					p = to
+				} else if rest, ok := strings.CutPrefix(p, was+"/"); ok {
+					p = to + "/" + rest
 				}
 				if !slices.Contains(places, p) && !strings.HasPrefix(row.Path, Root+"/"+p+"/") {
 					places = append(places, p)
 				}
+			}
+			if slices.Equal(places, row.AlsoIn) {
+				return nil
 			}
 			return s.setMeta(ctx, u, r.ID, doc.MetaChange{AlsoIn: &places})
 		}()

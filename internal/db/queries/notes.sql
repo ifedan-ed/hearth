@@ -31,7 +31,8 @@ INSERT INTO note_pages (id, file_id, title, body, etag, order_key, also_in, crea
 VALUES ($1, $2, $3, $4, $5, sqlc.arg(order_key), sqlc.arg(also_in)::text[], sqlc.arg(created_at), now(), sqlc.narg(updated_by))
 ON CONFLICT (id) DO UPDATE SET file_id = EXCLUDED.file_id, title = EXCLUDED.title, body = EXCLUDED.body,
     etag = EXCLUDED.etag, order_key = EXCLUDED.order_key, also_in = EXCLUDED.also_in, created_at = EXCLUDED.created_at,
-    updated_at = now(), updated_by = COALESCE(EXCLUDED.updated_by, note_pages.updated_by);
+    updated_at = CASE WHEN note_pages.etag = EXCLUDED.etag AND note_pages.title = EXCLUDED.title THEN note_pages.updated_at ELSE now() END,
+    updated_by = COALESCE(EXCLUDED.updated_by, note_pages.updated_by);
 
 -- name: DeleteNotePageByFile :exec
 DELETE FROM note_pages WHERE file_id = $1 AND id <> sqlc.arg(keep)::text;
@@ -142,7 +143,8 @@ ORDER BY t.page_id, t.tag;
 SELECT p.id, p.file_id, p.title, left(p.body, 200)::text AS snippet, p.updated_at
 FROM note_pages p JOIN fs_entries e ON e.id = p.file_id
 WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path LIKE 'Notebooks/%/%/%.md'
-ORDER BY p.updated_at DESC LIMIT sqlc.arg(lim);
+ORDER BY p.updated_at DESC, p.id DESC
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- ---------------------------------------------------------- co-editing --
 
@@ -162,9 +164,11 @@ WHERE id = $1 AND ystate IS NOT NULL AND yseq <= sqlc.arg(seq)::bigint AND sqlc.
 -- name: DropNoteUpdates :exec
 DELETE FROM note_updates WHERE page_id = $1 AND seq <= sqlc.arg(seq)::bigint;
 
--- The file changed outside: the co-editing state starts again from it.
+-- The file changed outside: the co-editing state starts again from it,
+-- with a number of its own: a tab that was asleep and still holds the
+-- state before is behind the new one, not level with it.
 -- name: ResetNoteYState :exec
-UPDATE note_pages SET ystate = NULL, yseq = ylast WHERE id = $1;
+UPDATE note_pages SET ystate = NULL, yseq = ylast + 1, ylast = ylast + 1 WHERE id = $1;
 
 -- name: ClearNoteUpdates :exec
 DELETE FROM note_updates WHERE page_id = $1;

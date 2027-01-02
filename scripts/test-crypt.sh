@@ -44,8 +44,9 @@ if [ "$fuzz" != 0 ]; then
     cargo +nightly install -q cargo-fuzz --locked
     cd fuzz
     for t in stream metadata wrap account talk; do
-      cargo +nightly fuzz run -j1 \$t -- -max_total_time=$fuzz -rss_limit_mb=2048 2>&1 | grep -E '^Done|stat::number_of_executed_units|SUMMARY|crash' || true
+      cargo +nightly fuzz run -j1 \$t -- -max_total_time=$fuzz -rss_limit_mb=2048 2>&1 | tee /tmp/fuzz.log | grep -E '^Done|stat::number_of_executed_units|SUMMARY|crash' || true
       test -z \"\$(ls artifacts/\$t 2>/dev/null)\" || { echo \"fuzz \$t found a crash: crypt/fuzz/artifacts/\$t\"; exit 1; }
+      grep -q '^Done' /tmp/fuzz.log || { echo \"fuzz \$t did not run to its end:\"; tail -20 /tmp/fuzz.log; exit 1; }
     done
   "
 fi

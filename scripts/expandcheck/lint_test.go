@@ -42,11 +42,11 @@ func TestLintFlagsWhatBreaksThePreviousRelease(t *testing.T) {
 		"ALTER TABLE users ADD UNIQUE (name);":                            "adds a unique constraint to users",
 		`ALTER TABLE "public"."users" ADD FOREIGN KEY (id) REFERENCES x;`: "adds a foreign key constraint to users",
 		"CREATE UNIQUE INDEX users_name ON users (name);":                 "adds a unique index to users",
-		"DROP TABLE users;":                                               "drops table users",
-		"DROP TABLE IF EXISTS a, users CASCADE;":                          "drops table users",
-		"DROP FUNCTION touch(bigint, text);":                              "drops function touch",
-		"DROP TRIGGER users_touch ON users;":                              "drops trigger",
-		"ALTER TYPE mood RENAME VALUE 'ok' TO 'fine';":                    "renames",
+		"DROP TABLE users;":                            "drops table users",
+		"DROP TABLE IF EXISTS a, users CASCADE;":       "drops table users",
+		"DROP FUNCTION touch(bigint, text);":           "drops function touch",
+		"DROP TRIGGER users_touch ON users;":           "drops trigger",
+		"ALTER TYPE mood RENAME VALUE 'ok' TO 'fine';": "renames",
 	}
 	for sql, want := range cases {
 		got := reasons(lintNew(t, "-- +goose Up\n-- a comment\n\n"+sql+"\n-- +goose Down\nSELECT 1;\n"))
@@ -143,13 +143,24 @@ func TestReleasedMigrationsStayAsTheyWere(t *testing.T) {
 		{Name: "00001_a.sql", SQL: "-- +goose Up\n-- old words\nCREATE TABLE a (id int);\n"},
 		{Name: "00002_b.sql", SQL: "-- +goose Up\nCREATE TABLE b (id int);\n"},
 		{Name: "00003_c.sql", SQL: "-- +goose Up\nCREATE TABLE c (id int);\n"},
+		{Name: "00004_d.sql", SQL: "-- +goose Up\nCREATE TABLE d (kind text CHECK (kind IN ('a', 'b')));\n"},
+		{Name: "00005_e.sql", SQL: "-- +goose Up\nCREATE FUNCTION e() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"},
+		{Name: "00006_f.sql", SQL: "-- +goose Up\nCREATE TABLE f (kind text DEFAULT 'x');\n"},
 	}
 	head := []migration{
 		{Name: "00001_a.sql", SQL: "-- +goose Up\n-- better words\nCREATE TABLE a (\n  id int\n);\n"},
 		{Name: "00002_b.sql", SQL: "-- +goose Up\nCREATE TABLE b (id bigint);\n"},
+		{Name: "00004_d.sql", SQL: "-- +goose Up\nCREATE TABLE d (kind text CHECK (kind IN ('a', 'b', 'c')));\n"},
+		{Name: "00005_e.sql", SQL: "-- +goose Up\nCREATE FUNCTION e() RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;\n"},
+		{Name: "00006_f.sql", SQL: "-- +goose Up\nCREATE TABLE f (\n  kind text DEFAULT 'x' -- a word\n);\n"},
 	}
 	got := reasons(lint(diffReleases(base, head)))
-	if strings.Contains(got, "00001_a") || !strings.Contains(got, "00002_b.sql:1: a released migration was changed") ||
+	for _, name := range []string{"00004_d", "00005_e"} {
+		if !strings.Contains(got, name+".sql:1: a released migration was changed") {
+			t.Errorf("%s: a change inside a string or a body was not seen", name)
+		}
+	}
+	if strings.Contains(got, "00001_a") || strings.Contains(got, "00006_f") || !strings.Contains(got, "00002_b.sql:1: a released migration was changed") ||
 		!strings.Contains(got, "00003_c.sql:1: the previous release has this migration") {
 		t.Fatalf("got:\n%s", got)
 	}

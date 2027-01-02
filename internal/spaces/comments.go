@@ -108,15 +108,19 @@ func (s *Service) commentsAt(ctx context.Context, q *store.Queries, actor Actor,
 	home := a.space.HomePageID != nil && *a.space.HomePageID == r.ID
 	pc := pageComments{a: a, page: r, level: lv, on: a.space.Comments != CommentsOff && !home && !r.IsTemplate}
 	pc.write = pc.on && (lv >= acl.Edit || a.space.Comments == CommentsReaders && lv >= acl.Read)
-	scope := a.space.ScopeID
+	pc.target = comments.Target{Kind: comments.KindPage, ID: r.ID, Title: title, Link: link, CanManage: lv >= acl.Full,
+		MayRead: s.mayRead(q, a.space.ScopeID, r)}
+	return pc, nil
+}
+
+// mayRead is maySee for a page of the space with this scope.
+func (s *Service) mayRead(q *store.Queries, scope int64, r store.SpacePage) func(context.Context, int64) (bool, error) {
 	if r.ScopeID != nil {
 		scope = *r.ScopeID
 	}
-	pc.target = comments.Target{Kind: comments.KindPage, ID: r.ID, Title: title, Link: link, CanManage: lv >= acl.Full,
-		MayRead: func(ctx context.Context, userID int64) (bool, error) {
-			return s.maySee(ctx, q, userID, scope, published)
-		}}
-	return pc, nil
+	return func(ctx context.Context, userID int64) (bool, error) {
+		return s.maySee(ctx, q, userID, scope, r.PubContent != nil)
+	}
 }
 
 // maySee says whether someone can see a page of a scope (readers only a
@@ -433,7 +437,8 @@ func (s *Service) Review(ctx context.Context, actor Actor, id int64, approve, as
 			if r.PubTitle != nil {
 				title = *r.PubTitle
 			}
-			t = comments.Target{Kind: comments.KindPage, ID: r.ID, Title: title, Link: pageLink(sp.Slug, r.ID, r.Kind), CanManage: true}
+			t = comments.Target{Kind: comments.KindPage, ID: r.ID, Title: title, Link: pageLink(sp.Slug, r.ID, r.Kind), CanManage: true,
+				MayRead: s.mayRead(q, sp.ScopeID, r)}
 		} else {
 			pc, err := s.commentsAt(ctx, q, actor, c.SpaceID, c.PageID)
 			if err != nil {

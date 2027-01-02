@@ -395,6 +395,36 @@ func (q *Queries) IndexDoc(ctx context.Context, arg IndexDocParams) (IndexDocRow
 	return i, err
 }
 
+const indexDocEmbedded = `-- name: IndexDocEmbedded :exec
+UPDATE index_docs SET vec_model = $1 WHERE index_docs.id = $2 AND hash = $3
+AND scope = $4 AND dirs = $5
+AND EXISTS (SELECT 1 FROM index_settings s WHERE s.id AND s.embed_pages = $6::int AND s.embed_model = $1 FOR SHARE)
+`
+
+type IndexDocEmbeddedParams struct {
+	VecModel string
+	ID       int64
+	Hash     []byte
+	Scope    string
+	Dirs     []int64
+	Pages    int32
+}
+
+// The embedding job's SetIndexDocVectors: also only while the document is
+// where its points say. One moved meanwhile keeps its row waiting, and is
+// embedded again for its new place.
+func (q *Queries) IndexDocEmbedded(ctx context.Context, arg IndexDocEmbeddedParams) error {
+	_, err := q.db.Exec(ctx, indexDocEmbedded,
+		arg.VecModel,
+		arg.ID,
+		arg.Hash,
+		arg.Scope,
+		arg.Dirs,
+		arg.Pages,
+	)
+	return err
+}
+
 const indexDocFacts = `-- name: IndexDocFacts :many
 SELECT id, title, path, mime, doc_date, size FROM index_docs WHERE id = ANY($1::bigint[])
 `
@@ -1326,7 +1356,7 @@ func (q *Queries) IndexProblems(ctx context.Context, lim int32) ([]IndexProblems
 
 const indexScopeCounts = `-- name: IndexScopeCounts :many
 SELECT scope, count(*)::int AS ready FROM index_docs
-WHERE scope = ANY($1::text[]) AND state = 'ready' AND split_part(ref, ':', 3) = '' GROUP BY scope
+WHERE scope = ANY($1::text[]) AND state IN ('ready', 'skipped', 'failed') AND split_part(ref, ':', 3) = '' GROUP BY scope
 `
 
 type IndexScopeCountsRow struct {
@@ -1334,9 +1364,10 @@ type IndexScopeCountsRow struct {
 	Ready int32
 }
 
-// How many messages of each of these mailboxes are findable (its progress
-// in the Mail settings); their attachments, whose refs have a third part,
-// are not counted.
+// How many messages of each of these mailboxes have been read (its progress
+// in the Mail settings), a blank one and one that could not be read too:
+// nothing more comes of them. Their attachments, whose refs have a third
+// part, are not counted.
 func (q *Queries) IndexScopeCounts(ctx context.Context, scopes []string) ([]IndexScopeCountsRow, error) {
 	rows, err := q.db.Query(ctx, indexScopeCounts, scopes)
 	if err != nil {

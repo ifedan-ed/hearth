@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/emersion/go-ical"
 
@@ -203,6 +204,18 @@ func (s *Service) slots(ctx context.Context, o offer, minutes int, from, to time
 	return o.rules.Slots(w), nil
 }
 
+// startFree says whether one start time is offered. A time outside the
+// page's horizon is refused before the owner's calendars are read, as
+// slots does for the calendar.
+func (s *Service) startFree(ctx context.Context, q *store.Queries, o offer, length time.Duration, start time.Time, except *store.ApptBooking) (bool, error) {
+	now := s.now()
+	if start.Before(now) || !start.Before(o.rules.horizonEnd(now, zoneOf(o.rules.Zone))) {
+		return false, nil
+	}
+	w, err := s.window(ctx, q, o, length, start, start.Add(time.Second), except)
+	return err == nil && o.rules.Free(w, start), err
+}
+
 // BookInput is what a booker sends.
 type BookInput struct {
 	Start   time.Time
@@ -224,7 +237,8 @@ type BookInput struct {
 func (in *BookInput) clean(o offer) error {
 	in.Name = strings.Join(strings.Fields(plaintext.Typed(in.Name)), " ")
 	in.Email = strings.TrimSpace(plaintext.Typed(in.Email))
-	if in.Name == "" || len(in.Name) > 200 {
+	// Counted in characters, as the form and the table count them.
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 200 {
 		return fault.Invalid("name", "Give your name")
 	}
 	if len(in.Email) > 320 || mail.Placeholder(in.Email) {
@@ -251,7 +265,7 @@ func (in *BookInput) clean(o offer) error {
 	}
 	for i, q := range o.rules.Questions {
 		in.Answers[i] = strings.TrimSpace(plaintext.Typed(in.Answers[i]))
-		if len(in.Answers[i]) > 5000 {
+		if utf8.RuneCountInString(in.Answers[i]) > 5000 {
 			return fault.Invalid("answers", "An answer is too long")
 		}
 		if q.Required && in.Answers[i] == "" {
@@ -330,11 +344,9 @@ func (s *Service) bookOffer(ctx context.Context, o offer, in BookInput) (Booking
 		if err := o.lock(ctx, q); err != nil {
 			return err
 		}
-		w, err := s.window(ctx, q, o, length, in.Start, in.Start.Add(time.Second), nil)
-		if err != nil {
+		if free, err := s.startFree(ctx, q, o, length, in.Start, nil); err != nil {
 			return err
-		}
-		if !o.rules.Free(w, in.Start) {
+		} else if !free {
 			return ErrSlotTaken
 		}
 		params := store.ApptCreateBookingParams{PageID: &o.page.ID, OwnerID: o.owner.ID, Title: o.page.Title,
@@ -556,7 +568,7 @@ func (s *Service) BookingByToken(ctx context.Context, token string) (Booking, bo
 		return Booking{}, false, notFound(err)
 	}
 	movable := false
-	if r.PageID != nil && r.Status == "booked" && s.canMoveMeeting(ctx, s.q, r) {
+	if r.PageID != nil && r.Status == "booked" && r.EndsAt.After(s.now()) && s.canMoveMeeting(ctx, s.q, r) {
 		if p, err := s.q.ApptPageByID(ctx, *r.PageID); err == nil && p.Active && p.CalendarID != nil {
 			movable = true
 		}
@@ -594,6 +606,9 @@ func (s *Service) rescheduleBooking(ctx context.Context, token string, r store.A
 	if r.Status != "booked" || r.PageID == nil {
 		return Booking{}, ErrUnavailable
 	}
+	if !r.EndsAt.After(s.now()) {
+		return Booking{}, ErrOver
+	}
 	p, err := s.q.ApptPageByID(ctx, *r.PageID)
 	if err != nil {
 		return Booking{}, notFound(err)
@@ -624,11 +639,9 @@ func (s *Service) rescheduleBooking(ctx context.Context, token string, r store.A
 			current.CalendarMoveRevision != r.CalendarMoveRevision || !current.StartsAt.Equal(r.StartsAt) || !current.EndsAt.Equal(r.EndsAt) {
 			return ErrBookingChanged
 		}
-		w, err := s.window(ctx, q, o, length, start, start.Add(time.Second), &current)
-		if err != nil {
+		if free, err := s.startFree(ctx, q, o, length, start, &current); err != nil {
 			return err
-		}
-		if !o.rules.Free(w, start) {
+		} else if !free {
 			return ErrSlotTaken
 		}
 		moved, err = q.ApptReserveMove(ctx, store.ApptReserveMoveParams{ID: r.ID, StartsAt: start, EndsAt: start.Add(length)})
@@ -780,6 +793,9 @@ func (s *Service) cancelByToken(ctx context.Context, token string, revision *str
 	if revision != nil && *revision != moveRevision(r) {
 		return Booking{}, ErrBookingChanged
 	}
+	if r.Status == "booked" && !r.EndsAt.After(s.now()) {
+		return Booking{}, ErrOver
+	}
 	return s.cancel(ctx, r, false)
 }
 
@@ -928,10 +944,13 @@ func (s *Service) endCancelledMeeting(ctx context.Context, b store.ApptBooking) 
 
 // reminderJob is a booker's reminder waiting in the scheduler: the
 // booking and the start it was planned for (a moved booking plans a new
-// one; the old one finds the start changed and sends nothing).
+// one; the old one finds the start changed and sends nothing). Lead is how
+// long before the start it goes, in minutes: once the booking's page is
+// deleted nothing else says so, and the old one then plans the new one.
 type reminderJob struct {
 	ID    int64 `json:"id"`
 	Start int64 `json:"start"`
+	Lead  int   `json:"lead,omitempty"`
 }
 
 func (s *Service) planReminder(ctx context.Context, r Rules, b store.ApptBooking) {
@@ -942,7 +961,7 @@ func (s *Service) planReminder(ctx context.Context, r Rules, b store.ApptBooking
 	if !at.After(s.now()) {
 		return // booked inside the reminder's window: the confirmation is enough
 	}
-	if _, err := s.jobs.Enqueue(ctx, kindReminder, fmt.Sprintf("booking:%d", b.ID), reminderJob{ID: b.ID, Start: b.StartsAt.Unix()}, at); err != nil {
+	if _, err := s.jobs.Enqueue(ctx, kindReminder, fmt.Sprintf("booking:%d", b.ID), reminderJob{ID: b.ID, Start: b.StartsAt.Unix(), Lead: r.Reminder}, at); err != nil {
 		s.log.WarnContext(ctx, "booking reminder not planned", "booking", b.ID, "err", err)
 	}
 }
@@ -959,7 +978,11 @@ func (s *Service) remind(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	if r.Status != "booked" || r.StartsAt.Unix() != j.Start || !r.StartsAt.After(s.now()) {
+	if r.Status != "booked" || !r.StartsAt.After(s.now()) {
+		return nil
+	}
+	if r.StartsAt.Unix() != j.Start {
+		s.planReminder(ctx, Rules{Reminder: j.Lead}, r)
 		return nil
 	}
 	owner, err := s.pim.UserByID(ctx, r.OwnerID)

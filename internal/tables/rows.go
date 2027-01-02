@@ -21,7 +21,7 @@ type Row struct {
 	// Data: the values by column key, calculated columns filled in.
 	Data      map[string]any `json:"data"`
 	Version   int32          `json:"version"`
-	Approval  string         `json:"approval,omitempty" enum:"pending,approved,rejected,"`
+	Approval  string         `json:"approval,omitempty" enum:"pending,approved,rejected,draft,"`
 	CreatedBy int64          `json:"createdBy,omitempty"`
 	// CreatedByName is the maker's name as kept with the row, given only
 	// when their account is gone (CreatedBy 0): a form's answer keeps
@@ -33,6 +33,8 @@ type Row struct {
 	CanEdit       bool      `json:"canEdit"`
 	// Unique: a row with permissions of its own (Spaces' item permissions).
 	Unique bool `json:"unique"`
+	// earlier: Data are the values last approved, not the newest.
+	earlier bool
 }
 
 // RowsPage is a table as a view shows it: the table, its columns and views,
@@ -143,6 +145,9 @@ func (s *Service) Rows(ctx context.Context, open Open, rq Query) (RowsPage, erro
 	for _, r := range w.rows {
 		out.Rows = append(out.Rows, rowOut(a, t, have, r))
 	}
+	if err := withdrawn(ctx, q, t, out.Rows); err != nil {
+		return RowsPage{}, err
+	}
 	if err := names(ctx, q, have, out.Rows, out.People, out.Lookups); err != nil {
 		return RowsPage{}, err
 	}
@@ -190,13 +195,17 @@ func rowOut(a Access, t store.TblTable, have []cols.Column, r store.TblRow) Row 
 	lv := a.row(r.ScopeID)
 	raw := r.Data
 	mine := r.CreatedBy != nil && *r.CreatedBy == a.Actor.ID
-	if showsApprovedValues(lv, mine, r) {
+	approved := showsApprovedValues(t, lv, mine, r)
+	if approved {
 		raw = r.ApprovedValues
 	}
-	it := Row{ID: r.ID, Data: map[string]any{}, Version: r.Version, CreatedAt: r.CreatedAt, ModifiedAt: r.ModifiedAt, Unique: r.ScopeID != nil}
+	it := Row{ID: r.ID, Data: map[string]any{}, Version: r.Version, CreatedAt: r.CreatedAt, ModifiedAt: r.ModifiedAt, Unique: r.ScopeID != nil, earlier: approved}
 	_ = json.Unmarshal(raw, &it.Data)
 	if r.Approval != nil {
 		it.Approval = *r.Approval
+		if approved && it.Approval == "rejected" {
+			it.Approval = "approved" // what was rejected is not what they see
+		}
 	}
 	if r.CreatedBy != nil {
 		it.CreatedBy = *r.CreatedBy
@@ -208,6 +217,35 @@ func rowOut(a Access, t store.TblTable, have []cols.Column, r store.TblRow) Row 
 	cols.Calculate(have, it.Data, map[string]any{"id": float64(r.ID), "created": r.CreatedAt.Format(time.RFC3339),
 		"modified": r.ModifiedAt.Format(time.RFC3339)})
 	return it
+}
+
+// withdrawn marks the waiting rows nobody is asked to approve any more
+// ("draft": not submitted). To a reader, who sees the values last approved,
+// such a row is approved.
+func withdrawn(ctx context.Context, q *store.Queries, t store.TblTable, rows []Row) error {
+	var waiting []int64
+	for _, r := range rows {
+		if t.ContentApproval && r.Approval == "pending" {
+			waiting = append(waiting, r.ID)
+		}
+	}
+	if len(waiting) == 0 {
+		return nil
+	}
+	asked, err := q.RowsAsked(ctx, store.RowsAskedParams{TableID: t.ID, Ids: waiting})
+	if err != nil {
+		return err
+	}
+	for i, r := range rows {
+		switch {
+		case !slices.Contains(waiting, r.ID) || slices.Contains(asked, r.ID):
+		case r.earlier:
+			rows[i].Approval = "approved"
+		default:
+			rows[i].Approval = "draft"
+		}
+	}
+	return nil
 }
 
 // canEdit: full control, or edit where everyone's rows may be edited or
@@ -285,7 +323,9 @@ func (s *Service) Row(ctx context.Context, open Open, id int64) (Row, error) {
 	if err != nil {
 		return Row{}, err
 	}
-	return rowOut(a, t, have, r), nil
+	out := []Row{rowOut(a, t, have, r)}
+	err = withdrawn(ctx, q, t, out)
+	return out[0], err
 }
 
 // readRow loads a row one may read (404 otherwise, as for every row one
@@ -318,8 +358,11 @@ func Readable(t store.TblTable, a Access, r store.TblRow) bool {
 	return !hidden
 }
 
-func showsApprovedValues(lv acl.Level, mine bool, r store.TblRow) bool {
-	return lv < acl.Edit && !mine && r.Approval != nil && *r.Approval != "approved" && r.ApprovedValues != nil
+// showsApprovedValues says whether someone at level lv sees the values
+// last approved, not the ones waiting. rowsFrom (window.go) is the same in
+// SQL.
+func showsApprovedValues(t store.TblTable, lv acl.Level, mine bool, r store.TblRow) bool {
+	return t.ContentApproval && lv < acl.Edit && !mine && r.Approval != nil && *r.Approval != "approved" && r.ApprovedValues != nil
 }
 
 // CurrentReadable says whether rowOut shows this person the values a
@@ -327,7 +370,7 @@ func showsApprovedValues(lv acl.Level, mine bool, r store.TblRow) bool {
 // is sufficient only for the ordinary listing and approval history.
 func CurrentReadable(t store.TblTable, a Access, r store.TblRow) bool {
 	mine := r.CreatedBy != nil && *r.CreatedBy == a.Actor.ID
-	return Readable(t, a, r) && !showsApprovedValues(a.row(r.ScopeID), mine, r)
+	return Readable(t, a, r) && !showsApprovedValues(t, a.row(r.ScopeID), mine, r)
 }
 
 // ----------------------------------------------------------------- writes --
@@ -640,19 +683,30 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 			raw, _ := json.Marshal(vals)
 			approval, approved := r.Approval, r.ApprovedValues
 			pending := t.ContentApproval && lv < acl.Full
-			if pending {
-				if r.Approval != nil && *r.Approval == "approved" {
+			settled := !pending && t.ContentApproval && r.Approval != nil && *r.Approval != "approved"
+			switch {
+			case !t.ContentApproval:
+				approval, approved = nil, nil
+			case pending:
+				// Readers see a row with no decision (older than the
+				// setting, or its owners' own), so it counts as approved.
+				if r.Approval == nil || *r.Approval == "approved" {
 					approved = r.Data
 				}
 				p := "pending"
 				approval = &p
+			case settled:
+				// An owner's own save, as in a library: what they leave
+				// is approved.
+				p := "approved"
+				approval, approved = &p, nil
 			}
 			next, err := q.UpdateRow(ctx, store.UpdateRowParams{ID: r.ID, TableID: t.ID, Data: raw, Approval: approval, ApprovedValues: approved,
 				ModifiedBy: a.Actor.ref()})
 			if err != nil {
 				return err
 			}
-			after, err := heard(ctx, q, t, a, Write{Kind: "change", Row: next, Values: vals, Pending: pending})
+			after, err := heard(ctx, q, t, a, Write{Kind: "change", Row: next, Values: vals, Pending: pending, Approved: settled})
 			if err != nil {
 				return err
 			}

@@ -456,14 +456,31 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 func TestRestoreTest(t *testing.T) {
 	w := newWorld(t)
 	w.fill()
+	// A file changed once the database has been read, before the store is:
+	// with two places the streams are read first.
+	w.place(folder("Attic", filepath.Join(filepath.Dir(w.repo), "attic")))
+	w.a.Backup.Add(backup.Part{Name: "late", Title: "Late", Dump: func(_ context.Context, out io.Writer) (any, error) {
+		w.write(w.bob, "/notes.txt", []byte("bob's notes, changed during the backup"))
+		_, err := out.Write([]byte("late"))
+		return nil, err
+	}})
 	if _, err := w.a.Backup.Run(w.ctx, nil); err != nil {
 		t.Fatal(err)
 	}
+	// What a test that was killed left behind.
+	if _, err := w.a.Pool.Exec(w.ctx, `CREATE DATABASE hearth_restore_test_killed`); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(w.cfg.Backup.WorkDir, "stage", "test-killed")
+	mustWrite(t, filepath.Join(old, "file"), []byte("x"))
 	rep, err := w.a.Backup.Test(w.ctx, nil)
 	if err != nil {
 		t.Fatalf("%v: %+v", err, rep)
 	}
-	if rep.FilesChecked < 5 || rep.FilesMatched != rep.FilesChecked || rep.Tables < 50 || len(rep.Parts) != 4 {
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the killed test's folder stays")
+	}
+	if rep.FilesChecked < 5 || rep.FilesMatched != rep.FilesChecked || rep.Tables < 50 || len(rep.Parts) != 5 {
 		t.Fatalf("test report: %+v", rep)
 	}
 	for _, p := range rep.Parts {
@@ -476,6 +493,10 @@ func TestRestoreTest(t *testing.T) {
 	_ = w.a.Pool.QueryRow(w.ctx, `SELECT count(*) FROM pg_database WHERE datname LIKE 'hearth_restore_test_%'`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d test databases left", n)
+	}
+	// The next test reads the first place again.
+	if _, err := w.a.Backup.Test(w.ctx, nil); err != nil {
+		t.Fatal(err)
 	}
 	// Damage every data pack: the test must fail and say so. restic
 	// leaves its packs read-only, which only root writes over: made

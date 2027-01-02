@@ -42,7 +42,9 @@ type Config struct {
 	// InsecureTLS skips certificate checks (a self-signed NAS), only when
 	// set on purpose.
 	InsecureTLS bool
-	Timeout     time.Duration // per request without a body; 30 s when 0
+	// Timeout is per request without a body, 30 s when 0; DELETE, MOVE and
+	// COPY, where the server may have much to do, get slowFactor times it.
+	Timeout time.Duration
 	// ListTimeout is for one PROPFIND, reading its answer included
 	// (2 min when 0): a server that never finishes a listing is let go.
 	ListTimeout time.Duration
@@ -97,8 +99,27 @@ func New(cfg Config) (*Backend, error) {
 	if cfg.Transport != nil {
 		rt = cfg.Transport
 	}
-	o := &ops{cfg: cfg, base: u, http: &http.Client{Transport: rt}, maxListing: MaxListing}
+	o := &ops{cfg: cfg, base: u, http: &http.Client{Transport: rt, CheckRedirect: sameMethod}, maxListing: MaxListing}
+	o.slow = o.http
+	if t, ok := rt.(*http.Transport); ok && t.ResponseHeaderTimeout > 0 {
+		t = t.Clone()
+		t.ResponseHeaderTimeout = 0
+		o.slow = &http.Client{Transport: t, CheckRedirect: sameMethod}
+	}
 	return &Backend{Backend: treefs.New(o, storage.Caps{NativeRename: true, RangeReads: true}), ops: o}, nil
+}
+
+// sameMethod keeps a redirect from turning a request into another: after
+// a 301 or 302 the HTTP client goes on with a GET, whose 200 would pass
+// for the answer to a DELETE or a PUT. Such a redirect is the answer then.
+func sameMethod(req *http.Request, via []*http.Request) error {
+	if req.Method != via[0].Method {
+		return http.ErrUseLastResponse
+	}
+	if len(via) >= 10 {
+		return errors.New("webdav: too many redirects")
+	}
+	return nil
 }
 
 // NewFileServer mounts folder root of user's files on a Hearth or
@@ -171,6 +192,9 @@ type ops struct {
 	cfg  Config
 	base *url.URL
 	http *http.Client
+	// slow is http for DELETE, MOVE and COPY, which a server answers when
+	// all of it is done: without the transport's own limit for an answer.
+	slow *http.Client
 	// maxListing is MaxListing (tests lower it).
 	maxListing int64
 }
@@ -243,7 +267,17 @@ func (o *ops) send(req *http.Request, header map[string]string) (*http.Response,
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
+	if slow(req.Method) {
+		return o.slow.Do(req)
+	}
 	return o.http.Do(req)
+}
+
+// slowFactor makes an hour of the usual 30 seconds.
+const slowFactor = 120
+
+func slow(method string) bool {
+	return method == http.MethodDelete || method == "MOVE" || method == "COPY"
 }
 
 // check turns a status into the backend's errors and closes the body.
@@ -277,7 +311,11 @@ func check(resp *http.Response, ok ...int) error {
 }
 
 func (o *ops) do(ctx context.Context, method, p string, dir bool, header map[string]string, ok ...int) error {
-	resp, err := o.request(ctx, method, p, dir, nil, -1, header, o.cfg.Timeout)
+	timeout := o.cfg.Timeout
+	if slow(method) {
+		timeout *= slowFactor
+	}
+	resp, err := o.request(ctx, method, p, dir, nil, -1, header, timeout)
 	if err != nil {
 		return err
 	}
@@ -358,10 +396,23 @@ func entryName(h *url.URL) (string, bool) {
 }
 
 func (o *ops) propfind(ctx context.Context, p string, depth string) ([]storage.Info, error) {
-	resp, err := o.request(ctx, "PROPFIND", p, false, strings.NewReader(propfindBody), int64(len(propfindBody)),
-		map[string]string{"Depth": depth, "Content-Type": "application/xml; charset=utf-8"}, o.cfg.ListTimeout)
+	ask := func(dir bool) (*http.Response, error) {
+		return o.request(ctx, "PROPFIND", p, dir, strings.NewReader(propfindBody), int64(len(propfindBody)),
+			map[string]string{"Depth": depth, "Content-Type": "application/xml; charset=utf-8"}, o.cfg.ListTimeout)
+	}
+	resp, err := ask(false)
 	if err != nil {
 		return nil, err
+	}
+	// Apache sends who asks for a folder without its last slash to the
+	// address with it.
+	if resp.StatusCode == http.StatusMovedPermanently || resp.StatusCode == http.StatusFound {
+		if to, err := resp.Location(); err == nil && p != "" && to.Path == o.selfPath(p)+"/" {
+			resp.Body.Close()
+			if resp, err = ask(true); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := check(resp, http.StatusMultiStatus); err != nil {
 		return nil, err

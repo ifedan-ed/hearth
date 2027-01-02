@@ -147,6 +147,22 @@ func (q *Queries) TalkAttachmentHost(ctx context.Context, arg TalkAttachmentHost
 	return host_id, err
 }
 
+const talkAttachmentSent = `-- name: TalkAttachmentSent :exec
+UPDATE talk_attachments SET host_id = $1 WHERE id = $2 AND room_id = $3 AND host_id = 0
+`
+
+type TalkAttachmentSentParams struct {
+	HostID int64
+	ID     int64
+	RoomID int64
+}
+
+// An attachment from before the chat was accepted, now on its host.
+func (q *Queries) TalkAttachmentSent(ctx context.Context, arg TalkAttachmentSentParams) error {
+	_, err := q.db.Exec(ctx, talkAttachmentSent, arg.HostID, arg.ID, arg.RoomID)
+	return err
+}
+
 const talkAttachmentThere = `-- name: TalkAttachmentThere :one
 SELECT id, data FROM talk_attachments WHERE room_id = $1 AND host_id = $2 AND host_id <> 0
 `
@@ -383,7 +399,7 @@ func (q *Queries) TalkFarAttachment(ctx context.Context, arg TalkFarAttachmentPa
 
 const talkFarChat = `-- name: TalkFarChat :one
 SELECT r.kind, r.standard, r.gen, r.host, r.host_room, r.calls_url, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
-       (CASE WHEN r.kind = 'group' THEN 'accepted' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
+       (CASE WHEN r.kind = 'group' THEN 'accepted' WHEN r.direct_key LIKE 'gone:%' THEN 'refused' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
 FROM talk_rooms r JOIN talk_members me ON me.room_id = r.id AND me.user_id = $1
 LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> $1
 LEFT JOIN users u ON u.id = o.user_id
@@ -891,6 +907,19 @@ func (q *Queries) TalkGenerationsAfter(ctx context.Context, arg TalkGenerationsA
 	return items, nil
 }
 
+const talkGiveUpDirect = `-- name: TalkGiveUpDirect :exec
+UPDATE talk_rooms SET direct_key = 'gone:' || id WHERE id = $1 AND kind = 'direct' AND far
+`
+
+// One about to go lets go of its people's key first, so that the chat that
+// stays can have it, and take the files, before this one is dropped. The
+// copy of a chat its host has lost is not dropped: it stays to be read, and
+// takes no more messages (TalkFarChat, TalkRoomList).
+func (q *Queries) TalkGiveUpDirect(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, talkGiveUpDirect, id)
+	return err
+}
+
 const talkGone = `-- name: TalkGone :many
 SELECT server, room FROM talk_gone WHERE next_at <= now() ORDER BY row_number() OVER (PARTITION BY server ORDER BY next_at), server LIMIT 500
 `
@@ -1222,6 +1251,20 @@ func (q *Queries) TalkMessagesFor(ctx context.Context, arg TalkMessagesForParams
 	return items, nil
 }
 
+const talkMoveAttachments = `-- name: TalkMoveAttachments :exec
+UPDATE talk_attachments SET room_id = $1 WHERE room_id = $2 AND host_id = 0
+`
+
+type TalkMoveAttachmentsParams struct {
+	ToRoom   int64
+	FromRoom int64
+}
+
+func (q *Queries) TalkMoveAttachments(ctx context.Context, arg TalkMoveAttachmentsParams) error {
+	_, err := q.db.Exec(ctx, talkMoveAttachments, arg.ToRoom, arg.FromRoom)
+	return err
+}
+
 const talkNameFarPerson = `-- name: TalkNameFarPerson :exec
 UPDATE users SET display_name = left($1::text, 128), updated_at = now() WHERE id = $2 AND kind = 'remote'
 `
@@ -1348,7 +1391,9 @@ func (q *Queries) TalkNumbers(ctx context.Context, arg TalkNumbersParams) ([]Tal
 }
 
 const talkOwnWritten = `-- name: TalkOwnWritten :many
-SELECT m.client_id, m.body FROM talk_messages m WHERE m.room_id = $1 AND m.sender_id = $2 AND m.kind = 1 AND m.ref = 0
+SELECT m.client_id, m.body, coalesce((SELECT e.body FROM talk_messages e WHERE e.room_id = m.room_id AND e.ref = m.seq AND e.kind = 2
+    AND e.sender_id = m.sender_id ORDER BY e.seq DESC LIMIT 1), ''::bytea)::bytea AS edited
+FROM talk_messages m WHERE m.room_id = $1 AND m.sender_id = $2 AND m.kind = 1
   AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = m.room_id AND d.ref = m.seq AND d.kind = 3) ORDER BY m.seq
 `
 
@@ -1360,6 +1405,7 @@ type TalkOwnWrittenParams struct {
 type TalkOwnWrittenRow struct {
 	ClientID []byte
 	Body     []byte
+	Edited   []byte
 }
 
 // The messages the person wrote in a chat, to send them in another.
@@ -1372,7 +1418,7 @@ func (q *Queries) TalkOwnWritten(ctx context.Context, arg TalkOwnWrittenParams) 
 	items := []TalkOwnWrittenRow{}
 	for rows.Next() {
 		var i TalkOwnWrittenRow
-		if err := rows.Scan(&i.ClientID, &i.Body); err != nil {
+		if err := rows.Scan(&i.ClientID, &i.Body, &i.Edited); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1648,4 +1694,21 @@ func (q *Queries) TalkUntold(ctx context.Context) ([]TalkUntoldRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const talkWroteIn = `-- name: TalkWroteIn :one
+SELECT EXISTS (SELECT 1 FROM talk_messages WHERE room_id = $1 AND sender_id = $2)
+`
+
+type TalkWroteInParams struct {
+	RoomID   int64
+	SenderID int64
+}
+
+// Whether somebody has written in a chat.
+func (q *Queries) TalkWroteIn(ctx context.Context, arg TalkWroteInParams) (bool, error) {
+	row := q.db.QueryRow(ctx, talkWroteIn, arg.RoomID, arg.SenderID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

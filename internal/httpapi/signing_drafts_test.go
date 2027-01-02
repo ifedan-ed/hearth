@@ -111,9 +111,12 @@ func TestSigningDrafts(t *testing.T) {
 	}
 
 	// Sent: the request goes out as any other, and the draft is gone.
-	r := must(t, oc.do("POST", "/api/v1/signing/requests", map[string]any{"fileId": doc.ID, "ordered": true, "draftId": id,
+	sending := map[string]any{"fileId": doc.ID, "ordered": true, "draftId": id,
 		"signers": []any{map[string]any{"username": "bruno", "verify": "account"}},
-		"fields":  []any{map[string]any{"signer": 0, "kind": "signature", "box": map[string]any{"page": 1, "x": 60, "y": 500, "w": 150, "h": 40}}}}), 200)
+		"fields":  []any{map[string]any{"signer": 0, "kind": "signature", "box": map[string]any{"page": 1, "x": 60, "y": 500, "w": 150, "h": 40}}}}
+	r := must(t, oc.do("POST", "/api/v1/signing/requests", sending), 200)
+	// Send pressed again after a lost answer: refused, not sent twice.
+	must(t, oc.do("POST", "/api/v1/signing/requests", sending), 409)
 	if r.body["status"] != "active" {
 		t.Fatalf("sent request = %v", r.body)
 	}

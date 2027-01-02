@@ -145,7 +145,7 @@ func (s *Service) scheduleBooking(ctx context.Context, c pim.Change) (bool, erro
 			from, until = b.StartsAt, b.EndsAt
 		}
 		msg := s.guestEvent(b, owner, to, p, method, from, until, sequence(items(src)[0]))
-		if err := s.send(ctx, owner, to, method, msg, ref); err != nil {
+		if err := s.send(ctx, owner, to, method, msg, ref, ""); err != nil {
 			failures = append(failures, err)
 		}
 	}

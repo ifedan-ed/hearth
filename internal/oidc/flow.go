@@ -265,4 +265,6 @@ func (c *Client) EndSessionURL(ctx context.Context, back string) (string, error)
 }
 
 // Expiry is when tokens with expires_in run out, from now.
-func (t Tokens) Expiry(now time.Time) time.Time { return now.Add(time.Duration(t.ExpiresIn) * time.Second) }
+func (t Tokens) Expiry(now time.Time) time.Time {
+	return now.Add(time.Duration(t.ExpiresIn) * time.Second)
+}

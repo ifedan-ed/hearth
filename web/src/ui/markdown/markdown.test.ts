@@ -82,6 +82,15 @@ describe('markdown', () => {
     expect(out).not.toContain('never shown')
     expect(html('no note [^x] here')).toContain('no note [^x] here')
   })
+  it('numbers a footnote written before its first mention', () => {
+    const out = file('[^a]: Note A.\n\nOne[^a] two[^b].\n\n[^b]: Note B.')
+    expect(out).toContain('id="user-content-fnref-a">1</a>')
+    expect(out).toContain('id="user-content-fnref-b">2</a>')
+    expect(out).toContain('<li id="user-content-fn-a" value="1">')
+  })
+  it('takes a tag or a reference named as a built-in for an unknown one', () => {
+    expect(html('<constructor>x</constructor> <toString>y</toString> &constructor;')).toContain('&amp;constructor;')
+  })
   it('gives headings unique ids and keeps "#" links in the document', () => {
     const out = file('# Intro\n## Intro\n## Café & Co!\n\n[up](#intro)')
     expect(out).toContain('<h1 id="user-content-intro">Intro</h1><h2 id="user-content-intro-1">Intro</h2><h2 id="user-content-café--co">')

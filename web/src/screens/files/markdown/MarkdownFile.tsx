@@ -109,7 +109,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails, source: 
                 selection and the browser's undo history survive. */}
             <div className="md-source-wrap" hidden={!wide && tab !== 'write'}>
               {wide && split && <div className="md-caption"><Icon name="codeBlock" size={16} />Markdown</div>}
-              <textarea ref={source} className="md-source" value={draft} onChange={(e) => setDraft(e.target.value)}
+              <textarea ref={source} className="md-source" value={draft} onChange={(e) => setDraft(e.target.value)} readOnly={f.settling}
                 aria-label="Markdown" spellCheck={!sealed} autoFocus={wide} />
             </div>
             {showPreview && (

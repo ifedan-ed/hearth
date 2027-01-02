@@ -61,7 +61,8 @@ var sixToFour = netip.MustParsePrefix("2002::/16")
 // the special blocks; a 6to4 address only when the IPv4 address it
 // carries is.
 func Internet(ip netip.Addr) bool {
-	ip = ip.Unmap()
+	// Without its zone (%eth0): no prefix contains an address that has one.
+	ip = ip.Unmap().WithZone("")
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 		return false
 	}

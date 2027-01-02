@@ -197,8 +197,37 @@ func (q *Queries) CryptKeyOwnerExists(ctx context.Context, owner string) (bool, 
 	return exists, err
 }
 
+const cryptKeyOwners = `-- name: CryptKeyOwners :many
+SELECT id, owner FROM crypt_keys
+`
+
+type CryptKeyOwnersRow struct {
+	ID    []byte
+	Owner string
+}
+
+func (q *Queries) CryptKeyOwners(ctx context.Context) ([]CryptKeyOwnersRow, error) {
+	rows, err := q.db.Query(ctx, cryptKeyOwners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CryptKeyOwnersRow{}
+	for rows.Next() {
+		var i CryptKeyOwnersRow
+		if err := rows.Scan(&i.ID, &i.Owner); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cryptMetadata = `-- name: CryptMetadata :one
-SELECT entry_id, counter, envelope, updated_by, updated_at FROM crypt_metadata WHERE entry_id = $1
+SELECT entry_id, counter, envelope, updated_by, updated_at, signer_public FROM crypt_metadata WHERE entry_id = $1
 `
 
 func (q *Queries) CryptMetadata(ctx context.Context, entryID int64) (CryptMetadatum, error) {
@@ -210,12 +239,13 @@ func (q *Queries) CryptMetadata(ctx context.Context, entryID int64) (CryptMetada
 		&i.Envelope,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.SignerPublic,
 	)
 	return i, err
 }
 
 const cryptMetadataWithLinks = `-- name: CryptMetadataWithLinks :one
-SELECT m.counter, m.envelope,
+SELECT m.counter, m.envelope, m.signer_public,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'token', l.token, 'entry', l.entry_id, 'name', e.name, 'gen', l.gen,
         'dir', l.is_dir, 'keep', translate(encode(l.keep, 'base64'), E'\n', '')) ORDER BY l.id)
       FROM e2ee_links l JOIN fs_entries e ON e.id = l.entry_id WHERE l.folder_id = m.entry_id), '[]'::jsonb)::jsonb AS links
@@ -223,9 +253,10 @@ FROM crypt_metadata m WHERE m.entry_id = $1
 `
 
 type CryptMetadataWithLinksRow struct {
-	Counter  int64
-	Envelope []byte
-	Links    []byte
+	Counter      int64
+	Envelope     []byte
+	SignerPublic []byte
+	Links        []byte
 }
 
 // An end-to-end folder's metadata with its links, in one statement (what
@@ -234,7 +265,12 @@ type CryptMetadataWithLinksRow struct {
 func (q *Queries) CryptMetadataWithLinks(ctx context.Context, entryID int64) (CryptMetadataWithLinksRow, error) {
 	row := q.db.QueryRow(ctx, cryptMetadataWithLinks, entryID)
 	var i CryptMetadataWithLinksRow
-	err := row.Scan(&i.Counter, &i.Envelope, &i.Links)
+	err := row.Scan(
+		&i.Counter,
+		&i.Envelope,
+		&i.SignerPublic,
+		&i.Links,
+	)
 	return i, err
 }
 
@@ -301,10 +337,13 @@ func (q *Queries) DeleteCryptIdentity(ctx context.Context, userID int64) error {
 
 const deleteCryptKeys = `-- name: DeleteCryptKeys :exec
 DELETE FROM crypt_keys WHERE owner = $1
+  AND NOT EXISTS (SELECT 1 FROM fs_entries e WHERE e.storage_key = $1 AND NOT e.is_dir)
+  AND NOT EXISTS (SELECT 1 FROM trash_items t WHERE t.owner_key = $1)
 `
 
 // An owner's at-rest keys, once their storage is gone: nothing sealed
-// with them can be opened any more, even from an old backup.
+// with them can be opened any more, even from an old backup. They stay
+// while the storage holds a file (again), or its trash an item.
 func (q *Queries) DeleteCryptKeys(ctx context.Context, owner string) error {
 	_, err := q.db.Exec(ctx, deleteCryptKeys, owner)
 	return err
@@ -350,14 +389,15 @@ func (q *Queries) FilesBelow(ctx context.Context, arg FilesBelowParams) ([]Files
 }
 
 const insertCryptMetadata = `-- name: InsertCryptMetadata :exec
-INSERT INTO crypt_metadata (entry_id, counter, envelope, updated_by) VALUES ($1, $2, $3, $4)
+INSERT INTO crypt_metadata (entry_id, counter, envelope, updated_by, signer_public) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertCryptMetadataParams struct {
-	EntryID   int64
-	Counter   int64
-	Envelope  []byte
-	UpdatedBy *int64
+	EntryID      int64
+	Counter      int64
+	Envelope     []byte
+	UpdatedBy    *int64
+	SignerPublic []byte
 }
 
 func (q *Queries) InsertCryptMetadata(ctx context.Context, arg InsertCryptMetadataParams) error {
@@ -366,16 +406,56 @@ func (q *Queries) InsertCryptMetadata(ctx context.Context, arg InsertCryptMetada
 		arg.Counter,
 		arg.Envelope,
 		arg.UpdatedBy,
+		arg.SignerPublic,
 	)
 	return err
 }
 
-const putCryptIdentity = `-- name: PutCryptIdentity :exec
+const libraryStorages = `-- name: LibraryStorages :many
+SELECT storage_key FROM space_libraries
+`
+
+func (q *Queries) LibraryStorages(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, libraryStorages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockCryptMetadata = `-- name: LockCryptMetadata :one
+SELECT envelope FROM crypt_metadata WHERE entry_id = $1 FOR UPDATE
+`
+
+// A folder's metadata, held until the transaction ends: a link made and a
+// new generation stored at once go one after the other, so no link of the
+// old one stays.
+func (q *Queries) LockCryptMetadata(ctx context.Context, entryID int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lockCryptMetadata, entryID)
+	var envelope []byte
+	err := row.Scan(&envelope)
+	return envelope, err
+}
+
+const putCryptIdentity = `-- name: PutCryptIdentity :execrows
 INSERT INTO crypt_identities (user_id, public_bundle, fingerprint, sealed_private, pass_wrap, recovery_wrap)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (user_id) DO UPDATE SET public_bundle = EXCLUDED.public_bundle, fingerprint = EXCLUDED.fingerprint,
     sealed_private = EXCLUDED.sealed_private, pass_wrap = EXCLUDED.pass_wrap, recovery_wrap = EXCLUDED.recovery_wrap,
     updated_at = now()
+WHERE $7::boolean
 `
 
 type PutCryptIdentityParams struct {
@@ -385,18 +465,25 @@ type PutCryptIdentityParams struct {
 	SealedPrivate []byte
 	PassWrap      []byte
 	RecoveryWrap  []byte
+	Replace       bool
 }
 
-func (q *Queries) PutCryptIdentity(ctx context.Context, arg PutCryptIdentityParams) error {
-	_, err := q.db.Exec(ctx, putCryptIdentity,
+// No row: there are keys already, and they are not to be replaced (decided
+// here, so of two first set-ups at once only one is stored).
+func (q *Queries) PutCryptIdentity(ctx context.Context, arg PutCryptIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, putCryptIdentity,
 		arg.UserID,
 		arg.PublicBundle,
 		arg.Fingerprint,
 		arg.SealedPrivate,
 		arg.PassWrap,
 		arg.RecoveryWrap,
+		arg.Replace,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const retireCryptKeys = `-- name: RetireCryptKeys :exec
@@ -479,6 +566,52 @@ func (q *Queries) SetCryptPassWrap(ctx context.Context, arg SetCryptPassWrapPara
 	return result.RowsAffected(), nil
 }
 
+const storedFilesAfter = `-- name: StoredFilesAfter :many
+SELECT e.id, e.storage_key, e.path, coalesce(t.owner_key, e.storage_key)::text AS home,
+       ARRAY(SELECT v.version_id FROM file_versions v WHERE v.file_id = e.id)::bigint[] AS versions
+FROM fs_entries e
+LEFT JOIN trash_items t ON t.id = CASE WHEN starts_with(e.storage_key, 'trash:') THEN substr(e.storage_key, 7)::bigint END
+WHERE e.id > $1::bigint AND NOT e.is_dir AND split_part(e.storage_key, ':', 1) IN ('home', 'tf', 'lib', 'trash')
+ORDER BY e.id LIMIT 500
+`
+
+type StoredFilesAfterRow struct {
+	ID         int64
+	StorageKey string
+	Path       string
+	Home       string
+	Versions   []int64
+}
+
+// The files of the primary store by id, a page at a time, with their
+// versions and the storage they belong to (a trash item's: the one it
+// was deleted from).
+func (q *Queries) StoredFilesAfter(ctx context.Context, after int64) ([]StoredFilesAfterRow, error) {
+	rows, err := q.db.Query(ctx, storedFilesAfter, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StoredFilesAfterRow{}
+	for rows.Next() {
+		var i StoredFilesAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StorageKey,
+			&i.Path,
+			&i.Home,
+			&i.Versions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const trashOfOwner = `-- name: TrashOfOwner :many
 SELECT id, is_dir FROM trash_items WHERE owner_key = $1
 `
@@ -510,21 +643,23 @@ func (q *Queries) TrashOfOwner(ctx context.Context, ownerKey string) ([]TrashOfO
 
 const updateCryptMetadata = `-- name: UpdateCryptMetadata :one
 WITH upd AS (
-    UPDATE crypt_metadata SET counter = $1, envelope = $2, updated_by = $3, updated_at = now()
-    WHERE crypt_metadata.entry_id = $4 AND crypt_metadata.counter = $1::bigint - 1
+    UPDATE crypt_metadata SET counter = $1, envelope = $2, updated_by = $3,
+        signer_public = $4, updated_at = now()
+    WHERE crypt_metadata.entry_id = $5 AND crypt_metadata.counter = $1::bigint - 1
     RETURNING crypt_metadata.entry_id
 ), gone AS (
-    DELETE FROM e2ee_links WHERE folder_id IN (SELECT upd.entry_id FROM upd) AND gen < $5::bigint
+    DELETE FROM e2ee_links WHERE folder_id IN (SELECT upd.entry_id FROM upd) AND gen < $6::bigint
 )
 SELECT count(*) FROM upd
 `
 
 type UpdateCryptMetadataParams struct {
-	Counter   int64
-	Envelope  []byte
-	UpdatedBy *int64
-	Folder    int64
-	Gen       int64
+	Counter      int64
+	Envelope     []byte
+	UpdatedBy    *int64
+	SignerPublic []byte
+	Folder       int64
+	Gen          int64
 }
 
 // Only the next counter replaces the stored one (the count of rows
@@ -537,6 +672,7 @@ func (q *Queries) UpdateCryptMetadata(ctx context.Context, arg UpdateCryptMetada
 		arg.Counter,
 		arg.Envelope,
 		arg.UpdatedBy,
+		arg.SignerPublic,
 		arg.Folder,
 		arg.Gen,
 	)

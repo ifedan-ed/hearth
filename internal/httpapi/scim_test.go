@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
+	"sync"
 	"testing"
 
 	"hearth/internal/audit"
+	"hearth/internal/scim"
 	"hearth/internal/users"
 )
 
@@ -158,6 +162,95 @@ func TestSCIM(t *testing.T) {
 	// Switched off again: the token stops working.
 	must(t, admin.do("PUT", "/api/v1/admin/scim", map[string]any{"enabled": false}), 204)
 	must(t, dir.do(t, "GET", "/Users", nil), 401)
+}
+
+// TestSCIMGroupsSideBySide: changes of several groups sent together, as a
+// directory does, all hold: none takes another's back.
+func TestSCIMGroupsSideBySide(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	name := "ada"
+	ada, err := e.app.SCIM.CreateUser(ctx, scim.UserChange{UserName: &name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in, out []int64
+	for i := range 6 {
+		g, err := e.app.SCIM.CreateGroup(ctx, "In "+itoa(int64(i)), "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in = append(in, g.ID)
+		g, err = e.app.SCIM.CreateGroup(ctx, "Out "+itoa(int64(i)), "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, g.ID)
+	}
+	for range 5 {
+		for i := range in {
+			if err := errors.Join(e.app.SCIM.Members(ctx, in[i], nil, []int64{ada.ID}), e.app.SCIM.Members(ctx, out[i], []int64{ada.ID}, nil)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		errs := make([]error, 2*len(in))
+		var wg sync.WaitGroup
+		for i := range in {
+			wg.Add(2)
+			go func() { defer wg.Done(); errs[2*i] = e.app.SCIM.Members(ctx, in[i], []int64{ada.ID}, nil) }()
+			go func() { defer wg.Done(); errs[2*i+1] = e.app.SCIM.Members(ctx, out[i], nil, []int64{ada.ID}) }()
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatal(err)
+		}
+		u := mustUser(t, e, "ada")
+		if len(u.Groups) != len(in) {
+			t.Fatalf("groups after changes side by side: %+v", u.Groups)
+		}
+		for _, g := range u.Groups {
+			if !slices.Contains(in, g.ID) {
+				t.Fatalf("a removed group came back: %+v", u.Groups)
+			}
+		}
+	}
+}
+
+// TestSCIMOddRequests: a filter with an empty value finds nobody, a PATCH
+// with an operation that is none is refused and changes nothing, and the
+// whole name and the primary of several addresses are taken as sent.
+func TestSCIMOddRequests(t *testing.T) {
+	e := newEnv(t)
+	e.user("boss", true, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	must(t, admin.do("PUT", "/api/v1/admin/scim", map[string]any{"enabled": true}), 204)
+	dir := scimClient{e: e, token: must(t, admin.do("POST", "/api/v1/admin/scim/token", nil), 200).body["token"].(string)}
+	ada := must(t, dir.do(t, "POST", "/Users", map[string]any{"userName": "ada", "displayName": "A"}), 201).body["id"].(string)
+	group := must(t, dir.do(t, "POST", "/Groups", map[string]any{"displayName": "Ward 4", "members": []any{map[string]any{"value": ada}}}), 201).body["id"].(string)
+
+	for _, path := range []string{"/Users?filter=" + url.QueryEscape(`externalId eq ""`), "/Users?filter=" + url.QueryEscape(`userName eq ""`),
+		"/Groups?filter=" + url.QueryEscape(`displayName eq ""`), "/Groups?filter=" + url.QueryEscape(`externalId eq ""`)} {
+		if r := must(t, dir.do(t, "GET", path, nil), 200); r.body["totalResults"] != float64(0) || len(r.body["Resources"].([]any)) != 0 {
+			t.Fatalf("%s: %s", path, r.raw)
+		}
+	}
+	op := func(op, path string, value any) map[string]any {
+		return map[string]any{"Operations": []any{map[string]any{"op": op, "path": path, "value": value}}}
+	}
+	must(t, dir.do(t, "PATCH", "/Groups/"+group, op("ad", "members", []any{})), 400)
+	if r := must(t, dir.do(t, "GET", "/Groups/"+group, nil), 200); len(r.body["members"].([]any)) != 1 {
+		t.Fatalf("a misspelt operation emptied the group: %s", r.raw)
+	}
+	r := must(t, dir.do(t, "PATCH", "/Users/"+ada, op("replace", "name", map[string]any{"givenName": "Ada", "familyName": "Obi"})), 200)
+	if r.body["displayName"] != "Ada Obi" {
+		t.Fatalf("the whole name: %s", r.raw)
+	}
+	must(t, dir.do(t, "PATCH", "/Users/"+ada, op("replace", "emails", []any{map[string]any{"value": "home@hospital.org"},
+		map[string]any{"value": "ada@hospital.org", "primary": true}})), 200)
+	if u := mustUser(t, e, "ada"); u.Email != "ada@hospital.org" {
+		t.Fatalf("address %s, not the primary one", u.Email)
+	}
 }
 
 // TestSCIMLeavesAdminsAlone: an account the directory made and that is an

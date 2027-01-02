@@ -19,7 +19,7 @@ const choices = [
 
 // target names the library or the list, as the alerts API takes it.
 export function AlertButton({ space, target }: { space: number; target: { libraryId: number } | { listId: number } }) {
-  const { data, reload } = useData(() => api<{ alerts: Alert[] }>('GET', `/spaces/${space}/alerts`), [space])
+  const { data, error, reload } = useData(() => api<{ alerts: Alert[] }>('GET', `/spaces/${space}/alerts`), [space])
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const current = data?.alerts.find((a) => ('libraryId' in target ? a.libraryId === target.libraryId : a.listId === target.listId))?.frequency ?? ''
   const set = useAction(async (frequency: string) => {
@@ -31,14 +31,14 @@ export function AlertButton({ space, target }: { space: number; target: { librar
   return (
     <>
       <button type="button" className="icon-btn" aria-label={label} title={label} aria-haspopup="menu" aria-pressed={current !== ''}
-        disabled={!data || set.busy}
+        disabled={(!data && !error) || set.busy}
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.right - 220, y: r.bottom + 4 }) }}>
         <Icon name="bell" filled={current !== ''} />
       </button>
       <ErrorText error={set.error} />
       {at && (
         <RowMenu at={at} close={() => setAt(null)}
-          actions={choices.map((c) => ({ label: c.label, checked: current === c.frequency, run: () => void set.run(c.frequency) }))} />
+          actions={choices.map((c) => ({ label: c.label, checked: !!data && current === c.frequency, run: () => void set.run(c.frequency) }))} />
       )}
     </>
   )

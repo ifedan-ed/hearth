@@ -111,9 +111,12 @@ export function linesOf(d: Day): Line[] {
 }
 
 // parsePeople reads people typed or pasted, one a line: a name and an
-// address in either order, between commas, semicolons, tabs or <>.
+// address in either order, between commas, semicolons, tabs or <>; before
+// <address>, as mail programs write it, the whole is the name.
 export function parsePeople(text: string): Named[] {
   return text.split('\n').flatMap((line) => {
+    const mail = /^\s*"?([^<"]*[^<"\s,])"?[\s,]*<\s*([^<>\s]+@[^<>\s]+)\s*>[\s,;]*$/.exec(line)
+    if (mail) return [{ name: mail[1], email: mail[2] }]
     const parts = line.split(/[,;\t<>]/).map((p) => p.trim()).filter(Boolean)
     const email = parts.find((p) => p.includes('@')) ?? ''
     const name = parts.find((p) => p !== email) ?? email.split('@')[0]
@@ -125,7 +128,7 @@ export function parsePeople(text: string): Named[] {
 // else brought into an interview makes it another one, with a call of its own.
 export const keyOf = (it: MyItem) => `${it.id} ${it.with.join()}`
 
-export const writePeople = (people: Named[]) => people.map((p) => (p.email ? `${p.name}, ${p.email}` : p.name)).join('\n')
+export const writePeople = (people: Named[]) => people.map((p) => (p.email ? p.name.includes(',') ? `${p.name} <${p.email}>` : `${p.name}, ${p.email}` : p.name)).join('\n')
 
 // Standing is where one of a person's own things stands at a time.
 export type Standing = 'past' | 'open' | 'soon' | 'later'

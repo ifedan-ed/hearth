@@ -33,11 +33,7 @@ func (c *Client) WorksByTitle(ctx context.Context, title string) ([]Work, error)
 	}
 	q := url.Values{"filter": {"title.search:" + words}, "per-page": {"10"},
 		"select": {"doi,title,publication_year,type,authorships"}, "api_key": {c.cfg.OpenAlexKey}}
-	body, err := c.get(ctx, call{service: "OpenAlex", url: c.cfg.OpenAlexURL + "/works?" + q.Encode(), limiter: c.oaLimit, cacheFor: recordFor})
-	if err != nil {
-		return nil, err
-	}
-	return OpenAlexWorks(body)
+	return read(ctx, c, call{service: "OpenAlex", url: c.cfg.OpenAlexURL + "/works?" + q.Encode(), limiter: c.oaLimit, cacheFor: recordFor}, OpenAlexWorks)
 }
 
 // titleWords is a title as words only: OpenAlex's filter syntax gives

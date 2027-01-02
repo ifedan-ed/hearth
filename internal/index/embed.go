@@ -160,7 +160,8 @@ func (s *Service) runEmbed(ctx context.Context, _ json.RawMessage) (err error) {
 			return err
 		}
 		for _, r := range rows {
-			if err := s.q.SetIndexDocVectors(ctx, store.SetIndexDocVectorsParams{ID: r.ID, VecModel: emb.Model(), Hash: r.Hash, Pages: set.EmbedPages}); err != nil {
+			if err := s.q.IndexDocEmbedded(ctx, store.IndexDocEmbeddedParams{ID: r.ID, VecModel: emb.Model(), Hash: r.Hash,
+				Scope: r.Scope, Dirs: nonNil(r.Dirs), Pages: set.EmbedPages}); err != nil {
 				return err
 			}
 		}

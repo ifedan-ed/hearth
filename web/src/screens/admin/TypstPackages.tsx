@@ -77,13 +77,17 @@ export function TypstPackages() {
 // SharedFonts are the fonts for everyone (internal/typst shared.go): every
 // document's preview and export can use them, after the bundled set.
 function SharedFonts() {
-  const { data, reload } = useData(() => api<{ shared: string[] }>('GET', '/typst/fonts'))
+  const { data, error, reload } = useData(() => api<{ shared: string[] }>('GET', '/typst/fonts'))
   const input = useRef<HTMLInputElement>(null)
   const add = useAction(async (files: FileList | null) => {
-    for (const f of Array.from(files ?? [])) {
-      await api('PUT', `/admin/typst/fonts/${encodeURIComponent(f.name)}`, undefined, { raw: f, type: 'application/octet-stream' })
+    try {
+      for (const f of Array.from(files ?? [])) {
+        await api('PUT', `/admin/typst/fonts/${encodeURIComponent(f.name)}`, undefined, { raw: f, type: 'application/octet-stream' })
+      }
+    } finally {
+      // Those before one refused are stored.
+      await reload()
     }
-    await reload()
   })
   const remove = useAction(async (name: string) => {
     if (!(await ask(`Remove ${name}?`, 'Remove'))) return
@@ -101,7 +105,7 @@ function SharedFonts() {
           </li>
         ))}
       </ul>
-      <ErrorText error={add.error ?? remove.error} />
+      <ErrorText error={add.error ?? remove.error ?? error} />
       <div className="actions">
         <Button icon="upload" busy={add.busy} onClick={() => input.current?.click()}>Add fonts</Button>
         <input ref={input} type="file" accept=".ttf,.otf,.ttc,.otc" multiple hidden onChange={(e) => { void add.run(e.target.files); e.target.value = '' }} />

@@ -222,6 +222,13 @@ func TestImportReplaces(t *testing.T) {
 	if r, _ := s.Lookup(ctx, "casa", "es", "en"); !slices.Equal(tr(r), []string{"dwelling"}) {
 		t.Errorf("casa after a failed import: %q", tr(r))
 	}
+	// Another language's file: refused, the second edition kept.
+	if _, err := s.Import(ctx, SourceWiktionaryES, "2026-third", strings.NewReader(strings.ReplaceAll(small, `"es"`, `"fr"`))); err == nil {
+		t.Fatal("the French file taken for Spanish")
+	}
+	if r, _ := s.Lookup(ctx, "casa", "es", "en"); !slices.Equal(tr(r), []string{"dwelling"}) {
+		t.Errorf("casa after another language's file: %q", tr(r))
+	}
 	srcs, _ := s.Sources(ctx)
 	if i := slices.IndexFunc(srcs, func(x Dictionary) bool { return x.Source == SourceWiktionaryES }); srcs[i].Version != "2026-second" {
 		t.Errorf("version after a failed import: %+v", srcs[i])

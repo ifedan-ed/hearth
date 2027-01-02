@@ -100,10 +100,12 @@ export function PersonHover({ person, children }: { person: Person | (() => Prom
   useEffect(() => () => clearTimeout(timer.current), [])
   const show = () => {
     clearTimeout(timer.current)
-    timer.current = setTimeout(async () => {
+    const mine: ReturnType<typeof setTimeout> = setTimeout(async () => {
       if (!p && typeof person === 'function') setP(await person().catch(() => null))
-      setOpen(true)
+      // Left meanwhile, it stays closed.
+      if (timer.current === mine) setOpen(true)
     }, 350)
+    timer.current = mine
   }
   const hide = () => {
     clearTimeout(timer.current)
@@ -117,7 +119,7 @@ export function PersonHover({ person, children }: { person: Person | (() => Prom
   )
 }
 
-type Found = { book: number; uri: string; etag: string; fn: string; email?: string; phone?: string; org?: string; hasPhoto: boolean }
+type Found = { book: number; uri: string; etag: string; fn: string; email?: string; also?: string; phone?: string; org?: string; hasPhoto: boolean }
 const cache = new Map<string, Promise<Person | null>>()
 
 // lookupPerson finds a contact by email address in the person's address
@@ -127,9 +129,12 @@ export function lookupPerson(email: string): Promise<Person | null> {
   if (!offered('contacts')) return Promise.resolve(null)
   if (!cache.has(key)) {
     cache.set(key, api<{ contacts: Found[] | null }>('GET', '/contacts?q=' + encodeURIComponent(key)).then((r) => {
-      const c = (r.contacts ?? []).find((x) => x.email?.toLowerCase() === key) ?? r.contacts?.[0]
+      const c = (r.contacts ?? []).find((x) => x.email?.toLowerCase() === key) ?? r.contacts?.find((x) => x.also?.toLowerCase().split(' ').includes(key))
       return c ? personOf(c) : null
-    }, () => null))
+    }, () => {
+      cache.delete(key)
+      return null
+    }))
   }
   return cache.get(key)!
 }

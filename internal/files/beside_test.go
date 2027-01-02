@@ -109,6 +109,28 @@ func TestWatchBesideIsBounded(t *testing.T) {
 	body.wait()
 }
 
+// TestWatchBesideReadLate: a store that answered early may leave its
+// transport waiting in Read; the bytes that come after wait are refused,
+// and nothing panics.
+func TestWatchBesideReadLate(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	seen := &bytes.Buffer{}
+	body := watch(pr, seen, -1)
+	late := make(chan error, 1)
+	go func() {
+		_, err := body.Read(make([]byte, 10))
+		late <- err
+	}()
+	body.wait()
+	if _, err := pw.Write([]byte("late")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-late; err == nil || seen.Len() != 0 {
+		t.Fatalf("a read after the end: %v, watched %q", err, seen)
+	}
+}
+
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

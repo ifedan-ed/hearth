@@ -163,7 +163,7 @@ func (r *run) unrepeat(ctx context.Context, system string) {
 			}
 			r.update(func(s *State) {
 				sl := s.Slides[d.n-1]
-				sl.Spec, sl.Calls = &slide, sl.Calls+1
+				sl.Spec, sl.Calls, sl.Trimmed = &slide, sl.Calls+1, false // whole again
 				s.Slides[d.n-1] = sl
 			})
 		}()

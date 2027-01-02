@@ -32,7 +32,8 @@ When the vault is locked, Passwords shows Unlock with Hearth's sign-in
 
 The vault locks again when you select Lock at the foot of the
 navigation, when you close or reload the tab, and after the time without
-use set in Passwords settings > Lock after.
+use set in Passwords settings > Lock after. Time the computer was asleep
+counts too.
 
 > Note: Unlock with Hearth's sign-in keeps the vault key sealed on the
 > server with Hearth's own key, so whoever runs the server could open
@@ -120,7 +121,7 @@ items in its collections.
    added; others show as Waiting.
 3. For each member, choose a Role (Owner, Admin, Manager or User) and
    the Collections they may use, with Can edit, Can view, or Can view,
-   not passwords.
+   not passwords. With the last, hidden fields stay hidden too.
 4. To share an item, open it, choose Move to organisation, and pick the
    collection.
 
@@ -146,6 +147,10 @@ Bitwarden's browser extensions, with your Hearth vault.
 If two-step login is on (see below), the app also asks for a code from
 your authenticator app or your security key.
 
+If you delete your account in a Bitwarden app, the vault and everything in
+it are gone. Passwords then says that your old vault was deleted and asks
+you to set up a new one.
+
 ## Enabling two-factor for the vault
 
 Passwords settings > Two-factor has two separate choices. Both are off
@@ -160,6 +165,8 @@ until you turn them on.
   (up to five, passkeys too), or both.
 
 When you turn two-step login on, Passwords shows a Recovery code once.
+If the code could not be read, two-step login is on all the same: select
+Try again to see it.
 
 > Warning: Write the recovery code down. It is the only way into
 > Bitwarden's apps if you lose your second factor.

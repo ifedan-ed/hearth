@@ -109,7 +109,7 @@ func (s *Service) checkContent(ctx context.Context, q *store.Queries, spaceID in
 			b.Links = links
 		case "embed":
 			if !s.embeddable(b.URL) {
-				return bad("This address may not be embedded (SPACES_EMBED_HOSTS)")
+				return bad("Only pages from sites your administrator allows can be shown here")
 			}
 			if b.Height < 100 {
 				b.Height = 400

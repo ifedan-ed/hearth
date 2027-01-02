@@ -335,8 +335,12 @@ Blank, Letter, Report or CV.
 - Outline lists the headings; Fonts lists the fonts you can use; Add a
   file puts a picture or other file into the document's folder.
 - Several people can edit at once. There is no Save: Hearth writes the
-  file a moment after you stop typing, and the bar says Saved, Saving or
-  Offline. Edits made offline are sent when you are back online.
+  file a moment after you stop typing, and the bar says Saved, Saving,
+  Offline or Not saved. Edits made offline are sent when you are back
+  online; if you leave the editor before that, Hearth asks first. Not
+  saved comes with the reason: when the file could not be written (your
+  storage is full), Hearth keeps your text and tries again. A file with
+  Windows line ends gets plain ones once you change it.
 - Cite searches your References library and PubMed and inserts the
   citation. The first time, choose a library or collection and a
   citation style.

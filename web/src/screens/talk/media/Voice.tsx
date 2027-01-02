@@ -95,8 +95,21 @@ export default function VoicePlayer({ room, v }: { room: number; v: Voice }) {
   const [speed, setSpeed] = useState(0)
   const [failed, setFailed] = useState(false)
   const bars = useMemo(() => levels(v.wave), [v.wave])
-  useEffect(() => () => audio.current?.pause(), [])
+  // loading: its file is on the way; a press meanwhile is not another.
+  // live: it is still on the page.
+  const loading = useRef(false)
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+      audio.current?.pause()
+    }
+  }, [])
   const toggle = async () => {
+    if (loading.current) return
+    loading.current = true
+    setFailed(false)
     try {
       if (!audio.current) {
         // The element is made and loaded within the tap itself, before
@@ -105,7 +118,8 @@ export default function VoicePlayer({ room, v }: { room: number; v: Voice }) {
         // no longer count once the file has been fetched and opened.
         const a = new Audio()
         a.load()
-        a.playbackRate = SPEEDS[speed]
+        // Loading a source sets the speed to the default one.
+        a.defaultPlaybackRate = a.playbackRate = SPEEDS[speed]
         a.ontimeupdate = () => setAt(a.currentTime)
         a.onended = () => {
           setPlaying(false)
@@ -124,18 +138,21 @@ export default function VoicePlayer({ room, v }: { room: number; v: Voice }) {
         }
         audio.current = a
         a.src = await openSealed(room, v)
+        if (!live.current) return
       }
       if (audio.current.paused) await audio.current.play()
       else audio.current.pause()
     } catch {
       audio.current = null
       setFailed(true)
+    } finally {
+      loading.current = false
     }
   }
   const nextSpeed = () => {
     const n = (speed + 1) % SPEEDS.length
     setSpeed(n)
-    if (audio.current) audio.current.playbackRate = SPEEDS[n]
+    if (audio.current) audio.current.defaultPlaybackRate = audio.current.playbackRate = SPEEDS[n]
   }
   const done = v.dur > 0 ? at / v.dur : 0
   return (

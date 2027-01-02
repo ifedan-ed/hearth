@@ -10,11 +10,12 @@
 // reason until they are tried again or put away. The mail
 // server's own console, for everything else, opens from a button here
 // with the admin's Hearth sign-in: no second one.
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { api, ApiError, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Icon } from '../../../ui/icons'
-import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../../ui/ui'
+import { Copy, copyText } from '../../../ui/copy'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../../ui/ui'
 import { NotNow } from '../../../ui/waiting'
 import type { Contents, Domain, Overview } from './parts'
 
@@ -101,6 +102,8 @@ function DomainDialog({ domain, providers, onClose, onChanged }: {
   // The removal's question, with the records as the server has them now.
   const [removing, setRemoving] = useState<Schemas['HostedRecords'] | null>(null)
   const [enabled, setEnabled] = useState<boolean | null>(null)
+  // Removed, its dialog goes without close(): the next domain is as it is.
+  useEffect(() => setEnabled(null), [domain?.id])
   const dnsId = useId()
   const act = useAction(async (fn: () => Promise<void>) => fn())
   if (!domain) return <Dialog open={false} title="" onClose={onClose}>{null}</Dialog>
@@ -381,7 +384,7 @@ function CopyZone({ zone }: { zone: string }) {
   const [done, setDone] = useState(false)
   return (
     <Button icon={done ? 'check' : 'copy'} onClick={async () => {
-      await navigator.clipboard?.writeText(zone).catch(() => {})
+      if (!(await copyText(zone))) return
       setDone(true)
       setTimeout(() => setDone(false), 1500)
     }}>{done ? 'Copied' : 'Copy zone file'}</Button>

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hearth/internal/llm"
+	"hearth/internal/slides/layout"
 	"hearth/internal/slides/prompt"
 	"hearth/internal/slides/spec"
 )
@@ -98,6 +99,10 @@ func Revise(ctx context.Context, model Model, job Job, st State, c Change) (Stat
 			// kind has none.
 			line.Picture, old.Picture, old.Image = nil, "", nil
 		}
+		if at == 1 && slide.Kind == spec.KindTitle {
+			// The title slide names the presentation.
+			st.Title, st.Subtitle = slide.Title, slide.Subtitle
+		}
 		st.Outline[at-1] = line
 		st.Slides[at-1] = Slide{Spec: &slide, Calls: calls, Picture: old.Picture, Image: old.Image}
 		return st, nil
@@ -111,6 +116,11 @@ func Revise(ctx context.Context, model Model, job Job, st State, c Change) (Stat
 		case s.Kind == spec.KindBullets && len(s.Bullets) <= 4:
 			// A few bullets take a picture beside them.
 			s.Kind = spec.KindPicture
+			deck := r.layoutDeck(st.Outline, n)
+			deck.Slides[n-1] = geometry(s)
+			if _, fit := layout.Slide(deck, n-1, job.Look); len(fit) > 0 {
+				return st, fmt.Errorf("there is no room for a picture beside the slide's text; write the slide again shorter first: %s", fit[0])
+			}
 		default:
 			return st, fmt.Errorf("slide %d is a %s slide, which has no room for a picture; write it again as a picture slide first", n, s.Kind)
 		}
@@ -154,9 +164,9 @@ func (r *run) rewrite(ctx context.Context, n int, request string) (spec.Slide, i
 		current = string(raw)
 	}
 	// The kind is the model's to choose, unless the slide shows a picture
-	// it keeps.
+	// it keeps or is the title slide.
 	line := outline[n-1]
-	if line.Kind != spec.KindPicture {
+	if line.Kind != spec.KindPicture && line.Kind != spec.KindTitle {
 		outline[n-1].Kind = ""
 	}
 	// The other written slides, which the new one may not repeat.
@@ -179,6 +189,9 @@ func (r *run) rewrite(ctx context.Context, n int, request string) (spec.Slide, i
 		}
 		var slide spec.Slide
 		slide, problems = r.judge(ctx, resp.Message.Content, n, outline)
+		if line.Kind == spec.KindTitle && len(problems) == 0 && slide.Kind != line.Kind {
+			problems = []string{fmt.Sprintf("slide %d is the title slide and must stay of kind %s; it is %s", n, line.Kind, slide.Kind)}
+		}
 		if len(problems) == 0 {
 			// A slide that fits but says what another slide says is sent
 			// back with the point and its slide (a timeline redone from

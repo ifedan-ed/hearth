@@ -26,7 +26,9 @@ func mirror(t *testing.T, reg *typstpkgtest.Registry) *typstpkg.Service {
 	return s
 }
 
-func spec(name, version string) typstpkg.Spec { return typstpkg.Spec{Namespace: "preview", Name: name, Version: version} }
+func spec(name, version string) typstpkg.Spec {
+	return typstpkg.Spec{Namespace: "preview", Name: name, Version: version}
+}
 
 // A version is fetched once, with what it imports, unpacked where typst
 // reads packages, and served with its checksum checked; a version the
@@ -71,6 +73,27 @@ func TestMirrorFetchesOnceWithDependencies(t *testing.T) {
 	list, _ := m.List(ctx)
 	if len(list) != 2 {
 		t.Fatalf("list %v", list)
+	}
+}
+
+// A version a package only mentions, or one that cannot be fetched, does
+// not keep the package itself, or its other imports, from being used.
+func TestMirrorWithoutEveryDependency(t *testing.T) {
+	ctx := context.Background()
+	reg := typstpkgtest.New(t)
+	reg.Add("base", "1.0.0", typstpkgtest.Manifest("base", "1.0.0", "lib.typ"), E{Name: "lib.typ", Body: "x"})
+	reg.Add("broken", "1.0.0", E{Name: "../out.typ", Body: "x"})
+	reg.Add("top", "1.0.0", typstpkgtest.Manifest("top", "1.0.0", "lib.typ"),
+		E{Name: "lib.typ", Body: "// like @preview/nowhere:9.9.9\n#import \"@preview/broken:1.0.0\"\n#import \"@preview/base:1.0.0\""})
+	m := mirror(t, reg)
+	if _, err := m.Archive(ctx, spec("top", "1.0.0"), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Archive(ctx, spec("base", "1.0.0"), false); err != nil {
+		t.Fatal("the import after the missing ones:", err)
+	}
+	if err := m.Ensure(ctx, spec("broken", "1.0.0")); err == nil {
+		t.Fatal("the version asked for is broken, and was taken")
 	}
 }
 

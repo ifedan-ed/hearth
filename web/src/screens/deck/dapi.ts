@@ -82,7 +82,11 @@ export const dapi = {
   updateCard: (card: number, e: CardEdit) => api<Card>('PATCH', `/deck/cards/${card}`, e),
   setLabels: (card: number, labels: number[]) => api<Card>('PUT', `/deck/cards/${card}/labels`, { labels }),
   setAssignees: (card: number, assignees: Subject[]) => api<Card>('PUT', `/deck/cards/${card}/assignees`, { assignees }),
-  moveCard: async (card: number, stackId: number, after: number) => (await api<Schemas['DeckCardsOutBody']>('POST', `/deck/cards/${card}/move`, { stackId, after })).cards ?? [],
+  // leftOff: attachments another board does not get (who added them cannot open it).
+  moveCard: async (card: number, stackId: number, after: number) => {
+    const r = await api<Schemas['DeckCardsOutBody']>('POST', `/deck/cards/${card}/move`, { stackId, after })
+    return { cards: r.cards ?? [], leftOff: r.leftOff ?? 0 }
+  },
   deleteCard: (card: number) => api('DELETE', `/deck/cards/${card}`),
   restoreCard: (card: number) => api<Card>('POST', `/deck/cards/${card}/restore`),
   cardActivity: async (card: number) => (await api<Schemas['DeckActivityOutBody']>('GET', `/deck/cards/${card}/activity`)).activity ?? [],
@@ -132,16 +136,41 @@ export function checklist(text: string): { done: number; total: number } {
   return { done, total }
 }
 
-// toggleItem ticks or unticks the n-th checkbox of a description.
-export function toggleItem(text: string, n: number): string {
-  let i = -1
-  return text.split('\n').map((line) => {
-    const m = /^(\s*[-*+]\s+\[)([ xX])(\]\s)/.exec(line)
-    if (!m) return line
-    i++
-    if (i !== n) return line
-    return m[1] + (m[2] === ' ' ? 'x' : ' ') + m[3] + line.slice(m[0].length)
-  }).join('\n')
+// tickItem is the ticking (or unticking) of the n-th checkbox of a
+// description as shown, to be made on the text as it stands by then: only
+// that item changes, found by its words (and, among items of the same
+// words, its place). null when the item is no longer there.
+export function tickItem(shown: string, n: number): (now: string) => string | null {
+  const box = /^(\s*[-*+]\s+\[)([ xX])(\]\s)/
+  const items = (text: string) => text.split('\n').flatMap((line, at) => {
+    const m = box.exec(line)
+    return m ? [{ at, words: line.slice(m[0].length), done: m[2] !== ' ' }] : []
+  })
+  const all = items(shown)
+  const it = all[n]
+  const nth = all.slice(0, n).filter((x) => x.words === it.words).length
+  return (now) => {
+    const there = items(now).filter((x) => x.words === it.words)[nth]
+    return there ? now.split('\n').map((line, i) => (i === there.at ? line.replace(box, `$1${it.done ? ' ' : 'x'}$3`) : line)).join('\n') : null
+  }
+}
+
+// describe changes a card's description without writing over what others
+// wrote: `change` gives the new text from the text now there, or null when
+// it cannot be made on that text. The server refuses a card changed since
+// the version sent; the change is then made on the card as it is now (any
+// change to a card, a label too, gives it a new version).
+export async function describe(card: Card, change: (now: string) => string | null, to: Pick<typeof dapi, 'card' | 'updateCard'> = dapi): Promise<Card> {
+  for (let tries = 1; ; tries++) {
+    const description = change(card.description)
+    if (description === null) throw new ApiError(409, 'changed', 'The description was changed meanwhile')
+    try {
+      return await to.updateCard(card.id, { description, version: card.version })
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'changed') || tries === 5) throw e
+      card = await to.card(card.id)
+    }
+  }
 }
 
 // dueState says how a due date stands: overdue (red), due within a day

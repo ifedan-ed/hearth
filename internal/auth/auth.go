@@ -81,13 +81,14 @@ type Service struct {
 	origin string
 	// ways reads the admins' sign-in settings (SetSigninSettings; nil:
 	// the defaults); mails holds back the mail strangers can cause
-	// (sendlimit.go); later sends a reset's mail after its answer.
+	// (sendlimit.go); later sends a reset's or a code's mail after its
+	// answer.
 	ways  func(ctx context.Context) (signinways.Ways, error)
 	mails *mailGate
-	// appStarts and passkeyStarts bound what a signed-out stranger may
-	// begin (startlimit.go).
-	appStarts, passkeyStarts *startGate
-	later                    hmail.Later
+	// appStarts, passkeyStarts, grantStarts and flowStarts bound what a
+	// signed-out stranger may begin (startlimit.go).
+	appStarts, passkeyStarts, grantStarts, flowStarts *startGate
+	later                                             hmail.Later
 	// ssoOn says whether the organisation's identity provider is on now
 	// (SetSSO; sso.go).
 	ssoOn func(ctx context.Context) bool
@@ -155,7 +156,9 @@ func New(d Deps) (*Service, error) {
 		webauthn: wa, hub: d.Hub, notes: d.Notes, log: d.Log, confirm: d.Confirm, syncIdleDays: d.SyncIdleDays, dummyHash: dummy, origin: d.Origin,
 		mails:         newMailGate(d.KV),
 		appStarts:     newStartGate(d.KV, "app-signin", appSigninsPerNetwork, appSigninsOverall),
-		passkeyStarts: newStartGate(d.KV, "passkey-signin", passkeyStartsPerNetwork, passkeyStartsOverall)}
+		passkeyStarts: newStartGate(d.KV, "passkey-signin", passkeyStartsPerNetwork, passkeyStartsOverall),
+		grantStarts:   newStartGate(d.KV, "sync-grant", grantStartsPerNetwork, grantStartsOverall),
+		flowStarts:    newStartGate(d.KV, "login-flow", flowStartsPerNetwork, flowStartsOverall)}
 	// Sessions take an organisation's limits again after a policy changes
 	// (docs/plans/organisations.md, O3; policy.go).
 	if d.Sessions != nil { // tests of the passkey settings make none

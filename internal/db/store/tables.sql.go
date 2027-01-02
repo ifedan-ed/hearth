@@ -93,6 +93,16 @@ func (q *Queries) AllTableViews(ctx context.Context, tableID int64) ([]TblView, 
 	return items, nil
 }
 
+const cancelRowApprovals = `-- name: CancelRowApprovals :exec
+UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+WHERE target = 'item' AND purpose = 'content' AND status = 'pending' AND container_id = $1
+`
+
+func (q *Queries) CancelRowApprovals(ctx context.Context, containerID int64) error {
+	_, err := q.db.Exec(ctx, cancelRowApprovals, containerID)
+	return err
+}
+
 const clearDefaultTableView = `-- name: ClearDefaultTableView :exec
 UPDATE tbl_views SET is_default = false WHERE table_id = $1 AND id <> $2 AND owner_id IS NULL
 `
@@ -391,7 +401,8 @@ func (q *Queries) DeleteTableView(ctx context.Context, id int64) error {
 }
 
 const dropRowValue = `-- name: DropRowValue :exec
-UPDATE tbl_rows SET data = data - $2::text WHERE table_id = $1 AND data ? $2::text
+UPDATE tbl_rows SET data = data - $2::text, approved_values = approved_values - $2::text
+WHERE table_id = $1 AND (data ? $2::text OR approved_values ? $2::text)
 `
 
 type DropRowValueParams struct {
@@ -402,6 +413,17 @@ type DropRowValueParams struct {
 // A deleted column's values leave every row.
 func (q *Queries) DropRowValue(ctx context.Context, arg DropRowValueParams) error {
 	_, err := q.db.Exec(ctx, dropRowValue, arg.TableID, arg.Key)
+	return err
+}
+
+const forgetRowApprovals = `-- name: ForgetRowApprovals :exec
+UPDATE tbl_rows SET approval = NULL, approved_values = NULL WHERE table_id = $1 AND approval <> 'approved'
+`
+
+// Content approval switched on or off: what people see now stays what
+// they see, and nothing waits for a decision (as for a library).
+func (q *Queries) ForgetRowApprovals(ctx context.Context, tableID int64) error {
+	_, err := q.db.Exec(ctx, forgetRowApprovals, tableID)
 	return err
 }
 
@@ -858,8 +880,10 @@ func (q *Queries) ReadableTables(ctx context.Context, arg ReadableTablesParams) 
 }
 
 const rowTitles = `-- name: RowTitles :many
-SELECT id, COALESCE(data ->> $1::text, '')::text AS title FROM tbl_rows
-WHERE table_id = $2::bigint AND id = ANY($3::bigint[])
+SELECT r.id, COALESCE(CASE WHEN t.content_approval AND r.approval <> 'approved' AND r.approved_values IS NOT NULL
+                          THEN r.approved_values ELSE r.data END ->> $1::text, '')::text AS title
+FROM tbl_rows r JOIN tbl_tables t ON t.id = r.table_id
+WHERE r.table_id = $2::bigint AND r.id = ANY($3::bigint[])
 `
 
 type RowTitlesParams struct {
@@ -874,7 +898,8 @@ type RowTitlesRow struct {
 }
 
 // The values of one column of some rows of a table: a lookup column's
-// titles.
+// titles. They are shown to everyone who reads the other table, so a
+// change that waits for approval is not in them.
 func (q *Queries) RowTitles(ctx context.Context, arg RowTitlesParams) ([]RowTitlesRow, error) {
 	rows, err := q.db.Query(ctx, rowTitles, arg.Key, arg.TableID, arg.Ids)
 	if err != nil {
@@ -933,6 +958,39 @@ func (q *Queries) RowVersions(ctx context.Context, rowID int64) ([]RowVersionsRo
 	return items, nil
 }
 
+const rowsAsked = `-- name: RowsAsked :many
+SELECT target_id FROM space_approvals
+WHERE target = 'item' AND purpose = 'content' AND status = 'pending'
+  AND container_id = $1::bigint AND target_id = ANY($2::bigint[])
+`
+
+type RowsAskedParams struct {
+	TableID int64
+	Ids     []int64
+}
+
+// Which of these rows an owner is asked to approve now: a waiting one
+// that is not among them had its request withdrawn.
+func (q *Queries) RowsAsked(ctx context.Context, arg RowsAskedParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, rowsAsked, arg.TableID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var target_id int64
+		if err := rows.Scan(&target_id); err != nil {
+			return nil, err
+		}
+		items = append(items, target_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rowsByID = `-- name: RowsByID :many
 SELECT r.id, r.table_id, r.data, r.scope_id, r.version, r.approval, r.approved_values, r.created_by, r.created_at, r.modified_by, r.modified_at, r.search_text, COALESCE(s.slug, '')::text AS space_slug, COALESCE(s.title, '')::text AS space_title
 FROM tbl_rows r JOIN tbl_tables t ON t.id = r.table_id LEFT JOIN spaces s ON s.id = t.space_id
@@ -983,7 +1041,8 @@ func (q *Queries) RowsByID(ctx context.Context, ids []int64) ([]RowsByIDRow, err
 }
 
 const setRowApproval = `-- name: SetRowApproval :exec
-UPDATE tbl_rows SET approval = $3, approved_values = NULL WHERE id = $1 AND table_id = $2
+UPDATE tbl_rows SET approval = $3, approved_values = CASE WHEN $3 = 'approved' THEN NULL ELSE approved_values END
+WHERE id = $1 AND table_id = $2
 `
 
 type SetRowApprovalParams struct {
@@ -992,6 +1051,8 @@ type SetRowApprovalParams struct {
 	Approval *string
 }
 
+// A decision on a row's waiting values. Rejected, readers keep the ones
+// last approved.
 func (q *Queries) SetRowApproval(ctx context.Context, arg SetRowApprovalParams) error {
 	_, err := q.db.Exec(ctx, setRowApproval, arg.ID, arg.TableID, arg.Approval)
 	return err

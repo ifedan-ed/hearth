@@ -372,7 +372,7 @@ func (s *Service) setUpHome(ctx context.Context, q *store.Queries, a access, nam
 			home, err = q.GetPage(ctx, store.GetPageParams{ID: *a.space.HomePageID, SpaceID: a.space.ID})
 		}
 		if err == nil {
-			r, err := s.saveDraft(ctx, q, a, home, home.Title, 0, c, setUpComment+name)
+			r, err := s.saveDraft(ctx, q, a, home, home.Title, nil, c, setUpComment+name)
 			if err != nil {
 				return err
 			}

@@ -1,6 +1,6 @@
 // Stable input refs run when the dialog mounts its field. Focusing again
 // during an edit must leave a hand-picked range (including the suffix) alone.
-import { splitExt } from './paths'
+import { splitExt } from './names'
 
 function selectName(input: HTMLInputElement | null, file: boolean) {
   if (!input) return

@@ -51,6 +51,7 @@ var notSealed = map[string]string{
 	"crypt_identities.sealed_private":   isEndToEnd,
 	"crypt_keys.id":                     isPublic,
 	"crypt_metadata.envelope":           isEndToEnd,
+	"crypt_metadata.signer_public":      isPublic,
 	"e2ee_links.keep":                   isEndToEnd,
 	"e2ee_links.manifest":               isEndToEnd,
 	"e2ee_links.salt":                   isPublic,

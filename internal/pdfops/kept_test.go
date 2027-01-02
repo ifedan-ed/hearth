@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"hearth/internal/fault"
+	"hearth/internal/ocrengine"
 	"hearth/internal/pdfengine"
 	"hearth/internal/pdfengine/pdftest"
 )
@@ -103,6 +105,25 @@ func TestRedactionTellsWhatItLeaves(t *testing.T) {
 		t.Errorf("a word in a field was left without a word: %v", err)
 	}
 
+	// Nor one a pattern names: the address on the page goes, the one in the
+	// field is told, never passed over. A field with nothing of the kind
+	// stops nothing.
+	wrote := "BT /F1 12 Tf 72 700 Td (Write to ann@example.org) Tj ET"
+	email := PDFRedaction{Patterns: []string{"email"}}
+	for value, stops := range map[string]bool{"sam@example.org": true, "Ms Zebra": false} {
+		in := onePage("/AcroForm<</Fields[6 0 R]/NeedAppearances true/DA(/Helv 12 Tf 0 g)/DR<</Font<</Helv 4 0 R>>>>>>", "/Annots[6 0 R]", wrote, strings.Replace(field, "Ms Zebra", value, 1))
+		_, left, err := redact(in, email)
+		if !stops {
+			if err != nil || strings.Contains(left, "ann@example.org") {
+				t.Errorf("a field without an address: %v", err)
+			}
+			continue
+		}
+		if f, ok := fault.As(err); err == nil && strings.Contains(left, value) || err != nil && (!ok || f.Code != "redaction_incomplete" || !strings.Contains(f.Message, "fields")) {
+			t.Errorf("an address in a field was left without a word: %v", err)
+		}
+	}
+
 	// A comment elsewhere that says it too, with hidden information removed.
 	comment := onePage("", "/Annots[6 0 R]", said, "<</Type/Annot/Subtype/Text/Rect[10 10 30 30]/Contents(Zebra again)/P 3 0 R>>")
 	box := PDFRedaction{Marks: []PDFMark{{Page: 1, Rect: [4]float64{60, 75, 400, 100}}}, Sanitize: true}
@@ -116,6 +137,77 @@ func TestRedactionTellsWhatItLeaves(t *testing.T) {
 	out, left, err = redact(layers, word)
 	if err != nil || strings.Contains(left, "Zebra hidden") && !strings.Contains(strings.Join(out.Warnings, " "), "hidden layers") {
 		t.Errorf("a hidden layer is not told: %v, %q", err, out.Warnings)
+	}
+}
+
+// What occurs nowhere stops neither the preview nor the removal of the
+// rest; only nothing at all to remove is refused.
+func TestWhatIsAbsentStopsNoRedaction(t *testing.T) {
+	e := limitsEngine(t)
+	ctx := context.Background()
+	in := onePage("", "", "BT /F1 12 Tf 72 700 Td (Write to ann@example.org today) Tj ET", "<<>>")
+	found, err := preview(ctx, keptJob(t, e, in), PDFRedaction{Find: []string{"today"}, Patterns: []string{"phone", "email"}})
+	if err != nil || len(found) != 3 || found[0].Count != 1 || found[1].Count != 0 || found[2].Count != 1 || !slices.Equal(found[2].Pages, []int{1}) {
+		t.Errorf("preview: %+v, %v", found, err)
+	}
+	box := []PDFMark{{Page: 1, Rect: [4]float64{60, 75, 400, 100}}}
+	for name, r := range map[string]PDFRedaction{
+		"a pattern and one that is absent": {Patterns: []string{"phone", "email"}},
+		"a box and an absent word":         {Marks: box, Find: []string{"zebra"}},
+	} {
+		j := keptJob(t, e, in)
+		_, file, err := redactJob(ctx, j, r)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if b, err := j.ReadFile(file); err != nil || strings.Contains(inside(b), "ann@example.org") {
+			t.Errorf("%s: the address is still there (%v)", name, err)
+		}
+	}
+	_, _, err = redactJob(ctx, keptJob(t, e, in), PDFRedaction{Find: []string{"zebra"}, Patterns: []string{"phone"}})
+	if f, ok := fault.As(err); !ok || f.Code != "nothing_matched" {
+		t.Errorf("nothing to remove: %v", err)
+	}
+}
+
+// halfReader cannot read the pages named, and finds nothing on the rest.
+type halfReader struct {
+	page int
+	bad  map[int]bool
+}
+
+func (*halfReader) Choose() (ocrengine.Model, string) { return ocrengine.Small, "" }
+func (*halfReader) Placed() bool                      { return true }
+func (h *halfReader) Read(_ context.Context, _ ocrengine.Model, pics []ocrengine.Picture) ([]ocrengine.Page, error) {
+	out := make([]ocrengine.Page, len(pics))
+	for i, p := range pics {
+		h.page++
+		if h.bad[h.page] {
+			out[i].Err = errors.New("unreadable")
+			continue
+		}
+		c, err := png.DecodeConfig(bytes.NewReader(p.Data))
+		if err != nil {
+			return nil, err
+		}
+		out[i].Width, out[i].Height = c.Width, c.Height
+	}
+	return out, nil
+}
+
+// Pages the reader could not read are counted apart from those without
+// text, and a run that read none has failed.
+func TestUnreadPagesAreCounted(t *testing.T) {
+	e := limitsEngine(t)
+	in := sheet(3, 300, "0 0 50 50 re f")
+	r, err := recogniseJob(context.Background(), keptJob(t, e, in), &halfReader{bad: map[int]bool{2: true}}, ocrengine.Small, true, nil)
+	if err != nil || r.pages != 2 || r.unread != 1 || r.written {
+		t.Errorf("one page of three: %+v, %v", r, err)
+	}
+	_, err = recogniseJob(context.Background(), keptJob(t, e, in), &halfReader{bad: map[int]bool{1: true, 2: true, 3: true}}, ocrengine.Small, true, nil)
+	if !errors.Is(err, errUnread) {
+		t.Errorf("no page read: %v", err)
 	}
 }
 

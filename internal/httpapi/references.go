@@ -245,7 +245,7 @@ type refPubMedIn struct {
 	Types  string `query:"types" maxLength:"500" doc:"Publication types, comma-separated (Review, Systematic Review, Meta-Analysis, Randomized Controlled Trial, ...)"`
 	Free   bool   `query:"free" doc:"Only papers with a free full text"`
 	Sort   string `query:"sort" enum:"relevance,date" default:"relevance"`
-	Offset int    `query:"offset" minimum:"0" maximum:"9800"`
+	Offset int    `query:"offset" minimum:"0" maximum:"9980"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"20"`
 }
 type refPubMedOut struct{ Body references.PubMedResults }

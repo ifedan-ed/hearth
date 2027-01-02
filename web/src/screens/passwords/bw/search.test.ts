@@ -16,7 +16,7 @@ describe('search', () => {
   const card = blankItem(CARD)
   card.id = 'card'
   card.name = 'Fake card'
-  card.card = { cardholderName: 'Zoë Example', brand: 'Visa', number: '4111', expMonth: '', expYear: '', code: '' }
+  card.card = { cardholderName: 'Zoë Example', brand: 'Visa', number: '4111111111114242', expMonth: '', expYear: '', code: '' }
   const a = login('Mail', 'ada@example.test', 'https://mail.example.test')
   const b = login('Old mail server', 'bob', 'https://imap.example.test')
   b.fields = [{ name: 'note', value: 'hiddenword', type: HIDDEN, linkedId: null }]
@@ -25,6 +25,9 @@ describe('search', () => {
     expect(search(items, 'mail').map((i) => i.id)).toEqual(['Mail', 'Old mail server'])
     expect(search(items, 'example ada').map((i) => i.id)).toEqual(['Mail'])
     expect(search(items, 'zoe visa').map((i) => i.id)).toEqual(['card'])
+    // A card by the last four digits the list shows, not by the others.
+    expect(search(items, '4242').map((i) => i.id)).toEqual(['card'])
+    expect(search(items, '4111')).toEqual([])
   })
   it('does not search passwords or hidden fields', () => {
     expect(search(items, 'secret-word')).toEqual([])

@@ -166,6 +166,7 @@ function File({ token, info, manifest }: { token: string; info: Info; manifest: 
 }
 
 function Folder({ token, info, manifest }: { token: string; info: Info; manifest: Manifest }) {
+  const [error, setError] = useState<unknown>(null)
   const [parent, setParent] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [printAt, setPrintAt] = useState<HTMLElement | null>(null)
@@ -185,6 +186,7 @@ function Folder({ token, info, manifest }: { token: string; info: Info; manifest
           ))}
         </nav>
       </div>
+      <ErrorText error={error} />
       {rows.length === 0 ? <p className="muted pub-empty">Empty</p> : (
         <ul className="list pub-list">
           {rows.map(([n, x]) => (
@@ -197,7 +199,7 @@ function Folder({ token, info, manifest }: { token: string; info: Info; manifest
                 </span>
               </button>
               {!x.dir && info.download && (
-                <button className="icon-btn" aria-label={`Download ${x.name}`} title="Download" onClick={() => void save(token, pathOf(e, n, true), x)}>
+                <button className="icon-btn" aria-label={`Download ${x.name}`} title="Download" onClick={() => { setError(null); save(token, pathOf(e, n, true), x).catch((err) => setError(new ApiError(0, 'elink', faultOf(err).message))) }}>
                   <Icon name="download" />
                 </button>
               )}

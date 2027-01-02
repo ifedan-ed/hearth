@@ -204,6 +204,9 @@ export class ChatStore {
     this.set({ loading: false, failed: message(why, 'The chat could not be opened') })
   }
 
+  // stuck: the thread as it was when its older turns could not be
+  // fetched: only a scroll asks for them again, until it changes.
+  stuck: Thread | null = null
   /** older fetches the turns above the first one shown. */
   async loadOlder() {
     const t = this.s.thread
@@ -213,9 +216,15 @@ export class ChatStore {
     try {
       const w = { turns: OLDER, before: t.turns[0].key }
       const c = await (this.shared ? capi.shared(this.shared, w) : capi.chat(t.info.id, w))
-      if (n === this.opened) this.set({ thread: withOlder(this.s.thread, c), older: false })
+      if (n !== this.opened) return
+      const { thread: had, live } = this.s
+      const thread = withOlder(had, c)
+      // The turn being written keeps its place, below those put in front.
+      this.set({ thread, older: false, live: live && { ...live, cut: live.cut + thread.turns.length - had.turns.length } })
     } catch (e) {
-      if (n === this.opened) this.set({ older: false, error: message(e, 'Older messages could not be loaded') })
+      if (n !== this.opened) return
+      this.stuck = this.s.thread
+      this.set({ older: false, error: this.s.error || message(e, 'Older messages could not be loaded') })
     }
   }
 
@@ -278,6 +287,13 @@ export class ChatStore {
   }
 
   private async stream(path: string, body: unknown, live: Live, seen = 0): Promise<string> {
+    // An answer is being written here (an edit box left open meanwhile):
+    // it goes on, and what was asked stays where it was typed.
+    if (this.s.live && !this.s.live.done) {
+      const error = 'This chat is still answering; wait for it to finish'
+      this.set({ error })
+      return error
+    }
     // The hold-back, if the idle fetch has not brought it yet.
     void loadStream()
     const ctl = new AbortController()
@@ -338,7 +354,7 @@ export class ChatStore {
     } finally {
       if (this.abort === ctl) this.abort = null
     }
-    if (n === this.opened) await this.finish(live.cut, dropped, moved)
+    if (n === this.opened) await this.finish(dropped, moved)
     return ''
   }
 
@@ -348,7 +364,7 @@ export class ChatStore {
   // the turn may still be running on the server: the chat is read again
   // every WAIT ms while it is busy, for up to DROPPED_FOR ms, and the
   // drop's reason is shown only if the chat cannot be read at all.
-  private async finish(cut: number, dropped = '', moved = false) {
+  private async finish(dropped = '', moved = false) {
     const id = this.id
     const n = this.opened
     if (!id) {
@@ -365,7 +381,7 @@ export class ChatStore {
         tail = await capi.chat(id, w)
       }
       if (n !== this.opened) return
-      const error = this.s.live?.error ?? ''
+      const { cut, error } = this.s.live!
       this.set({ thread: moved ? fromChat(tail) : settle(this.s.thread, cut, tail), live: null, error })
     } catch (e) {
       if (n === this.opened) this.set({ live: this.s.live && { ...this.s.live, done: true, reveal: undefined }, thread: { ...this.s.thread, busy: false }, error: dropped || message(e, 'The chat could not be updated') })

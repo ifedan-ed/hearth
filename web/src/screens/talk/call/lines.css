@@ -1,0 +1,9 @@
+/* A call's line (lines.tsx), and the strip of a call going on. */
+.talk-call-line .talk-call-time { margin-left: 4px; }
+.talk-call-line.missed { color: var(--danger); }
+.talk-call-strip {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border);
+  background: var(--surface-2); min-height: 52px; box-sizing: border-box;
+}
+.talk-call-people { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.talk-call-count { margin-left: 4px; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

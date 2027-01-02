@@ -123,7 +123,7 @@ func (s *Service) tableAccess(a access, t store.TblTable) tables.Access {
 		}
 	}
 	return tables.Access{Actor: tables.Actor(a.actor), Level: a.at(t.ScopeID), RowScopes: rowScopes,
-		RowLevel: func(scope int64) acl.Level { return a.levels[scope] }, Hooks: listHooks{s: s, a: a}}
+		RowLevel: func(scope int64) acl.Level { return a.levels[scope] }, Hooks: listHooks{s: s, a: a, hearers: map[int64]tables.Access{}}}
 }
 
 // TableAccess answers the Tables app for a space's table (tables.SpaceAccess).
@@ -239,29 +239,38 @@ func (s *Service) Form(ctx context.Context, actor Actor, spaceID, listID int64) 
 
 // listHooks are Spaces' part of every write to a list: content approval
 // asked of the list's owners, a pending approval withdrawn when its item
-// changes again or goes, and a line for everyone with an alert on it.
+// changes again (an owner's change approves it) or goes, and a line for everyone with an alert on it who
+// may see the item.
 type listHooks struct {
 	s *Service
 	a access
+	// hearers is what the people with an alert may do in the list.
+	hearers map[int64]tables.Access
 }
 
 func (h listHooks) RowWritten(ctx context.Context, q *store.Queries, t store.TblTable, _ tables.Access, w tables.Write) (func(), error) {
 	s, a := h.s, h.a
 	var after func()
-	if w.Kind != "add" && (w.Pending || w.Kind == "delete") {
+	if w.Kind != "add" && (w.Pending || w.Approved || w.Kind == "delete") {
 		if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "item", TargetID: w.Row.ID}); err != nil {
 			return nil, err
 		}
 	}
 	if w.Pending {
+		// Asked of those who may decide: an item with permissions of its
+		// own is its own owners', not the list's.
+		scope := t.ScopeID
+		if w.Row.ScopeID != nil {
+			scope = w.Row.ScopeID
+		}
 		var err error
-		if after, err = s.askContentApproval(ctx, q, a, "item", w.Row.ID, t.ID, t.ScopeID, titleOf(w.Values, t.Title), nil); err != nil {
+		if after, err = s.askContentApproval(ctx, q, a, "item", w.Row.ID, t.ID, scope, titleOf(w.Values, t.Title), nil); err != nil {
 			return nil, err
 		}
 	}
 	line := map[string]string{"add": "added " + titleOf(w.Values, "an item") + " to ", "change": "changed " + titleOf(w.Values, "an item") + " in ",
 		"delete": "deleted " + titleOf(w.Values, "an item") + " from "}[w.Kind]
-	s.alert(ctx, q, &t.ID, nil, a.actor, line+t.Title, acl.Read)
+	s.alert(ctx, q, &t.ID, nil, a.actor, line+t.Title, s.itemHearers(ctx, q, t, w.Row, h.hearers))
 	return after, nil
 }
 

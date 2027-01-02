@@ -99,7 +99,7 @@ export function Shell({ boot, setBoot }: ShellProps) {
 
   // Signing out is with the code that switches accounts (shell/signout.ts),
   // off the first page.
-  const signOut = () => loadNoAccess().then((m) => m.signOut())
+  const signOut = (idle?: boolean) => loadNoAccess().then((m) => m.signOut(idle))
 
   // A header panel (the Copilot) stays open across apps; it closes when
   // its own app is opened full screen. Where it covers the app (a phone,

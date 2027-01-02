@@ -2,6 +2,7 @@
 // first read failed, what went wrong with Try again. Without it a screen
 // that only says Loading does so for ever.
 import { ApiError, lost } from '../api/client'
+import { useRetryOnline } from '../lib/online'
 import { Icon } from './icons'
 import { Button, Loading, useAction } from './ui'
 
@@ -14,6 +15,7 @@ export function Waiting({ error, retry }: { error: unknown; retry: () => Promise
 // Mail does not answer"); a fault of Hearth's own (code error) has none.
 export function NotNow({ error, retry }: { error?: unknown; retry: () => Promise<unknown> }) {
   const again = useAction(retry)
+  useRetryOnline(error, () => void again.run())
   const said = error instanceof ApiError && (error.status >= 400 && error.status < 500 || !['error', 'internal'].includes(error.code))
   return (
     <div className="empty" role="alert">

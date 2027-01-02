@@ -90,9 +90,6 @@
 .space-textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); font: inherit; resize: vertical; }
 .space-textarea.mono { font-family: ui-monospace, monospace; font-size: var(--font-size-300); }
 .space-note { white-space: pre-wrap; }
-.space-picks { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 220px; overflow: auto; }
-.space-picks button { width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; cursor: pointer; color: var(--text); }
-.space-picks button:hover, .space-picks button:focus-visible { background: var(--surface-2); }
 .space-filter { flex-wrap: wrap; }
 .space-filter select { min-width: 0; max-width: 100%; }
 .space-filter input { min-width: 120px; }

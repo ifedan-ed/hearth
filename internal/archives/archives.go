@@ -102,6 +102,8 @@ type Service struct {
 	box    *secretbox.Box
 	opened func(ctx context.Context, userID int64, n files.Node)
 	log    *slog.Logger
+	// streams are the places for walking a stream format in a request.
+	streams chan struct{}
 }
 
 // New makes the service.
@@ -110,7 +112,8 @@ func New(d Deps) *Service {
 	if opened == nil {
 		opened = func(context.Context, int64, files.Node) {}
 	}
-	return &Service{pool: d.Pool, files: d.Files, jobs: d.Jobs, hub: d.Hub, box: d.Box, opened: opened, log: d.Log}
+	return &Service{pool: d.Pool, files: d.Files, jobs: d.Jobs, hub: d.Hub, box: d.Box, opened: opened, log: d.Log,
+		streams: make(chan struct{}, streamsAtOnce)}
 }
 
 // Kinds are the job kinds to register with the runner (and Lane to add).
@@ -123,6 +126,11 @@ func (s *Service) Kinds() []jobs.Kind {
 			OnFail: func(ctx context.Context, raw json.RawMessage, err error) {
 				var p payload
 				if json.Unmarshal(raw, &p) == nil {
+					// A last run cut short (its time was over) has no next
+					// one to take away what it made.
+					if row, err := store.New(s.pool).ArchiveJob(context.WithoutCancel(ctx), p.ID); err == nil {
+						s.takeAway(ctx, p.user(), row.Made)
+					}
 					s.end(ctx, p, "failed", fault.New(500, "archive_failed", "Something went wrong; try again"))
 				}
 			}},
@@ -359,6 +367,11 @@ func (s *Service) run(ctx context.Context, raw json.RawMessage) error {
 		return nil
 	}
 	s.log.ErrorContext(ctx, "archive job failed", "job", p.ID, "err", err)
+	// Tried again later: by then a name taken away here may be another
+	// file's, which the next run must not take for its own.
+	if rerr := q.ResetArchiveJob(context.WithoutCancel(ctx), p.ID); rerr != nil {
+		s.log.WarnContext(ctx, "archive job not reset", "job", p.ID, "err", rerr)
+	}
 	return err
 }
 

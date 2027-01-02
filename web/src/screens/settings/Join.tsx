@@ -7,7 +7,8 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError, type Boot } from '../../api/client'
 import * as webauthn from '../../lib/webauthn'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
-import { Button, Dialog, ErrorText, Field, PasswordField, useAction } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Field, useAction } from '../../ui/ui'
+import { PasswordField } from '../../ui/rarer'
 
 // suggested is a username to start from: the address's part before the @,
 // kept to what a username may have.

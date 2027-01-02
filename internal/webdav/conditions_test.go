@@ -141,3 +141,26 @@ func TestLocksAndTheirResources(t *testing.T) {
 	want(t, d("PUT", "/Dir/beside.txt", "1", nil), 201)
 	want(t, d("DELETE", "/Dir", "", map[string]string{"If": "<" + dest("/Dir/open.txt") + "> (<" + tok + ">)"}), 204)
 }
+
+// TestFolderInLockedFolder: who holds a folder's lock can make a folder
+// in it, and copy one there without its contents; others cannot.
+func TestFolderInLockedFolder(t *testing.T) {
+	e := newEnv(t)
+	_, s := e.user("dan")
+	d := func(method, path string, h map[string]string) resp {
+		body := ""
+		if method == "LOCK" {
+			body = lockAll
+		}
+		return e.do(method, "/remote.php/dav/files/dan"+path, "dan", s, body, h)
+	}
+	url := e.base + "/remote.php/dav/files/dan"
+	want(t, d("MKCOL", "/Dir", nil), 201)
+	want(t, d("MKCOL", "/Other", nil), 201)
+	tok := strings.Trim(want(t, d("LOCK", "/Dir", map[string]string{"Depth": "infinity"}), 200).header.Get("Lock-Token"), "<>")
+	held := "<" + url + "/Dir> (<" + tok + ">)"
+	want(t, d("MKCOL", "/Dir/a", nil), 423)
+	want(t, d("MKCOL", "/Dir/a", map[string]string{"If": held}), 201)
+	want(t, d("COPY", "/Other", map[string]string{"Depth": "0", "Destination": url + "/Dir/b"}), 423)
+	want(t, d("COPY", "/Other", map[string]string{"Depth": "0", "Destination": url + "/Dir/b", "If": held}), 201)
+}

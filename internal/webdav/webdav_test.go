@@ -163,7 +163,7 @@ func TestMethods(t *testing.T) {
 		t.Fatalf("range: %q %v", g.body, g.header)
 	}
 	want(t, d("GET", "/Docs/a.txt", "", map[string]string{"If-None-Match": g.header.Get("ETag")}), 304)
-	pf := want(t, d("PROPFIND", "/Docs", `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="` + davns.NC + `"><d:prop><d:getetag/><d:getlastmodified/><oc:fileid/><oc:permissions/><oc:size/><d:quota-available-bytes/><nc:has-preview/><x:nothing xmlns:x="urn:x"/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
+	pf := want(t, d("PROPFIND", "/Docs", `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="`+davns.NC+`"><d:prop><d:getetag/><d:getlastmodified/><oc:fileid/><oc:permissions/><oc:size/><d:quota-available-bytes/><nc:has-preview/><x:nothing xmlns:x="urn:x"/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
 	for _, s := range []string{"/remote.php/dav/files/dan/Docs/", "/remote.php/dav/files/dan/Docs/a.txt", "<oc:permissions>RDNVCKG</oc:permissions>",
 		"<oc:permissions>RDNVWG</oc:permissions>", "Tue, 14 Nov 2023 22:13:20 GMT", "<oc:size>11</oc:size>", "HTTP/1.1 404 Not Found", "<nothing xmlns=\"urn:x\"></nothing>"} {
 		if !strings.Contains(pf.body, s) {
@@ -300,7 +300,7 @@ func TestSharePermissionsAndQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.app.Files.Invalidate()
-	pf := want(t, e.do("PROPFIND", "/remote.php/dav/files/eve/Shared", "eve", es, `<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="` + davns.NC + `"><d:prop><oc:permissions/><nc:mount-type/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
+	pf := want(t, e.do("PROPFIND", "/remote.php/dav/files/eve/Shared", "eve", es, `<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="`+davns.NC+`"><d:prop><oc:permissions/><nc:mount-type/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
 	if !strings.Contains(pf.body, "<oc:permissions>SNVG</oc:permissions>") || !strings.Contains(pf.body, "<nc:mount-type>shared</nc:mount-type>") {
 		t.Fatalf("share props: %s", pf.body)
 	}
@@ -345,6 +345,20 @@ func TestSyncAppEndpoints(t *testing.T) {
 	want(t, e.do("GET", "/index.php/avatar/dan/64", "dan", s, "", nil), 200)
 	// Discovery leads to the DAV root, which wants an account.
 	want(t, e.do("GET", "/.well-known/caldav", "", "", "", nil), 401)
+}
+
+// Anyone may begin a login flow, so a network begins 60 in a minute at most
+// and all of them 1000, by either address.
+func TestLoginFlowStartsAreBounded(t *testing.T) {
+	e := newEnv(t)
+	for i := range 60 {
+		want(t, e.do("POST", []string{"", "/index.php"}[i%2]+"/login/v2", "", "", "", nil), 200)
+	}
+	held := want(t, e.do("POST", "/login/v2", "", "", "", nil), 429)
+	if held.header.Get("Retry-After") == "" {
+		t.Error("no Retry-After")
+	}
+	want(t, e.do("POST", "/index.php/login/v2", "", "", "", nil), 429)
 }
 
 func TestLoginFlowV2(t *testing.T) {

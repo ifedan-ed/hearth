@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"path"
 	"sort"
 	"strconv"
@@ -43,6 +44,7 @@ import (
 type Deps struct {
 	Files   *filesvc.Service
 	Extract *extract.Extractor
+	Log     *slog.Logger
 }
 
 type module struct{ Deps }
@@ -122,7 +124,7 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 // the chat's last answer with its sources (from_answer), the files named,
 // the pictures named.
 func (m module) gather(ctx context.Context, c *tool.Call, r *tool.PresentationRequest) error {
-	seen := map[int]bool{}
+	at := map[int]int{} // where each source is in the material
 	if c.Args.Bool("from_answer") && c.Chat != nil {
 		a, ok, err := c.Chat.Answer(ctx)
 		if err != nil {
@@ -131,7 +133,7 @@ func (m module) gather(ctx context.Context, c *tool.Call, r *tool.PresentationRe
 		if ok {
 			r.Answer = a.Text
 			for _, s := range a.Sources {
-				seen[s.N] = true
+				at[s.N] = len(r.Material)
 				r.Material = append(r.Material, tool.Material{Number: s.N, Title: s.Title, Detail: s.Detail, Link: s.Link})
 			}
 		}
@@ -140,17 +142,19 @@ func (m module) gather(ctx context.Context, c *tool.Call, r *tool.PresentationRe
 	if len(paths) > maxFiles {
 		return tool.Refuse(fmt.Sprintf("at most %d files", maxFiles))
 	}
-	fd := filetools.Deps{Files: m.Files, Extract: m.Extract}
+	fd := filetools.Deps{Files: m.Files, Extract: m.Extract, Log: m.Log}
 	var err error
 	for _, p := range paths {
 		n, num, text, err := filetools.ReadText(ctx, fd, c, p)
 		if err != nil {
 			return err
 		}
-		if seen[num] {
+		if i, ok := at[num]; ok {
+			// A source of the answer too: there by its title alone.
+			r.Material[i].Text = text
 			continue
 		}
-		seen[num] = true
+		at[num] = len(r.Material)
 		r.Material = append(r.Material, tool.Material{Number: num, Title: n.Name, Detail: n.Path, Link: filetools.Link(n.Path), Text: text})
 	}
 	r.Pictures, err = m.pictures(ctx, c, c.Args.Strs("pictures"))

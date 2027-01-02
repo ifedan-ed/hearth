@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"hearth/internal/netguard"
 	"hearth/internal/telemetry"
 )
@@ -53,6 +55,8 @@ type Client struct {
 	byMode  map[string][]string
 	info    map[string]ModelInfo
 	fetched time.Time
+	// asking is the one /model/info request under way.
+	asking singleflight.Group
 }
 
 // ModelInfo is what /model/info says of a model that Hearth uses.
@@ -122,11 +126,11 @@ func (c *Client) URL(path string) string { return c.baseURL + path }
 // each once. The list is kept for modelsFor; a failure is returned, never
 // an empty list in its place.
 func (c *Client) Models(ctx context.Context, mode string) ([]string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if err := c.refresh(ctx); err != nil {
 		return nil, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.list(mode), nil
 }
 
@@ -135,22 +139,22 @@ func (c *Client) Models(ctx context.Context, mode string) ([]string, error) {
 // picture parts goes only to such a model, and the person is told before
 // sending otherwise (nothing is switched silently).
 func (c *Client) Vision(ctx context.Context, model string) (bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if err := c.refresh(ctx); err != nil {
 		return false, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.info[model].Vision, nil
 }
 
 // Infos are the models with a mode and their details, by name, from the
 // same kept answer as Models.
 func (c *Client) Infos(ctx context.Context, mode string) ([]ModelInfo, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if err := c.refresh(ctx); err != nil {
 		return nil, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	names := c.list(mode)
 	out := make([]ModelInfo, len(names))
 	for i, n := range names {
@@ -166,33 +170,51 @@ func (c *Client) Infos(ctx context.Context, mode string) ([]ModelInfo, error) {
 // it fresh.
 func (c *Client) Kept(ctx context.Context, model string) (ModelInfo, bool, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.info == nil {
+	never := c.info == nil
+	c.mu.Unlock()
+	if never {
 		if err := c.refresh(ctx); err != nil {
 			return ModelInfo{}, false, err
 		}
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	m, ok := c.info[model]
 	return m, ok, nil
 }
 
 // Info is one model's details (ok false: the proxy does not offer it).
 func (c *Client) Info(ctx context.Context, model string) (ModelInfo, bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if err := c.refresh(ctx); err != nil {
 		return ModelInfo{}, false, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	m, ok := c.info[model]
 	return m, ok, nil
 }
 
 // refresh asks /model/info again when the kept answer is older than
-// modelsFor. The caller holds mu.
+// modelsFor: once for all who ask meanwhile, and nobody waits longer than
+// their own ctx. The caller does not hold mu.
 func (c *Client) refresh(ctx context.Context) error {
-	if c.byMode != nil && time.Since(c.fetched) < modelsFor {
+	c.mu.Lock()
+	fresh := c.byMode != nil && time.Since(c.fetched) < modelsFor
+	c.mu.Unlock()
+	if fresh {
 		return nil
 	}
+	asked := c.asking.DoChan("", func() (any, error) { return nil, c.fetch(context.WithoutCancel(ctx)) })
+	select {
+	case r := <-asked:
+		return r.Err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// fetch asks /model/info and keeps the answer.
+func (c *Client) fetch(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL("/model/info"), nil)
 	if err != nil {
 		return err
@@ -260,12 +282,14 @@ func (c *Client) refresh(ctx context.Context) error {
 	for _, l := range byMode {
 		slices.Sort(l)
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.byMode, c.info, c.fetched = byMode, infos, time.Now()
 	return nil
 }
 
 // list is one mode's models from the kept answer (empty, never nil, for
-// a mode with none).
+// a mode with none). The caller holds mu.
 func (c *Client) list(mode string) []string {
 	if l := c.byMode[mode]; l != nil {
 		return l
@@ -315,7 +339,7 @@ func Reason(data []byte) string {
 	}
 	msg = strings.Join(strings.Fields(msg), " ")
 	if len(msg) > 200 {
-		msg = msg[:200] + "..."
+		msg = strings.ToValidUTF8(msg[:200], "") + "..." // the cut may split a letter
 	}
 	return msg
 }

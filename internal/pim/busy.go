@@ -38,43 +38,76 @@ func BusyOnly(c *ical.Component) {
 // foldedLines joins a text's folded lines (RFC 5545, 3.1).
 var foldedLines = strings.NewReplacer("\r\n ", "", "\r\n\t", "", "\n ", "", "\n\t", "")
 
-// hidden parses the event o when it is private or confidential in a calendar that is
-// not the reader's own; ok says whether it is. cal is nil when its text
-// cannot be read, and then nothing of it may show.
-func hidden(coll Collection, o Object) (cal *ical.Calendar, ok bool) {
-	if coll.Owned || o.Component != CompEvent || !strings.Contains(strings.ToUpper(foldedLines.Replace(o.Data)), "\nCLASS") {
-		return nil, false
+// Values of CLASS that keep an event from others (RFC 5545, 3.8.1.3).
+const (
+	ClassPrivate      = "PRIVATE"
+	ClassConfidential = "CONFIDENTIAL"
+)
+
+// ClassOf is the strictest CLASS of a resource's parts: PRIVATE, else
+// CONFIDENTIAL, else "". Never ask one part alone: a series made private
+// keeps the changed occurrences it had, each with the CLASS of its day.
+func ClassOf(cal *ical.Calendar) string {
+	class := ""
+	for _, c := range cal.Children {
+		switch strings.ToUpper(text(c, ical.PropClass)) {
+		case ClassPrivate:
+			return ClassPrivate
+		case ClassConfidential:
+			class = ClassConfidential
+		}
+	}
+	return class
+}
+
+// classOf is ClassOf for a stored resource, with its calendar when it has
+// a class. cal is nil when its text cannot be read, and then nothing of it
+// may show.
+func classOf(o Object) (cal *ical.Calendar, class string) {
+	if !strings.Contains(strings.ToUpper(foldedLines.Replace(o.Data)), "\nCLASS") {
+		return nil, ""
 	}
 	cal, err := ParseICS([]byte(o.Data))
 	if err != nil {
-		return nil, true
+		return nil, ClassPrivate
 	}
-	for _, c := range cal.Children {
-		switch strings.ToUpper(text(c, ical.PropClass)) {
-		case "PRIVATE", "CONFIDENTIAL":
-			return cal, true
-		}
+	return cal, ClassOf(cal)
+}
+
+// Class is ClassOf for a stored resource.
+func (o Object) Class() string {
+	_, class := classOf(o)
+	return class
+}
+
+// hidden is the class of the event o when it is private or confidential in
+// a calendar that is not the reader's own, else "".
+func hidden(coll Collection, o Object) (cal *ical.Calendar, class string) {
+	if coll.Owned || o.Component != CompEvent {
+		return nil, ""
 	}
-	return nil, false
+	return classOf(o)
 }
 
 // Hidden says whether o's details are kept from someone reading coll: they
-// may neither write over what they are not shown nor take it elsewhere.
+// may neither write over what they are not shown, nor delete it, nor take it
+// elsewhere.
 func Hidden(coll Collection, o Object) bool {
-	_, ok := hidden(coll, o)
-	return ok
+	_, class := hidden(coll, o)
+	return class != ""
 }
 
 // Shown is o as someone reading coll is given it: as stored, or its busy
 // copy when it is Hidden (every part of a series, whichever is private).
 // The ETag stays the stored text's, so a change is still seen.
 func Shown(coll Collection, o Object) Object {
-	cal, ok := hidden(coll, o)
-	if !ok {
+	cal, class := hidden(coll, o)
+	if class == "" {
 		return o
 	}
 	o.Data, o.Title = "", "Busy"
 	if cal != nil {
+		normalize(cal)
 		for _, c := range cal.Children {
 			if c.Name != ical.CompTimezone {
 				BusyOnly(c)

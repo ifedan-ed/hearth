@@ -67,6 +67,9 @@ func readWoS(in *input, b *builder) error {
 		}
 		rec := b.next()
 		repairTags(b, rec, tags)
+		if !b.repeat(len(source)) {
+			source = ""
+		}
 		e := wosEntry(tags, source)
 		f.reset()
 		return b.add(rec, e)

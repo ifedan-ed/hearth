@@ -208,14 +208,25 @@ func (s *Service) ResetFinish(ctx context.Context, c Client, token, pw string) (
 	if err := users.CheckPassword(pw); err != nil {
 		return Result{}, err
 	}
-	hash, err := s.hasher.Hash(pw)
-	if err != nil {
-		return Result{}, err
-	}
-	var row store.User
-	err = s.Ticket(ctx, c, tries.Reset, errResetGone, func() (bool, error) {
+	var (
+		row  store.User
+		hash string
+	)
+	err := s.Ticket(ctx, c, tries.Reset, errResetGone, func() (bool, error) {
+		// Only a link that works is worth a hash: each takes one of the few
+		// places sign-ins wait for, and a stranger may send any number.
+		_, err := store.New(s.pool).PasswordResetAccount(ctx, resetHash(token))
+		if db.NotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return true, err
+		}
+		if hash, err = s.hasher.Hash(pw); err != nil {
+			return true, err
+		}
 		used := true
-		err := s.inTx(ctx, func(q *store.Queries) error {
+		err = s.inTx(ctx, func(q *store.Queries) error {
 			uid, err := q.ClaimPasswordReset(ctx, resetHash(token))
 			if db.NotFound(err) {
 				used = false

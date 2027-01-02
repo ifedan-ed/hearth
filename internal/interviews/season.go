@@ -176,11 +176,13 @@ func (s *Service) holdDay(ctx context.Context, q *store.Queries, owner, id int64
 	return h, d, err
 }
 
-// settled is what follows a change once it is stored.
+// settled is what follows a change once it is stored, also when the page that
+// asked for it was closed meanwhile.
 func (s *Service) settled(ctx context.Context, h *held) {
 	if h == nil {
 		return
 	}
+	ctx = context.WithoutCancel(ctx)
 	s.mailDates(ctx, h)
 	for _, token := range h.ended {
 		if err := s.d.Calls.EndMeetingOf(ctx, h.row.OwnerID, token); err != nil {

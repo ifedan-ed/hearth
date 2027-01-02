@@ -207,6 +207,18 @@ func TestFilesAPI(t *testing.T) {
 		}
 		t.Fatalf("zip: %d %v %v", res.StatusCode, err, names)
 	}
+	// By id, as a long selection is asked for; another person's is not found.
+	docs := num(t, must(t, c.do("GET", "/api/v1/files/stat?path="+q("/Docs"), nil), 200).body, "id")
+	big := num(t, must(t, c.do("GET", "/api/v1/files/stat?path="+q("/big.bin"), nil), 200).body, "id")
+	byID := fmt.Sprintf("/api/v1/files/zip?name=all&id=%d&id=%d", docs, big)
+	res, b = c.raw("GET", byID, nil, nil)
+	if zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b))); res.StatusCode != 200 || err != nil || len(zr.File) != 4 {
+		t.Fatalf("zip by id: %d %v", res.StatusCode, err)
+	}
+	e.user("zipother", false, "user")
+	other := e.client()
+	must(t, other.signin("zipother", pw), 200)
+	must(t, other.do("GET", byID, nil), 404)
 
 	// Versions.
 	c.put("/Docs/hello.txt", "hello again")

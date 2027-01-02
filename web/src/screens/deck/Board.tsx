@@ -7,6 +7,7 @@
 // stream and are merged in (board.ts).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { ApiError } from '../../api/client'
+import { onCatchUp } from '../../lib/events'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useSeen } from '../../lib/seen'
@@ -17,7 +18,7 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Empty, IconButton, Loading, toast } from '../../ui/ui'
 import { closePanel } from '../../ui/leave'
-import { afterFor, cardsIn, filterCount, matches, merge, moveCard, moveStack, noFilter, passes, stacksOf, type CardFilter } from './board'
+import { afterFor, cardsIn, filterCount, hold, matches, merge, moveCard, moveStack, noFilter, passes, stacksOf, type CardFilter, type Pending } from './board'
 import { BoardPanel } from './BoardPanel'
 import { CardPanel } from './CardPanel'
 import { dapi, type Board, type BoardView, type Card, type Change, type Stack } from './dapi'
@@ -64,7 +65,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   const [renaming, setRenaming] = useState<number | null>(null)
   // detailTick: the open card's comments, files or history changed.
   const [detailTick, setDetailTick] = useState(0)
-  const pending = useRef(new Set<number>())
+  const pending = useRef<Pending>(new Map())
   const scroller = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async () => {
@@ -77,6 +78,8 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     }
   }, [id, setView])
   useEffect(() => { void load() }, [load])
+  // The stream is back after failing: what changed meanwhile was not sent.
+  useEffect(() => onCatchUp(() => { void load(); setDetailTick((n) => n + 1) }), [load])
   useUsable(view !== null || !!error)
   useTitle(view && `${view.board.title} - Deck`)
 
@@ -100,6 +103,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
         void load()
         return
       }
+      hold(pending.current, c)
       setView((v) => (v ? dropGhosts(merge(v, c, pending.current), c, me) : v))
       if (c.detail && c.detail === cardRef.current) setDetailTick((n) => n + 1)
       if (c.removed?.cards?.includes(cardRef.current)) navigate(`/deck/board/${id}`, true)
@@ -155,23 +159,27 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   const canManage = !!perm?.manage && !view?.board.archived
 
   // run applies a change to cards at once, then sends it; the answer (or
-  // a reload, if it failed) puts the board right.
+  // a reload, if it failed) puts the board right. Says whether it was
+  // taken; a failure is shown here.
   const run = async (ids: number[], local: (v: BoardView) => BoardView, send: () => Promise<Card[] | void>, failed = 'That did not work') => {
-    ids.forEach((i) => pending.current.add(i))
+    ids.forEach((i) => pending.current.set(i, pending.current.get(i)))
     setView((v) => (v ? local(v) : v))
     try {
       const cards = await send()
+      const meanwhile = ids.flatMap((i) => pending.current.get(i) ?? [])
       ids.forEach((i) => pending.current.delete(i))
-      if (cards) setView((v) => (v ? merge(v, { board: id, by: me, cards, removed: {} }) : v))
+      setView((v) => (v ? merge(v, { board: id, by: me, cards: [...(cards ?? []), ...meanwhile], removed: {} }) : v))
+      return true
     } catch (e) {
       ids.forEach((i) => pending.current.delete(i))
       toast(e instanceof ApiError ? e.message : failed)
       void load()
+      return false
     }
   }
 
   const doMoveCard = (card: Card, stackId: number, after: number) =>
-    run([card.id], (v) => moveCard(v, card.id, stackId, after), () => dapi.moveCard(card.id, stackId, after))
+    run([card.id], (v) => moveCard(v, card.id, stackId, after), async () => (await dapi.moveCard(card.id, stackId, after)).cards)
 
   const doMoveStack = async (stackId: number, after: number) => {
     setView((v) => (v ? moveStack(v, stackId, after) : v))
@@ -308,8 +316,10 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
 
   const open = (c: Card) => navigate(`/deck/board/${id}/card/${c.id}`, !!cardId)
 
+  // addCard says whether the card was added (its title is given back to
+  // the field if not).
   const addCard = async (stackId: number, title: string) => {
-    if (!title.trim() || !view) return
+    if (!title.trim() || !view) return true
     const temp = -Date.now()
     const list = cardsIn(view, stackId)
     const ghost: Card = { id: temp, boardId: id, stackId, title, description: '', position: (list.at(-1)?.position ?? 0) + 1024, archived: false,
@@ -318,9 +328,11 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     try {
       const c = await dapi.createCard(stackId, title)
       setView((v) => (v ? merge({ ...v, cards: v.cards.filter((x) => x.id !== temp) }, { board: id, by: me, cards: [c], removed: {} }) : v))
+      return true
     } catch (e) {
       setView((v) => (v ? { ...v, cards: v.cards.filter((x) => x.id !== temp) } : v))
       toast(e instanceof ApiError ? e.message : 'The card was not added')
+      return false
     }
   }
 
@@ -374,7 +386,10 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
         setView((v) => (v ? { ...v, stacks: v.stacks.filter((s) => s.id !== st.id) } : v))
         try {
           await dapi.deleteStack(st.id)
-          toast(`${st.title} deleted`, { label: 'Undo', run: async () => { await dapi.restoreStack(st.id); void load() } })
+          toast(`${st.title} deleted`, { label: 'Undo', run: async () => {
+            try { await dapi.restoreStack(st.id) } catch (err) { toast(err instanceof ApiError ? err.message : 'Not restored') }
+            void load()
+          } })
         } catch (err) {
           toast(err instanceof ApiError ? err.message : 'Not deleted')
           void load()
@@ -383,7 +398,9 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     ] })
   }
 
-  if (error) {
+  // A later read that fails leaves the board, and what is being written on
+  // it, where it is, unless the board is no longer this account's to see.
+  if (error && (!view || (error instanceof ApiError && [403, 404].includes(error.status)))) {
     return (
       <div className="deck-page">
         <div className="deck-head"><NavToggle /><h1>Deck</h1></div>
@@ -456,7 +473,8 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
                 <form className="deck-add-card" onSubmit={(e) => {
                   e.preventDefault()
                   const input = e.currentTarget.elements.namedItem('title') as HTMLTextAreaElement
-                  void addCard(st.id, input.value)
+                  const title = input.value
+                  void addCard(st.id, title).then((added) => { if (!added && !input.value) input.value = title })
                   input.value = ''
                 }}>
                   <textarea name="title" aria-label="Card title" placeholder="Card title" maxLength={255} autoFocus rows={2}
@@ -487,6 +505,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
                 const st = await dapi.createStack(id, t)
                 setView((v) => (v ? merge(v, { board: id, by: me, stacks: [st], removed: {} }) : v))
               } catch (err) {
+                if (!input.value) input.value = t
                 toast(err instanceof ApiError ? err.message : 'The stack was not added')
               }
             }}>
@@ -513,8 +532,9 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
         onMove={async (stack) => {
           const c = moveDialog!
           await run([c.id], (v) => v, async () => {
-            const moved = await dapi.moveCard(c.id, stack, 0)
-            return moved
+            const { cards, leftOff } = await dapi.moveCard(c.id, stack, 0)
+            if (leftOff) toast(leftOff === 1 ? '1 attachment was left off: the person who added it cannot open that board' : `${leftOff} attachments were left off: the people who added them cannot open that board`)
+            return cards
           })
           if (cardId === c.id && !view.stacks.some((s) => s.id === stack)) navigate(`/deck/board/${id}`)
         }} />

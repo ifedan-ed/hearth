@@ -73,6 +73,24 @@ test('choices typed, repeated, pasted and taken out from the keyboard', async ({
   expect((await questions())[0].choices).toEqual(['Red', 'Blue', 'Green', 'Light grey', 'Black'])
 })
 
+test('a grid\'s rows keep their columns when rows come and go', async ({ page, baseURL }, info) => {
+  const { questions } = await open(page, info, baseURL!, [{ id: 's1', questions: [
+    { id: 'g', kind: 'grid', title: 'Food', rows: ['Lunch', 'Dinner', 'Supper'], choices: ['Meat', 'Fish'] },
+  ] }])
+  const were = (await questions())[0].columns as number[]
+  await edit(page, 'Food')
+  await page.getByRole('button', { name: 'Remove Lunch' }).click()
+  await page.getByLabel('Rows: 1', { exact: true }).press('Enter')
+  await expect(page.getByLabel('Rows: 2', { exact: true })).toBeFocused()
+  await page.keyboard.type('Snack')
+  await saved(page)
+  const [g] = await questions()
+  const now = g.columns as number[]
+  expect(g.rows).toEqual(['Dinner', 'Snack', 'Supper'])
+  expect([now[0], now[2]]).toEqual([were[1], were[2]])
+  expect(were).not.toContain(now[1])
+})
+
 test('numbers, file types and points as they are typed', async ({ page, baseURL }, info) => {
   const { questions } = await open(page, info, baseURL!, [{ id: 's1', questions: [
     { id: 'n', kind: 'number', title: 'Degrees', correct: ['3'] }, { id: 'f', kind: 'file', title: 'Papers', maxMb: 10 },

@@ -14,12 +14,13 @@ const scorable = (k: Kind) => k === 'single' || k === 'dropdown' || k === 'multi
 
 // retype changes a question's kind, keeping its title, help, rule and
 // whatever the new kind can use (its choices between the choice kinds).
+// A grid has a column for each row, which are no other question's.
 function retype(q: Question, kind: Kind): Question {
   const fresh = newQuestion(kind, q.title)
   const choiceKinds: Kind[] = ['single', 'multiple', 'dropdown', 'grid', 'ranking']
   const keeps = choiceKinds.includes(kind) && q.choices?.length && (kind !== 'ranking' || q.choices.length >= 2)
   return {
-    ...fresh, id: q.id, help: q.help, required: q.required, showIf: q.showIf, columns: q.columns,
+    ...fresh, id: q.id, help: q.help, required: q.required, showIf: q.showIf, columns: q.kind === 'grid' || kind === 'grid' ? undefined : q.columns,
     choices: keeps ? q.choices : fresh.choices,
     other: (kind === 'single' || kind === 'multiple') && q.other ? true : undefined,
   }
@@ -97,7 +98,9 @@ function KindSettings({ q, set }: { q: Question; set: (p: Partial<Question>, typ
       return (
         <>
           <div className="forms-pair forms-grid-lists">
-            <ListEditor label="Rows" one="Row" items={q.rows ?? []} most={30} length={100} onChange={(rows) => set({ rows })} />
+            <ListEditor label="Rows" one="Row" items={q.rows ?? []} most={30} length={100}
+              // Each row's answers stay in its own column, wherever it stands.
+              onChange={(rows, _, from) => set({ rows, columns: from ? from.map((i) => q.columns?.[i] ?? 0) : q.columns })} />
             <ListEditor label="Columns" one="Column" items={q.choices ?? []} onChange={named} />
           </div>
           <label className="check-row"><Switch checked={!!q.multiple} label="Several per row" onChange={(v) => set({ multiple: v })} /> Several per row</label>
@@ -155,9 +158,10 @@ const given = /^(Option|Item|Row|Column) \d+$/
 // ListEditor edits a list of names (choices, a grid's rows): Enter adds
 // the next one, Backspace in an empty one takes it out, and a list pasted
 // from a document or a sheet becomes one name a line. one is a name in
-// one word; most how many the list takes.
+// one word; most how many the list takes. onChange says which name was
+// typed over or, when names came or went, where each stood (-1: new).
 function ListEditor({ label, one, items, least = 1, most = 100, length = 255, onChange }: {
-  label: string; one: string; items: string[]; least?: number; most?: number; length?: number; onChange: (items: string[], typed?: number) => void
+  label: string; one: string; items: string[]; least?: number; most?: number; length?: number; onChange: (items: string[], typed?: number, from?: number[]) => void
 }) {
   const refs = useRef<(HTMLInputElement | null)[]>([])
   const [focus, setFocus] = useState<number | null>(null)
@@ -165,21 +169,22 @@ function ListEditor({ label, one, items, least = 1, most = 100, length = 255, on
     if (focus !== null) refs.current[focus]?.focus()
     setFocus(null)
   }, [focus, items.length])
+  const places = items.map((_, i) => i)
   const append = (at: number) => {
     if (items.length >= most) return
     let n = items.length + 1
     while (items.includes(`${one} ${n}`)) n++
-    onChange([...items.slice(0, at), `${one} ${n}`, ...items.slice(at)])
+    onChange([...items.slice(0, at), `${one} ${n}`, ...items.slice(at)], undefined, [...places.slice(0, at), -1, ...places.slice(at)])
     setFocus(at)
   }
-  const remove = (i: number) => onChange(items.filter((_, j) => j !== i))
+  const remove = (i: number) => onChange(items.filter((_, j) => j !== i), undefined, places.filter((j) => j !== i))
   const paste = (i: number, text: string) => {
     // Bullets and numbers of a copied list are not part of its names.
     const lines = text.split(/\r?\n/).map((x) => x.replace(/^\s*([-*•‣◦]|\d{1,3}[.)])\s+/, '').trim().slice(0, length)).filter(Boolean)
     const keep = items[i].trim() === '' || given.test(items[i]) ? i : i + 1
     const next = [...items.slice(0, keep), ...lines, ...items.slice(i + 1)]
     if (next.length > most) toast(`Only the first ${most} were kept`)
-    onChange(next.slice(0, most))
+    onChange(next.slice(0, most), undefined, [...places.slice(0, keep), ...lines.map((_, k) => (keep + k === i ? i : -1)), ...places.slice(i + 1)].slice(0, most))
     setFocus(Math.min(keep + lines.length, most) - 1)
   }
   const plain = items.map((x) => x.trim().toLowerCase())

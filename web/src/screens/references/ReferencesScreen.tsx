@@ -11,12 +11,13 @@
 // .../c/<collection>/duplicates: the groups in that collection and those
 // under it), any of them with /r/<record> after it (that record open),
 // and /references/pubmed.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useSeen } from '../../lib/seen'
 import { useKept } from '../../lib/kept'
+import { useRetryOnline } from '../../lib/online'
 import { AppFrame, AppNavigation, NavCaption, NavItem } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
@@ -136,14 +137,24 @@ export default function ReferencesScreen({ path }: ScreenProps) {
     }, e => { if (live) setViewError(e) })
     return () => { live = false }
   }, [lib, version, setView])
-  useEffect(() => { setTag('') }, [lib, place.coll, place.view])
-  useEffect(() => { setScope({ kind: 'here', ids: [] }) }, [lib])
+  // Another list starts with no tag, another library with no scope. Not
+  // as the screen opens (lib is 0 until the libraries are here): Back
+  // finds both as they were.
+  const listAt = `${lib}/${place.coll}/${place.view}`
+  const was = useRef({ lib: 0, listAt: '' })
+  useEffect(() => {
+    if (!lib) return
+    if (was.current.lib && was.current.listAt !== listAt) setTag('')
+    if (was.current.lib && was.current.lib !== lib) setScope({ kind: 'here', ids: [] })
+    was.current = { lib, listAt }
+  }, [lib, listAt, setTag, setScope])
   useUsable(libs !== null || !!error)
 
   const canEdit = view?.can === 'edit' || view?.can === 'delete'
   const canDelete = view?.can === 'delete'
   const cols = useMemo(() => view?.collections ?? [], [view])
   const libChanged = () => { changed(); refreshCounts(v => v + 1) }
+  useRetryOnline(error, libChanged)
 
   // Bind a draft to the destination the person saw when opening it.
   // Refreshes or an underlying route change cannot retarget a write.
@@ -162,8 +173,15 @@ export default function ReferencesScreen({ path }: ScreenProps) {
       {
         label: 'Delete collection', icon: 'trash', danger: true, hidden: !canDelete, run: async () => {
           if (!(await ask(`Delete "${c.name}" and the collections inside it? Its references stay in the library.`, 'Delete'))) return
-          await rapi.deleteCollection(c.id)
-          if (place.coll === c.id) navigate(placePath({ lib }))
+          try {
+            await rapi.deleteCollection(c.id)
+          } catch (e) {
+            return toast((e as Error).message)
+          }
+          // The open collection is this one or inside it: it is gone.
+          let at = place.coll
+          while (at && at !== c.id) at = cols.find((x) => x.id === at)?.parent ?? 0
+          if (at) navigate(placePath({ lib }))
           changed()
         },
       },

@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"hearth/internal/copilot/tool"
+	"hearth/internal/db/store"
 	"hearth/internal/llm"
 	"hearth/internal/llm/llmtest"
 	"hearth/internal/testenv"
@@ -391,6 +394,107 @@ func TestContinueAfterAStop(t *testing.T) {
 	if err != nil || more.text != "Asked again." {
 		r := e.stand.Requests()
 		t.Fatalf("continued after a tool cut short: %q %v; sent %+v", more.text, err, r[len(r)-1].Messages)
+	}
+}
+
+// TestContinuePassesOverAProposal: an answer stopped with an action on
+// its card goes on without it: the card cannot be confirmed any more, so
+// the model proposing it again makes no second one. The answer goes on
+// with a model the admins still offer.
+func TestContinuePassesOverAProposal(t *testing.T) {
+	e := newAlwaysEnv(t)
+	posted := 0
+	post := testTool("post", func(context.Context, *tool.Call) (tool.Result, error) {
+		posted++
+		return tool.Result{Text: "Posted."}, nil
+	})
+	post.Kind, post.Parallel = tool.Action, false
+	post.Propose = func(context.Context, *tool.Call) (tool.Proposal, error) {
+		return tool.Proposal{Summary: "Post", Fields: []tool.ActionField{}}, nil
+	}
+	wait := testTool("wait", func(ctx context.Context, _ *tool.Call) (tool.Result, error) {
+		<-ctx.Done()
+		return tool.Result{}, ctx.Err()
+	})
+	reg, err := tool.NewRegistry(tool.Module{Name: "test", Tools: []*tool.Tool{post, wait}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.tools = reg
+	e.stand.Script = func(r llmtest.Request) llmtest.Reply {
+		for _, m := range r.Messages {
+			if m.Role == "tool" && strings.Contains(m.Text(), "did not confirm this") {
+				return llmtest.Reply{Text: "Left it, as " + r.Model + "."}
+			}
+		}
+		return llmtest.Reply{Calls: []llmtest.Call{{Name: "post"}, {Name: "wait"}}}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var got told
+	var action int64
+	emit := collect(&got)
+	err = e.s.Send(ctx, e.p, SendRequest{Text: "Post it and look"}, func(ev TurnEvent) {
+		emit(ev)
+		if ev.Type == "action" {
+			action = ev.Action.ID
+		}
+		if ev.Type == "step" && ev.Step.State == "running" {
+			go func() { time.Sleep(50 * time.Millisecond); cancel() }()
+		}
+	})
+	if err != nil || action == 0 || got.done.Run == nil || got.done.Run.State != "stopped" {
+		t.Fatalf("stopped with a proposal: %v, action %d, %+v", err, action, got.done.Run)
+	}
+	if _, err := e.s.SetAdmin(context.Background(), CopilotAdmin{Enabled: true, Model: "standin-large"}); err != nil {
+		t.Fatal(err)
+	}
+	more, err := e.cont(t, got.chat, got.done.Run.ID)
+	if err != nil || more.text != "Left it, as standin-large." {
+		t.Fatalf("continued: %q %v", more.text, err)
+	}
+	if err := e.s.Decide(context.Background(), e.p, got.chat, action, true, func(TurnEvent) {}); !errors.Is(err, ErrNoAction) || posted != 0 {
+		t.Fatalf("the card confirmed after that: %v, posted %d", err, posted)
+	}
+	// The hold for a decision is given only while the action waits, so of
+	// two tabs that both saw it waiting one runs it.
+	if _, err := e.s.q.ResumeCopilotRun(context.Background(), store.ResumeCopilotRunParams{BusyUntil: new(time.Now().Add(time.Minute)),
+		Run: got.done.Run.ID, ID: got.chat, UserID: e.p.ID, Action: action}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("held for an action already decided: %v", err)
+	}
+}
+
+// TestSettingsKeepAMemorySavedMeanwhile: a setting changed while the
+// Copilot saves a memory changes that setting alone.
+func TestSettingsKeepAMemorySavedMeanwhile(t *testing.T) {
+	e := newAlwaysEnv(t)
+	ctx := context.Background()
+	on, off := true, false
+	if _, err := e.s.SetPersonal(ctx, e.p.ID, CopilotChange{WebSearch: &on}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := e.s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := store.New(tx).SetCopilotMemory(ctx, store.SetCopilotMemoryParams{UserID: e.p.ID, Memory: "Likes tea."}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.s.SetPersonal(ctx, e.p.ID, CopilotChange{WebSearch: &off})
+		done <- err
+	}()
+	time.Sleep(200 * time.Millisecond) // it has read, or waits to
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if u, err := e.s.For(ctx, e.p.ID); err != nil || u.Memory != "Likes tea." || u.WebSearch {
+		t.Fatalf("after both: %+v %v", u, err)
 	}
 }
 

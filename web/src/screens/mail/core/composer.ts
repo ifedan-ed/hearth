@@ -13,7 +13,7 @@ import { viewAccount } from './store'
 import * as nc from './api'
 import { cancelScheduled, identityFor, ownAddresses, saveDraft, send, sendLater as scheduleSend, type Answering, type SentInfo } from './outgoing'
 import { whenText } from './when'
-import { cidName, escapeHtml, htmlBodyOf, htmlText, looksLikeHtml, picturesIn, prepareText, quoteHtml, toFragment } from './html'
+import { cidName, escapeHtml, htmlBodyOf, htmlText, looksLikeHtml, picturesIn, quoteHtml, toFragment } from './html'
 import { parseMailto } from './mailto'
 import { holdPage } from '../../../lib/stale'
 import { cameFrom, goBack, navigate } from '../../../lib/router'
@@ -29,11 +29,33 @@ export const composer = observable({
   pending: 0,
 })
 
-function open(draft: Draft, answering: Answering | null) {
+// The save of the message on screen, from its composer, which alone can
+// read the editor: true once nothing of it would be lost.
+let keep: (() => Promise<boolean>) | null = null
+
+/** The composer on screen gives its save; the function returned takes it back. */
+export function keepsOpen(save: () => Promise<boolean>): () => void {
+  keep = save
+  return () => { if (keep === save) keep = null }
+}
+
+/**
+ * Shows a message in the composer. The one being written there is saved
+ * first; what cannot be saved yet stays on screen, and the person is told:
+ * the new one is not opened then (false).
+ */
+async function open(draft: Draft, answering: Answering | null): Promise<boolean> {
+  if (composer.open && keep && !(await keep())) {
+    showError(composer.draft.attachments.some((a) => a.state === 'uploading')
+      ? 'The open message still has a file on its way, so it stays here.'
+      : 'The open message could not be saved, so it stays here.')
+    return false
+  }
   composer.draft = draft
   composer.answering = answering
   composer.open = true
   composer.generation++
+  return true
 }
 
 /**
@@ -54,13 +76,15 @@ export function defaultMailbox(): string {
   return (live.find((a) => a.native) ?? live[0])?.id ?? ''
 }
 
-export function compose(to: { name: string | null, email: string }[] = [], acct = defaultAccount()) {
+/** Starts a new message; `fill` adds to it before it is shown. */
+export function compose(to: { name: string | null, email: string }[] = [], acct = defaultAccount(), fill?: (d: Draft) => void): Promise<boolean> {
   const a = account(acct)
   const identity = pickIdentity(a?.identities ?? [], null, a?.username ?? '')
   const draft = emptyDraft(acct, identity)
   draft.to = to
   draft.html = newMessageHtml(signatureFor(acct, identity?.email, 'new'))
-  open(draft, null)
+  fill?.(draft)
+  return open(draft, null)
 }
 
 /**
@@ -73,21 +97,20 @@ export function compose(to: { name: string | null, email: string }[] = [], acct 
 export function composeFromMailto(link: string): boolean {
   const fields = parseMailto(link)
   if (!fields) return false
-  compose(fields.to, defaultMailbox())
-  const d = composer.draft
-  d.cc = fields.cc
-  d.bcc = fields.bcc
-  d.subject = fields.subject
-  if (fields.inReplyTo.length) {
-    d.inReplyTo = fields.inReplyTo
-    d.references = fields.inReplyTo
-  }
-  if (fields.body) {
-    // A blank line parts paragraphs; a single line break stays one.
-    const body = fields.body.split('\n\n').map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
-    d.html = body + d.html.replace(/^<p><\/p>/, '')
-  }
-  composer.generation++
+  void compose(fields.to, defaultMailbox(), (d) => {
+    d.cc = fields.cc
+    d.bcc = fields.bcc
+    d.subject = fields.subject
+    if (fields.inReplyTo.length) {
+      d.inReplyTo = fields.inReplyTo
+      d.references = fields.inReplyTo
+    }
+    if (fields.body) {
+      // A blank line parts paragraphs; a single line break stays one.
+      const body = fields.body.split('\n\n').map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
+      d.html = body + d.html.replace(/^<p><\/p>/, '')
+    }
+  })
   return true
 }
 
@@ -151,7 +174,7 @@ export async function replyTo(kind: ReplyKind, email: Email) {
   // Pictures sent back inline, not as files: the forward's own list
   // leaves inline parts out, so none is there twice.
   draft.attachments.push(...pictures)
-  open(draft, { ref: refOf(email), kind: kind === 'forward' ? 'forward' : 'reply' })
+  await open(draft, { ref: refOf(email), kind: kind === 'forward' ? 'forward' : 'reply' })
 }
 
 /**
@@ -171,12 +194,13 @@ export async function editDraft(email: Email) {
   const parts = (email.attachments ?? []).filter((p) => p.blobId)
   const pictures = parts.filter((p) => p.cid && p.disposition === 'inline')
   const urls = await Promise.all(pictures.map((p) => client(email.acct).blobObjectUrl(p.blobId!, p.name ?? 'picture', p.type).catch(() => '')))
-  const htmlPart = email.htmlBody?.[0]?.partId
-  let html = htmlPart ? email.bodyValues?.[htmlPart]?.value : undefined
+  // Every part of it, as the reader shows it: another mail program's draft
+  // may have several, or only a plain one.
+  let html = htmlBodyOf(email)
   pictures.forEach((p, i) => {
     if (html && urls[i]) html = html.split(`cid:${p.cid!.replace(/^<|>$/g, '')}`).join(urls[i])
   })
-  draft.html = html ? bodyHtml(html) : prepareText(bodyTextOf(email)).html
+  draft.html = html ? bodyHtml(html) : quoteBodyOf(email)
   draft.attachments = parts.map((p, i) => {
     const at = pictures.indexOf(p)
     const picture = at !== -1 && urls[at] ? { cid: p.cid!.replace(/^<|>$/g, ''), src: urls[at] } : {}
@@ -186,7 +210,7 @@ export async function editDraft(email: Email) {
   draft.references = email.references ?? null
   draft.savedId = email.id
   draft.savedAccount = email.acct
-  open(draft, null)
+  await open(draft, null)
 }
 
 /** Open a saved draft by its reference (a composer in a window of its own). */
@@ -281,7 +305,7 @@ export function sendWithUndo(draft: Draft, answering: Answering | null) {
       await setReminder(copy, info)
     } catch (e) {
       showError(errorText(e))
-      open(copy, answering)
+      await open(copy, answering)
     } finally {
       composer.pending--
     }
@@ -289,7 +313,7 @@ export function sendWithUndo(draft: Draft, answering: Answering | null) {
   toastId = showAction('Sending', 'Undo', () => {
     clearTimeout(timer)
     composer.pending--
-    open(copy, answering)
+    void open(copy, answering)
   }, UNDO_MS)
 }
 
@@ -322,7 +346,7 @@ export async function sendLater(draft: Draft, answering: Answering | null, at: D
     ({ emailId } = await scheduleSend(copy, answering, at, remindAt))
   } catch (e) {
     showError(errorText(e))
-    open(copy, answering)
+    await open(copy, answering)
     return
   } finally {
     composer.pending--
@@ -332,7 +356,7 @@ export async function sendLater(draft: Draft, answering: Answering | null, at: D
       await cancelScheduled(copy.account, emailId)
       copy.savedId = emailId
       copy.savedAccount = copy.account
-      open(copy, answering)
+      await open(copy, answering)
     } catch (e) {
       showError(errorText(e))
     }

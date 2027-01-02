@@ -1,0 +1,18 @@
+/* The bars of an open chat that are there only when used (bars.tsx): Find
+   in chat's field, as the list's search. */
+.talk-find { padding: 8px 16px; border-bottom: 1px solid var(--border-dark); background: var(--surface); }
+.talk-find .search-field { max-width: 480px; flex: 1; border: 0; border-radius: var(--radius-pill); background: var(--surface-2); padding: 0 12px; min-height: 36px; }
+.talk-find .search-field:focus-within { box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+/* The message a reply quotes, over its words. */
+.talk-quote-bar { display: flex; align-items: center; gap: 8px; max-width: 912px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.talk-quote-bar .talk-quote { margin: 0; flex: 1; cursor: default; background: var(--surface); }
+
+/* The bar of scheduled messages over the composer. */
+.talk-scheduled-bar { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 4px; min-height: 32px; padding: 0 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; align-self: center; }
+.talk-scheduled-bar:hover { background: var(--surface-2); }
+@media (pointer: coarse) { .talk-scheduled-bar { min-height: 44px; } }
+/* An AI picture being made while the picker is minimised: the same chip,
+   with a small turning mark while it is made. */
+.talk-chip-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--accent); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */

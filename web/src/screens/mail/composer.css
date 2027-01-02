@@ -61,7 +61,9 @@
   /* With the keyboard up the fields can be taller than what is left:
      the composer scrolls and Send's bar stays at its foot. */
   .mail-compose { padding-bottom: var(--safe-bottom); overflow-y: auto; overscroll-behavior: contain; }
-  .mail-compose-foot { position: sticky; bottom: 0; z-index: 1; background: var(--surface); }
+  .mail-compose-foot { position: sticky; bottom: 0; z-index: 1; gap: 0; padding: 10px 2px 10px 6px; background: var(--surface); }
+  /* On the narrowest phones its buttons give way, so that all are there. */
+  .mail-compose-foot > .icon-btn { flex-shrink: 1; min-width: 32px; }
   /* The text keeps its least height then (editor.css: the bar and 120 px)
      and the composer scrolls: squeezed to nothing, its first lines, the
      caret among them, were drawn under Send's bar. */

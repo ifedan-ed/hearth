@@ -34,6 +34,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,8 +195,7 @@ func (s *Service) seal(id int64, sec map[string]string) ([]byte, error) {
 }
 
 func toBackup(r store.PersonalBackup, secretNames []string) PersonalBackup {
-	params := map[string]string{}
-	_ = json.Unmarshal(r.Params, &params)
+	params := paramsOf(r)
 	if secretNames == nil {
 		secretNames = []string{}
 	}
@@ -288,62 +289,71 @@ func (s *Service) Save(ctx context.Context, u files.User, id int64, in PersonalB
 	if err != nil {
 		return PersonalBackup{}, err
 	}
-	var old store.PersonalBackup
-	stored := map[string]string{}
-	if id != 0 {
-		if old, err = s.own(ctx, u.ID, id); err != nil {
-			return PersonalBackup{}, err
-		}
-		if old.Kind != in.Kind {
-			return PersonalBackup{}, fault.Invalid("kind_fixed", "The kind of a backup cannot change; add a new one")
-		}
-		if stored, err = s.secrets(old.ID, old.SecretSealed); err != nil {
-			return PersonalBackup{}, err
-		}
-	}
-	sec := map[string]string{}
-	for k, v := range stored {
-		sec[k] = v
-	}
-	for k, v := range in.Secret {
-		if v != "" {
-			sec[k] = v
-		}
-	}
 	params := map[string]string{}
 	for k, v := range in.Params {
 		if v = strings.TrimSpace(v); v != "" {
 			params[k] = v
 		}
 	}
-	cfg := external.Config{Kind: in.Kind, Params: params, Secret: sec}
-	if err := cfg.Validate(external.Options{}); err != nil {
-		return PersonalBackup{}, fault.Invalid("invalid_target", err.Error())
-	}
 	raw, _ := json.Marshal(params)
-	q := store.New(s.d.Pool)
+	sec := map[string]string{}
 	var row store.PersonalBackup
-	if id == 0 {
-		row, err = q.CreatePersonalBackup(ctx, store.CreatePersonalBackupParams{UserID: u.ID, Name: in.Name, Kind: in.Kind, Params: raw,
-			Folders: folders, AgeRecipient: in.AgeRecipient, Mirror: in.Mirror, Enabled: in.Enabled})
-	} else {
-		row, err = q.UpdatePersonalBackup(ctx, store.UpdatePersonalBackupParams{ID: id, UserID: u.ID, Name: in.Name, Params: raw,
-			Folders: folders, AgeRecipient: in.AgeRecipient, Mirror: in.Mirror, Enabled: in.Enabled})
-	}
-	if err != nil {
-		return PersonalBackup{}, err
-	}
-	sealed, err := s.seal(row.ID, sec)
-	if err != nil {
-		return PersonalBackup{}, err
-	}
-	if err := q.SetPersonalBackupSecret(ctx, store.SetPersonalBackupSecretParams{ID: row.ID, SecretSealed: sealed}); err != nil {
-		return PersonalBackup{}, err
-	}
-	if id != 0 && (string(old.Params) != string(raw) || old.AgeRecipient != in.AgeRecipient || !sameSecrets(stored, sec)) {
-		if err := q.ForgetPersonalBackupFiles(ctx, id); err != nil {
-			return PersonalBackup{}, err
+	// One step with the row held: a run that is going on sees all of the
+	// change or none of it (copier.record), and a token it stores
+	// meanwhile is not lost.
+	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		var old store.PersonalBackup
+		if id != 0 {
+			old, err = q.PersonalBackupForUpdate(ctx, id)
+			if db.NotFound(err) || (err == nil && old.UserID != u.ID) {
+				return files.ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if old.Kind != in.Kind {
+				return fault.Invalid("kind_fixed", "The kind of a backup cannot change; add a new one")
+			}
+			if sec, err = s.secrets(old.ID, old.SecretSealed); err != nil {
+				return err
+			}
 		}
+		for k, v := range in.Secret {
+			if v != "" {
+				sec[k] = v
+			}
+		}
+		cfg := external.Config{Kind: in.Kind, Params: params, Secret: sec}
+		if err := cfg.Validate(external.Options{}); err != nil {
+			return fault.Invalid("invalid_target", err.Error())
+		}
+		if id == 0 {
+			row, err = q.CreatePersonalBackup(ctx, store.CreatePersonalBackupParams{UserID: u.ID, Name: in.Name, Kind: in.Kind, Params: raw,
+				Folders: folders, AgeRecipient: in.AgeRecipient, Mirror: in.Mirror, Enabled: in.Enabled})
+		} else {
+			row, err = q.UpdatePersonalBackup(ctx, store.UpdatePersonalBackupParams{ID: id, UserID: u.ID, Name: in.Name, Params: raw,
+				Folders: folders, AgeRecipient: in.AgeRecipient, Mirror: in.Mirror, Enabled: in.Enabled})
+		}
+		if err != nil {
+			return err
+		}
+		if row.SecretSealed, err = s.seal(row.ID, sec); err != nil {
+			return err
+		}
+		if err := q.SetPersonalBackupSecret(ctx, store.SetPersonalBackupSecretParams{ID: row.ID, SecretSealed: row.SecretSealed}); err != nil {
+			return err
+		}
+		if id == 0 {
+			return nil
+		}
+		same, err := s.sameCopy(old, row)
+		if err != nil || same {
+			return err
+		}
+		return q.ForgetPersonalBackupFiles(ctx, id)
+	})
+	if err != nil {
+		return PersonalBackup{}, err
 	}
 	names := make([]string, 0, len(sec))
 	for k := range sec {
@@ -352,17 +362,54 @@ func (s *Service) Save(ctx context.Context, u files.User, id int64, in PersonalB
 	return toBackup(row, names), nil
 }
 
-func sameSecrets(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
+// sameCopy says whether what was copied for one state of a backup is the
+// copy for another: the same place and the same encryption. Another token
+// counts as another place: reconnecting may have chosen another account,
+// which holds none of the files. (A token the provider replaced is stored
+// by target, and the run that got it follows it.)
+func (s *Service) sameCopy(a, b store.PersonalBackup) (bool, error) {
+	secA, err := s.secrets(a.ID, a.SecretSealed)
+	if err != nil {
+		return false, err
 	}
-	for k, v := range a {
-		// A rotated OAuth token is the same connection.
-		if k != "refresh_token" && b[k] != v {
-			return false
+	secB, err := s.secrets(b.ID, b.SecretSealed)
+	if err != nil {
+		return false, err
+	}
+	return maps.Equal(paramsOf(a), paramsOf(b)) && a.AgeRecipient == b.AgeRecipient && maps.Equal(secA, secB), nil
+}
+
+func paramsOf(r store.PersonalBackup) map[string]string {
+	params := map[string]string{}
+	_ = json.Unmarshal(r.Params, &params)
+	return params
+}
+
+// editSecrets changes a backup's secrets as they are stored now, with the
+// row held; change says whether to store them. It gives them as sealed,
+// nil when nothing was stored. A backup removed meanwhile has none.
+func (s *Service) editSecrets(ctx context.Context, id int64, change func(q *store.Queries, now store.PersonalBackup, sec map[string]string) (bool, error)) (sealed []byte, err error) {
+	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		r, err := q.PersonalBackupForUpdate(ctx, id)
+		if db.NotFound(err) {
+			return nil
 		}
-	}
-	return true
+		if err != nil {
+			return err
+		}
+		sec, err := s.secrets(id, r.SecretSealed)
+		if err != nil {
+			return err
+		}
+		if keep, err := change(q, r, sec); err != nil || !keep {
+			return err
+		}
+		if sealed, err = s.seal(id, sec); err != nil {
+			return err
+		}
+		return q.SetPersonalBackupSecret(ctx, store.SetPersonalBackupSecretParams{ID: id, SecretSealed: sealed})
+	})
+	return sealed, err
 }
 
 // Delete removes one of the person's backups (the copies at the target
@@ -378,21 +425,31 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 	return err
 }
 
-// target opens a backup's target, keeping a token its provider replaced.
-func (s *Service) target(ctx context.Context, r store.PersonalBackup) (storage.Backend, error) {
+// target opens a backup's target, keeping a token its provider replaced,
+// unless the connection it belongs to was changed since. r then has the
+// secrets as they are stored.
+func (s *Service) target(ctx context.Context, r *store.PersonalBackup) (storage.Backend, error) {
 	sec, err := s.secrets(r.ID, r.SecretSealed)
 	if err != nil {
 		return nil, err
 	}
-	params := map[string]string{}
-	_ = json.Unmarshal(r.Params, &params)
-	return s.d.Open(ctx, external.Config{Kind: r.Kind, Params: params, Secret: sec}, func(name, value string) error {
-		sec[name] = value
-		sealed, err := s.seal(r.ID, sec)
+	params := paramsOf(*r)
+	return s.d.Open(ctx, external.Config{Kind: r.Kind, Params: params, Secret: maps.Clone(sec)}, func(name, value string) error {
+		sealed, err := s.editSecrets(context.WithoutCancel(ctx), r.ID, func(_ *store.Queries, now store.PersonalBackup, stored map[string]string) (bool, error) {
+			if !maps.Equal(stored, sec) || !maps.Equal(paramsOf(now), params) {
+				return false, nil
+			}
+			stored[name] = value
+			return true, nil
+		})
 		if err != nil {
 			return err
 		}
-		return store.New(s.d.Pool).SetPersonalBackupSecret(context.WithoutCancel(ctx), store.SetPersonalBackupSecretParams{ID: r.ID, SecretSealed: sealed})
+		sec[name] = value
+		if sealed != nil {
+			r.SecretSealed = sealed
+		}
+		return nil
 	})
 }
 
@@ -403,7 +460,7 @@ func (s *Service) Check(ctx context.Context, userID, id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := s.target(ctx, r)
+	b, err := s.target(ctx, &r)
 	if err != nil {
 		return external.CheckFailure(err), nil
 	}
@@ -437,30 +494,24 @@ func (s *Service) OAuthClient(ctx context.Context, userID, id int64) (string, st
 	if err != nil {
 		return "", "", "", err
 	}
-	params := map[string]string{}
-	_ = json.Unmarshal(r.Params, &params)
-	return r.Kind, params["client_id"], sec["client_secret"], nil
+	return r.Kind, paramsOf(r)["client_id"], sec["client_secret"], nil
 }
 
-// SaveRefreshToken implements mounts.OAuthOwner.
+// SaveRefreshToken implements mounts.OAuthOwner. The account may be another
+// one than before, so the copy starts again from nothing.
 func (s *Service) SaveRefreshToken(ctx context.Context, userID, id int64, token string) (string, error) {
 	r, err := s.own(ctx, userID, id)
 	if err != nil {
 		return "", err
 	}
-	sec, err := s.secrets(r.ID, r.SecretSealed)
+	_, err = s.editSecrets(ctx, r.ID, func(q *store.Queries, _ store.PersonalBackup, sec map[string]string) (bool, error) {
+		sec["refresh_token"] = token
+		return true, q.ForgetPersonalBackupFiles(ctx, r.ID)
+	})
 	if err != nil {
 		return "", err
 	}
-	sec["refresh_token"] = token
-	sealed, err := s.seal(r.ID, sec)
-	if err != nil {
-		return "", err
-	}
-	if err := store.New(s.d.Pool).SetPersonalBackupSecret(ctx, store.SetPersonalBackupSecretParams{ID: r.ID, SecretSealed: sealed}); err != nil {
-		return "", err
-	}
-	return "/settings/backups?connected=" + r.Name, nil
+	return "/settings/backups?connected=" + url.QueryEscape(r.Name), nil
 }
 
 // SealedColumns is a personal backup target's secret sealed with the

@@ -128,6 +128,10 @@ const (
 	// cacheBytes bounds the cache; maxEntry is the largest copy kept.
 	cacheBytes = 128 << 20
 	maxEntry   = 16 << 20
+	// maxDrawn is how many copies are drawn at once; the others wait
+	// before they read their file. It is the picture engine's own number
+	// of places.
+	maxDrawn = 4
 )
 
 // Refusals.
@@ -143,6 +147,9 @@ type Service struct {
 	images *imageops.Engine
 	cache  *cache
 	flight singleflight.Group
+	// turns holds the copies being drawn: each keeps its file whole in
+	// memory from before it waits for an engine until it is done.
+	turns chan struct{}
 	// drawn counts engine runs (tests read it to see a cache hit).
 	drawn sync.Mutex
 	runs  int
@@ -151,7 +158,7 @@ type Service struct {
 // New makes the Service; either engine may be nil (its kind is then
 // refused under a mark).
 func New(pdf *pdfengine.Engine, images *imageops.Engine) *Service {
-	return &Service{pdf: pdf, images: images, cache: newCache(cacheBytes)}
+	return &Service{pdf: pdf, images: images, cache: newCache(cacheBytes), turns: make(chan struct{}, maxDrawn)}
 }
 
 // Copy is a marked copy of a file.
@@ -209,13 +216,19 @@ func (s *Service) Runs() int {
 	return s.runs
 }
 
-// draw reads the source whole and marks it.
+// draw reads the source whole and marks it, when its turn comes.
 func (s *Service) draw(ctx context.Context, kind, mime, text string, open func() (io.ReadCloser, error)) (Copy, error) {
 	switch {
 	case kind == KindPDF && s.pdf == nil, kind == KindPicture && s.images == nil:
 		return Copy{}, ErrNoEngine
 	case kind != KindPDF && kind != KindPicture:
 		return Copy{}, ErrFailed
+	}
+	select {
+	case s.turns <- struct{}{}:
+		defer func() { <-s.turns }()
+	case <-ctx.Done():
+		return Copy{}, ctx.Err()
 	}
 	r, err := open()
 	if err != nil {

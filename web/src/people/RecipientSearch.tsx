@@ -35,6 +35,9 @@ type Props = {
 export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Props) {
   const [q, setQ] = useState('')
   const [res, setRes] = useState<Schemas['Recipients'] | null>(null)
+  // The words res answers: while newer ones wait for theirs, Enter takes
+  // no one from the list still shown.
+  const [answered, setAnswered] = useState('')
   // The people found on connected servers; null while they are asked.
   const [far, setFar] = useState<Schemas['RemotePerson'][] | null>([])
   const [sel, setSel] = useState(0)
@@ -56,6 +59,7 @@ export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Pro
       const found = await api<Schemas['Recipients']>('GET', `/shares/recipients?q=${encodeURIComponent(term)}`).catch(() => null)
       if (old) return
       setRes(found)
+      setAnswered(term)
       setSel(0)
     }, 150)
     return () => {
@@ -90,7 +94,7 @@ export function RecipientSearch({ label, placeholder, kinds, onPick, skip }: Pro
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, options.length - 1)) }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
-            else if (e.key === 'Enter' && options[sel]) { e.preventDefault(); void pick(options[sel]) }
+            else if (e.key === 'Enter' && options[sel]) { e.preventDefault(); if (answered === q.trim()) void pick(options[sel]) }
             else if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') }
           }} />
       </div>

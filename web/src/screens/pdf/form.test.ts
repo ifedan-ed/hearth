@@ -1,7 +1,7 @@
 // Prepare form's logic (form.ts): where fields go, their names, and the
 // edits that place, move, duplicate and align them.
 import { describe, expect, it } from 'vitest'
-import { addOps, alignOps, deleteOps, duplicateOps, freeBox, kindFromField, moveOps, nameFor, nextValue, nudged, placed, proposalOps, rulesOps, unique, widgetsOf, type FormField } from './form'
+import { addOps, alignOps, deleteOps, duplicateOps, freeBox, hiddenValues, kindFromField, moveOps, nameFor, nextValue, nudged, placed, proposalOps, rulesOps, unique, widgetsOf, type FormField } from './form'
 
 const text = (name: string, rect: [number, number, number, number], more: Partial<FormField> = {}): FormField => ({ name, type: 'text', page: 1, rect, ...more })
 
@@ -73,6 +73,12 @@ describe('radio buttons', () => {
     expect(moveOps(group, 1, [30, 40, 44, 54])).toEqual([{ op: 'field_props', field: 'Size', rect: [30, 40, 44, 54], widget: 2 }])
     expect(deleteOps(group, 0)).toEqual([{ op: 'delete_field', field: 'Size', widget: 1 }])
   })
+  it('counts a place without a box, as the engine does', () => {
+    const f: FormField = { ...group, widgets: [{ page: 1, rect: null }, ...group.widgets!] }
+    expect(moveOps(f, 0, [30, 40, 44, 54])).toEqual([{ op: 'field_props', field: 'Size', rect: [30, 40, 44, 54], widget: 2 }])
+    expect(deleteOps(f, 1)).toEqual([{ op: 'delete_field', field: 'Size', widget: 3 }])
+    expect(deleteOps({ ...f, widgets: f.widgets!.slice(0, 2) }, 0)).toEqual([{ op: 'delete_field', field: 'Size', widget: 2 }])
+  })
   it('copies the selected button on its page clear of the rest of the group', () => {
     const across: FormField = { ...group, export_values: ['Choice 1', 'Choice 2', 'Choice 3'],
       widgets: [{ page: 1, rect: group.rect }, { page: 2, rect: [20, 10, 34, 24] }, { page: 2, rect: [20, 30, 34, 44] }] }
@@ -143,4 +149,10 @@ describe('rules', () => {
     const custom = text('Own', [0, 0, 100, 20], { required: true, rules: { kind: 'text', custom: true, required: true } })
     expect(duplicateOps(custom, 0, [custom], 612, 792)?.ops[1]).toEqual({ op: 'field_props', field: 'Own 2', required: true })
   })
+})
+
+it('knows a drop-down whose choices hand on other values than they show', () => {
+  const country = text('Country', [0, 0, 10, 10], { type: 'combo' })
+  expect(hiddenValues({ ...country, options: [{ value: 'DE', label: 'Germany' }, 'France'] })).toBe(true)
+  expect(hiddenValues({ ...country, options: [{ value: 'France', label: 'France' }, 'Germany'] })).toBe(false)
 })

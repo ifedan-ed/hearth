@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/emersion/go-ical"
 	"github.com/teambition/rrule-go"
+
+	"hearth/internal/fault"
 )
 
 // Calendar component names.
@@ -82,10 +85,84 @@ func tooNested(data []byte) bool {
 	return false
 }
 
+// maxParams is the longest a line's name and parameters may be together.
+// Real ones are a few hundred bytes, a map's or a picture's a few thousand.
+const maxParams = 16 << 10
+
+var errParams = errors.New("not a valid iCalendar text: a line's parameters are too long")
+
+// longParams says whether a line's name and parameters are longer than
+// maxParams. It is asked before the decoder, which copies a parameter's
+// value anew for every byte of it: a guest's name of a million letters
+// kept a processor core busy for minutes, at every reading. A line's value
+// (a picture, a long description) costs nothing of the kind and may be as
+// long as it likes. Parameters end where the decoder ends them: at the
+// first colon outside quotes that is not in a parameter's own name.
+func longParams(data []byte) bool {
+	const (
+		name   = iota // the line's name, to ; or :
+		param         // a parameter's name, to =
+		value         // its value, to , or ; or :
+		quoted        // its value, to the closing quote
+		rest          // the line's value, to its end
+	)
+	in, n := name, 0
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if c == '\n' {
+			if i+1 < len(data) && (data[i+1] == ' ' || data[i+1] == '\t') {
+				i++ // folded: the same line goes on
+			} else {
+				in, n = name, 0
+			}
+			continue
+		}
+		if in == rest {
+			end := bytes.IndexByte(data[i:], '\n')
+			if end < 0 {
+				return false
+			}
+			i += end - 1
+			continue
+		}
+		if n++; n > maxParams {
+			return true
+		}
+		switch {
+		case in == quoted:
+			if c == '"' {
+				in = value
+			}
+		case in == value && c == '"':
+			in = quoted
+		case in == param:
+			if c == '=' {
+				in = value
+			}
+		case c == ';':
+			in = param
+		case c == ':':
+			in = rest
+		}
+	}
+	return false
+}
+
+// decodable refuses the texts the decoder must not be given.
+func decodable(data []byte) error {
+	if tooNested(data) {
+		return errNesting
+	}
+	if longParams(data) {
+		return errParams
+	}
+	return nil
+}
+
 // ParseICS reads an iCalendar text (one VCALENDAR).
 func ParseICS(data []byte) (*ical.Calendar, error) {
-	if tooNested(data) {
-		return nil, errNesting
+	if err := decodable(data); err != nil {
+		return nil, err
 	}
 	cal, err := ical.NewDecoder(bytes.NewReader(data)).Decode()
 	if err != nil {
@@ -99,8 +176,8 @@ func ParseICS(data []byte) (*ical.Calendar, error) {
 func ParseICSAll(data []byte) ([]*ical.Calendar, error) {
 	// Windows programs begin a text file with a byte order mark.
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
-	if tooNested(data) {
-		return nil, errNesting
+	if err := decodable(data); err != nil {
+		return nil, err
 	}
 	dec := ical.NewDecoder(bytes.NewReader(data))
 	var out []*ical.Calendar
@@ -109,6 +186,9 @@ func ParseICSAll(data []byte) ([]*ical.Calendar, error) {
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
+			}
+			if !bytes.Contains(bytes.ToUpper(data), []byte("BEGIN:VCALENDAR")) {
+				return nil, errors.New("this is not a calendar file (.ics)")
 			}
 			return nil, fmt.Errorf("not a valid iCalendar text: %w", err)
 		}
@@ -475,6 +555,8 @@ type object struct {
 	uid       string
 	master    *ical.Component
 	overrides []*ical.Component
+	// once: the master has a rule that is not followed (unwalkable).
+	once bool
 }
 
 // invalid is a resource a CalDAV or CardDAV server must refuse
@@ -542,7 +624,14 @@ func readObject(cal *ical.Calendar, floating *time.Location) (*object, error) {
 		}
 	}
 	if o.master != nil {
-		if _, err := o.rule(); err != nil {
+		_, err := o.rule()
+		var no unwalkable
+		if errors.As(err, &no) {
+			// The event is kept, and takes place once, at its own start:
+			// everywhere alike, as everything reads events here. Its stored
+			// text stays as it came until somebody changes it in Hearth.
+			o.once = true
+		} else if err != nil {
 			return nil, invalid("RRULE: %s", err.Error())
 		}
 	}
@@ -551,6 +640,9 @@ func readObject(cal *ical.Calendar, floating *time.Location) (*object, error) {
 
 // rule is the master's recurrence set, or nil for a one-off.
 func (o *object) rule() (*rrule.Set, error) {
+	if o.once {
+		return nil, nil
+	}
 	m := o.master
 	if m == nil || (m.Props.Get(ical.PropRecurrenceRule) == nil && m.Props.Get(ical.PropRecurrenceDates) == nil) {
 		return nil, nil
@@ -570,17 +662,6 @@ func (o *object) rule() (*rrule.Set, error) {
 			return nil, err
 		}
 		opt.Dtstart = start.Time
-		// BYSETPOS on a rule of a day or less is refused: its sets hold
-		// one day, so a position past what that day holds never matches,
-		// and rrule-go then walks the rule step by step (each second, for
-		// SECONDLY) up to the year 9999 inside one call of its iterator,
-		// which no step count or context can stop: one stored event kept
-		// a core busy for good (decisions.md, "Security review B").
-		// Calendars use BYSETPOS on weeks, months and years ("the last
-		// weekday of the month"), which stay allowed.
-		if len(opt.Bysetpos) > 0 && opt.Freq >= rrule.DAILY {
-			return nil, errors.New("BYSETPOS is not supported on a daily or more frequent rule")
-		}
 		r, err := rrule.NewRRule(*opt)
 		if err != nil {
 			return nil, err
@@ -610,8 +691,14 @@ func (o *object) rule() (*rrule.Set, error) {
 func ruleOptions(value string, start When) (*rrule.ROption, error) {
 	loc := start.Time.Location()
 	opt, err := rrule.StrToROptionInLocation(value, loc)
-	if err != nil || opt.Until.IsZero() {
-		return opt, err
+	if err != nil {
+		return nil, err
+	}
+	if err := walkable(opt, start.Time); err != nil {
+		return nil, err
+	}
+	if opt.Until.IsZero() {
+		return opt, nil
 	}
 	for _, part := range strings.Split(strings.ToUpper(value), ";") {
 		until, ok := strings.CutPrefix(part, "UNTIL=")
@@ -625,6 +712,107 @@ func ruleOptions(value string, start When) (*rrule.ROption, error) {
 		opt.Until = day.AddDate(0, 0, 1).Add(-time.Second)
 	}
 	return opt, nil
+}
+
+// maxInterval is the longest INTERVAL, far past any real one: added to a
+// year it ends the walk, and a greater one runs over and never does.
+const maxInterval = 1 << 31
+
+// dropUnfollowed takes a rule that is not followed out of the event, for
+// the editor to show and save what the calendar shows.
+func (o *object) dropUnfollowed() {
+	if !o.once {
+		return
+	}
+	for _, n := range []string{ical.PropRecurrenceRule, ical.PropRecurrenceDates, ical.PropExceptionDates} {
+		o.master.Props.Del(n)
+	}
+	o.once = false
+}
+
+// errUnfollowed refuses such a rule in the editor, where nothing is lost.
+var errUnfollowed = fault.Invalid("rrule", "Hearth cannot follow this repeat rule. Choose another under Repeat.")
+
+// unwalkable is why a well-formed rule is not followed. Its event or task
+// does not repeat (readObject).
+type unwalkable string
+
+func (u unwalkable) Error() string { return string(u) }
+
+// walkable refuses, as unwalkable, a rule rrule-go cannot walk from start
+// to its end.
+//
+// BYSETPOS on a rule of a day or less: its sets hold one day, so a position
+// past what that day holds never matches, and rrule-go then walks the rule
+// step by step (each second, for SECONDLY) up to the year 9999 inside one
+// call of its iterator, which no step count or context can stop: one stored
+// event kept a core busy for good (decisions.md, "Security review B").
+// Calendars use BYSETPOS on weeks, months and years ("the last weekday of
+// the month"), which stay allowed.
+//
+// An hourly rule or a more frequent one steps on, inside one call, until
+// it meets an hour, minute and second the rule names. Where its interval
+// never brings it to one (every 24 hours from 04:00, at 5 o'clock) it steps
+// for ever. Its steps come round within a day, so
+// every time of the day they reach is asked.
+func walkable(opt *rrule.ROption, start time.Time) error {
+	if opt.Interval > maxInterval {
+		return unwalkable("INTERVAL is too long")
+	}
+	if len(opt.Bysetpos) > 0 && opt.Freq >= rrule.DAILY {
+		return unwalkable("BYSETPOS is not supported on a daily or more frequent rule")
+	}
+	if err := inTables(opt); err != nil {
+		return err
+	}
+	unit := map[rrule.Frequency]int{rrule.HOURLY: 3600, rrule.MINUTELY: 60, rrule.SECONDLY: 1}[opt.Freq]
+	byHour, byMinute, bySecond := opt.Byhour, opt.Byminute, opt.Bysecond
+	switch opt.Freq {
+	case rrule.HOURLY:
+		// An hourly rule's minutes and seconds are laid out within its
+		// hour, a rule of minutes' seconds within its minute.
+		byMinute, bySecond = nil, nil
+	case rrule.MINUTELY:
+		bySecond = nil
+	case rrule.SECONDLY:
+	default:
+		return nil
+	}
+	if len(byHour) == 0 && len(byMinute) == 0 && len(bySecond) == 0 {
+		return nil
+	}
+	const day = 24 * 3600
+	h, m, s := start.Clock()
+	first := h*3600 + m*60 + s
+	step := max(opt.Interval, 1) % (day / unit) * unit
+	named := func(list []int, v int) bool { return len(list) == 0 || slices.Contains(list, v) }
+	for at := first; ; {
+		if named(byHour, at/3600) && named(byMinute, at/60%60) && named(bySecond, at%60) {
+			return nil
+		}
+		if at = (at + step) % day; at == first {
+			return unwalkable("the times of the day it names are never reached at its interval")
+		}
+	}
+}
+
+// inTables refuses the numbers rrule-go looks up past the end of its tables
+// of a year, which is a panic: a weekday's sixth or later place in a month,
+// and a day too far from Easter to be in Easter's year.
+func inTables(opt *rrule.ROption) error {
+	if opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0 {
+		for i := range opt.Byweekday {
+			if n := opt.Byweekday[i].N(); n < -5 || n > 5 {
+				return unwalkable("a month has no weekday more than five times")
+			}
+		}
+	}
+	for _, n := range opt.Byeaster {
+		if n < -80 || n > 80 {
+			return unwalkable("BYEASTER is too far from Easter")
+		}
+	}
+	return nil
 }
 
 // infinite says whether the master repeats for ever.
@@ -690,7 +878,11 @@ func (o *object) Occurrences(from, to time.Time, limit int) []Occurrence {
 	set, _ := o.rule()
 	if o.master == nil || set == nil {
 		if o.master != nil {
-			add(o.master, When{}, false)
+			// A changed occurrence in its place (its rule is not followed)
+			// stands for it.
+			if s, _, ok, _ := o.z.span(o.master); !ok || over[s.Time.UTC()] == nil {
+				add(o.master, When{}, false)
+			}
 		}
 		// Overrides without a recurring master (an attendee invited to one
 		// occurrence) stand on their own.
@@ -830,16 +1022,7 @@ func (o *object) texts() (title, search string) {
 	if c == nil {
 		return "", ""
 	}
-	get := func(n string) string {
-		if p := c.Props.Get(n); p != nil {
-			v, err := p.Text()
-			if err == nil {
-				return v
-			}
-			return p.Value
-		}
-		return ""
-	}
+	get := func(n string) string { return text(c, n) }
 	title = get(ical.PropSummary)
 	parts := []string{title, get(ical.PropLocation), get(ical.PropDescription), get(ical.PropCategories)}
 	for _, a := range c.Props[ical.PropAttendee] {

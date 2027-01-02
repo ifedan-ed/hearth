@@ -200,7 +200,7 @@ func (w whole) overview(now time.Time, in map[int64]bool) Overview {
 			if p, ok := find(w.people, func(p store.InterviewPerson) bool { return p.ID == it.applicant }); ok {
 				a := where(p)
 				at.Applicant = &a
-				busy[p.ID] = at.On
+				busy[p.ID] = busy[p.ID] || at.On
 			}
 			if at.On {
 				out.Round = it.round

@@ -61,6 +61,22 @@ func TestTypstBibliographyFromReferences(t *testing.T) {
 		t.Fatal("a new record did not reach the file")
 	}
 
+	// No space for the file: its keys are still given, and the document
+	// still exports with the file as it was.
+	space := func(quota any) {
+		if _, err := e.app.Pool.Exec(t.Context(), "UPDATE users SET quota_bytes = $1 WHERE username = 'ann'", quota); err != nil {
+			t.Fatal(err)
+		}
+		e.app.Files.Invalidate()
+	}
+	space(1)
+	full := rec("Valve surgery outcomes", "Sliwa", 2025)
+	r = must(t, c.do("POST", "/api/v1/typst/bibliographies/refresh", map[string]any{"document": doc}), 200).body["bibliographies"].([]any)
+	if r[0].(map[string]any)["keys"].(map[string]any)[fmt.Sprint(full)] == nil || versions() != before+1 {
+		t.Fatalf("with no space: %v", r)
+	}
+	space(nil)
+
 	// A collection keeps only its records.
 	coll := num(t, must(t, c.do("POST", fmt.Sprintf("/api/v1/references/libraries/%d/collections", lib), map[string]any{"name": "RHD"}), 201).body, "id")
 	must(t, c.do("POST", fmt.Sprintf("/api/v1/references/libraries/%d/batch", lib), map[string]any{"ids": []int64{a}, "addTo": coll}), 204)

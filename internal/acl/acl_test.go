@@ -66,6 +66,21 @@ func TestScopesOfNoSpace(t *testing.T) {
 	if users, err := acl.UsersAt(ctx, q, scope, acl.Edit); err != nil || len(users) != 2 {
 		t.Fatalf("users at edit: %v %v", users, err)
 	}
+	// A disabled account in the list stops no change to it, and keeps its
+	// grant; it alone is nobody in control.
+	if _, err := pool.Exec(ctx, "UPDATE users SET disabled_at = now() WHERE id = $1", ben); err != nil {
+		t.Fatal(err)
+	}
+	if err := acl.SetGrants(ctx, q, scope, []acl.Grant{{Kind: "user", ID: ada, Level: "full"}, {Kind: "user", ID: ben, Level: "full"},
+		{Kind: "user", ID: gus, Level: "read"}}); err != nil {
+		t.Fatalf("with a disabled account in the list: %v", err)
+	}
+	if gs, err := acl.Grants(ctx, q, scope); err != nil || len(gs) != 3 {
+		t.Fatalf("grants with a disabled account %+v %v", gs, err)
+	}
+	if err := acl.SetGrants(ctx, q, scope, []acl.Grant{{Kind: "user", ID: ben, Level: "full"}, {Kind: "user", ID: gus, Level: "read"}}); err == nil {
+		t.Fatal("full control left with a disabled account only")
+	}
 	space := int64(1)
 	_ = acl.DeleteScope(ctx, q, scope, &space)
 	if got, _ := acl.Levels(ctx, q, acl.Subject{ID: ada}, []int64{scope}); got[scope] != acl.Full {

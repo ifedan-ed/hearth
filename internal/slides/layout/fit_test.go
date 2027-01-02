@@ -223,12 +223,13 @@ func TestBreakOpportunitiesAreUnicodes(t *testing.T) {
 		{"before–after", []string{"before–", "after"}},
 		{"-5", []string{"-5"}},
 		{"Radiographs", []string{"Radiographs"}},
+		{"光合作用", []string{"光", "合", "作", "用"}},
 	} {
 		if c.want == nil {
 			continue
 		}
 		var w word
-		w.add(c.word, fonts.SansRegular, 16)
+		w.add(c.word, fonts.SansRegular, "", 16)
 		var got []string
 		for _, part := range w.split(16) {
 			got = append(got, part.text())
@@ -352,5 +353,21 @@ func BenchmarkARefusedFigure(b *testing.B) {
 		if _, problems := Layout(deck, Look{}); len(problems) != 1 {
 			b.Fatal(problems)
 		}
+	}
+}
+
+// Text without spaces goes over several lines as any other.
+func TestTextWithoutSpacesFits(t *testing.T) {
+	long := strings.Repeat("植物通过光合作用把光能转化为化学能，", 7)
+	deck := spec.Deck{Title: "光", Theme: spec.DefaultTheme, Slides: []spec.Slide{
+		{Kind: spec.KindTitle, Title: "光合作用", Subtitle: long},
+		{Kind: spec.KindBullets, Title: "叶子", Bullets: []string{long, long}},
+	}}
+	scenes, problems := Layout(deck, Look{})
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	if b := texts(scenes[1])["Bullet 1"]; len(b.Fit.Lines) < 2 || b.Fit.Size < 16 || strings.ReplaceAll(lineText(b.Fit), " ", "") != long {
+		t.Errorf("%d lines at %g pt: %q", len(b.Fit.Lines), b.Fit.Size, lineText(b.Fit))
 	}
 }

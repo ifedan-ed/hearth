@@ -109,6 +109,8 @@ second row of buttons shows under the toolbar:
 
 Undo takes back one button press at a time. The page's file keeps the
 table as a Markdown table, so other apps that read Markdown show it too.
+A picture that another app put in a table's cell or in a heading shows as
+its Markdown; it stays in the file as it was.
 
 The usual keys work: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Z and Ctrl+Shift+Z (Cmd
 on a Mac).
@@ -163,6 +165,9 @@ Each page's menu (Page actions) has:
 - Delete.
 
 To rename a page, change its title at the top of the page.
+
+A page's subpages go with it when you rename or move it. Delete removes
+only the page: its subpages stay in the section.
 
 ### Moving and merging sections
 
@@ -320,7 +325,12 @@ and pick the file:
 
 Each import makes new notebooks; links between the imported notes stay
 links. The dialog shows the upload's progress and ends with what was
-imported and what was not, under Not imported.
+imported and what was not, under Not imported. A note over 8 MB of
+text is left out, and an import that stops part of the way keeps the pages
+already made.
+
+Markdown notes keep their front matter: tags, aliases and the keys of
+other programs.
 
 From OneNote, sections keep their order and colours, and pages their
 order and dates. Text keeps its formatting, lists, to-do boxes, tags and

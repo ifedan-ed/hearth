@@ -149,8 +149,15 @@ func TestCopilotPresentations(t *testing.T) {
 	if !bytes.Equal(saved.raw, file1.raw) {
 		t.Error("the file saved is not the presentation made")
 	}
-	if v := presentation(t, al, key); v.Saved == nil {
+	saw := presentation(t, al, key)
+	if saw.Saved == nil {
 		t.Error("the saved file is not recorded")
+	}
+
+	// In another theme the sources slide too is a new picture.
+	must(t, al.do("POST", "/api/v1/copilot/presentations/"+key+"/theme", map[string]string{"theme": "night"}), 200)
+	if v := presentation(t, al, key); saw.Slides[6].Version == "" || v.Slides[6].Version == saw.Slides[6].Version {
+		t.Errorf("the sources slide is version %q in both themes", saw.Slides[6].Version)
 	}
 }
 
@@ -215,7 +222,7 @@ func TestCopilotPresentationCarriesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = e.app.Copilot.MakePresentation(context.Background(), job)
-	if v := presentation(t, al, key); v.Status != "failed" || !strings.Contains(v.Error, "could not be made") {
+	if v := presentation(t, al, key); v.Status != "failed" || !strings.Contains(v.Error, "could not be made") || v.Title == "" {
 		t.Errorf("a failed outline: %+v", v)
 	}
 }
@@ -368,7 +375,9 @@ func TestCopilotPresentationChanges(t *testing.T) {
 		t.Fatalf("made %+v", v)
 	}
 	must(t, al.do("POST", "/api/v1/copilot/presentations/"+key+"/save", map[string]string{}), 200)
-	file := func() []byte { return must(t, al.do("GET", "/api/v1/copilot/presentations/"+key+"/file", nil), 200).raw }
+	file := func() []byte {
+		return must(t, al.do("GET", "/api/v1/copilot/presentations/"+key+"/file", nil), 200).raw
+	}
 	before := pptxSlides(t, file())
 	calls := len(e.llm.Requests())
 
@@ -460,5 +469,46 @@ func TestCopilotPresentationChanges(t *testing.T) {
 	al.ask(chat, "What are the slides now?")
 	if !strings.Contains(e.toolResults(chat), "1. title: ") {
 		t.Errorf("results %s", e.toolResults(chat))
+	}
+}
+
+// TestCopilotPresentationGivenUp: a presentation, a report or an
+// infographic whose job failed for good says so on its card and keeps
+// what was made; one that is made already is left alone.
+func TestCopilotPresentationGivenUp(t *testing.T) {
+	e := newCopilotEnv(t)
+	ctx := context.Background()
+	al, _ := e.person("alice")
+	for _, c := range []struct{ ask, tool, view, path string }{
+		{"Make a presentation 'bees'", "make_presentation", "presentation", "presentations"},
+		{"Make an infographic 'bees'", "make_infographic", "infographic", "infographics"},
+		{"Make a report about 'bees'", "make_report", "report", "reports"},
+	} {
+		// No job runner: the job waits, and is given up here by hand.
+		tr := al.ask(0, c.ask)
+		key, _ := stepView(t, tr, c.tool)[c.view].(string)
+		if key == "" {
+			t.Fatalf("%s: %s", c.tool, e.toolResults(tr.chat()))
+		}
+		var job json.RawMessage
+		if err := e.app.Pool.QueryRow(ctx, `SELECT payload FROM jobs WHERE kind = $1 ORDER BY id DESC LIMIT 1`, copilot.PresentationKind).Scan(&job); err != nil {
+			t.Fatal(err)
+		}
+		get := func() map[string]any { return must(t, al.do("GET", "/api/v1/copilot/"+c.path+"/"+key, nil), 200).body }
+		if v := get(); v["status"] != "building" {
+			t.Fatalf("%s before: %v", c.tool, v)
+		}
+		e.app.Copilot.PresentationFailed(ctx, job, context.DeadlineExceeded)
+		v := get()
+		if msg, _ := v["error"].(string); v["status"] != "failed" || !strings.Contains(msg, "could not be made") || v["title"] == "" {
+			t.Errorf("%s given up: %v", c.tool, v)
+		}
+		if _, err := e.app.Pool.Exec(ctx, `UPDATE copilot_presentations SET status = 'done' WHERE key = $1`, key); err != nil {
+			t.Fatal(err)
+		}
+		e.app.Copilot.PresentationFailed(ctx, job, context.DeadlineExceeded)
+		if v := get(); v["status"] != "done" {
+			t.Errorf("%s: one already made was marked %v", c.tool, v["status"])
+		}
 	}
 }

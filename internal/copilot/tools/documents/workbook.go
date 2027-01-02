@@ -116,7 +116,7 @@ func sheetsOf(a tool.Args) ([]officegen.Sheet, int, error) {
 				case string:
 					row[j] = x
 				case float64:
-					row[j] = strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%f", x), "0"), ".")
+					row[j] = strconv.FormatFloat(x, 'f', -1, 64)
 				case bool:
 					row[j] = strings.ToUpper(fmt.Sprint(x))
 				default:

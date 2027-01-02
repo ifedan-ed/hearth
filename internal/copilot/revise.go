@@ -119,6 +119,12 @@ func (s *Service) SetPresentationTheme(ctx context.Context, p Person, key, theme
 		redrawn.Image = &img
 		st.Slides[i].Spec = &redrawn
 	}
+	// A theme with wider letters may have no room for a text that fits now,
+	// and the slide would lose it.
+	_, now := layout.Layout(m.st.Deck(m.req.job(m.row.Theme)), m.req.look())
+	if _, then := layout.Layout(st.Deck(m.req.job(theme)), m.req.look()); len(then) > len(now) {
+		return PresentationView{}, fault.Invalid("does_not_fit", fmt.Sprintf("Slide %d has no room for its text in this theme", then[0].Slide))
+	}
 	return s.keep(ctx, m, st, theme)
 }
 

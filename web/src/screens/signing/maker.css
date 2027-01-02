@@ -17,7 +17,7 @@
 
 .sign-faces { display: grid; grid-template-columns: 1fr; gap: 6px; }
 .sign-face {
-  font-size: var(--font-size-800); padding: 6px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius);
+  font-size: var(--font-size-800); line-height: 1.5; padding: 6px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius);
   background: var(--paper); color: #1b2a5c; /* raw: a signature's ink */
   cursor: pointer; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }

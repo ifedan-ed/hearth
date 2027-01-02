@@ -15,6 +15,10 @@ export type ListSource<K> = {
   keyAt: (i: number) => K | undefined
   /** The index of a key, or -1 when it is no longer in the list. */
   indexOf: (k: K) => number
+  /** Some rows have not been fetched (a table's windows): a key not found may be one of theirs. */
+  partial?: boolean
+  /** Fetches rows a to b, for a range or "all" over rows not fetched yet; undefined when they are all held. */
+  fetch?: (a: number, b: number) => Promise<void> | undefined
 }
 
 export type Selection<K> = {
@@ -111,9 +115,11 @@ export function enter<K>(s: Selection<K>): Selection<K> {
 /**
  * prune drops keys that left the list (deleted, moved, filtered out) and
  * the anchor with them. It returns the same state when nothing left, so a
- * list refreshing its rows does not re-render every row.
+ * list refreshing its rows does not re-render every row. While rows are
+ * still to be fetched nothing is dropped: the key may be one of theirs.
  */
 export function prune<K>(s: Selection<K>, src: ListSource<K>): Selection<K> {
+  if (src.partial) return s
   let gone = false
   for (const k of s.keys) if (src.indexOf(k) < 0) { gone = true; break }
   const anchorGone = s.anchor !== null && src.indexOf(s.anchor) < 0

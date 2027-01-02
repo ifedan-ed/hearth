@@ -288,7 +288,7 @@ func (m module) makeForm() *tool.Tool {
 			}
 			made := f.ID
 			if f, err = m.Forms.Save(ctx, a, f.ID, f.Version, f.Title, strings.TrimSpace(c.Args.Raw("description")), body); err != nil {
-				return tool.Result{}, fmt.Errorf("form %d made, its questions not saved: %w", made, err)
+				return tool.Result{}, tool.Partly(fmt.Sprintf("form %d is made, but its questions are not saved", made), err)
 			}
 			return tool.Result{Text: fmt.Sprintf("Done: made form %d, %s, with %s, as a draft; its answers go to table %d.", f.ID, f.Title,
 				tool.Count(len(body.Sections[0].Questions), "question"), f.TableID), Note: "made " + f.Title, Link: formLink(f.ID)}, nil

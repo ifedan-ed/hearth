@@ -149,6 +149,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 function armTimer() {
   clearTimeout(timer)
+  lastTouch = Date.now()
   const mins = snap.state?.settings.autoLockMinutes
   if (!snap.vault || !mins) return
   timer = setTimeout(lock, mins * 60_000)
@@ -157,10 +158,19 @@ function armTimer() {
 // touch counts as use of the vault (the screens call it on input), so the
 // auto-lock counts minutes without use.
 let lastTouch = 0
+// overdue: the minutes have passed by the clock. A computer asleep and a
+// frozen tab hold the timer, and the first key after must not start it
+// anew.
+function overdue() {
+  const mins = snap.state?.settings.autoLockMinutes
+  return !!snap.vault && !!mins && Date.now() - lastTouch >= mins * 60_000
+}
 export function touch() {
   const now = Date.now()
+  if (overdue()) return lock()
   // At most once a second: input events come in bursts.
   if (now - lastTouch < 1000) return
-  lastTouch = now
   armTimer()
 }
+// Back to the tab: locked before anything is read.
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && overdue()) lock() })

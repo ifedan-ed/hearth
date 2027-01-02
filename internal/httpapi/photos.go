@@ -10,9 +10,12 @@ package httpapi
 // photo also needs a recent password confirmation there.
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -207,6 +210,20 @@ func (s *Server) registerPhotos() {
 		photosOn(s, func(ctx context.Context, in *photoTierInput) (*huma.StreamResponse, error) {
 			t, _ := photos.ParseTier(in.Tier)
 			pic, err := s.photos.TierOf(ctx, in.ID, t)
+			// Marked as Files' own previews are (watermark.go); the mark
+			// carries the minute, so the browser keeps none.
+			n := photoNode(ctx)
+			if m := markOfViewer(principal(ctx), n, time.Now()); m != nil && err == nil {
+				n.ETag = pic.ETag
+				c, ok, err := s.marked(ctx, n, m, "photo-"+in.Tier, pic.Type, func() bool { return false },
+					func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(pic.Data)), nil })
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					return serveMarked(c, "inline", n.Name), nil
+				}
+			}
 			return s.picture(pic, in.K, err)
 		}))
 	register(s, op("photos-action", http.MethodPost, "/photos/actions", "Favourite, archive, hide or delete photos"), MemberDevice,

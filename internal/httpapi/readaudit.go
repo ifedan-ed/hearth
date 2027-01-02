@@ -116,6 +116,8 @@ func (s *Server) registerReadAudit() {
 				hctx.SetStatus(http.StatusOK)
 				if err := s.reads.Write(hctx.Context(), hctx.BodyWriter(), x); err != nil {
 					s.log.WarnContext(hctx.Context(), "audit export stopped", "err", err)
+					// An answer that ends in order would pass for the whole log.
+					panic(http.ErrAbortHandler)
 				}
 			}}, nil
 		})

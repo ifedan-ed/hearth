@@ -8,8 +8,9 @@
 // Delete, and the list can be switched off there.
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { api, ApiError } from '../../api/client'
+import { leaveTo } from '../../ui/leave'
 import { currentBoot } from '../../lib/boot'
-import { on } from '../../lib/events'
+import { on, onCatchUp } from '../../lib/events'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useSeen } from '../../lib/seen'
@@ -53,7 +54,7 @@ export default function Contacts({ path }: { path: string }) {
   const [filter, setFilter] = useKept<Filter>('filter', { kind: 'all' })
   const [q, setQ] = useKept('words', '')
   const [error, setError] = useState<unknown>(null)
-  const [dialog, setDialog] = useState<null | { kind: 'book'; edit: Collection | null } | { kind: 'share'; coll: Collection } | { kind: 'import' } | { kind: 'group'; from: string }>(null)
+  const [dialog, setDialog] = useState<null | { kind: 'book'; edit: Collection | null } | { kind: 'share'; coll: Collection } | { kind: 'import'; book?: number } | { kind: 'group'; from: string }>(null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
 
   const load = useCallback(async () => {
@@ -86,6 +87,8 @@ export default function Contacts({ path }: { path: string }) {
     const offs = [
       on('pim.object', (d) => bookIDs.current.has(d.collection) && later()),
       on('pim.collection', () => later()),
+      // The stream back after failing (a restart, a phone waking).
+      onCatchUp(later),
     ]
     return () => {
       offs.forEach((f) => f())
@@ -166,7 +169,7 @@ export default function Contacts({ path }: { path: string }) {
     setMenu({ at, actions: [
       { label: 'Edit', icon: 'pencil', run: () => setDialog({ kind: 'book', edit: b }) },
       { label: 'Share', icon: 'share', run: () => setDialog({ kind: 'share', coll: b }), hidden: !b.owned },
-      { label: 'Import contacts', icon: 'upload', run: () => setDialog({ kind: 'import' }), hidden: !b.writable },
+      { label: 'Import contacts', icon: 'upload', run: () => setDialog({ kind: 'import', book: b.id }), hidden: !b.writable },
       { label: 'Download', icon: 'download', run: () => location.assign(exportURL(b.id)) },
       { label: b.hidden ? 'Show in lists' : 'Hide from lists', icon: 'list', run: () => void toggleHidden(b) },
       'sep',
@@ -222,9 +225,9 @@ export default function Contacts({ path }: { path: string }) {
   return (
     <AppFrame className={`contacts${pane ? ' has-pane' : ''}`} navigation={
       <AppNavigation label="Address books and groups"
-        top={<Button kind="primary" icon="plus" className="nav-new" onClick={() => navigate('/contacts/new')} disabled={!defaultBook}>New contact</Button>}
+        top={<Button kind="primary" icon="plus" className="nav-new" onClick={() => leaveTo('/contacts/new')} disabled={!defaultBook}>New contact</Button>}
         footer={<>
-          <NavItem name="Find duplicates" icon="merge" onClick={() => navigate('/contacts/duplicates')} active={r.view === 'dupes'} />
+          <NavItem name="Find duplicates" icon="merge" onClick={() => leaveTo('/contacts/duplicates')} active={r.view === 'dupes'} />
           <NavItem name="Import" icon="upload" onClick={() => setDialog({ kind: 'import' })} disabled={writableBooks.length === 0} />
         </>}>
         <NavItem name="All contacts" icon="contacts" active={filter.kind === 'all'} onClick={() => show({ kind: 'all' })}
@@ -252,7 +255,7 @@ export default function Contacts({ path }: { path: string }) {
             <Icon name="search" size={18} />
             <input type="search" placeholder="Search contacts" aria-label="Search contacts" value={q} onChange={(e) => { setQ(e.target.value); pages.go(1, true); otherPages.go(1, true) }} />
           </div>
-          <span className="only-phone"><IconButton icon="plus" label="New contact" onClick={() => navigate('/contacts/new')} disabled={!defaultBook} /></span>
+          <span className="only-phone"><IconButton icon="plus" label="New contact" onClick={() => leaveTo('/contacts/new')} disabled={!defaultBook} /></span>
         </div>
         {list !== null && <ErrorText error={error} />}
         {filter.kind === 'other' && others ? (<>
@@ -278,7 +281,7 @@ export default function Contacts({ path }: { path: string }) {
       <CollectionDialog open={dialog?.kind === 'book'} kind="addressbook" edit={dialog?.kind === 'book' ? dialog.edit : null}
         onClose={() => setDialog(null)} onSaved={() => void load()} />
       <ShareDialog coll={dialog?.kind === 'share' ? dialog.coll : null} onClose={() => setDialog(null)} />
-      <ImportDialog open={dialog?.kind === 'import'} books={writableBooks} initial={defaultBook} onClose={() => setDialog(null)} onDone={() => void load()} />
+      <ImportDialog open={dialog?.kind === 'import'} books={writableBooks} initial={(dialog?.kind === 'import' && dialog.book) || defaultBook} onClose={() => setDialog(null)} onDone={() => void load()} />
       <RenameGroup from={dialog?.kind === 'group' ? dialog.from : ''} onClose={() => setDialog(null)} onDone={(to) => {
         if (filter.kind === 'group' && dialog?.kind === 'group' && filter.name === dialog.from) setFilter({ kind: 'group', name: to })
         void load()

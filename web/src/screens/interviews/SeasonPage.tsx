@@ -136,7 +136,7 @@ function ListedEditor({ season, set, one, close }: Edit & { one: Listed; close: 
       <Field label="Name" value={form.name} required maxLength={100} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       <Field label="Email" type="email" value={form.email} maxLength={254} onChange={(e) => setForm({ ...form, email: e.target.value })} />
       <TheirLink p={one} sent={!!one.invitedAt} renew={async () => set(await iapi.newDatesLink(season.id, one.id))}
-        mail={season.mail && one.email && !over && season.days.some((d) => d.places > 0 && d.until >= now) ? async () => {
+        mail={season.mail && one.email && !over && one.state !== 'out' && season.days.some((d) => d.places > 0 && d.until >= now) ? async () => {
           const r = await iapi.invite(season.id, one.id)
           set(r.season)
           toast(sentText(r))

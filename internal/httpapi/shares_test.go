@@ -241,6 +241,59 @@ func TestDropFolderUpload(t *testing.T) {
 	}
 }
 
+// Two visitors send a file of one name at once: both arrive, whoever is
+// done first.
+func TestDropSameNameAtOnce(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Inbox"}), 201)
+	// Upload only, and a link that may also replace files.
+	for _, perm := range []int{4, 7} {
+		l := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Inbox", "type": "link", "permissions": perm}), 201)
+		base := "/api/v1/public/" + l.body["token"].(string) + "/uploads"
+		v := e.client()
+		v.csrf = ""
+		name := "pic" + strconv.Itoa(perm)
+		start := func() string {
+			return must(t, v.do("POST", base, map[string]any{"name": name + ".jpg", "size": 3}), 201).body["id"].(string)
+		}
+		first, second := start(), start()
+		for id, body := range map[string]string{first: "one", second: "two"} {
+			if res, b := v.raw("PUT", base+"/"+id+"/1", strings.NewReader(body), nil); res.StatusCode != 204 {
+				t.Fatalf("chunk: %d %s", res.StatusCode, b)
+			}
+		}
+		must(t, v.do("POST", base+"/"+second+"/finish", map[string]any{"size": 3}), 204)
+		must(t, v.do("POST", base+"/"+first+"/finish", map[string]any{"size": 3}), 204)
+		for file, want := range map[string]string{name + ".jpg": "two", name + " (2).jpg": "one"} {
+			if res, b := d.raw("GET", "/api/v1/files/content?path="+q("/Inbox/"+file), nil, nil); res.StatusCode != 200 || string(b) != want {
+				t.Fatalf("permissions %d, %s: %d %s", perm, file, res.StatusCode, b)
+			}
+		}
+	}
+}
+
+// A zip of a folder that is gone is not found and uses up no download.
+func TestPublicZipOfNothing(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Pics"}), 201)
+	must(t, d.put("/Pics/a.txt", "hello"), 200)
+	l := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Pics", "type": "link", "downloadLimit": 1}), 201)
+	zip := "/api/v1/public/" + l.body["token"].(string) + "/zip"
+	v := e.client()
+	if res, _ := v.raw("GET", zip+"?path=/gone", nil, nil); res.StatusCode != 404 {
+		t.Fatalf("gone: %d", res.StatusCode)
+	}
+	if res, _ := v.raw("GET", zip, nil, nil); res.StatusCode != 200 {
+		t.Fatalf("the whole folder after it: %d", res.StatusCode)
+	}
+}
+
 func TestOCMEndpoints(t *testing.T) {
 	e := newEnv(t, federated)
 	e.user("dan", false, "user")
@@ -318,6 +371,25 @@ func TestPublicWebDAV(t *testing.T) {
 	if res, _ := v.raw("PUT", "/public.php/webdav/new.txt", strings.NewReader("n"), nil); res.StatusCode != 201 {
 		t.Fatalf("put: %d", res.StatusCode)
 	}
+	// The top is named after what is shared, not after who shares it.
+	if _, b := v.raw("PROPFIND", "/public.php/webdav/", strings.NewReader(`<d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>`),
+		map[string]string{"Depth": "0"}); !strings.Contains(string(b), "<d:displayname>Dav</d:displayname>") {
+		t.Fatalf("the top's name: %s", b)
+	}
+	// A link for adding files only locks nothing, not the folder and not a
+	// new name, and leaves no empty file where it was refused.
+	const lockAll = `<d:lockinfo xmlns:d="DAV:"><d:lockscope><d:exclusive/></d:lockscope><d:locktype><d:write/></d:locktype></d:lockinfo>`
+	drop := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Dav", "type": "link", "permissions": 4}), 201).body["token"].(string)
+	v.basic = []string{drop, ""}
+	for _, p := range []string{"", "locked.txt"} {
+		if res, _ := v.raw("LOCK", "/public.php/webdav/"+p, strings.NewReader(lockAll), nil); res.StatusCode != 403 {
+			t.Errorf("LOCK %q through a link for adding files: %d", p, res.StatusCode)
+		}
+	}
+	if r := must(t, d.do("GET", "/api/v1/files/list?path=/Dav", nil), 200); strings.Contains(string(r.raw), "locked.txt") {
+		t.Error("a refused lock left an empty file")
+	}
+	must(t, d.put("/Dav/after.txt", "not locked"), 200)
 	// As a server of today's Open Cloud Mesh reads a share: the token as
 	// a bearer token (this link's password is then missing).
 	v.basic = nil

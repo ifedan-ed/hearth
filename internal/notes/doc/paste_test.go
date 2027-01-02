@@ -60,6 +60,8 @@ func TestEditorShapesSave(t *testing.T) {
 		"cell nbsp":            {nd("table", head, row(td(para(tx("\u00a0"))), td(para(tx(" b ")))))},
 		"cell pipe tilde":      {nd("table", head, row(td(para(tx("a | b ~x~ $5 and $6 50%–60% *s* _u_ <b> [l](x)"))), td(para(tx("b")))))},
 		"cell code block":      {nd("table", head, row(td(&doc.Node{Type: "codeBlock", Content: []*doc.Node{tx("x")}}), td(para(tx("b")))))},
+		"cell picture":         {nd("table", head, row(td(para(tx("x")), &doc.Node{Type: "image", Attrs: map[string]any{"src": "../_resources/a|b c.png", "alt": "p | q", "title": nil}}), td(&doc.Node{Type: "ink", Attrs: map[string]any{"src": "../_resources/i.ink.svg"}})))},
+		"cell file":            {nd("table", head, row(td(&doc.Node{Type: "attachment", Attrs: map[string]any{"src": "../_resources/f.pdf", "name": "f.pdf"}}), td(para(tx("b")))))},
 		"cell table":           {nd("table", head, row(td(nd("table", row(td(para(tx("i")))))), td(para(tx("b")))))},
 		"ragged rows":          {nd("table", head, row(td(para(tx("x")))), row(td(para(tx("x"))), td(para(tx("y"))), td(para(tx("z")))))},
 		"header bold":          {nd("table", row(th(para(tx("A", "bold"))), th(para(tx("B", "bold")))), row(td(para(tx("x"))), td(para(tx("y")))))},

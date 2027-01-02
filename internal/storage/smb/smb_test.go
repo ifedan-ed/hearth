@@ -4,10 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
+	"net"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/hirochachacha/go-smb2"
 
 	"hearth/internal/storage"
 	"hearth/internal/storage/storagetest"
@@ -63,5 +68,60 @@ func TestWrongPassword(t *testing.T) {
 	b, _ := New(cfg)
 	if err := b.Check(context.Background()); err == nil {
 		t.Fatal("wrong password accepted")
+	}
+}
+
+// TestConnectionLost: a connection that broke between two requests (the
+// server restarted, or closed an idle one) is made again.
+func TestConnectionLost(t *testing.T) {
+	b, err := New(testConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	ctx := context.Background()
+	for range 2 {
+		if _, err := b.Stat(ctx, ""); err != nil {
+			t.Fatal(err)
+		}
+		b.ops.conn.Close()
+	}
+	if _, err := b.List(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestIsBroken: as above, without a server: the library's error for a
+// lost connection, as its calls give it.
+func TestIsBroken(t *testing.T) {
+	if !isBroken(&os.PathError{Op: "stat", Path: "a", Err: &smb2.TransportError{Err: io.EOF}}) {
+		t.Fatal("a lost connection is not seen")
+	}
+	if isBroken(&os.PathError{Op: "stat", Path: "a", Err: os.ErrNotExist}) {
+		t.Fatal("a missing file is taken for a lost connection")
+	}
+}
+
+// TestSilentServer: a server that takes the connection and says nothing
+// is not waited for without end, by a request that has no end of its own.
+func TestSilentServer(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	b, err := New(Config{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, Username: "u", Password: "p", Share: "s", Timeout: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := b.ops.mount(context.Background()); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("mounted")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting")
 	}
 }

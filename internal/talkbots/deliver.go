@@ -126,8 +126,11 @@ func (s *Service) DeliverJob(ctx context.Context, raw json.RawMessage) error {
 	}
 	msg, err := s.d.Talk.MessageText(ctx, d.Room, d.Seq)
 	if err != nil {
-		// The room is gone or no longer has the message.
-		return nil
+		if _, ok := fault.As(err); ok {
+			// The room is gone or no longer has the message.
+			return nil
+		}
+		return err
 	}
 	secret, err := s.d.Box.Open(b.SecretSealed, secretContext(b.ID))
 	if err != nil {

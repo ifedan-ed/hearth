@@ -350,7 +350,7 @@ type Jobs struct {
 	// this busy (default 80 and 90, the limits set for Maintainer's server).
 	PauseMemory, PauseCPU int
 	// JOBS_NIGHT_HOURS: the window where the backlog runs at its night
-	// rate, "HH:MM-HH:MM" in JOBS_TIME_ZONE (default 01:00-07:00); empty:
+	// rate, "HH:MM-HH:MM" in JOBS_TIME_ZONE (default 01:00-07:00); "off":
 	// no night rate.
 	NightHours string
 	// JOBS_TIME_ZONE: the zone of that window (default UTC).
@@ -1666,6 +1666,9 @@ func (r *reader) publicURL(key string) *url.URL {
 		return &url.URL{Scheme: "https", Host: "invalid"}
 	}
 	u.Path = ""
+	// As a browser writes it in Origin: lower case, and no port where it is
+	// the scheme's own.
+	u.Host = strings.TrimSuffix(strings.ToLower(u.Host), map[string]string{"https": ":443", "http": ":80"}[u.Scheme])
 	switch {
 	case u.Scheme == "https":
 	// http only on localhost (tests, development): browsers treat it as

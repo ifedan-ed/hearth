@@ -47,3 +47,15 @@ func TestWorkbookSheets(t *testing.T) {
 		}
 	}
 }
+
+// TestWorkbookNumbers: a number's digits all reach the sheet, however
+// small or precise it is.
+func TestWorkbookNumbers(t *testing.T) {
+	sheets, _, err := sheetsOf(tool.Args{"sheets": []any{map[string]any{"rows": []any{[]any{0.0000004, 0.0012345678, 1200.0, -2.5, 0.0}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(sheets[0].Rows[0], "|"); got != "0.0000004|0.0012345678|1200|-2.5|0" {
+		t.Errorf("row %q", got)
+	}
+}

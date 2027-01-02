@@ -61,9 +61,10 @@ Other settings you may want:
 - `BACKUP_MAIL_DATABASE_URL_FILE`: Hearth Mail's database, so the mail is
   backed up too ([Backing up the mail](mail-server.md#backing-up-the-mail)).
 - `BACKUP_THREADS`: processors restic may use (2 by default, 1 to 16).
-- `BACKUP_TEST_DATABASE_URL`: an empty database for the weekly restore
-  test. Empty: Hearth makes one beside the main database and drops it
-  afterwards, which needs the `CREATEDB` right.
+- `BACKUP_TEST_DATABASE_URL`: a database of its own for the weekly restore
+  test, which empties it afterwards. One that holds tables is refused and
+  left as it is. Without the setting Hearth makes one beside the main
+  database and drops it afterwards, which needs the `CREATEDB` right.
 - `JOBS_TIME_ZONE`: the time zone the schedule is read in (UTC by
   default).
 
@@ -285,6 +286,8 @@ starts again by itself; nobody is told of it.
 
 The files arrive in a new folder named "Restored" with the date and the
 source, in that person's files. Nothing already there is overwritten.
+The notice at the end says how many could not be restored, when there
+are any; the restore's row in History names them, up to twenty.
 
 > Note: Folders encrypted end to end are not in the restore: only their
 > owner's keys can open them.
@@ -661,8 +664,8 @@ it knew.
 | `hearth backup test` | the restore test now, at the place whose turn it is |
 | `hearth backup status` | the state of backups and tests, and of each place |
 | `hearth backup kit` | the restore kit, as JSON on standard output |
-| `hearth backup restore-key --kit F --identity F --out F [--run ID]` | the master key from its encrypted copy |
-| `hearth backup audit-anchors --kit F [--run ID]` | the audit log's daily anchors kept with a run, to compare with the database ([Audit log](audit.md)) |
+| `hearth backup restore-key --kit F --identity F --out F [--run ID]` | the master key from its encrypted copy; `--run` takes a date here too |
+| `hearth backup audit-anchors --kit F [--run ID]` | the audit log's daily anchors kept with a run, to compare with the database ([Audit log](audit.md)); `--run` takes a date here too |
 | `hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D] [--skip PART,...]` | a whole backup into an empty server; `--run` takes a run's ID or the date it starts with, such as `20261212` |
 | `hearth backup restore-server --kit F [--run ID] --look-back` | a copy to look back at, which changes and sends nothing |
 | `hearth backup restore-mail --database-url-file F [--kit F] [--run ID]` | the mail into Hearth Mail's empty database ([Restoring the mail](mail-server.md#restoring-the-mail)) |

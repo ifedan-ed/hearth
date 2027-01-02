@@ -54,8 +54,10 @@ test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   // accessibility tree while it is open.)
   await expect(page.locator('.frow', { hasText: 'Holiday' }).locator('.share-mark[aria-label="Shared"]').first()).toBeAttached()
 
-  await sharing.getByRole('button', { name: 'Create link', exact: true }).click()
+  await sharing.getByRole('button', { name: 'Create link', exact: true }).dblclick({ delay: 150 })
+  // A double click makes one link.
   const link = sharing.getByRole('article', { name: 'Link' })
+  await expect(link).toHaveCount(1)
   await expect(link.getByLabel('Link address')).toContainText('/s/')
   await link.getByRole('button', { name: 'Add' }).click()
   await link.getByLabel('New link password').fill('summer')

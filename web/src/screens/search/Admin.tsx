@@ -35,7 +35,7 @@ export function SearchIndex() {
     const t = setInterval(() => void reload(), 5000)
     return () => clearInterval(t)
   }, [moving, reload])
-  if (error) return <NotNow error={error} retry={reload} />
+  if (error && !data) return <NotNow error={error} retry={reload} />
   if (!data) return <Loading />
   return (
     <div className="stack ix">

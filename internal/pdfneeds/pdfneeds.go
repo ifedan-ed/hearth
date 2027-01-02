@@ -259,12 +259,23 @@ func (s *Service) runOCR(ctx context.Context, raw json.RawMessage) error {
 		}
 		return err
 	}
-	subject := "No text found to add in " + j.Name
-	if r.Words > 0 {
-		subject = fmt.Sprintf("Text recognised in %s: %d words on %d page%s", j.Name, r.Words, r.Pages, plural(r.Pages))
+	if r.Unread > 0 {
+		s.log.WarnContext(ctx, "pdfneeds: pages not read by text recognition", "entry", j.Entry, "unread", r.Unread, "read", r.Pages)
 	}
-	s.notify(ctx, j, subject)
+	s.notify(ctx, j, ocrSubject(j.Name, r))
 	return nil
+}
+
+// ocrSubject tells what Recognise text did in the PDF called name.
+func ocrSubject(name string, r pdfops.PDFOCRResult) string {
+	subject := "No text found to add in " + name
+	if r.Words > 0 {
+		subject = fmt.Sprintf("Text recognised in %s: %d words on %d page%s", name, r.Words, r.Pages, plural(r.Pages))
+	}
+	if r.Unread > 0 {
+		subject += fmt.Sprintf("; %d page%s could not be read", r.Unread, plural(r.Unread))
+	}
+	return subject
 }
 
 // ocrFailed tells the person Recognise text failed for good, and logs

@@ -62,6 +62,10 @@ func TestTaskText(t *testing.T) {
 	if d.date.Format("2006-01-02") != "2026-12-10" {
 		t.Fatalf("date %v", d.date)
 	}
+	d = task(pim.Object{Modified: mod}, pim.Task{Summary: "Call", Due: "2027-01-05T22:00:00Z"})
+	if !strings.Contains(d.text, "Due: 2027-01-05 22:00 UTC\n") {
+		t.Fatalf("a due time without its zone:\n%s", d.text)
+	}
 	// No due date: when it last changed. No title: the stand-in.
 	d = task(pim.Object{Modified: mod}, pim.Task{})
 	if !d.date.Equal(mod) || d.title != untitled {
@@ -81,5 +85,15 @@ func TestContactText(t *testing.T) {
 	}
 	if strings.Join(d.people, ",") != "ottoline@gneissworks.example,ov@example.org" {
 		t.Fatalf("people %v", d.people)
+	}
+}
+
+// An event whose rule is not followed is found as the calendar shows it:
+// once, at its own start.
+func TestUnfollowedRuleText(t *testing.T) {
+	d, err := describe(pim.Object{Component: pim.CompEvent, Data: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTAMP:20260101T000000Z\r\n" +
+		"DTSTART:20270104T040000Z\r\nDTEND:20270104T050000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=53MO\r\nSUMMARY:Night watch\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"}, pim.Collection{})
+	if err != nil || d.title != "Night watch" || !strings.Contains(d.text, "2027-01-04 04:00") || strings.Contains(d.text, "Repeats") {
+		t.Fatalf("%+v %v", d, err)
 	}
 }

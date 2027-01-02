@@ -76,13 +76,17 @@ export function Viewer<D extends Facts>({ lib, index, onIndex, onClose, details:
   // The photo at this index: its window may need fetching first.
   useEffect(() => {
     let here = true
-    setZoom(1)
-    setPan({ x: 0, y: 0 })
-    setSharp(false)
-    setPlaying(false)
-    setDetails(null)
-    setError('')
     const now = lib.at(index)
+    // The same photo in a library read again stays as it is, its zoom and
+    // a video playing with it.
+    if (!now || now.id !== item?.id || now.key !== item?.key) {
+      setZoom(1)
+      setPan({ x: 0, y: 0 })
+      setSharp(false)
+      setPlaying(false)
+      setDetails(null)
+    }
+    setError('')
     setItem(now)
     const go = (it: typeof now) => {
       if (!it) return
@@ -96,6 +100,7 @@ export function Viewer<D extends Facts>({ lib, index, onIndex, onClose, details:
       if (n && !(n.flags & F.video)) new Image().src = lib.src(n, 'preview')
     }
     return () => { here = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lib, index])
 
   const go = useCallback((d: number) => {
@@ -196,8 +201,9 @@ export function Viewer<D extends Facts>({ lib, index, onIndex, onClose, details:
           if (z === 1) setPan({ x: 0, y: 0 })
           if (z > 1.5) setSharp(true)
         }}>
-        {index > 0 && <button type="button" className="ph-nav prev" aria-label="Previous" onClick={() => go(-1)}><Icon name="chevronLeft" /></button>}
-        {index < lib.count - 1 && <button type="button" className="ph-nav next" aria-label="Next" onClick={() => go(1)}><Icon name="chevron" /></button>}
+        {/* (Two quick presses go on twice; they are no double click on the photo.) */}
+        {index > 0 && <button type="button" className="ph-nav prev" aria-label="Previous" onClick={() => go(-1)} onDoubleClick={(e) => e.stopPropagation()}><Icon name="chevronLeft" /></button>}
+        {index < lib.count - 1 && <button type="button" className="ph-nav next" aria-label="Next" onClick={() => go(1)} onDoubleClick={(e) => e.stopPropagation()}><Icon name="chevron" /></button>}
         {error && <p className="ph-viewer-error">{error}</p>}
         {item && !video && (
           <div className="ph-picture" style={{ transform }}>

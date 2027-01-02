@@ -9,6 +9,7 @@ package pim
 import (
 	"bytes"
 	"context"
+	"errors"
 	"regexp"
 	"sort"
 	"strings"
@@ -42,8 +43,9 @@ func (s *Service) Views(ctx context.Context, u User, colls []Collection, from, t
 			return nil, err
 		}
 		for _, f := range found {
+			private := Hidden(c, f.Object)
 			for _, oc := range f.Occurrences {
-				out = append(out, viewOf(c, f.Object, oc, u))
+				out = append(out, viewOf(c, f.Object, oc, u, private))
 			}
 		}
 	}
@@ -56,7 +58,9 @@ func (s *Service) Views(ctx context.Context, u User, colls []Collection, from, t
 	return out, nil
 }
 
-func viewOf(c Collection, o Object, oc Occurrence, me User) View {
+// viewOf is one occurrence for a view. private: it is not for the reader
+// (Hidden), who sees only that the time is taken.
+func viewOf(c Collection, o Object, oc Occurrence, me User, private bool) View {
 	comp := oc.Component
 	v := View{CalendarID: c.ID, URI: o.URI, ETag: o.ETag, Recurring: oc.Recurring, Title: text(comp, ical.PropSummary),
 		Location: text(comp, ical.PropLocation), AllDay: oc.AllDay, Start: oc.Start.UTC(), End: oc.End.UTC(),
@@ -73,10 +77,10 @@ func viewOf(c Collection, o Object, oc Occurrence, me User) View {
 	} else if p := comp.Props.Get(ical.PropDateTimeStart); p != nil {
 		v.TimeZone = p.Params.Get(ical.PropTimezoneID)
 	}
-	// Someone else's private event shows as busy only.
-	cls := strings.ToUpper(text(comp, ical.PropClass))
-	if !c.Owned && (cls == "PRIVATE" || cls == "CONFIDENTIAL") {
-		v.Title, v.Location, v.Private = "Busy", "", true
+	if private {
+		// Nor who organizes it or how anybody answered.
+		v.Title, v.Location, v.Color, v.Private = "Busy", "", "", true
+		return v
 	}
 	if org := comp.Props.Get(ical.PropOrganizer); org != nil {
 		v.Organizer = mailOf(org.Value)
@@ -104,12 +108,9 @@ func (s *Service) GetEvent(ctx context.Context, u User, coll Collection, uri, ri
 	if err != nil {
 		return Event{}, err
 	}
-	if !coll.Owned {
-		cls := e.Class
-		if cls == "PRIVATE" || cls == "CONFIDENTIAL" {
-			return Event{CalendarID: coll.ID, URI: uri, ETag: o.ETag, UID: e.UID, Title: "Busy", Start: e.Start, End: e.End,
-				AllDay: e.AllDay, TimeZone: e.TimeZone, RecurrenceID: e.RecurrenceID, Class: cls}, nil
-		}
+	if _, class := hidden(coll, o); class != "" {
+		return Event{CalendarID: coll.ID, URI: uri, ETag: o.ETag, UID: e.UID, Title: "Busy", Start: e.Start, End: e.End,
+			AllDay: e.AllDay, TimeZone: e.TimeZone, RecurrenceID: e.RecurrenceID, Class: class}, nil
 	}
 	title, err := s.bookingTitle(ctx, coll, o)
 	if err != nil {
@@ -151,6 +152,9 @@ func (s *Service) CreateEventWith(ctx context.Context, u User, coll Collection, 
 	if _, err := e.apply(c, cal, s.floating(u, coll), u, true); err != nil {
 		return Event{}, err
 	}
+	if o, err := readObject(cal, coll.zone()); err == nil && o.once {
+		return Event{}, errUnfollowed
+	}
 	data, err := EncodeICS(cal)
 	if err != nil {
 		return Event{}, err
@@ -175,6 +179,7 @@ func (s *Service) floating(u User, c Collection) *time.Location {
 }
 
 // load reads a stored event for changing, checking the etag the client saw.
+// What someone is not shown (Hidden) they do not change either.
 func (s *Service) load(ctx context.Context, u User, coll Collection, uri, etag string) (Object, *object, error) {
 	o, err := s.Object(ctx, u, coll, uri)
 	if err != nil {
@@ -186,6 +191,9 @@ func (s *Service) load(ctx context.Context, u User, coll Collection, uri, etag s
 	if o.Component != CompEvent {
 		return Object{}, nil, ErrNotEvent
 	}
+	if Hidden(coll, o) {
+		return Object{}, nil, ErrForbidden
+	}
 	cal, err := ParseICS([]byte(o.Data))
 	if err != nil {
 		return Object{}, nil, err
@@ -194,6 +202,7 @@ func (s *Service) load(ctx context.Context, u User, coll Collection, uri, etag s
 	if err != nil {
 		return Object{}, nil, err
 	}
+	obj.dropUnfollowed()
 	return o, obj, nil
 }
 
@@ -219,13 +228,17 @@ func (s *Service) UpdateEvent(ctx context.Context, u User, coll Collection, uri,
 	fl := s.floating(u, coll)
 	recurring := obj.master != nil && (obj.master.Props.Get(ical.PropRecurrenceRule) != nil || obj.master.Props.Get(ical.PropRecurrenceDates) != nil)
 	var at time.Time
-	if !recurring || rid == "" {
-		scope = ScopeAll
-	} else {
-		at, err = parseRID(rid, obj.z)
-		if err != nil {
+	if rid != "" {
+		if at, err = parseRID(rid, obj.z); err != nil {
 			return Event{}, fault.Invalid("recurrence_id", "Not an occurrence")
 		}
+	}
+	if rid != "" && (obj.master == nil || !recurring && obj.override(at) != nil) {
+		// Single occurrences without their series: each is its own event.
+		scope = ScopeThis
+	} else if !recurring || rid == "" {
+		scope = ScopeAll
+	} else {
 		if scope == ScopeFollowing {
 			first, _, _, _ := obj.z.span(obj.master)
 			if at.Equal(first.Time) {
@@ -311,7 +324,9 @@ func (o *object) editSeries(e Event, slot *time.Time, fl *time.Location, u User)
 	}
 	previousRule := firstRule(c)
 	sameRule := o.master != nil && previousRule != "" && previousRule == e.RRule
-	realign := sameRule && (len(o.overrides) > 0 || c.Props.Get(ical.PropExceptionDates) != nil)
+	// Moving the start moves every slot, whether or not the rule changes in
+	// the same save: what is skipped or changed moves along.
+	realign := o.master != nil && previousRule != "" && e.RRule != "" && (len(o.overrides) > 0 || c.Props.Get(ical.PropExceptionDates) != nil)
 	before, _ := o.z.at(c.Props.Get(ical.PropDateTimeStart))
 	var override *ical.Component
 	occurrence := e
@@ -345,6 +360,12 @@ func (o *object) editSeries(e Event, slot *time.Time, fl *time.Location, u User)
 		// user opened. Keep its edited fields visible there too.
 		if _, err := occurrence.apply(override, o.cal, fl, u, false); err != nil {
 			return err
+		}
+	}
+	if o.master != nil {
+		var no unwalkable
+		if _, err := o.rule(); errors.As(err, &no) {
+			return errUnfollowed
 		}
 	}
 	return nil
@@ -732,6 +753,11 @@ func (s *Service) ImportICS(ctx context.Context, u User, coll Collection, data [
 		}
 		uri := uid + ".ics"
 		if existing, err := s.ObjectByUID(ctx, u, coll, uid); err == nil {
+			if Hidden(coll, existing) {
+				// What they are not shown they do not write over.
+				res.Errors = append(res.Errors, EventImportError{UID: uid, Title: title, Message: ErrForbidden.Message})
+				continue
+			}
 			uri = existing.URI
 		} else if len(uri) > 200 || eventURISafe.MatchString(uid) {
 			uri = newUID() + ".ics"
@@ -775,6 +801,7 @@ func (s *Service) ExportICS(ctx context.Context, u User, coll Collection) ([]byt
 		if err != nil {
 			continue
 		}
+		normalize(cal)
 		for _, c := range cal.Children {
 			one := ical.NewCalendar()
 			setRaw(one.Component, ical.PropProductID, "x")

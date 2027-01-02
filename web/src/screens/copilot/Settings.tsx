@@ -6,10 +6,10 @@
 // deployment's limits on each tool (none until an admin sets one); the
 // web search tool and the image model, each off until chosen. Chats are
 // named by the model they answer with: no setting.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import type { Schemas } from '../../api/client'
+import { ApiError, type Schemas } from '../../api/client'
 import { ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { NotNow, NotSetUp } from '../../ui/waiting'
 import { VoiceChoice } from '../reader/Settings'
@@ -158,6 +158,7 @@ const access: ['mail' | 'files' | 'calendar' | 'notes', string][] = [
 export function Admin() {
   const { data, setData, error, reload } = useData(() => sapi.admin())
   useUsable(data !== null || error !== null)
+  // Each save sends all three as last read: one at a time.
   const save = useAction(async (patch: Partial<AdminView>) => {
     const next = { ...data!, ...patch }
     setData(await sapi.setAdmin({ enabled: next.enabled, office: next.office, model: next.model }))
@@ -178,15 +179,15 @@ export function Admin() {
     <div className="stack cp-settings">
       <label className="setting">
         <span className="setting-label"><strong>Copilot</strong></span>
-        <input type="checkbox" checked={data.enabled} onChange={(e) => void save.run({ enabled: e.target.checked })} />
+        <input type="checkbox" checked={data.enabled} disabled={save.busy} onChange={(e) => void save.run({ enabled: e.target.checked })} />
       </label>
       <label className="setting">
         <span className="setting-label"><strong>AI Tools in the Office editor</strong></span>
-        <input type="checkbox" checked={data.office} onChange={(e) => void save.run({ office: e.target.checked })} />
+        <input type="checkbox" checked={data.office} disabled={save.busy} onChange={(e) => void save.run({ office: e.target.checked })} />
       </label>
       <label className="setting">
         <span className="setting-label"><strong>Default model</strong></span>
-        <select value={data.model} onChange={(e) => void save.run({ model: e.target.value })}>
+        <select value={data.model} disabled={save.busy} onChange={(e) => void save.run({ model: e.target.value })}>
           {!data.models.includes(data.model) && <option value={data.model}>{data.model} (not offered)</option>}
           {data.models.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
@@ -266,16 +267,28 @@ function PeopleModels({ data, onSaved }: { data: AdminView; onSaved: (v: AdminVi
  */
 function Limits({ data, onSaved }: { data: AdminView; onSaved: (v: AdminView) => void }) {
   const [draft, setDraft] = useState<Record<string, string>>({})
+  // The set as last sent: a second field left before the first is saved
+  // takes its limit along.
+  const sent = useRef(data.limits)
   const shown = (name: string) => draft[name] ?? (data.limits[name] ? String(data.limits[name]) : '')
   const save = useAction(async (name: string) => {
     const text = shown(name).trim()
     const n = Number(text)
-    const next = { ...data.limits }
+    const next = { ...sent.current }
     if (text === '') delete next[name]
     else if (Number.isInteger(n) && n > 0) next[name] = n
-    else throw new Error('A whole number from 1, or empty for no limit')
-    if (next[name] === data.limits[name]) return
-    onSaved(await sapi.setLimits(next))
+    else throw new ApiError(422, 'number', 'A whole number from 1, or empty for no limit')
+    const had = sent.current[name]
+    if (next[name] === had) return
+    sent.current = next
+    try {
+      onSaved(await sapi.setLimits(next))
+    } catch (e) {
+      // This field's earlier limit again; the others as sent meanwhile.
+      const { [name]: _, ...rest } = sent.current
+      sent.current = had ? { ...rest, [name]: had } : rest
+      throw e
+    }
     setDraft(({ [name]: _, ...rest }) => rest)
     toast('Saved')
   })

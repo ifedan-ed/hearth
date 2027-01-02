@@ -3,6 +3,7 @@ package pim
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -18,6 +19,30 @@ func mustCard(t *testing.T, s string) *vCardLines {
 		t.Fatal(err)
 	}
 	return cs[0]
+}
+
+// Folded lines are joined in every form programs write them, the encoding's
+// name itself folded, and a large picture in the shortest lines in no time.
+func TestUnfold(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                          "",
+		"A:1\r\n B:2\r\n\tc\nD:3\n": "A:1B:2c|D:3|",
+		" x\ny":                     " x|y",
+		"N;ENCODING=QUOTED-PRINTABLE:a=\n b=\n\nM:1=\n2":     "N;ENCODING=QUOTED-PRINTABLE:a b|M:1=|2",
+		"N;ENCODING=QUOTED-\n printable:a==\n\nb\nM:2":       "N;ENCODING=QUOTED-printable:ab|M:2",
+		"N:QUOTED-PRINTABLE=\nM;QUOTED-PRINTABLE=\n:x=\ny=3": "N:QUOTED-PRINTABLE=|M;QUOTED-PRINTABLE:xy=3",
+	} {
+		if got := strings.Join(unfold([]byte(in)), "|"); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	began := time.Now()
+	if got := unfold([]byte("PHOTO:" + strings.Repeat("\n abcd", 2_000_000))); len(got) != 1 || len(got[0]) != 6+8_000_000 {
+		t.Fatalf("%d lines", len(got))
+	}
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("took %s", took)
+	}
 }
 
 // A card read into the model has every field, escapes undone.

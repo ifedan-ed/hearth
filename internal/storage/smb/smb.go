@@ -4,9 +4,10 @@
 // Names: SMB forbids : * ? " < > | in a file name, which Hearth allows;
 // package names stores them the way macOS and Samba do.
 //
-// SMB renames refuse an existing target, so finishing a write removes the
-// old file and then renames the new one into place: for that instant the
-// file is missing (never half written). ETags are size and modification
+// SMB renames refuse an existing target, so finishing a write moves the
+// old file aside, renames the new one into place and removes the old
+// (treefs.Replace): for that instant the file is missing (never half
+// written). ETags are size and modification
 // time (100 ns resolution on SMB).
 package smb
 
@@ -101,6 +102,11 @@ func (o *ops) mount(ctx context.Context) (*smb2.Share, error) {
 	if err != nil {
 		return nil, fmt.Errorf("smb: %w", err)
 	}
+	// Everyone who uses this storage waits for this connection: signing in
+	// ends after a time, and with the request that asked.
+	_ = conn.SetDeadline(time.Now().Add(3 * o.cfg.Timeout))
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 	dialer := &smb2.Dialer{Initiator: &smb2.NTLMInitiator{User: o.cfg.Username, Password: o.cfg.Password, Domain: o.cfg.Domain}}
 	s, err := dialer.DialContext(ctx, conn)
 	if err != nil {
@@ -113,14 +119,21 @@ func (o *ops) mount(ctx context.Context) (*smb2.Share, error) {
 		conn.Close()
 		return nil, fmt.Errorf("smb: %w", err)
 	}
+	_ = conn.SetDeadline(time.Time{})
 	o.conn, o.session, o.share = conn, s, sh
 	return sh, nil
 }
 
-func (o *ops) close() error {
+func (o *ops) close() error { return o.drop(nil) }
+
+// drop ends the session, if it is still the one sh (when given) is of:
+// another request may have connected again since.
+func (o *ops) drop(sh *smb2.Share) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.share != nil {
+	if o.share != nil && (sh == nil || sh == o.share) {
+		// A server that is gone is not waited for.
+		_ = o.conn.SetDeadline(time.Now().Add(o.cfg.Timeout))
 		o.share.Umount()
 		o.session.Logoff()
 		o.conn.Close()
@@ -146,7 +159,7 @@ func (o *ops) once(ctx context.Context, fn func(sh *smb2.Share) error) error {
 	}
 	err = guarded(func() error { return fn(sh.WithContext(ctx)) })
 	if isBroken(err) || errors.Is(err, errServerReply) {
-		o.close()
+		o.drop(sh)
 	}
 	return mapErr(err)
 }
@@ -168,9 +181,13 @@ func guarded(fn func() error) (err error) {
 	return fn()
 }
 
+// isBroken says whether the connection is lost. The library's own error
+// for that says nothing of what is inside it, and stays on the connection
+// for good.
 func isBroken(err error) bool {
 	var ne net.Error
-	return err != nil && (errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed))
+	var te *smb2.TransportError
+	return err != nil && (errors.As(err, &te) || errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed))
 }
 
 func mapErr(err error) error {
@@ -267,17 +284,34 @@ func (o *ops) RemoveFile(ctx context.Context, p string) error {
 	return o.do(ctx, func(sh *smb2.Share) error { return sh.Remove(o.remote(p)) })
 }
 
+// RemoveLink: a folder that is a link on a Windows server (a symbolic link
+// or a junction) has the attributes of both, in listings too. A link that
+// Samba follows by itself is not told apart here: to its clients it is the
+// folder.
+func (o *ops) RemoveLink(ctx context.Context, p string) (bool, error) {
+	link := false
+	err := o.do(ctx, func(sh *smb2.Share) error {
+		fi, err := sh.Lstat(o.remote(p))
+		link = err == nil && fi.Mode()&fs.ModeSymlink != 0
+		return err
+	})
+	if err != nil || !link {
+		return false, err
+	}
+	return true, o.RemoveFile(ctx, p)
+}
+
 func (o *ops) RemoveDir(ctx context.Context, p string) error {
 	return o.do(ctx, func(sh *smb2.Share) error { return sh.Remove(o.remote(p)) })
 }
 
 func (o *ops) Rename(ctx context.Context, from, to string, replace bool) error {
-	return o.do(ctx, func(sh *smb2.Share) error {
-		if replace {
-			if err := sh.Remove(o.remote(to)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-		}
-		return sh.Rename(o.remote(from), o.remote(to))
-	})
+	if replace {
+		return treefs.Replace(ctx, from, to, o.rename, o.RemoveFile)
+	}
+	return o.rename(ctx, from, to)
+}
+
+func (o *ops) rename(ctx context.Context, from, to string) error {
+	return o.do(ctx, func(sh *smb2.Share) error { return sh.Rename(o.remote(from), o.remote(to)) })
 }

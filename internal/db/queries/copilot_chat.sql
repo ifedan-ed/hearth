@@ -113,12 +113,14 @@ WITH c AS (
 SELECT c.* FROM c, r;
 
 -- The turn of a run goes on after the person decided an action: the hold,
--- the run shown and running again.
+-- the run shown and running again. Only while the action still waits: read
+-- with the hold taken, so a decision made twice runs it once.
 -- name: ResumeCopilotRun :one
 WITH c AS (
     UPDATE copilot_chats ch SET busy_until = @busy_until, updated_at = now(), leaf_run = @run::bigint
     WHERE ch.id = @id AND ch.user_id = @user_id AND (ch.busy_until IS NULL OR ch.busy_until < now())
       AND EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = @run::bigint AND x.chat_id = ch.id)
+      AND EXISTS (SELECT 1 FROM copilot_actions x WHERE x.id = @action AND x.run_id = @run::bigint AND x.state = 'pending')
     RETURNING ch.*
 ), r AS (
     UPDATE copilot_runs x SET state = 'running', finished_at = NULL FROM c WHERE x.id = @run::bigint RETURNING x.id
@@ -129,7 +131,9 @@ SELECT c.* FROM c, r;
 -- docs/plans/copilot-always-answers.md): the hold, the run shown and
 -- running again. Only a run no question follows yet, that stopped, failed,
 -- answered at a limit (unfinished) or broke off running (its hold ran
--- out); never one waiting for the person's decision.
+-- out); never one waiting for the person's decision. What it had proposed
+-- and nobody decided is passed over as for a new question, so the model
+-- does not propose it beside a card that can still be confirmed.
 -- name: ContinueCopilotRun :one
 WITH c AS (
     UPDATE copilot_chats ch SET busy_until = @busy_until, updated_at = now(), leaf_run = @run::bigint
@@ -138,6 +142,14 @@ WITH c AS (
           AND (x.state IN ('stopped', 'failed', 'running') OR (x.state = 'done' AND x.unfinished <> '')))
       AND NOT EXISTS (SELECT 1 FROM copilot_messages q WHERE q.chat_id = ch.id AND q.parent_run = @run::bigint)
     RETURNING ch.*
+), p AS (
+    UPDATE copilot_actions x SET state = 'declined', result = 'passed over', decided_at = now()
+    FROM c WHERE x.run_id = @run::bigint AND x.state = 'pending'
+    RETURNING x.tool_call_id, x.tool
+), pm AS (
+    INSERT INTO copilot_messages (chat_id, run_id, role, content, tool_calls, tool_call_id, tool_name, note)
+    SELECT c.id, @run::bigint, 'tool', 'The person did not confirm this and had the answer go on instead; nothing was done.', '[]', p.tool_call_id, p.tool, 'passed over'
+    FROM c, p
 ), r AS (
     UPDATE copilot_runs x SET state = 'running', unfinished = '', error = '', finished_at = NULL FROM c WHERE x.id = @run::bigint RETURNING x.id
 )
@@ -353,12 +365,17 @@ WHERE id = @id AND user_id = @user_id RETURNING *;
 -- name: DeleteCopilotFolder :execrows
 DELETE FROM copilot_folders WHERE id = $1 AND user_id = $2;
 
+-- A person's folders, held while one of them changes: two moves at once
+-- would each find no loop, and make one together.
+-- name: LockCopilotFolders :exec
+SELECT id FROM copilot_folders WHERE user_id = $1 ORDER BY id FOR UPDATE;
+
 -- Whether a folder lies inside another (or is it), so a move never makes
--- a loop.
+-- a loop. UNION, not UNION ALL: where there is one, the walk ends.
 -- name: CopilotFolderWithin :one
 WITH RECURSIVE up AS (
     SELECT f.id, f.parent_id FROM copilot_folders f WHERE f.id = @folder::bigint
-    UNION ALL
+    UNION
     SELECT f.id, f.parent_id FROM copilot_folders f JOIN up ON f.id = up.parent_id
 )
 SELECT EXISTS (SELECT 1 FROM up WHERE up.id = @within::bigint)::boolean;
@@ -413,8 +430,10 @@ SELECT * FROM copilot_presentations WHERE id = @id;
 SELECT p.*, (p.user_id = @viewer::bigint)::boolean AS mine FROM copilot_presentations p JOIN copilot_chats c ON c.id = p.chat_id
 WHERE p.key = @key AND (p.user_id = @viewer::bigint OR c.share_token IS NOT NULL);
 
+-- A presentation (report, infographic) made or failed; one that failed
+-- before it had a title of its own keeps the subject it was asked for.
 -- name: FinishCopilotPresentation :exec
-UPDATE copilot_presentations SET status = @status, title = @title, state = @state, file = sqlc.narg(file), updated_at = now()
+UPDATE copilot_presentations SET status = @status, title = coalesce(nullif(@title::text, ''), title), state = @state, file = sqlc.narg(file), updated_at = now()
 WHERE id = @id;
 
 -- name: SetCopilotPresentationSaved :exec

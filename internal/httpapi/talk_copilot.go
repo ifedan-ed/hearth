@@ -28,7 +28,7 @@ type talkCopilotInput struct {
 type talkAskInput struct {
 	Room int64 `path:"room"`
 	Body struct {
-		Question string              `json:"question" minLength:"1" maxLength:"16000" doc:"What the member asked, after \"@Copilot\""`
+		Question string             `json:"question" minLength:"1" maxLength:"16000" doc:"What the member asked, after \"@Copilot\""`
 		Messages []copilot.ChatLine `json:"messages" maxItems:"50" doc:"The room's recent messages as the device opened them, oldest first"`
 	}
 }

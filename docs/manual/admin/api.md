@@ -315,7 +315,7 @@ file, or of its folder. They take a browser's or an app's session.
 | --- | --- |
 | `GET /reader/library` | The Library. An audiobook has `kind` `audiobook`, `title`, `author`, `percent`, and `audio` with `duration` (seconds), `narrator`, `cover` (true or false) and `version` |
 | `POST /reader/{id}/open` | The book: `title`, `author`, `progress`, `bookmarks`, and `audio` with `duration`, `narrator`, `cover`, `version`, `tracks` and `chapters`. Opening a folder of audio files adds it to the Library |
-| `GET /reader/{id}/audio/{n}` | Track `n` (from 0) as the audio file it is, with `Range` |
+| `GET /reader/{id}/audio/{n}` | Track `n` (from 0) as the audio file it is, with `Range`. Add `?file=` with the track's `file`, and the answer is that file even when the book's files changed since you opened it |
 | `GET /reader/{id}/cover` | The cover picture (JPEG, PNG or WebP) |
 | `GET /reader/{id}/progress` | The place as last saved from any device, with `updatedAt` |
 | `PUT /reader/{id}/progress` | Save the place |
@@ -325,8 +325,8 @@ file, or of its folder. They take a browser's or an app's session.
 
 Times are seconds from the start of the book, whatever files it is made
 of. Each of `tracks` has `start` and `duration` (so the track a moment
-falls in is the last one whose `start` is not after it), `mime`, `size`
-and `name`; each of `chapters` has `title`, `start` and the `track` it
+falls in is the last one whose `start` is not after it), `file`, `mime`,
+`size` and `name`; each of `chapters` has `title`, `start` and the `track` it
 starts in. `version` changes when the book's files change: use it as the
 cache key of the cover and the tracks.
 

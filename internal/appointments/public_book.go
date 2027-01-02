@@ -440,7 +440,7 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request, x visit, start ti
 		http.Redirect(w, r, x.v.with("/p/booking/"+x.tok, url.Values{"done": {"moved"}}), http.StatusSeeOther)
 	case errors.Is(err, ErrSlotTaken):
 		s.showCalendar(w, r, x, at, http.StatusConflict, saidTaken)
-	case errors.Is(err, ErrBookingChanged), errors.Is(err, ErrUnavailable):
+	case errors.Is(err, ErrBookingChanged), errors.Is(err, ErrUnavailable), errors.Is(err, ErrOver):
 		s.message(w, r, statusOf(err), "Cannot change booking", errorText(err))
 	default:
 		// A visitor can be holding the form when the organiser
@@ -460,6 +460,6 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request, x visit, start ti
 // stillFree says whether a time is still offered (for the form, before
 // the booker types anything; booking checks again under the lock).
 func (s *Service) stillFree(ctx context.Context, o offer, start time.Time, length time.Duration, mv *store.ApptBooking) bool {
-	w, err := s.window(ctx, s.q, o, length, start, start.Add(time.Second), mv)
-	return err == nil && o.rules.Free(w, start)
+	free, err := s.startFree(ctx, s.q, o, length, start, mv)
+	return err == nil && free
 }

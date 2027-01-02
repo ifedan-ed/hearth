@@ -22,7 +22,7 @@ export const keyOf = (r: Ref) => `${r.book}/${r.uri}`
 export const contactPath = (r: Ref) => `/contacts/c/${r.book}/${enc(r.uri)}`
 
 export const capi = {
-  list: async () => (await api<{ contacts: Summary[] | null }>('GET', '/contacts')).contacts ?? [],
+  list: async () => (await api<{ contacts: Summary[] | null }>('GET', '/contacts?books=all')).contacts ?? [],
   groups: async () => (await api<{ groups: GroupCount[] | null }>('GET', '/contacts/groups')).groups ?? [],
   get: (r: Ref) => api<Contact>('GET', `/contacts/${r.book}/${enc(r.uri)}`),
   create: (book: number, contact: Partial<Contact>) => api<Contact>('POST', '/contacts', { book, contact }),

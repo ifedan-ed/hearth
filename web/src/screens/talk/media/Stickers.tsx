@@ -194,7 +194,7 @@ export default function PackStickers({ q, busy, onPick }: { q: string; busy: boo
         </div>
       )}
       {problems}
-      {!packs.length && addForm}
+      {!packs.length && (addForm || (!recent.length && <p className="talk-sets-state">No stickers</p>))}
       {!words && recent.length > 0 && (
         <section id="talk-set-recent" className="talk-media-pack" aria-label="Recent">
           <h3>Recent</h3>

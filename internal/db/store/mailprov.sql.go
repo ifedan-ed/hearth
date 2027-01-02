@@ -251,6 +251,47 @@ func (q *Queries) DeletedUserIDs(ctx context.Context, ids []string) ([]string, e
 	return items, nil
 }
 
+const detachDevicePasswordsOf = `-- name: DetachDevicePasswordsOf :many
+UPDATE mail_device_passwords d SET app_password_id = NULL
+FROM app_passwords a
+WHERE a.id = d.app_password_id AND a.user_id = $1::bigint AND lower(d.address) <> ALL($2::text[])
+RETURNING d.id, d.app_password_id, d.address, d.remote_account, d.credential_id, d.created_at
+`
+
+type DetachDevicePasswordsOfParams struct {
+	UserID int64
+	Shut   []string
+}
+
+// A disabled person's phone passwords, but for the mailboxes the mail
+// server itself now lets nobody sign in to.
+func (q *Queries) DetachDevicePasswordsOf(ctx context.Context, arg DetachDevicePasswordsOfParams) ([]MailDevicePassword, error) {
+	rows, err := q.db.Query(ctx, detachDevicePasswordsOf, arg.UserID, arg.Shut)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailDevicePassword{}
+	for rows.Next() {
+		var i MailDevicePassword
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppPasswordID,
+			&i.Address,
+			&i.RemoteAccount,
+			&i.CredentialID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const detachMailDevicePasswords = `-- name: DetachMailDevicePasswords :many
 UPDATE mail_device_passwords d SET app_password_id = NULL
 WHERE lower(d.address) = $1::text AND NOT EXISTS (
@@ -828,7 +869,8 @@ SELECT u.id, u.username, u.display_name, lower(coalesce(u.email, ''))::text AS e
        coalesce(p.remote_id, '')::text AS remote_id, p.quota_mb AS own_quota_mb,
        coalesce(p.quota_read, true)::bool AS quota_read,
        coalesce(p.named_for, '')::text AS named_for,
-       coalesce(lower(m.username), '')::text AS native_address
+       coalesce(lower(m.username), '')::text AS native_address,
+       coalesce(m.needs_signin, false)::bool AS native_signed_out
 FROM users u
 LEFT JOIN mail_provisioned p ON p.user_id = u.id AND NOT p.assigned
 LEFT JOIN mail_accounts m ON m.user_id = u.id AND m.native
@@ -837,27 +879,28 @@ ORDER BY u.id
 `
 
 type ReconcilePeopleRow struct {
-	ID            int64
-	Username      string
-	DisplayName   string
-	Email         string
-	Disabled      bool
-	InGroup       bool
-	ProvID        int64
-	ProvAddress   string
-	RemoteID      string
-	OwnQuotaMb    *int32
-	QuotaRead     bool
-	NamedFor      string
-	NativeAddress string
+	ID              int64
+	Username        string
+	DisplayName     string
+	Email           string
+	Disabled        bool
+	InGroup         bool
+	ProvID          int64
+	ProvAddress     string
+	RemoteID        string
+	OwnQuotaMb      *int32
+	QuotaRead       bool
+	NamedFor        string
+	NativeAddress   string
+	NativeSignedOut bool
 }
 
 // The reconcile (internal/mailprov reconcile.go).
 // Every member with what Hearth knows of their mailbox, in one
 // statement however many people there are: their own mailbox, the one
 // Hearth made or linked (p; the mailboxes an admin assigned to them are
-// AssignedMailboxes'), their native mailbox's address, and whether the group
-// rule covers them (in_group is true when no group is set). Guests get
+// AssignedMailboxes'), their native mailbox's address and whether it is
+// signed out, and whether the group rule covers them (in_group is true when no group is set). Guests get
 // no mailbox; an account waiting out its deletion (deleted_at) keeps
 // the one it has.
 func (q *Queries) ReconcilePeople(ctx context.Context, groupID *int64) ([]ReconcilePeopleRow, error) {
@@ -883,6 +926,7 @@ func (q *Queries) ReconcilePeople(ctx context.Context, groupID *int64) ([]Reconc
 			&i.QuotaRead,
 			&i.NamedFor,
 			&i.NativeAddress,
+			&i.NativeSignedOut,
 		); err != nil {
 			return nil, err
 		}

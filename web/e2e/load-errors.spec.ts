@@ -72,7 +72,7 @@ test('the apps and Settings offer Try again', async ({ page, baseURL }, info) =>
   await signIn(page, name, password)
   await signedIn(page)
   await each(page, [
-    ['/calendar', '**/api/v1/pim/collections'], ['/contacts', '**/api/v1/contacts'], ['/tasks', '**/api/v1/tasks/lists'], ['/deck', '**/api/v1/deck/boards'],
+    ['/calendar', '**/api/v1/pim/collections'], ['/contacts', '**/api/v1/contacts?*'], ['/tasks', '**/api/v1/tasks/lists'], ['/deck', '**/api/v1/deck/boards'],
     ['/deck/upcoming', '**/api/v1/deck/upcoming'], ['/notes', '**/api/v1/notes/notebooks'], ['/notes/tags', '**/api/v1/notes/tags'], ['/pdf', '**/api/v1/pdf/recent*'],
     ['/pdf/signing/new', '**/api/v1/files/list*'], ['/files', '**/api/v1/files/list*'], ['/photos', '**/api/v1/photos/**'], ['/settings/tasks', '**/api/v1/tasks/settings'],
     ['/contacts/duplicates', '**/api/v1/contacts/duplicates'],

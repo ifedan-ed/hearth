@@ -15,6 +15,8 @@ x-hearth-environment: &env
   STORAGE_DIR: /data/files
   SYNC_LINEAGE_DIR: /data/sync-lineage
   SCRATCH_DIR: /data/scratch
+  # The web app's files of this and earlier releases, for pages left open.
+  WEB_ASSETS_DIR: /data/web-assets
   # The Docker network's gateway, where the proxy's connections come from.
   TRUSTED_PROXIES: 172.31.184.1
   # The engines inside the image.
@@ -60,6 +62,7 @@ services:
       - ./data/files:/data/files
       - ./data/sync-lineage:/data/sync-lineage
       - scratch:/data/scratch
+      - web-assets:/data/web-assets
       - backup-work:/data/backup-work
       - ./secrets/master.key:/run/hearth/master.key:ro
       # - ./data/office:/data/office
@@ -74,7 +77,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 180s
     mem_limit: 4g
     read_only: true
     tmpfs:
@@ -106,7 +109,7 @@ services:
   hearth-valkey:
     image: valkey/valkey:9-alpine
     restart: unless-stopped
-    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --appendonly yes --save '' --maxmemory 256mb --maxmemory-policy noeviction"]
+    command: ["sh", "-c", "exec docker-entrypoint.sh valkey-server --requirepass \"$$VALKEY_PASSWORD\" --appendonly yes --save '' --maxmemory 256mb --maxmemory-policy noeviction"]
     environment:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
     volumes:
@@ -115,7 +118,8 @@ services:
       test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -qx PONG"]
       interval: 10s
       retries: 10
-    mem_limit: 320m
+    # Leave room for buffers and rewriting the append-only file.
+    mem_limit: 512m
 
   # Hearth Office (docs/manual/admin/office.md): Word, Excel and PowerPoint
   # files in the browser. Off unless the profile office is named
@@ -134,6 +138,9 @@ services:
       JWT_SECRET: ${OFFICE_JWT_SECRET}
       # Hearth's own address: the only site that may show the editor.
       HEARTH_FRAME_ANCESTORS: https://hearth.example.org
+      # Converters of documents: one per processor when this is not said,
+      # which on a large machine is more than the memory below holds.
+      NODE_CONFIG: '{"FileConverter":{"converter":{"workercount":4}}}'
     volumes:
       - ./data/office/themes:/var/www/euro-office/documentserver/web-apps/apps/common/main/resources/themes:ro
       - ./data/office/fonts:/usr/share/fonts/truetype/hearth:ro
@@ -264,6 +271,7 @@ volumes:
   office-engine-db:
   office-engine-files:
   scratch:
+  web-assets:
   backup-work:
 
 networks:

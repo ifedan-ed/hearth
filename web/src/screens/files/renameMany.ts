@@ -32,11 +32,12 @@ export function plan<T extends Named>(items: T[], r: Rule, others: string[]): Pl
   const out = items.map((item, i) => {
     const [base, ext] = split(item.name, item.isDir)
     let next: string
+    // (Given by functions: a "$&" in a name is text, not a pattern.)
     if (r.mode === 'pattern') {
       const n = String(Math.max(0, Math.floor(r.start)) + i).padStart(Math.min(Math.max(r.digits, 1), 9), '0')
-      next = r.pattern.replace(/\{name\}/g, base).replace(/\{n\}/g, n)
+      next = r.pattern.replace(/\{name\}/g, () => base).replace(/\{n\}/g, n)
     } else {
-      next = r.find ? base.replace(new RegExp(escapeRe(r.find), r.matchCase ? 'g' : 'gi'), r.replace) : base
+      next = r.find ? base.replace(new RegExp(escapeRe(r.find), r.matchCase ? 'g' : 'gi'), () => r.replace) : base
     }
     const p: Planned<T> = { item, from: item.name, to: next.trim() + ext }
     if (!next.trim()) p.problem = 'No name'

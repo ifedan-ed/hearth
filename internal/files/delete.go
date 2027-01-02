@@ -37,6 +37,10 @@ import (
 type DeleteOptions struct {
 	Cond       Cond
 	LockTokens []string
+	// KeepUnlisted refuses (ErrLeavesOut) deleting a folder of outside
+	// storage that holds something its listing leaves out: for the doors
+	// of devices, which delete a folder after moving what they saw of it.
+	KeepUnlisted bool
 }
 
 // Gone is what a delete answers (docs/sync-api.md 9.7).
@@ -49,6 +53,9 @@ type Gone struct {
 	// Left: the entry was the top of a share, which was taken out of the
 	// person's own tree instead (no entry was deleted).
 	Left bool
+	// Unlisted: the folder held something its listing leaves out, which
+	// went with it.
+	Unlisted bool
 }
 
 // Delete moves a file or folder to the trash (on the primary store) or
@@ -162,6 +169,13 @@ func (s *Service) remove(ctx context.Context, u User, l loc, opt DeleteOptions, 
 			}
 			gone.Seq, gone.Trashed = op.seq, true
 			return nil
+		}
+		if e.IsDir {
+			if gone.Unlisted, err = leavesOut(ctx, l); err != nil {
+				return err
+			} else if gone.Unlisted && opt.KeepUnlisted {
+				return ErrLeavesOut
+			}
 		}
 		if err := l.m.backend.Remove(ctx, l.inner); err != nil {
 			return mapStorageErr(err)

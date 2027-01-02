@@ -3,11 +3,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 // The call as the board sees it: what it sends, who shares a screen, and
 // the two ways in (a packet from someone, a change of the call).
 const call = vi.hoisted(() => ({
-  id: 0, sent: [] as string[], sharing: [] as string[],
+  id: 0, away: false, sent: [] as string[], sharing: [] as string[],
   packet: (_: Uint8Array, _from: string) => {}, change: () => {},
 }))
 vi.mock('./live', () => ({
-  getLive: () => ({ phase: 'in', part: 0, call: { id: call.id } }),
+  getLive: () => ({ phase: 'in', part: 0, reconnecting: call.away, call: { id: call.id } }),
   onData: (_: string, fn: typeof call.packet) => { call.packet = fn; return () => {} },
   subscribe: (fn: () => void) => { call.change = fn; return () => {} },
   tiles: () => call.sharing.map((identity) => ({ screen: true, p: { identity, isLocal: identity === 'me' } })),
@@ -89,4 +89,18 @@ it('closes only here for someone who came late to an open board', () => {
   expect(open()).toBe(true)
   board.setView('off')
   expect(call.sent).toEqual([])
+})
+
+it('asks for what was drawn while the connection was away, and gives what is here', async () => {
+  board.show()
+  from(stroke(1))
+  call.sent = []
+  call.away = true
+  call.change()
+  expect(call.sent).toEqual([])
+  call.away = false
+  call.change()
+  await vi.waitFor(() => expect(call.sent).toEqual(['q', 's', 'o']))
+  call.change()
+  expect(call.sent).toEqual(['q', 's', 'o'])
 })

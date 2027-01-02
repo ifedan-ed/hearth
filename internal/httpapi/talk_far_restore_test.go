@@ -207,7 +207,9 @@ func TestEncryptedHostRestored(t *testing.T) {
 				one, other = a, d
 			}
 			write(one, "Under a new key", false)
-			soon(t, "it is read by the other", func() bool { return strings.HasSuffix(other.readWith(t, func() map[int32][]byte { return has(other) }), "Under a new key") })
+			soon(t, "it is read by the other", func() bool {
+				return strings.HasSuffix(other.readWith(t, func() map[int32][]byte { return has(other) }), "Under a new key")
+			})
 			write(other, "And an answer", false)
 			for _, s := range []*farDevice{d, a} {
 				var got string

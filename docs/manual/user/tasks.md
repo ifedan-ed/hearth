@@ -87,7 +87,9 @@ due tomorrow at 9:00 in the section Phone, with Priority 1.
 > passed.
 
 `#` and `/` take only a list or section that already exists; any other
-word stays in the title. Each kind is read once. A day beside a repeat is
+word stays in the title. Each kind is read once, but a time you write
+takes the place of tonight, morning, afternoon or evening: "Call Ada
+tonight 8pm" is due at 20:00. A day beside a repeat is
 where the repeat starts: "Pay rent fri every month" is due on Friday and
 then every month, and "Call the bank tomorrow 9am every mon" on the first
 Monday from tomorrow on.
@@ -129,8 +131,9 @@ put the details away.
 
 If Hearth cannot save a change, mark a task complete or delete it,
 it shows the last saved version of that task. Other tasks you saved
-in the meantime stay in the list. If the task changed elsewhere,
-check the latest details before trying again.
+in the meantime stay in the list. A Title or Notes you typed stays in
+its field, and is saved when you next leave the field. If the task
+changed elsewhere, check the latest details before trying again.
 
 If adding a subtask fails, check the title in Add a subtask and select
 Add to try again.
@@ -147,6 +150,9 @@ appears when you change the status to Completed in the details panel.
 Completed tasks are hidden at the foot of the list. Select Show
 completed to see them. To open a completed task again, select its circle
 again.
+
+Tasks that another program stored as subtasks of each other are shown as
+ordinary tasks, not under one another.
 
 ## Ordering tasks
 

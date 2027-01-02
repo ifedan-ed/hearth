@@ -1,8 +1,8 @@
 // External storage, as a person (their own) or an admin (for everyone or
 // some groups) manages it. The form for each kind is built from the fields
 // the server lists, so a new kind needs no change here.
-import { useEffect, useState, type FormEvent } from 'react'
-import { api, type Schemas } from '../../api/client'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { api, wordsOf, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
@@ -27,8 +27,8 @@ export function Mounts({ admin }: { admin: boolean }) {
   }, [])
   const check = useAction(async (m: Mount) => {
     setStatus((s) => ({ ...s, [m.id]: '…' }))
-    const r = await api<Schemas['CheckOutputBody']>('POST', `${base}/${m.id}/check`)
-    setStatus((s) => ({ ...s, [m.id]: r.status }))
+    const said = await api<Schemas['CheckOutputBody']>('POST', `${base}/${m.id}/check`).then((r) => r.status, (e) => wordsOf(e))
+    setStatus((s) => ({ ...s, [m.id]: said }))
   })
   const kindLabel = (k: string) => kinds.data?.kinds.find((x) => x.name === k)?.label ?? k
   const list = data?.mounts ?? []
@@ -56,24 +56,30 @@ export function Mounts({ admin }: { admin: boolean }) {
         <div key={id} className="error-text" role="alert">{list.find((m) => String(m.id) === id)?.name}: {v}</div>
       ))}
       <MountDialog mount={open} kinds={kinds.data?.kinds ?? []} groups={groups.data?.groups ?? []} base={base} admin={admin}
+        wait={kinds.data && (groups.data || !admin) ? null : <Waiting error={kinds.error || groups.error} retry={() => Promise.all([kinds.reload(), groups.reload()])} />}
         onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void reload() }} />
     </div>
   )
 }
 
-function MountDialog({ mount, kinds, groups, base, admin, onClose, onSaved }: {
-  mount: Mount | 'new' | null; kinds: Kind[]; groups: Schemas['GroupInfo'][]; base: string; admin: boolean; onClose: () => void; onSaved: () => void
+function MountDialog({ mount, kinds, groups, base, admin, wait, onClose, onSaved }: {
+  // wait stands for the form until the kinds and the groups are here.
+  mount: Mount | 'new' | null; kinds: Kind[]; groups: Schemas['GroupInfo'][]; base: string; admin: boolean; wait: ReactNode; onClose: () => void; onSaved: () => void
 }) {
-  const existing = mount && mount !== 'new' ? mount : null
+  // made: a new one that is saved and could not be connected yet.
+  const [made, setMade] = useState<Mount | null>(null)
+  const existing = mount && mount !== 'new' ? mount : made
   const [kind, setKind] = useState('')
   const [name, setName] = useState('')
   const [values, setValues] = useState<Record<string, string>>({})
   const [groupIds, setGroupIds] = useState<number[]>([])
   useEffect(() => {
-    setKind(existing?.kind ?? kinds[0]?.name ?? '')
-    setName(existing?.name ?? '')
-    setValues({ ...(existing?.params ?? {}), ...(existing?.readOnly ? { read_only: 'true' } : {}) })
-    setGroupIds(existing?.groupIds ?? [])
+    const from = mount && mount !== 'new' ? mount : null
+    setMade(null)
+    setKind(from?.kind ?? kinds[0]?.name ?? '')
+    setName(from?.name ?? '')
+    setValues({ ...(from?.params ?? {}), ...(from?.readOnly ? { read_only: 'true' } : {}) })
+    setGroupIds(from?.groupIds ?? [])
   }, [mount, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
   const k = kinds.find((x) => x.name === kind)
   const save = useAction(async (connect: boolean) => {
@@ -83,6 +89,7 @@ function MountDialog({ mount, kinds, groups, base, admin, onClose, onSaved }: {
       ? await api<Mount>('PUT', `${base}/${existing.id}`, body)
       : await api<Mount>('POST', base, body)
     if (connect) {
+      if (!existing) setMade(m)
       const r = await api<Schemas['ConnectOutputBody']>('POST', `${base}/${m.id}/connect`)
       location.assign(r.url)
       return
@@ -97,8 +104,8 @@ function MountDialog({ mount, kinds, groups, base, admin, onClose, onSaved }: {
   })
   const submit = (e: FormEvent) => { e.preventDefault(); void save.run(false) }
   return (
-    <Dialog open={mount !== null} title={existing ? existing.name : 'Add storage'} onClose={onClose} wide>
-      <form className="stack" onSubmit={submit}>
+    <Dialog open={mount !== null} title={existing ? existing.name : 'Add storage'} onClose={made ? onSaved : onClose} wide>
+      {wait || <form className="stack" onSubmit={submit}>
         {!existing && (
           <div className="field">
             <label htmlFor="mount-kind">Kind</label>
@@ -125,7 +132,7 @@ function MountDialog({ mount, kinds, groups, base, admin, onClose, onSaved }: {
           {k?.oauth && <Button type="button" onClick={() => save.run(true)} busy={save.busy}>{existing?.secrets.includes('refresh_token') ? 'Reconnect' : 'Save and connect'}</Button>}
           <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
         </div>
-      </form>
+      </form>}
     </Dialog>
   )
 }

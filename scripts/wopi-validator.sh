@@ -14,6 +14,7 @@
 # is made empty, opened for editing and renamed, and the validator is
 # handed its token.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 base=${1:?BASE_URL} user=${2:?USER} pass=${3:?PASSWORD} group=${4:-}
 # Scratch on disk in the checkout, never /tmp (kept in memory here; AGENTS.md).
 scratch=$(cd "$(dirname "$0")/.." && pwd)/.work/scratch
@@ -24,10 +25,16 @@ saved=$scratch/$(basename "$standin").settings.json
 srv= h=()
 cleanup() {
   if [ -s "$saved" ]; then
-    curl -sf "${h[@]}" -H 'Content-Type: application/json' -X PUT --data-binary "@$saved" "$base/api/v1/admin/office" >/dev/null || echo "the Office settings were not put back" >&2
+    if curl -sf "${h[@]}" -H 'Content-Type: application/json' -X PUT --data-binary "@$saved" "$base/api/v1/admin/office" >/dev/null; then
+      rm -f "$saved"
+    else
+      echo "the Office settings were not put back; they are kept in $saved" >&2
+    fi
+  else
+    rm -f "$saved"
   fi
-  [ -n "$srv" ] && kill "$srv" 2>/dev/null
-  rm -rf "$jar" "$standin" "$saved"
+  [ -n "$srv" ] && kill "$srv" 2>/dev/null || true
+  rm -rf "$jar" "$standin"
 }
 trap cleanup EXIT
 csrf=$(curl -sf -c "$jar" -H "Origin: $base" -H 'Content-Type: application/json' \
@@ -55,8 +62,8 @@ token=$(jq -r .fields.access_token <<<"$open")
 ttl=$(jq -r .fields.access_token_ttl <<<"$open")
 # The validator runs its tests on a file named *.wopitest only. Office opens
 # no such kind, so the document is opened as a .docx and then renamed: the
-# token is for the file, whatever its name.
-curl -sf "${h[@]}" -H 'Content-Type: application/json' -d '{"from":"/wopi-validator.docx","to":"/wopi-validator.wopitest"}' \
+# token is for the file, whatever its name. It replaces the last run's.
+curl -sf "${h[@]}" -H 'Content-Type: application/json' -d '{"from":"/wopi-validator.docx","to":"/wopi-validator.wopitest","overwrite":true}' \
   "$base/api/v1/files/move" >/dev/null
 args=(-w "$base/api/v1/wopi/files/$id" -t "$token" -l "$ttl" -s)
 [ -n "$group" ] && args+=(-g "$group")

@@ -336,6 +336,8 @@ func fieldValue(f pdfops.PDFFormField, v any) (any, error) {
 		switch x := v.(type) {
 		case string:
 			out = []string{x}
+		case []string: // as this gave it for the card, on the confirmed run
+			out = x
 		case []any:
 			for _, e := range x {
 				s, ok := e.(string)

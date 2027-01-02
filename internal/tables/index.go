@@ -66,12 +66,10 @@ func (s *Service) RowChanged(ctx context.Context, table, row int64) {
 // row whose first version was never approved.
 func readerValues(t store.TblTable, r store.TblRow) ([]byte, bool) {
 	switch {
-	case r.Approval == nil || *r.Approval == "approved":
+	case !t.ContentApproval || r.Approval == nil || *r.Approval == "approved":
 		return r.Data, true
 	case r.ApprovedValues != nil:
 		return r.ApprovedValues, true
-	case !t.ContentApproval:
-		return r.Data, true
 	}
 	return nil, false
 }

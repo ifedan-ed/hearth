@@ -60,6 +60,10 @@ GROUP BY h.user_id;
 -- Records the mail server's hold id while the person's hold is still on.
 UPDATE legal_holds SET mail_hold = $2 WHERE user_id = $1;
 
+-- name: MailHoldInUse :one
+-- Whether a mail server hold is the one of a hold that is on.
+SELECT EXISTS (SELECT 1 FROM legal_holds WHERE mail_hold = $1)::bool;
+
 -- name: LegalHoldMail :one
 SELECT mail_hold FROM legal_holds WHERE user_id = $1;
 
@@ -80,3 +84,14 @@ DELETE FROM legal_holds WHERE user_id = $1 RETURNING mail_hold;
 -- name: TeamSpaceHeld :one
 -- Whether a team's space is under a legal hold (the team cannot go).
 SELECT EXISTS (SELECT 1 FROM space_legal_holds h JOIN spaces s ON s.id = h.space_id WHERE s.team_id = $1)::boolean;
+
+-- name: AloneInHeldTeam :one
+-- Whether a person is the only member of a team whose space is under a
+-- legal hold, or has a library or a file on hold or a file its library's
+-- retention keeps: the team would go with them, and it cannot.
+SELECT EXISTS (SELECT 1 FROM team_members m JOIN spaces s ON s.team_id = m.team_id
+    WHERE m.user_id = $1 AND NOT EXISTS (SELECT 1 FROM team_members o WHERE o.team_id = m.team_id AND o.user_id <> m.user_id)
+      AND (EXISTS (SELECT 1 FROM space_legal_holds h WHERE h.space_id = s.id)
+           OR EXISTS (SELECT 1 FROM space_libraries l WHERE l.space_id = s.id
+                      AND (l.hold OR EXISTS (SELECT 1 FROM space_doc_meta d WHERE d.library_id = l.id
+                          AND (d.hold OR d.added_at > now() - make_interval(days => l.retention_days)))))))::boolean;

@@ -155,11 +155,20 @@ func (s *Service) check(ctx context.Context, u pim.User, id int64, in *PageInput
 	if err := s.writableCalendar(ctx, u, in.CalendarID); err != nil {
 		return err
 	}
+	// A calendar deleted, or no longer shared with them, goes from the page:
+	// the form cannot show it, and looking for free times passes over it.
+	kept := []int64{}
 	for _, id := range in.Rules.BusyCalendars {
-		if _, err := s.pim.Collection(ctx, u, id); err != nil {
-			return fault.Invalid("rules_busyCalendars", "A calendar to check is not yours to read")
+		_, err := s.pim.Collection(ctx, u, id)
+		if errors.Is(err, pim.ErrNotFound) {
+			continue
 		}
+		if err != nil {
+			return err
+		}
+		kept = append(kept, id)
 	}
+	in.Rules.BusyCalendars = kept
 	return nil
 }
 

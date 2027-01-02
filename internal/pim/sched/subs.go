@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -65,6 +67,11 @@ func (s *Service) RefreshDue(ctx context.Context) error {
 	}
 	for _, c := range due {
 		if err := s.Refresh(ctx, c.ID); err != nil {
+			// The address is often the key to a private calendar: the log
+			// has why it failed, not where.
+			if e, ok := errors.AsType[*url.Error](err); ok {
+				err = e.Err
+			}
 			s.log.InfoContext(ctx, "subscription not refreshed", "collection", c.ID, "err", err)
 		}
 	}
@@ -164,7 +171,7 @@ func (s *Service) refresh(ctx context.Context, owner pim.User, coll pim.Collecti
 	}
 	have := map[string]string{}
 	for _, o := range existing {
-		have[o.URI] = o.ETag
+		have[o.URI] = unstamped(o.Data)
 	}
 	keep := map[string]bool{}
 	bad := 0
@@ -179,7 +186,7 @@ func (s *Service) refresh(ctx context.Context, owner pim.User, coll pim.Collecti
 		}
 		uri := feedURI(uid)
 		keep[uri] = true
-		if have[uri] == pim.ETag(data) {
+		if have[uri] == unstamped(string(data)) {
 			continue
 		}
 		if _, _, err := s.pim.PutObject(ctx, owner, coll, uri, data, put); err != nil {
@@ -199,6 +206,12 @@ func (s *Service) refresh(ctx context.Context, owner pim.User, coll pim.Collecti
 	}
 	return nil
 }
+
+var stamps = regexp.MustCompile(`(?m)^DTSTAMP[:;].*\n`)
+
+// unstamped is an item without the time it was written: many feeds put the
+// time of the fetch there, and the item is the same.
+func unstamped(data string) string { return stamps.ReplaceAllString(data, "") }
 
 // usedZones are the VTIMEZONEs a calendar's components refer to.
 func usedZones(cal *ical.Calendar, zones []*ical.Component) []*ical.Component {

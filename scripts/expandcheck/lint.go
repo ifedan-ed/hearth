@@ -105,12 +105,13 @@ func diffReleases(base, head []migration) releaseDiff {
 var layoutSpace = regexp.MustCompile(`\s*([^\w\s])\s*`)
 
 // statementsOf is a whole file's statements (Up and Down), comments and
-// layout removed, for comparing two versions of one file.
+// layout removed, for comparing two versions of one file. Strings and
+// function bodies count as they are written.
 func statementsOf(sql string) string {
 	var b strings.Builder
 	for _, s := range splitStatements(sql, 1) {
 		b.WriteString(layoutSpace.ReplaceAllString(s.Text, "$1"))
-		b.WriteString(";\n")
+		b.WriteString(";\n" + strings.Join(s.Quoted, "\n") + "\n")
 	}
 	return b.String()
 }

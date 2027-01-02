@@ -133,7 +133,7 @@ func (s *Server) registerTalkStandard(need func() error) {
 				return nil, err
 			}
 			p := cuser(principal(ctx))
-			task := copilot.ChatTask{Question: copilot.DraftQuestion(p.Name, target.From, target.Text, in.Body.Hint), Lines: copilot.LinesOf(lines)}
+			task := copilot.ChatTask{Question: copilot.DraftQuestion(p.Name, target.From, target.Text, in.Body.Hint), Lines: copilot.LinesOf(lines, p.Location())}
 			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
 				start := time.Now()
 				res, err := s.copilot.ChatTask(ctx, p, task, func(t string) { emit(copilot.TurnEvent{Type: "text", Text: t}) })

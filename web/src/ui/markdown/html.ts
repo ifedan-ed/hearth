@@ -50,7 +50,7 @@ export const voidTags = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'im
 // or left out while its content stays (an unknown tag such as <center>
 // or <font> is unwrapped).
 export function tagRule(tag: string): 'keep' | 'drop' | 'unwrap' {
-  if (tag in keep) return 'keep'
+  if (Object.hasOwn(keep, tag)) return 'keep'
   if (dropped.has(tag)) return 'drop'
   return 'unwrap'
 }
@@ -59,7 +59,7 @@ export function tagRule(tag: string): 'keep' | 'drop' | 'unwrap' {
 // handlers, no style, class or id (no restyling the page, no clobbering
 // its elements), no form or frame targets.
 function keepAttrs(tag: string, attrs: Record<string, string>): Record<string, string> {
-  const allowed = keep[tag]
+  const allowed = Object.hasOwn(keep, tag) ? keep[tag] : undefined
   const out: Record<string, string> = {}
   if (!allowed) return out
   for (const [k, v] of Object.entries(attrs)) {

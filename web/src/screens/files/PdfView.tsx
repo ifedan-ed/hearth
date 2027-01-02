@@ -65,7 +65,10 @@ export default function PdfView({ url, data, failure, zoom, print }: { url?: str
     const root = box.current
     if (!root || !doc) return
     let active = true
-    const failed = () => { if (active) setResult({ source, doc: null }) }
+    // A page that cannot be drawn stays blank; only with every one is it
+    // the PDF that cannot be shown.
+    const bad = new Set<number>()
+    const failed = (n: number) => { if (active && bad.add(n).size === doc.numPages) setResult({ source, doc: null }) }
     const drawn = new Map<number, Drawing>()
     const letGo = (c: HTMLCanvasElement) => {
       const n = Number(c.dataset.page)
@@ -209,7 +212,7 @@ function PageControls({ box, count }: { box: RefObject<HTMLDivElement | null>; c
 
 // draw draws page n on its canvas, at most at the cap, and says when it
 // is done and how to call it off.
-function draw(d: pdfjs.PDFDocumentProxy, n: number, canvas: HTMLCanvasElement, width: number, failed: () => void, zoom?: number): Drawing {
+function draw(d: pdfjs.PDFDocumentProxy, n: number, canvas: HTMLCanvasElement, width: number, failed: (n: number) => void, zoom?: number): Drawing {
   let task: { cancel: () => void } | null = null
   const out: Drawing = { done: false, cancel: () => { stopped = true; task?.cancel() } }
   let stopped = false
@@ -231,6 +234,6 @@ function draw(d: pdfjs.PDFDocumentProxy, n: number, canvas: HTMLCanvasElement, w
     task = r
     await r.promise
     out.done = true
-  })().catch(() => { if (!stopped) failed() })
+  })().catch(() => { if (!stopped) failed(n) })
   return out
 }

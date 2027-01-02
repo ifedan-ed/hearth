@@ -6,11 +6,11 @@
 // stream was down (the tab slept, Hearth restarted), it reads the list
 // again.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { api, type Schemas } from '../api/client'
+import { api, wordsOf, type Schemas } from '../api/client'
 import { on, onCatchUp } from '../lib/events'
 import { ago } from '../lib/format'
 import { Link } from '../lib/router'
-import { Button, Empty, IconButton, Loading } from '../ui/ui'
+import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../ui/ui'
 import { applyChange } from './bellChange'
 import './notifications.css'
 
@@ -34,12 +34,15 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
   const before = starts[starts.length - 1]
   useEffect(() => void loadPager().catch(() => {}), [])
   useEffect(() => {
+    // live: still the page shown; a late answer is another page's.
+    let live = true
     const load = () => api<Schemas['NotificationsOutputBody']>('GET', `/notifications?before=${before}`).then((r) => {
+      if (!live) return
       setItems(r.items ?? [])
       setMore((r.items ?? []).length === FULL)
       setUnread(r.unread)
       setError(null)
-    }).catch(setError)
+    }).catch((e) => { if (live) setError(e) })
     reload.current = load
     void load()
     const offs = [
@@ -47,15 +50,29 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
       on('notifications', (c) => setItems((xs) => xs && applyChange(xs, c, new Date().toISOString()))),
       onCatchUp(() => void load()),
     ]
-    return () => offs.forEach((off) => off())
+    return () => {
+      live = false
+      offs.forEach((off) => off())
+    }
   }, [setUnread, before])
+  // A page dismissed to the last, with more to come: what follows it.
+  useEffect(() => { if (more && items?.length === 0) void reload.current() }, [items, more])
+  const not = (e: unknown) => toast(wordsOf(e))
   const readAll = async () => {
-    await api('POST', '/notifications/read', {})
+    try {
+      await api('POST', '/notifications/read', {})
+    } catch (e) {
+      return not(e)
+    }
     setItems((xs) => xs?.map((x) => ({ ...x, readAt: x.readAt ?? new Date().toISOString() })) ?? null)
     setUnread(0)
   }
   const dismiss = async (id: number) => {
-    await api('DELETE', `/notifications/${id}`)
+    try {
+      await api('DELETE', `/notifications/${id}`)
+    } catch (e) {
+      return not(e)
+    }
     setItems((xs) => xs?.filter((x) => x.id !== id) ?? null)
   }
   return (
@@ -77,6 +94,7 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
           ))}
         </ul>
       )}
+      {items && <ErrorText error={error} />}
       {items && (more || starts.length > 1) && (
         <Suspense>
           <Pager uneven page={starts.length} more={more} shown={items.length}

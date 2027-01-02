@@ -114,7 +114,7 @@ function Document({ id, place }: { id: number; place?: Place }) {
     // No place in Files (a library's approved version): nothing to show.
     if (!session?.path) return
     try {
-      setPanel({ item: await filesApi.stat(session.path.replace(/[^/]*$/, name)), section })
+      setPanel({ item: await filesApi.stat(session.path.replace(/[^/]*$/, () => name)), section })
     } catch (e) {
       setError(e)
     }

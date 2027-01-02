@@ -284,6 +284,13 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 		return SignRequest{}, fault.Invalid("bad_reminder", "Reminders every 1 to 60 days, or none")
 	}
 
+	// It holds a connection while the engine adds the fields (finish.go,
+	// place).
+	leave, err := s.place(ctx)
+	if err != nil {
+		return SignRequest{}, err
+	}
+	defer leave()
 	tx, err := s.d.Pool.Begin(ctx)
 	if err != nil {
 		return SignRequest{}, err
@@ -341,13 +348,22 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 		return SignRequest{}, err
 	}
 	if in.DraftID != 0 {
-		if _, err := q.DeleteSignDraft(ctx, store.DeleteSignDraftParams{ID: in.DraftID, OwnerID: u.ID}); err != nil {
+		// The draft goes with the sending. Gone already, it was sent: the
+		// answer was lost and Send pressed again must not mail everyone twice.
+		n, err := q.DeleteSignDraft(ctx, store.DeleteSignDraftParams{ID: in.DraftID, OwnerID: u.ID})
+		if err != nil {
 			return SignRequest{}, err
+		}
+		if n == 0 {
+			return SignRequest{}, fault.Conflict("draft_gone", "This draft was already sent or deleted")
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return SignRequest{}, err
 	}
+	// Committed: what follows is done even when the person has closed the
+	// page by then.
+	ctx = context.WithoutCancel(ctx)
 	for _, r := range turn {
 		s.tellSigner(ctx, id, r, "invite")
 	}
@@ -725,7 +741,7 @@ func (s *Service) close(ctx context.Context, id int64, status, actor string, c C
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	s.afterClose(ctx, id, status, detail)
+	s.afterClose(context.WithoutCancel(ctx), id, status, detail)
 	return nil
 }
 
@@ -738,6 +754,16 @@ func (s *Service) closeIn(ctx context.Context, q *store.Queries, id int64, statu
 	}
 	if r.Status != "active" {
 		return ErrClosed
+	}
+	if status == "expired" {
+		// Signed by everyone in time: it only waits for its closing work.
+		signers, err := q.ListSigners(ctx, id)
+		if err != nil {
+			return err
+		}
+		if everyoneSigned(signers) {
+			return ErrClosed
+		}
 	}
 	if err := q.SetSignRequestStatus(ctx, store.SetSignRequestStatusParams{ID: id, Status: status}); err != nil {
 		return err

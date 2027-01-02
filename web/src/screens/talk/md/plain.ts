@@ -7,7 +7,8 @@
 // plainText, says when it is fetched).
 export default function plain(t: string): string {
   const kept: string[] = []
-  const keep = (s: string) => (kept.push(s), '\ue000')
+  // A piece goes back by its number: one in a link's address goes with it.
+  const keep = (s: string) => `\ue000${kept.push(s) - 1}\ue001`
   let fence = ''
   return t.split('\n').map((l) => {
     const f = /^ {0,3}(`{3,}|~{3,})/.exec(l)
@@ -27,5 +28,5 @@ export default function plain(t: string): string {
       .replace(/\*\*|__|~~/g, '')
       .replace(/(^|[^\w*~])[*_~]([^\s*_~](?:[^*_~]*[^\s*_~])?)[*_~](?![\w*~])/g, '$1$2')
       .replace(/\|/g, ' ')
-  }).join(' ').replace(/\ue000/g, () => kept.shift()!).replace(/\s+/g, ' ').trim()
+  }).join(' ').replace(/\ue000(\d+)\ue001/g, (as, n: string) => kept[+n] ?? as).replace(/\s+/g, ' ').trim()
 }

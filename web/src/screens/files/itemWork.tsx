@@ -18,10 +18,11 @@ import type { MenuAction } from '../../ui/rowmenu'
 import { ask, toast } from '../../ui/ui'
 import { immichApi, isMedia } from '../immich/api'
 import { mayRequest, maySign, requestHref } from '../signing/request'
-import { can, download, filesApi, P, urls, type Item } from './fapi'
+import { can, downloadItems, filesApi, P, type Item } from './fapi'
 import { forget, rest } from './listings'
 import { FolderPicker, NameDialog } from './parts'
-import { isArchive, join, parent, routeOf, uniqueName } from './paths'
+import { isArchive, join, parent, routeOf } from './paths'
+import { uniqueName } from './names'
 import { editPictures, makeOfPictures } from './pictureActions'
 import { viewable } from './viewerKinds'
 
@@ -63,6 +64,11 @@ export function opensHere(registry: Registry, it: Item) {
 /** extractable: an archive Files can extract (not in an end-to-end folder). */
 export const extractable = (it: Item) => !it.isDir && !it.crypt && isArchive(it.name)
 
+// External storage has no trash: what is deleted there is gone.
+export const noTrash = (it: Item) => it.mountKind === 'external'
+
+const isShare = (it: Item) => it.mount === 'share' || it.mount === 'remote'
+
 export function useItemWork(host: ItemHost) {
   const registry = useRegistry()
   // A selection action's dialog (Pictures' batch actions), with the items
@@ -74,7 +80,10 @@ export function useItemWork(host: ItemHost) {
   const remove = async (list: Item[]) => {
     if (!list.length) return
     const what = list.length === 1 ? list[0].name : `${list.length} items`
-    if (!(await ask(`Delete ${what}?`, 'Delete'))) return
+    // Someone else's share is left, not deleted.
+    const leaving = list.length === 1 && isShare(list[0])
+    const final = list.some(noTrash)
+    if (!(await (leaving ? ask(`Leave ${what}?`, 'Leave share') : ask(`Delete ${what}${final ? ' for good' : ''}?`, 'Delete')))) return
     try {
       list = await host.now(list)
     } catch (e) {
@@ -84,9 +93,13 @@ export function useItemWork(host: ItemHost) {
     host.drop(new Set(list.map((i) => i.id)))
     host.done?.()
     let failed = 0
+    let unlisted = false
     let refusal: ApiError | null = null
     for (const it of list) {
-      await filesApi.remove(it.path).then(() => forget(it.path), (e) => {
+      await filesApi.remove(it.path).then((r) => {
+        forget(it.path)
+        if (r?.unlisted) unlisted = true
+      }, (e) => {
         failed++
         if (!refusal && e instanceof ApiError) refusal = e
       })
@@ -96,7 +109,9 @@ export function useItemWork(host: ItemHost) {
     const why = failed === 1 && list.length === 1 ? (refusal as ApiError | null) : null
     const space = typeof why?.details?.space === 'string' && why.details.space ? why.details.space : ''
     if (why) toast(why.message, space ? { label: 'Open space', run: () => navigate(`/spaces/${space}`) } : undefined)
-    else toast(failed ? `${failed} could not be deleted` : `${what} moved to the trash`)
+    else if (unlisted) toast(failed ? `${failed} could not be deleted. Something Files does not show, such as a Google document, was deleted with the rest`
+      : `${what} deleted, with something in it that Files does not show, such as a Google document`)
+    else toast(leaving ? (failed ? `${what} could not be left` : `You left ${what}`) : failed ? `${failed} could not be deleted` : `${what} ${final ? 'deleted' : 'moved to the trash'}`)
     if (failed) host.reload()
     else host.settled?.()
   }
@@ -178,7 +193,7 @@ export function useItemWork(host: ItemHost) {
     // Listed outside its folder: there, on its page, selected and marked
     // (Browser.tsx, ?select=).
     { label: 'Open in folder', icon: 'folder', hidden: host.dir !== undefined, run: () => withNow([it], ([x]) => navigate(`${routeOf(parent(x.path))}?select=${x.id}`)) },
-    { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
+    { label: 'Download', icon: 'download', run: () => void downloadItems([it], it.name) },
     // On a phone the row has no Share button of its own. Guests share nothing.
     { label: 'Share', icon: 'userPlus', hidden: currentBoot()?.user?.kind === 'guest', run: () => pane(it, 'sharing') },
     { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
@@ -196,7 +211,7 @@ export function useItemWork(host: ItemHost) {
     { label: 'Move', icon: 'move', run: () => setDialog({ kind: 'move', items: [it] }), hidden: !can(it, P.delete) },
     { label: 'Copy', icon: 'copy', run: () => setDialog({ kind: 'copy', items: [it] }) },
     // Not in end-to-end folders: the server cannot read them.
-    { label: 'Compress', icon: 'archive', hidden: !!it.crypt, run: () => archive('compress', [it]) },
+    { label: 'Compress', icon: 'archive', hidden: !!it.crypt || (!it.mount && !can(it, it.isDir ? P.create : P.update)), run: () => archive('compress', [it]) },
     { label: 'Extract', icon: 'unarchive', hidden: !extractable(it), run: () => archive('extract', [it]) },
     // A PDF's pages as pictures: the workspace's tool, open at once.
     { label: 'Make pictures', icon: 'pictures', hidden: !currentBoot()?.pdf || !!it.crypt || it.mime !== 'application/pdf', run: () => navigate(`/pdf/${it.id}?tool=images`) },
@@ -204,7 +219,7 @@ export function useItemWork(host: ItemHost) {
     { label: 'Request signatures', icon: 'signature', hidden: !mayRequest(it), run: () => navigate(requestHref(it.id)) },
     // Pictures' actions and the modules' on one file (Office's Repair a copy).
     ...[...editPictures([it]), ...makeOfPictures([it]), ...registry.selectionActions([it])].map(starts([it])),
-    { label: it.mount === 'share' || it.mount === 'remote' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
+    { label: isShare(it) ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
   ]
 
   const first = dialog && ('items' in dialog ? dialog.items[0] : dialog.item)

@@ -163,51 +163,82 @@ fn unrotated_box(o: Orientation, w: u32, h: u32) -> (u32, u32) {
 }
 
 fn jpeg(data: &[u8], lim: &Limits, want: Want) -> Result<Picture> {
-    let mut d = turbojpeg::Decompressor::new()?;
-    // A progressive JPEG can hold thousands of tiny scans, each a full
-    // pass over the picture: a known way to make decoders spin.
-    d.set_scan_limit(500)?;
-    let hdr = d.read_header(data).context("reading the JPEG header")?;
+    let hdr = turbojpeg::read_header(data).context("reading the JPEG header")?;
     check(hdr.width as u64, hdr.height as u64, lim)?;
     let src = meta::Source::from_jpeg(data);
     let orientation = src.orientation();
     let mut hdr = hdr;
-    if let Want::Fit(bw, bh) = want {
+    let mut scale = turbojpeg::ScalingFactor::ONE;
+    // A lossless JPEG is always decoded whole: libjpeg-turbo takes a scale
+    // for one and then ignores it.
+    if let Want::Fit(bw, bh) = want && !hdr.is_lossless {
         // The smallest of libjpeg-turbo's eighths that still covers the
         // box (turned to the file's own orientation).
         let (bw, bh) = unrotated_box(orientation, bw, bh);
-        let scale = fit_scale(hdr.width, hdr.height, bw as usize, bh as usize);
+        scale = fit_scale(hdr.width, hdr.height, bw as usize, bh as usize);
         hdr = hdr.scaled(scale);
-        d.set_scaling_factor(scale)?;
     }
     let (w, h) = (hdr.width, hdr.height);
-    let mut img = turbojpeg::Image {
-        pixels: vec![0u8; crate::pixels::checked_len(w as u32, h as u32)?],
-        width: w,
-        pitch: w * 4,
-        height: h,
-        format: turbojpeg::PixelFormat::RGBA,
-    };
+    let mut pixels = vec![0u8; crate::pixels::checked_len(w as u32, h as u32)?];
     match hdr.colorspace {
         turbojpeg::Colorspace::CMYK | turbojpeg::Colorspace::YCCK => {
             // CMYK photos from print workflows: decode as CMYK (Adobe's
             // inverted form) and convert simply; good enough to show and edit.
-            let mut cmyk = img;
-            cmyk.format = turbojpeg::PixelFormat::CMYK;
-            d.decompress(data, cmyk.as_deref_mut()).context("decoding the JPEG")?;
-            for p in cmyk.pixels.chunks_exact_mut(4) {
+            draw(data, scale, w, turbojpeg::PixelFormat::CMYK, &mut pixels)?;
+            for p in pixels.chunks_exact_mut(4) {
                 let k = p[3] as u32;
                 p[0] = (p[0] as u32 * k / 255) as u8;
                 p[1] = (p[1] as u32 * k / 255) as u8;
                 p[2] = (p[2] as u32 * k / 255) as u8;
                 p[3] = 255;
             }
-            img = cmyk;
         }
-        _ => d.decompress(data, img.as_deref_mut()).context("decoding the JPEG")?,
+        _ => {
+            draw(data, scale, w, turbojpeg::PixelFormat::RGBA, &mut pixels)?;
+            if pixels.last() != Some(&255) {
+                bail!("decoding the JPEG: it is too damaged to draw");
+            }
+        }
     }
-    let px = Rgba::from_vec(w as u32, h as u32, img.pixels)?;
+    let px = Rgba::from_vec(w as u32, h as u32, pixels)?;
     Ok(Picture { pixels: upright(px, orientation), meta: src })
+}
+
+/// draw decodes a JPEG into pixels: rows of w, four bytes each, at the size
+/// its header gives at this scale. libjpeg-turbo is called directly, not
+/// through the crate's Decompressor, because a file with slight damage (cut
+/// short, stray bytes before a marker) is drawn all the same, with a warning
+/// the crate reports as a failure. Browsers show such files too. The crate's
+/// own check of the size is not made here either: a lossless JPEG must come
+/// with a scale of one.
+fn draw(data: &[u8], scale: turbojpeg::ScalingFactor, w: usize, format: turbojpeg::PixelFormat, pixels: &mut [u8]) -> Result<()> {
+    use turbojpeg::{libc::c_int, raw};
+    let scale = raw::tjscalingfactor { num: scale.num() as c_int, denom: scale.denom() as c_int };
+    // SAFETY: the decoder is made, used and freed here only. It reads
+    // data.len() bytes of data, and writes as many rows as the header says at
+    // this scale, each of w pixels of four bytes, which is what pixels was
+    // sized from: every kind but the lossless one is scaled, rounded up as
+    // ScalingFactor::scale does. A file of more than 8 bits a colour is
+    // refused before a row is written.
+    let failed = unsafe {
+        let d = raw::tj3Init(raw::TJINIT_TJINIT_DECOMPRESS as c_int);
+        if d.is_null() {
+            bail!("starting the JPEG decoder");
+        }
+        // A progressive JPEG can hold thousands of tiny scans, each a full
+        // pass over the picture: a known way to make decoders spin.
+        let drawn = raw::tj3Set(d, raw::TJPARAM_TJPARAM_SCANLIMIT as c_int, 500) == 0
+            && raw::tj3SetScalingFactor(d, scale) == 0
+            && (raw::tj3Decompress8(d, data.as_ptr(), data.len() as raw::size_t, pixels.as_mut_ptr(), (w * 4) as c_int, format as c_int) == 0
+                || raw::tj3GetErrorCode(d) == raw::TJERR_TJERR_WARNING as c_int);
+        let failed = (!drawn).then(|| std::ffi::CStr::from_ptr(raw::tj3GetErrorStr(d)).to_string_lossy().into_owned());
+        raw::tj3Destroy(d);
+        failed
+    };
+    match failed {
+        Some(why) => bail!("decoding the JPEG: {why}"),
+        None => Ok(()),
+    }
 }
 
 /// fit_scale picks the smallest DCT scaling (1/8 to 1) that keeps a
@@ -314,4 +345,24 @@ fn into_rgba(img: DynamicImage) -> Result<Rgba> {
     let rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     Rgba::from_vec(w, h, rgba.into_raw())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lossless_jpeg_is_decoded_whole_for_a_small_box() {
+        let (w, h) = (64usize, 48usize);
+        let rgb: Vec<u8> = (0..w * h * 3).map(|i| (i * 7 % 251) as u8).collect();
+        let mut c = turbojpeg::Compressor::new().unwrap();
+        c.set_lossless(true).unwrap();
+        let image = turbojpeg::Image { pixels: rgb.as_slice(), width: w, pitch: w * 3, height: h, format: turbojpeg::PixelFormat::RGB };
+        let file = c.compress_to_vec(image).unwrap();
+        assert!(turbojpeg::read_header(&file).unwrap().is_lossless);
+        let lim = Limits::default();
+        let p = decode(&file, &lim, Want::Fit(8, 8)).unwrap().pixels;
+        assert_eq!((p.w, p.h), (w as u32, h as u32));
+        assert!(p.px.chunks_exact(4).zip(rgb.chunks_exact(3)).all(|(a, b)| a[..3] == *b && a[3] == 255));
+    }
 }

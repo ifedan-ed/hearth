@@ -12,6 +12,10 @@ import {
   strokeID, toInk, widthNames, writeInk, type Stroke,
 } from './ink'
 
+// A new drawing's file (PageEditor.tsx), from here so that what shows it is
+// there by then.
+export { emptyInkFile, newInkWidth } from './ink'
+
 const hex = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#1d1d1f')
 
 const StrokePath = memo(function StrokePath({ stroke: s }: { stroke: Stroke }) {

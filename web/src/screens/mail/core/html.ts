@@ -57,7 +57,9 @@ export interface PreparedBody {
   designed: boolean
 }
 
-const REMOTE_URL = /url\(\s*['"]?\s*(?:https?:)?\/\//i
+// (Each run of spaces is read one way only: two ways took a long run's
+// square.)
+const REMOTE_URL = /url\(\s*(?:['"]\s*)?(?:https?:)?\/\//i
 
 /**
  * DOMPurify lets data: URIs through on media elements whatever
@@ -159,7 +161,11 @@ export function prepareHtml(raw: string, cids: Record<string, string> = {}, allo
 const escapeMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => escapeMap[c])
 
-const LINK_RE = /\b(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|\b([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\b/g
+// What becomes a link in a line of plain text, or must be escaped in it: an
+// address of the web (an apostrophe may stand in it, not end it), or of mail,
+// looked for only where a word begins, as a try at each letter of a long
+// word took its square.
+const LINK_RE = /\b(https?:\/\/[^\s<>"]+[^\s<>"'.,;:!?)\]])|(?<![\w.+-])([.+-]*)(\w[\w.+-]*@[\w-]+(?:\.[\w-]+)+)\b|[&<>"']/g
 
 /** Plain text to HTML: links become links, quoted blocks become quotes. */
 export function prepareText(text: string): PreparedBody {
@@ -171,9 +177,9 @@ export function prepareText(text: string): PreparedBody {
     const level = m ? (m[1].match(/>/g) ?? []).length : 0
     while (depth < level) { out.push('<blockquote type="cite">'); depth++ }
     while (depth > level) { out.push('</blockquote>'); depth-- }
-    const content = escapeHtml(m ? line.slice(m[1].length) : line).replace(LINK_RE, (_match, url, mail) => url
-      ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
-      : `<a href="mailto:${mail}">${mail}</a>`)
+    const content = (m ? line.slice(m[1].length) : line).replace(LINK_RE, (match, url, before, mail) => url
+      ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>`
+      : mail ? `${before}<a href="mailto:${mail}">${mail}</a>` : escapeMap[match])
     out.push(content + '\n')
   }
   while (depth-- > 0) out.push('</blockquote>')
@@ -192,7 +198,10 @@ export function collapseQuotes(html: string): string {
   // against the page's policy and logs a refusal. Where they sit in the
   // body does not change what they style, so they go back first.
   const styles: string[] = []
-  html = html.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (block) => { styles.push(block); return '' })
+  // (Up to the last one that ends, as in holdStyles.)
+  let end = 0
+  for (const m of html.matchAll(/<\/style\s*>/gi)) end = m.index + m[0].length
+  html = html.slice(0, end).replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (block) => { styles.push(block); return '' }) + html.slice(end)
   const doc = document.implementation.createHTMLDocument('')
   doc.body.append(toFragment(html))
   const quotes = doc.body.querySelectorAll('div.hearth-quote, blockquote[type="cite"], div.gmail_quote, blockquote.gmail_quote, div#divRplyFwdMsg')
@@ -241,7 +250,10 @@ export function toFragment(html: string): DocumentFragment {
 
 /** Rename style attributes inside tags (never text) to HELD_STYLE. */
 export function holdStyles(html: string): string {
-  return html.replace(/<[a-z][^>]*>/gi, (tag) => tag.replace(/(\s)style(\s*=)/gi, `$1${HELD_STYLE}$2`))
+  // Up to the last ">": after it no tag ends, and looking for one from
+  // every "<" of a long message took minutes.
+  const end = html.lastIndexOf('>') + 1
+  return html.slice(0, end).replace(/<[a-z][^>]*>/gi, (tag) => tag.replace(/(\s)style(\s*=)/gi, `$1${HELD_STYLE}$2`)) + html.slice(end)
 }
 
 /** An element's inline style as text, whether held or not. */
@@ -279,7 +291,10 @@ export function htmlText(html: string): string {
  * as HTML; any other text stays text.
  */
 export function looksLikeHtml(text: string): boolean {
-  return /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(text) || /<html[\s>][\s\S]*<\/html\s*>/i.test(text)
+  if (/^\s*(?:<!doctype\s+html|<html[\s>])/i.test(text)) return true
+  // The first opening alone: one pass, however many there are.
+  const open = text.search(/<html[\s>]/i)
+  return open !== -1 && /<\/html\s*>/i.test(text.slice(open))
 }
 
 /**
@@ -396,7 +411,12 @@ export function fillFrame(doc: Document, body: PreparedBody, theme: FrameTheme) 
  * a picture unsaved and unsendable.
  */
 export async function pictureBlob(src: string): Promise<Blob> {
-  if (!src.startsWith('data:')) return (await fetch(src, { credentials: 'same-origin' })).blob()
+  if (!src.startsWith('data:')) {
+    const res = await fetch(src, { credentials: 'same-origin' })
+    // An error's own words were sent as the picture.
+    if (!res.ok) throw new Error('A picture could not be loaded')
+    return res.blob()
+  }
   const bytes = Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0))
   return new Blob([bytes], { type: src.slice(5, src.indexOf(';')) })
 }

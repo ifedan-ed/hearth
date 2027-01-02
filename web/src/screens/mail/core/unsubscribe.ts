@@ -8,11 +8,11 @@
  */
 import * as nc from './api'
 import type { Email } from './types'
-import { emptyDraft } from './compose'
+import { emptyDraft, pickIdentity } from './compose'
 import { escapeHtml } from './html'
 import { parseMailto } from './mailto'
-import { identityFor, send } from './outgoing'
-import { refOf } from './state'
+import { send } from './outgoing'
+import { account, refOf } from './state'
 import { setKeyword } from './store'
 
 export interface UnsubscribeWay { kind: 'oneClick' | 'mailto' | 'web', url: string }
@@ -35,7 +35,9 @@ export async function unsubscribe(email: Email, way: UnsubscribeWay): Promise<st
   } else if (way.kind === 'mailto') {
     const fields = parseMailto(way.url)
     if (!fields || fields.to.length === 0) throw new Error('The unsubscribe address is not valid.')
-    const draft = emptyDraft(email.acct, identityFor(email.acct, null))
+    // From the address the list wrote to: it knows no other.
+    const a = account(email.acct)
+    const draft = emptyDraft(email.acct, pickIdentity(a?.identities ?? [], email, a?.username ?? ''))
     draft.to = fields.to
     draft.subject = fields.subject || 'unsubscribe'
     draft.text = fields.body || 'unsubscribe'

@@ -12284,7 +12284,7 @@ export interface paths {
         delete: operations["pim-collection-delete"];
         options?: never;
         head?: never;
-        /** Change a collection (for everyone if yours; how you see it if shared with you) */
+        /** Change a collection (for everyone if yours; how you see it if shared with you); what is left out stays */
         patch: operations["pim-collection-update"];
         trace?: never;
     };
@@ -21721,6 +21721,11 @@ export interface components {
             /** Format: date-time */
             startAt?: string;
             title?: string;
+            /**
+             * Format: int64
+             * @description The card's version the description was written from; a card changed since refuses it (409)
+             */
+            version?: number;
         };
         DeckCardLabelsInBody: {
             labels: number[];
@@ -21732,6 +21737,11 @@ export interface components {
         };
         DeckCardsOutBody: {
             cards: components["schemas"]["DeckCard"][];
+            /**
+             * Format: int64
+             * @description Attachments left off a card moved to another board: who added them cannot open it
+             */
+            leftOff?: number;
         };
         DeckComment: {
             author: components["schemas"]["DeckPerson"];
@@ -21959,6 +21969,10 @@ export interface components {
             subject?: string;
             /** Format: date-time */
             until: string;
+        };
+        DeletedOutputBody: {
+            /** @description The folder also held something Files does not show, such as a Google document, which went with it */
+            unlisted: boolean;
         };
         DeletedPhoto: {
             /** Format: date-time */
@@ -22231,6 +22245,7 @@ export interface components {
             id: number;
             links: components["schemas"]["E2EELinkKeep"][];
             root: string;
+            signerPublic?: string;
             write: boolean;
         };
         E2EELinkKeep: {
@@ -22635,6 +22650,11 @@ export interface components {
             released: boolean;
         };
         FormPeople: {
+            grants: components["schemas"]["Grant"][];
+        };
+        FormPeopleInputBody: {
+            /** @description The grants shown before the change: what others changed since is then kept. Without them, grants replaces the whole list */
+            before?: components["schemas"]["Grant"][];
             grants: components["schemas"]["Grant"][];
         };
         FormSave: {
@@ -27057,6 +27077,7 @@ export interface components {
             /** Format: int64 */
             parentId?: number;
             title: string;
+            version?: string;
         };
         PageInfo: {
             icon?: string;
@@ -27200,6 +27221,7 @@ export interface components {
             settings: components["schemas"]["PasswordsSettings"];
             signinKeyKept: boolean;
             twoFactorSetUp: boolean;
+            vaultDeleted: boolean;
         };
         PdfAttachmentsInputBody: {
             /** @description The attachments' 1-based numbers (none: all) */
@@ -27314,6 +27336,8 @@ export interface components {
             object: components["schemas"]["Object"];
         };
         PermsInputBody: {
+            /** @description The grants shown before the change: what others changed since is then kept. Without them, grants replaces the whole list */
+            before?: components["schemas"]["Grant"][];
             grants?: components["schemas"]["Grant"][];
             inherits?: boolean;
             object: components["schemas"]["Object"];
@@ -28846,7 +28870,7 @@ export interface components {
         };
         Row: {
             /** @enum {string} */
-            approval?: "pending" | "approved" | "rejected" | "";
+            approval?: "pending" | "approved" | "rejected" | "draft" | "";
             canEdit: boolean;
             /** Format: date-time */
             created: string;
@@ -30663,6 +30687,11 @@ export interface components {
         TableGrants: {
             grants: components["schemas"]["Grant"][];
         };
+        TableGrantsInputBody: {
+            /** @description The grants shown before the change: what others changed since is then kept. Without them, grants replaces the whole list */
+            before?: components["schemas"]["Grant"][];
+            grants: components["schemas"]["Grant"][];
+        };
         TableView: {
             columns: string[];
             groupBy: string;
@@ -32324,6 +32353,7 @@ export interface components {
         };
         Version: {
             author: string;
+            authorName: string;
             /** Format: int64 */
             id: number;
             label: string;
@@ -43770,6 +43800,8 @@ export interface operations {
             query?: {
                 /** @description Sent as a download, named after the page */
                 download?: boolean;
+                /** @description A document that frames the page, for a tab of its own */
+                alone?: boolean;
             };
             header?: never;
             path: {
@@ -46724,12 +46756,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DeletedOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -48003,6 +48037,7 @@ export interface operations {
         parameters: {
             query?: {
                 path?: string[];
+                id?: number[];
                 name?: string;
             };
             header?: never;
@@ -48327,7 +48362,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FormPeople"];
+                "application/json": components["schemas"]["FormPeopleInputBody"];
             };
         };
         responses: {
@@ -58517,6 +58552,8 @@ export interface operations {
                 append?: number;
                 /** @description What was typed has letters past Western European ones: draw them with embedded fonts */
                 letters?: boolean;
+                /** @description Refuse with breaks_signatures when the change makes a signature invalid */
+                check?: boolean;
             };
             header?: never;
             path: {
@@ -61897,7 +61934,10 @@ export interface operations {
     };
     "reader-audio": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The track's file, as tracks names it: that file is answered even when the book's files changed since */
+                file?: number;
+            };
             header?: {
                 Range?: string;
             };
@@ -71737,7 +71777,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TableGrants"];
+                "application/json": components["schemas"]["TableGrantsInputBody"];
             };
         };
         responses: {

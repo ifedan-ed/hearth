@@ -14,8 +14,11 @@ import { KeysGate } from '../../crypt/Keys'
 import { currentBoot } from '../../lib/boot'
 import { endDay as day } from '../../lib/format'
 import { RecipientSearch, type Recipient } from '../../people/RecipientSearch'
+import { EndDate } from '../../ui/enddate'
 import { Icon } from '../../ui/icons'
-import { ask, Avatar, Button, Copy, ErrorText, Field, IconButton, toast } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Avatar, Button, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { ItemAction } from './ItemAction'
 import './sharing.css'
 
@@ -110,6 +113,7 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
       setShares(r.shares)
       setViewOnlyLinks(!!r.linksViewOnly)
       setAccess(a.access)
+      setError(null)
     } catch (e) {
       setError(e)
     }
@@ -149,6 +153,7 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
       return null
     }
   }
+  const link = useAction(() => create({ type: 'link', permissions: P.read }))
   // Answers whether the server took the change; the error is shown here.
   const update = async (s: Share, body: Schemas['ShareBody']) => {
     setError(null)
@@ -159,11 +164,13 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
     if (body.hideDownload !== undefined) guess.hideDownload = body.hideDownload
     setShares((xs) => xs?.map((x) => (x.id === s.id ? guess : x)) ?? null)
     try {
-      const next = await api<Share>('PATCH', `/shares/${s.id}`, body)
-      if (e2ee && has(next.permissions, P.update) !== has(s.permissions, P.update)) {
-        // Whether they may sign the folder's metadata follows the share.
-        await addMember(node.path, await person(next.with), has(next.permissions, P.update))
+      if (e2ee && has(guess.permissions, P.update) !== has(s.permissions, P.update)) {
+        // Whether they may sign the folder's metadata goes with the share;
+        // first, so that a failure leaves the share as it is shown and the
+        // change can be made again.
+        await addMember(node.path, await person(s.with), has(guess.permissions, P.update))
       }
+      const next = await api<Share>('PATCH', `/shares/${s.id}`, body)
       setShares((xs) => xs?.map((x) => (x.id === s.id ? next : x)) ?? null)
       void reloadAccess()
       return true
@@ -179,9 +186,13 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
     setShares((xs) => xs?.filter((x) => x.id !== s.id) ?? null)
     setAccess((xs) => xs?.filter((x) => x.shareId !== s.id || x.reason !== 'shared') ?? null)
     try {
-      await api('DELETE', `/shares/${s.id}`)
       // A new folder key for what is written from now on, for those left.
+      // First: should it fail, they are still listed and it can be tried
+      // again; with the share ended, they no longer would be.
       if (e2ee && s.type === 'user') await removeMember(node.path, s.with)
+      await api('DELETE', `/shares/${s.id}`)
+      // Those they had shared it on to lost it too.
+      void reloadAccess()
     } catch (e) {
       setShares(prev)
       void reloadAccess()
@@ -200,8 +211,8 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
   return (
     <div className="sharing">
       {canShare && <ShareSearch onPick={create} peopleOnly={e2ee} policy={policy} />}
-      <ErrorText error={error} />
-      {shares === null || access === null ? <div className="share-skeleton" aria-busy="true" /> : (
+      <ErrorText error={shares && access && error} />
+      {shares === null || access === null ? error ? <NotNow error={error} retry={load} /> : <div className="share-skeleton" aria-busy="true" /> : (
         <>
           <ul className="share-list" aria-label="People with access">
             {people.map((a, i) => {
@@ -217,7 +228,7 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
             <section className="share-links" aria-label="Links">
               <div className="share-links-head">
                 <h4>Links</h4>
-                {!policy?.linkPassword && <Button icon="link" onClick={() => void create({ type: 'link', permissions: P.read })}>Create link</Button>}
+                {!policy?.linkPassword && <Button icon="link" busy={link.busy} onClick={(e) => { if (e.detail < 2) void link.run() }}>Create link</Button>}
               </div>
               {/* The organisation's policy asks a password of every link
                   (O5; the server refuses one without). */}
@@ -257,10 +268,11 @@ function ShareSearch({ onPick, peopleOnly, policy }: { onPick: (b: Schemas['Shar
 // organisation whose policy asks one of every link.
 function NewLinkWithPassword({ onCreate }: { onCreate: (password: string) => Promise<Share | null> }) {
   const [pw, setPw] = useState('')
+  const act = useAction(async () => { if (await onCreate(pw)) setPw('') })
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void onCreate(pw).then((s) => s && setPw('')) }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run() }}>
       <Field label="Link password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required maxLength={200} />
-      <div className="actions"><Button type="submit" icon="link">Create link</Button></div>
+      <div className="actions"><Button type="submit" icon="link" busy={act.busy}>Create link</Button></div>
     </form>
   )
 }
@@ -397,8 +409,8 @@ function LinkCard({ share: s, node, viewOnly, onUpdate, onRemove }: CardProps & 
         ))}
         {row('Expires', (
           <span className="share-inline">
-            <input type="date" aria-label="Expiry date" value={day(s.expiresAt)} min={day(new Date(Date.now() + 864e5).toISOString())}
-              onChange={(e) => void onUpdate(s, { expiresAt: e.target.value || 'none' })} />
+            <EndDate label="Expiry date" value={day(s.expiresAt)} min={day(new Date(Date.now() + 864e5).toISOString())}
+              onSave={(expiresAt) => void onUpdate(s, { expiresAt })} />
             {s.expiresAt && <IconButton icon="x" label="No expiry" onClick={() => void onUpdate(s, { expiresAt: 'none' })} />}
           </span>
         ))}

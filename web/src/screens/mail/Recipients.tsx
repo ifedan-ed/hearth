@@ -15,12 +15,16 @@ import '../../ui/shared.css'
 export function Recipients({ label, value, onChange, autoFocus, typed }: { label: string, value: EmailAddress[], onChange: (v: EmailAddress[]) => void, autoFocus?: boolean, typed?: RefObject<Record<string, string>> }) {
   const [text, setText] = useState('')
   const [hits, setHits] = useState<Suggestion[]>([])
-  const [sel, setSel] = useState(0)
+  // The suggestion the arrows are on, by its address, so that it stays the
+  // same person when more come; '' is the first.
+  const [on, setOn] = useState('')
+  const sel = Math.max(0, hits.findIndex((h) => h.email === on))
   const input = useRef<HTMLInputElement>(null)
   // What is typed and not yet a recipient, for Send (Composer.tsx).
   useEffect(() => { if (typed) typed.current[label] = text }, [typed, label, text])
 
   useEffect(() => {
+    setOn('')
     const term = text.trim()
     if (term.length < 1) {
       setHits([])
@@ -31,10 +35,7 @@ export function Recipients({ label, value, onChange, autoFocus, typed }: { label
     setHits(mergeSuggestions([], recentPeople(term), chosen))
     const t = setTimeout(async () => {
       const contacts = await searchContacts(term).catch(() => [])
-      if (!gone) {
-        setHits(mergeSuggestions(contacts.map((c) => ({ name: c.name, email: c.email, source: c.kind })), recentPeople(term), chosen))
-        setSel(0)
-      }
+      if (!gone) setHits(mergeSuggestions(contacts.map((c) => ({ name: c.name, email: c.email, source: c.kind })), recentPeople(term), chosen))
     }, 120)
     return () => {
       gone = true
@@ -58,8 +59,8 @@ export function Recipients({ label, value, onChange, autoFocus, typed }: { label
     input.current?.focus()
   }
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (hits.length && e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, hits.length - 1)) }
-    else if (hits.length && e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
+    if (hits.length && e.key === 'ArrowDown') { e.preventDefault(); setOn(hits[Math.min(sel + 1, hits.length - 1)].email) }
+    else if (hits.length && e.key === 'ArrowUp') { e.preventDefault(); setOn(hits[Math.max(sel - 1, 0)].email) }
     else if (e.key === 'Enter' || e.key === 'Tab' || e.key === ',' || e.key === ';') {
       // An address written out whole is the one meant, never the first
       // suggestion that happens to hold it (ann@x.org in joann@x.org);

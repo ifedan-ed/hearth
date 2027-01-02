@@ -48,6 +48,18 @@ for (const change of ['another attempt', 'a reconnected room']) {
   }
 }
 
+it('stays in a call that could not be ended for everyone, and says so', async () => {
+  client.api.mockRejectedValueOnce(new Error('Hearth is not answering'))
+  await expect(endForAll()).rejects.toThrow('Hearth is not answering')
+  expect(client.hangUp).not.toHaveBeenCalled()
+})
+
+it('leaves a call that another host ended first', async () => {
+  client.api.mockRejectedValueOnce(Object.assign(new Error('No call'), { code: 'talk_no_call' }))
+  await endForAll()
+  expect(client.hangUp).toHaveBeenCalledTimes(1)
+})
+
 it('keeps host actions working on the connection that requested them', async () => {
   client.api.mockResolvedValueOnce(ticket).mockResolvedValueOnce(relay).mockResolvedValueOnce({})
   await visit(1)

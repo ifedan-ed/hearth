@@ -214,9 +214,14 @@ func (h *Handler) outbox(req *request) error {
 	}
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="utf-8"?>` + "\n<cal:schedule-response " + rootNS + ">")
+	asked := map[string]bool{}
 	for _, a := range fb.Props[ical.PropAttendee] {
-		b.WriteString("<cal:response><cal:recipient>" + hrefEl(a.Value) + "</cal:recipient>")
 		email := strings.TrimPrefix(strings.ToLower(a.Value), "mailto:")
+		if asked[email] {
+			continue // named twice, answered once
+		}
+		asked[email] = true
+		b.WriteString("<cal:response><cal:recipient>" + hrefEl(a.Value) + "</cal:recipient>")
 		who, ok, err := h.pim.LocalUser(req.ctx, email)
 		if err != nil || !ok {
 			b.WriteString("<cal:request-status>3.7;Invalid calendar user</cal:request-status></cal:response>")

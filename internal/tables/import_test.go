@@ -253,6 +253,68 @@ func TestImportNewTable(t *testing.T) {
 	}
 }
 
+// TestImportKeepsEveryRow imports files whose rows are all good: with no
+// text column, with a text column not filled in every row, with a column
+// called Title before the first text one, and with choices written in two
+// cases. No row is left out and no number changed.
+func TestImportKeepsEveryRow(t *testing.T) {
+	w := newImportWorld(t)
+	for _, c := range []struct {
+		name, text string
+		kinds      map[string]string
+		columns    string
+		rows       string
+	}{
+		{"no text", "Day,Amount\n2026-12-01,5\n2026-12-02,7\n", nil,
+			"Title:text Day:date Amount:number", `[{"amount":5,"day":"2026-12-01"},{"amount":7,"day":"2026-12-02"}]`},
+		{"gaps", "Name,Amount\nOak,5\n,7\n", nil,
+			"Name:text Amount:number", `[{"amount":5,"title":"Oak"},{"amount":7}]`},
+		{"title first", "Title,First name,Age\nMr,Ben,40\nMrs,Ada,41\n", map[string]string{"Title": "choice"},
+			"First name:text Title:choice Age:number", `[{"age":40,"title":"Ben","title_2":"Mr"},{"age":41,"title":"Ada","title_2":"Mrs"}]`},
+		{"title and no text", "Title,Age\nMr,40\n", map[string]string{"Title": "choice"},
+			"Title 2:text Title:choice Age:number", `[{"age":40,"title_2":"Mr"}]`},
+		{"cases", "Name,State,Tags\nA,Open,\"Red, blue\"\nB,open,\"Blue,RED\"\n", map[string]string{"State": "choice", "Tags": "multichoice"},
+			"Name:text State:choice Tags:multichoice", `[{"state":"Open","tags":["Red","blue"],"title":"A"},{"state":"Open","tags":["blue","Red"],"title":"B"}]`},
+		{"long numbers", "Name,Account\nA,1234567890123456789\nB,1234567890123456788\n", nil,
+			"Name:text Account:text", `[{"account":"1234567890123456789","title":"A"},{"account":"1234567890123456788","title":"B"}]`},
+	} {
+		p := w.stage(w.ada, c.name+".csv", c.text, nil)
+		run := asGuessed(p, c.name)
+		if !run.Header {
+			run.Header = true
+			for i, name := range strings.Split(strings.SplitN(c.text, "\n", 2)[0], ",") {
+				run.Columns[i].Title = name
+			}
+		}
+		for i := range run.Columns {
+			if k := c.kinds[run.Columns[i].Title]; k != "" {
+				run.Columns[i].Kind = k
+			}
+		}
+		_, err := w.svc.StartImport(w.ctx, w.ada, p.ID, run)
+		w.must(err)
+		w.run()
+		st, err := w.svc.Import(w.ctx, w.ada, p.ID)
+		w.must(err)
+		if st.State != "done" || st.Skipped != 0 {
+			t.Errorf("%s: %+v", c.name, st)
+			continue
+		}
+		page, err := w.svc.Rows(w.ctx, w.svc.Open(w.ada, st.TableID), tables.Query{})
+		w.must(err)
+		var columns []string
+		for _, col := range page.Columns {
+			columns = append(columns, col.Title+":"+col.Kind)
+		}
+		if got := strings.Join(columns, " "); got != c.columns {
+			t.Errorf("%s: columns %s, want %s", c.name, got, c.columns)
+		}
+		if got, _ := json.Marshal(w.rowsOf(st.TableID, w.ada)); string(got) != c.rows {
+			t.Errorf("%s: rows %s, want %s", c.name, got, c.rows)
+		}
+	}
+}
+
 // TestImportAppend appends a file to a table: its columns matched by name
 // in the preview, a mapping the person changed, required columns held,
 // and a person who may only read the table refused.

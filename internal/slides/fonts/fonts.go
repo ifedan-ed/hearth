@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
@@ -263,4 +264,26 @@ func Files() fs.FS {
 		panic(err)
 	}
 	return sub
+}
+
+// unspaced are the scripts written without spaces between words.
+var unspaced = []*unicode.RangeTable{unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai}
+
+// BreaksBetween says whether a line may break between two characters of
+// which one is of a script written without spaces: Chinese and Japanese
+// after any character, but before no closing mark or small letter and after
+// no opening one (UAX #14, class ID). Thai breaks between words, which takes
+// a dictionary; here it breaks between letters, keeping each with its vowel
+// and tone signs.
+func BreaksBetween(r, next rune) bool {
+	if !unicode.In(r, unspaced...) && !unicode.In(next, unspaced...) {
+		return false
+	}
+	switch {
+	case unicode.In(next, unicode.M, unicode.Pe, unicode.Pf, unicode.Po, unicode.Pd), strings.ContainsRune("ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々ะาำๅๆฯ", next):
+		return false
+	case unicode.In(r, unicode.Ps, unicode.Pi), strings.ContainsRune("\"'เแโใไ", r):
+		return false
+	}
+	return true
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/copilot/tool"
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -463,36 +464,54 @@ func (s *Service) SetPersonal(ctx context.Context, userID int64, c CopilotChange
 	if err != nil {
 		return CopilotSettings{}, err
 	}
-	u, err := s.personal(ctx, userID)
+	if c.Model != nil && *c.Model != Instance && !allowedModel(row.Model, row.PeopleModels, *c.Model) {
+		return CopilotSettings{}, errModel
+	}
+	if c.ImageModel != nil && *c.ImageModel != Instance && !allowedModel(row.ImageModel, row.PeopleImageModels, *c.ImageModel) {
+		return CopilotSettings{}, errImageModel
+	}
+	if (c.VoiceModel == nil) != (c.Voice == nil) {
+		return CopilotSettings{}, errVoicePair
+	}
+	if c.VoiceModel != nil && *c.VoiceModel != VoiceReader {
+		if s.checkVoice == nil {
+			return CopilotSettings{}, errVoicePair
+		}
+		if err := s.checkVoice(ctx, *c.VoiceModel, *c.Voice); err != nil {
+			return CopilotSettings{}, err
+		}
+	}
+	// The row is read and written with nothing between: a memory saved, or
+	// another setting changed, at the same moment stays.
+	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		u, err := q.LockUserCopilot(ctx, userID)
+		if err != nil {
+			return err
+		}
+		c.apply(&u)
+		return q.PutUserCopilot(ctx, store.PutUserCopilotParams{UserID: userID, Model: u.Model, MakePictures: u.MakePictures, ImageModel: u.ImageModel,
+			WebSearch: u.WebSearch, VoiceModel: u.VoiceModel, Voice: u.Voice, UseMail: u.UseMail, UseFiles: u.UseFiles,
+			UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps, Instructions: u.Instructions, Memory: u.Memory, MemoryOn: u.MemoryOn,
+			DraftReplies: u.DraftReplies})
+	})
 	if err != nil {
 		return CopilotSettings{}, err
 	}
+	return s.For(ctx, userID)
+}
+
+// apply writes the settings sent into the person's row.
+func (c CopilotChange) apply(u *store.UserCopilot) {
 	if c.Model != nil {
-		if *c.Model != Instance && !allowedModel(row.Model, row.PeopleModels, *c.Model) {
-			return CopilotSettings{}, errModel
-		}
 		u.Model = *c.Model
 	}
 	if c.ImageModel != nil {
-		if m := *c.ImageModel; m != Instance && !allowedModel(row.ImageModel, row.PeopleImageModels, m) {
-			return CopilotSettings{}, errImageModel
-		}
 		u.ImageModel = *c.ImageModel
 	}
-	if c.VoiceModel != nil || c.Voice != nil {
-		if c.VoiceModel == nil || c.Voice == nil {
-			return CopilotSettings{}, errVoicePair
-		}
-		switch {
-		case *c.VoiceModel == VoiceReader:
-			u.VoiceModel, u.Voice = VoiceReader, ""
-		case s.checkVoice == nil:
-			return CopilotSettings{}, errVoicePair
-		default:
-			if err := s.checkVoice(ctx, *c.VoiceModel, *c.Voice); err != nil {
-				return CopilotSettings{}, err
-			}
-			u.VoiceModel, u.Voice = *c.VoiceModel, *c.Voice
+	if c.VoiceModel != nil {
+		u.VoiceModel, u.Voice = *c.VoiceModel, *c.Voice
+		if u.VoiceModel == VoiceReader {
+			u.Voice = ""
 		}
 	}
 	if c.Steps != nil {
@@ -514,13 +533,6 @@ func (s *Service) SetPersonal(ctx context.Context, userID int64, c CopilotChange
 			*f.out = *f.in
 		}
 	}
-	if err := s.q.PutUserCopilot(ctx, store.PutUserCopilotParams{UserID: userID, Model: u.Model, MakePictures: u.MakePictures, ImageModel: u.ImageModel,
-		WebSearch: u.WebSearch, VoiceModel: u.VoiceModel, Voice: u.Voice, UseMail: u.UseMail, UseFiles: u.UseFiles,
-		UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps, Instructions: u.Instructions, Memory: u.Memory, MemoryOn: u.MemoryOn,
-		DraftReplies: u.DraftReplies}); err != nil {
-		return CopilotSettings{}, err
-	}
-	return s.For(ctx, userID)
 }
 
 // Voice is how a person's answers are read aloud: model "" for their
@@ -584,6 +596,15 @@ func (c *turnConfig) underPolicy(pol orgpolicy.AI) error {
 		c.tools[SettingWebSearch] = ""
 	}
 	return nil
+}
+
+// goingOn is the model a run begun earlier goes on with: its own while it
+// is still offered, else the person's.
+func (c turnConfig) goingOn(model string) string {
+	if slices.Contains(c.models, model) {
+		return model
+	}
+	return c.model
 }
 
 // Pictures turns the image model's pictures on or off for one turn (a

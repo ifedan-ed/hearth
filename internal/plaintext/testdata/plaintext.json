@@ -62,5 +62,13 @@
  {
   "text": "Café **été** 日本語 _語_",
   "plain": "Café été 日本語 語"
+ },
+ {
+  "text": "[a](x\\_y) and \\*b",
+  "plain": "a and *b"
+ },
+ {
+  "text": "\ue000 and `c`",
+  "plain": "\ue000 and c"
  }
 ]

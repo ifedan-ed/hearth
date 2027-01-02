@@ -408,6 +408,44 @@ test('notes ink: a delayed save and a second writer keep all three strokes', asy
   }
 })
 
+test('notes ink: a save answered while the eraser cuts keeps the pieces', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'inkcut')
+  await makeUser(baseURL!, who)
+  await signIn(page, who, password)
+  await signedIn(page)
+  await newPageWithInk(page, baseURL!, who)
+  await expect.poll(async () => (await inkFile(page))?.path, { timeout: 20_000 }).toBeTruthy()
+  const ink = /\/api\/v1\/files\/content\?path=[^&]*\.ink\.svg/
+  let release!: () => void
+  const pause = new Promise<void>((resolve) => { release = resolve })
+  let writes = 0
+  const answered: number[] = []
+  page.on('response', (r) => { if (ink.test(r.url()) && r.request().method() === 'PUT') answered.push(r.status()) })
+  await page.route(ink, async (route) => {
+    if (route.request().method() === 'PUT' && ++writes === 1) await pause
+    await route.continue()
+  })
+  try {
+    await pointer(page, 'pen', line(30, 100, 230, 100, 40))
+    await expect.poll(() => writes).toBe(1)
+    await pick(page, 'Eraser')
+    await (await style(page, 'Eraser options')).getByRole('button', { name: 'Part' }).click()
+    await pointer(page, 'pen', line(130, 60, 130, 140), { up: false })
+    await expect.poll(() => strokes(page)).toBe(2)
+    release()
+    await expect.poll(() => answered.length).toBe(1)
+    // The answer is merged in by now.
+    await page.waitForTimeout(500)
+    expect(await strokes(page)).toBe(2)
+    await pointer(page, 'pen', [[130, 140, 0.6]], { down: false })
+    await expect.poll(() => answered.length, { timeout: 20_000 }).toBeGreaterThan(1)
+    await expect.poll(async () => (await inkFile(page))?.meta.strokes.length, { timeout: 20_000 }).toBe(2)
+    expect(await strokes(page)).toBe(2)
+  } finally {
+    release()
+  }
+})
+
 // Observe the real event stream. On the second write, drop only its
 // echo and hold the completed PUT's reply until the next tab has saved.
 // Then interrupt the stream, as during a restart, with both tabs open.
@@ -503,6 +541,26 @@ test('notes ink: a missing echo, a save overtaken by an event and a reconnect', 
     await release()
     await second.close()
   }
+})
+
+test('notes ink: a drawing that could not be read says so, and comes with Try again', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'inkread')
+  await makeUser(baseURL!, who)
+  await signIn(page, who, password)
+  await signedIn(page)
+  await newPageWithInk(page, baseURL!, who)
+  await pointer(page, 'pen', line(30, 50, 180, 55))
+  await expect.poll(async () => (await inkFile(page))?.meta.strokes.length, { timeout: 20_000 }).toBe(1)
+  const ink = /\/api\/v1\/files\/content\?path=[^&]*\.ink\.svg/
+  await page.route(ink, (route) => route.fulfill({ status: 503, body: 'restarting' }))
+  await page.reload()
+  const note = page.locator('.note-ink').first()
+  await expect(note.getByRole('alert')).toContainText('could not load')
+  await expect(canvas(page)).toHaveCount(0)
+  await page.unroute(ink)
+  await note.getByRole('button', { name: 'Try again' }).click()
+  await ready(page)
+  expect(await strokes(page)).toBe(1)
 })
 
 test('notes ink: a stroke is kept when the page is left at once', async ({ page, baseURL }, info: TestInfo) => {
@@ -688,4 +746,34 @@ test('notes ink: two fingers scroll the page and never draw', async ({ page, bas
   for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + i * 15, y: box.y + 60 + (i % 3) * 4, id: 3 }] })
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect.poll(() => strokes(page)).toBe(1)
+})
+
+test('notes ink: drawn while and after the notebook gets another name, it is in the file', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'inkname')
+  await makeUser(baseURL!, who)
+  await signIn(page, who, password)
+  await signedIn(page)
+  const id = await newPageWithInk(page, baseURL!, who)
+  await tools(page).getByRole('button', { name: 'Draw', exact: true }).click()
+  await pointer(page, 'pen', wave(30, 60))
+  await expect.poll(async () => (await inkFile(page))?.meta.strokes.length).toBe(1)
+  const a = await api(baseURL!, who, password)
+  const nb = (await a.call('GET', '/notes/notebooks')).notebooks.find((b: { name: string }) => b.name === 'Sketchbook')
+  await a.call('PATCH', `/notes/notebooks/${nb.id}`, { name: 'Garden' })
+  await a.dispose()
+  // At once, before the page knows; and once it does.
+  await pointer(page, 'pen', wave(30, 110))
+  await expect(page.locator('.note-where')).toContainText('Garden')
+  await ready(page)
+  await expect.poll(() => strokes(page)).toBe(2)
+  await pointer(page, 'pen', wave(30, 160))
+  const kept = () => page.evaluate(async () => {
+    const md = await (await fetch('/api/v1/files/content?path=' + encodeURIComponent('/Notebooks/Garden/General/Ink.md'), { cache: 'no-store' })).text()
+    const m = /\]\(\.\.\/_resources\/([0-9a-f]{8}-ink\.ink\.svg)\)/.exec(md)
+    const text = m ? await (await fetch('/api/v1/files/content?path=' + encodeURIComponent('/Notebooks/Garden/_resources/' + m[1]), { cache: 'no-store' })).text() : ''
+    return JSON.parse(/<metadata id="hearth-ink">([\s\S]*?)<\/metadata>/.exec(text)?.[1] ?? '{"strokes":[]}').strokes.length as number
+  })
+  await expect.poll(kept).toBe(3)
+  await page.goto(`/notes/p/${id}`)
+  await expect.poll(() => strokes(page)).toBe(3)
 })

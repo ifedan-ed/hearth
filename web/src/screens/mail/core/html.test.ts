@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { attachedFiles, collapseQuotes, fillFrame, frameStyle, holdStyles, htmlText, prepareHtml, prepareText, styleText, toFragment } from './html'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { attachedFiles, collapseQuotes, fillFrame, frameStyle, holdStyles, htmlText, looksLikeHtml, pictureBlob, prepareHtml, prepareText, styleText, toFragment } from './html'
 
 const theme = { text: '#111', muted: '#666', link: '#06c', border: '#ccc', font: 'sans-serif' }
 
@@ -46,6 +46,20 @@ describe('plain text', () => {
     expect(html).toContain('<a href="https://x.org/a"')
     expect(html).toContain('<a href="mailto:me@x.org">')
     expect(html.match(/<blockquote/g)?.length).toBe(2)
+  })
+  it('takes a link out of its brackets or quotes', () => {
+    for (const around of ['<https://x.org/a?b=1&c=2>', '"https://x.org/a?b=1&c=2"', "'https://x.org/a?b=1&c=2',"]) {
+      const { html } = prepareText(`Reset: ${around}`)
+      expect(html).toContain('<a href="https://x.org/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">https://x.org/a?b=1&amp;c=2</a>')
+    }
+    expect(prepareText("https://x.org/O'Neil").html).toContain("https://x.org/O'Neil\"")
+    expect(prepareText('<ann@x.org> ...bob@x.org').html).toContain('&lt;<a href="mailto:ann@x.org">ann@x.org</a>&gt; ...<a href="mailto:bob@x.org">')
+  })
+  it('reads one very long line at once', () => {
+    const start = performance.now()
+    prepareText('a.'.repeat(100_000))
+    prepareHtml(`<p style="x:url(${' '.repeat(100_000)}">x</p>`)
+    expect(performance.now() - start).toBeLessThan(2_000)
   })
 })
 
@@ -105,5 +119,24 @@ describe('frame', () => {
     expect(names('<p>Hello<img src="cid:logo%40mail"></p>', 'text/html')).toEqual(['photo.jpg', 'invoice.pdf'])
     // A phone's photo sent with plain words: nothing else would show it.
     expect(names('Hello', 'text/plain')).toEqual(['logo.png', 'photo.jpg', 'invoice.pdf'])
+  })
+})
+
+describe('a long message of nothing but openings', () => {
+  it('is read in no time', () => {
+    const start = performance.now()
+    expect(looksLikeHtml('x' + '<html '.repeat(50_000))).toBe(false)
+    expect(holdStyles('<a '.repeat(100_000))).toBe('<a '.repeat(100_000))
+    expect(performance.now() - start).toBeLessThan(1000)
+    expect(looksLikeHtml('See <html ><html lang="en"><p>x</p></html>')).toBe(true)
+    expect(holdStyles('<p style="color:red">x</p> <b style="')).toBe('<p hearth-style="color:red">x</p> <b style="')
+  })
+})
+
+describe('a picture fetched for the message', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('is never the error that came in its place', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{"error":"restarting"}', { status: 503 }))
+    await expect(pictureBlob('/api/v1/mail/signature-pictures/1')).rejects.toThrow('could not be loaded')
   })
 })

@@ -1,7 +1,9 @@
 package preview
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -47,6 +49,68 @@ func TestPDFBook(t *testing.T) {
 		t.Fatalf("all: %d", len(texts))
 	}
 	t.Logf("1000 pages in %v", time.Since(t0))
+}
+
+// outlinedPDF is a one-page PDF with these outline items, objects 5 and on
+// (4 is the outline itself, 3 the page).
+func outlinedPDF(items ...string) []byte {
+	return testObjects(append([]string{"<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>", "<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>"}, items...)...)
+}
+
+// testObjects is a PDF of these objects, the first its catalog.
+func testObjects(objs ...string) []byte {
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.7\n")
+	offs := make([]int, len(objs))
+	for i, o := range objs {
+		offs[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref)
+	return b.Bytes()
+}
+
+// TestPDFOutlineWithoutEnd: an outline that leads back into itself, by what
+// is under a line or by what follows it, is read to the bounds and no
+// further; one line under another, and a line whose place is its action's,
+// are read as they are.
+func TestPDFOutlineWithoutEnd(t *testing.T) {
+	g := New(Config{PDFWorkers: 1, Timeout: 5 * time.Minute})
+	defer g.Close()
+	var size func(es []OutlineEntry) (lines, depth int)
+	size = func(es []OutlineEntry) (lines, depth int) {
+		for _, e := range es {
+			n, d := size(e.Children)
+			lines, depth = lines+1+n, max(depth, 1+d)
+		}
+		return lines, depth
+	}
+	for name, items := range map[string][]string{
+		"under":   {"<< /Title (A) /First 6 0 R >>", "<< /Title (B) /First 5 0 R >>"},
+		"next":    {"<< /Title (A) /Next 6 0 R >>", "<< /Title (B) /Next 5 0 R >>"},
+		"both":    {"<< /Title (A) /First 6 0 R /Next 6 0 R >>", "<< /Title (B) /First 5 0 R /Next 5 0 R >>"},
+		"a title": {"<< /Title (" + strings.Repeat("A", 100_000) + ") /Next 6 0 R >>", "<< /Title (B) /Next 5 0 R >>"},
+	} {
+		pages, outline, err := g.PDFOutline(ctx, BytesSource(outlinedPDF(items...)))
+		if err != nil || pages != 1 || len(outline) == 0 {
+			t.Fatalf("%s: %d pages, %d lines, %v", name, pages, len(outline), err)
+		}
+		if lines, depth := size(outline); lines > maxOutline || depth > maxOutlineDepth || name == "a title" && lines > 1000 {
+			t.Errorf("%s: %d lines, %d deep", name, lines, depth)
+		}
+	}
+	_, outline, err := g.PDFOutline(ctx, BytesSource(outlinedPDF("<< /Title (Part) /First 6 0 R /Last 6 0 R >>",
+		"<< /Title (Chapter) /Parent 5 0 R /A << /S /GoTo /D [3 0 R /Fit] >> >>")))
+	if err != nil || len(outline) != 1 || outline[0].Title != "Part" || outline[0].Page != 0 ||
+		len(outline[0].Children) != 1 || outline[0].Children[0].Title != "Chapter" || outline[0].Children[0].Page != 1 {
+		t.Fatalf("a small outline: %+v, %v", outline, err)
+	}
 }
 
 // countingSource counts the reads after each Seek: one per jump.

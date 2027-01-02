@@ -420,6 +420,10 @@ SELECT a.id, a.card_id, a.file_id, a.added_by, a.name, a.size, a.mime, a.created
 FROM deck_attachments a JOIN deck_cards c ON c.id = a.card_id
 WHERE c.board_id = $1 AND c.deleted_at IS NULL ORDER BY a.card_id, a.id;
 
+-- Take a card's attachments off that nobody of these people added.
+-- name: LeaveDeckAttachments :execrows
+DELETE FROM deck_attachments WHERE card_id = sqlc.arg(card_id) AND NOT added_by = ANY(sqlc.arg(members)::bigint[]);
+
 -- name: DeleteDeckAttachment :exec
 DELETE FROM deck_attachments WHERE id = $1;
 

@@ -24,3 +24,16 @@ func TestComposeNumbersInReadingOrder(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// TestTitleKeepsFullStops: a name's full stops are its own; only a
+// format's ending is left out of the title.
+func TestTitleKeepsFullStops(t *testing.T) {
+	for name, want := range map[string]string{
+		"Dr. Smith referral": "Dr. Smith referral", "Version 2.1 notes": "Version 2.1 notes",
+		"Report.docx": "Report", "Budget.XLSX": "Budget", "Notes v1.2.md": "Notes v1.2",
+	} {
+		if got := Title("", name); got != want {
+			t.Errorf("%q: title %q", name, got)
+		}
+	}
+}

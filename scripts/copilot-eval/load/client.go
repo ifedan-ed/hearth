@@ -53,7 +53,9 @@ type Error struct {
 	Body         string
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("%s %s: HTTP %d: %.300s", e.Method, e.Path, e.Status, e.Body) }
+func (e *Error) Error() string {
+	return fmt.Sprintf("%s %s: HTTP %d: %.300s", e.Method, e.Path, e.Status, e.Body)
+}
 
 // Do sends a request with a body of the given type and returns the
 // answer's body (an error for anything but 2xx).

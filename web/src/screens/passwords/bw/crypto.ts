@@ -83,6 +83,14 @@ export function forget(k: SymKey | null | undefined) {
   k?.raw.fill(0)
 }
 
+// bytesOf is a key's bytes to store or to send, never of one forgotten
+// meanwhile (the vault was locked): the zeros in their place would be kept
+// as the key, and nothing would open again.
+export function bytesOf(k: SymKey): Uint8Array {
+  if (k.raw.every((b) => !b)) throw new BwError('The vault is locked')
+  return k.raw
+}
+
 // BwError is a refusal of the vault's cryptography: a wrong password, a
 // value that does not authenticate. Its message is for people, shown as
 // any refusal from the server is.
@@ -134,12 +142,12 @@ export async function encrypt(key: SymKey, data: Uint8Array): Promise<string> {
 }
 
 export async function encryptText(key: SymKey, text: string): Promise<string> {
-  return key.cbc ? encrypt(key, utf8(text)) : inV2((m) => m.sealString(key.raw, utf8(text)))
+  return key.cbc ? encrypt(key, utf8(text)) : inV2((m) => m.sealString(bytesOf(key), utf8(text)))
 }
 
 // wrapKey and unwrapKey: a key encrypted with another key.
 export async function wrapKey(key: SymKey, inner: SymKey): Promise<string> {
-  return key.cbc ? encrypt(key, inner.raw) : inV2((m) => m.sealKey(key.raw, inner.raw))
+  return key.cbc ? encrypt(key, bytesOf(inner)) : inV2((m) => m.sealKey(bytesOf(key), bytesOf(inner)))
 }
 
 export async function unwrapKey(key: SymKey, s: string): Promise<SymKey> {

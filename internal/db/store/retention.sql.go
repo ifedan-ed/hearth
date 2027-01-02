@@ -10,6 +10,25 @@ import (
 	"time"
 )
 
+const aloneInHeldTeam = `-- name: AloneInHeldTeam :one
+SELECT EXISTS (SELECT 1 FROM team_members m JOIN spaces s ON s.team_id = m.team_id
+    WHERE m.user_id = $1 AND NOT EXISTS (SELECT 1 FROM team_members o WHERE o.team_id = m.team_id AND o.user_id <> m.user_id)
+      AND (EXISTS (SELECT 1 FROM space_legal_holds h WHERE h.space_id = s.id)
+           OR EXISTS (SELECT 1 FROM space_libraries l WHERE l.space_id = s.id
+                      AND (l.hold OR EXISTS (SELECT 1 FROM space_doc_meta d WHERE d.library_id = l.id
+                          AND (d.hold OR d.added_at > now() - make_interval(days => l.retention_days)))))))::boolean
+`
+
+// Whether a person is the only member of a team whose space is under a
+// legal hold, or has a library or a file on hold or a file its library's
+// retention keeps: the team would go with them, and it cannot.
+func (q *Queries) AloneInHeldTeam(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, aloneInHeldTeam, userID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteLegalHold = `-- name: DeleteLegalHold :one
 DELETE FROM legal_holds WHERE user_id = $1 RETURNING mail_hold
 `
@@ -215,6 +234,18 @@ func (q *Queries) ListSpaceLegalHolds(ctx context.Context) ([]ListSpaceLegalHold
 		return nil, err
 	}
 	return items, nil
+}
+
+const mailHoldInUse = `-- name: MailHoldInUse :one
+SELECT EXISTS (SELECT 1 FROM legal_holds WHERE mail_hold = $1)::bool
+`
+
+// Whether a mail server hold is the one of a hold that is on.
+func (q *Queries) MailHoldInUse(ctx context.Context, mailHold string) (bool, error) {
+	row := q.db.QueryRow(ctx, mailHoldInUse, mailHold)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const putLegalHold = `-- name: PutLegalHold :one

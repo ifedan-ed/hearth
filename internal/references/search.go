@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -189,11 +191,9 @@ func (s *Service) Resolve(ctx context.Context, a Actor, ids []int64, uris []stri
 		return nil, fault.Invalid("references_too_many", "Ask for at most 1,000 records at a time")
 	}
 	prefix := s.origin + "/references/items/"
-	refs := []string{}
 	byRef := map[string]string{}
 	for _, u := range uris {
 		if rest, ok := strings.CutPrefix(u, prefix); ok && strings.Count(rest, "/") == 1 {
-			refs = append(refs, rest)
 			byRef[rest] = u
 		}
 	}
@@ -203,6 +203,24 @@ func (s *Service) Resolve(ctx context.Context, a Actor, ids []int64, uris []stri
 	}
 	if ids == nil {
 		ids = []int64{}
+	}
+	// URIs of records merged into others: their kept record, also while the
+	// merged copy is still in the trash.
+	refs := slices.AppendSeq([]string{}, maps.Keys(byRef))
+	if len(refs) > 0 {
+		rows, err := s.q.RefItemsByAlias(ctx, store.RefItemsByAliasParams{Libraries: libs, Refs: refs})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			c := Citable{ID: r.ID, URI: s.URI(r.Uid, r.Key)}
+			if err := json.Unmarshal(r.Csl, &c.CSL); err != nil {
+				return nil, err
+			}
+			out[byRef[r.Uid+"/"+r.Alias]] = c
+			delete(byRef, r.Uid+"/"+r.Alias)
+		}
+		refs = slices.AppendSeq([]string{}, maps.Keys(byRef))
 	}
 	rows, err := s.q.RefItemsForCiting(ctx, store.RefItemsForCitingParams{Libraries: libs, Ids: ids, Refs: refs})
 	if err != nil {
@@ -222,25 +240,6 @@ func (s *Service) Resolve(ctx context.Context, a Actor, ids []int64, uris []stri
 		}
 		if u, ok := byRef[r.Uid+"/"+r.Key]; ok {
 			out[u] = c
-			delete(byRef, r.Uid+"/"+r.Key)
-		}
-	}
-	// URIs of records merged into others: their kept record.
-	if len(byRef) > 0 {
-		left := make([]string, 0, len(byRef))
-		for ref := range byRef {
-			left = append(left, ref)
-		}
-		rows, err := s.q.RefItemsByAlias(ctx, store.RefItemsByAliasParams{Libraries: libs, Refs: left})
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rows {
-			c := Citable{ID: r.ID, URI: s.URI(r.Uid, r.Key)}
-			if err := json.Unmarshal(r.Csl, &c.CSL); err != nil {
-				return nil, err
-			}
-			out[byRef[r.Uid+"/"+r.Alias]] = c
 		}
 	}
 	return out, nil

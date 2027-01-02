@@ -81,29 +81,58 @@ func resourceAttendee(cal *ical.Calendar, u pim.User) (string, bool) {
 // bookResource files an invitation in a room's calendar with the room's
 // answer, and sends that answer to the organizer.
 func (s *Service) bookResource(ctx context.Context, room pim.User, who string, collectionID int64, uri string, cal *ical.Calendar) error {
-	answer := PartAccepted
-	if s.resourceTaken(ctx, room, cal) {
-		answer = PartDeclined
-	}
 	answers := map[string]string{}
-	for _, c := range items(cal) {
-		if setAnswer(c, who, answer) {
-			answers[ridKey(c)] = answer
+	err := s.holdingRoom(ctx, room.ID, func() error {
+		taken, err := s.resourceTaken(ctx, room, cal)
+		if err != nil {
+			return err
 		}
-		if answer == PartDeclined {
-			// A declined booking does not hold the room.
-			c.Props.SetText(ical.PropTransparency, "TRANSPARENT")
+		answer := PartAccepted
+		if taken {
+			answer = PartDeclined
 		}
-	}
-	if err := s.writeCopy(ctx, collectionID, uri, cal, "", "", 0); err != nil {
+		for _, c := range items(cal) {
+			if setAnswer(c, who, answer) {
+				answers[ridKey(c)] = answer
+			}
+			if answer == PartDeclined {
+				// A declined booking does not hold the room.
+				c.Props.SetText(ical.PropTransparency, "TRANSPARENT")
+			}
+		}
+		return s.writeCopy(ctx, collectionID, uri, cal, "", "", 0)
+	})
+	if err != nil {
 		return err
 	}
 	return s.sendReply(ctx, room, who, cal, answers)
 }
 
+// holdingRoom runs f, which looks whether a room is free and books it,
+// while nobody else does: two people inviting it at once both found it
+// free. The lock in the database is for other servers on it and takes a
+// connection of its own beside those f uses, so this server holds one at
+// a time: many at once could take them all and wait for each other.
+func (s *Service) holdingRoom(ctx context.Context, room int64, f func() error) error {
+	s.rooms.Lock()
+	defer s.rooms.Unlock()
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended('pim-room', $1))", room); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock(hashtextextended('pim-room', $1))", room)
+	}()
+	return f()
+}
+
 // resourceTaken says whether another event holds the room at any of this
 // one's occurrences in its coming year.
-func (s *Service) resourceTaken(ctx context.Context, room pim.User, cal *ical.Calendar) bool {
+func (s *Service) resourceTaken(ctx context.Context, room pim.User, cal *ical.Calendar) (bool, error) {
 	uid := uidOf(cal)
 	// The coming year of it: from now, or from its start if later.
 	from := s.now()
@@ -112,11 +141,11 @@ func (s *Service) resourceTaken(ctx context.Context, room pim.User, cal *ical.Ca
 	}
 	occs, err := pim.OccurrencesIn(clone(cal), room.Zone, from, from.Add(366*24*time.Hour), 500)
 	if err != nil {
-		return false
+		return false, err
 	}
 	own, err := s.pim.Collections(ctx, room, pim.KindCalendar)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, o := range occs {
 		if o.Start.IsZero() || !o.End.After(o.Start) {
@@ -128,7 +157,7 @@ func (s *Service) resourceTaken(ctx context.Context, room pim.User, cal *ical.Ca
 			}
 			found, err := s.pim.InRange(ctx, room, c, pim.CompEvent, o.Start, o.End)
 			if err != nil {
-				continue
+				return false, err
 			}
 			for _, f := range found {
 				if f.Object.UID == uid {
@@ -136,13 +165,13 @@ func (s *Service) resourceTaken(ctx context.Context, room pim.User, cal *ical.Ca
 				}
 				for _, x := range f.Occurrences {
 					if busyFor(x.Component) && x.Start.Before(o.End) && x.End.After(o.Start) {
-						return true
+						return true, nil
 					}
 				}
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 // busyFor: an event that holds time (not transparent, not cancelled).

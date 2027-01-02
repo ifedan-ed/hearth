@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Boot } from '../api/client'
 import { useTheming } from '../lib/theming'
+import { useRetryOnline } from '../lib/online'
 import { useSeen } from '../lib/seen'
 import { useUsable } from '../lib/usable'
 import type { HomeData, HomeLayout, ScreenProps } from '../shell/modules'
@@ -22,13 +23,15 @@ import { RECENT_FILES_EVENT } from '../shell/recentFiles'
 import { useRegistry } from '../shell/registry'
 import { Icon } from '../ui/icons'
 import { AppFrame } from '../ui/layout'
-import { ErrorText } from '../ui/ui'
+import { Button, ErrorText } from '../ui/ui'
 import type { Custom } from './arrange'
 import { loadedLayout, loadLayout, type LayoutChunk, type Placed } from './load'
 
 // The data that came with the page is the page's first screen only: a
 // second visit in the same tab reads again.
 let bootUsed = false
+
+const again = () => location.reload()
 
 // offerRecent gives the launcher the recent files Home already has
 // (shell/recentFiles.ts), so it does not ask for them again.
@@ -73,9 +76,11 @@ export function HomeView({ boot, layout, embedded = false }: { boot: Boot; layou
   const Layout = chunk?.default
   const ready = !!data && !!placed && !!Layout
   useUsable(ready)
+  // Not read at all: again when the network is back, or when asked.
+  useRetryOnline(!ready && error, again)
   const body = ready
     ? <Layout boot={boot} data={data} sections={placed} steps={steps} reload={reload} customize={() => setCustomizing(true)} embedded={embedded} />
-    : error ? <div className="home-wait"><ErrorText error={error} /></div> : <div className="home-wait" aria-busy="true" />
+    : error ? <div className="home-wait"><ErrorText error={error} /><Button onClick={again}>Try again</Button></div> : <div className="home-wait" aria-busy="true" />
   return (
     <>
       {embedded ? body : <AppFrame className={`home home-${layout}`}>{body}</AppFrame>}

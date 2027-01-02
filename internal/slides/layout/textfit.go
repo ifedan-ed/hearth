@@ -55,6 +55,10 @@ type Piece struct {
 	Text string
 	Face fonts.Face
 	X    float64
+	// Link is its span's.
+	Link string
+	// Spaced: a space stands between it and the piece before it.
+	Spaced bool
 }
 
 // Line is one drawn line.
@@ -126,22 +130,22 @@ func words(p Para, fam fonts.Family, size float64) []word {
 				continue
 			}
 			if i > start {
-				current.add(s.Text[start:i], face, size)
+				current.add(s.Text[start:i], face, s.Link, size)
 			}
 			flush()
 			start = i + utf8.RuneLen(r)
 		}
 		if start < len(s.Text) {
-			current.add(s.Text[start:], face, size)
+			current.add(s.Text[start:], face, s.Link, size)
 		}
 	}
 	flush()
 	return out
 }
 
-func (w *word) add(text string, face fonts.Face, size float64) {
+func (w *word) add(text string, face fonts.Face, link string, size float64) {
 	wd := fonts.Width(face, text, size)
-	w.Pieces = append(w.Pieces, Piece{Text: text, Face: face, X: w.Width})
+	w.Pieces = append(w.Pieces, Piece{Text: text, Face: face, X: w.Width, Link: link})
 	w.Width += wd
 }
 
@@ -157,7 +161,8 @@ func (w *word) add(text string, face fonts.Face, size float64) {
 //     digit, for the same reason as LB25;
 //   - after a solidus "/" (class SY) not before a digit (LB25 again), as
 //     an address or "and/or" is broken;
-//   - after an em dash U+2014 (class B2).
+//   - after an em dash U+2014 (class B2);
+//   - between characters of a script without spaces (fonts.BreaksBetween).
 //
 // Nothing is hyphenated, that is broken at a syllable with a hyphen
 // added: that needs the word's language and a dictionary of its patterns
@@ -165,6 +170,9 @@ func (w *word) add(text string, face fonts.Face, size float64) {
 // its author writes. A wrong syllable break reads worse than a word sent
 // back to be shortened, so a word with no opportunity is sent back.
 func breaksAfter(prev, r, next rune) bool {
+	if next != 0 && fonts.BreaksBetween(r, next) {
+		return true
+	}
 	digit := next >= '0' && next <= '9'
 	switch r {
 	case '-':
@@ -183,28 +191,29 @@ func (w word) split(size float64) []word {
 	type styled struct {
 		r    rune
 		face fonts.Face
+		link string
 	}
 	var runes []styled
 	for _, pc := range w.Pieces {
 		for _, r := range pc.Text {
-			runes = append(runes, styled{r, pc.Face})
+			runes = append(runes, styled{r, pc.Face, pc.Link})
 		}
 	}
 	var out []word
 	current := word{}
 	var run strings.Builder
-	face := fonts.Face{}
+	face, link := fonts.Face{}, ""
 	flushRun := func() {
 		if run.Len() > 0 {
-			current.add(run.String(), face, size)
+			current.add(run.String(), face, link, size)
 			run.Reset()
 		}
 	}
 	for i, s := range runes {
-		if run.Len() > 0 && s.face != face {
+		if run.Len() > 0 && (s.face != face || s.link != link) {
 			flushRun()
 		}
-		face = s.face
+		face, link = s.face, s.link
 		run.WriteRune(s.r)
 		prev, next := rune(0), rune(0)
 		if i > 0 {
@@ -263,7 +272,7 @@ func wrap(paras []Para, fam fonts.Family, size, limit float64, breakWords bool) 
 			}
 			for i, pc := range w.Pieces {
 				n := len(cur.Pieces)
-				if n > 0 && cur.Pieces[n-1].Face == pc.Face {
+				if n > 0 && cur.Pieces[n-1].Face == pc.Face && cur.Pieces[n-1].Link == pc.Link {
 					joint := ""
 					if i == 0 && spaced && at > cur.Width {
 						joint = " "
@@ -271,7 +280,7 @@ func wrap(paras []Para, fam fonts.Family, size, limit float64, breakWords bool) 
 					cur.Pieces[n-1].Text += joint + pc.Text
 					continue
 				}
-				cur.Pieces = append(cur.Pieces, Piece{Text: pc.Text, Face: pc.Face, X: at + pc.X})
+				cur.Pieces = append(cur.Pieces, Piece{Text: pc.Text, Face: pc.Face, X: at + pc.X, Link: pc.Link, Spaced: n > 0 && i == 0 && spaced})
 			}
 			cur.Width = at + w.Width
 		}

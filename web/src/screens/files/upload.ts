@@ -23,7 +23,7 @@
 // fixed pause that 10 MiB chunks pay often on a fast line (measured in
 // docs/performance.md, "Transfer speed": 13% of a 1 Gbit/s line). A slow
 // line keeps small chunks, so a dropped connection never loses much.
-import { api, ApiError, csrfToken } from '../../api/client'
+import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
 import { sendWithProgress, type Progress } from '../../api/progress'
 
 const MiB = 1024 * 1024
@@ -227,12 +227,25 @@ function alone<T>(key: string, fn: (mine: boolean) => Promise<T>): Promise<T> {
 // that do not make the file, or a finish already under way elsewhere.
 const SPENT = new Set(['chunk_mismatch', 'upload_incomplete', 'upload_finishing'])
 
+// landed says whether dest already is this file as sent (its size and
+// date): an upload whose answer was lost on the way had arrived.
+async function landed(file: File, dest: string, mtime: number): Promise<boolean> {
+  const it = await api<Schemas['FileItem']>('GET', `/files/stat?path=${encodeURIComponent(dest)}`).catch(() => null)
+  return !!it && !it.isDir && it.size === file.size && Math.floor(Date.parse(it.mtime) / 1000) === mtime
+}
+
 // uploadFile sends file to dest and resolves with the stored item.
 export async function uploadFile(file: File, dest: string, opt: UploadOptions): Promise<unknown> {
   const mtime = Math.floor(file.lastModified / 1000)
   if (file.size <= CHUNK_MIN) {
     const url = `/api/v1/files/content?path=${encodeURIComponent(dest)}&mtime=${mtime}&overwrite=${opt.overwrite}`
-    await retry(() => put(url, file, opt.onProgress, opt.signal), opt.signal)
+    let tries = 0
+    try {
+      await retry(() => { tries++; return put(url, file, opt.onProgress, opt.signal) }, opt.signal)
+    } catch (e) {
+      // Sent again after a lost answer, it meets itself.
+      if (tries === 1 || !(e instanceof ApiError && e.status === 409) || !(await landed(file, dest, mtime))) throw e
+    }
     return
   }
   const key = resumeKey(file, dest)
@@ -249,6 +262,11 @@ async function sendChunked(file: File, dest: string, mtime: number, key: string 
     try {
       have = (await api<{ chunks: { n: number; size: number }[] }>('GET', `/files/uploads/${state.id}`)).chunks ?? []
     } catch {
+      // No longer there: put together already, or dropped.
+      if (await landed(file, dest, mtime)) {
+        remember(key!, null)
+        return
+      }
       state = null
     }
   }
@@ -269,6 +287,10 @@ async function sendChunked(file: File, dest: string, mtime: number, key: string 
     if (key) remember(key, null)
     return done
   } catch (e) {
+    if (!(e instanceof ApiError) && !opt.signal.aborted && await landed(file, dest, mtime)) {
+      if (key) remember(key, null)
+      return
+    }
     if (e instanceof ApiError && e.status === 409 && SPENT.has(e.code)) {
       if (key) remember(key, null)
       // Its bytes count against the person's room until it is dropped.

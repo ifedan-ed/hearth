@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/minio/minio-go/v7"
@@ -96,5 +97,26 @@ func TestPrefixIsolation(t *testing.T) {
 	}
 	if list, err := b.List(ctx, ""); err != nil || len(list) != 0 {
 		t.Fatalf("other prefix lists %+v, %v", list, err)
+	}
+}
+
+// TestLeavesOut: a folder says so when a key under it is no path here.
+func TestLeavesOut(t *testing.T) {
+	b := newBackend(t).(*Backend)
+	ctx := context.Background()
+	if err := b.MakeDir(ctx, "f/sub"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write(ctx, "f/sub/a", strings.NewReader("a"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := b.LeavesOut(ctx, "f"); err != nil || out {
+		t.Fatalf("a folder that is listed whole: %v %v", out, err)
+	}
+	if _, err := b.c.PutObject(ctx, b.bucket, b.key(`f/sub/b\c`), strings.NewReader("b"), 1, minio.PutObjectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := b.LeavesOut(ctx, "f"); err != nil || !out {
+		t.Fatalf("a folder with a key that is no path: %v %v", out, err)
 	}
 }

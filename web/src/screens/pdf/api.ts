@@ -38,20 +38,21 @@ export const pdfApi = {
   recent: (q = '', page = 1) => api<Schemas['PdfRecentOutputBody']>('GET', `/pdf/recent?q=${encodeURIComponent(q)}&page=${page}`),
   // save stores the file pdf.js wrote; with appendAt, data is only what
   // pdf.js added after the file's appendAt bytes (appended.ts); letters:
-  // it holds typed letters only the server can draw (beyondLatin).
-  save: (id: number, etag: string, data: Uint8Array, appendAt = 0, letters = false) =>
-    api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}${appendAt ? `&append=${appendAt}` : ''}${letters ? '&letters=true' : ''}`, undefined,
+  // it holds typed letters only the server can draw (beyondLatin); check:
+  // refused (breaks_signatures) when it makes a signature invalid.
+  save: (id: number, etag: string, data: Uint8Array, appendAt = 0, letters = false, check = false) =>
+    api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}${appendAt ? `&append=${appendAt}` : ''}${letters ? '&letters=true' : ''}${check ? '&check=true' : ''}`, undefined,
       { raw: data as BodyInit, type: appendAt ? 'application/octet-stream' : 'application/pdf' }),
   // copy makes "name (copy).pdf" next to the version etag names.
   copy: (id: number, etag: string) => api<PDFDoc>('POST', `/pdf/${id}/copy`, { etag }),
-  edit: (id: number, etag: string, ops: PDFOp[], agreed?: Agreed) =>
-    api<PDFDoc>('POST', `/pdf/${id}/edit`, { etag, ops: withAgreed(ops, agreed), breakSignatures: agreed?.breakSignatures }),
+  edit: (id: number, etag: string, ops: PDFOp[], agreed?: Agreed, signal?: AbortSignal) =>
+    api<PDFDoc>('POST', `/pdf/${id}/edit`, { etag, ops: withAgreed(ops, agreed), breakSignatures: agreed?.breakSignatures }, { signal }),
   undo: (id: number, etag: string, undo: PDFUndo) => api<PDFDoc>('POST', `/pdf/${id}/undo`, { etag, undo }),
   images: (id: number, page: number) => api<{ images: Picture[] }>('GET', `/pdf/${id}/images?page=${page}`),
   fields: (id: number) => api<{ fields: Field[] }>('GET', `/pdf/${id}/fields`),
   extract: (id: number, pages: number[]) => api<Made>('POST', `/pdf/${id}/extract`, { pages }),
   split: (id: number, how: Schemas['PDFSplit']) => api<Made>('POST', `/pdf/${id}/split`, how),
-  merge: (files: number[], folder: string, name: string) => api<FileNode>('POST', '/pdf/merge', { files, folder, name }),
+  merge: (files: number[], folder: string, name: string, signal?: AbortSignal) => api<FileNode>('POST', '/pdf/merge', { files, folder, name }, { signal }),
   compress: (id: number, etag: string, preset: 'standard' | 'mobile', signal?: AbortSignal) =>
     api<Schemas['PDFCompressed']>('POST', `/pdf/${id}/compress`, { etag, preset }, { signal }),
   // Queues Recognise text (a background job); its notification says when
@@ -64,8 +65,8 @@ export const pdfApi = {
   toImages: (id: number, b: Schemas['PDFImages'], signal?: AbortSignal) => api<FileNode>('POST', `/pdf/${id}/to-images`, b, { signal }),
   layout: (id: number, b: Schemas['PDFLayout'], signal?: AbortSignal) => api<FileNode>('POST', `/pdf/${id}/layout`, b, { signal }),
   protect: (id: number, b: Schemas['PDFProtect'], signal?: AbortSignal) => api<FileNode>('POST', `/pdf/${id}/protect`, b, { signal }),
-  unprotect: (id: number, etag: string, password: string, agreed?: Agreed) =>
-    api<PDFDoc>('POST', `/pdf/${id}/unprotect`, { etag, password, breakSignatures: agreed?.breakSignatures }),
+  unprotect: (id: number, etag: string, password: string, agreed?: Agreed, signal?: AbortSignal) =>
+    api<PDFDoc>('POST', `/pdf/${id}/unprotect`, { etag, password, breakSignatures: agreed?.breakSignatures }, { signal }),
   repair: (id: number, etag: string, agreed?: Agreed, signal?: AbortSignal) =>
     api<Schemas['PDFRepaired']>('POST', `/pdf/${id}/repair`, { etag, breakSignatures: agreed?.breakSignatures }, { signal }),
   blank: (id: number, signal?: AbortSignal) => api<Schemas['PDFBlank']>('GET', `/pdf/${id}/blank`, undefined, { signal }),
@@ -73,7 +74,7 @@ export const pdfApi = {
   saveAttachments: (id: number, which: number[]) => api<Made>('POST', `/pdf/${id}/attachments/save`, { which }),
   compare: (id: number, other: { other?: number; version?: number }, signal?: AbortSignal) => api<Comparison>('POST', `/pdf/${id}/compare`, other, { signal }),
   create: (n: Schemas['NewPDF'], signal?: AbortSignal) => api<FileNode>('POST', '/pdf/new', n, { signal }),
-  convert: (file: number) => api<FileNode>('POST', '/pdf/convert', { file }),
+  convert: (file: number, signal?: AbortSignal) => api<FileNode>('POST', '/pdf/convert', { file }, { signal }),
 }
 
 // The patterns redaction can find, as people read them.

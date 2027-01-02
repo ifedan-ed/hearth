@@ -23,7 +23,9 @@ export function Editor({ ref_, books, groups, defaultBook, presetGroup, onSaved 
   ref_: Ref | null; books: Collection[]; groups: GroupCount[]; defaultBook?: number; presetGroup?: string; onSaved: () => void
 }) {
   const [c, setC] = useState<Contact | null>(ref_ ? null : { ...empty, groups: presetGroup ? [presetGroup] : [] })
-  const [book, setBook] = useState<number | undefined>(defaultBook)
+  // The one chosen; until then the first, which may come after the form.
+  const [chosen, setBook] = useState<number>()
+  const book = chosen ?? defaultBook
   const [more, setMore] = useState(false)
   const [photo, setPhoto] = useState<File | null>(null)
   const [photoURL, setPhotoURL] = useState('')
@@ -75,9 +77,12 @@ export function Editor({ ref_, books, groups, defaultBook, presetGroup, onSaved 
   const removePhoto = useAction(async () => {
     if (!ref_ || !c) return
     const saved = await capi.removePhoto(ref_)
-    const next = { ...c, hasPhoto: false, etag: saved.etag }
-    if (c === opened.current) opened.current = next
-    setC(next)
+    // The new version mark goes with what this form opened with. Changed
+    // elsewhere since, the old one stays, and Save says so.
+    const rest = (x: Contact | null) => JSON.stringify({ ...x, hasPhoto: false, etag: '', updated: '' })
+    const gone = { hasPhoto: false, etag: rest(saved) === rest(opened.current) ? saved.etag : c.etag }
+    if (opened.current) opened.current = { ...opened.current, ...gone }
+    setC((now) => now && { ...now, ...gone }) // with what was typed meanwhile
     onSaved()
   })
 
@@ -107,7 +112,7 @@ export function Editor({ ref_, books, groups, defaultBook, presetGroup, onSaved 
         <div className="cphoto-actions">
           <Button type="button" icon="camera" onClick={() => fileRef.current?.click()}>{c.hasPhoto || photo ? 'Change photo' : 'Add photo'}</Button>
           {ref_ && c.hasPhoto && !photo && <Button type="button" kind="ghost" busy={removePhoto.busy} onClick={() => void removePhoto.run()}>Remove</Button>}
-          {photo && <Button type="button" kind="ghost" onClick={() => { setPhoto(null); setPhotoURL('') }}>Keep the old one</Button>}
+          {photo && <Button type="button" kind="ghost" onClick={() => { setPhoto(null); setPhotoURL('') }}>{c.hasPhoto ? 'Keep the old one' : 'Remove'}</Button>}
         </div>
         <input ref={fileRef} type="file" accept="image/*" hidden aria-label="Choose a photo" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
       </div>
@@ -192,7 +197,8 @@ function TypedList({ items, types, kind, label, onChange }: { items: Typed[]; ty
           <select aria-label={`${label} ${i + 1} kind`} value={x.type} onChange={(e) => set(i, { type: e.target.value })}>
             {(types.includes(x.type) ? types : [...types, x.type]).map((t) => <option key={t} value={t}>{typeLabel[t] ?? t}</option>)}
           </select>
-          <input type={kind} aria-label={`${label} ${i + 1}`} value={x.value} onChange={(e) => set(i, { value: e.target.value })} inputMode={kind === 'tel' ? 'tel' : undefined} />
+          {/* A website as people write it, www.example.org, is fine: no url field, which refuses it. */}
+          <input type={kind === 'url' ? 'text' : kind} aria-label={`${label} ${i + 1}`} value={x.value} onChange={(e) => set(i, { value: e.target.value })} inputMode={kind === 'email' ? undefined : kind} autoCapitalize={kind === 'url' ? 'none' : undefined} />
           <IconButton type="button" icon="x" label={`Remove ${label.toLowerCase()} ${i + 1}`} onClick={() => onChange(items.filter((_, j) => j !== i))} />
         </div>
       ))}
@@ -257,7 +263,7 @@ function GroupsField({ value, known, onChange }: { value: string[]; known: strin
         {value.map((g) => <span key={g} className="chip">{g}<button type="button" aria-label={`Remove from ${g}`} onClick={() => onChange(value.filter((x) => x !== g))}><Icon name="x" size={14} /></button></span>)}
       </div>
       <div className="cgroup-add">
-        <input id="c-groups" list="editor-groups" placeholder="Add to a group" value={text} onChange={(e) => setText(e.target.value)}
+        <input id="c-groups" list="editor-groups" placeholder="Add to a group" value={text} onChange={(e) => setText(e.target.value)} onBlur={add}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} maxLength={200} />
         <datalist id="editor-groups">{known.filter((k) => !value.includes(k)).map((g) => <option key={g} value={g} />)}</datalist>
         <Button type="button" onClick={add} disabled={!text.trim()}>Add</Button>

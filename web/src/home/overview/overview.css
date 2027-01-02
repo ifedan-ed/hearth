@@ -61,5 +61,7 @@
   .hmb-table td, .hmb-item { height: 44px; min-height: 44px; }
   .hmb-table .num { width: 84px; }
   .hmb-table .num.wide { width: 132px; }
+  .hmb-top { flex-wrap: wrap; }
+  .hmb-top > div { flex-basis: 100%; }
   .hmb-top p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

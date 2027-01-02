@@ -56,6 +56,10 @@ const Instance = "instance"
 // browser sends sentence by sentence.
 const MaxSpeech = 2000
 
+// SpeechTime is the longest one such request may keep its place among
+// those spoken at once (a variable for the tests).
+var SpeechTime = 5 * time.Minute
+
 // Refusals.
 var (
 	ErrNotReadable = fault.Invalid("not_readable", "Only EPUB books, PDFs and audiobooks open in the reader")
@@ -168,10 +172,13 @@ func (s *Service) file(ctx context.Context, u files.User, id int64) (files.Node,
 
 // book opens (or finds in the cache) an EPUB the person can read.
 func (s *Service) book(ctx context.Context, u files.User, n files.Node) (*Book, error) {
-	key := bookKey{id: n.ID, etag: n.ETag}
-	if b := s.books.get(key); b != nil {
-		return b, nil
-	}
+	// One who leaves does not end the reading for the others who asked.
+	ctx = context.WithoutCancel(ctx)
+	return s.books.open(bookKey{id: n.ID, etag: n.ETag}, func() (*Book, error) { return s.readBook(ctx, u, n) })
+}
+
+// readBook reads a book from its file.
+func (s *Service) readBook(ctx context.Context, u files.User, n files.Node) (*Book, error) {
 	if n.Size > MaxBook {
 		return nil, errBigBook
 	}
@@ -196,7 +203,6 @@ func (s *Service) book(ctx context.Context, u files.User, n files.Node) (*Book, 
 	case err != nil:
 		return nil, errBadBook
 	}
-	s.books.put(key, b)
 	return b, nil
 }
 
@@ -931,12 +937,14 @@ func (s *Service) speak(ctx context.Context, model, voice, text string) (*Audio,
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	ctx, cancel := context.WithTimeout(ctx, SpeechTime)
+	done := func() { cancel(); <-s.slots }
 	body, ctype, err := s.tts.Speak(ctx, model, voice, format, text)
 	if err != nil {
-		<-s.slots
+		done()
 		return nil, err
 	}
-	return &Audio{Body: &release{ReadCloser: body, done: func() { <-s.slots }}, ContentType: ctype}, nil
+	return &Audio{Body: &release{ReadCloser: body, done: done}, ContentType: ctype}, nil
 }
 
 // release frees a speech slot when the audio has been passed on.

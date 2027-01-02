@@ -265,7 +265,7 @@ func (s *Service) saveTo(ctx context.Context, p place, set store.BackupSetting, 
 	if _, err := data.repo.Backup(ctx, tags(c.manifest), manifestFile, bytes.NewReader(body), nil, nil); err != nil {
 		return fmt.Errorf("the manifest: %w", err)
 	}
-	if err := store.New(s.d.Pool).BackupPlaceSaved(ctx, p.row.ID); err != nil {
+	if err := store.New(s.d.Pool).BackupPlaceSaved(ctx, store.BackupPlaceSavedParams{ID: p.row.ID, Kind: p.row.Kind, Params: p.row.Params}); err != nil {
 		return err
 	}
 	return s.applyRetention(ctx, p, set, data.repo, keys.repo, c.tag, c.m.Run, at)
@@ -503,7 +503,10 @@ func (s *Service) tellFailure(ctx context.Context, kind, text string) {
 		failedAt(runs[0].Report) == failedAt(runs[1].Report) {
 		return
 	}
-	s.mailAdmins(fctx, text)
+	// After the notifications, and each mail for as long as the mailer
+	// gives one: a mail server that hangs must not keep the word from
+	// everybody.
+	defer s.mailAdmins(context.WithoutCancel(ctx), text)
 	if s.d.Admins == nil || s.d.Notes == nil {
 		return
 	}

@@ -52,6 +52,7 @@ type env struct {
 	q     *store.Queries
 	mail  *fakeMail
 	pool  *pgxpool.Pool
+	hub   *events.Hub
 }
 
 // byHand has u add received shares to their files by hand (Settings,
@@ -89,7 +90,7 @@ func newEnv(t *testing.T, mailOn bool) *env {
 		Box: box, Mailer: mailer, Log: slog.Default(), Origin: "https://hearth.test", MasterKey: key,
 		Federation: shares.Federation{OCM: ocm.New(ocm.Config{Pool: pool, Log: slog.Default(), Origin: "https://hearth.test", MasterKey: key,
 			Enabled: true, AllowInsecure: true})}, Guests: us})
-	return &env{t: t, ctx: context.Background(), files: fs, sh: sh, us: us, q: store.New(pool), mail: m, pool: pool}
+	return &env{t: t, ctx: context.Background(), files: fs, sh: sh, us: us, q: store.New(pool), mail: m, pool: pool, hub: hub}
 }
 
 func (e *env) user(name, kind string) files.User {
@@ -128,7 +129,7 @@ func (e *env) place(u files.User, shareID int64) {
 		e.t.Fatalf("place share %d for %s: %v", shareID, u.Username, err)
 	}
 }
-func str(s string) *string          { return &s }
+func str(s string) *string { return &s }
 
 func TestPermissionsCapsAndGuests(t *testing.T) {
 	e := newEnv(t, false)
@@ -466,4 +467,55 @@ func TestExpireDue(t *testing.T) {
 	if _, err := e.q.GetShare(e.ctx, s.ID); err == nil {
 		t.Fatal("expired share kept")
 	}
+}
+
+// Whoever a share was for hears that it changed and that it ended, and
+// whoever they shared it on to as well: their open folder is read again.
+func TestRecipientsHearOfTheEnd(t *testing.T) {
+	e := newEnv(t, false)
+	dan, eve, fay := e.user("dan", "user"), e.user("eve", "user"), e.user("fay", "user")
+	e.write(dan, "/e.txt", "e")
+	s, err := e.sh.Create(e.ctx, dan, shares.Request{Path: "/e.txt", Type: shares.TypeUser, WithID: eve.ID, Permissions: perm(files.PermRead | files.PermShare)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.place(eve, s.ID)
+	if _, err := e.sh.Create(e.ctx, eve, shares.Request{Path: "/e.txt", Type: shares.TypeUser, WithID: fay.ID, Permissions: perm(files.PermRead)}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(e.ctx)
+	defer stop()
+	go e.hub.Run(ctx)
+	for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		if n, _ := e.hub.Subscribers(e.ctx); n > 0 {
+			break
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("the hub did not start")
+		}
+	}
+	hers, fays := e.hub.Subscribe(eve.ID, "eve"), e.hub.Subscribe(fay.ID, "fay")
+	hear := func(sub *events.Sub, action string) {
+		t.Helper()
+		until := time.After(5 * time.Second)
+		for {
+			select {
+			case ev := <-sub.C:
+				if ev.Type == events.Files && strings.Contains(string(ev.Data), `"action":"`+action+`"`) {
+					return
+				}
+			case <-until:
+				t.Fatalf("no %q heard", action)
+			}
+		}
+	}
+	if _, err := e.sh.Update(e.ctx, dan, s.ID, shares.Request{Permissions: perm(files.PermRead | files.PermShare | files.PermUpdate)}); err != nil {
+		t.Fatal(err)
+	}
+	hear(hers, "shared")
+	if err := e.sh.Delete(e.ctx, dan, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	hear(hers, "unshared")
+	hear(fays, "unshared")
 }

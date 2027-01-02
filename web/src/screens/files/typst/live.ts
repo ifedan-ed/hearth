@@ -13,10 +13,12 @@
 // with the person's name, and a tint over the selection), carried from
 // the version they were sent at through the changes since.
 import { collab, getClientID, getSyncedVersion, receiveUpdates, sendableUpdates } from '@codemirror/collab'
-import { ChangeSet, EditorState, StateEffect, StateField, Text, type Extension } from '@codemirror/state'
+import { ChangeSet, Compartment, type ChangeDesc, EditorState, StateEffect, StateField, Text, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { api, ApiError } from '../../../api/client'
 import { on } from '../../../lib/events'
+import { holdPage } from '../../../lib/stale'
+import { ask } from '../../../ui/ui'
 
 type Session = { epoch: string; version: number; text: string; editors: Editor[] }
 type Update = { version: number; clientId: string; changes: unknown }
@@ -24,14 +26,18 @@ export type Editor = { clientId: string; userId: number; name: string; version: 
 
 const base = (file: number) => `/typst/live/${file}`
 
+export type LiveState = 'saved' | 'sending' | 'offline' | 'refused'
+
 // Hooks are what the screen learns from the session.
 export type LiveHooks = {
   // reset: start the editor again from this session (after a rejoin).
   reset: (s: Session) => void
   // editors: who is in the document (for the bar).
   editors: (e: Editor[]) => void
-  // state: saved (the server wrote the file), sending, offline.
-  state: (s: 'saved' | 'sending' | 'offline') => void
+  // state: saved (the server wrote the file), sending, offline, or
+  // refused (the server did not take the typing, or could not write the
+  // file), with why.
+  state: (s: LiveState, why?: string) => void
 }
 
 // A colour per person: six classes (ty-live-0 to 5) in the editor's own
@@ -61,7 +67,11 @@ type Remote = { clientId: string; userId: number; name: string; anchor: number; 
 export class Live {
   readonly clientId = crypto.randomUUID()
   private view: EditorView | null = null
-  private sending = false
+  // The push under way, the next try after a failed one, and the rejoin
+  // under way.
+  private pushing: Promise<void> | null = null
+  private retry: ReturnType<typeof setTimeout> | null = null
+  private rejoining: Promise<void> | null = null
   // The pull under way, and whether news of a newer version came while it
   // ran (see pull).
   private pulling: Promise<void> | null = null
@@ -75,6 +85,11 @@ export class Live {
   // from the version they were sent at.
   private history: { version: number; changes: ChangeSet }[] = []
   private editors: Editor[] = []
+  // The server could not write the file: said once, until it can again.
+  private unwritten = false
+  // lock: read only once the file is no longer this person's to change.
+  private lock = new Compartment()
+  private locked = false
   epoch = ''
 
   constructor(private readonly file: number, private readonly hooks: LiveHooks) {}
@@ -87,12 +102,23 @@ export class Live {
       if (d.file === this.file && this.view && d.version > getSyncedVersion(this.view.state)) void this.pull()
     }))
     this.offs.push(on('typst.presence', (d: { file: number; editors: Editor[] }) => { if (d.file === this.file) this.setEditors(d.editors) }))
-    this.offs.push(on('typst.saved', (d: { file: number }) => { if (d.file === this.file && !this.view?.state.field(pendingField, false)) this.hooks.state('saved') }))
+    this.offs.push(on('typst.saved', (d: { file: number }) => {
+      if (d.file !== this.file) return
+      this.unwritten = false
+      if (!this.view?.state.field(pendingField, false)) this.hooks.state('saved')
+    }))
+    this.offs.push(on('typst.unsaved', (d: { file: number; message: string }) => {
+      if (d.file !== this.file) return
+      this.hooks.state('refused', this.unwritten ? undefined : `The file could not be written yet. Hearth keeps your text and tries again.${d.message && ` (${d.message})`}`)
+      this.unwritten = true
+    }))
     // The event stream reconnected, or the network came back: catch up.
     this.offs.push(on('hello', () => void this.pull().then(() => this.push())))
     const online = () => void this.pull().then(() => this.push())
     addEventListener('online', online)
     this.offs.push(() => removeEventListener('online', online))
+    // A reload or a closed tab asks first while typing is unsent.
+    this.offs.push(holdPage(() => this.unsent(), true))
     this.beat = setInterval(() => void this.presence(true), 30_000)
     return s
   }
@@ -107,7 +133,10 @@ export class Live {
   // extension is what the editor needs, for a session's start.
   extension(s: Session): Extension {
     const live = this
+    // A replaced editor's last updates are not the new session's.
+    const current = () => s.epoch === live.epoch
     return [
+      this.lock.of(EditorState.readOnly.of(this.locked)),
       collab({ startVersion: s.version, clientID: this.clientId }),
       remoteField,
       pendingField,
@@ -119,47 +148,103 @@ export class Live {
           queueMicrotask(() => live.paint())
         }
         update(u: ViewUpdate) {
+          if (!current()) return
           live.view = u.view
-          if (u.docChanged || u.transactions.length) void live.push()
+          if (u.docChanged) void live.push()
           if (u.selectionSet || u.docChanged) live.schedulePresence()
         }
-        destroy() { if (live.view) live.view = null }
+        destroy() { if (current()) live.view = null }
       }),
     ]
   }
 
-  // push sends what the editor has not sent yet, one request at a time.
-  async push(): Promise<void> {
-    const view = this.view
-    if (!view || this.sending) return
-    const ups = sendableUpdates(view.state)
-    if (!ups.length) return
-    this.sending = true
+  // push sends what the editor has not sent yet, one request at a time,
+  // and ends when all of it went or a request failed. A call while one
+  // runs waits for that one, which takes what was typed since with it.
+  push(): Promise<void> {
+    if (this.pushing) return this.pushing
+    if (!this.view || !sendableUpdates(this.view.state).length) return Promise.resolve()
+    this.pushing = this.pushAll()
+    return this.pushing
+  }
+
+  private async pushAll(): Promise<void> {
+    try {
+      while (this.view && sendableUpdates(this.view.state).length && await this.send(this.view)) { /* what was typed meanwhile */ }
+    } finally {
+      this.pushing = null
+    }
+  }
+
+  // send makes one request of what is unsent; false when it failed.
+  private async send(view: EditorView): Promise<boolean> {
     // "Saving" only when a send takes a while: a quick one changes
     // nothing on screen (typing stays free of re-renders).
     const slow = setTimeout(() => this.hooks.state('sending'), 1000)
     try {
-      await api('POST', base(this.file) + '/push', {
-        clientId: this.clientId, epoch: this.epoch, version: getSyncedVersion(view.state), changes: ups.map((u) => u.changes.toJSON()),
-      })
-      await this.pull()
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'live_behind') await this.pull()
-      else if (e instanceof ApiError && e.code === 'live_epoch') await this.rejoin()
-      else {
-        // The network or the server is away: the changes stay, and go
-        // when it is back ("online", the event stream's hello) or at the
-        // next keystroke.
-        this.hooks.state('offline')
-        this.sending = false
-        setTimeout(() => void this.push(), 3000)
-        return
+      try {
+        await api('POST', base(this.file) + '/push', {
+          clientId: this.clientId, epoch: this.epoch, version: getSyncedVersion(view.state), changes: sendableUpdates(view.state).map((u) => u.changes.toJSON()),
+        })
+        await this.pull()
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'live_behind') await this.pull()
+        else if (e instanceof ApiError && e.code === 'live_epoch') await this.rejoin()
+        else throw e
       }
+      return true
+    } catch (e) {
+      this.failed(e)
+      return false
     } finally {
       clearTimeout(slow)
-      this.sending = false
     }
-    if (this.view && sendableUpdates(this.view.state).length) void this.push()
+  }
+
+  // failed: the changes stay in the editor. With the network or the
+  // server away they go when it is back ("online", the event stream's
+  // hello), in a moment, or at the next keystroke. A refusal (no longer
+  // allowed, too large) is said, and only the next keystroke tries again.
+  private failed(e: unknown) {
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+      const taken = e.status === 403 || e.status === 404
+      if (taken && !this.locked) {
+        this.locked = true
+        this.view?.dispatch({ effects: this.lock.reconfigure(EditorState.readOnly.of(true)) })
+        this.hooks.state('refused', 'You no longer have access to this file')
+      } else this.hooks.state('refused', taken ? undefined : e.message)
+      return
+    }
+    this.hooks.state('offline')
+    this.retry ??= setTimeout(() => {
+      this.retry = null
+      void this.pull().then(() => this.push())
+    }, 3000)
+  }
+
+  /** unsent: the editor holds typing the server does not have. */
+  unsent(): boolean {
+    return !!this.pushing || (!!this.view && sendableUpdates(this.view.state).length > 0)
+  }
+
+  /** settle sends what is unsent before the editor is left, and says
+   * whether the server has it all. It waits five seconds at most. */
+  async settle(): Promise<boolean> {
+    await Promise.race([this.push(), new Promise((done) => setTimeout(done, 5000))])
+    return !this.unsent()
+  }
+
+  private leaving = false
+  /** leave sends what is unsent and goes on; what the server does not have
+   * by then is asked about first. */
+  async leave(go: () => void) {
+    if (this.leaving) return
+    this.leaving = true
+    try {
+      if (await this.settle() || await ask('Discard your changes that are not saved yet?', 'Discard')) go()
+    } finally {
+      this.leaving = false
+    }
   }
 
   // pull fetches and applies the changes after the synced version. One
@@ -209,21 +294,38 @@ export class Live {
       // A page of the server's limit: there is more.
       if (r.updates.length >= 5000) this.pullAgain = true
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'live_epoch') await this.rejoin()
-      else this.hooks.state('offline')
+      if (e instanceof ApiError && e.code === 'live_epoch') await this.rejoin().catch((e: unknown) => this.failed(e))
+      else this.failed(e)
     }
   }
 
   // rejoin: the session ended while this editor was away; its text is
   // merged into the file's by the server and the editor starts again.
-  private async rejoin() {
-    const view = this.view
-    if (!view) return
-    const s = await api<Session>('POST', base(this.file) + '/rejoin', {
-      clientId: this.clientId, base: this.confirmed.toString(), text: view.state.doc.toString(),
-    })
-    this.begin(s)
-    this.hooks.reset(s)
+  // What was typed while the server answered is merged in turn (made on
+  // the text sent before), so the new start has it too.
+  private rejoin(): Promise<void> {
+    this.rejoining ??= this.merge().finally(() => { this.rejoining = null })
+    return this.rejoining
+  }
+
+  private async merge() {
+    let from = this.confirmed.toString()
+    for (;;) {
+      const view = this.view
+      if (!view) return
+      const text = view.state.doc.toString()
+      const s = await api<Session>('POST', base(this.file) + '/rejoin', { clientId: this.clientId, base: from, text })
+      // Kept for a failed next round: the server has this text now.
+      this.confirmed = Text.of(text.split('\n'))
+      from = text
+      if (this.view && this.view.state.doc.toString() !== text) continue
+      // The old editor is done with: nothing of it is sent in the new session.
+      this.view = null
+      this.begin(s)
+      this.hooks.reset(s)
+      this.hooks.state('saved')
+      return
+    }
   }
 
   schedulePresence() {
@@ -280,14 +382,16 @@ export class Live {
   private carry(e: Editor, state: EditorState): Editor {
     if (!e.sel) return e
     let { anchor, head } = e.sel
+    // A caret past this text's end (ours is a version behind) stands at it.
+    const at = (c: ChangeDesc, pos: number) => c.mapPos(Math.min(pos, c.length), 1)
     for (const h of this.history) {
       if (h.version < e.version) continue
-      anchor = h.changes.mapPos(anchor, 1)
-      head = h.changes.mapPos(head, 1)
+      anchor = at(h.changes, anchor)
+      head = at(h.changes, head)
     }
     for (const u of sendableUpdates(state)) {
-      anchor = u.changes.mapPos(anchor, 1)
-      head = u.changes.mapPos(head, 1)
+      anchor = at(u.changes, anchor)
+      head = at(u.changes, head)
     }
     const len = state.doc.length
     return { ...e, sel: { anchor: Math.min(anchor, len), head: Math.min(head, len) } }
@@ -296,6 +400,7 @@ export class Live {
   close() {
     for (const off of this.offs) off()
     if (this.beat) clearInterval(this.beat)
+    if (this.retry) clearTimeout(this.retry)
     void this.push().finally(() => api('POST', base(this.file) + '/leave', { clientId: this.clientId }).catch(() => undefined))
   }
 }

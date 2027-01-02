@@ -11,7 +11,9 @@ import (
 // TestCombineMail: the strictest mail policy wins; two lists of domains
 // allow only what both allow; the native mailbox is the caller's.
 func TestCombineMail(t *testing.T) {
-	row := func(mode string, d ...string) store.PoliciesForRow { return store.PoliciesForRow{MailMode: mode, MailDomains: d} }
+	row := func(mode string, d ...string) store.PoliciesForRow {
+		return store.PoliciesForRow{MailMode: mode, MailDomains: d}
+	}
 	for _, c := range []struct {
 		rows    []store.PoliciesForRow
 		mode    string

@@ -5,7 +5,7 @@
 // a PDF with none yet gets its first entry here, after which Contents
 // shows in the toolbar. Every change is an Edit the toolbar's Undo takes
 // back (internal/pdfops more.go).
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Button, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { PickFiles } from '../files/pick'
 import { folderOf, pdfApi, size, type PDFOp, type Properties } from './api'
@@ -19,6 +19,9 @@ const keys: Record<string, string> = { title: 'Title', author: 'Author', subject
 export default function DocumentPanel({ info, page, edit, onClose }: PanelProps) {
   const [props, setProps] = useState<Properties | null>(null)
   const [form, setForm] = useState<Record<string, string>>({})
+  // had: the properties as last read. What was typed over them and not
+  // saved stays when another change brings a new version.
+  const had = useRef<Properties | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState('')
   const [attaching, setAttaching] = useState(false)
@@ -34,7 +37,12 @@ export default function DocumentPanel({ info, page, edit, onClose }: PanelProps)
     pdfApi.properties(info.id).then((p) => {
       if (gone) return
       setProps(p)
-      setForm(Object.fromEntries(fields.map(([k]) => [k, String(p[k] ?? '')])))
+      const before = had.current
+      had.current = p
+      setForm((f) => Object.fromEntries(fields.map(([k]) => {
+        const now = String(p[k] ?? '')
+        return [k, before && f[k] !== String(before[k] ?? '') && f[k].trim() !== now ? f[k] : now]
+      })))
     }, (e) => !gone && setError(e))
     return () => { gone = true }
   }, [info.id, info.etag])

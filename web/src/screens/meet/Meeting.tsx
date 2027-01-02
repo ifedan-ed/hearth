@@ -197,6 +197,12 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
   // The meeting's chat beside the call: open or not, and the messages not
   // read yet (live.ts keeps the count; the chat's own chunk counts).
   const [chatOpen, setChatOpen] = useState(false)
+  // One thing beside the call at a time (talk/call/Extras.tsx).
+  useEffect(() => {
+    const shut = () => setChatOpen(false)
+    addEventListener('hearth:call-side', shut)
+    return () => removeEventListener('hearth:call-side', shut)
+  }, [])
   const [unread, setUnread] = useState(0)
   // removing: the guest somebody who lets people in is putting out.
   const [removing, setRemoving] = useState<{ who: number; name: string } | null>(null)
@@ -452,14 +458,15 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
           // Someone who may no longer let people in waits here too.
           tab?.close()
           tab = pendingTab.current = null
-          if (service) sessionStorage.setItem(WAITING, token)
+          sessionStorage.setItem(WAITING, token)
           setStatus('lobby')
           await new Promise((r) => setTimeout(r, KNOCK))
           if (knock.current !== round) return
           continue
         }
         setStatus('')
-        sessionStorage.removeItem(WAITING)
+        // Cut off by a reload, it still waits: the page goes on with it.
+        if (e instanceof ApiError) sessionStorage.removeItem(WAITING)
         // Over while waiting: the page says so.
         if (e instanceof ApiError && e.status === 410) return void load(true)
         if (service && e instanceof ApiError && e.code in SERVICE_ERRORS) {
@@ -472,6 +479,7 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
         return
       }
     }
+    sessionStorage.removeItem(WAITING)
     const id = first.call.id
     if (knock.current !== round) return release(id, round.attempt)
     round.tickets.add(id)
@@ -547,6 +555,8 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
     resumed.current = true
     const r = resumable(`meet:${token}`)
     if (r) void join(r.video, r)
+    // Or goes on waiting in the lobby, with what the preview has on.
+    else if (view.lobby && view.lobby !== 'refused' && sessionStorage.getItem(WAITING) === token) void join(false)
   })
   // A reload while waiting for another service's meeting goes on waiting.
   useEffect(() => {
@@ -621,7 +631,7 @@ export default function Meeting({ token, meetings }: { token: string; meetings: 
       {inCall && (
         <Suspense fallback={null}>
           <LiveView full onLeave={() => { leftBy.current = 'left' }}
-            tools={<ChatButton open={chatOpen} unread={unread} onClick={() => setChatOpen(!chatOpen)} />}
+            tools={<ChatButton open={chatOpen} unread={unread} onClick={() => (dispatchEvent(new Event('hearth:call-side')), setChatOpen(!chatOpen))} />}
             aside={chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
             onTile={(who, name) => view.admits && who < 0 && (
               <button type="button" className="call-ctl meet-remove" aria-label={`Remove ${name}`} title="Remove" onClick={() => setRemoving({ who, name })}>
@@ -874,6 +884,13 @@ function Organiser({ base, view, onChange, onEnded }: { base: string; view: View
   const [until, setUntil] = useState(view.until ? local(view.until) : '')
   const [sure, setSure] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  // A moved event moves the time: it is shown, unless another is being typed.
+  const shown = useRef(until)
+  useEffect(() => {
+    const now = view.until ? local(view.until) : ''
+    if (until === shown.current) setUntil(now)
+    shown.current = now
+  }, [view.until])
   const save = async (to: string | null) => {
     setError(null)
     try {

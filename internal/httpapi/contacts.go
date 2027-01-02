@@ -45,12 +45,20 @@ func idList(s string) ([]int64, error) {
 	return out, nil
 }
 
+// allOfThem instead of ids: the lists hidden from views as well. The
+// screens ask so, as a hidden list opened by itself shows what it holds.
+const allOfThem = "all"
+
 // collectionsOf is the collections named (each checked), or with none
-// named every visible one of the kind that is not hidden.
+// named every visible one of the kind that is not hidden; allOfThem
+// names the hidden ones too.
 func (s *Server) collectionsOf(ctx context.Context, u pim.User, ids, kind string) ([]pim.Collection, error) {
-	list, err := idList(ids)
-	if err != nil {
-		return nil, err
+	var list []int64
+	if ids != allOfThem {
+		var err error
+		if list, err = idList(ids); err != nil {
+			return nil, err
+		}
 	}
 	if len(list) == 0 {
 		all, err := s.pim.Collections(ctx, u, kind)
@@ -59,7 +67,7 @@ func (s *Server) collectionsOf(ctx context.Context, u pim.User, ids, kind string
 		}
 		var out []pim.Collection
 		for _, c := range all {
-			if !c.Hidden {
+			if !c.Hidden || ids == allOfThem {
 				out = append(out, c)
 			}
 		}

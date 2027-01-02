@@ -29,8 +29,12 @@ export function SignOffDialog({ open, onClose, space, target, onSent }: { open: 
       setFound([])
       return
     }
-    const t = setTimeout(() => api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q.trim())}`).then((r) => setFound(r.people ?? []), () => setFound([])), 200)
-    return () => clearTimeout(t)
+    let old = false
+    const t = setTimeout(() => api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q.trim())}`).then((r) => old || setFound(r.people ?? []), () => old || setFound([])), 200)
+    return () => {
+      old = true
+      clearTimeout(t)
+    }
   }, [q])
   const send = useAction(async () => {
     await api('POST', `/spaces/${space}/signoffs`, { ...target, approvers: approvers.map((p) => p.id), mode, message, dueAt: due ? new Date(due).toISOString() : undefined })

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -97,6 +98,8 @@ type copilotPageInput struct {
 	Key string `path:"key" minLength:"10" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$"`
 	// Download asks for it as a file to save, under its title.
 	Download bool `query:"download" doc:"Sent as a download, named after the page"`
+	// Alone asks for the page to fill a tab of its own (htmlpage.Alone).
+	Alone bool `query:"alone" doc:"A document that frames the page, for a tab of its own"`
 }
 
 // copilotPictureInput names a picture the Copilot made, by its key.
@@ -441,9 +444,11 @@ func (s *Server) turnStream(detach bool, run func(ctx context.Context, emit copi
 			raw, _ := json.Marshal(e)
 			write("data: " + string(raw) + "\n\n")
 		}
-		stop := make(chan struct{})
-		defer close(stop)
+		// Waited for: nothing may write once the answer has ended.
+		stop, ended := make(chan struct{}), make(chan struct{})
+		defer func() { close(stop); <-ended }()
 		go func() {
+			defer close(ended)
 			t := time.NewTicker(keepAlive)
 			defer t.Stop()
 			for {
@@ -790,8 +795,9 @@ func (s *Server) registerCopilot() {
 	// A page the Copilot made in a chat (make_page, edit_page), by its
 	// key, as a picture is: for its person, or for anyone signed in while
 	// the chat is shared by link. Served only with htmlpage's policy, so
-	// in the chat's frame or opened alone it is an origin of its own with
-	// no network: its script runs and can never act as the viewer.
+	// in the chat's frame or opened alone (framed there too) it is an
+	// origin of its own with no network: its script runs and can never act
+	// as the viewer.
 	register(s, huma.Operation{OperationID: "copilot-page", Method: http.MethodGet, Path: "/copilot/pages/{key}", Tags: tags,
 		Summary:   "An interactive page the Copilot made in a chat, sandboxed",
 		Responses: map[string]*huma.Response{"200": {Description: "The page", Content: map[string]*huma.MediaType{"text/html": {}}}}}, Member,
@@ -803,6 +809,10 @@ func (s *Server) registerCopilot() {
 			return &huma.StreamResponse{Body: func(hctx huma.Context) {
 				for k, v := range htmlpage.Headers {
 					hctx.SetHeader(k, v)
+				}
+				if in.Alone && !in.Download {
+					hctx.SetHeader("Content-Security-Policy", htmlpage.AlonePolicy)
+					html = htmlpage.Alone(strings.TrimSuffix(name, ".html"), "/api/v1/copilot/pages/"+in.Key)
 				}
 				if in.Download {
 					hctx.SetHeader("Content-Disposition", contentDisposition("attachment", name))

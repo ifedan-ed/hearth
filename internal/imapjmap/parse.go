@@ -1,8 +1,8 @@
 package imapjmap
 
 import (
+	"bufio"
 	"bytes"
-	"errors"
 	"html"
 	"io"
 	"mime"
@@ -12,7 +12,8 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 	gomessage "github.com/emersion/go-message"
-	_ "github.com/emersion/go-message/charset" // decodes text in every charset go-message knows
+	"github.com/emersion/go-message/charset"
+	"github.com/emersion/go-message/textproto"
 )
 
 // part is one MIME part, from a parsed message (with its decoded bytes)
@@ -29,7 +30,7 @@ type part struct {
 	language    []string
 	encoding    string
 	size        int64
-	data        []byte
+	data        []byte // as the sender's file was, in its own charset
 	badEncoding bool
 	sub         []*part
 }
@@ -42,6 +43,9 @@ func fromStructure(bs imap.BodyStructure, path []int) *part {
 	switch b := bs.(type) {
 	case *imap.BodyStructureMultiPart:
 		p := &part{path: partPath(path), typ: b.MediaType()}
+		if len(path) >= maxNesting {
+			return p
+		}
 		for i, ch := range b.Children {
 			p.sub = append(p.sub, fromStructure(ch, append(append([]int(nil), path...), i+1)))
 		}
@@ -176,19 +180,91 @@ type parsed struct {
 	root   *part
 }
 
-// parseMessage reads a message, decoding every leaf's transfer encoding
-// (and, for text, its charset to UTF-8). An attached message is one leaf:
-// its insides are its own business.
-func parseMessage(raw []byte) (*parsed, error) {
-	e, err := gomessage.Read(bytes.NewReader(raw))
-	if err != nil && !gomessage.IsUnknownCharset(err) && !gomessage.IsUnknownEncoding(err) {
-		return nil, err
-	}
-	root, err := readEntity(e, nil)
+// parseMessage reads a message, decoding every leaf's transfer encoding.
+// An attached message is one leaf: its insides are its own business. A
+// message whose header cannot be read at all is one text, as it came.
+func parseMessage(raw []byte) *parsed {
+	r := bufio.NewReader(bytes.NewReader(mendHeaders(raw)))
+	h, err := textproto.ReadHeader(r)
 	if err != nil {
-		return nil, err
+		return &parsed{root: &part{path: "1", typ: "text/plain", size: int64(len(raw)), data: raw, badEncoding: true}}
 	}
-	return &parsed{header: e.Header, root: root}, nil
+	p := &parsed{header: gomessage.Header{Header: h}}
+	p.root = readEntity(p.header, r, nil)
+	return p
+}
+
+// mendHeaders leaves out the lines the parser refuses in the header of the
+// message and of its parts: old scanners and gateways write them, and for
+// one of them the whole message, or all from that part on, was not shown.
+// A message without such lines is returned as it is.
+func mendHeaders(raw []byte) []byte {
+	var out []byte
+	kept := 0 // raw[:kept] is in out already, or left out
+	marks := map[string]bool{}
+	for at := 0; at < len(raw); {
+		var head []byte
+		bad := true // a header cannot begin with a line that goes on from one before
+		for at < len(raw) {
+			line := raw[at:lineEnd(raw, at)]
+			mark := string(bytes.TrimRight(line, " \t\r\n"))
+			if len(bytes.TrimRight(line, "\r\n")) == 0 || marks[mark] || marks[strings.TrimSuffix(mark, "--")] {
+				break
+			}
+			if line[0] != ' ' && line[0] != '\t' {
+				bad = !isField(line)
+			}
+			if bad {
+				out = append(out, raw[kept:at]...)
+				kept = at + len(line)
+			} else {
+				head = append(head, line...)
+			}
+			at += len(line)
+		}
+		if bytes.Contains(bytes.ToLower(head), []byte("boundary")) {
+			h, _ := textproto.ReadHeader(bufio.NewReader(bytes.NewReader(head)))
+			mh := gomessage.Header{Header: h}
+			if typ, params, _ := mh.ContentType(); strings.HasPrefix(typ, "multipart/") && params["boundary"] != "" {
+				marks["--"+params["boundary"]] = true
+			}
+		}
+		if len(marks) == 0 {
+			break
+		}
+		// On to the next part's header.
+		for found := false; at < len(raw) && !found; {
+			if !bytes.HasPrefix(raw[at:], []byte("--")) {
+				i := bytes.Index(raw[at:], []byte("\n--"))
+				if i < 0 {
+					at = len(raw)
+					break
+				}
+				at += i + 1
+			}
+			end := lineEnd(raw, at)
+			found = marks[string(bytes.TrimRight(raw[at:end], " \t\r\n"))]
+			at = end
+		}
+	}
+	if kept == 0 {
+		return raw
+	}
+	return append(out, raw[kept:]...)
+}
+
+// lineEnd is where the line that begins at i ends, its line feed included.
+func lineEnd(b []byte, i int) int {
+	if n := bytes.IndexByte(b[i:], '\n'); n >= 0 {
+		return i + n + 1
+	}
+	return len(b)
+}
+
+// isField says whether a header line names a field (RFC 5322 2.2).
+func isField(line []byte) bool {
+	name, _, ok := bytes.Cut(line, []byte(":"))
+	return ok && !bytes.ContainsFunc(bytes.Trim(name, " \t"), func(r rune) bool { return r < '!' || r > '~' })
 }
 
 // maxNesting is the deepest multiparts are read inside each other; what
@@ -197,36 +273,32 @@ func parseMessage(raw []byte) (*parsed, error) {
 // all the memory there is.
 const maxNesting = 100
 
-func readEntity(e *gomessage.Entity, path []int) (*part, error) {
-	typ, params, _ := e.Header.ContentType()
+// readEntity reads the message or part with header h. It goes by textproto,
+// not by gomessage.Entity, which turns every text into UTF-8, files too.
+func readEntity(h gomessage.Header, body io.Reader, path []int) *part {
+	typ, params, _ := h.ContentType()
 	typ = strings.ToLower(typ)
 	if typ == "" {
 		typ = "text/plain"
 	}
-	if mr := e.MultipartReader(); mr != nil {
+	if strings.HasPrefix(typ, "multipart/") {
+		mr := textproto.NewMultipartReader(body, params["boundary"])
 		p := &part{path: partPath(path), typ: typ}
 		for i := 1; len(path) < maxNesting; i++ {
 			child, err := mr.NextPart()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil && child == nil {
-				// A broken boundary ends the parts there; what came before stays.
-				break
-			}
-			cp, err := readEntity(child, append(append([]int(nil), path...), i))
 			if err != nil {
-				return nil, err
+				// The end, or a broken boundary: what came before stays.
+				break
 			}
-			p.sub = append(p.sub, cp)
+			p.sub = append(p.sub, readEntity(gomessage.Header{Header: child.Header}, child, append(append([]int(nil), path...), i)))
 		}
-		return p, nil
+		return p
 	}
 	if len(path) == 0 {
 		path = []int{1}
 	}
 	p := &part{path: partPath(path), typ: typ, charset: strings.ToLower(params["charset"])}
-	disp, dparams, _ := e.Header.ContentDisposition()
+	disp, dparams, _ := h.ContentDisposition()
 	p.disposition = strings.ToLower(disp)
 	p.name = dparams["filename"]
 	if p.name == "" {
@@ -235,24 +307,39 @@ func readEntity(e *gomessage.Entity, path []int) (*part, error) {
 	if d, err := new(mime.WordDecoder).DecodeHeader(p.name); err == nil {
 		p.name = d
 	}
-	p.cid = strings.Trim(e.Header.Get("Content-Id"), "<> ")
-	p.location = e.Header.Get("Content-Location")
-	if l := e.Header.Get("Content-Language"); l != "" {
+	p.cid = strings.Trim(h.Get("Content-Id"), "<> ")
+	p.location = h.Get("Content-Location")
+	if l := h.Get("Content-Language"); l != "" {
 		for _, s := range strings.Split(l, ",") {
 			p.language = append(p.language, strings.TrimSpace(s))
 		}
 	}
+	// The transfer encoding alone; an unknown one leaves the bytes as sent.
+	var enc gomessage.Header
+	enc.Set("Content-Transfer-Encoding", h.Get("Content-Transfer-Encoding"))
+	e, _ := gomessage.New(enc, body)
 	data, err := io.ReadAll(e.Body)
-	if err != nil {
-		p.badEncoding = true
+	p.data, p.size, p.badEncoding = data, int64(len(data)), err != nil
+	return p
+}
+
+// text is a part's text in UTF-8, and whether all of it could be read.
+func (p *part) text() (string, bool) {
+	s, ok := toUTF8(p.data, p.charset)
+	return s, ok && !p.badEncoding
+}
+
+// toUTF8 turns text in charset cs into UTF-8, and says whether all of it
+// could be.
+func toUTF8(data []byte, cs string) (string, bool) {
+	ok := true
+	if cs != "" && cs != "utf-8" && cs != "us-ascii" {
+		if r, err := charset.Reader(cs, bytes.NewReader(data)); err == nil {
+			data, err = io.ReadAll(r)
+			ok = err == nil
+		}
 	}
-	p.data = data
-	p.size = int64(len(data))
-	if strings.HasPrefix(typ, "text/") && !utf8.Valid(data) {
-		p.badEncoding = true
-		p.data = bytes.ToValidUTF8(data, []byte("�"))
-	}
-	return p, nil
+	return string(bytes.ToValidUTF8(data, []byte("�"))), ok && utf8.Valid(data)
 }
 
 // find returns the part with the path.
@@ -320,7 +407,7 @@ func nilIfEmpty(s string) any {
 // bodyValue is a text part's value, cut at max bytes on a character
 // boundary.
 func bodyValue(p *part, max int) map[string]any {
-	v := string(p.data)
+	v, ok := p.text()
 	cut := false
 	if max > 0 && len(v) > max {
 		for max > 0 && !utf8.RuneStart(v[max]) {
@@ -328,11 +415,13 @@ func bodyValue(p *part, max int) map[string]any {
 		}
 		v, cut = v[:max], true
 	}
-	return map[string]any{"value": v, "isEncodingProblem": p.badEncoding, "isTruncated": cut}
+	return map[string]any{"value": v, "isEncodingProblem": !ok, "isTruncated": cut}
 }
 
 var (
-	reHidden = regexp.MustCompile(`(?is)<(style|script|head|title)[^>]*>.*?</(style|script|head|title)>`)
+	// An element still open at the end is hidden too: a preview is made from
+	// a message's first bytes, which may end inside its style sheet.
+	reHidden = regexp.MustCompile(`(?is)<(style|script|head|title)\b[^>]*>.*?(</(style|script|head|title)>|$)`)
 	reTag    = regexp.MustCompile(`(?s)<[^>]*>`)
 	reSpace  = regexp.MustCompile(`\s+`)
 )

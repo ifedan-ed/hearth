@@ -77,7 +77,7 @@ export async function contents(term: string, page: PageAsk): Promise<SearchPage>
     return {
       href: page ? `/pdf/${h.ref}?page=${page}` : p?.link || h.link, title: h.title, in: h.link.split('/')[1],
       sub: file ? placeOf(h.path) : where(h).slice(1).replaceAll('/', ' › '), icon: file ? (h.mime === book ? 'book' : iconOf(h.mime)) : icons[h.kind] ?? 'file',
-      snippet: snippet(h), at: page ? `Page ${page}` : p?.link ? p.title || `Part ${p.chapter}` : undefined, date: h.date, ...(file && { key: `file ${h.ref}` }),
+      snippet: snippet(h), at: page ? `Page ${page}` : p?.link ? p.title || `Part ${p.chapter}` : undefined, date: h.date, ...(file ? { key: `file ${h.ref}` } : h.kind === 'row' && { key: `row ${h.ref}` }),
     }
   })
   return { items: page.kind ? items.filter((r) => r.in === page.kind) : items, next: r.next, note: r.note }

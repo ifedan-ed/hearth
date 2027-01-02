@@ -2,6 +2,7 @@ package meta_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/png"
 	"math"
@@ -121,6 +122,15 @@ func TestQuickTimeApple(t *testing.T) {
 }
 
 // An Android video: only mvhd's UTC instant and the udta location.
+// What a video says of its camera is text the database takes, whatever
+// bytes stand there.
+func TestMovieTextIsClean(t *testing.T) {
+	i := read(t, metatest.Movie{W: 40, H: 30, Make: "App\xffle\x00junk", LiveID: "LIVE\x00"}.MOV())
+	if i.Make != "Apple" || i.LiveID != "LIVE" {
+		t.Fatalf("%q %q", i.Make, i.LiveID)
+	}
+}
+
 func TestMP4Android(t *testing.T) {
 	m := metatest.Movie{W: 1280, H: 720, Duration: 10 * time.Second, Created: noon, XYZ: "+51.5007-000.1246/"}
 	i := read(t, m.MOV())
@@ -182,6 +192,34 @@ func TestHostileFiles(t *testing.T) {
 			}
 			_, _ = meta.Read(bytes.NewReader(b), int64(len(b)))
 		}
+	}
+}
+
+// countedReads counts the reads made of a file.
+type countedReads struct {
+	*bytes.Reader
+	n int
+}
+
+func (c *countedReads) ReadAt(p []byte, off int64) (int, error) {
+	c.n++
+	return c.Reader.ReadAt(p, off)
+}
+
+// Directories within directories: only so many are read of one file,
+// however many it holds.
+func TestNestedDirectoriesAreBounded(t *testing.T) {
+	b := []byte("MM\x00*\x00\x00\x00\x08")
+	for range 5000 {
+		// One entry, SubIFDs (0x014A), a long: the directory right after.
+		b = append(b, 0, 1, 0x01, 0x4A, 0, 4, 0, 0, 0, 1)
+		b = binary.BigEndian.AppendUint32(b, uint32(len(b)+8))
+		b = append(b, 0, 0, 0, 0)
+	}
+	r := &countedReads{Reader: bytes.NewReader(b)}
+	_, _ = meta.Read(r, int64(len(b)))
+	if r.n > 500 {
+		t.Fatalf("%d reads of a file of nested directories", r.n)
 	}
 }
 

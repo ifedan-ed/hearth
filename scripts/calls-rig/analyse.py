@@ -26,10 +26,11 @@ def flow(ticks, key, t0, t1, t2):
     for o in ticks:
         if o['t'] < t0 - 2000 or o['t'] > t2: continue
         v = o[key]
-        if prev is not None and v != prev[1]:
+        # A page that joins again counts from 0: a fall is no movement.
+        if prev is not None and v > prev[1]:
             if cur is not None:
                 longest = max(longest, o['t'] - cur); cur = None
-            if o['t'] >= t1 and first_after is None and v > prev[1]: first_after = o['t']
+            if o['t'] >= t1 and first_after is None: first_after = o['t']
         elif prev is not None and cur is None:
             cur = prev[0]
         prev = (o['t'], v)

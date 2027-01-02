@@ -205,19 +205,27 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   // here within a moment.
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined
-    const later = (f: () => void) => {
+    // calendars: they are read again too, also when another change comes
+    // before the timer.
+    let calendars = false
+    const later = (also = false) => {
+      calendars ||= also
       // Other days than those shown may have changed with them.
       forget('events:')
       clearTimeout(t)
-      t = setTimeout(f, 250)
+      t = setTimeout(() => {
+        if (calendars) void loadCollections()
+        calendars = false
+        void loadEvents()
+      }, 250)
     }
     const offs = [
-      on('pim.object', () => later(() => void loadEvents())),
-      on('pim.collection', () => later(() => { void loadCollections(); void loadEvents() })),
-      on('pim.inbox', () => later(() => void loadEvents())),
-      on('deck', () => later(() => void loadEvents())),
+      on('pim.object', () => later()),
+      on('pim.collection', () => later(true)),
+      on('pim.inbox', () => later()),
+      on('deck', () => later()),
       // The stream back after failing (a restart, a phone waking).
-      onCatchUp(() => later(() => { void loadCollections(); void loadEvents() })),
+      onCatchUp(() => later(true)),
     ]
     return () => {
       clearTimeout(t)
@@ -384,9 +392,10 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
         )}
         <p className="cal-zone muted">{zoneLabel(tz)}</p>
       </div>
-      {editing && (
+      {/* Not before the calendars: a new event is given one of them as it opens. */}
+      {editing && collections !== null && (
         <Suspense fallback={null}>
-          <Editor editing={editing} tz={tz} collections={collections ?? []} askScope={askScope}
+          <Editor editing={editing} tz={tz} collections={collections} askScope={askScope}
             close={(changed) => {
               setEditing(null)
               if (linked.current) goBack('/calendar')

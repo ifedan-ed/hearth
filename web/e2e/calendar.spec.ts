@@ -322,6 +322,18 @@ test('the Discard question, asked again at once', async ({ page, baseURL }, info
     await asked.getByRole('button', { name: 'Discard' }).click()
     await expect(fresh).toBeHidden()
   }
+  if (phone) return
+  // Escape again and again, with no other key or press between: the
+  // question each time, never the form closed under it.
+  await page.getByRole('main').getByRole('button', { name: 'New event' }).click()
+  await fresh.getByLabel('Title').fill('Half typed')
+  for (let round = 0; round < 3; round++) {
+    await page.keyboard.press('Escape')
+    await expect(asked).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(asked).toBeHidden()
+    await expect(fresh.getByLabel('Title')).toHaveValue('Half typed')
+  }
 })
 
 // Saving new events keeps the hours where they were: four events made
@@ -366,4 +378,40 @@ test('making events keeps the hours in sight', async ({ page, baseURL }, info) =
     await expect(page.getByRole('button', { name: new RegExp(`^Block ${i + 1},`) })).toBeVisible()
     expect(await grid.evaluate((el) => el.scrollTop), `after saving Block ${i + 1}`).toBe(at)
   }
+})
+
+test('a month in a low window, a cancelled meeting and a subscription that fails', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info), 'a phone\'s month shows two events a day')
+  const ada = unique(info, 'adm')
+  await makeUser(baseURL!, ada, { displayName: 'Ada', email: `${ada}@example.org` })
+  const a = await api(baseURL!, ada, password)
+  const cal = (await a.call('GET', '/pim/collections?kind=calendar')).collections[0].id as number
+  for (const [i, title] of ['One', 'Two', 'Three', 'Four', 'Five'].entries()) {
+    await a.call('POST', `/pim/calendars/${cal}/events`, { timeZone: 'Europe/Berlin', title, start: `2026-12-08T${10 + i}:00:00`, end: `2026-12-08T${10 + i}:30:00` })
+  }
+  await a.call('POST', `/pim/calendars/${cal}/import`, ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//t//EN', 'BEGIN:VEVENT', 'UID:off-' + ada, 'DTSTAMP:20261201T000000Z',
+    'DTSTART:20261211T100000Z', 'DTEND:20261211T110000Z', 'SUMMARY:Called off', 'STATUS:CANCELLED', 'ORGANIZER;CN=Bob:mailto:bob@example.org',
+    `ATTENDEE;CN=Ada;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${ada}@example.org`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n'))
+  await a.dispose()
+  await page.route(/\/pim\/collections(\?|$)/, async (r) => {
+    if (r.request().method() !== 'GET') return r.continue()
+    const res = await r.fetch()
+    const body = await res.json()
+    body.collections.push({ ...body.collections[0], id: 999999, name: 'Holidays abroad', kind: 'subscription', writable: false, sourceUrl: 'https://example.org/gone.ics', refreshError: 'the calendar\'s server answered 404' })
+    await r.fulfill({ response: res, json: body })
+  })
+  await page.setViewportSize({ width: 1366, height: 650 })
+  await signIn(page, ada, password)
+  await signedIn(page)
+  await page.goto('/calendar/month/2026-12-08')
+  const third = (await page.getByRole('button', { name: /^Three,/ }).boundingBox())!
+  const more = (await page.getByRole('button', { name: '+2 more' }).boundingBox())!
+  expect(more.y).toBeGreaterThanOrEqual(third.y + third.height - 1)
+  await page.getByRole('button', { name: /^Called off/ }).click()
+  const ev = page.getByRole('dialog')
+  await expect(ev.getByText('Cancelled', { exact: true })).toBeVisible()
+  await expect(ev.getByRole('button', { name: 'Accept' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /^Not refreshed: the calendar's server answered 404/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Edit calendar' })).toContainText('https://example.org/gone.ics')
 })

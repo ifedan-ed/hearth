@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -62,8 +63,106 @@ func checkIdentity(t *testing.T, name string, src []byte, c *counts) {
 	f := doc.Read(src)
 	s := f.Save(viaJSON(t, f.Doc), doc.SaveOptions{})
 	c.identity++
+	if r := refused(f.Doc); r != "" {
+		t.Errorf("%s: the editor would delete %s as the page opens", name, r)
+	}
 	if s.Changed || !bytes.Equal(s.Bytes, src) {
 		t.Errorf("%s: saved with no edit, the file changed:\n--- file\n%q\n--- saved\n%q", name, src, s.Bytes)
+	}
+}
+
+// refused is a node of a document that the editor's schema (web's
+// extensions.ts) does not take where it stands, "" for none. The editor
+// deletes such a node with all it holds as the page opens, and saves that.
+func refused(n *doc.Node) string {
+	all := func(in ...string) bool {
+		return !slices.ContainsFunc(n.Content, func(c *doc.Node) bool { return !slices.Contains(in, c.Type) })
+	}
+	blocks := []string{"paragraph", "heading", "blockquote", "bulletList", "orderedList", "taskList", "codeBlock", "horizontalRule",
+		"table", "image", "ink", "sketch", "attachment", "markdown"}
+	some := len(n.Content) > 0
+	ok := false
+	switch n.Type {
+	case "doc", "blockquote", "tableCell", "tableHeader":
+		ok = some && all(blocks...)
+	case "paragraph", "heading":
+		ok = all("text", "hardBreak", "markdownInline")
+	case "bulletList", "orderedList":
+		ok = some && all("listItem")
+	case "taskList":
+		ok = some && all("taskItem")
+	case "listItem", "taskItem":
+		ok = some && n.Content[0].Type == "paragraph" && all(blocks...)
+	case "table":
+		ok = some && all("tableRow")
+	case "tableRow":
+		ok = all("tableCell", "tableHeader")
+	case "codeBlock", "markdown":
+		ok = all("text") && !slices.ContainsFunc(n.Content, func(c *doc.Node) bool { return len(c.Marks) > 0 })
+	case "text":
+		ok = n.Text != ""
+	case "hardBreak", "markdownInline", "horizontalRule", "image", "ink", "sketch", "attachment":
+		ok = !some
+	}
+	if !ok {
+		b, _ := json.Marshal(n)
+		return string(b)
+	}
+	for _, c := range n.Content {
+		if r := refused(c); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// TestEditorTakesEveryPage: nothing a page can hold reads as something
+// the editor deletes, and what is beside it can be edited.
+func TestEditorTakesEveryPage(t *testing.T) {
+	var c counts
+	for _, inline := range []string{"![logo](logo.png)", "![a *b*](x.png)", "![](x.png)", "![Ink](../_resources/a.ink.svg)", "![Sketch](../_resources/a.excalidraw.png)",
+		"![x](y.png \"a \\\"b\\\" c\")", "![a](<b c.png>)", "**bold ![x](y.png) on**", "<u>![x](y.png)</u>", "[![x](y.png)](z)", "[![x](y.png) z](w)", "![x][ref]",
+		"[f](../_resources/f.pdf)", "![x](y.png)` `", "![x](y.png) ** **", "` `", "<br>", "[](x)", "![[Page]]", "$x$", "%%c%%", "[^1]", "<mark></mark>", "[x] a"} {
+		for _, page := range []string{"%s\n", "# %s\n", "## %s after\n", "%s over\n===\n", "one\n%s\n---\n", "- %s\n", "- # %s\n", "1. %s\n", "- [ ] %s\n", "> %s\n", "> # %s\n",
+			"| a | %s |\n| --- | --- |\n| b | %s |\n", "- | a |\n  | --- |\n  | %s |\n", "> | a |\n> | --- |\n> | x %s y |\n"} {
+			src := strings.ReplaceAll(page, "%s", inline) + "\nAfter it.\n\n[ref]: r.png\n\n[^1]: note\n"
+			checkIdentity(t, src, []byte(src), &c)
+			f := doc.Read([]byte(src))
+			d := viaJSON(t, f.Doc)
+			i := slices.IndexFunc(d.Content, func(n *doc.Node) bool { return n.Type == "paragraph" && doc.PlainText(n) == "After it." })
+			if i < 0 {
+				t.Errorf("%q: the text after it is gone", src)
+				continue
+			}
+			editText(d.Content[i], " More")
+			if s := f.Save(d, doc.SaveOptions{}); s.Refused != nil || string(s.Bytes) != strings.Replace(src, "After it.", "After it. More", 1) {
+				t.Errorf("%q: edited after it: %v\n%q", src, s.Refused, s.Bytes)
+			}
+		}
+	}
+}
+
+// TestPicturesInHeadingsAndCells: kept as their source, also when the
+// text beside them is edited; found, and followed to another place.
+func TestPicturesInHeadingsAndCells(t *testing.T) {
+	src := "# ![logo](../_resources/logo.png) Handbook\n\n| Sign | Look |\n| --- | --- |\n| Rash | ![rash \\| arm](../_resources/rash.png \"An \\\"arm\\\"\") |\n\n## ![a *b*](c.png) kept\n"
+	f := doc.Read([]byte(src))
+	if got := doc.Resources(f.Doc); !slices.Equal(got, []string{"../_resources/logo.png", "../_resources/rash.png"}) {
+		t.Errorf("files %q", got)
+	}
+	if got := doc.PlainText(f.Doc); strings.Contains(got, "_resources") || !strings.Contains(got, "logo Handbook") || !strings.Contains(got, "rash | arm") {
+		t.Errorf("text %q", got)
+	}
+	d := viaJSON(t, f.Doc)
+	editText(d.Content[0], " 2027")
+	editText(d.Content[1].Content[1], " here")
+	want := strings.NewReplacer("Handbook", "Handbook 2027", "| Rash |", "| Rash here |").Replace(src)
+	if s := f.Save(d, doc.SaveOptions{}); s.Refused != nil || string(s.Bytes) != want {
+		t.Errorf("edited beside them: %v\n%s\nwant\n%s", s.Refused, s.Bytes, want)
+	}
+	doc.MapSrc(f.Doc, func(s string) string { return strings.Replace(s, "_resources/", "_resources/new ", 1) })
+	if got := doc.Resources(f.Doc); !slices.Equal(got, []string{"../_resources/new logo.png", "../_resources/new rash.png"}) {
+		t.Errorf("files moved %q", got)
 	}
 }
 
@@ -523,6 +622,9 @@ func FuzzRead(f *testing.F) {
 			return
 		}
 		file := doc.Read(src)
+		if r := refused(file.Doc); r != "" {
+			t.Fatalf("the editor would delete %s as the page opens:\n%q", r, src)
+		}
 		s := file.Save(file.Doc, doc.SaveOptions{})
 		if s.Changed || !bytes.Equal(s.Bytes, src) {
 			t.Fatalf("read and saved with no edit, the bytes changed:\n%q\n%q", src, s.Bytes)

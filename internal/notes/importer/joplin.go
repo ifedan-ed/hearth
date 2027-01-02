@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +21,8 @@ import (
 // plus resources/<id>.<ext>. Folders (type_ 2) are notebooks; a
 // top-level one becomes a Hearth notebook and the ones inside it its
 // sections (deeper ones named "Parent - Child"); notes (type_ 1) are
-// pages; resources (type_ 4) the files they show (":/<id>"), and ":/<id>"
+// pages, with their tags (type_ 5, tied to a note by type_ 6);
+// resources (type_ 4) the files they show (":/<id>"), and ":/<id>"
 // links between notes become links between the imported pages.
 func Joplin(r io.Reader, sink Sink) error {
 	type item struct {
@@ -40,6 +43,10 @@ func Joplin(r io.Reader, sink Sink) error {
 		}
 		if h.Typeflag != tar.TypeReg {
 			continue
+		}
+		// A file with holes says any size in a few bytes; Joplin makes none.
+		if slices.ContainsFunc(slices.Collect(maps.Keys(h.PAXRecords)), func(k string) bool { return strings.HasPrefix(k, "GNU.sparse.") }) {
+			return fmt.Errorf("not a Joplin export: %s has holes", h.Name)
 		}
 		if h.Size > MaxFile {
 			return fmt.Errorf("%s is too large", h.Name)
@@ -88,6 +95,15 @@ func Joplin(r io.Reader, sink Sink) error {
 			ids[id] = newID()
 		}
 	}
+	tags := map[string][]string{}
+	for _, it := range items {
+		if t := items[it.props["tag_id"]]; t != nil && it.props["type_"] == "6" {
+			tags[it.props["note_id"]] = append(tags[it.props["note_id"]], t.title)
+		}
+	}
+	for _, t := range tags {
+		slices.Sort(t)
+	}
 	pages := 0
 	for id, it := range items {
 		if it.props["type_"] != "1" {
@@ -98,7 +114,13 @@ func Joplin(r io.Reader, sink Sink) error {
 		}
 		pl := where(it.props["parent_id"], 0)
 		p := Page{ID: ids[id], Notebook: pl.notebook, Section: pl.section, Title: cleanTitle(it.title, "Untitled"),
-			Created: joplinTime(it.props["user_created_time"], it.props["created_time"]), Source: it.props["source_url"], Files: map[string]File{}}
+			Created: joplinTime(it.props["user_created_time"], it.props["created_time"]), Source: it.props["source_url"], Files: map[string]File{}, Extra: doc.TagLines(tags[id])}
+		if len(it.body) > MaxPage {
+			if err := sink(p.tooLarge()); err != nil {
+				return err
+			}
+			continue
+		}
 		d := doc.ParseMarkdown([]byte(it.body))
 		if it.props["markup_language"] == "2" {
 			// An HTML note (from Joplin's clipper).
@@ -117,12 +139,16 @@ func Joplin(r io.Reader, sink Sink) error {
 			}
 			res := items[rid]
 			b, ok := data[rid]
-			if res == nil || !ok {
+			if res == nil {
 				return "", false
 			}
 			name := res.props["filename"]
 			if name == "" {
 				name = cleanTitle(res.title, rid)
+			}
+			if !ok {
+				p.Skipped = append(p.Skipped, p.Title+": "+name+" is not in the export")
+				return "", false
 			}
 			if ext := res.props["file_extension"]; ext != "" && path.Ext(name) == "" {
 				name += "." + ext

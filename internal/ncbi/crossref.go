@@ -23,15 +23,7 @@ func (c *Client) DOI(ctx context.Context, doi string) (csl.Item, error) {
 	if c.cfg.CrossrefMailto != "" {
 		u += "?mailto=" + url.QueryEscape(c.cfg.CrossrefMailto)
 	}
-	body, err := c.get(ctx, call{service: "Crossref", url: u, limiter: c.crLimit, cacheFor: recordFor})
-	if err != nil {
-		return csl.Item{}, err
-	}
-	it, err := CrossrefCSL(body)
-	if err != nil {
-		return csl.Item{}, err
-	}
-	return it, nil
+	return read(ctx, c, call{service: "Crossref", url: u, limiter: c.crLimit, cacheFor: recordFor}, CrossrefCSL)
 }
 
 // CrossrefCSL reads Crossref's CSL answer, keeping CSL's own variables.

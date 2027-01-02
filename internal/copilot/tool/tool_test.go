@@ -520,3 +520,84 @@ func TestAreas(t *testing.T) {
 		t.Fatalf("no answer for an area: %v", err)
 	}
 }
+
+// TestActionEndedHalfWay: a confirmed action that ran out of time or met
+// a server failure is told as perhaps done, never as not done; one the
+// server failed before running is an error, so its card can be confirmed
+// again.
+func TestActionEndedHalfWay(t *testing.T) {
+	action := func(name string, run func(context.Context, *Call) (Result, error)) *Tool {
+		a := fake(name, run)
+		a.Kind, a.Timeout = Action, 50*time.Millisecond
+		a.Propose = func(context.Context, *Call) (Proposal, error) { return Proposal{Summary: name}, nil }
+		return a
+	}
+	run := NewRunner(Slots, quiet())
+	slow := action("slow_send", func(ctx context.Context, _ *Call) (Result, error) { <-ctx.Done(); return Result{}, ctx.Err() })
+	lost := action("lost_send", func(context.Context, *Call) (Result, error) { return Result{}, errors.New("connection reset") })
+	for _, a := range []*Tool{slow, lost} {
+		o, err := run.Act(context.Background(), pending(a, nil), nil)
+		if err != nil || o.State != "failed" || strings.HasPrefix(o.Text, "Could not") || !strings.Contains(o.Text, "may be done, in whole or in part") ||
+			!strings.Contains(o.Note, "may be done") {
+			t.Errorf("%s: %+v %v", a.Name, o, err)
+		}
+	}
+	lost.Propose = func(context.Context, *Call) (Proposal, error) { return Proposal{}, errors.New("db down") }
+	if _, err := run.Act(context.Background(), pending(lost, nil), nil); err == nil {
+		t.Error("a failure before the run was given as an outcome")
+	}
+}
+
+// TestResultsCanBeStored: what a tool returns, and a card's fields, hold
+// no broken UTF-8 and no NUL, which Postgres refuses.
+func TestResultsCanBeStored(t *testing.T) {
+	broken := "caf\xc3 and\x00 more"
+	read := fake("read_broken", func(context.Context, *Call) (Result, error) { return Result{Text: broken, Note: broken}, nil })
+	run := NewRunner(Slots, quiet())
+	out, err := run.Read(context.Background(), []Pending{pending(read, nil)}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "caf\uFFFD and more"
+	if out[0].Text != want || out[0].Note != want {
+		t.Errorf("result %+v", out[0])
+	}
+	act := fake("write_broken", read.Run)
+	act.Kind = Action
+	act.Propose = func(context.Context, *Call) (Proposal, error) {
+		return Proposal{Summary: "Write", Fields: []ActionField{{Label: "Text", Value: broken}}}, nil
+	}
+	prop, _, err := run.Propose(context.Background(), pending(act, nil))
+	if err != nil || prop.Fields[0].Value != want {
+		t.Errorf("card %+v %v", prop, err)
+	}
+}
+
+// TestPartly: a refusal after something was done says what was done.
+func TestPartly(t *testing.T) {
+	msg, ok := Refusal(Partly("the form is made, but its questions are not saved", fault.Invalid("x", "Too many")))
+	if !ok || msg != "Could not: the form is made, but its questions are not saved: Too many" {
+		t.Errorf("%q %v", msg, ok)
+	}
+	down := errors.New("db down")
+	if err := Partly("made", down); !errors.Is(err, down) {
+		t.Error(err)
+	} else if _, ok := Refusal(err); ok {
+		t.Error("a server failure became a refusal")
+	}
+}
+
+// TestDayEnd: a day ends at 23:59 by the clock, also where the clocks
+// change in it.
+func TestDayEnd(t *testing.T) {
+	z, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, day := range []string{"2027-03-14", "2027-07-01", "2027-11-07"} {
+		d, ok := ParseDay(day, z)
+		if got := DayEnd(d).Format("2006-01-02T15:04"); !ok || got != day+"T23:59" {
+			t.Errorf("%s ends at %s", day, got)
+		}
+	}
+}

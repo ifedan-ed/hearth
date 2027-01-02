@@ -50,6 +50,8 @@ type tamper struct {
 	// counts the refused tries.
 	refuseCreate atomic.Bool
 	creates      atomic.Int64
+	// refuseLogin is the address whose own sign-in is refused.
+	refuseLogin atomic.Value // string
 	// asked records every request's method calls ("GET" for a request
 	// without a body: the session), for a test that must see none.
 	mu    sync.Mutex
@@ -77,6 +79,10 @@ func (p *tamper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p.noAppPasswords.Load() && bytes.Contains(body, []byte(`"x:AppPassword/set"`)) && bytes.Contains(body, []byte(`"create"`)) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"methodResponses":[["error",{"type":"forbidden","description":"not allowed for this key"},"0"]],"sessionState":"x"}`))
+		return
+	}
+	if u, _, ok := r.BasicAuth(); ok && u == p.refuseLogin.Load() {
+		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	if p.refuseCreate.Load() {
@@ -678,6 +684,16 @@ func TestMailReconcileUnconnected(t *testing.T) {
 	if got := nativeOf(cat.ID, "cat"); got != "" {
 		t.Fatalf("cat connected without an app password: %q", got)
 	}
+	// The arrival's job, tried again meanwhile, leaves the password cat's
+	// mail programs use as it is.
+	proxy.noAppPasswords.Store(true)
+	if err := e.app.MailProv.Provision(ctx, cat.ID); err == nil {
+		t.Fatal("cat connected without an app password")
+	}
+	proxy.noAppPasswords.Store(false)
+	if got := basicStatus(t, "cat@"+dom, "cat-own-password-1"); got != 200 {
+		t.Fatalf("cat's own password after the arrival's job: %d", got)
+	}
 
 	rep, err = e.app.MailProv.Reconcile(ctx)
 	if err != nil || len(rep.Problems) != 0 || rep.Made+rep.Linked != 0 {
@@ -685,6 +701,57 @@ func TestMailReconcileUnconnected(t *testing.T) {
 	}
 	if got := nativeOf(cat.ID, "cat"); got != "cat@"+dom {
 		t.Fatalf("cat's mailbox after the next run: %q", got)
+	}
+}
+
+// basicStatus is the mail server's answer to a mailbox's own password.
+func basicStatus(t *testing.T, login, password string) int {
+	t.Helper()
+	req, _ := http.NewRequest("GET", os.Getenv("MAIL_TEST_JMAP_URL")+"/jmap/session", nil)
+	req.SetBasicAuth(login, password)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+// One new mailbox that does not connect leaves the others to be made, and
+// one moved to another domain in the mail server's console is followed
+// there and stops no run.
+func TestMailReconcileGoesOn(t *testing.T) {
+	ownPasswords(t)
+	e, admin, remote, proxy, dom, domID := reconcileEnv(t)
+	ctx := context.Background()
+	newPerson(e, "amy", "Amy Ash", "")
+	newPerson(e, "bob", "Bob Birch", "")
+	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", reconcileOn(map[string]any{"enabled": true, "domain": dom, "pattern": "first.last", "quotaMb": 100, "retentionDays": 30})), 200)
+	proxy.refuseLogin.Store("amy.ash@" + dom)
+	rep := runReconcile(t, e)
+	if rep.Made != 2 || !reflect.DeepEqual(rep.Problems, []mailprov.ReconcileProblem{{Address: "amy.ash@" + dom, Reason: "unconnected"}}) {
+		t.Fatalf("with one that does not connect: %+v", rep)
+	}
+	proxy.refuseLogin.Store("")
+	if rep = runReconcile(t, e); len(rep.Problems) != 0 {
+		t.Fatalf("the next run: %+v", rep)
+	}
+
+	other := "moved-" + dom
+	otherID := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": other}), 201).body["id"].(string)
+	t.Cleanup(func() { wipeDomain(t, remote, otherID) })
+	box := directoryOf(t, remote, domID)["bob.birch@"+dom]
+	var set struct {
+		NotUpdated map[string]any `json:"notUpdated"`
+	}
+	if err := remote.Call(ctx, "x:Account/set", map[string]any{"update": map[string]any{box.ID: map[string]any{"domainId": otherID}}}, &set); err != nil || len(set.NotUpdated) > 0 {
+		t.Fatalf("moving bob's mailbox: %v %v", err, set.NotUpdated)
+	}
+	if rep = runReconcile(t, e); rep.Addresses != 1 || rep.Made != 0 || rep.Refused != "" {
+		t.Fatalf("after the move: %+v", rep)
+	}
+	if rep = runReconcile(t, e); rep.Addresses+rep.Made != 0 || rep.Refused != "" {
+		t.Fatalf("the run after: %+v", rep)
 	}
 }
 

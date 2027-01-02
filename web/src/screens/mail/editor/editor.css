@@ -96,10 +96,10 @@
 /* Phones: a short row of the tools used most (bold, italic, underline,
    lists, link, picture, dictation, More), every one a full touch target,
    and the rest in a sheet from More (Toolbar.tsx MoreSheet). */
-.mail-more { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 55; padding: 10px max(12px, var(--safe-right)) calc(10px + var(--safe-bottom)) max(12px, var(--safe-left));
+.mail-tools-sheet { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 55; padding: 10px max(12px, var(--safe-right)) calc(10px + var(--safe-bottom)) max(12px, var(--safe-left));
   background: var(--surface-raised); border-top: 1px solid var(--border-dark); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28); }
-.mail-more-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.mail-more-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
+.mail-tools-sheet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mail-tools-sheet-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
 @media (max-width: 720px) {
   .mail-editor { padding: 0 16px; }
   .mail-editor-bar.compact { flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 2px 0; }

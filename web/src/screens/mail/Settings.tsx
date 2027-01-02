@@ -460,6 +460,13 @@ const FIELDS: { value: RuleField, label: string }[] = [
   { value: 'from', label: 'From' }, { value: 'to', label: 'To or Cc' }, { value: 'subject', label: 'Subject' }, { value: 'list', label: 'Mailing list' },
 ]
 
+/** The filters less this rule, found by what it says: its place may have changed in another tab. */
+function without(f: Filters, r: Rule): Filters {
+  const says = (x: Rule) => JSON.stringify([x.field, x.value, x.folderId, x.markRead])
+  const at = f.rules.findIndex((x) => says(x) === says(r))
+  return { ...f, rules: f.rules.filter((_, j) => j !== at) }
+}
+
 function RulesPanel({ acct }: { acct: string }) {
   const [filters, setFilters] = useState<Filters | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -510,7 +517,7 @@ function RulesPanel({ acct }: { acct: string }) {
               <li key={i} className="mail-set-row">
                 <span className="mail-set-text"><span className="mail-set-name">{FIELDS.find((f) => f.value === r.field)?.label} contains “{r.value}”</span>
                   <span className="muted">Move to {folderName(r)}{r.markRead ? ', mark read' : ''}</span></span>
-                <IconButton icon="trash" label="Remove rule" disabled={busy} onClick={() => void change((f) => ({ ...f, rules: f.rules.filter((_, j) => j !== i) }), 'Rule removed')} />
+                <IconButton icon="trash" label="Remove rule" disabled={busy} onClick={() => void change((f) => without(f, r), 'Rule removed')} />
               </li>
             ))}
           </ul>

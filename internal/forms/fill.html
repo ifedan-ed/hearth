@@ -51,7 +51,7 @@
 {{define "problem"}}<p class="problem" id="{{.ID}}-e"{{if not .Problem}} hidden{{end}}>{{.Problem}}</p>{{end}}
 
 {{define "question"}}<div class="card q{{if .Problem}} bad{{end}}" id="q-{{.ID}}" data-q="{{.ID}}" data-kind="{{.Kind}}"{{if .Required}} data-required{{end}}{{if .Min}} data-min="{{.Min}}"{{end}}{{if .Max}} data-max="{{.Max}}"{{end}}{{if .Pattern}} data-pattern="{{.Pattern}}"{{end}}{{if .Message}} data-message="{{.Message}}"{{end}}{{if .MaxMB}} data-max-mb="{{.MaxMB}}"{{end}}{{if .Types}} data-types="{{.Types}}"{{end}}{{if .Kept}} data-kept{{end}}>
-{{if .Group}}<fieldset aria-describedby="{{.Described}}"{{if .Required}} aria-required="true"{{end}}><legend>{{template "label" .}}</legend>
+{{if .Group}}<fieldset aria-describedby="{{.Described}}"{{if .Required}} aria-required="true"{{end}}><legend>{{template "label" .}}</legend>{{if .As}}<input type="hidden" name="{{.Name}}.as" value="{{.As}}">{{end}}
 {{if eq .Kind "grid"}}<div class="grid-wrap"><table class="grid"><thead><tr><td></td>{{range .Choices}}<th scope="col">{{.Label}}</th>{{end}}</tr></thead><tbody>
 {{range .Rows}}<tr><th scope="row" id="{{.ID}}">{{.Label}}</th>{{$row := .}}{{range .Choices}}<td><label class="cell"><input type="{{$row.Input}}" name="{{$row.Name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}><span class="offstage">{{$row.Label}}: {{.Label}}</span></label></td>{{end}}</tr>
 {{end}}</tbody></table></div>

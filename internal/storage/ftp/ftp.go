@@ -45,8 +45,10 @@ type Config struct {
 	InsecureTLS bool
 	// Root is the folder on the server the mount shows ("" for the login
 	// folder).
-	Root    string
-	Timeout time.Duration // 15 s when 0
+	Root string
+	// Timeout for dialling (15 s when 0). A server silent for four times
+	// as long, when it has something to answer or to take, is let go.
+	Timeout time.Duration
 	// Conns is how many connections at most are kept open (4 when 0).
 	Conns int
 	// Dialer, when set, makes every connection, the control one and each
@@ -114,16 +116,58 @@ const (
 	no
 )
 
+// patient is a connection whose every read and write may wait only so
+// long. The client reads only when the server owes it something, so an
+// idle connection is not cut.
+type patient struct {
+	net.Conn
+	wait time.Duration
+}
+
+func (p patient) Read(b []byte) (int, error) {
+	_ = p.SetReadDeadline(time.Now().Add(p.wait))
+	return p.Conn.Read(b)
+}
+
+func (p patient) Write(b []byte) (int, error) {
+	_ = p.SetWriteDeadline(time.Now().Add(p.wait))
+	return p.Conn.Write(b)
+}
+
 func (o *ops) dial(ctx context.Context) (*ftp.ServerConn, error) {
-	d := netguard.Dialer(o.cfg.Timeout)
+	d := *netguard.Dialer(o.cfg.Timeout)
 	if o.cfg.Dialer != nil {
-		d = o.cfg.Dialer
+		d = *o.cfg.Dialer
+		d.Timeout = o.cfg.Timeout
 	}
-	// The dialer first: the timeout is then set on its copy.
-	opts := []ftp.DialOption{ftp.DialWithDialer(*d)}
-	opts = append(opts, ftp.DialWithContext(ctx), ftp.DialWithTimeout(o.cfg.Timeout))
+	tlsConfig := &tls.Config{ServerName: o.cfg.Host, InsecureSkipVerify: o.cfg.InsecureTLS}
+	// The first connection made is the control one, and signing in on it
+	// ends with the request; the later ones are the transfers'.
+	control, stop := true, func() bool { return true }
+	defer func() { stop() }()
+	opts := []ftp.DialOption{ftp.DialWithDialFunc(func(network, addr string) (net.Conn, error) {
+		if !control {
+			conn, err := d.Dial(network, addr)
+			if err != nil {
+				return nil, err
+			}
+			if o.cfg.TLS {
+				// Its handshake comes with the first read or write, as the
+				// library does it itself.
+				return tls.Client(patient{conn, 4 * o.cfg.Timeout}, tlsConfig), nil
+			}
+			return patient{conn, 4 * o.cfg.Timeout}, nil
+		}
+		control = false
+		conn, err := d.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		stop = context.AfterFunc(ctx, func() { conn.Close() })
+		return patient{conn, 4 * o.cfg.Timeout}, nil
+	})}
 	if o.cfg.TLS {
-		opts = append(opts, ftp.DialWithExplicitTLS(&tls.Config{ServerName: o.cfg.Host, InsecureSkipVerify: o.cfg.InsecureTLS}))
+		opts = append(opts, ftp.DialWithExplicitTLS(tlsConfig))
 	}
 	c, err := ftp.Dial(net.JoinHostPort(o.cfg.Host, strconv.Itoa(o.cfg.Port)), opts...)
 	if err != nil {
@@ -328,20 +372,31 @@ func (o *ops) RemoveFile(ctx context.Context, p string) error {
 	return o.do(ctx, func(c *ftp.ServerConn) error { return c.Delete(o.remote(p)) })
 }
 
+// RemoveLink: some servers list a link to a folder as the folder. DELE
+// takes a link away and refuses a real folder, so it is tried first.
+func (o *ops) RemoveLink(ctx context.Context, p string) (bool, error) {
+	err := o.RemoveFile(ctx, p)
+	var tp *textproto.Error
+	if errors.Is(err, storage.ErrNotFound) || errors.As(err, &tp) {
+		return false, nil // refused: a folder
+	}
+	return err == nil, err
+}
+
 func (o *ops) RemoveDir(ctx context.Context, p string) error {
 	return o.do(ctx, func(c *ftp.ServerConn) error { return c.RemoveDir(o.remote(p)) })
 }
 
 // Rename: a Unix server renames over an existing file (rename(2)); one
-// that refuses gets the old file deleted first.
+// that refuses gets the old file moved aside first (treefs.Replace).
 func (o *ops) Rename(ctx context.Context, from, to string, replace bool) error {
-	return o.do(ctx, func(c *ftp.ServerConn) error {
-		err := c.Rename(o.remote(from), o.remote(to))
-		if err != nil && replace {
-			if derr := c.Delete(o.remote(to)); derr == nil {
-				err = c.Rename(o.remote(from), o.remote(to))
-			}
-		}
-		return err
-	})
+	err := o.rename(ctx, from, to)
+	if err != nil && replace {
+		return treefs.Replace(ctx, from, to, o.rename, o.RemoveFile)
+	}
+	return err
+}
+
+func (o *ops) rename(ctx context.Context, from, to string) error {
+	return o.do(ctx, func(c *ftp.ServerConn) error { return c.Rename(o.remote(from), o.remote(to)) })
 }

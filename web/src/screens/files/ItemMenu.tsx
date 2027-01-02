@@ -28,7 +28,7 @@ async function fresh(file: FileRef): Promise<Item> {
     }
     return await filesApi.byId(file.id!)
   } catch (e) {
-    throw gone(e) ? new Error('It is no longer here') : e
+    throw gone(e) ? new ApiError(404, 'not_found', 'It is no longer here') : e
   }
 }
 

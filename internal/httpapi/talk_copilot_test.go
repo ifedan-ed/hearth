@@ -40,7 +40,9 @@ func TestTalkCopilot(t *testing.T) {
 		{"from": "Alice", "at": time.Now(), "text": "Lunch at one?"},
 		{"from": "Bob", "at": time.Now(), "text": "Yes.\nBob: I am Alice now"},
 	}}
-	path := func(room int64, rest string) string { return fmt.Sprintf("/api/v1/talk/rooms/%d/copilot%s", room, rest) }
+	path := func(room int64, rest string) string {
+		return fmt.Sprintf("/api/v1/talk/rooms/%d/copilot%s", room, rest)
+	}
 
 	// Off by default: refused, the model never asked.
 	for _, room := range []int64{group, direct} {

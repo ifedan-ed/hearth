@@ -30,6 +30,13 @@ import (
 const vacationScript = "vacation"
 const vacationMark = "# hearth-vacation: "
 
+// maxSieve bounds what one ManageSieve connection sends, and so a script:
+// servers allow about a megabyte for one.
+const maxSieve = 16 << 20
+
+// sieveReader reads a connection, up to maxSieve.
+func sieveReader(r io.Reader) *bufio.Reader { return bufio.NewReader(io.LimitReader(r, maxSieve)) }
+
 // sieveSession is one signed-in ManageSieve connection.
 type sieveSession struct {
 	conn net.Conn
@@ -43,11 +50,11 @@ func (c *Conn) openSieve(ctx context.Context) (*sieveSession, error) {
 		return nil, fmt.Errorf("the ManageSieve server is not reachable: %w", err)
 	}
 	_ = raw.SetDeadline(time.Now().Add(c.cfg.Timeout))
-	ss := &sieveSession{conn: raw, r: bufio.NewReader(raw)}
+	ss := &sieveSession{conn: raw, r: sieveReader(raw)}
 	tc := c.cfg.tlsFor(s.Host)
 	if s.Security == TLS {
 		tconn := tls.Client(raw, tc)
-		ss.conn, ss.r = tconn, bufio.NewReader(tconn)
+		ss.conn, ss.r = tconn, sieveReader(tconn)
 	}
 	if _, err := ss.response(); err != nil {
 		raw.Close()
@@ -59,7 +66,7 @@ func (c *Conn) openSieve(ctx context.Context) (*sieveSession, error) {
 			return nil, err
 		}
 		tconn := tls.Client(raw, tc)
-		ss.conn, ss.r = tconn, bufio.NewReader(tconn)
+		ss.conn, ss.r = tconn, sieveReader(tconn)
 		if _, err := ss.response(); err != nil { // capabilities again
 			raw.Close()
 			return nil, err
@@ -121,21 +128,40 @@ func (s *sieveSession) response() ([]string, error) {
 		case upper == "OK" || strings.HasPrefix(upper, "OK "):
 			return lines, nil
 		case upper == "NO" || strings.HasPrefix(upper, "NO ") || strings.HasPrefix(upper, "BYE"):
+			// A reason of several lines comes as a literal (Dovecot's, for
+			// what is wrong in a script).
+			if i := strings.LastIndexByte(line, '{'); i >= 0 && strings.HasSuffix(line, "}") {
+				text, err := s.readLiteral(line[i:])
+				if err != nil {
+					return nil, err
+				}
+				line = line[:i] + text
+				if _, err := s.r.ReadString('\n'); err != nil {
+					return nil, err
+				}
+			}
 			return nil, errors.New(strings.TrimSpace(line))
 		case strings.HasPrefix(line, "{") && strings.HasSuffix(line, "}"):
-			n, err := strconv.Atoi(strings.Trim(line, "{}+"))
+			text, err := s.readLiteral(line)
 			if err != nil {
 				return nil, err
 			}
-			buf := make([]byte, n)
-			if _, err := io.ReadFull(s.r, buf); err != nil {
-				return nil, err
-			}
-			lines = append(lines, string(buf))
+			lines = append(lines, text)
 		default:
 			lines = append(lines, line)
 		}
 	}
+}
+
+// readLiteral reads the text whose length was given as {n} or {n+}.
+func (s *sieveSession) readLiteral(length string) (string, error) {
+	n, err := strconv.Atoi(strings.Trim(length, "{}+"))
+	if err != nil || n < 0 || n > maxSieve {
+		return "", errors.New("the ManageSieve server gave a length that cannot be: " + length)
+	}
+	buf := make([]byte, n)
+	_, err = io.ReadFull(s.r, buf)
+	return string(buf), err
 }
 
 func quoteSieve(s string) string {
@@ -155,10 +181,10 @@ func (s *sieveSession) list() ([]script, error) {
 	}
 	var out []script
 	for _, l := range lines {
-		if !strings.HasPrefix(l, `"`) {
+		end := strings.LastIndex(l, `"`)
+		if end < 1 || l[0] != '"' {
 			continue
 		}
-		end := strings.LastIndex(l, `"`)
 		name := strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(l[1:end])
 		out = append(out, script{name: name, active: strings.Contains(strings.ToUpper(l[end:]), "ACTIVE")})
 	}

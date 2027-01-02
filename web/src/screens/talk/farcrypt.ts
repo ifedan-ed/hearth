@@ -75,7 +75,8 @@ const done = (t: IDBTransaction) => new Promise<void>((resolve, reject) => {
 // this server's stays that.
 export async function learn(k: Kit, all: Array<{ id: number; sealing?: Sealing }>) {
   const rooms = all.flatMap(({ id, sealing }) => (sealing ? [{ id, sealing }] : []))
-  if (rooms.every((r) => k.far.get(r.id)?.me)) return
+  // Known and with its keys: a build that failed is tried again.
+  if (rooms.every((r) => k.far.get(r.id)?.me && k.far.get(r.id)?.ring)) return
   const fresh = new Map<number, Kept>()
   const t = (await k.store('kv')).transaction.db.transaction(['kv', 'roomkeys'], 'readwrite')
   const kv = t.objectStore('kv')

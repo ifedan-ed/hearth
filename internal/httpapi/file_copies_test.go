@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
+	"time"
 
 	"hearth/internal/audit"
+	"hearth/internal/config"
 	"hearth/internal/testpdf"
 )
 
@@ -92,6 +94,47 @@ func TestWatermarkOtherWays(t *testing.T) {
 	}
 	if b := get(o, pdf+"/content"); !bytes.Equal(b, now) {
 		t.Error("the owner's own attachment was changed")
+	}
+}
+
+// TestWatermarkInPhotos: under the same policy, Photos shows a picture that
+// was shared to look at with the mark, and its owner's without.
+func TestWatermarkInPhotos(t *testing.T) {
+	e := watermarkEnv(t, func(c *config.Config) {
+		c.Photos = config.Photos{Enabled: true, RateDay: 1000, RateNight: 1000}
+		c.Jobs = config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}
+	})
+	e.runJobs()
+	e.user("boss", true, "")
+	nurse := e.user("nurse", false, "user")
+	owner := e.user("owner", false, "user")
+	ward := groupID(t, e, "Ward 4")
+	for _, id := range []int64{nurse.ID, owner.ID} {
+		if err := e.app.Users.SetGroups(context.Background(), audit.Actor{Name: "test"}, id, []int64{ward}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, n, o := e.client(), e.client(), e.client()
+	must(t, admin.signin("boss", pw), 200)
+	setPolicy(t, admin, ward, map[string]any{"twoFactor": false, "graceSignins": 0, "graceDays": 0, "watermarkViews": true})
+	must(t, n.signin("nurse", pw), 200)
+	must(t, o.signin("owner", pw), 200)
+	must(t, o.putBytes("/Docs/p.png", whitePNG(t)), 200)
+	sid := num(t, must(t, o.do("POST", "/api/v1/shares", map[string]any{"path": "/Docs", "type": "user", "withId": nurse.ID, "permissions": 1}), 201).body, "id")
+	placed := must(t, n.do("POST", "/api/v1/shares/"+itoa(sid)+"/place", nil), 200).body["path"].(string)
+	waitFolder(t, n, placed, 1)
+	waitFolder(t, o, "/Docs", 1)
+	for _, tier := range []string{"grid", "preview"} {
+		at := "/api/v1/photos/" + itoa(fileID(t, o, "/Docs/p.png")) + "/tier/" + tier
+		for c, want := range map[*client]bool{n: true, o: false} {
+			res, b := c.raw("GET", at, nil, nil)
+			if res.StatusCode != 200 {
+				t.Fatalf("%s: %d %s", tier, res.StatusCode, b)
+			}
+			if got := greyPixels(t, b) > 0; got != want {
+				t.Errorf("%s: marked %v, want %v", tier, got, want)
+			}
+		}
 	}
 }
 

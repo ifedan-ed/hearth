@@ -145,7 +145,23 @@ func (s *Service) document(ctx context.Context, u files.User, id int64) (files.N
 	return n, n.Perm.Has(files.PermUpdate), nil
 }
 
-// readFile is the file's text as u reads it, with its etag.
+// lf is text with every line ended by one "\n", as the editor holds it:
+// CodeMirror counts a line end as one character, so the positions in its
+// changes fit no text that has "\r\n".
+func lf(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
+// live is a document's session, its texts with the editor's line ends
+// (one begun before readFile gave them so may still hold the file's).
+func (s *Service) live(ctx context.Context, id int64) (store.TypstLive, error) {
+	row, err := s.q.TypstLive(ctx, id)
+	row.Text, row.BaseText = lf(row.Text), lf(row.BaseText)
+	return row, err
+}
+
+// readFile is the file's text as u reads it, its line ends the editor's,
+// with its etag.
 func (s *Service) readFile(ctx context.Context, u files.User, p string) (string, string, error) {
 	r, n, err := s.files.Read(ctx, u, p, 0, -1)
 	if err != nil {
@@ -159,7 +175,7 @@ func (s *Service) readFile(ctx context.Context, u files.User, p string) (string,
 	if len(data) > MaxText {
 		return "", "", fault.New(413, "too_large", "The document is too large to edit together")
 	}
-	return string(bytes.ToValidUTF8(data, []byte("�"))), n.ETag, nil
+	return lf(string(bytes.ToValidUTF8(data, []byte("�")))), n.ETag, nil
 }
 
 func newEpoch() string {
@@ -172,11 +188,18 @@ func newEpoch() string {
 // when none is open: the server seeds it, once, so two tabs can never
 // seed it twice) and marks the editor as there.
 func (s *Service) Join(ctx context.Context, u files.User, name, session, clientID string, id int64) (Session, error) {
-	n, _, err := s.document(ctx, u, id)
+	n, canEdit, err := s.document(ctx, u, id)
 	if err != nil {
 		return Session{}, err
 	}
-	row, err := s.q.TypstLive(ctx, id)
+	if len(s.editors(ctx, id)) == 0 {
+		// Nobody is in it: what was left open (a closed tab) is written and
+		// ended, and the file as it is now is the start.
+		if err := s.Flush(ctx, u, id); err != nil {
+			s.log.WarnContext(ctx, "typst live: the last session was not written", "file", id, "err", err)
+		}
+	}
+	row, err := s.live(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		txt, etag, err := s.readFile(ctx, u, n.Path)
 		if err != nil {
@@ -185,7 +208,7 @@ func (s *Service) Join(ctx context.Context, u files.User, name, session, clientI
 		if err := s.q.StartTypstLive(ctx, store.StartTypstLiveParams{FileID: id, Epoch: newEpoch(), Text: txt, BaseEtag: etag}); err != nil {
 			return Session{}, err
 		}
-		row, err = s.q.TypstLive(ctx, id)
+		row, err = s.live(ctx, id)
 		if err != nil {
 			return Session{}, err
 		}
@@ -195,6 +218,12 @@ func (s *Service) Join(ctx context.Context, u files.User, name, session, clientI
 	eds, err := s.mark(ctx, u, name, session, clientID, id, row.Version, nil)
 	if err != nil {
 		return Session{}, err
+	}
+	if canEdit && row.Text != row.BaseText {
+		// Not in the file yet: written soon, or this editor hears why not.
+		if _, err := s.jobs.Enqueue(ctx, FlushKind, flushKey(id), flushJob{File: id, User: u.ID}, time.Now().Add(quiet)); err != nil {
+			s.log.WarnContext(ctx, "typst live: flush not scheduled", "file", id, "err", err)
+		}
 	}
 	return Session{Epoch: row.Epoch, Version: row.Version, Text: row.Text, Editors: eds}, nil
 }
@@ -229,7 +258,7 @@ func (s *Service) Push(ctx context.Context, u files.User, session, clientID stri
 		if version != row.Version {
 			return ErrBehind
 		}
-		txt := row.Text
+		txt := lf(row.Text)
 		for i, c := range changes {
 			if txt, err = Apply(txt, c); err != nil {
 				return fault.Invalid("bad_change", "The change does not fit the document")
@@ -328,17 +357,27 @@ func (s *Service) Presence(ctx context.Context, u files.User, name, session, cli
 	return s.mark(ctx, u, name, session, clientID, id, version, sel)
 }
 
-// Leave marks an editor as gone. When nobody is left, the file is
+// Leave marks an editor of u's as gone. When nobody is left, the file is
 // written now and the session ends (flush).
 func (s *Service) Leave(ctx context.Context, u files.User, clientID string, id int64) error {
-	if _, _, err := s.document(ctx, u, id); err != nil {
+	_, canEdit, err := s.document(ctx, u, id)
+	if err != nil {
 		return err
+	}
+	for _, e := range s.editors(ctx, id) {
+		if e.ClientID == clientID && e.UserID != u.ID {
+			return nil
+		}
 	}
 	if err := s.kv.Do(ctx, s.kv.B().Hdel().Key(editorsKey(id)).Field(clientID).Build()).Error(); err != nil {
 		return err
 	}
 	s.tell(ctx, id, "", "typst.presence", map[string]any{"file": id, "editors": s.editors(ctx, id)})
 	if len(s.editors(ctx, id)) == 0 {
+		if !canEdit {
+			// The waiting flush stays its editor's, whose rights write it.
+			return s.Flush(ctx, u, id)
+		}
 		_, err := s.jobs.Enqueue(ctx, FlushKind, flushKey(id), flushJob{File: id, User: u.ID}, time.Now())
 		return err
 	}
@@ -440,9 +479,10 @@ type flushJob struct {
 // when the text differs, with If-Match on the version the session read,
 // so an outside edit is never overwritten: it is merged (Merge3) and the
 // merge made a change everyone gets. With nobody left in the document,
-// the session ends after the write.
+// the session ends after the write. A write that failed is tried again for
+// about a day, and the editors are told ("typst.unsaved").
 func (s *Service) FlushJob(user func(context.Context, int64) (files.User, error)) jobs.Kind {
-	return jobs.Kind{Name: FlushKind, Handler: func(ctx context.Context, raw json.RawMessage) error {
+	return jobs.Kind{Name: FlushKind, MaxAttempts: 33, Handler: func(ctx context.Context, raw json.RawMessage) error {
 		var j flushJob
 		if err := json.Unmarshal(raw, &j); err != nil {
 			return err
@@ -451,13 +491,23 @@ func (s *Service) FlushJob(user func(context.Context, int64) (files.User, error)
 		if err != nil {
 			return err
 		}
-		return s.Flush(ctx, u, j.File)
+		if err := s.Flush(ctx, u, j.File); err != nil {
+			why := ""
+			if f, ok := fault.As(err); ok {
+				why = f.Message
+			}
+			s.tell(ctx, j.File, "", "typst.unsaved", map[string]any{"file": j.File, "message": why})
+			return err
+		}
+		return nil
 	}}
 }
 
-// Flush writes the live text to the file now (see FlushJob).
+// Flush writes the live text to the file now (see FlushJob). As someone who
+// may not change the file it writes nothing, and ends the session only when
+// nobody is in it and it holds nothing unwritten.
 func (s *Service) Flush(ctx context.Context, u files.User, id int64) error {
-	row, err := s.q.TypstLive(ctx, id)
+	row, err := s.live(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -467,11 +517,21 @@ func (s *Service) Flush(ctx context.Context, u files.User, id int64) error {
 	n, canEdit, err := s.document(ctx, u, id)
 	if err != nil {
 		if errors.Is(err, files.ErrNotFound) {
-			// The file is gone (deleted, or no longer this person's):
-			// the session ends with it.
+			if _, err := s.q.GetEntryByID(ctx, id); !errors.Is(err, pgx.ErrNoRows) {
+				// Only no longer this person's: what is unwritten waits for
+				// the next who may change it.
+				return err
+			}
+			// Deleted: the session ends with it.
 			return s.q.EndTypstLive(ctx, store.EndTypstLiveParams{FileID: id, Epoch: row.Epoch, Version: row.Version})
 		}
 		return err
+	}
+	if !canEdit {
+		if row.Text != row.BaseText || len(s.editors(ctx, id)) > 0 {
+			return nil
+		}
+		return s.q.EndTypstLive(ctx, store.EndTypstLiveParams{FileID: id, Epoch: row.Epoch, Version: row.Version})
 	}
 	cur, etag, err := s.readFile(ctx, u, n.Path)
 	if err != nil {
@@ -495,9 +555,14 @@ func (s *Service) Flush(ctx context.Context, u files.User, id int64) error {
 			}
 			txt = merged
 		}
+		// The live text now holds what the file says: if the write below
+		// fails, the next one does not merge the same change in again.
+		if err := s.q.SetTypstLiveBase(ctx, store.SetTypstLiveBaseParams{FileID: id, BaseText: cur, BaseEtag: etag}); err != nil {
+			return err
+		}
 	}
 	newEtag := etag
-	if txt != cur && canEdit {
+	if txt != cur {
 		out, _, err := s.files.Write(ctx, u, n.Path, strings.NewReader(txt), int64(len(txt)), files.WriteOptions{IfMatch: etag})
 		if err != nil {
 			if f, ok := fault.As(err); ok && f.Status == 412 {

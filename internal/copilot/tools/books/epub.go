@@ -1,11 +1,14 @@
 package books
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"unicode/utf16"
 
 	"golang.org/x/net/html"
 
+	"hearth/internal/copilot/tool"
 	"hearth/internal/reader"
 )
 
@@ -57,6 +60,10 @@ func readSectionText(h string) sectionText {
 	st := sectionText{at: map[string]int{}, raw: map[string]int{}}
 	var b strings.Builder
 	units := 0
+	// fresh: at the start of a line. gap: white space was read since the
+	// last word, one space if another follows on the line. Nothing written
+	// is ever taken back, so a chapter of any length is read once.
+	fresh, gap := true, false
 	z := html.NewTokenizer(strings.NewReader(h))
 	for {
 		switch z.Next() {
@@ -66,14 +73,16 @@ func readSectionText(h string) sectionText {
 		case html.TextToken:
 			t := string(z.Text())
 			units += len(utf16.Encode([]rune(t)))
+			if t == "" {
+				continue
+			}
+			gap = gap || white(t[0])
 			if w := strings.Join(strings.Fields(t), " "); w != "" {
-				if b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") && (t[0] == ' ' || t[0] == '\n' || t[0] == '\t') {
+				if gap && !fresh {
 					b.WriteByte(' ')
 				}
 				b.WriteString(w)
-				if last := t[len(t)-1]; last == ' ' || last == '\n' || last == '\t' {
-					b.WriteByte(' ')
-				}
+				fresh, gap = false, white(t[len(t)-1])
 			}
 		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
 			name, more := z.TagName()
@@ -85,15 +94,17 @@ func readSectionText(h string) sectionText {
 				}
 			}
 			if blockTags[string(name)] {
-				s := strings.TrimRight(b.String(), " ")
-				if s != "" && !strings.HasSuffix(s, "\n") {
-					b.Reset()
-					b.WriteString(s + "\n")
+				if !fresh {
+					b.WriteByte('\n')
 				}
+				fresh, gap = true, false
 			}
 		}
 	}
 }
+
+// white is a space, a line break or a tab.
+func white(c byte) bool { return c == ' ' || c == '\n' || c == '\t' }
 
 // blockTags end a line of the text read.
 var blockTags = map[string]bool{"p": true, "div": true, "h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true,
@@ -132,18 +143,63 @@ func under(es []entry, st sectionText, section, offset int) (entry, bool) {
 	return best, found
 }
 
-// span is an entry's text: from its start to the start of the next entry
-// of its section that starts later, or the section's end.
-func span(es []entry, st sectionText, e entry) string {
+// span is an entry's text in its section: from its start to the start of
+// the next entry that starts later there, or the section's end (open: no
+// other entry ends it, so it goes on in the next section).
+func span(es []entry, st sectionText, e entry) (text string, open bool) {
 	from, _ := st.start(e)
-	to := len(st.text)
+	to, open := len(st.text), true
 	for _, o := range es {
 		if o.Section != e.Section || o.N == e.N {
 			continue
 		}
-		if a, _ := st.start(o); a > from && a < to {
-			to = a
+		if a, _ := st.start(o); a > from {
+			to, open = min(to, a), false
 		}
 	}
-	return strings.TrimSpace(st.text[from:to])
+	return strings.TrimSpace(st.text[from:to]), open
+}
+
+// maxChapter is the most text (bytes) one contents entry is read for
+// through the files after its own; past it the result names the section to
+// go on from.
+const maxChapter = 1 << 20
+
+// chapter is an entry's whole text: a chapter kept in several files has
+// one contents entry, so what follows its own file belongs to it up to
+// where the next entry starts.
+func (v *epubView) chapter(ctx context.Context, c *tool.Call, e entry) (string, error) {
+	st, err := v.text(ctx, c, e.Section)
+	if err != nil {
+		return "", err
+	}
+	text, open := span(v.es, st, e)
+	parts, size := []string{text}, len(text)
+	for i := e.Section + 1; open && i < len(v.o.Chapters); i++ {
+		if !v.o.Chapters[i].Linear {
+			continue // beside the text: a note's or a picture's own page
+		}
+		if size > maxChapter {
+			parts = append(parts, fmt.Sprintf("(it goes on in section %d)", i+1))
+			break
+		}
+		if st, err = v.text(ctx, c, i); err != nil {
+			if ctx.Err() != nil {
+				return "", err
+			}
+			parts = append(parts, fmt.Sprintf("(section %d could not be read)", i+1))
+			continue
+		}
+		to := len(st.text)
+		for _, o := range v.es {
+			if o.Section == i {
+				a, _ := st.start(o)
+				to, open = min(to, a), false
+			}
+		}
+		if more := strings.TrimSpace(st.text[:to]); more != "" {
+			parts, size = append(parts, more), size+len(more)
+		}
+	}
+	return strings.Join(parts, "\n"), nil
 }

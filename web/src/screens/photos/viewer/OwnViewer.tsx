@@ -24,8 +24,9 @@ export function OwnViewer({ lib, index, onIndex, onClose, onChanged }: {
   index: number
   onIndex: (i: number) => void
   onClose: () => void
-  // The library changed (an action here): the timeline refreshes.
-  onChanged: () => void
+  // The library changed (an action here): the timeline refreshes, and
+  // shows the copy made of this photo, if one was.
+  onChanged: (copy?: number) => void
 }) {
   const [editing, setEditing] = useState<Item | null>(null)
   const pendingEdit = useRef(0)
@@ -54,7 +55,7 @@ export function OwnViewer({ lib, index, onIndex, onClose, onChanged }: {
   const mark = async (id: number, action: Mark, note: string, undo: Mark) => {
     try {
       await photosApi.act([id], action)
-      toast(note, { label: 'Undo', run: () => void photosApi.act([id], undo).then(onChanged, () => toast('That did not work')) })
+      toast(note, { label: 'Undo', run: () => void photosApi.act([id], undo).then(() => onChanged(), () => toast('That did not work')) })
       onChanged()
       onClose()
     } catch (e) {
@@ -116,7 +117,7 @@ export function OwnViewer({ lib, index, onIndex, onClose, onChanged }: {
       {editing && (
         <Suspense fallback={null}>
           <Editor item={editing} writable={can(editing, P.update)} onClose={() => setEditing(null)}
-            onSaved={() => { setEditing(null); onChanged() }} />
+            onSaved={(it) => { setEditing(null); onChanged(it.id === editing.id ? 0 : it.id) }} />
         </Suspense>
       )}
     </Viewer>

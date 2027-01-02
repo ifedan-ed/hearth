@@ -16,6 +16,8 @@ func TestTagsInFrontMatter(t *testing.T) {
 		{"after Hearth's keys", "---\ncreated: 2026-01-02T03:04:05Z\naliases: [x]\n---\nA\n", "---\ncreated: 2026-01-02T03:04:05Z\ntags: [home, area/topic]\naliases: [x]\n---\nA\n", []string{"home", "area/topic"}},
 		{"a list on its line", "---\ntags: [a, \"b c\"] # mine\nother: 1\n---\nA\n", "---\ntags: [a]\nother: 1\n---\nA\n", []string{"a"}},
 		{"a list below", "---\ntags:\n  - a\n  - b\nother: 1\n---\nA\n", "---\ntags:\n  - a\n  - c\nother: 1\n---\nA\n", []string{"a", "c"}},
+		{"a list over lines", "---\ntags: [asthma,\n  wheeze]\nother: 1\n---\nA\n", "---\ntags: [asthma, wheeze, fever]\nother: 1\n---\nA\n", []string{"asthma", "wheeze", "fever"}},
+		{"a list on the next line", "---\ntags:\n  [a, b]\n---\nA\n", "---\ntags:\n  [a, b]\n---\nA\n", []string{"a", "b"}},
 		{"line ends kept", "---\r\ntags: a\r\n---\r\nA\r\n", "---\r\ntags: [a, b]\r\n---\r\nA\r\n", []string{"a", "b"}},
 		{"none left", "---\ntags: [a]\nother: 1\n---\nA\n", "---\nother: 1\n---\nA\n", []string{}},
 		{"the same list", "---\ntags:   [a,b]\n---\nA\n", "---\ntags:   [a,b]\n---\nA\n", []string{"a", "b"}},

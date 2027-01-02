@@ -25,9 +25,9 @@ func readBibTeX(in *input, b *builder) error {
 		for i := range raw.fields {
 			raw.fields[i].val = b.text(raw.rec, raw.fields[i].tag, raw.fields[i].val)
 		}
-		return b.add(raw.rec, bibEntry(raw))
+		return b.add(raw.rec, bibEntry(b, raw))
 	})
-	inheritCrossrefs(b.entries)
+	inheritCrossrefs(b)
 	return err
 }
 
@@ -37,9 +37,10 @@ type bibReader struct {
 	typ                   string
 	year, month, day, sub string
 	eprint, eprintType    string
+	others                bool // a list of names ended in "and others"
 }
 
-func bibEntry(raw bibRaw) Entry {
+func bibEntry(b *builder, raw bibRaw) Entry {
 	r := &bibReader{typ: raw.typ}
 	r.e.Key, r.e.Item.ID = raw.key, raw.key
 	t, known := bibToCSL[raw.typ]
@@ -56,6 +57,9 @@ func bibEntry(raw bibRaw) Entry {
 	r.e.Item.Type = t
 	for _, f := range raw.fields {
 		r.field(f.tag, f.val)
+	}
+	if r.others {
+		b.problem(raw.rec, "the file cuts its list of names short (\"and others\")")
 	}
 	r.finish()
 	return r.e
@@ -229,10 +233,16 @@ func (r *bibReader) field(name, raw string) {
 	}
 }
 
+// names reads a list of names. A last "others" is BibTeX's "et al.", not
+// somebody's name; in braces it would be one.
 func (r *bibReader) names(v, raw string) {
-	for _, s := range splitBibNames(raw) {
+	list := splitBibNames(raw)
+	if n := len(list) - 1; n > 0 && list[n] == "others" {
+		r.others, list = true, list[:n]
+	}
+	for _, s := range list {
 		if n := parseNameBibTeX(s); n != (csl.Name{}) {
-			addName(&r.e.Item, v, n)
+			addName(&r.e, v, n)
 		}
 	}
 }
@@ -389,11 +399,16 @@ func unescapeFile(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
+// inherited are the text variables a record takes from its parent.
+var inherited = []string{"publisher", "publisher-place", "volume", "collection-title", "collection-number", "ISBN", "edition", "language", "event-title", "event-place"}
+
 // inheritCrossrefs fills what a record leaves empty from the record its
 // crossref field names (BibTeX's and BibLaTeX's inheritance): the
 // parent's title becomes the child's container, and editors, publisher,
-// place, date, volume, series and ISBN carry over.
-func inheritCrossrefs(entries []Entry) {
+// place, date, volume, series and ISBN carry over. Any number of records
+// may name one parent, so what they take counts as repeated text.
+func inheritCrossrefs(b *builder) {
+	entries := b.entries
 	byKey := map[string]int{}
 	for i := range entries {
 		if k := entries[i].Key; k != "" {
@@ -409,13 +424,23 @@ func inheritCrossrefs(entries []Entry) {
 			continue
 		}
 		c, p := &entries[i].Item, &entries[pi].Item
+		size := len(p.ContainerTitle) + len(p.Title)
+		for _, n := range p.Editor {
+			size += 16 + len(n.Family) + len(n.Given) + len(n.Literal)
+		}
+		for _, v := range inherited {
+			size += len(getText(p, v))
+		}
+		if !b.repeat(size) {
+			return
+		}
 		if c.ContainerTitle == "" {
 			c.ContainerTitle = firstNonEmpty(p.ContainerTitle, p.Title)
 		}
 		if len(c.Editor) == 0 {
 			c.Editor = p.Editor
 		}
-		for _, v := range []string{"publisher", "publisher-place", "volume", "collection-title", "collection-number", "ISBN", "edition", "language", "event-title", "event-place"} {
+		for _, v := range inherited {
 			setTextOnce(c, v, getText(p, v))
 		}
 		if c.Issued == nil {

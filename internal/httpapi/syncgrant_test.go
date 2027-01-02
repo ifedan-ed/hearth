@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"hearth/internal/audit"
 	"hearth/internal/auth"
 	"hearth/internal/config"
+	"hearth/internal/fault"
 )
 
 // startBrowserGrant starts a grant approved in the browser (3.1): its id
@@ -300,6 +302,53 @@ func TestCBrowserLimit(t *testing.T) {
 	for _, name := range []string{"Laptop\u202Ewolla", "Lap\u200Btop", "Lap\u2028top"} {
 		must(t, (&syncClient{e: e}).do("POST", "/api/v1/sync/device/grants",
 			map[string]string{"name": name, "platform": "linux", "client": "x", "challenge": ch, "approval": "browser"}), 422)
+	}
+}
+
+// TestCNetworkLimit (3.1): open grants are counted for a whole network, an
+// IPv6 subscriber's /64 whichever of its addresses asks, a told refusal
+// gives its place back to that network, and how many begin in a minute is
+// bounded for everybody together.
+func TestCNetworkLimit(t *testing.T) {
+	e := newEnv(t)
+	dan := e.user("dan", false, "user")
+	start := func(ip string) (id, verifier string, err error) {
+		v, ch := verifierPair()
+		g, err := e.app.Auth.StartGrant(t.Context(), auth.Client{IP: netip.MustParseAddr(ip)},
+			auth.GrantRequest{Name: "Laptop", Platform: "linux", Client: "x", Challenge: ch})
+		return g.ID, v, err
+	}
+	held := func(err error) bool {
+		f, ok := fault.As(err)
+		return ok && f.Status == 429 && f.RetryAfter > 0
+	}
+	first, verifier, err := start("2001:db8:1:2::1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"2001:db8:1:2::2", "2001:db8:1:2:1::3", "2001:db8:1:2:2::4", "2001:db8:1:2:ffff::5"} {
+		if _, _, err := start(ip); err != nil {
+			t.Fatalf("%s: %v", ip, err)
+		}
+	}
+	if _, _, err := start("2001:db8:1:2:abcd::6"); !held(err) {
+		t.Fatalf("a sixth open grant from one network: %v", err)
+	}
+	if _, _, err := start("2001:db8:1:3::1"); err != nil {
+		t.Fatalf("another network: %v", err)
+	}
+	if _, err := e.app.Auth.DecideGrant(t.Context(), first, dan.ID, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Auth.CollectToken(t.Context(), first, verifier); !errors.Is(err, auth.ErrGrantDenied) {
+		t.Fatalf("the cancelled grant's poll: %v", err)
+	}
+	if _, _, err := start("2001:db8:1:2:abcd::6"); err != nil {
+		t.Fatalf("after one was cancelled and told: %v", err)
+	}
+	spend(t, e, "sync-grant-all", 1000)
+	if _, _, err := start("192.0.2.9"); !held(err) {
+		t.Fatalf("past the overall share: %v", err)
 	}
 }
 

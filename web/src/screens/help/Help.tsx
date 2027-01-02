@@ -64,6 +64,7 @@ export default function Help({ boot, path }: ScreenProps) {
   const here = place(path, admin)
   const readable = useMemo(() => parts.filter((p) => p.id !== 'admin' || admin), [admin])
   const [page, setPage] = useState<HelpPage | null | undefined>(undefined)
+  const [failed, setFailed] = useState(false)
   const [q, setQ] = useState('')
   const key = `${here.part}/${here.slug}`
   const searching = !!q.trim()
@@ -78,9 +79,14 @@ export default function Help({ boot, path }: ScreenProps) {
     let live = true
     setQ('')
     setPage(undefined)
+    setFailed(false)
     loadPage(here.part, here.slug).then((p) => {
       if (live) setPage(p)
-    }, () => live && setPage(null))
+    }, () => {
+      if (!live) return
+      setFailed(true)
+      setPage(null)
+    })
     return () => {
       live = false
     }
@@ -138,7 +144,7 @@ export default function Help({ boot, path }: ScreenProps) {
         {path.startsWith('/help/admin') && !admin && !searching ? <NoAccess what="admin" />
           : searching ? <Results q={q} parts={readable.map((p) => p.id)} picked={picked} />
           : page === undefined ? <Loading />
-          : page === null ? <Empty icon="info" text="This page is not in the manual" />
+          : page === null ? <Empty icon="info" text={failed ? 'This page could not be loaded' : 'This page is not in the manual'} />
           : <article className="help-doc" key={key}><Markdown text={body} {...options} /></article>}
       </div>
     </AppFrame>
@@ -150,17 +156,17 @@ type Hit = HelpSection & { part: string; score: number }
 // Results searches the parts a person may read: every word must be in a
 // section; a word in its heading or its page's title counts for more.
 function Results({ q, parts: ids, picked }: { q: string; parts: string[]; picked: (e: MouseEvent) => void }) {
-  const [index, setIndex] = useState<(HelpSection & { part: string })[] | null>(null)
+  const [index, setIndex] = useState<(HelpSection & { part: string })[] | 'failed' | null>(null)
   useEffect(() => {
     let live = true
-    Promise.all(ids.map((id) => loadSearch(id).then((s) => s.map((x) => ({ ...x, part: id }))))).then((all) => live && setIndex(all.flat()), () => live && setIndex([]))
+    Promise.all(ids.map((id) => loadSearch(id).then((s) => s.map((x) => ({ ...x, part: id }))))).then((all) => live && setIndex(all.flat()), () => live && setIndex('failed'))
     return () => {
       live = false
     }
   }, [ids.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   const hits = useMemo(() => {
-    if (!index) return []
+    if (!index || index === 'failed') return []
     const out: Hit[] = []
     for (const s of index) {
       const head = (s.heading + ' ' + s.page).toLowerCase()
@@ -179,6 +185,7 @@ function Results({ q, parts: ids, picked }: { q: string; parts: string[]; picked
     return out.sort((a, b) => b.score - a.score).slice(0, 40)
   }, [index, words.join(' ')]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!index) return <Loading />
+  if (index === 'failed') return <Empty icon="info" text="The search could not be loaded" />
   if (!hits.length) return <Empty icon="search" text="No results" />
   return (
     <ul className="list help-results" aria-label="Results">

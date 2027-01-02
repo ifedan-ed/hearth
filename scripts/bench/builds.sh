@@ -22,8 +22,12 @@ work=${BENCH_BUILDS_DIR:-/srv/hearth-bench/builds}
 pg=hearth-bench-builds-pg kv=hearth-bench-builds-kv
 
 down() {
+  local pid
   for side in a b; do
-    [ -f "$work/$side.pid" ] && kill -TERM "$(cat "$work/$side.pid")" 2>/dev/null || true
+    pid=$(cat "$work/$side.pid" 2>/dev/null) || continue
+    # Only while the number is still this build's server: after a restart
+    # of the machine it can be anybody's.
+    [ "/proc/$pid/exe" -ef "$work/$side/hearth" ] && kill -TERM "$pid" || true
   done
   sleep 1
   docker rm -f $pg $kv >/dev/null 2>&1 || true

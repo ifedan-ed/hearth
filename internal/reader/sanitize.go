@@ -1,12 +1,13 @@
 package reader
 
 import (
-	"encoding/xml"
+	"bytes"
 	"fmt"
-	"html"
 	"net/url"
 	"path"
 	"strings"
+
+	"golang.org/x/net/html"
 )
 
 // A chapter is shown as plain, safe HTML that Hearth styles itself: the
@@ -48,6 +49,12 @@ var dropped = map[string]bool{
 // voids are written without a closing tag.
 var voids = map[string]bool{"br": true, "hr": true, "img": true, "wbr": true, "col": true}
 
+// empty are the elements that hold nothing and may come without a closing
+// tag.
+var empty = map[string]bool{"br": true, "hr": true, "img": true, "wbr": true, "col": true, "area": true, "base": true,
+	"basefont": true, "embed": true, "frame": true, "input": true, "isindex": true, "link": true, "meta": true, "param": true,
+	"source": true, "track": true}
+
 // IDPrefix is put before every id from the book, so a book's ids never
 // clash with the page's own; links to them use the same prefix.
 const IDPrefix = "r-"
@@ -63,7 +70,7 @@ func (b *Book) Chapter(i int, resourceURL func(path string) string) (string, err
 	if err != nil {
 		return "", err
 	}
-	s := &sanitizer{book: b, base: ch.Path, chapter: i, resourceURL: resourceURL}
+	s := &sanitizer{book: b, base: ch.Path, chapter: i, resourceURL: resourceURL, open: map[string]int{}}
 	return s.run(data), nil
 }
 
@@ -74,9 +81,10 @@ type sanitizer struct {
 	resourceURL func(string) string
 
 	out strings.Builder
-	// stack is what each open element became: the tag written ("" when
-	// unwrapped), or drop for one being left out.
-	stack []string
+	// stack is the open elements, and open how many of each name are in
+	// it.
+	stack []element
+	open  map[string]int
 	// dropping counts open dropped elements; while above zero nothing is
 	// written.
 	dropping int
@@ -86,135 +94,123 @@ type sanitizer struct {
 	svg int
 }
 
+// element is an open element of the book, and what it became: the tag
+// written ("" when unwrapped), or drop for one being left out.
+type element struct{ name, became string }
+
 const drop = "\x00drop"
 
+func (s *sanitizer) push(name, became string) {
+	s.stack = append(s.stack, element{name, became})
+	s.open[name]++
+}
+
 func (s *sanitizer) run(data []byte) string {
-	d := newDecoder(data)
-	// A content document without <body> (a fragment) is all body.
-	sawBody := false
-	for {
-		tok, err := d.Token()
-		if err != nil {
-			break
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			name := strings.ToLower(t.Name.Local)
-			if name == "body" {
-				sawBody, s.inBody = true, true
-				s.stack = append(s.stack, "")
-				continue
-			}
-			if name == "html" {
-				s.stack = append(s.stack, "")
-				continue
-			}
-			s.start(name, t)
-		case xml.EndElement:
-			s.end()
-		case xml.CharData:
-			if s.writing() && s.svg == 0 {
-				s.out.WriteString(html.EscapeString(string(t)))
-			}
-		}
-	}
-	if !sawBody && s.out.Len() == 0 {
-		// Nothing was written because the document had no body tag; read
-		// it again as a fragment.
-		s2 := &sanitizer{book: s.book, base: s.base, chapter: s.chapter, resourceURL: s.resourceURL, inBody: true}
-		return s2.fragment(data)
-	}
-	// Close whatever a broken document left open.
-	for len(s.stack) > 0 {
-		s.end()
+	if sawBody := s.walk(data); !sawBody && s.out.Len() == 0 {
+		// A content document without <body> (a fragment) is all body.
+		s.inBody = true
+		s.walk(data)
 	}
 	return s.out.String()
 }
 
-// fragment sanitises a document that has no body element.
-func (s *sanitizer) fragment(data []byte) string {
-	d := newDecoder(data)
+// walk reads a chapter through, as HTML: books carry HTML entities, tags
+// left open or closed twice, a bare "<" in the text, and none of that may
+// end the chapter. It says whether the document had a body.
+func (s *sanitizer) walk(data []byte) (sawBody bool) {
+	z := html.NewTokenizer(bytes.NewReader(toUTF8(data)))
+	z.AllowCDATA(true)
 	for {
-		tok, err := d.Token()
-		if err != nil {
-			break
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			name := strings.ToLower(t.Name.Local)
-			if name == "html" {
-				s.stack = append(s.stack, "")
-				continue
+		switch z.Next() {
+		case html.ErrorToken: // the end: the bytes are in memory
+			// Close whatever a broken document left open.
+			for len(s.stack) > 0 {
+				s.end()
 			}
-			s.start(name, t)
-		case xml.EndElement:
-			s.end()
-		case xml.CharData:
+			return sawBody
+		case html.TextToken:
 			if s.writing() && s.svg == 0 {
-				s.out.WriteString(html.EscapeString(string(t)))
+				s.out.WriteString(html.EscapeString(string(z.Text())))
 			}
+		case html.StartTagToken, html.SelfClosingTagToken:
+			t := z.Token()
+			name := local(t.Data)
+			closed := t.Type == html.SelfClosingTagToken
+			// XHTML's <title/> is whole; HTML would take all that follows
+			// it for its text.
+			if closed || name != "script" && name != "style" {
+				z.NextIsNotRawText()
+			}
+			switch name {
+			case "body":
+				sawBody, s.inBody = true, true
+				s.push(name, "")
+			case "html":
+				s.push(name, "")
+			default:
+				s.start(name, t)
+			}
+			if closed || empty[name] {
+				s.end()
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			s.close(local(string(name)))
 		}
 	}
-	for len(s.stack) > 0 {
-		s.end()
-	}
-	return s.out.String()
 }
 
 // writing is whether text and tags go out now: inside the body and not
 // inside something dropped.
 func (s *sanitizer) writing() bool { return s.inBody && s.dropping == 0 }
 
-func (s *sanitizer) start(name string, t xml.StartElement) {
+func (s *sanitizer) start(name string, t html.Token) {
 	switch {
 	case !s.writing() || dropped[name]:
 		s.dropping++
-		s.stack = append(s.stack, drop)
+		s.push(name, drop)
 		return
 	case name == "svg":
 		s.svg++
-		s.stack = append(s.stack, "svg")
+		s.push(name, "svg")
 		return
 	case s.svg > 0:
 		// Inside an svg: a cover is often <svg><image xlink:href=.../></svg>;
 		// that becomes a plain picture, the rest of the drawing is left out.
 		if name == "image" {
-			if src := s.picture(attr(t, "href")); src != "" {
+			if src := s.picture(htmlAttr(t, "href")); src != "" {
 				fmt.Fprintf(&s.out, `<img src="%s" alt="">`, html.EscapeString(src))
 			}
 		}
-		s.stack = append(s.stack, "")
+		s.push(name, "")
 		return
 	}
 	extra, ok := allowed[name]
 	if !ok {
-		s.stack = append(s.stack, "")
+		s.push(name, "")
 		return
 	}
 	var attrs strings.Builder
 	for _, a := range t.Attr {
-		key := strings.ToLower(a.Name.Local)
-		if a.Name.Space == "xml" && key == "lang" {
-			key = "lang"
-		}
+		key := local(a.Key) // xml:lang is lang
 		switch {
 		case key == "id":
-			if v := htmlID(a.Value); v != "" {
+			if v := htmlID(a.Val); v != "" {
 				fmt.Fprintf(&attrs, ` id="%s"`, html.EscapeString(v))
 			}
 		case key == "lang" || key == "title":
-			fmt.Fprintf(&attrs, ` %s="%s"`, key, html.EscapeString(a.Value))
-		case key == "dir" && (a.Value == "ltr" || a.Value == "rtl" || a.Value == "auto"):
-			fmt.Fprintf(&attrs, ` dir="%s"`, a.Value)
+			fmt.Fprintf(&attrs, ` %s="%s"`, key, html.EscapeString(a.Val))
+		case key == "dir" && (a.Val == "ltr" || a.Val == "rtl" || a.Val == "auto"):
+			fmt.Fprintf(&attrs, ` dir="%s"`, a.Val)
 		case key == "href" && name == "a":
-			attrs.WriteString(s.link(a.Value))
+			attrs.WriteString(s.link(a.Val))
 		case key == "src" && name == "img":
-			src := s.picture(a.Value)
+			src := s.picture(a.Val)
 			if src == "" {
 				// A picture from another site is not fetched: its words
 				// stand in for it.
-				alt := attr(t, "alt")
-				s.stack = append(s.stack, "")
+				alt := htmlAttr(t, "alt")
+				s.push(name, "")
 				if alt != "" {
 					s.out.WriteString(html.EscapeString("[" + alt + "]"))
 				}
@@ -222,35 +218,59 @@ func (s *sanitizer) start(name string, t xml.StartElement) {
 			}
 			fmt.Fprintf(&attrs, ` src="%s"`, html.EscapeString(src))
 		case contains(extra, key) && key != "href" && key != "src":
-			if numeric(key) && !isNumber(a.Value) {
+			if numeric(key) && !isNumber(a.Val) {
 				continue
 			}
-			fmt.Fprintf(&attrs, ` %s="%s"`, key, html.EscapeString(a.Value))
+			fmt.Fprintf(&attrs, ` %s="%s"`, key, html.EscapeString(a.Val))
 		}
 	}
 	fmt.Fprintf(&s.out, "<%s%s>", name, attrs.String())
 	if voids[name] {
-		s.stack = append(s.stack, "\x00void")
+		s.push(name, "")
 		return
 	}
-	s.stack = append(s.stack, name)
+	s.push(name, name)
 }
 
+// end closes the innermost open element.
 func (s *sanitizer) end() {
-	if len(s.stack) == 0 {
-		return
-	}
 	top := s.stack[len(s.stack)-1]
 	s.stack = s.stack[:len(s.stack)-1]
-	switch top {
+	s.open[top.name]--
+	switch top.became {
 	case drop:
 		s.dropping--
 	case "svg":
 		s.svg--
-	case "", "\x00void":
+	case "":
 	default:
-		fmt.Fprintf(&s.out, "</%s>", top)
+		fmt.Fprintf(&s.out, "</%s>", top.became)
 	}
+}
+
+// close ends the innermost element of a name, with what was left open
+// inside it; a closing tag that closes nothing is passed over.
+func (s *sanitizer) close(name string) {
+	if s.open[name] == 0 {
+		return
+	}
+	for last := ""; last != name; {
+		last = s.stack[len(s.stack)-1].name
+		s.end()
+	}
+}
+
+// local is a tag's or attribute's name without its prefix (xlink:href).
+func local(name string) string { return name[strings.LastIndexByte(name, ':')+1:] }
+
+// htmlAttr is a tag's attribute by its local name.
+func htmlAttr(t html.Token, name string) string {
+	for _, a := range t.Attr {
+		if local(a.Key) == name {
+			return a.Val
+		}
+	}
+	return ""
 }
 
 // link rewrites an anchor's target. A place in the book becomes a link

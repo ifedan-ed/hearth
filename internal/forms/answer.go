@@ -318,21 +318,7 @@ func (b *Body) CheckAnswers(ans Answers, ups map[string]Upload, keptFiles map[st
 			ans[id] = v
 		}
 	}
-	// A file already sent with the answer being changed is an answer for
-	// the rules, as on the page (fill.js reads it as given).
-	asked := ans
-	if len(keptFiles) > 0 {
-		asked = make(Answers, len(ans)+len(keptFiles))
-		for id, v := range ans {
-			asked[id] = v
-		}
-		for id, kept := range keptFiles {
-			if kept && asked[id].Empty() {
-				asked[id] = Value{Text: "kept"}
-			}
-		}
-	}
-	shown := b.Shown(asked)
+	shown := b.Shown(withFiles(ans, keptFiles))
 	probs := Problems{}
 	for _, q := range b.Questions() {
 		if !shown[q.ID] {
@@ -363,6 +349,24 @@ func (b *Body) CheckAnswers(ans Answers, ups map[string]Upload, keptFiles map[st
 		}
 	}
 	return shown, probs
+}
+
+// withFiles is the answers with each file already sent as one: a file is
+// an answer for the rules, as on the page (fill.js reads it as given).
+func withFiles(ans Answers, kept map[string]bool) Answers {
+	if len(kept) == 0 {
+		return ans
+	}
+	out := make(Answers, len(ans)+len(kept))
+	for id, v := range ans {
+		out[id] = v
+	}
+	for id, has := range kept {
+		if has && out[id].Empty() {
+			out[id] = Value{Text: "kept"}
+		}
+	}
+	return out
 }
 
 // checkValue is what is wrong with an answer given to q ("" for nothing).
@@ -731,19 +735,11 @@ func (s *Service) store(ctx context.Context, e entry, ups map[string]Upload, sho
 		if !ok || !shown[q.ID] {
 			continue
 		}
-		name := fileName(up.Name)
-		free, err := s.d.Files.FreeName(ctx, u, dir, name)
-		if err != nil {
-			s.unstore(ctx, e, written)
-			return nil, nil, err
+		n, err := s.storeOne(ctx, u, dir, up)
+		if errors.Is(err, files.ErrPrecondition) {
+			// Someone else's file took the free name meanwhile.
+			n, err = s.storeOne(ctx, u, dir, up)
 		}
-		fh, err := os.Open(up.Path)
-		if err != nil {
-			s.unstore(ctx, e, written)
-			return nil, nil, err
-		}
-		n, _, err := s.d.Files.Write(ctx, u, path.Join(dir, free), fh, up.Size, files.WriteOptions{IfNoneMatch: "*"})
-		fh.Close()
 		if err != nil {
 			s.unstore(ctx, e, written)
 			return nil, nil, err
@@ -754,17 +750,34 @@ func (s *Service) store(ctx context.Context, e entry, ups map[string]Upload, sho
 	return urls, written, nil
 }
 
+// storeOne writes one file sent into dir, under a name that is free there.
+func (s *Service) storeOne(ctx context.Context, u files.User, dir string, up Upload) (files.Node, error) {
+	free, err := s.d.Files.FreeName(ctx, u, dir, fileName(up.Name))
+	if err != nil {
+		return files.Node{}, err
+	}
+	fh, err := os.Open(up.Path)
+	if err != nil {
+		return files.Node{}, err
+	}
+	defer fh.Close()
+	n, _, err := s.d.Files.Write(ctx, u, path.Join(dir, free), fh, up.Size, files.WriteOptions{IfNoneMatch: "*"})
+	return n, err
+}
+
 // unstore takes back files written for an answer that was then refused.
 func (s *Service) unstore(ctx context.Context, e entry, written []string) {
 	if len(written) == 0 {
 		return
 	}
+	// Also when whoever sent them has gone, which may be why.
+	ctx = context.WithoutCancel(ctx)
 	u, err := s.ownerFiles(ctx, e)
 	if err != nil {
 		return
 	}
 	for _, p := range written {
-		if err := s.d.Files.Delete(context.WithoutCancel(ctx), u, p, nil); err != nil {
+		if err := s.d.Files.Delete(ctx, u, p, nil); err != nil {
 			s.d.Log.WarnContext(ctx, "forms: an upload of a refused answer left", "form", e.f.ID, "err", err)
 		}
 	}

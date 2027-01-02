@@ -19,7 +19,7 @@ export default function Info({ d, video, link, rows, onClose }: { d: Facts; vide
       </header>
       <dl>
         <Row icon="calendar" label={longWhen(d)} sub={zone(d)} />
-        <Row icon={video ? 'video' : 'image'} label={d.name} sub={[size(d.size), d.width && d.height ? `${d.width} × ${d.height}` : '', video ? clock(d.durationMs) : ''].filter(Boolean).join(' · ')}
+        <Row icon={video ? 'video' : 'image'} label={d.name} sub={[size(d.size), d.width && d.height ? `${d.width} × ${d.height}` : '', video && d.durationMs ? clock(d.durationMs) : ''].filter(Boolean).join(' · ')}
           link={link} />
         {rows}
         {(d.cameraMake || d.cameraModel) && <Row icon="camera" label={[d.cameraMake, d.cameraModel].filter(Boolean).join(' ')} sub={[d.lens, exposure(d.exif)].filter(Boolean).join(' · ')} />}

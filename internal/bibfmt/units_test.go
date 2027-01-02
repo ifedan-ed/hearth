@@ -54,6 +54,8 @@ func TestNames(t *testing.T) {
 		`P\"{a}ckert, M.`:             {Family: "Päckert", Given: "M."},
 		"Milton {Abramowitz}":         {Given: "Milton", Family: "Abramowitz"},
 		`{\'E}mile Zola`:              {Given: "Émile", Family: "Zola"},
+		"~":                           {},
+		"}":                           {},
 	} {
 		if got := parseNameBibTeX(in); got != out {
 			t.Errorf("parseNameBibTeX(%q) = %+v", in, got)

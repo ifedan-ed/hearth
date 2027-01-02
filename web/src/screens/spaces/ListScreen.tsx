@@ -21,6 +21,7 @@ import { columnKinds } from '../tables/tapi'
 import { can, listHref, spaceHref, type Approval, type Column, type FormView, type Item, type ItemVersion, type ListInfo, type ListPage } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import { SignOffDialog } from './signoff'
+import { Waiting } from '../../ui/waiting'
 import { NotNow, refused, steady } from './steady'
 import './list.css'
 
@@ -62,6 +63,8 @@ export default function ListScreen({ ctx, listId, item }: { ctx: SpaceCtx; listI
     navigate(listHref(space.slug, listId) + (id ? `?item=${id}` : ''), true)
   }
   const changed = () => {
+    // The columns may be other ones now: the page's own, read again.
+    setColumns(null)
     void load()
     setRefresh((n) => n + 1)
     void ctx.reloadContents()
@@ -102,21 +105,27 @@ function ItemSidebar({ ctx, list, columns, id, names, lookupItems, onClose, onCh
 }) {
   const base = `/spaces/${ctx.space.id}/lists/${list.id}/items/${id}`
   const [it, setIt] = useState<Item | null>(null)
-  const [missing, setMissing] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const missing = refused(error)
   const [tab, setTab] = useState('details')
   const [perms, setPerms] = useState(false)
   const reload = useCallback(async () => {
     try {
       setIt(await api<Item>('GET', base))
-    } catch {
-      setMissing(true)
+      setError(null)
+    } catch (e) {
+      setError(e)
     }
   }, [base])
   useEffect(() => {
     void reload()
   }, [reload])
+  const full = can(list.level, 'full')
   const save = useAction(async (changed: Record<string, unknown>) => {
-    if (!it || Object.keys(changed).length === 0) return
+    // Saved as it is, an item not submitted is sent for approval, and a
+    // waiting one is approved by an owner.
+    const settles = it?.approval === 'draft' || (it?.approval === 'pending' && full)
+    if (!it || (Object.keys(changed).length === 0 && !settles)) return
     setIt(await api<Item>('PATCH', base, { version: it.version, data: changed }))
     toast('Saved')
     onChanged()
@@ -127,13 +136,12 @@ function ItemSidebar({ ctx, list, columns, id, names, lookupItems, onClose, onCh
     onChanged()
     onClose()
   })
-  const full = can(list.level, 'full')
   const title = it ? (typeof it.data.title === 'string' && it.data.title) || `#${it.id}` : missing ? 'Item' : '…'
   const conflict = save.error instanceof ApiError && save.error.status === 409
   const person = (n?: number) => (n ? names.people[String(n)] ?? '' : '')
   const calculated = columns.filter((c) => c.kind === 'calculated')
   return (
-    <AppSidebar label="Item" title={title} subtitle={it ? `Modified ${when.format(new Date(it.modified))}${it.modifiedBy ? ` by ${person(it.modifiedBy)}` : ''}` : undefined}
+    <AppSidebar label="Item" title={title} subtitle={it ? `Modified ${when.format(new Date(it.modified))}${person(it.modifiedBy) ? ` by ${person(it.modifiedBy)}` : ''}` : undefined}
       onClose={onClose} tab={tab} onTab={setTab}
       tabs={[{ id: 'details', label: 'Details', icon: 'info' }, { id: 'versions', label: 'Versions', icon: 'history' }, { id: 'approvals', label: 'Approvals', icon: 'approve' }]}
       actions={it && (
@@ -142,13 +150,13 @@ function ItemSidebar({ ctx, list, columns, id, names, lookupItems, onClose, onCh
           {it.canEdit && <IconButton icon="trash" label="Delete item" onClick={() => void del.run()} />}
         </>
       )}>
-      {missing ? <Empty icon="table" text="This item does not exist or is not shared with you" /> : !it ? <Loading /> : (
+      {missing ? <Empty icon="table" text="This item does not exist or is not shared with you" /> : !it ? <Waiting error={error} retry={reload} /> : (
         <>
           {tab === 'details' && (
             <div className="stack">
-              {it.approval && it.approval !== 'approved' && <div><Badge tone="warn">{it.approval === 'pending' ? 'Waiting for approval' : 'Rejected'}</Badge></div>}
+              {it.approval && it.approval !== 'approved' && <div><Badge tone="warn">{{ pending: 'Waiting for approval', rejected: 'Rejected', draft: 'Not submitted' }[it.approval]}</Badge></div>}
               {it.canEdit ? (
-                <ValuesForm columns={columns} values={it.data} names={names} lookupItems={lookupItems} submitLabel="Save"
+                <ValuesForm columns={columns} values={it.data} names={names} lookupItems={lookupItems} submitLabel={it.approval === 'draft' && !full ? 'Submit for approval' : 'Save'}
                   busy={save.busy} error={conflict ? undefined : save.error} onSubmit={(d) => void save.run(d)} />
               ) : <Props columns={columns.filter((c) => c.kind !== 'calculated')} data={it.data} names={names} />}
               {calculated.length > 0 && <Props columns={calculated} data={it.data} names={names} />}
@@ -158,7 +166,7 @@ function ItemSidebar({ ctx, list, columns, id, names, lookupItems, onClose, onCh
                 </div>
               )}
               <ErrorText error={del.error} />
-              <p className="muted list-meta-line">Created {when.format(new Date(it.created))}{it.createdBy ? ` by ${person(it.createdBy)}` : ''} · Version {it.version}</p>
+              <p className="muted list-meta-line">Created {when.format(new Date(it.created))}{person(it.createdBy) ? ` by ${person(it.createdBy)}` : ''} · Version {it.version}</p>
             </div>
           )}
           {tab === 'versions' && <Versions base={base} columns={columns} names={names} />}
@@ -205,16 +213,12 @@ const purposeName: Record<string, string> = { publish: 'Publishing', content: 'C
 
 // ItemApprovals is an item's approval history, and a sign-off to ask for.
 function ItemApprovals({ ctx, list, id, canAsk }: { ctx: SpaceCtx; list: ListInfo; id: number; canAsk: boolean }) {
-  const [aps, setAps] = useState<Approval[] | null>(null)
+  const { data: aps, error, reload: load } = useData(async () => (await api<{ approvals: Approval[] }>('GET', `/spaces/${ctx.space.id}/approvals?target=item&object=${id}`)).approvals, [ctx.space.id, id])
   const [asking, setAsking] = useState(false)
-  const load = useCallback(() => {
-    api<{ approvals: Approval[] }>('GET', `/spaces/${ctx.space.id}/approvals?target=item&object=${id}`).then((r) => setAps(r.approvals), () => setAps([]))
-  }, [ctx.space.id, id])
-  useEffect(load, [load])
   return (
     <div className="stack">
       {canAsk && <div><Button icon="approve" onClick={() => setAsking(true)}>Request sign-off</Button></div>}
-      {!aps ? <Loading /> : aps.length === 0 ? <Empty icon="approve" text="No approvals" /> : (
+      {!aps ? <Waiting error={error} retry={load} /> : aps.length === 0 ? <Empty icon="approve" text="No approvals" /> : (
         <ul className="list-approvals" aria-label="Approvals">
           {aps.map((a) => (
             <li key={a.id}>
@@ -227,7 +231,7 @@ function ItemApprovals({ ctx, list, id, canAsk }: { ctx: SpaceCtx; list: ListInf
         </ul>
       )}
       <SignOffDialog open={asking} onClose={() => setAsking(false)} space={ctx.space.id}
-        target={{ target: 'item', targetId: id, containerId: list.id }} onSent={load} />
+        target={{ target: 'item', targetId: id, containerId: list.id }} onSent={() => void load()} />
     </div>
   )
 }
@@ -248,6 +252,8 @@ function ListSettings({ open, ctx, list, columns, onClose, onChanged, onPermissi
   const [thanks, setThanks] = useState('')
   const [formCols, setFormCols] = useState<string[]>([])
   const [editing, setEditing] = useState<Column | undefined>()
+  // As it opens: a column changed in here reads the list again, and what is
+  // typed and not saved stays.
   useEffect(() => {
     if (!open) return
     setTitle(list.title)
@@ -259,7 +265,8 @@ function ListSettings({ open, ctx, list, columns, onClose, onChanged, onPermissi
     setIntro(list.form.intro ?? '')
     setThanks(list.form.thanks ?? '')
     setFormCols(list.form.columns ?? [])
-  }, [open, list])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
   const save = useAction(async () => {
     await api('PUT', `/spaces/${ctx.space.id}/lists/${list.id}`, { title, description, itemRead, itemEdit, allowSubmit, contentApproval, form: { intro, thanks, columns: formCols } })
     toast('Saved')
@@ -284,6 +291,7 @@ function ListSettings({ open, ctx, list, columns, onClose, onChanged, onPermissi
   const drop = useAction(async (c: Column) => {
     if (!(await ask(`Delete the column ${c.title} and its values?`, 'Delete column'))) return
     await api('DELETE', `/spaces/${ctx.space.id}/columns/${c.id}`)
+    setFormCols((f) => f.filter((k) => k !== c.key))
     onChanged()
   })
   const settable = columns.filter((c) => c.kind !== 'calculated')

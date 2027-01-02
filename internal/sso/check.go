@@ -3,6 +3,7 @@ package sso
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -12,6 +13,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/jobs"
+	"hearth/internal/oidc"
 )
 
 // Following the provider: access must end when the organisation's
@@ -81,11 +83,16 @@ func (s *Service) Check(ctx context.Context) (Checked, error) {
 	}
 	type result struct{ disabled, silent bool }
 	results := make([]result, len(due))
-	g, gctx := errgroup.WithContext(ctx)
+	// One link's failure never stops another's: each is a person of its
+	// own, and a provider's answer cut off could not be asked for again.
+	var g errgroup.Group
 	g.SetLimit(checkAtOnce)
 	for i, l := range due {
 		g.Go(func() error {
-			d, sil, err := s.checkOne(gctx, a, l)
+			d, sil, err := s.checkOne(ctx, a, l)
+			if err != nil {
+				s.d.Log.ErrorContext(ctx, "sso: a link's check failed", "user", l.UserID, "err", err)
+			}
 			results[i] = result{d, sil}
 			return err
 		})
@@ -117,12 +124,19 @@ func (s *Service) checkOne(ctx context.Context, a *active, l store.DueLinksRow) 
 	t, err := a.client.Refresh(ctx, string(plain))
 	switch {
 	case a.isRefusal(err):
-		// Asked no more until a sign-in brings a new token.
-		if err := q.SetLinkRefresh(ctx, store.SetLinkRefreshParams{ID: l.ID}); err != nil {
-			return false, false, err
-		}
 		changed, err := s.d.Users.DisableByProvider(ctx, l.UserID)
-		return changed, false, err
+		if err != nil {
+			return changed, false, err
+		}
+		// Asked no more until a sign-in brings a new token: only now, so a
+		// disabling that failed is tried again at the next check.
+		return changed, false, q.SetLinkRefresh(ctx, store.SetLinkRefreshParams{ID: l.ID})
+	case errors.Is(err, oidc.ErrInvalidGrant):
+		// Entra says only that this token is spent. It is asked again in
+		// its turn (the answer may yet be that the person is gone), not
+		// first at every run, where enough of them would keep the others
+		// from ever being asked.
+		return false, true, q.SetLinkRefresh(ctx, store.SetLinkRefreshParams{ID: l.ID, RefreshEnc: l.RefreshEnc})
 	case err != nil:
 		s.d.Log.WarnContext(ctx, "sso: the provider did not answer a check", "user", l.UserID, "err", err)
 		return false, true, nil
@@ -133,7 +147,10 @@ func (s *Service) checkOne(ctx context.Context, a *active, l store.DueLinksRow) 
 			return false, false, err
 		}
 	}
-	if err := q.SetLinkRefresh(ctx, store.SetLinkRefreshParams{ID: l.ID, RefreshEnc: keep}); err != nil {
+	// Kept also when the run is being stopped: the provider may have ended
+	// the old token by giving this one, and would refuse it next time as if
+	// the person were gone.
+	if err := q.SetLinkRefresh(context.WithoutCancel(ctx), store.SetLinkRefreshParams{ID: l.ID, RefreshEnc: keep}); err != nil {
 		return false, false, err
 	}
 	if l.ProviderDisabled {
@@ -157,9 +174,12 @@ func (s *Service) BackchannelLogout(ctx context.Context, raw string) error {
 		return errOff
 	}
 	l, err := a.client.VerifyLogoutToken(ctx, raw)
-	if err != nil || l.Subject == "" {
+	if err != nil {
 		s.d.Log.WarnContext(ctx, "sso: logout token refused", "err", err)
 		return errLogout
+	}
+	if l.Subject == "" {
+		return s.endBySID(ctx, l.SID, "Back-channel")
 	}
 	q := store.New(s.d.Pool)
 	link, err := q.LinkBySubject(ctx, store.LinkBySubjectParams{Issuer: a.row.Issuer, Subject: l.Subject})

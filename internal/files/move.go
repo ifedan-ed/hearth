@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -39,6 +40,8 @@ import (
 //   - To or from storage outside the primary store nothing can be renamed:
 //     the entry is copied, the source removed and its rows forgotten (new
 //     ids on the other side), under the same hold but without an intent.
+//     A folder that holds something its listing leaves out stays where it
+//     is (ErrLeavesOut).
 //     The sync API refuses such a move (the client does both halves).
 
 // MoveOptions refine a move.
@@ -59,6 +62,8 @@ type MoveOptions struct {
 	// doors that name it by id).
 	ToParent   int64
 	LockTokens []string
+	// quiet: the caller tells of the change itself.
+	quiet bool
 }
 
 // Replace names the file a move may take the place of.
@@ -70,6 +75,26 @@ type Replace struct {
 // ErrCrossStorage refuses a move or copy the server will not make across
 // storages (docs/sync-api.md 9.5, 9.6).
 var ErrCrossStorage = fault.Conflict("cross_storage", "That cannot go to another storage in one step")
+
+// ErrLeavesOut refuses what would take away a folder of outside storage
+// that holds something its listing leaves out, where nobody has been told
+// of it: a move to another storage (it would not be copied), a folder
+// that takes its place, and a delete by a device (DeleteOptions
+// KeepUnlisted). To a device it is a folder Hearth keeps: it brings the
+// folder back (docs/sync-api.md 14.2, kept_folder).
+var ErrLeavesOut = fault.New(403, ErrKeptFolder.Code,
+	"This folder holds something Hearth cannot show or copy, such as a Google document or a second file with the same name. It was left where it is.")
+
+// leavesOut says whether the folder at l holds something its listing
+// leaves out and would take along when it is removed.
+func leavesOut(ctx context.Context, l loc) (bool, error) {
+	lo, ok := l.m.backend.(storage.LeavesOut)
+	if !ok {
+		return false, nil
+	}
+	out, err := lo.LeavesOut(ctx, l.inner)
+	return out, mapStorageErr(err)
+}
 
 // ErrIntoItself refuses moving a folder into itself or below itself.
 var ErrIntoItself = fault.Conflict("into_itself", "A folder cannot be moved into itself")
@@ -90,6 +115,25 @@ func under(p, dir string) bool {
 // Under is under for the doors that take a target apart themselves
 // (WebDAV's COPY of a folder without its contents); both paths cleaned.
 func Under(p, dir string) bool { return under(p, dir) }
+
+// samePlace refuses a move or copy of a thing onto itself, into itself or
+// over a folder it is in, judged where the two are kept: a person can reach
+// one folder by two ways (a share of it, and of a folder it is in), and
+// then their own two paths do not show it.
+func samePlace(src, dst loc, overwrite bool) error {
+	from, to := "/"+src.inner, "/"+dst.inner
+	switch {
+	case src.m.key != dst.m.key:
+		return nil
+	case from == to:
+		return ErrForbidden
+	case under(to, from):
+		return ErrIntoItself
+	case overwrite && under(from, to):
+		return ErrOntoParent
+	}
+	return nil
+}
 
 // Move moves or renames. overwrite replaces what is at the target (WebDAV
 // Overwrite: T), which then goes to the trash. The bool answers whether
@@ -178,6 +222,9 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 	}
 	if !src.m.perm.Has(PermRead) || !src.m.perm.Has(PermDelete) {
 		return Done{}, noPerm("delete")
+	}
+	if err := samePlace(src, dst, opt.Overwrite); err != nil {
+		return Done{}, err
 	}
 	// A kept folder neither leaves its place nor has its place taken
 	// (kept.go): asked before the hold, as the keeper reads the files.
@@ -334,22 +381,30 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 			}
 		}
 		op := &moveOp{From: fullOf(src), To: fullOf(dst), FileID: se.ID, Size: se.Size, ETag: newETag(), Was: srcWas}
-		if replaced {
-			if dst.m.versioned {
-				if op.Occupant, err = h.newTrashOp(ctx, op.To, occupant, u.ID, occWas); err != nil {
-					return err
-				}
-				op.OneStep = !se.IsDir && !occupant.IsDir
-			} else if err := h.removeOccupant(ctx, dst, occupant); err != nil {
+		if replaced && dst.m.versioned {
+			if op.Occupant, err = h.newTrashOp(ctx, op.To, occupant, u.ID, occWas); err != nil {
 				return err
 			}
+			op.OneStep = !se.IsDir && !occupant.IsDir
 		}
 		if samePrimary {
 			if err := h.begin(ctx, intent.Move, a, &b, op); err != nil {
 				return err
 			}
-		} else if err := h.moveInStorage(ctx, src, dst, op); err != nil {
-			return err
+		} else {
+			rename := func() error { return mapStorageErr(src.m.backend.Rename(ctx, src.inner, dst.inner)) }
+			if replaced {
+				err = h.instead(ctx, dst, occupant, rename)
+			} else {
+				err = rename()
+			}
+			if err != nil {
+				return err
+			}
+			op.a, op.b = a, b
+			if err := h.recordNow(ctx, op); err != nil {
+				return err
+			}
 		}
 		done = Done{Node: node(dst.m, op.row), Row: op.row, Created: !replaced}
 		return nil
@@ -372,7 +427,9 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 	// until they expire (a renamed shared notebook went blank for its
 	// readers for up to mountTTL).
 	s.Invalidate()
-	s.activity(ctx, u, dst, "moved", &done.Row, map[string]any{"from": src.user})
+	if !opt.quiet {
+		s.activity(ctx, u, dst, "moved", &done.Row, map[string]any{"from": src.user})
+	}
 	return done, nil
 }
 
@@ -601,27 +658,13 @@ func (o *moveOp) record(ctx context.Context, h *held, tx rows, t *numbers, inten
 	return err
 }
 
-// moveInStorage moves inside one storage that is not of the primary store
-// (an external mount): the backend's rename, then the rows, under the
-// hold and without an intent.
-func (h *held) moveInStorage(ctx context.Context, src, dst loc, op *moveOp) error {
-	if err := src.m.backend.Rename(ctx, src.inner, dst.inner); err != nil {
-		return mapStorageErr(err)
-	}
-	op.a, op.b = place(src.m.key, src.inner), place(dst.m.key, dst.inner)
-	return h.recordNow(ctx, op)
-}
-
 // displace takes the occupant of dst away before something from another
 // storage is copied there: into the trash on the primary store (one
 // operation with its intent), removed where there is no trash. An occupant
 // whose bytes went behind Hearth's back is only forgotten: there is
 // nothing to keep (R37).
 func (h *held) displace(ctx context.Context, u User, dst loc, occupant store.FsEntry) error {
-	sub, primary := dst.m.backend.(*storage.Sub)
-	if !primary || !dst.m.versioned {
-		return h.removeOccupant(ctx, dst, occupant)
-	}
+	sub := dst.m.backend.(*storage.Sub) // only the primary store keeps versions
 	was, err := h.look(ctx, sub.Full(dst.inner))
 	if err != nil {
 		return mapStorageErr(err)
@@ -636,29 +679,77 @@ func (h *held) displace(ctx context.Context, u User, dst loc, occupant store.FsE
 	return h.begin(ctx, intent.Trash, place(dst.m.key, dst.inner), nil, op)
 }
 
-// removeOccupant removes what has the target's name where there is no
-// trash to keep it.
-func (h *held) removeOccupant(ctx context.Context, dst loc, occupant store.FsEntry) error {
-	if err := dst.m.backend.Remove(ctx, dst.inner); err != nil {
+// instead has put place something where dst's occupant is, on storage
+// that has no trash. The old one is set aside under a name beside it
+// first and removed once the new one is there, or put back when put
+// fails: a replace that fails loses nothing.
+func (h *held) instead(ctx context.Context, dst loc, occupant store.FsEntry, put func() error) error {
+	if occupant.IsDir {
+		if out, err := leavesOut(ctx, dst); err != nil {
+			return err
+		} else if out {
+			return ErrLeavesOut
+		}
+	}
+	b := dst.m.backend
+	// A name that shows: should neither step after it succeed, a person
+	// finds it there.
+	aside := besideName(dst.inner)
+	if err := b.Rename(ctx, dst.inner, aside); err != nil {
 		return mapStorageErr(err)
+	}
+	if err := put(); err != nil {
+		if berr := b.Rename(context.WithoutCancel(ctx), aside, dst.inner); berr != nil {
+			h.s.log.ErrorContext(ctx, "files: what was to be replaced was not put back; it is beside its place", "storage", dst.m.key, "path", dst.inner, "now", aside, "err", berr)
+		}
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := b.Remove(ctx, aside); err != nil {
+		h.s.log.WarnContext(ctx, "files: what was replaced was not removed; it is beside its place", "storage", dst.m.key, "path", dst.inner, "now", aside, "err", err)
 	}
 	_, err := h.forget(ctx, dst.m.key, dst.inner, occupant)
 	return err
 }
 
+// besideName is a free name in the folder of inner.
+func besideName(inner string) string {
+	return joinPath(storage.Parent(inner), ".replacing-"+rand.Text())
+}
+
 // moveAcross moves between two storages that share no store: copy, then
 // remove the source and forget its rows; the target's rows are new.
 func (h *held) moveAcross(ctx context.Context, u User, src, dst loc, se store.FsEntry, replaced bool, occupant store.FsEntry) (store.FsEntry, error) {
+	if se.IsDir {
+		if out, err := leavesOut(ctx, src); err != nil {
+			return store.FsEntry{}, err
+		} else if out {
+			return store.FsEntry{}, ErrLeavesOut
+		}
+	}
 	// A file over a file where there is no trash: the copy itself takes the
 	// file's place, whole, so a copy that fails leaves it as it was.
 	over := replaced && !dst.m.versioned && !se.IsDir && !occupant.IsDir
-	if replaced && !over {
-		if err := h.displace(ctx, u, dst, occupant); err != nil {
-			return store.FsEntry{}, err
+	put := func() error {
+		err := copyTree(ctx, src.m.backend, src.inner, dst.m.backend, dst.inner)
+		if err != nil && !over {
+			h.s.dropPart(ctx, dst, err)
 		}
+		return mapStorageErr(err)
 	}
-	if err := copyTree(ctx, src.m.backend, src.inner, dst.m.backend, dst.inner); err != nil {
-		return store.FsEntry{}, mapStorageErr(err)
+	var err error
+	switch {
+	case !replaced || over:
+		err = put()
+	case dst.m.versioned:
+		if err = h.displace(ctx, u, dst, occupant); err == nil {
+			err = put()
+		}
+	default:
+		err = h.instead(ctx, dst, occupant, put)
+	}
+	if err != nil {
+		return store.FsEntry{}, err
 	}
 	if over {
 		if _, err := h.forget(ctx, dst.m.key, dst.inner, occupant); err != nil {

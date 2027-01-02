@@ -69,13 +69,13 @@ export async function remove(id: number, m: Msg) {
   const room = roomOf(id)
   if (!room || !m.seq || m.pending || m.sender !== me()) return
   applyDeletes(id, [{ sender: m.sender, ref: m.seq }])
-  const attempt = (): Promise<unknown> => inOrder(id, async () => {
+  const attempt = (again?: null): Promise<unknown> => inOrder(id, async () => {
     const now = roomOf(id) ?? room
     const gen = sealGen(now)
     const generation = gen !== 0 && gen !== now.gen ? await makeGeneration(id, gen) : undefined
     const sealed = await call('seal', { room: id, gen, kind: KIND_DELETE, ref: m.seq, payload: { v: 1 } })
     await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-    return deliver(id, sealed.client, sealed.body, generation, 0, undefined, () => void attempt().catch(() => undelete(id, m)))
+    return deliver(id, sealed.client, sealed.body, generation, 0, undefined, again === null ? again : () => void attempt(null).catch((e) => (undelete(id, m), toast(e instanceof Error ? e.message : 'Not deleted'))))
   })
   try {
     await attempt()

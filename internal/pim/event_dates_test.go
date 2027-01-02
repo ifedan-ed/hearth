@@ -110,6 +110,10 @@ func TestWeeklySeriesMovedToAnotherDay(t *testing.T) {
 			[]string{"2026-12-07T11:00:00Z", "2026-12-14T11:00:00Z"}},
 		{"day of the month", "FREQ=MONTHLY;BYMONTHDAY=7;COUNT=2", "2026-12-09T09:00:00", "2026-12-09T10:00:00", "2026-12-07T09:00:00Z",
 			[]string{"2026-12-09T09:00:00Z", "2027-01-09T09:00:00Z"}},
+		{"until a day", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261221T235959Z", "2026-12-15T09:00:00", "2026-12-15T10:00:00", "2026-12-14T09:00:00Z",
+			[]string{"2026-12-08T09:00:00Z", "2026-12-15T09:00:00Z", "2026-12-22T09:00:00Z"}},
+		{"every day until a day, earlier", "FREQ=DAILY;UNTIL=20261208T235959Z", "2026-12-06T09:00:00", "2026-12-06T10:00:00", "2026-12-07T09:00:00Z",
+			[]string{"2026-12-06T09:00:00Z", "2026-12-07T09:00:00Z"}},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			s, err := e.p.CreateEvent(e.ctx, a, c, pim.Event{Title: "Choir", Start: "2026-12-07T09:00:00", End: "2026-12-07T10:00:00", TimeZone: "UTC", RRule: x.rule})

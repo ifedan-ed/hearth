@@ -475,7 +475,12 @@ func (s *Service) CheckDue(ctx context.Context, max int, budget time.Duration) (
 			continue
 		}
 		if err := s.storeCheck(ctx, r, res[i]); err != nil {
-			return n, err
+			if ctx.Err() != nil {
+				return n, err
+			}
+			// It stays due; the others are not held up by it.
+			slog.WarnContext(ctx, "references: a record's check could not be stored", "item", r.ID, "err", err)
+			continue
 		}
 		n++
 	}

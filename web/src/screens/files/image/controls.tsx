@@ -2,13 +2,14 @@
 // with its value, a row of colours, and one of two to four choices.
 import '../../../ui/shared.css'
 
-// Slider is a labelled range with its value; a double click resets it.
+// Slider is a labelled range with its value; a double click resets it (to 0, or the
+// least it can be).
 export function Slider({ label, value, min, max, onChange, onDone }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void; onDone?: () => void }) {
   return (
     <label className="ed-slider">
       <span className="ed-slider-head"><span>{label}</span><output>{value > 0 && min < 0 ? `+${value}` : value}</output></span>
       <input type="range" aria-label={label} min={min} max={max} step={1} value={value} onChange={(e) => onChange(Number(e.target.value))}
-        onPointerUp={onDone} onKeyUp={onDone} onDoubleClick={() => { onChange(0); onDone?.() }} />
+        onPointerUp={onDone} onKeyUp={onDone} onDoubleClick={() => { onChange(Math.max(0, min)); onDone?.() }} />
     </label>
   )
 }

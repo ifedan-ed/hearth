@@ -3,7 +3,8 @@
 // passphrase. KeysGate wraps anything that needs them unlocked.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from '../lib/router'
-import { Button, ErrorText, Field, Loading } from '../ui/ui'
+import { Button, ErrorText, Field } from '../ui/ui'
+import { Waiting } from '../ui/waiting'
 import { changePassphrase, groups, myIdentity, setUp, unlock, unlocked, type Identity } from './e2ee'
 import './crypt.css'
 
@@ -17,6 +18,7 @@ export function useKeys() {
       const i = await myIdentity()
       setId(i)
       setOpen(i ? await unlocked() : false)
+      setError(null)
     } catch (e) {
       setError(e)
     }
@@ -36,8 +38,7 @@ export function NotReviewed() {
 // first: setting them up (in Settings) or the passphrase.
 export function KeysGate({ children, why }: { children: (id: Identity) => ReactNode; why: string }) {
   const k = useKeys()
-  if (k.error) return <ErrorText error={k.error} />
-  if (k.id === undefined) return <Loading />
+  if (k.error || k.id === undefined) return <Waiting error={k.error} retry={k.refresh} />
   if (k.id === null) {
     return (
       <div className="crypt-gate stack">
@@ -88,8 +89,7 @@ export function UnlockForm({ id, why, onOpen }: { id: Identity; why?: string; on
 export function KeysSettings() {
   const k = useKeys()
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
-  if (k.error) return <ErrorText error={k.error} />
-  if (k.id === undefined) return <Loading />
+  if (k.error || k.id === undefined) return <Waiting error={k.error} retry={k.refresh} />
   return (
     <div className="stack crypt-settings">
       {recoveryKey ? <RecoveryShown text={recoveryKey} onDone={() => { setRecoveryKey(null); void k.refresh() }} />
@@ -157,7 +157,7 @@ function Existing({ id, open, refresh, onReset }: { id: Identity; open: boolean;
         <Button onClick={() => setMode(mode === 'pass' ? null : 'pass')}>Change passphrase</Button>
         <Button kind="danger" onClick={() => setMode(mode === 'reset' ? null : 'reset')}>Make new keys</Button>
       </div>
-      {mode === 'pass' && <NewPassphrase id={id} onDone={() => setMode(null)} />}
+      {mode === 'pass' && <NewPassphrase id={id} onDone={() => { setMode(null); refresh() }} />}
       {mode === 'reset' && (
         <div className="stack">
           <p className="error-text">New keys cannot open what the old ones encrypted: folders shared with you must be shared again, and your own end-to-end folders become unreadable.</p>

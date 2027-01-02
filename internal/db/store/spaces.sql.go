@@ -457,6 +457,29 @@ func (q *Queries) CancelObsoleteFileApprovals(ctx context.Context, arg CancelObs
 	return err
 }
 
+const carryFileRevision = `-- name: CarryFileRevision :exec
+WITH asked AS (
+    UPDATE space_approvals SET file_etag = $1::text
+    WHERE target = 'file' AND target_id = $2::bigint AND status = 'pending' AND file_etag = $3::text
+)
+UPDATE space_doc_meta SET checkout_etag = $1::text
+WHERE file_id = $2::bigint AND checkout_etag = $3::text
+`
+
+type CarryFileRevisionParams struct {
+	Etag   string
+	FileID int64
+	Was    string
+}
+
+// A rename, a move or a restore gives a file a new etag for the same
+// content: what names that revision by its etag goes along, the requests
+// waiting for a decision on it and the content a check-out began with.
+func (q *Queries) CarryFileRevision(ctx context.Context, arg CarryFileRevisionParams) error {
+	_, err := q.db.Exec(ctx, carryFileRevision, arg.Etag, arg.FileID, arg.Was)
+	return err
+}
+
 const checkInDoc = `-- name: CheckInDoc :exec
 UPDATE space_doc_meta SET checked_out_by = NULL, checked_out_at = NULL, checkout_etag = NULL, checkin_comment = $2 WHERE file_id = $1
 `
@@ -471,8 +494,9 @@ func (q *Queries) CheckInDoc(ctx context.Context, arg CheckInDocParams) error {
 	return err
 }
 
-const checkOutDoc = `-- name: CheckOutDoc :exec
-UPDATE space_doc_meta SET checked_out_by = $2, checked_out_at = now(), checkout_etag = $3 WHERE file_id = $1
+const checkOutDoc = `-- name: CheckOutDoc :execrows
+UPDATE space_doc_meta SET checked_out_by = $2, checked_out_at = now(), checkout_etag = $3
+WHERE file_id = $1 AND (checked_out_by IS NULL OR checked_out_by = $2)
 `
 
 type CheckOutDocParams struct {
@@ -481,9 +505,12 @@ type CheckOutDocParams struct {
 	CheckoutEtag *string
 }
 
-func (q *Queries) CheckOutDoc(ctx context.Context, arg CheckOutDocParams) error {
-	_, err := q.db.Exec(ctx, checkOutDoc, arg.FileID, arg.CheckedOutBy, arg.CheckoutEtag)
-	return err
+func (q *Queries) CheckOutDoc(ctx context.Context, arg CheckOutDocParams) (int64, error) {
+	result, err := q.db.Exec(ctx, checkOutDoc, arg.FileID, arg.CheckedOutBy, arg.CheckoutEtag)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const clearAlert = `-- name: ClearAlert :exec
@@ -1086,7 +1113,7 @@ func (q *Queries) DocMetaOne(ctx context.Context, fileID int64) (SpaceDocMetum, 
 const docMetaUnder = `-- name: DocMetaUnder :many
 SELECT m.file_id, m.hold, m.checked_out_by, m.added_at FROM space_doc_meta m JOIN fs_entries e ON e.id = m.file_id
 WHERE e.storage_key = $1::text
-  AND (e.path = $2::text OR starts_with(e.path, $2::text || '/'))
+  AND ($2::text = '' OR e.path = $2::text OR starts_with(e.path, $2::text || '/'))
 `
 
 type DocMetaUnderParams struct {
@@ -1102,7 +1129,7 @@ type DocMetaUnderRow struct {
 }
 
 // Holds and check-outs on anything at or below a path, for a folder's
-// delete or move.
+// delete or move; ” is the whole library, for its own or its space's.
 func (q *Queries) DocMetaUnder(ctx context.Context, arg DocMetaUnderParams) ([]DocMetaUnderRow, error) {
 	rows, err := q.db.Query(ctx, docMetaUnder, arg.StorageKey, arg.Path)
 	if err != nil {
@@ -1163,30 +1190,22 @@ func (q *Queries) DropDocValue(ctx context.Context, arg DropDocValueParams) erro
 }
 
 const dueDigests = `-- name: DueDigests :many
-SELECT id, user_id, list_id, library_id, frequency, pending, created_at FROM space_alerts WHERE frequency = 'daily' AND cardinality(pending) > 0
+SELECT id FROM space_alerts WHERE frequency = 'daily' AND cardinality(pending) > 0 ORDER BY id
 `
 
-func (q *Queries) DueDigests(ctx context.Context) ([]SpaceAlert, error) {
+func (q *Queries) DueDigests(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, dueDigests)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SpaceAlert{}
+	items := []int64{}
 	for rows.Next() {
-		var i SpaceAlert
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.ListID,
-			&i.LibraryID,
-			&i.Frequency,
-			&i.Pending,
-			&i.CreatedAt,
-		); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1315,25 +1334,6 @@ func (q *Queries) FilesLibraries(ctx context.Context, scopes []int64) ([]FilesLi
 		return nil, err
 	}
 	return items, nil
-}
-
-const getAlert = `-- name: GetAlert :one
-SELECT id, user_id, list_id, library_id, frequency, pending, created_at FROM space_alerts WHERE id = $1
-`
-
-func (q *Queries) GetAlert(ctx context.Context, id int64) (SpaceAlert, error) {
-	row := q.db.QueryRow(ctx, getAlert, id)
-	var i SpaceAlert
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.ListID,
-		&i.LibraryID,
-		&i.Frequency,
-		&i.Pending,
-		&i.CreatedAt,
-	)
-	return i, err
 }
 
 const getApproval = `-- name: GetApproval :one
@@ -1625,6 +1625,20 @@ func (q *Queries) GetView(ctx context.Context, id int64) (SpaceView, error) {
 		&i.Position,
 	)
 	return i, err
+}
+
+const handCheckOut = `-- name: HandCheckOut :exec
+UPDATE space_doc_meta SET checked_out_by = $2 WHERE file_id = $1 AND checked_out_by IS NOT NULL
+`
+
+type HandCheckOutParams struct {
+	FileID       int64
+	CheckedOutBy *int64
+}
+
+func (q *Queries) HandCheckOut(ctx context.Context, arg HandCheckOutParams) error {
+	_, err := q.db.Exec(ctx, handCheckOut, arg.FileID, arg.CheckedOutBy)
+	return err
 }
 
 const hasSpacesApp = `-- name: HasSpacesApp :one
@@ -2224,6 +2238,27 @@ func (q *Queries) ListViews(ctx context.Context, libraryID int64) ([]SpaceView, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAlert = `-- name: LockAlert :one
+SELECT id, user_id, list_id, library_id, frequency, pending, created_at FROM space_alerts WHERE id = $1 FOR UPDATE
+`
+
+// An alert to send, locked: a change queueing a line meanwhile is either
+// in its lines or queued after they are cleared.
+func (q *Queries) LockAlert(ctx context.Context, id int64) (SpaceAlert, error) {
+	row := q.db.QueryRow(ctx, lockAlert, id)
+	var i SpaceAlert
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ListID,
+		&i.LibraryID,
+		&i.Frequency,
+		&i.Pending,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const lockApprovalFile = `-- name: LockApprovalFile :one
@@ -3151,9 +3186,9 @@ func (q *Queries) PublishedTree(ctx context.Context, spaceID int64) ([]Published
 const purgePageTree = `-- name: PurgePageTree :many
 WITH RECURSIVE t AS (
     SELECT p.id FROM space_pages p WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NOT NULL
-    UNION ALL
+    UNION
     SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id)
-DELETE FROM space_pages p USING t WHERE p.id = t.id RETURNING p.id
+DELETE FROM space_pages p USING t WHERE p.id = t.id RETURNING p.id, p.scope_id
 `
 
 type PurgePageTreeParams struct {
@@ -3161,20 +3196,25 @@ type PurgePageTreeParams struct {
 	SpaceID int64
 }
 
+type PurgePageTreeRow struct {
+	ID      int64
+	ScopeID *int64
+}
+
 // Deletes a trashed page and everything under it for good.
-func (q *Queries) PurgePageTree(ctx context.Context, arg PurgePageTreeParams) ([]int64, error) {
+func (q *Queries) PurgePageTree(ctx context.Context, arg PurgePageTreeParams) ([]PurgePageTreeRow, error) {
 	rows, err := q.db.Query(ctx, purgePageTree, arg.ID, arg.SpaceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []PurgePageTreeRow{}
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var i PurgePageTreeRow
+		if err := rows.Scan(&i.ID, &i.ScopeID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3286,7 +3326,7 @@ func (q *Queries) ResetArrivedDocs(ctx context.Context, arg ResetArrivedDocsPara
 const restorePageTree = `-- name: RestorePageTree :many
 WITH RECURSIVE r AS (
     SELECT p.id, p.deleted_at FROM space_pages p WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NOT NULL
-    UNION ALL
+    UNION
     SELECT c.id, c.deleted_at FROM space_pages c JOIN r ON c.parent_id = r.id WHERE c.deleted_at = r.deleted_at)
 UPDATE space_pages p SET deleted_at = NULL, deleted_by = NULL FROM r WHERE p.id = r.id RETURNING p.id
 `
@@ -3477,16 +3517,20 @@ const searchPages = `-- name: SearchPages :many
 SELECT id, kind, slug, title, pub_title, scope_id, (pub_content IS NOT NULL)::boolean AS has_published,
        left(CASE WHEN $1::boolean THEN draft_text ELSE pub_text END, 200)::text AS snippet
 FROM space_pages
-WHERE space_id = $2::bigint AND deleted_at IS NULL AND (
+WHERE space_id = $2::bigint AND deleted_at IS NULL
+  AND COALESCE(scope_id, $3::bigint) = ANY($4::bigint[])
+  AND ($1::boolean OR (pub_content IS NOT NULL AND NOT is_template)) AND (
     CASE WHEN $1::boolean THEN lower(title) || ' ' || lower(draft_text)
-         ELSE lower(COALESCE(pub_title, '')) || ' ' || lower(pub_text) END) LIKE '%' || $3::text || '%'
+         ELSE lower(COALESCE(pub_title, '')) || ' ' || lower(pub_text) END) LIKE '%' || $5::text || '%'
 ORDER BY modified_at DESC LIMIT 30
 `
 
 type SearchPagesParams struct {
-	Editor  bool
-	SpaceID int64
-	Q       string
+	Editor     bool
+	SpaceID    int64
+	SpaceScope int64
+	Scopes     []int64
+	Q          string
 }
 
 type SearchPagesRow struct {
@@ -3500,8 +3544,16 @@ type SearchPagesRow struct {
 	Snippet      string
 }
 
+// The newest matches among the pages whose scope is one of scopes; a
+// template only for editors.
 func (q *Queries) SearchPages(ctx context.Context, arg SearchPagesParams) ([]SearchPagesRow, error) {
-	rows, err := q.db.Query(ctx, searchPages, arg.Editor, arg.SpaceID, arg.Q)
+	rows, err := q.db.Query(ctx, searchPages,
+		arg.Editor,
+		arg.SpaceID,
+		arg.SpaceScope,
+		arg.Scopes,
+		arg.Q,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3945,7 +3997,7 @@ func (q *Queries) SpaceOfTeam(ctx context.Context, teamID *int64) (Space, error)
 
 const spacePublicLinks = `-- name: SpacePublicLinks :many
 SELECT l.id, l.token, l.kind, l.target_id, (l.password_hash IS NOT NULL)::boolean AS has_password, l.expires_at, l.created_at,
-       l.created_by, l.shows, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
+       l.created_by, l.shows, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title, p.scope_id AS page_scope
 FROM public_links l
 LEFT JOIN space_pages p ON l.kind = 'page' AND p.id = l.target_id
 LEFT JOIN users u ON u.id = l.created_by
@@ -3965,10 +4017,11 @@ type SpacePublicLinksRow struct {
 	Shows       []string
 	Maker       string
 	PageTitle   string
+	PageScope   *int64
 }
 
 // A space's public links (its own, its wiki's and its pages'), newest
-// first, with their makers' names and the pages' titles.
+// first, with their makers' names and the pages' titles and scopes.
 func (q *Queries) SpacePublicLinks(ctx context.Context, spaceID int64) ([]SpacePublicLinksRow, error) {
 	rows, err := q.db.Query(ctx, spacePublicLinks, spaceID)
 	if err != nil {
@@ -3990,6 +4043,7 @@ func (q *Queries) SpacePublicLinks(ctx context.Context, spaceID int64) ([]SpaceP
 			&i.Shows,
 			&i.Maker,
 			&i.PageTitle,
+			&i.PageScope,
 		); err != nil {
 			return nil, err
 		}
@@ -4205,9 +4259,9 @@ func (q *Queries) TeamsWithoutSpace(ctx context.Context) ([]TeamsWithoutSpaceRow
 const trashPageTree = `-- name: TrashPageTree :many
 WITH RECURSIVE t AS (
     SELECT p.id FROM space_pages p WHERE p.id = $2 AND p.space_id = $3 AND p.deleted_at IS NULL
-    UNION ALL
+    UNION
     SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id WHERE c.deleted_at IS NULL)
-UPDATE space_pages p SET deleted_at = now(), deleted_by = $1 FROM t WHERE p.id = t.id RETURNING p.id
+UPDATE space_pages p SET deleted_at = now(), deleted_by = $1 FROM t WHERE p.id = t.id RETURNING p.id, p.scope_id
 `
 
 type TrashPageTreeParams struct {
@@ -4216,21 +4270,26 @@ type TrashPageTreeParams struct {
 	SpaceID int64
 }
 
+type TrashPageTreeRow struct {
+	ID      int64
+	ScopeID *int64
+}
+
 // Moves a page and every page under it to the trash, at one instant
 // (the instant names the deletion: restoring brings back what went with it).
-func (q *Queries) TrashPageTree(ctx context.Context, arg TrashPageTreeParams) ([]int64, error) {
+func (q *Queries) TrashPageTree(ctx context.Context, arg TrashPageTreeParams) ([]TrashPageTreeRow, error) {
 	rows, err := q.db.Query(ctx, trashPageTree, arg.By, arg.ID, arg.SpaceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []int64{}
+	items := []TrashPageTreeRow{}
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var i TrashPageTreeRow
+		if err := rows.Scan(&i.ID, &i.ScopeID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -4460,7 +4519,7 @@ func (q *Queries) UserNames(ctx context.Context, ids []int64) ([]UserNamesRow, e
 }
 
 const wikiBacklinks = `-- name: WikiBacklinks :many
-SELECT id, slug, title, icon, scope_id FROM space_pages
+SELECT id, slug, title, icon, scope_id, is_template FROM space_pages
 WHERE space_id = $1 AND kind = 'wiki' AND id <> $2 AND deleted_at IS NULL AND position(lower('[[' || $3::text || ']]') in lower(draft_text)) > 0
 ORDER BY lower(title)
 `
@@ -4472,14 +4531,16 @@ type WikiBacklinksParams struct {
 }
 
 type WikiBacklinksRow struct {
-	ID      int64
-	Slug    string
-	Title   string
-	Icon    string
-	ScopeID *int64
+	ID         int64
+	Slug       string
+	Title      string
+	Icon       string
+	ScopeID    *int64
+	IsTemplate bool
 }
 
-// Wiki pages whose text names a title as a [[link]].
+// Wiki pages whose text names a title as a [[link]]; a template is its
+// editors' alone (is_template, for the caller).
 func (q *Queries) WikiBacklinks(ctx context.Context, arg WikiBacklinksParams) ([]WikiBacklinksRow, error) {
 	rows, err := q.db.Query(ctx, wikiBacklinks, arg.SpaceID, arg.ID, arg.Title)
 	if err != nil {
@@ -4495,6 +4556,7 @@ func (q *Queries) WikiBacklinks(ctx context.Context, arg WikiBacklinksParams) ([
 			&i.Title,
 			&i.Icon,
 			&i.ScopeID,
+			&i.IsTemplate,
 		); err != nil {
 			return nil, err
 		}

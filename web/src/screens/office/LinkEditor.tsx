@@ -3,7 +3,8 @@
 // edit is asked once for the name co-editors see (kept in this browser
 // with a per-browser id, so two guests are told apart).
 import { useEffect, useState, type FormEvent } from 'react'
-import { Button, ErrorText, Field, IconButton, PhoneNote } from '../../ui/ui'
+import { Button, ErrorText, Field, IconButton } from '../../ui/ui'
+import { PhoneNote } from '../../ui/rarer'
 import { isDark, isPhone, officeApi, type OfficeSession } from './api'
 import { lastWords, VIEW_ONLY, type Ended } from './ended'
 import { OfficeFrame } from './Frame'
@@ -40,7 +41,7 @@ function visitorID(): string {
 
 export default function LinkEditor({ token, path, name, editable, onClose }: { token: string; path: string; name: string; editable: boolean; onClose: () => void }) {
   const close = async () => {
-    if (!window.hearthOfficeClose || await window.hearthOfficeClose()) onClose()
+    if (!window.hearthOfficeClose || await window.hearthOfficeClose(onClose)) onClose()
   }
   const [who, setWho] = useState(() => (editable ? kept(NAME) : 'Guest'))
   const [typed, setTyped] = useState('')

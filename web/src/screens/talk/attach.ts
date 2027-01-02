@@ -174,8 +174,11 @@ export async function shareWithMembers(room: number, item: FileItem, permissions
   // Somebody of another server is named by their address, an @ before it.
   const address = (m: (typeof others)[number]) => (m.username.startsWith('@') ? m.username.slice(1) : '')
   const shares: Record<string, string> = {}
-  const grants = await Promise.allSettled(others.map((m) =>
-    api<Schemas['Share']>('POST', '/shares', { path, expectedFileId, permissions, ...(address(m) ? { type: 'remote', with: address(m) } : { type: 'user', withId: m.user }) })))
+  const share = (m: (typeof others)[number]) =>
+    api<Schemas['Share']>('POST', '/shares', { path, expectedFileId, permissions, ...(address(m) ? { type: 'remote', with: address(m) } : { type: 'user', withId: m.user }) })
+  const grants: PromiseSettledResult<Schemas['Share']>[] = []
+  // A browser refuses thousands of requests at once.
+  for (let i = 0; i < others.length; i += 100) grants.push(...await Promise.allSettled(others.slice(i, i + 100).map(share)))
   const covers = (s: Schemas['Share']) => s.fileId === item.id && (s.permissions & permissions) === permissions &&
     (!s.expiresAt || Date.parse(s.expiresAt) > Date.now())
   let existing: Schemas['Share'][] | undefined

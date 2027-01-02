@@ -59,6 +59,16 @@ test('Back held by a stalled editor goes back when the person leaves', async () 
   await vi.waitFor(() => expect(location.pathname).toBe('/files/folder'))
 })
 
+test('a close of its own (a public link) goes when the person leaves', async () => {
+  const gone = vi.fn()
+  const closed = window.hearthOfficeClose!(gone)
+  await vi.advanceTimersByTimeAsync(13_500)
+  await expect(closed).resolves.toBe(false)
+  expect(gone).not.toHaveBeenCalled()
+  exit.leave()
+  expect(gone).toHaveBeenCalledTimes(1)
+})
+
 test('Keep editing stays on the document', async () => {
   navigate('/files')
   await vi.advanceTimersByTimeAsync(13_500)

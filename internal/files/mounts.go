@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -117,12 +118,23 @@ func (s *Service) backendFor(ctx context.Context, key string) (storage.Backend, 
 	return nil, false, fmt.Errorf("files: unknown storage %q", key)
 }
 
-// externalBackend opens (once) the backend of an external mount.
+// extRow is an external mount's row as its opened backend was made from
+// it, and when it was last looked at.
+type extRow struct {
+	row store.ExternalMount
+	at  time.Time
+}
+
+// externalBackend opens (once) the backend of an external mount, and
+// opens it anew when the mount's settings have changed: the process that
+// changed them says so at once (ForgetExternal), every other one (the web
+// and the jobs run apart) sees it here within mountTTL.
 func (s *Service) externalBackend(ctx context.Context, id int64) (storage.Backend, error) {
 	s.extMu.Lock()
 	b, ok := s.extBackends[id]
+	was := s.extRows[id]
 	s.extMu.Unlock()
-	if ok {
+	if ok && time.Since(was.at) < mountTTL {
 		return b, nil
 	}
 	if s.external == nil {
@@ -132,6 +144,17 @@ func (s *Service) externalBackend(ctx context.Context, id int64) (storage.Backen
 	if err != nil {
 		return nil, err
 	}
+	if ok {
+		if row.ReadOnly == was.row.ReadOnly && bytes.Equal(row.Params, was.row.Params) && bytes.Equal(row.SecretEnc, was.row.SecretEnc) {
+			s.extMu.Lock()
+			if _, kept := s.extBackends[id]; kept {
+				s.extRows[id] = extRow{row: row, at: time.Now()}
+			}
+			s.extMu.Unlock()
+			return b, nil
+		}
+		s.ForgetExternal(id)
+	}
 	params := map[string]string{}
 	_ = json.Unmarshal(row.Params, &params)
 	b, err = s.external(ctx, ExternalMount{ID: row.ID, Kind: row.Kind, Params: params, Secret: row.SecretEnc, ReadOnly: row.ReadOnly})
@@ -139,7 +162,7 @@ func (s *Service) externalBackend(ctx context.Context, id int64) (storage.Backen
 		return nil, err
 	}
 	s.extMu.Lock()
-	s.extBackends[id] = b
+	s.extBackends[id], s.extRows[id] = b, extRow{row: row, at: time.Now()}
 	s.extMu.Unlock()
 	return b, nil
 }
@@ -147,10 +170,16 @@ func (s *Service) externalBackend(ctx context.Context, id int64) (storage.Backen
 func fault404() error { return ErrNotFound }
 
 // ForgetExternal drops an opened external backend after its mount changed.
+// It is closed an hour later: a download or copy running on it goes on.
 func (s *Service) ForgetExternal(id int64) {
 	s.extMu.Lock()
+	b, ok := s.extBackends[id]
 	delete(s.extBackends, id)
+	delete(s.extRows, id)
 	s.extMu.Unlock()
+	if ok {
+		time.AfterFunc(time.Hour, func() { _ = storage.Close(b) })
+	}
 }
 
 // Invalidate drops the cached mount tables of these people (after a share,
@@ -577,7 +606,10 @@ func (s *Service) resolve(ctx context.Context, u User, userPath string) (loc, er
 		if err != nil {
 			return loc{}, err
 		}
-		m.backend = b
+		// On a copy: m is in the cached table, which other requests read.
+		opened := *m
+		opened.backend = b
+		m = &opened
 	}
 	return loc{m: m, inner: inner, user: p}, nil
 }

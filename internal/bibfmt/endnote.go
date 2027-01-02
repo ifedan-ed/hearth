@@ -178,7 +178,12 @@ func readEndNote(in *input, b *builder) error {
 			case len(path) == 0:
 				continue
 			}
-			if !child[len(child)-1] {
+			size := 0
+			for _, name := range path {
+				size += len(name) + 1
+			}
+			// Each field is kept under its whole path.
+			if !child[len(child)-1] && b.repeat(size) {
 				p := strings.Join(path, "/")
 				v := strings.TrimSpace(text.String())
 				if p == "ref-type" {
@@ -271,6 +276,8 @@ func writeEndNoteRecord(w *bufio.Writer, e *Entry, n int) {
 			sp = t.val
 		case "EP":
 			ep = t.val
+		case "PY":
+			byPath["dates/year"] = []string{strings.TrimRight(t.val, "/")} // RIS's "2019///"
 		case "IS":
 			if periodical(ty) {
 				byPath["number"] = append(byPath["number"], t.val)

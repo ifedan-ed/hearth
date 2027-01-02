@@ -3,6 +3,7 @@ package typst
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,5 +91,28 @@ func TestSharedFonts(t *testing.T) {
 	}
 	if err := e.RemoveSharedFont("Hebrew.ttf"); err != nil || len(e.SharedFonts()) != 0 {
 		t.Fatalf("remove: %v %v", err, e.SharedFonts())
+	}
+}
+
+// A font collection (.ttc, .otc) is read by its first font: here one made
+// of a single font, whose tables' places count from the file's start.
+func TestReadFontCollection(t *testing.T) {
+	font, err := os.ReadFile("testdata/NotoSerifHebrew-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const head = 16
+	ttc := append([]byte("ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10"), font...)
+	for i := range int(binary.BigEndian.Uint16(font[4:6])) {
+		at := ttc[head+12+16*i+8:]
+		binary.BigEndian.PutUint32(at, binary.BigEndian.Uint32(at)+head)
+	}
+	p := filepath.Join(t.TempDir(), "Hebrew.ttc")
+	if err := os.WriteFile(p, ttc, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readFont(p)
+	if err != nil || f.family != "noto serif hebrew" {
+		t.Fatalf("%q %v", f.family, err)
 	}
 }

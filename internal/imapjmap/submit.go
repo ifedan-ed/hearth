@@ -227,16 +227,18 @@ func (c *Conn) sendSMTP(ctx context.Context, from string, to []string, data []by
 func (c *Conn) smtpAuth(ctx context.Context, cl *smtp.Client) error {
 	a := c.cfg.SMTP.Auth
 	if a.Token != nil {
+		var refusal error
 		for attempt := 0; attempt < 2; attempt++ {
 			tok, err := a.Token(ctx, attempt > 0)
 			if err != nil {
 				return err
 			}
-			if err := cl.Auth(xoauth2(a.Username, tok)); err == nil {
-				return nil
+			refusal = smtpSignInError(cl.Auth(xoauth2(a.Username, tok)))
+			if !errors.Is(refusal, jmap.ErrUnauthorized) {
+				return refusal
 			}
 		}
-		return jmap.ErrUnauthorized
+		return refusal
 	}
 	var mech sasl.Client
 	if ok, _ := cl.Extension("AUTH"); ok && !cl.SupportsAuth("PLAIN") && cl.SupportsAuth("LOGIN") {
@@ -244,10 +246,21 @@ func (c *Conn) smtpAuth(ctx context.Context, cl *smtp.Client) error {
 	} else {
 		mech = sasl.NewPlainClient("", a.Username, a.Password)
 	}
-	if err := cl.Auth(mech); err != nil {
+	return smtpSignInError(cl.Auth(mech))
+}
+
+// smtpSignInError is signInError for SMTP, where a refusal for good is a
+// code from 500. Any other keeps only its words: as an SMTPError it would
+// read as a refusal of the message.
+func smtpSignInError(err error) error {
+	var se *smtp.SMTPError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &se) && se.Code >= 500:
 		return fmt.Errorf("%w: %v", jmap.ErrUnauthorized, err)
 	}
-	return nil
+	return fmt.Errorf("the SMTP server could not sign in just now: %v", err)
 }
 
 func (c *Conn) submissionGet(_ context.Context, _ *exchange, raw json.RawMessage) (reply, error) {

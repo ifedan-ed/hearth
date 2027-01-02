@@ -16,12 +16,22 @@ export function cardsIn(v: BoardView, stackId: number): Card[] {
   return v.cards.filter((c) => c.stackId === stackId && !c.archived).sort(byPos)
 }
 
+// Pending are the cards with a change of ours on its way, each with what
+// came of it from the event stream meanwhile (Board.tsx's run merges that
+// after our answer, which may be the older of the two).
+export type Pending = Map<number, Card | undefined>
+
+// hold keeps the pending cards of a change for that.
+export function hold(pending: Pending, c: Change) {
+  for (const n of c.cards ?? []) if (pending.has(n.id)) pending.set(n.id, n)
+}
+
 // merge applies a change from the event stream (or an answer of our
 // own) to the board shown. A card is taken when it is at least as new as
 // the one shown (version), unless a change of ours to it is still on its
-// way (pending): our answer will bring it. A card now archived, or on
+// way (pending): it waits there for our answer. A card now archived, or on
 // another board, leaves the view.
-export function merge(v: BoardView, c: Change, pending: ReadonlySet<number> = new Set()): BoardView {
+export function merge(v: BoardView, c: Change, pending: { has: (id: number) => boolean } = new Set()): BoardView {
   let cards = v.cards
   let stacks = v.stacks
   let labels = v.labels

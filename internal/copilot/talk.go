@@ -9,6 +9,7 @@ import (
 	"hearth/internal/copilot/tool"
 	"hearth/internal/fault"
 	"hearth/internal/llm"
+	"hearth/internal/pim"
 	"hearth/internal/talk"
 )
 
@@ -100,11 +101,12 @@ func (s *Service) ChatTask(ctx context.Context, p Person, t ChatTask, text func(
 // itself, so the lines come from Talk rather than a device: the same one
 // call over them, as the member who asked.
 
-// LinesOf is a Standard room's lines as ChatTask takes them.
-func LinesOf(lines []talk.ChatLine) []ChatLine {
+// LinesOf is a Standard room's lines as ChatTask takes them, their times on
+// the asker's clock.
+func LinesOf(lines []talk.ChatLine, zone *time.Location) []ChatLine {
 	out := make([]ChatLine, len(lines))
 	for i, l := range lines {
-		out[i] = ChatLine{From: l.From, At: l.At, Text: l.Text}
+		out[i] = ChatLine{From: l.From, At: l.At.In(zone), Text: l.Text}
 	}
 	return out
 }
@@ -118,8 +120,15 @@ func (t TalkAsker) AskChat(ctx context.Context, asker int64, question string, li
 	if t.S == nil {
 		return "", ErrOff
 	}
+	u, err := t.S.q.GetUser(ctx, asker)
+	if err != nil {
+		return "", err
+	}
+	// Their zone: the day their questions are counted on, and the clock
+	// the lines' times are told by.
+	zone := pim.UserOf(u).Zone
 	var b strings.Builder
-	_, err := t.S.ChatTask(ctx, Person{ID: asker}, ChatTask{Question: question, Lines: LinesOf(lines)}, func(s string) {
+	_, err = t.S.ChatTask(ctx, Person{ID: asker, Zone: zone}, ChatTask{Question: question, Lines: LinesOf(lines, zone)}, func(s string) {
 		b.WriteString(s)
 		text(s)
 	})

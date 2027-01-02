@@ -32,15 +32,21 @@ import { parent } from '../paths'
 import { downloadText, TextReadAlert, useTextKeys, useTextRead } from '../textRead'
 import type { FileSource } from './access'
 import type { EditorHandle } from './Editor'
-import { Preview, type Mark } from './Preview'
+import type { Live } from './live'
+import { Preview } from './Preview'
 import { useTypstPreview } from './usePreview'
-import type { Diagnostic } from './protocol'
+import type { Diagnostic, Mark } from './protocol'
 import '../markdown/markdown.css'
 import './typst.css'
 import '../../../ui/shared.css'
 
 const editorModule = () => import('./Editor')
-const LivePane = lazy(() => editorModule().then((m) => ({ default: m.LivePane })))
+const textmap = () => import('./textmap')
+// Only for a document with errors.
+const problemList = () => import('./Problems')
+const Problems = lazy(problemList)
+// With what typing may need next, so a lost connection does not miss it.
+const LivePane = lazy(() => Promise.all([editorModule(), textmap(), problemList()]).then(([m]) => ({ default: m.LivePane })))
 // Citing (Cite.tsx), reached through the editor's chunk (so this screen
 // carries no list of the dialog's dependencies): only when Edit or Cite
 // is pressed.
@@ -54,8 +60,17 @@ const WIDE = '(min-width: 900px)'
 // may change it).
 export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { edit?: boolean }) {
   const { file, editing, setEditing, error, reload } = useTextRead(item)
-  useTextKeys(onClose, editing)
-  useBackCloses(!inApp, onClose, true)
+  // Leaving the editor (View, Close, Esc, Back) first sends what was just
+  // typed; what the server does not have by then is asked about.
+  const live = useRef<Live | null>(null)
+  const leave = (go: () => void) => live.current?.unsent() ? void live.current.leave(go) : go()
+  const close = () => leave(onClose)
+  useTextKeys(close, editing)
+  useBackCloses(!inApp, () => {
+    if (!live.current?.unsent()) return onClose()
+    close()
+    return false
+  }, true)
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const wide = useMedia(WIDE)
   const editable = can(item, P.update) && !file?.unreadable && !item.crypt
@@ -84,23 +99,16 @@ export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { 
   // The caret's line shown on its page; a click in the pages finds its
   // source (textmap.ts, loaded with the editor).
   const [mark, setMark] = useState<Mark | null>(null)
+  const placed = () => Promise.all([previewer.textmap(), textmap()])
   const onCaret = useMemo(() => (line: string) => {
-    void Promise.all([previewer.textmap(), import('./textmap')]).then(([pages, m]) => setMark(m.runFor(pages, line)))
+    void placed().then(([pages, m]) => setMark(m.runFor(pages, line)))
   }, [previewer])
   const onPick = (page: number, x: number, y: number) => {
-    void Promise.all([previewer.textmap(), import('./textmap')]).then(([pages, m]) => {
-      const run = m.runAt(pages[page] ?? [], x, y)
-      if (!run) return
+    void placed().then(([pages, m]) => m.pick(pages[page], x, y, editor, (run) => {
       if (!editing) startEditing()
       setTab('write')
       setMark({ page, run })
-      // The editor may still be opening (a click while viewing).
-      const reveal = (tries: number) => {
-        if (editor.current) editor.current.reveal(run.text)
-        else if (tries > 0) setTimeout(() => reveal(tries - 1), 100)
-      }
-      reveal(50)
-    })
+    }))
   }
 
   // The saved text is compiled as it loads; while editing, every change
@@ -117,10 +125,10 @@ export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { 
     // the person who edits (Cite.tsx).
     void citing().then((m) => m.refreshBibliographies(item.id, previewer, () => editor.current?.text() ?? file?.text ?? ''))
   }
-  const stopEditing = () => {
+  const stopEditing = () => leave(() => {
     setEditing(false)
     if (latest.current !== null) previewer.update(latest.current)
-  }
+  })
   const onText = useMemo(() => (t: string) => {
     latest.current = t
     previewer.update(t)
@@ -144,11 +152,12 @@ export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { 
   const showEditor = editing && (wide || tab === 'write')
   const showPreview = !editing || wide || tab === 'preview'
   const errors = compiled.diagnostics.filter((d) => d.severity === 'error')
+  const problems = errors.length > 0 && <Suspense fallback={null}><Problems list={errors} main={item.name} onPick={editable ? goto : undefined} /></Suspense>
 
   return (
     <div className="viewer md-viewer ty-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className={inApp ? 'viewer-bar ty-app-bar' : 'viewer-bar'}>
-        {!inApp && <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={onClose} />}
+        {!inApp && <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={close} />}
         {!inApp && <span className="vname">{item.name}</span>}
         {editing ? (
           <>
@@ -180,15 +189,16 @@ export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { 
             {editing && (
               <div className="ty-source" hidden={!showEditor}>
                 <Suspense fallback={<Loading />}>
-                  <LivePane file={item.id} folder={parent(item.path)} onText={onText} onCaret={onCaret} diagnostics={compiled.diagnostics.filter((d) => d.file === item.name)} autoFocus={wide} handle={editor} />
+                  <LivePane file={item.id} folder={parent(item.path)} onText={onText} onCaret={onCaret} diagnostics={compiled.diagnostics.filter((d) => d.file === item.name)} autoFocus={wide} handle={editor} live={live}
+                    onAdded={(name) => previewer.reread([name], editor.current?.text() ?? '')} />
                 </Suspense>
-                {errors.length > 0 && <Problems list={errors} main={item.name} onPick={goto} />}
+                {problems}
               </div>
             )}
             {showPreview && (
               <div className="ty-side">
                 {compiled.stopped && <p className="ty-stopped" role="status">{compiled.stopped}</p>}
-                {!editing && errors.length > 0 && <Problems list={errors} main={item.name} onPick={editable ? goto : undefined} />}
+                {!editing && problems}
                 <Preview previewer={previewer} pages={compiled.pages} version={compiled.version} label="Preview" onPick={editable ? onPick : undefined} mark={editing ? mark : null} />
               </div>
             )}
@@ -196,24 +206,5 @@ export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { 
         )}
       </div>
     </div>
-  )
-}
-
-// Problems is the quiet list of the compiler's errors, each a jump to its
-// line (when the person may edit).
-function Problems({ list, main, onPick }: { list: Diagnostic[]; main: string; onPick?: (d: Diagnostic) => void }) {
-  return (
-    <ul className="ty-problems" aria-label="Errors">
-      {list.slice(0, 20).map((d, i) => {
-        const where = `${d.file === main ? '' : d.file + ' '}${d.line}:${d.column}`
-        return (
-          <li key={i}>
-            {onPick && d.file === main
-              ? <button onClick={() => onPick(d)}><span className="ty-where">{where}</span>{d.message}</button>
-              : <span><span className="ty-where">{where}</span>{d.message}</span>}
-          </li>
-        )
-      })}
-    </ul>
   )
 }

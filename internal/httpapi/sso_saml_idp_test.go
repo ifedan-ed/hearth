@@ -125,4 +125,3 @@ func TestSAMLRealProvider(t *testing.T) {
 		t.Fatalf("plain under encrypted only: %s", loc)
 	}
 }
-

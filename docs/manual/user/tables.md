@@ -27,11 +27,26 @@ Tables lists the tables you can reach, the most recently changed first.
 ## Working in the grid
 
 - Click a cell, or move with the arrow keys. Start typing to edit it.
-- Enter or Tab saves and moves on. Escape leaves the cell as it was.
+- Enter, Tab or a click on another cell saves. Escape leaves the cell as
+  it was. At the end of a row, Tab leaves the grid.
+- A number may be written with a decimal point or a decimal comma: 12.5
+  and 12,5 are the same. One comma before three digits sets thousands
+  apart (1,234). Brackets mean minus, as in spreadsheets. After a number
+  only a currency is read (12 EUR), not other letters (5k).
+- A date with slashes is read in the order your browser writes dates:
+  05/01/2027 is 1 May in the United States and 5 January in most other
+  countries. A part over 12 is always the day. Dates with dots are day
+  first, and 2027-01-05 is read the same everywhere. Typed without
+  slashes, 05012027 is read as 05/01/2027.
+- In a choice cell, type the choice's first letters, then Enter.
 - Shift with the arrow keys or the mouse picks a block of cells. Copy it
   to Excel or Google Sheets, or paste from them; a paste past the last
   row adds rows. Delete clears the block, and Ctrl+D fills it down.
-- Ctrl+Z undoes (Cmd on a Mac).
+  Values that do not fit their column are not pasted, and Hearth says how
+  many.
+- Ctrl+Z undoes (Cmd on a Mac): changed values, and rows you added.
+- Rows you ticked stay ticked when others add, delete or sort rows
+  meanwhile.
 - New row opens an empty record in the side pane; fill it in and click
   Add. You can also type straight into the empty row at the foot of the
   grid.
@@ -49,8 +64,9 @@ yours again.
 
 Point at a row and click Open (the arrows at the start of the row; on a
 touch screen they are always shown) to open its record in the side
-pane, with every column. Changes are saved as you make them. History
-shows who changed what.
+pane, with every column. Changes are saved as you make them, and when
+you close it. What others change meanwhile shows in it. History
+shows when it was changed before, and by whom.
 
 ## Adding columns
 
@@ -62,7 +78,18 @@ Date, Date and time, Choice, Multiple choice, Person, Lookup, Hyperlink,
 Email, Phone, Rating or Calculated.
 
 A Calculated column works out its value from other columns with a
-formula. A Lookup column shows information from a row in another list.
+formula: columns in brackets, numbers, "texts", + - * / & (joins texts),
+= <> < > <= >=, and the functions IF, AND, OR, NOT, ROUND, ABS, MIN, MAX,
+LEN, UPPER, LOWER, TODAY, ISBLANK and CONCAT. Examples:
+
+- `[Price] * [Quantity]`
+- `IF([Due] < TODAY(), "Late", "On time")`
+
+Dates can be compared, not added to. Arithmetic with a text or a date
+leaves the cell empty. A formula's text is at most 10,000 characters.
+
+A Lookup column shows
+information from a row in another list of the same space.
 
 A column's kind cannot be changed once it is made. To change it, add a
 column of the new kind and delete the old one.
@@ -78,6 +105,8 @@ left, Move right, Hide, Edit column and Delete column.
 - Search, above the grid, finds rows by any of their words.
 - Filter adds conditions. Choose whether rows must match All of these or
   Any of these. Each filter shows above the grid; its cross removes it.
+  A day (2027-01-04) on a column with times takes the whole of that day,
+  in UTC. "Is not equal to" keeps the rows without a value.
 - Sort orders the rows by one or more columns.
 - Group groups the rows by a column, with a count for each group.
 - Summary, in a column's menu, adds a figure at the foot of the column:
@@ -115,7 +144,8 @@ rows to an existing table, choose Import rows in its table menu.
 1. Pick a CSV, TSV or Excel (.xlsx) file.
 2. Hearth shows the first rows, with each column's kind guessed from all
    its values. Change a column's name or kind, or Skip it. When you add
-   rows to a table, columns are matched by name.
+   rows to a table, columns are matched by name. Long numbers, such as
+   account or tracking numbers of more than 15 digits, are kept as text.
 3. Click Import. The import runs in the background with its progress;
    Cancel import stops it, and nothing it wrote is kept.
 

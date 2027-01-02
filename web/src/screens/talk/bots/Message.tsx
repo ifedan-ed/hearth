@@ -12,12 +12,14 @@ import './bots.css'
 const PollView = lazy(() => import('./PollView'))
 
 // BotName is the line above a message the server wrote in a Standard
-// chat: name is the one Talk.tsx gives it (its botName).
+// chat: name is the one Talk.tsx gives it (its botName). Over a Copilot's
+// answer a device sent (an Encrypted chat) name is who asked for it.
 export function BotName({ m, name }: { m: Msg; name?: string }) {
+  const copilot = m.bot === 'copilot'
   return (
     <div className="talk-msg-name">
-      <Icon name={m.bot === 'copilot' ? 'sparkles' : 'bot'} size={14} />{name || m.botName || 'Bot'}
-      {m.bot !== 'copilot' && <span className="talk-bot-mark">Bot</span>}
+      <Icon name={copilot ? 'sparkles' : 'bot'} size={14} />{m.sender ? 'Copilot' : name || m.botName || 'Bot'}
+      {!copilot ? <span className="talk-bot-mark">Bot</span> : !!m.sender && <span className="talk-asked">{`asked by ${name}`}</span>}
     </div>
   )
 }

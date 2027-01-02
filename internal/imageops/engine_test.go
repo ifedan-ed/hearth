@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -309,6 +310,28 @@ func TestStripLeavesPixelsAlone(t *testing.T) {
 	}
 }
 
+// A photo stored on its side still shows upright once its details are gone,
+// and nothing that followed the picture in the file is left.
+func TestStripKeepsTheWayUp(t *testing.T) {
+	e := engine(t, nil)
+	src := append(fixture(t, "sideways.jpg"), fixture(t, "camera.jpg")...)
+	for _, what := range []string{"location", "all"} {
+		res, err := e.Strip(context.Background(), bytes.NewReader(src), what)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := io.ReadAll(res)
+		res.Close()
+		in, err := e.Info(context.Background(), bytes.NewReader(out))
+		if err != nil || in.Orientation != 6 || in.Width != 48 || in.Height != 64 || (in.Camera == nil) != (what == "all") {
+			t.Errorf("%s: %+v %v", what, in, err)
+		}
+		if n := bytes.Count(out, []byte("\xff\xd8\xff")); n != 1 {
+			t.Errorf("%s: %d pictures in the file", what, n)
+		}
+	}
+}
+
 func TestFormatsWritten(t *testing.T) {
 	e := engine(t, nil)
 	for _, f := range []string{JPEG, PNG, WebP, AVIF} {
@@ -600,6 +623,30 @@ func TestShrinkOnLoadMatchesFullDecode(t *testing.T) {
 	}
 }
 
+// A JPEG cut short in its picture data, or with stray bytes before its end,
+// is drawn as browsers draw it, and can be edited.
+func TestSlightlyDamagedJPEGIsDrawn(t *testing.T) {
+	e := engine(t, nil)
+	src := fixture(t, "camera.jpg")
+	whole, _ := render(t, e, src, Recipe{Output: Output{Format: PNG}})
+	r, g, b, _ := decodePNG(t, whole).At(5, 5).RGBA()
+	end := len(src) - 2
+	for name, data := range map[string][]byte{
+		"cut short":   src[:end-60],
+		"stray bytes": slices.Concat(src[:end], []byte("stray"), src[end:]),
+	} {
+		small, _, err := e.Thumbnail(context.Background(), bytes.NewReader(data), 32, 32)
+		if err != nil || len(small) == 0 {
+			t.Errorf("%s: no thumbnail: %v", name, err)
+			continue
+		}
+		out, res := render(t, e, data, Recipe{Output: Output{Format: PNG}})
+		if c := decodePNG(t, out).At(5, 5); res.Width != 64 || res.Height != 48 || !near(c, uint8(r>>8), uint8(g>>8), uint8(b>>8), 4) {
+			t.Errorf("%s: %dx%d, %v", name, res.Width, res.Height, c)
+		}
+	}
+}
+
 // Colours: a Display P3 picture converted to sRGB has stronger sRGB
 // numbers and no profile; kept, its profile goes with it. AVIF, written
 // without a profile, is always converted.
@@ -627,6 +674,14 @@ func TestColourProfileKeptOrConverted(t *testing.T) {
 	}
 	if c := redOf(conv); !near(c, 239, 0, 3, 10) {
 		t.Errorf("converted: %v", c)
+	}
+	// A thumbnail has no profile, so its colours are converted too.
+	small, _, err := e.Thumbnail(context.Background(), bytes.NewReader(src), 64, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := redOf(small); !near(c, 239, 0, 3, 14) {
+		t.Errorf("thumbnail: %v", c)
 	}
 	// An sRGB picture is left as it is, profile and all.
 	same, _ := render(t, e, fixture(t, "camera.jpg"), Recipe{Output: Output{Format: PNG, SRGB: true}})

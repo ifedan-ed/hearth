@@ -40,7 +40,7 @@ export function TagsSection({ item, onChanged }: { item: Item; onChanged: () => 
         </div>
       )}
       <form className="dp-inline" onSubmit={add}>
-        <input className="dp-field" list="tag-names" aria-label="Add a tag" placeholder="Add a tag" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="dp-field" list="tag-names" aria-label="Add a tag" placeholder="Add a tag" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
         <datalist id="tag-names">{(all.data?.tags ?? []).map((t) => <option key={t.id} value={t.name} />)}</datalist>
         <Button type="submit" icon="plus" aria-label="Add tag" />
       </form>

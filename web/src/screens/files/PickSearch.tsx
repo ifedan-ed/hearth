@@ -45,8 +45,13 @@ export function useNameSearch(q: string, accept: (it: Item) => boolean) {
     const done = filesApi.search(w, ASK, ctl.signal).then((r) => (r.items ?? []).filter((it) => !it.isDir && rule.current(it)))
     asked.current = { words: w, ctl, done }
     done.then(
-      (items) => { if (!ctl.signal.aborted) setAnswer({ words: w, items }) },
-      (error) => { if (!ctl.signal.aborted) setFailed({ words: w, error }) })
+      (items) => { if (!ctl.signal.aborted) { setAnswer({ words: w, items }); setFailed(null) } },
+      (error) => {
+        if (ctl.signal.aborted) return
+        // Forgotten, so that Enter asks again.
+        asked.current = null
+        setFailed({ words: w, error })
+      })
     return done
   }, [])
 

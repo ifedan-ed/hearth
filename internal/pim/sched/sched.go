@@ -24,6 +24,7 @@ import (
 	netmail "net/mail"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -119,6 +120,8 @@ type Service struct {
 	linkKey []byte
 	feeds   *http.Client
 	now     func() time.Time
+	// rooms lets one room be booked at a time (holdingRoom).
+	rooms sync.Mutex
 }
 
 // New makes the Service and hooks it into the store. Call Register to

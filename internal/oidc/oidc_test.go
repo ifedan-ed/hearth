@@ -183,6 +183,26 @@ func TestLogoutToken(t *testing.T) {
 	if _, err := c.VerifyLogoutToken(context.Background(), idt); err == nil {
 		t.Fatal("an ID token passed as a logout token")
 	}
+	// The provider's session alone is enough (Back-Channel Logout 1.0, 2.4);
+	// neither is not.
+	token := func(more jwt.MapClaims) string {
+		m := jwt.MapClaims{"iss": p.Issuer(), "aud": p.Client, "iat": time.Now().Unix(), "events": map[string]any{oidc.LogoutEvent: map[string]any{}}}
+		for k, v := range more {
+			m[k] = v
+		}
+		return p.Sign(m)
+	}
+	if l, err := c.VerifyLogoutToken(context.Background(), token(jwt.MapClaims{"sid": "s1"})); err != nil || l.SID != "s1" || l.Subject != "" {
+		t.Fatalf("a session alone: %+v %v", l, err)
+	}
+	if _, err := c.VerifyLogoutToken(context.Background(), token(nil)); err == nil {
+		t.Fatal("a logout of nobody accepted")
+	}
+	// An ID token still names somebody.
+	nobody := p.Sign(jwt.MapClaims{"iss": p.Issuer(), "aud": p.Client, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(), "nonce": "n"})
+	if _, err := c.VerifyIDToken(context.Background(), nobody, "n"); err == nil {
+		t.Fatal("an ID token of nobody accepted")
+	}
 }
 
 func TestIssuerRule(t *testing.T) {

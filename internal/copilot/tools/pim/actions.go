@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/mail"
 	"slices"
 	"strconv"
@@ -91,7 +92,7 @@ func (m module) writableCalendar(ctx context.Context, p tool.Person, id int64) (
 	if !c.Has(pimsvc.CompEvent) {
 		return c, tool.Refuse(c.Name + " holds no events")
 	}
-	if !c.Writable || c.SourceURL != "" {
+	if !c.Writable || c.Kind == pimsvc.KindSubscription {
 		return c, tool.Refuse("you may only read the calendar " + c.Name)
 	}
 	return c, nil
@@ -121,12 +122,23 @@ func (m module) event(ctx context.Context, c *tool.Call, rid string) (pimsvc.Col
 }
 
 // organizedByOther is the organizer of an event others are invited to,
-// when it is not the person: only they may change it.
+// when it is not the person (with their own mailbox's address, Addressed):
+// only they may change it.
 func organizedByOther(e pimsvc.Event, me pimsvc.User) string {
-	if e.Organizer == nil || len(e.Attendees) == 0 || strings.EqualFold(e.Organizer.Email, me.Email) {
+	if e.Organizer == nil || len(e.Attendees) == 0 || me.Is(e.Organizer.Email) {
 		return ""
 	}
 	return who(*e.Organizer)
+}
+
+// scheduler is who scheduling acts as on a calendar: its owner, also when
+// another person with write access makes the change.
+func (m module) scheduler(ctx context.Context, me pimsvc.User, coll pimsvc.Collection) (pimsvc.User, error) {
+	if coll.Owned {
+		return m.PIM.Addressed(ctx, me), nil
+	}
+	owner, _, err := m.PIM.Owner(ctx, coll.ID)
+	return owner, err
 }
 
 // who is a person of an event by name and address.
@@ -260,7 +272,7 @@ func (m module) changeEvent() *tool.Tool {
 // planChange works out an event's change: what is saved, through which
 // scope, and the card's lines before and after.
 func (m module) planChange(ctx context.Context, c *tool.Call) (eventPlan, error) {
-	z, me := c.Person.Location(), c.Person.PIM
+	z, me := c.Person.Location(), m.PIM.Addressed(ctx, c.Person.PIM)
 	rid, scope := c.Args.Str("recurrence_id"), c.Args.Str("scope")
 	switch scope {
 	case "":
@@ -311,13 +323,17 @@ func (m module) planChange(ctx context.Context, c *tool.Call) (eventPlan, error)
 			if !ok {
 				return eventPlan{}, tool.Refuse("start is not a time like 2026-11-30T14:00 or a day like 2026-11-30")
 			}
-			if ad != shown.AllDay && !hasEnd {
+			switch {
+			case ad != shown.AllDay && !hasEnd:
 				// From all day to a time or back: an hour, or the one day.
 				end = t.Add(time.Hour)
 				if ad {
 					end = t.AddDate(0, 0, 1)
 				}
-			} else {
+			case ad:
+				// As many days as before, whatever the clocks do in them.
+				end = t.AddDate(0, 0, int(math.Round(e0.Sub(s0).Hours()/24)))
+			default:
 				end = t.Add(e0.Sub(s0))
 			}
 			start, allDay = t, ad
@@ -430,9 +446,10 @@ func (m module) cancelEvent() *tool.Tool {
 	}
 }
 
-// planCancel is the event a cancellation removes, its scope and its card.
+// planCancel is the event a cancellation removes, its scope and its card,
+// which says what scheduling then does for the calendar's owner.
 func (m module) planCancel(ctx context.Context, c *tool.Call) (pimsvc.Collection, pimsvc.Event, string, []tool.ActionField, error) {
-	z, me := c.Person.Location(), c.Person.PIM
+	z := c.Person.Location()
 	rid, scope := c.Args.Str("recurrence_id"), c.Args.Str("scope")
 	switch {
 	case scope == "" || scope == pimsvc.ScopeAll:
@@ -450,13 +467,21 @@ func (m module) planCancel(ctx context.Context, c *tool.Call) (pimsvc.Collection
 		when = "every occurrence, from " + when
 	}
 	fields := []tool.ActionField{{Label: "Event", Value: e.Title}, {Label: "When", Value: when}, {Label: "Calendar", Value: coll.Name}}
+	me, err := m.scheduler(ctx, c.Person.PIM, coll)
+	if err != nil {
+		return coll, e, "", nil, err
+	}
 	if org := organizedByOther(e, me); org != "" {
 		// An attendee's copy: deleting it declines (sched.attendeeChanged).
 		told, err := m.told(ctx, []pimsvc.Attendee{*e.Organizer}, me, false)
 		if err != nil {
 			return coll, e, "", nil, err
 		}
-		fields = append(fields, tool.ActionField{Label: "Your invitation", Value: "removed from your calendar and declined; told: " + told})
+		label, whose := "Your invitation", "your"
+		if !coll.Owned {
+			label, whose = "Invitation of "+coll.OwnerName, "their"
+		}
+		fields = append(fields, tool.ActionField{Label: label, Value: "removed from " + whose + " calendar and declined; told: " + told})
 	} else if told, err := m.told(ctx, e.Attendees, me, false); err != nil {
 		return coll, e, "", nil, err
 	} else if told != "" {
@@ -509,11 +534,11 @@ func (m module) invite() *tool.Tool {
 // and the card, which says how each is told and that those already
 // invited hear of the change.
 func (m module) planInvite(ctx context.Context, c *tool.Call) (pimsvc.Collection, pimsvc.Event, []pimsvc.Attendee, []tool.ActionField, error) {
-	me := c.Person.PIM
+	me := m.PIM.Addressed(ctx, c.Person.PIM)
 	fail := func(err error) (pimsvc.Collection, pimsvc.Event, []pimsvc.Attendee, []tool.ActionField, error) {
 		return pimsvc.Collection{}, pimsvc.Event{}, nil, nil, err
 	}
-	if me.Email == "" {
+	if me.OrganizerAddress() == "" {
 		return fail(tool.Refuse("your account has no email address, which invitations are sent from; set one in Settings"))
 	}
 	coll, e, err := m.event(ctx, c, "")
@@ -523,7 +548,7 @@ func (m module) planInvite(ctx context.Context, c *tool.Call) (pimsvc.Collection
 	if org := organizedByOther(e, me); org != "" {
 		return fail(tool.Refuse("you are invited to this event by " + org + "; only they can invite others"))
 	}
-	have := map[string]bool{strings.ToLower(me.Email): true}
+	have := map[string]bool{}
 	for _, a := range e.Attendees {
 		have[strings.ToLower(a.Email)] = true
 	}
@@ -534,7 +559,7 @@ func (m module) planInvite(ctx context.Context, c *tool.Call) (pimsvc.Collection
 		if err != nil {
 			return fail(tool.Refuse(strconv.Quote(s) + " is not an email address; search_contacts finds people's addresses"))
 		}
-		if have[strings.ToLower(a.Address)] {
+		if me.Is(a.Address) || have[strings.ToLower(a.Address)] {
 			continue
 		}
 		have[strings.ToLower(a.Address)] = true
@@ -552,8 +577,16 @@ func (m module) planInvite(ctx context.Context, c *tool.Call) (pimsvc.Collection
 	if e.RRule != "" {
 		when = "every occurrence, from " + when
 	}
+	organizer := "you (" + me.OrganizerAddress() + ")"
+	if !coll.Owned {
+		owner, err := m.scheduler(ctx, me, coll)
+		if err != nil {
+			return fail(err)
+		}
+		organizer = coll.OwnerName + " (" + owner.OrganizerAddress() + ")"
+	}
 	fields := []tool.ActionField{{Label: "Event", Value: e.Title}, {Label: "When", Value: when}, {Label: "Invited now", Value: invited},
-		{Label: "Organizer", Value: "you (" + me.Email + ")"}}
+		{Label: "Organizer", Value: organizer}}
 	if others, err := m.told(ctx, e.Attendees, me, false); err != nil {
 		return fail(err)
 	} else if others != "" {
@@ -615,7 +648,7 @@ func answerWords(ans string) string {
 // planAnswer is an answer to an invitation: the person must be among
 // the attendees by their own address.
 func (m module) planAnswer(ctx context.Context, c *tool.Call) (pimsvc.Collection, pimsvc.Event, string, []tool.ActionField, error) {
-	me := c.Person.PIM
+	me := m.PIM.Addressed(ctx, c.Person.PIM)
 	ans, ok := answers[strings.ToLower(c.Args.Str("answer"))]
 	if !ok {
 		return pimsvc.Collection{}, pimsvc.Event{}, "", nil, tool.Refuse("answer is accepted, declined or tentative")
@@ -624,7 +657,7 @@ func (m module) planAnswer(ctx context.Context, c *tool.Call) (pimsvc.Collection
 	if err != nil {
 		return coll, e, "", nil, err
 	}
-	i := slices.IndexFunc(e.Attendees, func(a pimsvc.Attendee) bool { return me.Email != "" && strings.EqualFold(a.Email, me.Email) })
+	i := slices.IndexFunc(e.Attendees, func(a pimsvc.Attendee) bool { return me.Is(a.Email) })
 	if i < 0 || e.Organizer == nil {
 		return coll, e, "", nil, tool.Refuse("you are not invited to " + strconv.Quote(e.Title) + " by your address")
 	}
@@ -662,7 +695,7 @@ func (m module) task(ctx context.Context, c *tool.Call) (pimsvc.Collection, pims
 		return pimsvc.Collection{}, pimsvc.Task{}, tool.Refuse("there is no such task list of yours")
 	}
 	list := lists[i]
-	if !list.Writable || list.SourceURL != "" {
+	if !list.Writable || list.Kind == pimsvc.KindSubscription {
 		return list, pimsvc.Task{}, tool.Refuse("you may only read the list " + list.Name)
 	}
 	t, err := m.PIM.Task(ctx, c.Person.PIM, list, uri)

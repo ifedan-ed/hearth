@@ -7,7 +7,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Boot, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
-import { Btn, Notice, Secret, Text, type Frame } from './parts'
+import { Again, Btn, Notice, Secret, Text, type Frame } from './parts'
 
 // readInviteToken takes the link's token from the fragment, once.
 function readInviteToken(): string {
@@ -24,7 +24,8 @@ export function InviteForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   useUsable(info !== null || gone !== null)
-  useEffect(() => {
+  const open = () => {
+    setGone(null)
     if (!token) {
       setGone(new ApiError(404, 'invite_gone', 'This invitation can no longer be used'))
       return
@@ -33,7 +34,9 @@ export function InviteForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot
       setInfo(r)
       setF({ username: r.username, displayName: r.displayName, password: '' })
     }, setGone)
-  }, [token])
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(open, [token])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -51,7 +54,10 @@ export function InviteForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot
     }
   }
 
-  if (gone) return <Frame title="Invitation"><div className="sx-form"><Notice error={gone} /></div></Frame>
+  if (gone) return <Frame title="Invitation"><div className="sx-form">
+    <Notice error={gone} />
+    <Again error={gone} onClick={open} />
+  </div></Frame>
   if (!info) return <Frame title="Invitation"><div className="sx-form" aria-busy="true" /></Frame>
   return (
     <Frame title="Create your account">

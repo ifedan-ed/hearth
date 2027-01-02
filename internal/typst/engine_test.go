@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -101,6 +102,21 @@ func TestNamesBuiltAtRunTimeAreFetched(t *testing.T) {
 	})
 	if err != nil || res.Staged != 3 {
 		t.Fatalf("%v, staged %v", err, res)
+	}
+}
+
+// Names with spaces and brackets, more of them than there are retries.
+func TestNamesWithSpacesAndBrackets(t *testing.T) {
+	e := engine(t, nil)
+	files := map[string]string{"photo (1).png": png1, "main.typ": "#image(\"photo (\" + str(1) + \").png\", width: 4mm)\n"}
+	for i := range 7 {
+		name := fmt.Sprintf("Screenshot 2026-12-0%d at 10.15.png", i+1)
+		files[name] = png1
+		files["main.typ"] += fmt.Sprintf("#image(%q, width: 4mm)\n", name)
+	}
+	res, err := compile(t, e, files)
+	if err != nil || res.Staged != 9 {
+		t.Fatalf("%v, staged %+v", err, res)
 	}
 }
 

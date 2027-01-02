@@ -468,6 +468,18 @@ func (s *Service) TeamCreated(ctx context.Context, q *store.Queries, teamID int6
 	return err
 }
 
+// TeamDeletable refuses to delete a team whose space has a library, or a
+// file in one, that is kept (internal/teams asks it).
+func (s *Service) TeamDeletable(ctx context.Context, q *store.Queries, teamID, user int64) error {
+	sp, err := q.SpaceOfTeam(ctx, &teamID)
+	if db.NotFound(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return s.librariesDeletable(ctx, q, sp.ID, user)
+}
+
 // EnsureTeamSpaces makes the spaces of teams that have none (teams made
 // before Spaces existed). Run at start-up; safe on several instances (a
 // team's space is unique, so a second maker's transaction fails and is
@@ -539,9 +551,12 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, e SpaceEdit
 			if e.IsHub || e.HubID == id {
 				return fault.Invalid("space_hub", "A hub cannot join a hub")
 			}
-			h, err := s.open(ctx, q, actor, e.HubID)
-			if err != nil || h.at() < acl.Read || !h.space.IsHub {
-				return fault.Invalid("space_hub", "No such hub")
+			// The hub it is in already may be one this manager cannot read.
+			if a.space.HubID == nil || *a.space.HubID != e.HubID {
+				h, err := s.open(ctx, q, actor, e.HubID)
+				if err != nil || h.at() < acl.Read || !h.space.IsHub {
+					return fault.Invalid("space_hub", "No such hub")
+				}
 			}
 			hub = &e.HubID
 		}
@@ -600,6 +615,9 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
 				return err
 			}
 			return ErrSpaceHeld
+		}
+		if err := s.librariesDeletable(ctx, q, id, actor.ID); err != nil {
+			return err
 		}
 		if err := q.DeleteSpacePublicLinks(ctx, id); err != nil {
 			return err

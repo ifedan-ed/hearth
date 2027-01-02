@@ -72,6 +72,21 @@ func TestLocalhostMayBeHTTP(t *testing.T) {
 	}
 }
 
+// The public address is compared with what browsers send as Origin.
+func TestPublicURLAsBrowsersWriteIt(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://Hearth.Example.org": "https://hearth.example.org", "https://hearth.example.org:443/": "https://hearth.example.org",
+		"https://hearth.example.org:8443": "https://hearth.example.org:8443", "http://localhost:80": "http://localhost",
+	} {
+		m := base()
+		m["PUBLIC_URL"] = in
+		c, err := load(env(m), files(key))
+		if err != nil || c.Origin() != want {
+			t.Errorf("%s: %v %v", in, c, err)
+		}
+	}
+}
+
 func TestS3NeedsItsSettingsAndNeverPrintsTheSecret(t *testing.T) {
 	m := base()
 	m["STORAGE"] = "s3"

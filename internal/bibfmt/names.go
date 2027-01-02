@@ -172,6 +172,9 @@ func parseNameBibTeX(src string) csl.Name {
 	switch {
 	case len(parts) == 1:
 		words := bibWords(parts[0])
+		if len(words) == 0 {
+			return csl.Name{} // only "~" or a stray brace
+		}
 		if len(words) == 1 {
 			return csl.Name{Literal: dec(words[0])}
 		}

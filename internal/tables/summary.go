@@ -89,6 +89,7 @@ func (s *Service) Summary(ctx context.Context, open Open, rq Query, summaries ma
 		return out, nil
 	}
 	cond := strings.Join(where, " AND ")
+	from := rowsFrom(&args, t, a)
 
 	// The summary row: count(*) and one aggregate per column asked for.
 	sumArgs := append(sqlArgs{}, args...)
@@ -102,7 +103,7 @@ func (s *Service) Summary(ctx context.Context, open Open, rq Query, summaries ma
 		picks = append(picks, expr)
 		keys = append(keys, key)
 	}
-	sumSQL := "SELECT " + strings.Join(picks, ", ") + " FROM tbl_rows WHERE " + cond
+	sumSQL := "SELECT " + strings.Join(picks, ", ") + " FROM " + from + " WHERE " + cond
 
 	var g errgroup.Group
 	g.Go(func() error {
@@ -124,7 +125,7 @@ func (s *Service) Summary(ctx context.Context, open Open, rq Query, summaries ma
 		grpArgs := append(sqlArgs{}, args...)
 		// Grouped as a window sorts (text without regard to case), named
 		// by a value as written.
-		key, _, ok := sortSQL(&grpArgs, group, byKey)
+		key, typ, ok := sortSQL(&grpArgs, group, byKey)
 		if !ok {
 			return Summary{}, fault.Invalid("view_group", "Cannot group on "+group)
 		}
@@ -132,7 +133,11 @@ func (s *Service) Summary(ctx context.Context, open Open, rq Query, summaries ma
 		if inner, found := strings.CutPrefix(key, "lower("); found {
 			label = strings.TrimSuffix(inner, ")")
 		}
-		grpSQL := "SELECT min((" + label + ")::text), count(*) FROM tbl_rows WHERE " + cond +
+		pick := "min((" + label + ")::text)"
+		if typ == "timestamptz" {
+			pick = instant("min(" + key + ")")
+		}
+		grpSQL := "SELECT " + pick + ", count(*) FROM " + from + " WHERE " + cond +
 			" GROUP BY " + key + " ORDER BY " + key + " ASC NULLS LAST LIMIT " + itoa(maxGroups)
 		g.Go(func() error {
 			rows, err := s.pool.Query(ctx, grpSQL, grpArgs...)
@@ -157,6 +162,9 @@ func (s *Service) Summary(ctx context.Context, open Open, rq Query, summaries ma
 // sum and average take numbers; least and most compare numbers as
 // numbers and other values as they sort.
 func aggregate(args *sqlArgs, key, fn string, byKey map[string]cols.Column) (string, bool) {
+	// An argument columnExpr added is taken back where its expression is not
+	// used (Postgres refuses a parameter that nothing uses).
+	mark := len(*args)
 	expr, kind, ok := columnExpr(args, key, byKey)
 	if !ok {
 		return "", false
@@ -166,19 +174,29 @@ func aggregate(args *sqlArgs, key, fn string, byKey map[string]cols.Column) (str
 	case "filled":
 		return "count(" + expr + ")::numeric", true
 	case "count":
+		*args = (*args)[:mark]
 		return "count(*)::numeric", true
 	case "sum", "avg":
 		if !numeric {
-			return "", false
+			break
 		}
 		return fn + "(" + expr + ")", true
 	case "min", "max":
 		if numeric {
 			return fn + "(" + expr + ")", true
 		}
+		if expr == "created_at" || expr == "modified_at" {
+			return instant(fn + "(" + expr + ")"), true
+		}
 		return fn + "((" + expr + ")::text)", true
 	}
+	*args = (*args)[:mark]
 	return "", false
+}
+
+// instant is a time as every browser reads it, not as Postgres writes it.
+func instant(expr string) string {
+	return "to_char(" + expr + " AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"
 }
 
 // plain is an aggregate as JSON gives it: a number, a text, or null.

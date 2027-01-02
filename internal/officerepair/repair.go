@@ -153,7 +153,7 @@ func Repair(ctx context.Context, src []byte, opt Options) ([]byte, Report, error
 		return nil, rep, err
 	}
 	rep.Kind = pkg.kind
-	if err := pkg.repair(); err != nil {
+	if err := pkg.repair(ctx); err != nil {
 		return nil, rep, err
 	}
 	out, err := pkg.write()

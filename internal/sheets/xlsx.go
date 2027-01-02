@@ -140,6 +140,15 @@ func (x *XLSX) row1(cells []Cell, style int) error {
 		if style != 0 {
 			s = ` s="` + strconv.Itoa(style) + `"`
 		}
+		if (c.Kind == Date || c.Kind == DateTime) && !c.Time.IsZero() && Serial(c.Time) < 61 {
+			// Before March 1900 a spreadsheet has no such day, or counts it
+			// one off (epoch): written out.
+			layout := time.DateOnly
+			if c.Kind == DateTime {
+				layout = time.DateTime
+			}
+			c = Cell{Text: c.Time.Format(layout)}
+		}
 		switch c.Kind {
 		case Number:
 			if math.IsNaN(c.Num) || math.IsInf(c.Num, 0) {
@@ -209,14 +218,16 @@ var epoch = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
 // day since the epoch, in the time's own zone's wall clock.
 func Serial(t time.Time) float64 {
 	wall := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
-	return wall.Sub(epoch).Hours() / 24
+	return (float64(wall.Unix()-epoch.Unix()) + float64(wall.Nanosecond())/1e9) / (24 * 3600)
 }
 
 // FromSerial is a spreadsheet's number as a wall-clock time (UTC holds
-// the wall clock; a sheet has no zone).
+// the wall clock; a sheet has no zone). The days are counted as days: a
+// Duration holds only 292 years, and "no end" is often written 9999-12-31.
 func FromSerial(v float64) time.Time {
-	ms := math.Round(v * 24 * 3600 * 1000)
-	return epoch.Add(time.Duration(ms) * time.Millisecond)
+	days := math.Floor(v)
+	ms := math.Round((v - days) * 24 * 3600 * 1000)
+	return epoch.AddDate(0, 0, int(days)).Add(time.Duration(ms) * time.Millisecond)
 }
 
 // Name is s made fit for a sheet's name: at most 31 characters, none of

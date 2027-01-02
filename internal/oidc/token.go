@@ -94,6 +94,9 @@ func (c *Client) VerifyIDToken(ctx context.Context, raw, nonce string) (*IDToken
 	if err != nil {
 		return nil, err
 	}
+	if cl.String("sub") == "" {
+		return nil, errors.New("oidc: the token names nobody")
+	}
 	if n := cl.String("nonce"); nonce == "" || n != nonce {
 		return nil, errors.New("oidc: the ID token's nonce is not this sign-in's")
 	}
@@ -110,8 +113,8 @@ func idTokenOf(cl Claims) *IDToken {
 }
 
 // verify checks a token's signature and the claims every token Hearth
-// takes shares: issuer, audience, subject, and the times (an expiry
-// required when exp is: ID tokens, not logout tokens).
+// takes shares: issuer, audience, and the times (an expiry required when
+// exp is: ID tokens, not logout tokens).
 func (c *Client) verify(ctx context.Context, raw string, exp bool) (Claims, error) {
 	opts := []jwt.ParserOption{jwt.WithValidMethods(algs), jwt.WithLeeway(skew), jwt.WithTimeFunc(c.now), jwt.WithIssuer(c.cfg.Issuer),
 		jwt.WithAudience(c.cfg.ClientID), jwt.WithIssuedAt()}
@@ -131,9 +134,6 @@ func (c *Client) verify(ctx context.Context, raw string, exp bool) (Claims, erro
 		return nil, fmt.Errorf("oidc: token refused: %w", err)
 	}
 	cl := Claims(mc)
-	if cl.String("sub") == "" {
-		return nil, errors.New("oidc: the token names nobody")
-	}
 	// With several audiences the token must have been issued to Hearth.
 	if aud, ok := cl["aud"].([]any); ok && len(aud) > 1 && cl.String("azp") != c.cfg.ClientID {
 		return nil, errors.New("oidc: the token was issued to another client")
@@ -171,6 +171,9 @@ func (c *Client) VerifyLogoutToken(ctx context.Context, raw string) (Logout, err
 		return Logout{}, errors.New("oidc: the logout token is old")
 	}
 	l := Logout{Subject: cl.String("sub"), SID: cl.String("sid")}
+	if l.Subject == "" && l.SID == "" {
+		return Logout{}, errors.New("oidc: the logout token names nobody")
+	}
 	return l, nil
 }
 

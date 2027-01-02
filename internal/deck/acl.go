@@ -149,7 +149,7 @@ func (s *Service) tellNewMembers(ctx context.Context, a Actor, boardID int64, be
 		if had[id] || id == a.ID {
 			continue
 		}
-		s.notify(ctx, id, fmt.Sprintf("%s shared the board %q with you", a.Name, b.Title), fmt.Sprintf("/deck/board/%d", boardID))
+		s.notify(ctx, id, fmt.Sprintf("%s shared the board \"%s\" with you", a.Name, b.Title), fmt.Sprintf("/deck/board/%d", boardID))
 	}
 }
 

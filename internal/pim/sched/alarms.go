@@ -13,6 +13,7 @@ package sched
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strconv"
 	"strings"
@@ -76,7 +77,7 @@ func nextAlarms(data string, zone *time.Location, after time.Time) []alarmHit {
 		}
 		best = append(best, alarmHit{Fire: t, Occ: occ, Action: action})
 	}
-	absolute := map[time.Time]bool{}
+	absolute, snoozed := map[time.Time]bool{}, map[*ical.Component]bool{}
 	for _, occ := range occs {
 		c := occ.Component
 		if over(c) {
@@ -107,16 +108,37 @@ func nextAlarms(data string, zone *time.Location, after time.Time) []alarmHit {
 			}
 		}
 		// Thunderbird's snooze: X-MOZ-SNOOZE-TIME (or -<occurrence> for
-		// one of a series) is when to remind again.
+		// one of a series) is when to remind again. A series' occurrences
+		// share the component: each snooze is of one of them.
+		if snoozed[c] {
+			continue
+		}
+		snoozed[c] = true
 		for name, props := range c.Props {
-			if !strings.HasPrefix(name, "X-MOZ-SNOOZE-TIME") {
+			of, ok := strings.CutPrefix(name, "X-MOZ-SNOOZE-TIME")
+			if !ok {
 				continue
 			}
 			for _, p := range props {
 				if t, err := time.Parse("20060102T150405Z", p.Value); err == nil {
-					consider(t, occ, actionDisplay)
+					consider(t, snoozedOne(occs, c, of, t), actionDisplay)
 				}
 			}
+		}
+	}
+	return best
+}
+
+// snoozedOne is the occurrence of c a snooze until t is for: the one its
+// name tells ("-" and the start in microseconds), else the nearest to t.
+func snoozedOne(occs []pim.Occurrence, c *ical.Component, of string, t time.Time) pim.Occurrence {
+	if us, err := strconv.ParseInt(strings.TrimPrefix(of, "-"), 10, 64); err == nil {
+		t = time.UnixMicro(us)
+	}
+	var best pim.Occurrence
+	for _, o := range occs {
+		if o.Component == c && (best.Component == nil || o.Start.Sub(t).Abs() < best.Start.Sub(t).Abs()) {
+			best = o
 		}
 	}
 	return best
@@ -233,8 +255,11 @@ func (s *Service) fire(ctx context.Context, payload json.RawMessage) error {
 		return err
 	}
 	obj, err := s.pim.ObjectByID(ctx, j.Object)
-	if err != nil {
+	if errors.Is(err, pim.ErrNotFound) {
 		return nil // deleted meanwhile; its rows went with it
+	}
+	if err != nil {
+		return err
 	}
 	owner, coll, err := s.pim.Owner(ctx, obj.CollectionID)
 	if err != nil {
@@ -276,6 +301,10 @@ func (s *Service) remind(ctx context.Context, owner pim.User, coll pim.Collectio
 			title = "Untitled task"
 		}
 	}
+	if owner.PickedZone() == nil && pim.LoadZone(coll.TimeZone) == nil {
+		// Nobody picked a zone: said in the event's own, not in UTC.
+		zone = nil
+	}
 	when := occurrenceText(hit.Occ, zone)
 	kind, link := notifications.KindCalendar, "/calendar"
 	if isTask {
@@ -289,6 +318,9 @@ func (s *Service) remind(ctx context.Context, owner pim.User, coll pim.Collectio
 	case actionEmail:
 		if !s.mailOn() || owner.Email == "" {
 			return
+		}
+		if u, err := s.q.GetUser(ctx, owner.ID); err != nil || u.DisabledAt != nil {
+			return // nothing is mailed to a disabled account
 		}
 		m, err := mail.EventMessage(owner.Email, mail.Event{Kind: "reminder", Site: s.origin, Title: title, When: when, Location: text(c, ical.PropLocation),
 			Description: text(c, ical.PropDescription), Link: s.origin + link})

@@ -417,7 +417,12 @@ if [ -n "${E2E_SPLIT:-}" ]; then
 fi
 "$work/hearth" serve &
 pid=$!
-trap 'kill -TERM "$pid" $jobs_pid 2>/dev/null' TERM INT
-wait "$pid"
+stopped= rc=0
+trap 'stopped=1; kill -TERM "$pid" $jobs_pid 2>/dev/null' TERM INT
+wait "$pid" || rc=$?
 # The first wait returns when a signal arrives; this one for the exit.
-wait "$pid" $jobs_pid 2>/dev/null
+if [ -n "$stopped" ]; then
+  rc=0
+  wait "$pid" $jobs_pid 2>/dev/null || rc=$?
+fi
+exit $rc

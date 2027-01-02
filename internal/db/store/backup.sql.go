@@ -84,11 +84,18 @@ func (q *Queries) BackupPlacePruned(ctx context.Context, id int64) error {
 }
 
 const backupPlaceSaved = `-- name: BackupPlaceSaved :exec
-UPDATE backup_places SET last_ok_at = now() WHERE id = $1
+UPDATE backup_places SET last_ok_at = now() WHERE id = $1 AND kind = $2 AND params = $3
 `
 
-func (q *Queries) BackupPlaceSaved(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, backupPlaceSaved, id)
+type BackupPlaceSavedParams struct {
+	ID     int64
+	Kind   string
+	Params []byte
+}
+
+// Only while it is the address the backup went to.
+func (q *Queries) BackupPlaceSaved(ctx context.Context, arg BackupPlaceSavedParams) error {
+	_, err := q.db.Exec(ctx, backupPlaceSaved, arg.ID, arg.Kind, arg.Params)
 	return err
 }
 
@@ -548,6 +555,36 @@ func (q *Queries) PersonalBackupFiles(ctx context.Context, backupID int64) ([]Pe
 	return items, nil
 }
 
+const personalBackupForUpdate = `-- name: PersonalBackupForUpdate :one
+SELECT id, user_id, name, kind, params, secret_sealed, folders, age_recipient, mirror, enabled, created_at, last_started, last_finished, last_ok, last_error, last_report, failures FROM personal_backups WHERE id = $1 FOR UPDATE
+`
+
+// The backup, held against other changes until the transaction ends.
+func (q *Queries) PersonalBackupForUpdate(ctx context.Context, id int64) (PersonalBackup, error) {
+	row := q.db.QueryRow(ctx, personalBackupForUpdate, id)
+	var i PersonalBackup
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Kind,
+		&i.Params,
+		&i.SecretSealed,
+		&i.Folders,
+		&i.AgeRecipient,
+		&i.Mirror,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.LastStarted,
+		&i.LastFinished,
+		&i.LastOk,
+		&i.LastError,
+		&i.LastReport,
+		&i.Failures,
+	)
+	return i, err
+}
+
 const personalBackups = `-- name: PersonalBackups :many
 
 SELECT id, user_id, name, kind, params, secret_sealed, folders, age_recipient, mirror, enabled, created_at, last_started, last_finished, last_ok, last_error, last_report, failures FROM personal_backups WHERE user_id = $1 ORDER BY id
@@ -620,28 +657,39 @@ func (q *Queries) PersonalBackupsDue(ctx context.Context, before *time.Time) ([]
 	return items, nil
 }
 
-const putPersonalBackupFile = `-- name: PutPersonalBackupFile :exec
-INSERT INTO personal_backup_files (backup_id, entry_id, path, etag, size) VALUES ($1, $2, $3, $4, $5)
+const putPersonalBackupFile = `-- name: PutPersonalBackupFile :execrows
+INSERT INTO personal_backup_files (backup_id, entry_id, path, etag, size)
+SELECT b.id, $1::bigint, $2::text, $3::text, $4::bigint
+FROM personal_backups b WHERE b.id = $5 AND b.secret_sealed IS NOT DISTINCT FROM $6::bytea
+FOR SHARE OF b
 ON CONFLICT (backup_id, entry_id) DO UPDATE SET path = excluded.path, etag = excluded.etag, size = excluded.size
 `
 
 type PutPersonalBackupFileParams struct {
-	BackupID int64
-	EntryID  int64
-	Path     string
-	Etag     string
-	Size     int64
+	EntryID      int64
+	Path         string
+	Etag         string
+	Size         int64
+	BackupID     int64
+	SecretSealed []byte
 }
 
-func (q *Queries) PutPersonalBackupFile(ctx context.Context, arg PutPersonalBackupFileParams) error {
-	_, err := q.db.Exec(ctx, putPersonalBackupFile,
-		arg.BackupID,
+// Records a copy only while the backup is as the run read it: every save
+// of a backup seals its secrets anew, so they say so. The row is held
+// until the record is in, so a save that forgets the files forgets it too.
+func (q *Queries) PutPersonalBackupFile(ctx context.Context, arg PutPersonalBackupFileParams) (int64, error) {
+	result, err := q.db.Exec(ctx, putPersonalBackupFile,
 		arg.EntryID,
 		arg.Path,
 		arg.Etag,
 		arg.Size,
+		arg.BackupID,
+		arg.SecretSealed,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setBackupSchedule = `-- name: SetBackupSchedule :one

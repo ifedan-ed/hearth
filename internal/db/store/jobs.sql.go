@@ -325,7 +325,8 @@ SELECT $1::text, k.key, p.payload, now(), $2::int, $3::text, $4::int
 FROM unnest($5::text[]) WITH ORDINALITY AS k(key, n)
 JOIN unnest($6::jsonb[]) WITH ORDINALITY AS p(payload, n) USING (n)
 ON CONFLICT (kind, key) WHERE state IN ('pending', 'running') AND key IS NOT NULL
-DO UPDATE SET payload = EXCLUDED.payload, priority = greatest(jobs.priority, EXCLUDED.priority)
+DO UPDATE SET payload = EXCLUDED.payload, priority = greatest(jobs.priority, EXCLUDED.priority),
+    run_at = CASE WHEN EXCLUDED.priority > 0 THEN least(jobs.run_at, EXCLUDED.run_at) ELSE jobs.run_at END
 `
 
 type EnqueueJobsParams struct {
@@ -338,7 +339,9 @@ type EnqueueJobsParams struct {
 }
 
 // Many keyed jobs of one kind in one statement (a rescan's backlog),
-// each as EnqueueJob would.
+// each as EnqueueJob would, but a backlog's (priority 0 and under) leaves
+// a job waiting to be tried again its time: a sweep repeated every few
+// minutes would use up its tries.
 func (q *Queries) EnqueueJobs(ctx context.Context, arg EnqueueJobsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueJobs,
 		arg.Kind,
@@ -791,21 +794,26 @@ func (q *Queries) PurgeFinishedJobs(ctx context.Context, finishedAt *time.Time) 
 	return result.RowsAffected(), nil
 }
 
-const releaseJob = `-- name: ReleaseJob :exec
+const releaseJob = `-- name: ReleaseJob :execrows
 UPDATE jobs SET state = 'pending', run_at = now(), attempts = greatest(attempts - 1, 0), locked_by = '', locked_until = NULL
-WHERE id = $1 AND locked_by = $2 AND state = 'running'
+WHERE id = $1 AND locked_by = $2 AND run_at = $3 AND state = 'running'
 `
 
 type ReleaseJobParams struct {
 	ID       int64
 	LockedBy string
+	RunAt    time.Time
 }
 
 // A job an instance stopped on shutdown: due again at once, the attempt
-// not counted (it did not fail).
-func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) error {
-	_, err := q.db.Exec(ctx, releaseJob, arg.ID, arg.LockedBy)
-	return err
+// not counted (it did not fail). One enqueued again meanwhile has another
+// time: no row, and ReopenJob has it wait for that.
+func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseJob, arg.ID, arg.LockedBy, arg.RunAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const reopenJob = `-- name: ReopenJob :execrows
@@ -882,6 +890,18 @@ func (q *Queries) RunWaitingJobNow(ctx context.Context, arg RunWaitingJobNowPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const runWaitingTwinNow = `-- name: RunWaitingTwinNow :exec
+UPDATE jobs w SET run_at = now() FROM jobs f
+WHERE f.id = $1 AND w.kind = f.kind AND w.key = f.key AND w.state = 'pending'
+`
+
+// A failed job asked for again whose key another waiting job holds (a
+// recurring one's next run): that one runs now.
+func (q *Queries) RunWaitingTwinNow(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, runWaitingTwinNow, id)
+	return err
 }
 
 const setLaneHeld = `-- name: SetLaneHeld :exec

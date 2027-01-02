@@ -3,6 +3,7 @@ package pdfdetect
 import (
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 	"time"
 )
@@ -42,5 +43,17 @@ func TestTheSearchStopsWhenTold(t *testing.T) {
 	}
 	if !res.Partial || len(res.Fields) != 1 || res.Counts().Fill != 1 {
 		t.Fatalf("partial %v, fields %+v", res.Partial, res.Fields)
+	}
+}
+
+// One made-up line of megabytes is no label, and is not searched.
+func TestALineOfMegabytes(t *testing.T) {
+	line := strings.Repeat("date ", 400_000)
+	start := time.Now()
+	if got := findLabels(line); got != nil {
+		t.Fatalf("%d labels", len(got))
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("it took %v", took)
 	}
 }

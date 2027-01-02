@@ -45,7 +45,7 @@ func lockMutex(key, p string) string  { return kv.Prefix + "lockmu:" + key + ":"
 func lockByToken(token string) string { return kv.Prefix + "locktok:" + token }
 
 // lockSet lists the locked paths of one storage (paths whose locks all
-// expired are skipped when read, and removed on release).
+// expired are taken out when they are next met, in below).
 func lockSet(key string) string { return kv.Prefix + "locks:" + key }
 
 // at reads the live locks held on exactly one path.
@@ -174,7 +174,15 @@ func (l *Locks) below(ctx context.Context, key, p string) ([]string, error) {
 		}
 		if len(locks) > 0 {
 			out = append(out, h)
+			continue
 		}
+		// All ended by themselves: off the list, unless one was made since.
+		_ = l.guard(ctx, key, h, func() error {
+			if now, err := l.at(ctx, key, h); err != nil || len(now) > 0 {
+				return err
+			}
+			return l.store(ctx, key, h, nil, "")
+		})
 	}
 	return out, nil
 }
@@ -384,18 +392,27 @@ func (l *Locks) Release(ctx context.Context, token string) error {
 	})
 }
 
-// LockPath locks a path in a person's tree for them (WebDAV LOCK). A lock
-// on nothing yet is allowed (the client then creates the file); it needs
-// the right to change or create there.
+// LockPath locks a path in a person's tree for them (WebDAV LOCK). It
+// needs the right to change what is there: who may only add things would
+// otherwise keep everybody else from theirs.
 func (s *Service) LockPath(ctx context.Context, u User, p string, deep, shared bool, owner string, timeout time.Duration) (*Lock, error) {
+	if err := s.MayChange(ctx, u, p); err != nil {
+		return nil, err
+	}
 	l, err := s.resolve(ctx, u, p)
 	if err != nil {
 		return nil, err
 	}
-	if !l.m.perm.Has(PermUpdate) && !l.m.perm.Has(PermCreate) {
-		return nil, ErrForbidden
-	}
 	return s.locks.Acquire(ctx, u.ID, l.m.key, l.inner, deep, shared, owner, timeout)
+}
+
+// MayChange says whether u may change what is, or will be, at p.
+func (s *Service) MayChange(ctx context.Context, u User, p string) error {
+	l, err := s.resolve(ctx, u, p)
+	if err == nil && !l.m.perm.Has(PermUpdate) {
+		err = noPerm("update")
+	}
+	return err
 }
 
 // LockOf is the lock covering a path in a person's tree, or nil.
@@ -425,6 +442,18 @@ func (s *Service) LockTokenOf(ctx context.Context, u User, p, token string) (*Lo
 	return s.locks.FindToken(ctx, l.m.key, l.inner, token)
 }
 
+// mayRelease says whether u may end or extend lk, a lock covering p:
+// it is their own, or they may change what it is on (an Office session's
+// editors share one lock). A lock's token alone is no right: everybody who
+// can read the file is told it. A link's visitor has the id of the link's
+// maker, whose locks are not the visitor's.
+func (s *Service) mayRelease(ctx context.Context, u User, p string, lk *Lock) error {
+	if !u.Scoped() && u.ID != 0 && lk.UserID == u.ID {
+		return nil
+	}
+	return s.MayChange(ctx, u, p)
+}
+
 // UnlockPath removes the lock with token if it covers p.
 func (s *Service) UnlockPath(ctx context.Context, u User, p, token string) error {
 	lk, err := s.LockTokenOf(ctx, u, p, token)
@@ -433,6 +462,9 @@ func (s *Service) UnlockPath(ctx context.Context, u User, p, token string) error
 	}
 	if lk == nil {
 		return ErrPrecondition
+	}
+	if err := s.mayRelease(ctx, u, p, lk); err != nil {
+		return err
 	}
 	return s.locks.Release(ctx, token)
 }
@@ -445,6 +477,9 @@ func (s *Service) RefreshLock(ctx context.Context, u User, p, token string, time
 	}
 	if lk == nil {
 		return nil, ErrPrecondition
+	}
+	if err := s.mayRelease(ctx, u, p, lk); err != nil {
+		return nil, err
 	}
 	return s.locks.Refresh(ctx, token, timeout)
 }

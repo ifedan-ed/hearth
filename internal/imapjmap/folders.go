@@ -15,7 +15,8 @@ const relistAfter = 60 * time.Second
 
 // Role names a folder has on servers without SPECIAL-USE, matched on the
 // last part of its name. Only used for a role no folder claims by
-// SPECIAL-USE, and only for the first folder that matches.
+// SPECIAL-USE, and only for the first folder that matches: at the top, or
+// else under INBOX, where some servers keep every folder.
 var roleNames = map[string][]string{
 	"sent":    {"sent", "sent items", "sent messages", "sent mail", "gesendet"},
 	"drafts":  {"drafts", "draft", "entwürfe"},
@@ -57,7 +58,7 @@ func (c *Conn) listFolders(ctx context.Context, force bool) error {
 			id := folderID(d.Mailbox)
 			f := a.folders[id]
 			if f == nil {
-				f = &folder{id: id, name: d.Mailbox}
+				f = &folder{id: id, name: d.Mailbox, fresh: len(a.folders) > 0}
 			}
 			f.selectable, f.role, f.sortOrder = true, "", i
 			for _, at := range d.Attrs {
@@ -87,21 +88,26 @@ func (c *Conn) listFolders(ctx context.Context, force bool) error {
 		}
 		sort.Strings(names)
 		for role, words := range roleNames {
-			if claimed[role] {
-				continue
-			}
-			for _, n := range names {
-				f := next[byName[n]]
-				if f.role != "" || f.parent != "" || !f.selectable {
-					continue
-				}
-				if contains(words, strings.ToLower(leaf(n))) {
-					f.role, claimed[role] = role, true
-					break
+			for _, parent := range []string{"", folderID("INBOX")} {
+				for _, n := range names {
+					f := next[byName[n]]
+					if !claimed[role] && f.role == "" && f.parent == parent && f.selectable && contains(words, strings.ToLower(leaf(n))) {
+						f.role, claimed[role] = role, true
+					}
 				}
 			}
 		}
-		if len(next) != len(a.folders) {
+		changed := len(next) != len(a.folders)
+		for id, f := range a.folders {
+			if next[id] == nil {
+				// Removed or renamed: its messages' ids are gone with it.
+				changed = true
+				for uid := range f.msgs {
+					a.note('d', emailRef{f.id, f.uidValidity, uid}.id())
+				}
+			}
+		}
+		if changed {
 			a.seq++
 			a.mboxSeq = a.seq
 		}
@@ -178,7 +184,9 @@ func (c *Conn) mailboxObject(f *folder) map[string]any {
 	}
 	name := f.name
 	if parent != nil {
-		name = leaf(f.name)
+		// After the parent's name and the server's own separator, not at the
+		// last dot or slash: "Clients/acme.com" is "acme.com".
+		name = f.name[len(c.acct.folders[f.parent].name)+1:]
 	}
 	if f.role == "inbox" {
 		name = "Inbox"
@@ -315,6 +323,8 @@ func (c *Conn) mailboxSet(ctx context.Context, x *exchange, raw json.RawMessage)
 					continue
 				}
 				name = p.name + c.delimiter(l) + name
+			} else {
+				name = l.topPrefix() + name
 			}
 			var opts *imap.CreateOptions
 			if m.Role != nil && l.caps.Has(imap.CapCreateSpecialUse) {
@@ -383,6 +393,17 @@ func (c *Conn) mailboxSet(ctx context.Context, x *exchange, raw json.RawMessage)
 	return reply{name: "Mailbox/set", args: map[string]any{"accountId": c.account, "oldState": oldState, "newState": c.mailboxState(),
 		"created": created, "notCreated": notCreated, "updated": updated, "notUpdated": notUpdated,
 		"destroyed": destroyed, "notDestroyed": notDestroyed}}, nil
+}
+
+// topPrefix is what the server wants before the name of a folder that is in
+// no other: "INBOX." where all are kept under INBOX, mostly nothing.
+func (l *link) topPrefix() string {
+	if l.caps.Has(imap.CapNamespace) {
+		if ns, err := l.c.Namespace().Wait(); err == nil && len(ns.Personal) > 0 {
+			return ns.Personal[0].Prefix
+		}
+	}
+	return ""
 }
 
 // delimiter is the server's hierarchy separator.

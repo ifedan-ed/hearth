@@ -6,7 +6,7 @@
 // own share of it, firstMs). It signs in as one account, the temporary
 // one a live check makes, and prints the median and p95 of each.
 //
-//	LATENCY_PASSWORD=... go run ./scripts/bench/latency -base https://hearth.example -user NAME -n 40
+//	LATENCY_PASSWORD=... go run ./scripts/bench/latency -base https://cloud.example -user NAME -n 40
 //
 // The account needs a file to list and one word to find (-word); the
 // Copilot must be on. The samples are spaced (-gap) so the figures are
@@ -124,6 +124,9 @@ func (c *client) firstWord() (wall, server time.Duration, err error) {
 				wall = time.Since(start)
 			}
 		case "done":
+			if wall == 0 {
+				return 0, 0, errors.New("the turn ended without text")
+			}
 			return wall, time.Duration(ev.FirstMs) * time.Millisecond, nil
 		}
 	}
@@ -159,7 +162,7 @@ func (s series) String() string {
 }
 
 func main() {
-	base := flag.String("base", "", "Hearth's address, e.g. https://hearth.example")
+	base := flag.String("base", "", "Hearth's address, e.g. https://cloud.example")
 	user := flag.String("user", "", "the account (its password in LATENCY_PASSWORD)")
 	n := flag.Int("n", 40, "samples of each")
 	word := flag.String("word", "hearthlatency", "a word one of the account's files holds")

@@ -34,8 +34,9 @@ type teamInput struct {
 type teamUpdateInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		Name        string `json:"name" maxLength:"64"`
-		Description string `json:"description,omitempty" maxLength:"500"`
+		Name string `json:"name" maxLength:"64"`
+		// Left out, the description stays.
+		Description *string `json:"description,omitempty" maxLength:"500"`
 	}
 }
 
@@ -111,7 +112,11 @@ func (s *Server) registerTeams() {
 		Summary: "Rename a team or change its description"}, Member,
 		func(ctx context.Context, in *teamUpdateInput) (*teamOutput, error) {
 			p := principal(ctx)
-			if err := s.teams.Update(ctx, teamActor(p), in.ID, in.Body.Name, in.Body.Description); err != nil {
+			was, _, err := s.teams.Get(ctx, teamActor(p), in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.teams.Update(ctx, teamActor(p), in.ID, in.Body.Name, sent(in.Body.Description, was.Description)); err != nil {
 				return nil, err
 			}
 			return s.teamOut(ctx, p, in.ID)

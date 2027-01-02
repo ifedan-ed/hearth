@@ -3,22 +3,44 @@
 // organisation on a line without a comma). Fields the form does not show
 // (a conference's place, a translator, ...) are kept as they are: the
 // form edits a copy of the record's CSL item, not a new one.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, ErrorText, Field, useAction } from '../../ui/ui'
 import { containerLabel, rapi, TYPES, yearOf, type CSL, type CSLName, type RecordFull } from './rapi'
 
+// The suffixes a name may end in ("Smith, John, Jr."), as the importer
+// knows them (internal/bibfmt/names.go).
+const suffix = /^(jr\.?|sr\.?|ii|iii|iv|v|2nd|3rd)$/i
+const familyText = (n: CSLName) => [n['non-dropping-particle'], n.family].filter(Boolean).join(' ')
+const nameLine = (n: CSLName) => n.literal || [familyText(n), [n.given, n['dropping-particle']].filter(Boolean).join(' '), n.suffix].filter(Boolean).join(', ')
+
 /** namesText writes names one per line, "Family, Given". */
 export function namesText(names: CSLName[] | undefined): string {
-  return (names ?? []).map((n) => (n.literal ? n.literal : [n.family, n.given].filter(Boolean).join(', '))).join('\n')
+  return (names ?? []).map(nameLine).join('\n')
 }
 
-/** parseNames reads names written one per line. */
-export function parseNames(text: string): CSLName[] {
+/** parseNames reads names written one per line. A line left as it was
+ * keeps its name's own parts (was), and a changed one its particle. */
+export function parseNames(text: string, was: CSLName[] = []): CSLName[] {
   return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-    const i = l.indexOf(',')
-    if (i < 0) return { literal: l }
-    return { family: l.slice(0, i).trim(), given: l.slice(i + 1).trim() }
+    const same = was.find((n) => nameLine(n).trim() === l)
+    if (same) return same
+    const [family, ...rest] = l.split(',').map((p) => p.trim())
+    if (!rest.length) return { literal: l }
+    const end = rest.length > 1 && suffix.test(rest[rest.length - 1]) ? { suffix: rest.pop() } : {}
+    const kin = was.find((n) => n.family && familyText(n) === family)
+    const own = kin?.['non-dropping-particle'] ? { 'non-dropping-particle': kin['non-dropping-particle'], family: kin.family } : { family }
+    return { ...own, given: rest.join(', '), ...end }
   })
+}
+
+/** tagsOf reads tags written with commas between them. One of the
+ * record's own that has a comma in it, still standing whole, is one tag. */
+export function tagsOf(text: string, was: string[]): string[] {
+  const plain = (t: string) => t.split(',').map((p) => p.trim()).join(',')
+  const whole = was.filter((t) => t.includes(','))
+  let rest = `,${plain(text)},`
+  whole.forEach((t, i) => { rest = rest.replace(`,${plain(t)},`, () => `,\u0000${i},`) })
+  return rest.split(',').filter(Boolean).map((t) => (t[0] === '\u0000' ? whole[Number(t.slice(1))] : t))
 }
 
 type Form = {
@@ -27,7 +49,8 @@ type Form = {
   url: string; abstract: string; tags: string
 }
 
-function formOf(it: CSL | null, tags: string[]): Form {
+/** formOf is the form as it opens on an item. */
+export function formOf(it: CSL | null, tags: string[]): Form {
   const d = it?.issued?.['date-parts']?.[0] ?? []
   return {
     type: it?.type ?? 'article-journal', title: it?.title ?? '', authors: namesText(it?.author), editors: namesText(it?.editor),
@@ -37,36 +60,38 @@ function formOf(it: CSL | null, tags: string[]): Form {
   }
 }
 
-/** itemOf applies the form to a copy of the item. */
-function itemOf(base: CSL | null, f: Form, initial: Form): CSL {
-  const it: CSL = { ...(base ?? { type: f.type }), type: f.type }
-  const set = (k: keyof CSL, v: string) => {
-    const t = v.trim()
+/** itemOf applies what was changed in the form to a copy of the item. */
+export function itemOf(base: CSL | null, f: Form, initial: Form): CSL {
+  const it: CSL = { ...(base ?? { type: f.type }) }
+  if (f.type !== initial.type) it.type = f.type
+  const set = (k: keyof CSL, field: keyof Form) => {
+    if (f[field] === initial[field]) return
+    const t = f[field].trim()
     if (t) (it as Record<string, unknown>)[k] = t
     else delete (it as Record<string, unknown>)[k]
   }
-  set('title', f.title)
-  set('container-title', f.container)
-  set('volume', f.volume)
-  set('issue', f.issue)
-  set('page', f.page)
-  set('publisher', f.publisher)
-  set('publisher-place', f.place)
-  set('DOI', f.doi)
-  set('ISBN', f.isbn)
-  set('PMID', f.pmid)
-  set('PMCID', f.pmcid)
-  set('URL', f.url)
-  set('abstract', f.abstract)
+  set('title', 'title')
+  set('container-title', 'container')
+  set('volume', 'volume')
+  set('issue', 'issue')
+  set('page', 'page')
+  set('publisher', 'publisher')
+  set('publisher-place', 'place')
+  set('DOI', 'doi')
+  set('ISBN', 'isbn')
+  set('PMID', 'pmid')
+  set('PMCID', 'pmcid')
+  set('URL', 'url')
+  set('abstract', 'abstract')
   // Free-text names and a single date can represent only part of CSL.
   // Leave particles, suffixes and date ranges intact on unrelated edits.
   if (f.authors !== initial.authors) {
-    const authors = parseNames(f.authors)
+    const authors = parseNames(f.authors, base?.author)
     if (authors.length) it.author = authors
     else delete it.author
   }
   if (f.editors !== initial.editors) {
-    const editors = parseNames(f.editors)
+    const editors = parseNames(f.editors, base?.editor)
     if (editors.length) it.editor = editors
     else delete it.editor
   }
@@ -107,10 +132,17 @@ export function useCitation(record?: RecordFull) {
   const [f, setF] = useState(initial)
   const up = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const dirty = (Object.keys(f) as (keyof Form)[]).some((key) => f[key] !== initial[key])
-  const data = () => ({
-    csl: itemOf(record?.csl ?? null, f, initial),
-    tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean),
-  })
+  // data is the form's changes laid over an item (now: the record as it
+  // is at the save, which someone else may have changed since it opened).
+  const data = (now?: RecordFull) => {
+    const was = record?.tags ?? []
+    const tags = tagsOf(f.tags, was)
+    return {
+      csl: itemOf(now?.csl ?? null, f, initial),
+      tags: [...(now?.tags ?? []).filter((t) => tags.includes(t) || !was.includes(t)), ...tags.filter((t) => !was.includes(t) && !now?.tags.includes(t))],
+      setTags: f.tags !== initial.tags,
+    }
+  }
   return { f, up, dirty, data, dateError: dateMessage(f, initial), reset: () => setF(initial) }
 }
 
@@ -178,11 +210,17 @@ export function CitationFields({ draft, adding }: { draft: ReturnType<typeof use
 }
 
 /** Edit a saved reference in the sidebar. */
-export function RecordEditor({ record, onCancel, onSaved }: {
+export function RecordEditor({ record, onCancel, onSaved, onDirty }: {
   record: RecordFull; onCancel: () => void; onSaved: (r: RecordFull) => void
+  // onDirty: whether something here would be lost by leaving.
+  onDirty: (dirty: boolean) => void
 }) {
   const draft = useCitation(record)
-  const save = useAction(async () => onSaved(await rapi.update(record.id, { ...draft.data(), setTags: true })))
+  useEffect(() => {
+    onDirty(draft.dirty)
+    return () => onDirty(false)
+  }, [draft.dirty, onDirty])
+  const save = useAction(async () => onSaved(await rapi.update(record.id, draft.data(await rapi.item(record.id)))))
   return (
     <form className="ref-editor" onSubmit={(e) => { e.preventDefault(); if (!save.busy && !draft.dateError && draft.f.title.trim()) void save.run() }}>
       <CitationFields draft={draft} />

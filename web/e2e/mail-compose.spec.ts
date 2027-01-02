@@ -197,6 +197,8 @@ test('formatting, a table, a picture and a link, sent and read back', async ({ p
   await page.getByLabel('Link address').fill('example.org/plans')
   await page.getByLabel('Link address').press('Enter')
   await expect(area.locator('a[href="https://example.org/plans"]')).toBeVisible()
+  // The link form alone: elsewhere the same keys open the launcher.
+  await expect(page.getByRole('dialog', { name: 'Apps' })).toHaveCount(0)
 
   await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.locator('.mail-toast').getByText('Sent', { exact: true })).toBeVisible({ timeout: 20_000 })
@@ -248,6 +250,16 @@ test('pasting from Word keeps the structure and drops the rest; undo takes it ba
   await tool(bar, 'Redo (Ctrl+Y)')
   await expect(area.locator('ul li')).toHaveCount(2)
   await done(bar)
+  // Cells of a spreadsheet come with a picture of them: the cells are pasted.
+  await area.evaluate((el) => {
+    const dt = new DataTransfer()
+    dt.setData('text/html', '<table><tr><td>Ward</td><td>Beds</td></tr></table>')
+    dt.setData('text/plain', 'Ward\tBeds')
+    dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  await expect(area.locator('td')).toHaveText(['Ward', 'Beds'])
+  await expect(area.locator('img')).toHaveCount(0)
   await compose.getByRole('button', { name: 'Discard' }).click()
   expect(policy).toEqual([])
 })
@@ -274,6 +286,12 @@ test('signatures: set with a picture, placed in new mail and answers, swapped wi
   // Answers: below the quoted message.
   await page.getByLabel('In replies').selectOption('below')
   await shot(page, info, 'signature-settings')
+  // Another address asks first: what is typed is not saved yet.
+  const mine = await address.inputValue()
+  await address.selectOption((await address.locator('option', { hasText: to }).first().getAttribute('value'))!)
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(address).toHaveValue(mine)
+  await expect(sig).toContainText('Cam Compose')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Signature saved')).toBeVisible()
 

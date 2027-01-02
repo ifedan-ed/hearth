@@ -509,7 +509,8 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 	if err != nil {
 		return err
 	}
-	// Somebody put out of a meeting comes back with the ticket they had.
+	// Somebody put out of a meeting or taken out of the chat, or whose
+	// account was disabled, comes back with the ticket they had.
 	if h.Event == "participant_joined" && h.Participant != nil {
 		if who, ok := userOf(h.Participant.Identity); ok {
 			refused, err := q.TalkCallRefused(ctx, store.TalkCallRefusedParams{Who: who, Call: call})
@@ -588,11 +589,29 @@ func (s *Service) leftRoom(ctx context.Context, room, uid int64) {
 	if err != nil || row.HostCall != nil {
 		return
 	}
-	if err := s.d.LiveKit.removeParticipant(ctx, row.ID, uid); err != nil {
-		s.d.Log.Warn("talk: not taken out of the call", "call", row.ID, "err", err)
-	}
-	s.removeFromBreakouts(ctx, row.ID, uid)
+	s.outOfCall(ctx, row.ID, uid)
 	s.tellCall(ctx, callOf(row), false, true)
+}
+
+// outOfCall takes someone out of a call's rooms.
+func (s *Service) outOfCall(ctx context.Context, call, uid int64) {
+	if err := s.d.LiveKit.removeParticipant(ctx, call, uid); err != nil {
+		s.d.Log.WarnContext(ctx, "talk: not taken out of the call", "call", call, "err", err)
+	}
+	s.removeFromBreakouts(ctx, call, uid)
+}
+
+// AccountDisabled takes somebody whose account was disabled out of the
+// calls they are in: LiveKit asks nobody while they stay connected.
+func (s *Service) AccountDisabled(ctx context.Context, uid int64, disabled bool) error {
+	if !disabled || s.d.LiveKit == nil {
+		return nil
+	}
+	calls, err := store.New(s.d.Pool).TalkCallsWith(ctx, uid)
+	for _, call := range calls {
+		s.outOfCall(ctx, call, uid)
+	}
+	return err
 }
 
 // ringHere notifies the people of this server among a call's members, but

@@ -1,5 +1,6 @@
 // The Files API as the screens use it.
 import { api, ApiError, lost, type Schemas } from '../../api/client'
+import { download } from '../../lib/download'
 
 export type Item = Schemas['FileItem']
 export type Quota = Schemas['Quota']
@@ -19,7 +20,7 @@ export const filesApi = {
   mkdir: (p: string, e2ee = false) => api<Item>('POST', '/files/folder', e2ee ? { path: p, e2ee } : { path: p }),
   move: (from: string, to: string, overwrite = false) => api<Item>('POST', '/files/move', { from, to, overwrite }),
   copy: (from: string, to: string, overwrite = false) => api<Item>('POST', '/files/copy', { from, to, overwrite }),
-  remove: (p: string) => api('DELETE', `/files?path=${enc(p)}`),
+  remove: (p: string) => api<Schemas['DeletedOutputBody'] | undefined>('DELETE', `/files?path=${enc(p)}`),
   // A file the virus scan found something in, deleted for good.
   deleteFinding: (p: string, id: number) => api('DELETE', `/files/findings/${id}?path=${enc(p)}`),
   favourite: (p: string, on: boolean) => api('PUT', '/files/favourite', { path: p, on }),
@@ -59,12 +60,35 @@ export const filesApi = {
 export const urls = {
   content: (p: string, download = false) => `/api/v1/files/content?path=${enc(p)}${download ? '&download=true' : ''}`,
   preview: (p: string, size = 256) => `/api/v1/files/preview?path=${enc(p)}&w=${size}&h=${size}`,
-  zip: (paths: string[], name: string) => `/api/v1/files/zip?name=${enc(name)}&` + paths.map((p) => `path=${enc(p)}`).join('&'),
+  // By their ids when the paths would make an address too long to send
+  // (a proxy refuses one of about 20 KB, and a download says nothing).
+  zip: (items: { id: number; path: string }[], name: string) => {
+    const at = (each: (it: { id: number; path: string }) => string) => `/api/v1/files/zip?name=${enc(name)}&` + items.map(each).join('&')
+    const paths = at((it) => `path=${enc(it.path)}`)
+    return paths.length > 8000 ? at((it) => `id=${it.id}`) : paths
+  },
   version: (p: string, vid: number) => `/api/v1/files/versions/${vid}/content?path=${enc(p)}`,
 }
 
 // download starts a download without leaving the page (lib/download.ts).
-export { download } from '../../lib/download'
+export { download }
+
+/** downloadItems downloads what is selected: a file as it is, more (or a
+ *  folder) as one zip. A zip takes 1,000 items at most (the server's
+ *  rule); false when there are more, nothing being downloaded. */
+export function downloadItems(items: { id: number; path: string; isDir?: boolean }[], name: string): boolean {
+  if (items.length > 1000) return false
+  download(items.length === 1 && !items[0].isDir ? urls.content(items[0].path, true) : urls.zip(items, name))
+  return true
+}
+
+/** fileText is a file's text; a refusal throws with the server's words. */
+export async function fileText(p: string, signal?: AbortSignal): Promise<string> {
+  const r = await fetch(urls.content(p), { signal, credentials: 'same-origin' })
+  if (r.ok) return r.text()
+  const d = await r.json().catch(() => ({}))
+  throw new ApiError(r.status, d.code ?? 'error', d.message ?? '')
+}
 
 /** What to say of a request that failed: the server's words, or that it
  *  was not reached. */

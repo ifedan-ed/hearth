@@ -60,7 +60,11 @@ function Find({ q, tag }: { q: string; tag: string }) {
   const { data: tags } = useData(() => savedApi.tags(), [], 'saved-tags')
   const [text, setText] = useState(q)
   const typed = useRef(q)
-  useEffect(() => { if (q !== typed.current.trim()) setText(q) }, [q])
+  useEffect(() => {
+    if (q === typed.current.trim()) return
+    typed.current = q
+    setText(q)
+  }, [q])
   useEffect(() => {
     if (text.trim() === q) return
     const t = setTimeout(() => navigate(listHref(text.trim(), tag), true), 300)

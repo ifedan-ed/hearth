@@ -184,8 +184,11 @@ func limitsOf(eff orgpolicy.Effective) session.Limits {
 func (s *Service) limitsFor(ctx context.Context, userID int64) (session.Limits, error) {
 	q := store.New(s.pool)
 	row, err := q.GetUser(ctx, userID)
-	if err != nil || row.Kind == "guest" {
+	if db.NotFound(err) {
 		return session.Limits{}, nil // a gone account's session ends by its own check
+	}
+	if err != nil || row.Kind == "guest" {
+		return session.Limits{}, err
 	}
 	eff, err := orgpolicy.For(ctx, q, userID)
 	return limitsOf(eff), err
@@ -388,9 +391,19 @@ func (s *Service) SendMailCode(ctx context.Context, sess *session.Session) error
 	msg := hmail.SecondStepCode(*row.Email, code, mailCodeTTL, s.origin)
 	if err := s.guestMail.Send(ctx, msg); err != nil {
 		s.log.ErrorContext(ctx, "second-step code not sent", "user", row.ID, "err", err)
+		s.forget(ctx, mailCodeSent(sess.ID))
 		return fault.New(502, "mail_failed", "The mail could not be sent")
 	}
 	return nil
+}
+
+// forget takes back the mark that a mail went moments ago, when it did
+// not: asking again then sends it instead of saying it was sent. Also when
+// the asker has left meanwhile.
+func (s *Service) forget(ctx context.Context, key string) {
+	if err := s.kv.Do(context.WithoutCancel(ctx), s.kv.B().Del().Key(key).Build()).Error(); err != nil {
+		s.log.WarnContext(ctx, "a mail's wait not taken back", "err", err)
+	}
 }
 
 // takeMailCode checks a mailed code against the one sent for sess,

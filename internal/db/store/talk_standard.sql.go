@@ -91,8 +91,9 @@ func (q *Queries) TalkGuestByToken(ctx context.Context, tokenHash []byte) (TalkG
 }
 
 const talkGuestMessagesAfter = `-- name: TalkGuestMessagesAfter :many
-SELECT seq, sender_id, kind, ref, body, created_at, expires_at FROM talk_messages
-WHERE room_id = $1 AND seq > $2 AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq LIMIT $3
+SELECT m.seq, m.sender_id, m.kind, m.ref, m.body, m.created_at, m.expires_at FROM talk_messages m
+WHERE m.room_id = $1 AND m.seq > $2 AND m.kind IN (1, 2, 3) AND NOT (m.kind = 1 AND m.ref > 0)
+  AND NOT EXISTS (SELECT 1 FROM talk_messages o WHERE o.room_id = m.room_id AND o.seq = m.ref AND o.kind = 1 AND o.ref > 0) ORDER BY m.seq LIMIT $3
 `
 
 type TalkGuestMessagesAfterParams struct {
@@ -141,8 +142,9 @@ func (q *Queries) TalkGuestMessagesAfter(ctx context.Context, arg TalkGuestMessa
 
 const talkGuestMessagesBefore = `-- name: TalkGuestMessagesBefore :many
 
-SELECT seq, sender_id, kind, ref, body, created_at, expires_at FROM talk_messages
-WHERE room_id = $1 AND seq < $2 AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq DESC LIMIT $3
+SELECT m.seq, m.sender_id, m.kind, m.ref, m.body, m.created_at, m.expires_at FROM talk_messages m
+WHERE m.room_id = $1 AND m.seq < $2 AND m.kind IN (1, 2, 3) AND NOT (m.kind = 1 AND m.ref > 0)
+  AND NOT EXISTS (SELECT 1 FROM talk_messages o WHERE o.room_id = m.room_id AND o.seq = m.ref AND o.kind = 1 AND o.ref > 0) ORDER BY m.seq DESC LIMIT $3
 `
 
 type TalkGuestMessagesBeforeParams struct {
@@ -163,9 +165,10 @@ type TalkGuestMessagesBeforeRow struct {
 
 // Guests by a link (guests.go).
 // A guest's pages of the chat, as TalkMessagesBefore and TalkMessagesAfter
-// page it (one range of the primary key, replies in threads left out),
-// but only written messages and their edits and deletions: a reaction or
-// a notice (a call's carries its media key) is never read out to a guest.
+// page it (one range of the primary key, replies in threads left out, with
+// what is said of them), but only written messages and their edits and
+// deletions: a reaction or a notice (a call's carries its media key) is
+// never read out to a guest.
 func (q *Queries) TalkGuestMessagesBefore(ctx context.Context, arg TalkGuestMessagesBeforeParams) ([]TalkGuestMessagesBeforeRow, error) {
 	rows, err := q.db.Query(ctx, talkGuestMessagesBefore, arg.RoomID, arg.Seq, arg.Lim)
 	if err != nil {
@@ -429,7 +432,7 @@ SELECT x.room_id, x.seq, x.kind, x.ref, x.sender_id, x.created_at,
        COALESCE(NULLIF(r.name, ''), (SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM talk_members o
            JOIN users u ON u.id = o.user_id WHERE o.room_id = r.id AND o.user_id <> $1 LIMIT 1), '')::text AS room_name,
        ts_headline('simple', x.words, to_tsquery('simple', $2::text),
-           'StartSel=<<, StopSel=>>, MaxWords=18, MinWords=6, MaxFragments=1, FragmentDelimiter=" ... "')::text AS snippet
+           'StartSel=<<, StopSel=>>, MaxWords=18, MinWords=6, MaxFragments=1, ShortWord=0, FragmentDelimiter=" ... "')::text AS snippet
 FROM talk_members m
 JOIN talk_rooms r ON r.id = m.room_id AND r.standard
 JOIN talk_messages x ON x.room_id = m.room_id

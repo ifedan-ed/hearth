@@ -327,7 +327,10 @@ internal/config fails it until the chart and examples/full.yaml carry it.
 
 scripts/test-kubernetes.sh installs the chart on any cluster
 (`KUBECONFIG`, with `HEARTH_IMAGE` already loaded into it) and proves it
-serves; see its header for what it checks.
+serves; see its header for what it checks. It makes the namespaces
+`hearth`, `hearth-deps` and `hearth-client` and removes them at the end;
+on a cluster that already has one of them it stops and changes nothing
+there.
 
 ## Tested
 

@@ -21,7 +21,7 @@ import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Field, ask } from '../../ui/ui'
 import { pdfApi, type PDFOp } from './api'
 import {
-  addOps, alignOps, choicesOf, deleteOps, duplicateOps, freeBox, kindFromField, kindOf, kinds, moveOps, nameFor, nudged, placed, proposalOps, widgetsOf,
+  addOps, alignOps, choicesOf, deleteOps, duplicateOps, freeBox, hiddenValues, kindFromField, kindOf, kinds, moveOps, nameFor, nudged, placed, proposalOps, widgetsOf,
   type Align, type FormField, type Kind, type Proposal,
 } from './form'
 import { FieldRules, type KeptDraft } from './FieldRules'
@@ -184,10 +184,22 @@ export default function FormsPanel({ info, openNext, surface, mode, setMode, edi
     // so the box never jumps back meanwhile; a refused move goes back.
     if (!ok) setMoving(null)
   }
-  useEffect(() => { setMoving(null) }, [fields])
+  // A move the keys have made and not sent yet, and its timer.
+  const nudge = useRef<{ sel: Selected; box: Box; timer: ReturnType<typeof setTimeout> } | null>(null)
+  // sendNudge sends it now, before something else is moved or deleted;
+  // a move of one of gone is dropped (moved on, or deleted).
+  const sendNudge = (gone: Selected[]) => {
+    const w = nudge.current
+    if (!w) return
+    clearTimeout(w.timer)
+    nudge.current = null
+    if (!gone.some((s) => s.name === w.sel.name && s.widget === w.sel.widget)) void commitMove(w.sel, w.box)
+  }
+  useEffect(() => { setMoving(nudge.current) }, [fields])
   // remove deletes the selected places: a group's buttons highest first
   // (so the numbers hold), a whole field once.
   const remove = async (sel: Selected[]) => {
+    sendNudge(sel)
     const whole = new Set<string>()
     const ops: PDFOp[] = []
     for (const s of [...sel].sort((a, b) => b.widget - a.widget)) {
@@ -199,7 +211,6 @@ export default function FormsPanel({ info, openNext, surface, mode, setMode, edi
     }
     if (await change(ops)) setSelected([])
   }
-  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nudgeKey = (sel: Selected, box: Box, page: number) => (e: ReactKeyboardEvent) => {
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault()
@@ -216,8 +227,8 @@ export default function FormsPanel({ info, openNext, surface, mode, setMode, edi
     const next = nudged(cur && cur.sel.name === sel.name && cur.sel.widget === sel.widget ? cur.box : box, m[0], m[1], w, h)
     setMoving({ sel, box: next })
     // Saved once the keys rest, as one step.
-    if (nudgeTimer.current) clearTimeout(nudgeTimer.current)
-    nudgeTimer.current = setTimeout(() => void commitMove(sel, next), 500)
+    sendNudge([sel])
+    nudge.current = { sel, box: next, timer: setTimeout(() => sendNudge([]), 500) }
   }
 
   const isSel = (name: string, i: number) => selected.some((s) => s.name === name && s.widget === i)
@@ -244,7 +255,7 @@ export default function FormsPanel({ info, openNext, surface, mode, setMode, edi
           // page places, even beside the selected field.
           ...(sel && !kind ? {
             onMove: (b: Box) => setMoving({ sel: { name: f.name, widget: i }, box: b }),
-            onDone: () => { const m = movingRef.current; if (m) void commitMove(m.sel, m.box) },
+            onDone: () => { const m = movingRef.current; if (m) { sendNudge([m.sel]); void commitMove(m.sel, m.box) } },
             corners: { keep: false },
             onKey: nudgeKey({ name: f.name, widget: i }, w.rect, w.page),
           } : {}),
@@ -460,6 +471,8 @@ export function FieldProps({ field, phone, size, change, rename, resize, duplica
   const typed = useRef(false)
   useEffect(() => { if (!typed.current) setChoices(listed) }, [listed])
   const commitName = async () => {
+    // Left as it was: a name with a dot in it stays too.
+    if (name === field.name) return
     const next = name.replace(/\./g, ' ').replace(/\s+/g, ' ').trim()
     if (!next || next === field.name || !(await rename(next))) setName(field.name)
   }
@@ -469,6 +482,7 @@ export function FieldProps({ field, phone, size, change, rename, resize, duplica
     if (!list.length || list.join('\n') === choicesOf(field).join('\n')) return
     await change([{ op: 'field_props', field: field.name, options: list }])
   }
+  const hidden = hiddenValues(field)
   const id = `pdf-choices-${phone ? 'sheet' : 'pop'}`
   return (
     <div className="stack pdf-field-props">
@@ -484,7 +498,8 @@ export function FieldProps({ field, phone, size, change, rename, resize, duplica
       {k === 'combo' && (
         <div className="field">
           <label htmlFor={id}>Choices</label>
-          <textarea id={id} rows={4} value={choices} onChange={(e) => { typed.current = true; setChoices(e.target.value) }} onBlur={() => void commitChoices()} />
+          <textarea id={id} rows={4} readOnly={hidden} value={choices} onChange={(e) => { typed.current = true; setChoices(e.target.value) }} onBlur={() => void commitChoices()} />
+          {hidden && <p className="pdf-note">These choices have hidden values and cannot be changed here</p>}
         </div>
       )}
       {(k === 'text' || k === 'date' || k === 'datesigned' || k === 'combo') && (
@@ -495,7 +510,7 @@ export function FieldProps({ field, phone, size, change, rename, resize, duplica
         </label>
       )}
       <div className="actions">
-        <Button icon="duplicate" onClick={duplicate}>Duplicate</Button>
+        <Button icon="duplicate" disabled={hidden} onClick={duplicate}>Duplicate</Button>
         <Button icon="trash" onClick={remove}>Delete</Button>
       </div>
     </div>

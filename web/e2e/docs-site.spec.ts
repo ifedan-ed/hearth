@@ -216,6 +216,18 @@ test('search finds a section and leads to it; Escape brings the page back', asyn
   await expect(page).toHaveURL(new RegExp(href!.replace(/^(\.\.\/)+/, '').replace(/[.#]/g, '\\$&') + '$'))
 })
 
+test('search marks the words whatever their capitals, and only them', async ({ page }) => {
+  await page.goto(url('user/files.html'))
+  const q = page.locator('#q')
+  await q.fill('passkey')
+  await expect(page.locator('.results a').first()).toBeVisible()
+  await page.evaluate(() => (window as unknown as { HEARTH_DOCS: object[] }).HEARTH_DOCS.push({ p: 'Zebra', s: 'Zebra', g: 'User', h: 'user/files.html', t: 'Backup & restore <b>: each backup, an example' }))
+  await q.fill('zebra backup amp')
+  const found = page.locator('.results p')
+  await expect(found).toHaveText('Backup & restore <b>: each backup, an example')
+  await expect(found.locator('mark')).toHaveText(['Backup', 'backup', 'amp'])
+})
+
 // Labels sit on the callout's grey, highlighted words on their own gold.
 async function textContrast(text: Locator, pseudo = '') {
   const ratio = await text.evaluate((el, part) => {

@@ -171,7 +171,10 @@ type tableGrants struct {
 
 type tableGrantsInput struct {
 	ID   int64 `path:"id"`
-	Body tableGrants
+	Body struct {
+		Grants []acl.Grant `json:"grants" maxItems:"200"`
+		Before []acl.Grant `json:"before,omitempty" maxItems:"200" doc:"The grants shown before the change: what others changed since is then kept. Without them, grants replaces the whole list"`
+	}
 }
 
 func (s *Server) registerTables() {
@@ -179,6 +182,8 @@ func (s *Server) registerTables() {
 	op := func(id, method, path, summary string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, Tags: tags, Summary: summary}
 	}
+	// A paste of 1,000 rows across many columns.
+	pasted := func(o huma.Operation) huma.Operation { o.MaxBodyBytes = 16 << 20; return o }
 	created := func(o huma.Operation) huma.Operation { o.DefaultStatus = 201; return o }
 	who := func(ctx context.Context) tables.Actor { return tableActor(principal(ctx)) }
 	open := func(ctx context.Context, id int64) tables.Open { return s.tables.Open(who(ctx), id) }
@@ -250,15 +255,18 @@ func (s *Server) registerTables() {
 				hctx.SetHeader("Cache-Control", "no-store")
 				hctx.SetStatus(http.StatusOK)
 				// The status is sent: a failure from here on can only cut
-				// the file short, which the browser shows as a failed download.
+				// the connection, which the browser shows as a failed download.
 				var werr error
 				if in.Format == "xlsx" {
 					werr = e.XLSX(ctx, hctx.BodyWriter(), loc)
 				} else {
 					werr = e.CSV(ctx, hctx.BodyWriter(), loc)
 				}
-				if werr != nil && ctx.Err() == nil {
-					slog.ErrorContext(ctx, "table export cut short", "table", in.ID, "err", werr)
+				if werr != nil {
+					if ctx.Err() == nil {
+						slog.ErrorContext(ctx, "table export cut short", "table", in.ID, "err", werr)
+					}
+					panic(http.ErrAbortHandler)
 				}
 			}}, nil
 		})
@@ -279,12 +287,12 @@ func (s *Server) registerTables() {
 	type rowsOut = struct {
 		Rows []tables.Row `json:"rows"`
 	}
-	register(s, created(op("table-rows-add", http.MethodPost, "/tables/{id}/rows", "Add rows (editors): one, or a paste of up to 1,000")), Browser,
+	register(s, pasted(created(op("table-rows-add", http.MethodPost, "/tables/{id}/rows", "Add rows (editors): one, or a paste of up to 1,000"))), Browser,
 		func(ctx context.Context, in *rowsAddInput) (*body[rowsOut], error) {
 			rows, err := s.tables.AddRows(ctx, open(ctx, in.ID), in.Body.Rows)
 			return out(rowsOut{rows}, err)
 		})
-	register(s, op("table-rows-change", http.MethodPatch, "/tables/{id}/rows", "Change cells of rows, each over the version read"), Browser,
+	register(s, pasted(op("table-rows-change", http.MethodPatch, "/tables/{id}/rows", "Change cells of rows, each over the version read")), Browser,
 		func(ctx context.Context, in *rowsChangeInput) (*body[rowsOut], error) {
 			rows, err := s.tables.ChangeRows(ctx, open(ctx, in.ID), in.Body.Changes)
 			return out(rowsOut{rows}, err)
@@ -350,7 +358,7 @@ func (s *Server) registerTables() {
 		})
 	register(s, op("table-permissions-set", http.MethodPut, "/tables/{id}/permissions", "Change who reaches a person's table (full control)"), Browser,
 		func(ctx context.Context, in *tableGrantsInput) (*body[tableGrants], error) {
-			if err := s.tables.SetGrants(ctx, open(ctx, in.ID), in.Body.Grants); err != nil {
+			if err := s.tables.ChangeGrants(ctx, open(ctx, in.ID), in.Body.Before, in.Body.Grants); err != nil {
 				return nil, err
 			}
 			g, err := s.tables.Grants(ctx, open(ctx, in.ID))

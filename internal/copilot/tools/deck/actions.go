@@ -86,7 +86,7 @@ func (m module) change() *tool.Tool {
 			done, err := m.apply(ctx, actor(c.Person), ch)
 			if err != nil {
 				if len(done) > 0 {
-					return tool.Result{}, fmt.Errorf("%s done, then: %w", strings.Join(done, ", "), err)
+					return tool.Result{}, tool.Partly("the card is "+strings.Join(done, ", ")+", but the rest is not done", err)
 				}
 				return tool.Result{}, err
 			}
@@ -126,10 +126,14 @@ func (m module) apply(ctx context.Context, a decksvc.Actor, ch cardChange) ([]st
 		done = append(done, "assigned")
 	}
 	if ch.stack != nil {
-		if _, err := m.Deck.MoveCard(ctx, a, ch.g, id, decksvc.Move{StackID: ch.stack.ID, After: lastIn(ch.view, ch.stack.ID, id)}); err != nil {
+		_, left, err := m.Deck.MoveCard(ctx, a, ch.g, id, decksvc.Move{StackID: ch.stack.ID, After: lastIn(ch.view, ch.stack.ID, id)})
+		if err != nil {
 			return done, err
 		}
 		done = append(done, "moved to "+ch.stack.Title)
+		if left > 0 {
+			done = append(done, fmt.Sprintf("attachments left off (who added them cannot open that board): %d", left))
+		}
 	}
 	if ch.comment != "" {
 		if _, err := m.Deck.AddComment(ctx, a, ch.g, id, ch.comment); err != nil {
@@ -247,7 +251,7 @@ func (m module) planChange(ctx context.Context, c *tool.Call) (cardChange, error
 			}
 			if allDay {
 				// A day is due at its end in the person's zone, as create_card.
-				t = t.Add(23*time.Hour + 59*time.Minute)
+				t = tool.DayEnd(t)
 			}
 			if card.DueAt == nil || !card.DueAt.Equal(t) {
 				u := t.UTC()

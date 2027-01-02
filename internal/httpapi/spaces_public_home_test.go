@@ -158,7 +158,7 @@ func TestSpacePublicHome(t *testing.T) {
 	set(w.owner, map[string]any{"news": true, "lists": []int64{lists["Events"], lists["To do"]},
 		"files": map[string]any{"libraryId": lib, "path": "/Public/"}}, 200)
 	_, body, _ = anon.get(path)
-	for _, want := range []string{"Coming up", "Pruning morning", "Latest files", "minutes-march.txt", fmt.Sprintf(`href="%s/-/files/%d/Public/"`, path, lib)} {
+	for _, want := range []string{"Coming up", "Pruning morning", "12 Mar 2030, 09:00 UTC", "Latest files", "minutes-march.txt", fmt.Sprintf(`href="%s/-/files/%d/Public/"`, path, lib)} {
 		if !strings.Contains(body, want) {
 			t.Errorf("a link with files lacks %q: %s", want, body)
 		}
@@ -262,6 +262,9 @@ func TestSpacePublicHome(t *testing.T) {
 		t.Errorf("table: %d %s", s, html)
 	}
 	checkAddresses(t, anon, path, html)
+	if _, html, _ = anon.get(fmt.Sprintf("%s/-/tables/%d", path, lists["Events"])); !strings.Contains(html, "12 Mar 2030, 09:00 UTC") {
+		t.Errorf("an event's time: %s", html)
+	}
 	// The news post reads as the space's: its date, never who wrote it.
 	s, html, _ = anon.get(path + "/" + newsSlug)
 	html = signInAt(t, html, fmt.Sprintf("/spaces/%s/pages/%d", slug, num(t, np.body, "id")))

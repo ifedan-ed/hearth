@@ -141,10 +141,21 @@ func unescapeWiki(b []byte) []byte {
 // brackets would stop the plugins reading it.
 type fieldParser struct{}
 
+// noBracket is the stretch of the source ([2]int) the last field that came
+// to nothing was read over without meeting a closing bracket: a field
+// starting inside it reads on from its end. noCloser is the end of the
+// line (int) a delimiter's last opening found no closing one on: later ones
+// there find none either. Without them a line of nothing but openings is
+// read once for each.
+var (
+	noBracket = parser.NewContextKey()
+	noCloser  = map[string]parser.ContextKey{"$": parser.NewContextKey(), "$$": parser.NewContextKey(), "%%": parser.NewContextKey()}
+)
+
 func (fieldParser) Trigger() []byte { return []byte{'[', '('} }
 
 func (fieldParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
-	line, _ := block.PeekLine()
+	line, seg := block.PeekLine()
 	closer := byte(']')
 	if line[0] == '(' {
 		closer = ')'
@@ -162,7 +173,14 @@ func (fieldParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) 
 	if i+1 >= len(line) || line[i] != ':' || line[i+1] != ':' {
 		return nil
 	}
-	for j := i + 2; j < len(line); j++ {
+	j := i + 2
+	from := seg.Start + j
+	if seen, ok := pc.Get(noBracket).([2]int); ok && seen[0] <= from && from < seen[1] {
+		from = seen[0]
+		j = seen[1] - seg.Start
+	}
+	defer func() { pc.Set(noBracket, [2]int{from, seg.Start + j}) }()
+	for ; j < len(line); j++ {
 		switch line[j] {
 		case '\n', '\r', ']', ')':
 			if line[j] != closer {
@@ -187,7 +205,7 @@ type pairParser struct{ c byte }
 func (p pairParser) Trigger() []byte { return []byte{p.c} }
 
 func (p pairParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
-	line, _ := block.PeekLine()
+	line, seg := block.PeekLine()
 	width := 1
 	if p.c == '%' {
 		if !bytes.HasPrefix(line, []byte("%%")) {
@@ -202,10 +220,14 @@ func (p pairParser) Parse(parent ast.Node, block text.Reader, pc parser.Context)
 	if len(rest) == 0 || (p.c == '$' && (rest[0] == ' ' || rest[0] == '\t')) {
 		return nil
 	}
+	key := noCloser[string(delim)]
+	if end, ok := pc.Get(key).(int); ok && end == seg.Stop {
+		return nil
+	}
 	for i := 0; i+width <= len(rest); i++ {
 		c := rest[i]
 		if c == '\n' || c == '\r' {
-			return nil
+			break
 		}
 		if c == '\\' {
 			i++
@@ -227,6 +249,7 @@ func (p pairParser) Parse(parent ast.Node, block text.Reader, pc parser.Context)
 		block.Advance(total)
 		return n
 	}
+	pc.Set(key, seg.Stop)
 	return nil
 }
 
@@ -253,13 +276,16 @@ func (verbatimBlockParser) Open(parent ast.Node, reader text.Reader, pc parser.C
 	default:
 		return nil, parser.NoChildren
 	}
-	n := &verbatimBlock{delim: delim}
+	// "%%note%% and words": a piece within a line of text, not a block that
+	// takes the rest of the page.
+	body := bytes.TrimRight(rest[2:], " \t\r\n")
+	closed := bytes.HasSuffix(body, delim)
+	if !closed && bytes.Contains(body, delim) {
+		return nil, parser.NoChildren
+	}
+	n := &verbatimBlock{delim: delim, closed: closed} // closed: one line, "$$ x $$"
 	n.Lines().Append(text.NewSegment(seg.Start+pos, seg.Stop))
 	reader.AdvanceToEOL()
-	if body := bytes.TrimRight(rest[2:], " \t\r\n"); bytes.HasSuffix(body, delim) {
-		// One line: "$$ x $$". Closed at once.
-		n.closed = true
-	}
 	return n, parser.NoChildren
 }
 

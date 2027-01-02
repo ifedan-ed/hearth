@@ -87,8 +87,10 @@ func medlineEntry(tags []tagVal) Entry {
 	var e Entry
 	it := &e.Item
 	it.Type = "article-journal"
-	var fau, au []string
+	var fau, au []csl.Name // each with the groups (CN) in their places
+	full := false
 	var bookTitle, date, edate, pii string
+	var issn serials
 	for _, t := range tags {
 		v := oneLine(t.val)
 		switch t.tag {
@@ -105,20 +107,22 @@ func medlineEntry(tags []tagVal) Entry {
 		case "AB":
 			it.Abstract = v
 		case "FAU":
-			fau = append(fau, v)
+			fau, full = append(fau, parseNameComma(v)), true
 		case "AU":
-			au = append(au, v)
+			if !strings.EqualFold(v, "et al.") {
+				au = append(au, parseNameInitials(v))
+			}
 		case "CN":
-			it.Author = append(it.Author, csl.Name{Literal: v})
+			fau, au = append(fau, csl.Name{Literal: v}), append(au, csl.Name{Literal: v})
 		case "FED":
-			addName(it, "editor", parseNameComma(v))
+			addName(&e, "editor", parseNameComma(v))
 		case "JT":
 			it.ContainerTitle = v
 		case "TA":
 			it.ContainerTitleShort = v
 		case "IS":
-			if s, _, _ := strings.Cut(v, " "); s != "" && !strings.Contains(it.ISSN, s) {
-				it.ISSN = strings.TrimPrefix(it.ISSN+", "+s, ", ")
+			if s, _, _ := strings.Cut(v, " "); s != "" {
+				issn.add(s)
 			}
 		case "VI":
 			it.Volume = v
@@ -162,16 +166,8 @@ func medlineEntry(tags []tagVal) Entry {
 	}
 	// FAU has the full names; AU, the initials, stands in for authors
 	// without one ("et al." is not an author).
-	if len(fau) > 0 {
-		for _, n := range fau {
-			it.Author = append(it.Author, parseNameComma(n))
-		}
-	} else {
-		for _, n := range au {
-			if !strings.EqualFold(n, "et al.") {
-				it.Author = append(it.Author, parseNameInitials(n))
-			}
-		}
+	if it.Author = au; full {
+		it.Author = fau
 	}
 	if bookTitle != "" {
 		// NCBI Bookshelf: a book, or a chapter when the record has its
@@ -185,6 +181,7 @@ func medlineEntry(tags []tagVal) Entry {
 		// The journal's country is not where the article was published.
 		setText(it, "publisher-place", "")
 	}
+	it.ISSN = issn.String()
 	if it.Page == "" {
 		// An article with no pages is cited by its location id (an
 		// article number), as Zotero reads it.

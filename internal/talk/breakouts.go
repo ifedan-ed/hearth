@@ -634,6 +634,12 @@ func (s *Service) closeBreakoutRooms(ctx context.Context, call int64) {
 		s.d.Log.Warn("talk: breakout rooms not read", "call", call, "err", err)
 		return
 	}
+	s.closeRooms(ctx, call, rooms)
+}
+
+// closeRooms is closeBreakoutRooms for a call whose plan is gone already:
+// rooms is how many it had.
+func (s *Service) closeRooms(ctx context.Context, call int64, rooms int) {
 	for n := 1; n <= rooms; n++ {
 		if err := s.d.LiveKit.deleteNamed(ctx, breakoutRoom(call, n)); err != nil {
 			s.d.Log.Warn("talk: breakout room not closed", "call", call, "room", n, "err", err)

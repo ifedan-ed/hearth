@@ -215,3 +215,38 @@ func TestRollingRestartLosesAndRepeatsNothing(t *testing.T) {
 		t.Errorf("%d jobs not done", left)
 	}
 }
+
+// A job asked for again for a later time while it runs keeps that time
+// when a deploy stops it: it does not run at once instead.
+func TestStoppedJobKeepsItsNewTime(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	r := jobs.New(pool, slog.Default(), 1)
+	r.SetLeaseForTest(time.Minute, 50*time.Millisecond)
+	started := make(chan struct{})
+	r.Register(jobs.Kind{Name: "test.remind", Handler: func(ctx context.Context, _ json.RawMessage) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	if _, err := r.Enqueue(ctx, "test.remind", "one", nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = r.Run(ctx); close(done) }()
+	<-started
+	at := time.Now().Add(time.Hour).Truncate(time.Second)
+	if _, err := r.Enqueue(ctx, "test.remind", "one", nil, at); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	<-done
+	var state string
+	var runAt time.Time
+	if err := pool.QueryRow(context.Background(), "SELECT state, run_at FROM jobs WHERE kind = 'test.remind'").Scan(&state, &runAt); err != nil {
+		t.Fatal(err)
+	}
+	if state != "pending" || !runAt.Equal(at) {
+		t.Errorf("%s at %v, want waiting for %v", state, runAt, at)
+	}
+}

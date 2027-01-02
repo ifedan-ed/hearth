@@ -162,18 +162,20 @@ func (s *Service) checkCollection(ctx context.Context, g Grant, c int64) error {
 	return nil
 }
 
-func (s *Service) checkParent(ctx context.Context, g Grant, self, parent int64) error {
+// checkParent refuses a parent that is not the library's, or is self or
+// under it. To move one (self), q holds the library's lock.
+func (s *Service) checkParent(ctx context.Context, q *store.Queries, g Grant, self, parent int64) error {
 	if parent == 0 {
 		return nil
 	}
-	lib, err := s.q.RefCollectionLibrary(ctx, parent)
+	lib, err := q.RefCollectionLibrary(ctx, parent)
 	if err != nil || lib != g.Library {
 		return fault.Invalid("references_collection", "The collection is not in this library")
 	}
 	if self == 0 {
 		return nil
 	}
-	up, err := s.q.RefCollectionAncestors(ctx, parent)
+	up, err := q.RefCollectionAncestors(ctx, parent)
 	if err != nil {
 		return err
 	}
@@ -197,7 +199,7 @@ func (s *Service) CreateCollection(ctx context.Context, g Grant, in CollectionEd
 	if err != nil {
 		return Collection{}, err
 	}
-	if err := s.checkParent(ctx, g, 0, in.Parent); err != nil {
+	if err := s.checkParent(ctx, s.q, g, 0, in.Parent); err != nil {
 		return Collection{}, err
 	}
 	p := store.RefCreateCollectionParams{LibraryID: g.Library, Name: name}
@@ -208,20 +210,24 @@ func (s *Service) CreateCollection(ctx context.Context, g Grant, in CollectionEd
 	return Collection{ID: id, Parent: in.Parent, Name: name}, err
 }
 
-// UpdateCollection renames or moves a collection.
+// UpdateCollection renames or moves a collection. Moves in one library go
+// one after another: two at once could each put the other's collection
+// under its own, and neither would be in the tree any more.
 func (s *Service) UpdateCollection(ctx context.Context, g Grant, id int64, in CollectionEdit) error {
 	name, err := cleanName(in.Name)
 	if err != nil {
-		return err
-	}
-	if err := s.checkParent(ctx, g, id, in.Parent); err != nil {
 		return err
 	}
 	p := store.RefUpdateCollectionParams{ID: id, Name: name}
 	if in.Parent > 0 {
 		p.ParentID = &in.Parent
 	}
-	return s.q.RefUpdateCollection(ctx, p)
+	return s.addTx(ctx, g.Library, func(q *store.Queries) error {
+		if err := s.checkParent(ctx, q, g, id, in.Parent); err != nil {
+			return err
+		}
+		return q.RefUpdateCollection(ctx, p)
+	})
 }
 
 // DeleteCollection deletes a collection and those under it; their

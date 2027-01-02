@@ -82,7 +82,31 @@ func (s *Service) runSync(ctx context.Context, raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	if !e.IsDir {
+		if err := s.repair(ctx, e); err != nil {
+			return err
+		}
+	}
 	return s.syncTree(ctx, e.StorageKey, e.Path, jobs.PriorityNormal)
+}
+
+// repair parts a RAW from a picture it is no longer beside, and pairs one
+// that came beside its picture: a moved file's meta stage does not run
+// again.
+func (s *Service) repair(ctx context.Context, e store.FsEntry) error {
+	q := store.New(s.pool)
+	changed, err := q.UnlinkRawPairs(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	if e.ParentID != nil && (isRAW(e.Mime) || contains(stillTypes, e.Mime)) {
+		linked, err := q.LinkRawPairs(ctx, store.LinkRawPairsParams{FolderID: *e.ParentID, RawMimes: rawTypes, StillMimes: stillTypes})
+		if err != nil {
+			return err
+		}
+		changed = append(changed, linked...)
+	}
+	return q.RefreshPhotoShown(ctx, changed)
 }
 
 // runScan indexes one source from Files' records. External and network
@@ -112,10 +136,15 @@ func (s *Service) runScan(ctx context.Context, raw json.RawMessage) error {
 				return err
 			}
 			s.log.InfoContext(ctx, "photos: source offline", "source", src.ID, "err", err)
+			if src.State != "ok" {
+				return nil
+			}
 			if err := q.MarkPhotoSourceOffline(ctx, src.ID); err != nil {
 				return err
 			}
-			s.Forget(src.UserID)
+			if err := s.raise(ctx, src.UserID); err != nil {
+				return err
+			}
 			s.publish(ctx, []int64{src.UserID})
 			return nil
 		}
@@ -123,7 +152,15 @@ func (s *Service) runScan(ctx context.Context, raw json.RawMessage) error {
 	if err := s.syncTree(ctx, src.StorageKey, src.Root, j.Priority); err != nil {
 		return err
 	}
-	return q.MarkPhotoSourceScanned(ctx, src.ID)
+	if err := q.MarkPhotoSourceScanned(ctx, src.ID); err != nil || src.State != "offline" {
+		return err
+	}
+	// It answers again: the open pages take their note away.
+	if err := s.raise(ctx, src.UserID); err != nil {
+		return err
+	}
+	s.publish(ctx, []int64{src.UserID})
+	return nil
 }
 
 // walk lists every folder under p (to depth 64), so Files' records match

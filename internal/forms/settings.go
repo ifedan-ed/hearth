@@ -66,6 +66,10 @@ func (s *Service) SaveSettings(ctx context.Context, actor Actor, id int64, st Se
 		if err != nil {
 			return err
 		}
+		// As it is now: another save may have changed the audience since.
+		if f.Form, err = q.LockForm(ctx, id); err != nil {
+			return err
+		}
 		was := f.Form.Audience
 		if was != st.Audience {
 			if was == AudienceAnyone {
@@ -127,8 +131,10 @@ func (s *Service) People(ctx context.Context, actor Actor, id int64) ([]acl.Gran
 }
 
 // SetPeople replaces who may answer (Can manage), each grant meaning
-// "may answer"; audited. The audience must be chosen people first.
-func (s *Service) SetPeople(ctx context.Context, actor Actor, id int64, grants []acl.Grant) ([]acl.Grant, error) {
+// "may answer"; audited. The audience must be chosen people first. before
+// is the list the manager was shown (nil: not said): what others changed
+// since stays (acl.Merged).
+func (s *Service) SetPeople(ctx context.Context, actor Actor, id int64, before, grants []acl.Grant) ([]acl.Grant, error) {
 	var out []acl.Grant
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		f, _, err := s.manage(ctx, q, actor, id, acl.Full)
@@ -137,6 +143,9 @@ func (s *Service) SetPeople(ctx context.Context, actor Actor, id int64, grants [
 		}
 		if f.Form.Audience != AudiencePeople || f.Form.AnswerScopeID == nil {
 			return bad("form_audience", "Choose who can answer first")
+		}
+		if grants, err = acl.Merged(ctx, q, *f.Form.AnswerScopeID, before, grants); err != nil {
+			return err
 		}
 		if err := acl.SetReaders(ctx, q, *f.Form.AnswerScopeID, grants); err != nil {
 			return err

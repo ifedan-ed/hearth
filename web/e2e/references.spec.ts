@@ -84,11 +84,31 @@ test('a library from empty: identifiers, a file, search, the record, collections
   await expect(side.getByLabel('Tags').getByText('growth')).toBeVisible()
   await side.getByRole('tab', { name: /Notes/ }).click()
   await side.getByRole('button', { name: 'Add note' }).click()
-  await side.getByLabel('Note').fill('Budesonide slowed growth by **0.5 cm** a year.')
+  await side.getByRole('textbox', { name: 'Note' }).fill('Budesonide slowed growth by **0.5 cm** a year.')
   await side.getByRole('button', { name: 'Save' }).click()
   await expect(side.locator('strong', { hasText: '0.5 cm' })).toBeVisible()
   await shot(page, info, 'references-note')
+  // A note begun is asked about before the record is left.
+  await side.getByRole('button', { name: 'Add note' }).click()
+  await side.getByRole('textbox', { name: 'Note' }).fill('Half a thought')
   await side.getByRole('button', { name: 'Close sidebar' }).click()
+  const question = page.getByRole('dialog', { name: 'Discard' })
+  await question.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(side.getByRole('textbox', { name: 'Note' })).toHaveValue('Half a thought')
+  // So do the navigation's links, and the browser's Back.
+  if (!isPhone(info)) {
+    await page.getByRole('link', { name: 'Unfiled' }).click()
+    await question.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(side.getByRole('textbox', { name: 'Note' })).toHaveValue('Half a thought')
+  }
+  const back = () => page.evaluate(() => history.back())
+  await back()
+  await question.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(side.getByRole('textbox', { name: 'Note' })).toHaveValue('Half a thought')
+  await back()
+  await question.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(side).toBeHidden()
+  await expect(list(page)).toBeVisible()
   await page.getByLabel('Search references').fill('budesonide')
   await expect(list(page).getByRole('row')).toHaveCount(1)
   await page.getByLabel('Search references').fill('')
@@ -114,6 +134,8 @@ test('a library from empty: identifiers, a file, search, the record, collections
   await (await nav(page, 'References')).getByRole('link', { name: /^My library/ }).click()
   await (await nav(page, 'References')).getByRole('button', { name: /^growth/ }).click()
   await expect(list(page).getByRole('row')).toHaveCount(1)
+
+  await (await nav(page, 'References')).getByRole('button', { name: /^growth/ }).click()
 
   // Trash with undo, then for real; then restore.
   await page.reload()

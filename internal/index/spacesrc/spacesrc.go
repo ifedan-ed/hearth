@@ -116,6 +116,11 @@ func New(pool *pgxpool.Pool, st *spaces.Service, tb *tables.Service, runner *job
 // Kinds implements index.Source.
 func (s *Source) Kinds() []string { return []string{KindPage, KindRow} }
 
+var _ index.OwnRefs = (*Source)(nil)
+
+// OwnRefs implements index.OwnRefs: pages and rows are of two tables.
+func (s *Source) OwnRefs() {}
+
 // Register implements index.Source: Spaces' and Tables' hooks and the
 // sweep.
 func (s *Source) Register(x *index.Service) {

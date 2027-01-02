@@ -337,6 +337,16 @@ func (s *Service) folder(ctx context.Context, q *store.Queries, o opened, path s
 		}
 	}
 	docs = applyView(docs, have, filters, sorts, me)
+	if limit > 0 && viewID == 0 {
+		// A few of a folder, with no order chosen (a page's Latest files):
+		// the files changed last, then its folders.
+		sort.SliceStable(docs, func(i, j int) bool {
+			if docs[i].IsDir != docs[j].IsDir {
+				return docs[j].IsDir
+			}
+			return !docs[i].IsDir && docs[i].MTime.After(docs[j].MTime)
+		})
+	}
 	if limit > 0 && len(docs) > limit {
 		docs = docs[:limit]
 	}
@@ -406,6 +416,10 @@ func (s *Service) docs(ctx context.Context, q *store.Queries, o opened, nodes []
 			}
 			if m.Approval != nil {
 				d.Approval = *m.Approval
+				// The newer version's, which a reader does not see.
+				if o.lv < acl.Edit && o.lib.ContentApproval && d.Approval != "approved" {
+					d.Approval, d.ApprovalComment, d.CheckinComment = "", "", ""
+				}
 			}
 		}
 		out = append(out, d)
@@ -508,6 +522,15 @@ func matches(v any, kind string, f cols.Filter, me int64) bool {
 			return has
 		}
 		return f.Op == "ne" && !has
+	case "date", "datetime":
+		if empty {
+			return f.Op == "ne"
+		}
+		have := cols.Text(v)
+		if len(val) == len(time.DateOnly) && len(have) > len(val) {
+			have = have[:len(val)] // a filter on a day takes the whole day
+		}
+		c = strings.Compare(have, val)
 	default:
 		c = strings.Compare(strings.ToLower(cols.Text(v)), strings.ToLower(val))
 	}
@@ -863,8 +886,12 @@ func (s *Service) CheckOut(ctx context.Context, actor Actor, spaceID, id int64, 
 		return Doc{}, errCheckedOut
 	}
 	etag := n.ETag
-	if err := q.CheckOutDoc(ctx, store.CheckOutDocParams{FileID: n.ID, CheckedOutBy: &actor.ID, CheckoutEtag: &etag}); err != nil {
+	got, err := q.CheckOutDoc(ctx, store.CheckOutDocParams{FileID: n.ID, CheckedOutBy: &actor.ID, CheckoutEtag: &etag})
+	if err != nil {
 		return Doc{}, err
+	}
+	if got == 0 {
+		return Doc{}, errCheckedOut // by someone else at the same moment
 	}
 	return s.doc(ctx, q, o, path)
 }
@@ -908,13 +935,7 @@ func (s *Service) DiscardCheckOut(ctx context.Context, actor Actor, spaceID, id 
 		return Doc{}, err
 	}
 	at := *m.CheckedOutAt
-	changed := m.CheckoutEtag == nil || *m.CheckoutEtag != n.ETag
-	// Check in first, so the restore below is not refused by the
-	// check-out itself.
-	if err := q.CheckInDoc(ctx, store.CheckInDocParams{FileID: n.ID, CheckinComment: m.CheckinComment}); err != nil {
-		return Doc{}, err
-	}
-	if changed {
+	if m.CheckoutEtag == nil || *m.CheckoutEtag != n.ETag {
 		vs, err := s.files.Versions(ctx, o.fu, path)
 		if err != nil {
 			return Doc{}, err
@@ -925,11 +946,26 @@ func (s *Service) DiscardCheckOut(ctx context.Context, actor Actor, spaceID, id 
 				first = v.ID
 			}
 		}
-		if first != 0 {
-			if _, err := s.files.RestoreVersion(ctx, o.fu, path, first); err != nil {
+		if first == 0 {
+			return Doc{}, fault.Conflict("checkout_version_gone", "The version from check-out is no longer kept. Check the file in instead.")
+		}
+		// An owner taking it back holds it while it is restored: the
+		// check-out refuses everybody else's change. It stays checked out
+		// until the file is as it was.
+		if *m.CheckedOutBy != actor.ID {
+			if err := q.HandCheckOut(ctx, store.HandCheckOutParams{FileID: n.ID, CheckedOutBy: &actor.ID}); err != nil {
 				return Doc{}, err
 			}
 		}
+		if _, err := s.files.RestoreVersion(ctx, o.fu, path, first); err != nil {
+			if *m.CheckedOutBy != actor.ID {
+				err = errors.Join(err, q.HandCheckOut(ctx, store.HandCheckOutParams{FileID: n.ID, CheckedOutBy: m.CheckedOutBy}))
+			}
+			return Doc{}, err
+		}
+	}
+	if err := q.CheckInDoc(ctx, store.CheckInDocParams{FileID: n.ID, CheckinComment: m.CheckinComment}); err != nil {
+		return Doc{}, err
 	}
 	return s.doc(ctx, q, o, path)
 }
@@ -1010,7 +1046,7 @@ func (s *Service) decideFile(ctx context.Context, q *store.Queries, by Actor, fi
 	if err != nil {
 		return err
 	}
-	s.alert(ctx, q, nil, &libraryID, by, "approved "+name+" in "+lib.Title, acl.Read)
+	s.alert(ctx, q, nil, &libraryID, by, "approved "+name+" in "+lib.Title, nil)
 	return nil
 }
 
@@ -1053,6 +1089,21 @@ func (s *Service) deletable(ctx context.Context, q *store.Queries, lib store.Spa
 			return errCheckedOut
 		case lib.RetentionDays != nil && time.Since(r.AddedAt) < time.Duration(*lib.RetentionDays)*24*time.Hour:
 			return errRetained
+		}
+	}
+	return nil
+}
+
+// librariesDeletable is deletable for every library of a space about to be
+// deleted.
+func (s *Service) librariesDeletable(ctx context.Context, q *store.Queries, spaceID, user int64) error {
+	libs, err := q.ListLibraries(ctx, spaceID)
+	if err != nil {
+		return err
+	}
+	for _, l := range libs {
+		if err := s.deletable(ctx, q, l, l.StorageKey, "", user); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1121,7 +1172,7 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 			if err != nil {
 				return err
 			}
-			s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, "deleted "+name+" in "+row.Title, hears)
+			s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, "deleted "+name+" in "+row.Title, s.libraryHearers(ctx, q, id, hears))
 			return nil
 		case "created", "changed", "moved", "copied", "restored_version":
 		default:
@@ -1152,7 +1203,7 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 		tell := func() error {
 			hears, err := s.hearsOf(ctx, q, row, e)
 			if err == nil {
-				s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, verb+name+" in "+row.Title, hears)
+				s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, verb+name+" in "+row.Title, s.libraryHearers(ctx, q, id, hears))
 			}
 			return err
 		}

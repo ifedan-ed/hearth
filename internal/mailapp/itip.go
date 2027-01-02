@@ -127,10 +127,7 @@ func instanceKey(cal *ical.Calendar, c *ical.Component) string {
 
 func text(c *ical.Component, name string) string {
 	if p := c.Props.Get(name); p != nil {
-		if v, err := p.Text(); err == nil {
-			return strings.TrimSpace(v)
-		}
-		return strings.TrimSpace(p.Value)
+		return strings.TrimSpace(pim.TextOf(p))
 	}
 	return ""
 }
@@ -312,6 +309,24 @@ func mergeRequest(incoming, existing *ical.Calendar) (*ical.Calendar, bool) {
 		unExclude(out, k)
 	}
 	return out, true
+}
+
+// answerCopy is the copy an answer from the invitation's card goes on. A
+// calendar that holds the invitation already keeps its own copy, with the
+// weeks since cancelled or moved and the person's reminders; only a newer
+// invitation is merged in. ok is false when the copy is newer.
+func answerCopy(incoming, existing *ical.Calendar) (*ical.Calendar, bool) {
+	if existing == nil {
+		return stored(incoming), true
+	}
+	if !outdated(incoming, existing) && !newer(incoming, existing) {
+		return stored(existing), true
+	}
+	out, ok := mergeRequest(incoming, existing)
+	if ok {
+		keepOwnAlarms(out, existing)
+	}
+	return out, ok
 }
 
 // unExclude takes an occurrence that is sent again off the series' EXDATEs.

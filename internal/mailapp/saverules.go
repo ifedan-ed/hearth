@@ -2,6 +2,7 @@ package mailapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/mail"
 	"strings"
@@ -187,4 +188,18 @@ func (s *Service) saveDue(ctx context.Context, a MailAccount, p jobPayload) erro
 	}
 	_, err = s.saveParts(ctx, a, "", fu, folder, parts)
 	return err
+}
+
+// saveFailed tells the person that a rule's job failed for good: the
+// attachments they count on are in the mail only.
+func (s *Service) saveFailed(ctx context.Context, raw json.RawMessage, err error) {
+	var p jobPayload
+	_ = json.Unmarshal(raw, &p)
+	a, aerr := s.accountByID(ctx, p.Account)
+	if aerr != nil {
+		return
+	}
+	if r, rerr := store.New(s.pool).MailSaveRule(ctx, p.Rule); rerr == nil {
+		s.notify(ctx, a, "Attachments from "+r.Sender+" not saved ("+err.Error()+")", p.EmailID)
+	}
 }

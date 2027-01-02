@@ -29,7 +29,9 @@ func TestMailSignatures(t *testing.T) {
 	must(t, c.signin("sia", pw), 200)
 	must(t, other.signin("tom", pw), 200)
 	acct := int64(must(t, c.do("POST", "/api/v1/mail/accounts", map[string]string{"address": base, "username": users[0].login, "secret": users[0].password, "auth": "password"}), 201).body["account"].(map[string]any)["id"].(float64))
-	list := func(cl *client) []any { return must(t, cl.do("GET", "/api/v1/mail/signatures", nil), 200).body["signatures"].([]any) }
+	list := func(cl *client) []any {
+		return must(t, cl.do("GET", "/api/v1/mail/signatures", nil), 200).body["signatures"].([]any)
+	}
 	if n := len(list(c)); n != 0 {
 		t.Fatalf("a new person has %d signatures", n)
 	}

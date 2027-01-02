@@ -22,6 +22,7 @@ import { usePicture } from './pictureJobs'
 import type { Card } from './media/types'
 import { send, useTalk, type Room } from './store'
 import { RoomAvatar, roomName } from './Talk'
+import './picker.css'
 
 const PickFiles = lazy(() => import('../files/pick').then((m) => ({ default: m.PickFiles })))
 

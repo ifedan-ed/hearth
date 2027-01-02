@@ -92,3 +92,42 @@ test('notes model: files kept byte for byte through the editor', async ({ page, 
   await shot(page, info, 'nm3-followed')
   await a.dispose()
 })
+
+test('notes: pictures in a heading and a table stay when a page is only opened', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'npic')
+  await makeUser(baseURL!, name)
+  const a = await api(baseURL!, name, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Clinic' })
+  const path = '/Notebooks/Clinic/General/Handbook.md'
+  const md = '# ![logo](logo.png) Clinic handbook\n\n| Sign | Look |\n| --- | --- |\n| Rash | ![rash](rash.png) |\n\nThe end.\n'
+  await a.raw('PUT', `/files/content?path=${encodeURIComponent(path)}`, Buffer.from(md), 'text/markdown')
+  const id = (await a.call('GET', `/notes/sections/${nb.sections[0].id}/pages`)).pages[0].id as string
+  const file = async () => (await page.request.get('/api/v1/files/content?path=' + encodeURIComponent(path))).text()
+  await signIn(page, name, password)
+  await signedIn(page)
+
+  // Opened by the first to edit it since it was written outside.
+  const begun = page.waitForResponse((r) => r.url().endsWith(`/notes/pages/${id}/ystate`))
+  await page.goto(`/notes/p/${id}`)
+  expect((await begun).status()).toBe(204)
+  await expect(editor(page).locator('h1')).toContainText('Clinic handbook')
+  await expect(editor(page).locator('.note-md-chip')).toHaveText(['![logo](logo.png)', '![rash](rash.png)'])
+  await page.waitForTimeout(2500) // past a save's pause
+  await saved(page)
+  expect(await file()).toBe(md)
+  await shot(page, info, 'nm4-pictures')
+
+  // Words added elsewhere leave them, and another tab of the browser
+  // shows the words as they are typed.
+  const tab = await page.context().newPage()
+  await tab.goto(`/notes/p/${id}`)
+  await expect(editor(tab).locator('h1')).toContainText('Clinic handbook')
+  await editor(page).locator('p', { hasText: 'The end.' }).click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Really.')
+  await expect(editor(tab).locator('p', { hasText: 'The end. Really.' })).toBeVisible()
+  // (The first change gives the page its front matter.)
+  await expect.poll(async () => (await file()).replace(/^---\n[^]*?\n---\n\n/, '')).toBe(md.replace('The end.', 'The end. Really.'))
+  await tab.close()
+  await a.dispose()
+})

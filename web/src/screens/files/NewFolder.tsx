@@ -10,7 +10,8 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button, ErrorText, IconButton } from '../../ui/ui'
 import { filesApi } from './fapi'
-import { join, uniqueName, validName } from './paths'
+import { join } from './paths'
+import { uniqueName, validName } from './names'
 import '../../ui/shared.css'
 
 /**

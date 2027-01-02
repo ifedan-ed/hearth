@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyTextOf, quoteBodyOf } from './composer'
+import { bodyTextOf, composer, editDraft, quoteBodyOf } from './composer'
 import { replyDraft } from './compose'
 import { collapseQuotes, htmlText, looksLikeHtml, quoteHtml } from './html'
 import type { Email } from './types'
@@ -91,5 +91,17 @@ describe('quoting the message answered', () => {
   it('shows an inline picture by its part, and leaves out one without', () => {
     const out = quoteHtml('<img src="cid:logo@x"><img src="cid:gone@x">', { 'logo@x': 'blob:http://h/1' })
     expect(out).toBe('<img src="blob:http://h/1">')
+  })
+})
+
+describe('a draft written in another mail program', () => {
+  it('of plain text keeps its lines and addresses', async () => {
+    await editDraft(mail([{ type: 'text/plain', value: 'Dear Bob,\nwrite to <ann@example.org>.\n\nAnn' }], [0], [0]))
+    expect(composer.draft.html).toBe('<p>Dear Bob,<br>write to &lt;ann@example.org&gt;.</p><p>Ann</p>')
+  })
+
+  it('in several parts keeps them all', async () => {
+    await editDraft(mail([{ type: 'text/html', value: '<p>Before the picture</p>' }, { type: 'text/html', value: '<p>After it</p>' }], [], [0, 1]))
+    expect(composer.draft.html).toBe('<p>Before the picture</p><p>After it</p>')
   })
 })

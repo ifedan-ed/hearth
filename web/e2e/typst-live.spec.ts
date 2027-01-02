@@ -217,6 +217,37 @@ test('a later editor reloads the same document when an autosave wins the first r
   }
 })
 
+test('leaving the editor with typing the server does not have asks first', async ({ browser, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const o = await owner(baseURL!, info)
+  await o.mkdir('/Live')
+  await o.put('/Live/doc.typ', start)
+  const a = await editor(browser, info, baseURL!, o.name, '/Live', 'doc.typ')
+  try {
+    await at(a, 'end')
+    await a.ctx.setOffline(true)
+    await a.page.keyboard.type('Typed offline.')
+    for (const name of ['View', 'Close']) {
+      await a.v.getByRole('button', { name, exact: true }).click()
+      const q = a.page.getByRole('dialog', { name: 'Discard' })
+      await expect(q).toBeVisible()
+      await q.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(q).toBeHidden()
+      expect(await text(a)).toContain('Typed offline.')
+    }
+    await a.ctx.setOffline(false)
+    // Typed and left at once: it goes with no question.
+    await at(a, 'end')
+    await a.page.keyboard.type(' And back.')
+    await a.v.getByRole('button', { name: 'View', exact: true }).click()
+    await expect(a.cm).toHaveCount(0)
+    await expect.poll(() => o.read('/Live/doc.typ'), { timeout: 30_000 }).toContain('Typed offline. And back.')
+  } finally {
+    await a.ctx.close()
+    await o.dispose()
+  }
+})
+
 test('co-editing on a phone', async ({ browser, baseURL }, info) => {
   test.skip(!isPhone(info), 'the phone layout')
   test.setTimeout(180_000)

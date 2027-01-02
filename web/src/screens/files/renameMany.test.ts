@@ -23,6 +23,10 @@ describe('renaming many', () => {
     // Special characters are taken as they are.
     expect(plan([f('a (1).jpg')], { ...initialRule, mode: 'replace', find: ' (1)', replace: '' }, [])[0].to).toBe('a.jpg')
   })
+  it('takes dollar signs as text', () => {
+    expect(plan([f('A$$B.txt')], { ...initialRule, pattern: '{name} {n}' }, [])[0].to).toBe('A$$B 01.txt')
+    expect(plan([f('a b.txt')], { ...initialRule, mode: 'replace', find: 'b', replace: '$& $$' }, [])[0].to).toBe('a $& $$.txt')
+  })
   it('finds problems before anything is renamed', () => {
     const twice = plan([f('a.jpg'), f('b.jpg')], { ...initialRule, pattern: 'same' }, [])
     expect(twice.map((x) => x.problem)).toEqual(['Given twice', 'Given twice'])

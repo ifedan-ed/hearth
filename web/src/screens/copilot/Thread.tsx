@@ -99,7 +99,8 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
 
   useLayoutEffect(() => {
     const el = box.current
-    if (!el) return
+    // Out of sight (the panel's Chats over it) it has no height to go by.
+    if (!el?.clientHeight) return
     const first = shown[0]?.key
     const prev = before.current
     if (first !== prev.first && prev.first !== undefined && shown.some((t) => t.key === prev.first)) {
@@ -107,8 +108,9 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
     } else down(el)
     before.current = { first, height: el.scrollHeight }
     // Still near the top after drawing (a short window on a tall
-    // screen): the next window now, not on the next scroll.
-    if (thread.more && el.scrollTop < 400) void store.loadOlder()
+    // screen): the next window now, not on the next scroll, unless it
+    // could not be had.
+    if (thread.more && store.stuck !== thread && el.scrollTop < 400) void store.loadOlder()
   })
 
   // The live turn grows below the drawn ones and re-renders alone; its
@@ -116,7 +118,7 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
   const follow = useRef(() => {})
   follow.current = () => {
     const el = box.current
-    if (!el) return
+    if (!el?.clientHeight) return
     down(el)
     before.current.height = el.scrollHeight
   }
@@ -147,7 +149,7 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
   return (
     <>
     <div className="cp-scroll" ref={box}>
-      <div className="cp-thread" role="log" aria-live="polite" aria-busy={live || loading}>
+      <div className={`cp-thread${thread.busy ? ' cp-busy' : ''}`} role="log" aria-live="polite" aria-busy={live || loading}>
         {/* Older turns being fetched: a spinner that takes no room, so
             nothing moves when it comes and goes. */}
         <div className="cp-older">{older && <Loading />}</div>
@@ -271,19 +273,28 @@ TurnView.displayName = 'TurnView'
 ThreadView.displayName = 'ThreadView'
 LiveTurn.displayName = 'LiveTurn'
 
+// kept: an edited question as last sent. Its turn leaves the screen as it
+// is sent, so refused, its box opens again with these words.
+let kept: { key: number; text: string } | null = null
+
 // Question is the person's words, their attachments and their controls.
 function Question({ turn, actions }: { turn: Turn; actions?: TurnActions }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(kept?.key === turn.key)
   const text = turn.question.text ?? ''
   const pos = versionsOf(turn)
   const files = turn.meta?.attachments ?? []
   if (editing && actions) {
+    const close = () => {
+      kept = null
+      setEditing(false)
+    }
     const send = async (t: string) => {
+      kept = { key: turn.key, text: t }
       const why = await actions.resend(turn.key, t)
-      if (!why) setEditing(false)
+      if (!why) close()
       return why
     }
-    return <Suspense fallback={null}><EditQuestion text={text} onCancel={() => setEditing(false)} onSend={send} /></Suspense>
+    return <Suspense fallback={null}><EditQuestion text={kept?.key === turn.key ? kept.text : text} onCancel={close} onSend={send} /></Suspense>
   }
   return (
     <div className="cp-user">

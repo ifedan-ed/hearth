@@ -17,6 +17,7 @@ import { NoAccess } from '../../shell/noaccess'
 import { Loading } from '../../ui/ui'
 import { can, libraryHref, listHref, spaceHref, type Contents, type Home, type Space } from './sapi'
 import { NotNow, refused, steady } from './steady'
+import '../tables/picks.css'
 import './spaces.css'
 
 // For Approvals, which has no other use for the frame: taken from here they

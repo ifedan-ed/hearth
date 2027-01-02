@@ -23,14 +23,14 @@ import { ApiError } from '../../api/client'
 import { Icon } from '../../ui/icons'
 import { IconButton } from '../../ui/ui'
 import { capi, type ChatAttachment } from './capi'
-import { touchScreen } from './keys'
+import { later, touchScreen } from './keys'
 import { ModelMenu, sees, useModels, used } from './models'
 
 /** Question is what the composer sends. */
 export type Question = { text: string; model: string; pictures?: boolean; attachments: number[] }
 
 // Draft is a file on its way: uploading, attached, or refused.
-type Draft = { key: number; name: string; picture: boolean; local: string; sent: number; size: number; att?: ChatAttachment; error?: string }
+export type Draft = { key: number; name: string; picture: boolean; local: string; sent: number; size: number; att?: ChatAttachment; error?: string }
 
 // Pictures the browser itself draws from the device's bytes while the
 // upload runs; others wait for the server's preview.
@@ -44,6 +44,11 @@ const sizesItself = typeof CSS !== 'undefined' && CSS.supports('field-sizing', '
 // Dictation's button, fetched after the composer is drawn (it is not
 // needed for the first word typed, and it weighs as much as the rest of
 // the composer).
+// The files to send and the lines above the field, with the watch for
+// dropped files, which every composer fetches once drawn.
+const Chip = lazy(() => later().then((m) => ({ default: m.Chip })))
+const Drafts = lazy(() => later().then((m) => ({ default: m.Drafts })))
+
 const DictateButton = lazy(() => import('../../ui/dictate/Dictate'))
 
 type Props = {
@@ -58,6 +63,9 @@ type Props = {
   settled: boolean
   disabled?: boolean
   offline?: boolean
+  // chat: changes when another chat is opened (or a new one), not when a
+  // new chat gets its id.
+  chat?: number
   // dropZone: where dropped files are taken (the whole chat column).
   dropZone: RefObject<HTMLElement | null>
   // branching: the question will follow an earlier answer; onUnbranch
@@ -73,7 +81,7 @@ type Props = {
 
 let drafts = 0
 
-export function Composer({ onSend, onStop, writing, settled, disabled, offline, dropZone, branching, onUnbranch, onEditLast, autoFocus, field: given }: Props) {
+export function Composer({ onSend, onStop, writing, settled, disabled, offline, chat, dropZone, branching, onUnbranch, onEditLast, autoFocus, field: given }: Props) {
   // hasText: the field holds more than spaces (its text is the field's).
   const [hasText, setHasText] = useState(false)
   const [files, setFiles] = useState<Draft[]>([])
@@ -84,7 +92,7 @@ export function Composer({ onSend, onStop, writing, settled, disabled, offline, 
   const [picking, setPicking] = useState<HTMLElement | null>(null)
   // queued: a question written while an answer is written, sent as soon
   // as that answer ends (one at a time; its chip takes it back).
-  const [queued, setQueued] = useState<{ q: Question; kept: { text: string; files: Draft[] } } | null>(null)
+  const [queued, setQueued] = useState<{ q: Question; kept: { text: string; files: Draft[] }; chat?: number } | null>(null)
   const own = useRef<HTMLTextAreaElement>(null)
   const field = given ?? own
   const input = useRef<HTMLInputElement>(null)
@@ -143,7 +151,7 @@ export function Composer({ onSend, onStop, writing, settled, disabled, offline, 
     if (!zone) return
     let off: (() => void) | undefined
     let live = true
-    void import('./dropzone').then((m) => { if (live) off = m.watchDrops(zone, add) })
+    void later().then((m) => { if (live) off = m.watchDrops(zone, add) })
     return () => { live = false; off?.() }
   }, [dropZone, add])
 
@@ -167,28 +175,36 @@ export function Composer({ onSend, onStop, writing, settled, disabled, offline, 
     setText('')
     setFiles([])
     if (model) used(model)
-    if (writing) return setQueued({ q, kept })
+    if (writing) return setQueued({ q, kept, chat })
     await ask(q, kept)
+  }
+
+  // giveBack puts a question's words and files back in the field, above
+  // what was written meanwhile.
+  const giveBack = (kept: { text: string; files: Draft[] }) => {
+    setText([kept.text, field.current?.value].filter(Boolean).join('\n'))
+    setFiles((xs) => [...kept.files, ...xs])
   }
 
   // ask sends a question; refused, its words and files come back.
   const ask = async (q: Question, kept: { text: string; files: Draft[] }) => {
     const why = await onSend(q)
-    if (why) {
-      // Refused: the words and files come back, unless the person has
-      // started writing something else meanwhile.
-      if (!field.current?.value) setText(kept.text)
-      setFiles((xs) => (xs.length ? xs : kept.files))
-      return
-    }
+    if (why) return giveBack(kept)
     kept.files.forEach((f) => f.local && URL.revokeObjectURL(f.local))
   }
   // The answer ended and is settled in the chat: the queued question goes now.
+  // Another chat opened meanwhile: it was not asked there, and its words
+  // and files are back in the field.
   useEffect(() => {
-    if (writing || !settled || !queued) return
+    if (!queued) return
+    if (queued.chat !== chat) {
+      setQueued(null)
+      return giveBack(queued.kept)
+    }
+    if (writing || !settled) return
     setQueued(null)
     void ask(queued.q, queued.kept)
-  }, [writing, settled, queued])
+  }, [writing, settled, queued, chat])
 
   const touch = useRef(touchScreen())
   const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -209,27 +225,16 @@ export function Composer({ onSend, onStop, writing, settled, disabled, offline, 
   return (
     <div className={`cp-composer${branching ? ' cp-composer-branching' : ''}`} data-surface="card">
       {branching && (
-        <div className="cp-branch-chip">
-          <Icon name="branch" size={16} />
-          <span>Branch from here</span>
-          <IconButton icon="x" label="Back to the end" onClick={onUnbranch} />
-        </div>
+        <Suspense fallback={null}><Chip icon="branch" text="Branch from here" label="Back to the end" off={onUnbranch} /></Suspense>
       )}
       {queued && (
-        <div className="cp-branch-chip cp-queued" role="status">
-          <Icon name="clock" size={16} />
-          <span>{queued.q.text}</span>
-          <IconButton icon="x" label="Take back" onClick={() => {
-            setQueued(null)
-            if (!field.current?.value) setText(queued.kept.text)
-            setFiles((xs) => (xs.length ? xs : queued.kept.files))
-          }} />
-        </div>
+        <Suspense fallback={null}><Chip icon="clock" text={queued.q.text} label="Take back" queued off={() => {
+          setQueued(null)
+          giveBack(queued.kept)
+        }} /></Suspense>
       )}
       {files.length > 0 && (
-        <ul className="cp-drafts" aria-label="Files to send">
-          {files.map((f) => <DraftChip key={f.key} d={f} onRemove={() => drop(f)} />)}
-        </ul>
+        <Suspense fallback={null}><Drafts files={files} drop={drop} /></Suspense>
       )}
       {blind && <p className="cp-composer-note" role="alert">{effective} does not see pictures</p>}
       <textarea ref={field} rows={1} placeholder={placeholder} aria-label={placeholder} disabled={disabled}
@@ -258,18 +263,3 @@ export function Composer({ onSend, onStop, writing, settled, disabled, offline, 
 
 // Named for the speed spec (see Thread.tsx).
 Composer.displayName = 'Composer'
-
-// DraftChip is one file on its way: its preview (a picture) or name, its
-// upload's progress, or why it was refused.
-function DraftChip({ d, onRemove }: { d: Draft; onRemove: () => void }) {
-  const pending = !d.att && !d.error
-  const src = d.att && d.picture ? capi.preview(d.att.id, 256) : d.local
-  return (
-    <li className={`cp-draft${d.error ? ' cp-draft-failed' : ''}${d.picture ? ' cp-draft-picture' : ''}`} title={d.error || d.name}>
-      {d.picture && src ? <img src={src} alt={d.name} width={56} height={56} decoding="async" /> : <Icon name={d.error ? 'alert' : 'file'} size={20} />}
-      {(!d.picture || d.error) && <span className="cp-draft-name">{d.error || d.name}</span>}
-      {pending && <span className="cp-draft-progress" role="progressbar" aria-label={`Uploading ${d.name}`} aria-valuenow={Math.round((100 * d.sent) / Math.max(1, d.size))} />}
-      <IconButton icon="x" label={`Remove ${d.name}`} onClick={onRemove} />
-    </li>
-  )
-}

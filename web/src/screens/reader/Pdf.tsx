@@ -40,7 +40,7 @@ import { whenIdle } from '../../lib/idle'
 import { drawScale, MAX_PIXELS } from '../../lib/pdfpixels'
 import { dataOptions, keptWorker, pdfjs } from '../../lib/pdfjs'
 import { destTarget, explicit, pagesOf, readOutline } from '../../ui/outline/pdf'
-import { ErrorText, Loading } from '../../ui/ui'
+import { Button, ErrorText, Loading } from '../../ui/ui'
 import { urls } from '../files/fapi'
 import { pdfPercent, sentences, type Mark, type Opened, type PdfAnchor, type PdfPosition } from './api'
 import { keepPictures } from './keep'
@@ -96,6 +96,8 @@ type Props = {
   onContents?: (entries: PdfEntry[]) => void
   // dark: the pages are read dark, so their photos are kept natural.
   dark?: boolean
+  // onAnew: the view is about to begin again (read aloud stops).
+  onAnew?: () => void
   // onJump: a link inside the PDF (or a Contents entry) is about to move
   // the view, so the screen keeps the place for Back.
   onJump?: () => void
@@ -104,8 +106,8 @@ type Props = {
 // Drawn is what a page has: its canvas (and the scale it was drawn at),
 // its text layer, at a high zoom the detail of the part on screen, and
 // once read dark the natural copies of its photos (kept: none found is an
-// empty list).
-type Drawn = { canvas?: HTMLCanvasElement; at: number; text?: HTMLElement; links?: HTMLElement | 'none'; detail?: Detail; kept?: HTMLCanvasElement[] }
+// empty list). noDetail is the scale its detail could not be drawn at.
+type Drawn = { canvas?: HTMLCanvasElement; at: number; text?: HTMLElement; links?: HTMLElement | 'none'; detail?: Detail; noDetail?: number; kept?: HTMLCanvasElement[] }
 // Detail is a canvas over part of a page, drawn at full sharpness: the
 // part (fractions of the page) and the scale it was drawn at.
 type Detail = { canvas: HTMLCanvasElement; at: number; x0: number; y0: number; x1: number; y1: number }
@@ -131,7 +133,24 @@ const release = (d: Drawn) => {
   d.kept = undefined
 }
 
-function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPosition, onTap, aloud, onDrawn, onContents, onJump, dark = false }: Props) {
+// PdfView is the view, begun again at the same place when one asks for a
+// page that could not be shown: pdf.js keeps a page's failure for the
+// document's life, so the document is opened anew.
+function PdfView(props: Props) {
+  const [begun, setBegun] = useState<{ n: number; from?: PdfPosition }>({ n: 0 })
+  const { onAnew } = props
+  const onReopen = useCallback((from: PdfPosition) => {
+    onAnew?.()
+    setBegun((b) => ({ n: b.n + 1, from }))
+  }, [onAnew])
+  return <Pdf key={begun.n} {...props} from={begun.from} onReopen={onReopen} />
+}
+
+function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPosition, onTap, aloud, onDrawn, onContents, onJump, dark = false, from, onReopen }: Props & {
+  // from: where to begin, in place of where one was last time.
+  from?: PdfPosition
+  onReopen: (from: PdfPosition) => void
+}) {
   const id = opened.file.id
   const [doc, setDoc] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [sizes, setSizes] = useState<Size[]>([])
@@ -149,7 +168,12 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   const jobs = useRef(new Map<number, Job>())
   // waiting: pages read aloud needs drawn, and who waits for them.
   const waiting = useRef(new Map<number, (() => void)[]>())
-  const start = (opened.progress.position ?? {}) as Partial<PdfPosition>
+  // failed: pages that could not be drawn, never tried again in this
+  // document (each try would fail at once, without end); broken are those
+  // of them with nothing to show.
+  const failed = useRef(new Set<number>())
+  const [broken, setBroken] = useState<ReadonlySet<number>>(new Set())
+  const start = (from ?? opened.progress.position ?? {}) as Partial<PdfPosition>
   const title = useRef('')
   const began = useRef(performance.now())
   const save = useProgress(id, !!(opened as { link?: boolean }).link)
@@ -184,9 +208,10 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       void readOutline(d).then((o) => { if (live && o.length) onContents?.(o) })
       d.getMetadata().then((m) => {
         const t = (m.info as { Title?: string } | undefined)?.Title?.trim()
-        if (t) title.current = t
+        // (The server takes no longer one.)
+        if (t) title.current = t.slice(0, 500)
       }, () => {})
-    }, (e) => live && setError(e))
+    }).catch((e: unknown) => { if (live) setError(e) })
     return () => {
       live = false
       void task.destroy()
@@ -290,7 +315,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   // needs says whether page i should be drawn now: it has no text layer,
   // no canvas, or (once a zoom has settled) a canvas at another scale.
   const needs = (i: number) => {
-    if (jobs.current.has(i)) return false
+    if (jobs.current.has(i) || failed.current.has(i)) return false
     const d = drawn.current.get(i)
     // Hidden: the words are all a page needs (draw, textOnly).
     if (document.hidden) return !d?.text
@@ -318,7 +343,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   const needsDetail = (i: number) => {
     if (settling.current) return false
     const d = drawn.current.get(i)
-    if (!d?.canvas || d.at >= sharp(i) * 0.98) return false
+    if (!d?.canvas || d.at >= sharp(i) * 0.98 || d.noDetail === sharp(i)) return false
     const v = seen(i)
     if (!v) return false
     const t = d.detail
@@ -391,9 +416,9 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
         render = r
         try {
           await r.promise
-        } catch {
+        } catch (e) {
           free(canvas)
-          return
+          throw e
         }
         if (cancelled || drawn.current.get(i) !== d) return free(canvas)
         if (d.canvas) {
@@ -417,9 +442,9 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
         layer = tl
         try {
           await tl.render()
-        } catch {
+        } catch (e) {
           text.remove()
-          return
+          throw e
         }
         if (cancelled || drawn.current.get(i) !== d) return void text.remove()
         d.text = text
@@ -441,7 +466,15 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       }
       for (const done of waiting.current.get(i) ?? []) done()
       waiting.current.delete(i)
-    })().catch(() => {}).finally(() => {
+    })().catch(() => {
+      // (A cancelled drawing ends here too; that page is fine.)
+      if (cancelled) return
+      failed.current.add(i)
+      if (!drawn.current.get(i)?.canvas) setBroken((b) => new Set(b).add(i))
+      // Who waits for its words goes on without them.
+      for (const done of waiting.current.get(i) ?? []) done()
+      waiting.current.delete(i)
+    }).finally(() => {
       if (jobs.current.get(i) === job) jobs.current.delete(i)
       scheduleRef.current()
     })
@@ -486,9 +519,9 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       render = r
       try {
         await r.promise
-      } catch {
+      } catch (e) {
         free(canvas)
-        return
+        throw e
       }
       if (cancelled || drawn.current.get(i) !== d || !d.canvas?.isConnected) return free(canvas)
       // Placed by fractions of the page, so a zoom's stretch keeps it on
@@ -499,7 +532,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       else d.canvas.after(canvas)
       if (d.detail) free(d.detail.canvas)
       d.detail = t
-    })().catch(() => {}).finally(() => {
+    })().catch(() => { if (!cancelled) d.noDetail = want }).finally(() => {
       if (detailJob.current === job) detailJob.current = null
       scheduleRef.current()
     })
@@ -562,6 +595,9 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     // The zoom chosen is kept with the place (a fit as a fit).
     save(() => ({ position: { ...p, zoom: zoomRef.current }, percent, title: title.current || undefined }))
   }
+  const reopenRef = useRef(() => {})
+  reopenRef.current = () => onReopen(where())
+  const reopen = useCallback(() => reopenRef.current(), [])
   const reportRef = useRef(report)
   reportRef.current = report
 
@@ -777,7 +813,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   // ensure resolves when page i (0-based) has its text layer, drawing it
   // first if need be.
   const ensure = (i: number): Promise<void> => {
-    if (drawn.current.get(i)?.text) return Promise.resolve()
+    if (drawn.current.get(i)?.text || failed.current.has(i)) return Promise.resolve()
     return new Promise((done) => {
       const list = waiting.current.get(i) ?? []
       list.push(done)
@@ -846,7 +882,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   // segments are a page's pieces to read aloud in reading order: from
   // the top, from the first on screen, or from the sentence holding an
   // offset in the page's text.
-  const segments = async (n: number, from: 'top' | 'screen' | number): Promise<Segment[]> => {
+  const segments = async (n: number, from: 'top' | 'screen' | number, show: (n: number) => Promise<void>): Promise<Segment[]> => {
     await ensure(n - 1)
     const text = drawn.current.get(n - 1)?.text
     if (!text) return []
@@ -862,7 +898,12 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     return pieces.slice(first).map((p) => ({
       text: p.text.replace(/-\n(?=\p{Ll})/gu, '').replace(/\s+/g, ' '),
       key: `${n}:${p.start}`,
-      ranges: () => (text.isConnected ? layerText(text).ranges(p.start, p.end) : []),
+      // (The page may have been let go and drawn again meanwhile.)
+      ranges: () => {
+        const now = drawn.current.get(n - 1)?.text
+        return now?.isConnected ? layerText(now).ranges(p.start, p.end) : []
+      },
+      show: () => show(n),
     }))
   }
 
@@ -893,7 +934,9 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     let told = 0
     for (let n = 1; n <= doc.numPages && out.length < MAX_LOCAL; n++) {
       if (signal.aborted) return
-      const content = await (await doc.getPage(n)).getTextContent()
+      // (A page that cannot be read is passed over.)
+      const content = await doc.getPage(n).then((p) => p.getTextContent()).catch(() => null)
+      if (!content) continue
       const text = content.items.map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : ' ') : '')).join('')
       for (const m of text.matchAll(every)) {
         const from = Math.max(0, m.index - 60)
@@ -952,14 +995,21 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       if (from && !at) return null
       let n = at?.page ?? where().page
       let first = true
+      // on is the page reading is on: the view goes on with it.
+      let on = n
+      const show = async (page: number) => {
+        if (page === on) return
+        on = page
+        goTo(page)
+        await ensure(page - 1)
+      }
       return {
         next: async () => {
           if (!first) {
             n += 1
             if (n > pages) return null
-            goTo(n)
           }
-          const out = await segments(n, first ? (at ? at.offset : 'screen') : 'top')
+          const out = await segments(n, first ? (at ? at.offset : 'screen') : 'top', show)
           first = false
           return out
         },
@@ -977,7 +1027,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
         <div className="rpdf-pages" ref={column} style={{ width: lay.span, height: lay.total }} onClick={click}>
           {Array.from({ length: pages }, (_, i) => (
             <Page key={i} n={i + 1} els={pageEls} left={lay.left[i]} top={lay.top[i]} width={lay.width[i]} height={lay.height[i]}
-              scale={lay.scale[i]} marks={byPage.get(i + 1)} />
+              scale={lay.scale[i]} marks={byPage.get(i + 1)} onRetry={broken.has(i) ? reopen : undefined} />
           ))}
         </div>
       )}
@@ -985,7 +1035,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   )
 }
 
-export default memo(Pdf)
+export default memo(PdfView)
 
 // baseScale is the scale a page of size s, shown at scale shown, is drawn
 // whole at: sharp (shown times the density) within the cap, else at
@@ -1011,13 +1061,21 @@ function boxesOf(text: HTMLElement, pageEl: HTMLElement): Box[] {
 
 // Page is one page's box: where drawing goes (filled by the view, never
 // by React) and its highlights. Memoised: scrolling renders none of them.
-const Page = memo(function Page({ n, els, left, top, width, height, scale, marks }: {
+const Page = memo(function Page({ n, els, left, top, width, height, scale, marks, onRetry }: {
   n: number; els: React.RefObject<(HTMLDivElement | null)[]>; left: number; top: number; width: number; height: number; scale: number; marks?: Mark[]
+  // onRetry: the page could not be drawn; this tries again.
+  onRetry?: () => void
 }) {
   return (
     <div className="rpdf-page" data-page={n} ref={(el) => { els.current[n - 1] = el }} aria-label={`Page ${n}`}
       style={{ left, top, width, height, ['--total-scale-factor' as string]: scale }}>
       <div className="rpdf-layers" />
+      {onRetry && (
+        <div className="rpdf-broken" role="alert">
+          <p>Cannot show this page</p>
+          <Button type="button" onClick={(e) => { e.stopPropagation(); onRetry() }}>Try again</Button>
+        </div>
+      )}
       {marks && (
         <div className="rpdf-marks" aria-hidden>
           {marks.flatMap((m) => (m.anchor as PdfAnchor).rects.map((r, j) => (

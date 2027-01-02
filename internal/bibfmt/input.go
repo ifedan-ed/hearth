@@ -78,11 +78,31 @@ type builder struct {
 	lim      Limits
 	entries  []Entry
 	problems []string
-	dropped  int // problems past maxProblems
-	rec      int // records seen, for "record N" in problems
+	dropped  int   // problems past maxProblems
+	rec      int   // records seen, for "record N" in problems
+	repeats  int64 // bytes of repeated text still allowed, below zero once used up
 }
 
-func newBuilder(f Format, lim Limits) *builder { return &builder{f: f, lim: lim} }
+// newBuilder allows repeated text (see repeat) twice the input limit.
+func newBuilder(f Format, lim Limits) *builder {
+	return &builder{f: f, lim: lim, repeats: 2 * lim.MaxBytes}
+}
+
+// repeat asks for n bytes of text that one place of the file gives to
+// many records (a shared note, a parent's title, a column's name). The
+// input limit counts such text once, so what a file may make of it is
+// bounded here; past the bound the answer is false, the text is left
+// out and the file's problems say so.
+func (b *builder) repeat(n int) bool {
+	if b.repeats < 0 {
+		return false
+	}
+	if b.repeats -= int64(n); b.repeats < 0 {
+		b.problem(0, "text shared by many records grows past the size limit, the rest of it left out")
+		return false
+	}
+	return true
+}
 
 // next starts a new record and returns its number (from 1).
 func (b *builder) next() int {

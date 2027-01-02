@@ -6,7 +6,7 @@
 import { lazy, Suspense, useCallback, type ComponentType, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import type { Opening } from './opening'
 import type { Reaction, Room } from './store'
-import type { Media, Picking } from './Talk'
+import type { Media, Picking, Quote } from './Talk'
 
 function named<M, P>(load: () => Promise<M>, pick: (m: M) => ComponentType<P>) {
   return lazy(async () => ({ default: pick(await load()) }))
@@ -25,7 +25,7 @@ const Opened = lazy(() => import('./opening'))
 type Set<T> = Dispatch<SetStateAction<T>>
 
 export default function Over({ room, me, copilot, composer, gifs, reacts, setMaking, plus, setPlus, picker, setPicker, later, setLater,
-  scheduled, setScheduled, media, setMedia, picking, setPicking, details, setDetails, opened, setOpened }: {
+  scheduled, setScheduled, media, setMedia, picking, setPicking, details, setDetails, opened, setOpened, quote, setQuote }: {
   room: Room; me: number; copilot: boolean; composer: RefObject<HTMLTextAreaElement | null>; gifs: () => void; reacts: Map<number, Reaction[]>
   setMaking: Set<boolean>
   plus: DOMRect | null; setPlus: Set<DOMRect | null>
@@ -36,6 +36,7 @@ export default function Over({ room, me, copilot, composer, gifs, reacts, setMak
   picking: Picking | null; setPicking: Set<Picking | null>
   details: boolean; setDetails: Set<boolean>
   opened: Opening | null; setOpened: Set<Opening | null>
+  quote: Quote | null; setQuote: Set<Quote | null>
 }) {
   const closeOpened = useCallback(() => setOpened(null), [setOpened])
   return (
@@ -43,7 +44,7 @@ export default function Over({ room, me, copilot, composer, gifs, reacts, setMak
       {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onOpen={setOpened} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
       {picker && <Suspense fallback={null}><SmartPicker room={room} start={picker === 'image' ? 'image' : undefined} onClose={() => setPicker(false)} onGifs={gifs}
         commandField={room.standard ? composer : undefined} /></Suspense>}
-      {later && <Suspense fallback={null}><SendLater {...later} room={room} onClose={() => setLater(null)} field={composer} onList={() => setScheduled(true)} /></Suspense>}
+      {later && <Suspense fallback={null}><SendLater {...later} room={room} onClose={() => setLater(null)} field={composer} quote={quote} onQuoteDone={() => setQuote(null)} onList={() => setScheduled(true)} /></Suspense>}
       {scheduled && <Suspense fallback={null}><ScheduledPanel room={room} onClose={() => setScheduled(false)} /></Suspense>}
       {media && <Suspense fallback={null}><MediaPicker room={room.id} far={room.far} {...media} onClose={() => setMedia(null)} /></Suspense>}
       {picking && <Suspense fallback={null}><EmojiHost {...picking} room={room.id} me={me} reacts={picking.seq ? reacts.get(picking.seq) : undefined}

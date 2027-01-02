@@ -381,7 +381,9 @@ func (h *held) checkUntrash(ctx context.Context, key, inner string, it store.Tra
 }
 
 // checkE2EEMove refuses moving or copying across an end-to-end folder's
-// edge, and copying an end-to-end folder (the copy would lose its keys).
+// edge, copying an end-to-end folder (the copy would lose its keys), and
+// moving one where no folder can be end to end (a library that was no team
+// folder): nothing there would treat it as one.
 func (s *Service) checkE2EEMove(ctx context.Context, src, dst loc, copying bool) error {
 	a, err := s.e2eeRoot(ctx, src.m.key, src.inner)
 	if err != nil {
@@ -404,8 +406,7 @@ func (s *Service) checkE2EEMove(ctx context.Context, src, dst loc, copying bool)
 		}
 		for _, m := range ms {
 			if m.mode == CryptE2EE && storage.Within(m.path, src.inner) {
-				samePrimary := src.m.versioned && dst.m.versioned
-				if copying || !samePrimary {
+				if copying || !strings.HasPrefix(dst.m.key, "home:") && !strings.HasPrefix(dst.m.key, "tf:") {
 					return ErrCryptBoundary
 				}
 			}
@@ -502,7 +503,21 @@ func (s *Service) SetEncryption(ctx context.Context, u User, p, mode string, env
 		}
 	}
 	if own != nil && own.state != cryptOn {
-		return nil, ErrCryptBusy
+		// Asked again for what is under way: its job is queued again, in
+		// case it was never queued or gave up.
+		switch {
+		case mode == CryptRest && own.state == cryptEncrypting:
+			if _, _, err := s.keyring.Current(ctx, l.m.key); err != nil {
+				return nil, err
+			}
+		case mode == CryptNone && own.state == cryptDecrypting:
+		default:
+			return nil, ErrCryptBusy
+		}
+		if err := s.queueConvert(ctx, ConvertJob{Key: l.m.key, Path: l.inner, Entry: e.ID}); err != nil {
+			return nil, err
+		}
+		return s.CryptOf(ctx, u, p)
 	}
 	switch mode {
 	case CryptRest:
@@ -587,7 +602,7 @@ func (s *Service) SetEncryption(ctx context.Context, u User, p, mode string, env
 			if err := q.SetCryptFolder(ctx, store.SetCryptFolderParams{EntryID: e.ID, Mode: CryptE2EE, State: cryptOn, SetBy: &uid}); err != nil {
 				return err
 			}
-			if err := q.InsertCryptMetadata(ctx, store.InsertCryptMetadataParams{EntryID: e.ID, Counter: 1, Envelope: envelope, UpdatedBy: &uid}); err != nil {
+			if err := q.InsertCryptMetadata(ctx, store.InsertCryptMetadataParams{EntryID: e.ID, Counter: 1, Envelope: envelope, UpdatedBy: &uid, SignerPublic: id.PublicBundle}); err != nil {
 				return err
 			}
 			return t.entry(ctx, q, e.ID)
@@ -677,20 +692,183 @@ func (s *Service) afterTransfer(ctx context.Context, src, dst loc) {
 	}
 }
 
-// fullPath is a storage's path in the primary store.
-func fullPath(key, inner string) (string, bool) {
-	kind, idText, _ := strings.Cut(key, ":")
-	id, err := strconv.ParseInt(idText, 10, 64)
-	if err != nil {
-		return "", false
+// KeyJob is a background look for files sealed under the key of another
+// storage than the one they are in; Owner, when set, is the storage that
+// is gone, whose keys go once nothing needs them.
+type KeyJob struct {
+	Owner string `json:"owner,omitempty"`
+}
+
+// SetKeyJobs installs how key jobs are queued (internal/app).
+func (s *Service) SetKeyJobs(enqueue func(ctx context.Context, j KeyJob) error) {
+	s.keyJobs = enqueue
+}
+
+// dropKeys has the keys of a storage that was removed deleted, once no
+// file outside it is sealed under them.
+func (s *Service) dropKeys(ctx context.Context, owner string) error {
+	if s.rest() == nil {
+		return nil
 	}
-	var base string
-	switch kind {
-	case "home":
-		base = homePrefix(id)
-	case "tf":
-		base = teamPrefix(id)
-	default:
+	if has, err := s.keyring.Has(ctx, owner); err != nil || !has {
+		return err
+	}
+	if s.keyJobs == nil {
+		// No job runner (a test): now.
+		return s.SettleKeys(ctx, KeyJob{Owner: owner})
+	}
+	return s.keyJobs(ctx, KeyJob{Owner: owner})
+}
+
+// settlePasses bounds how often one run of SettleKeys goes over the files;
+// the job's next attempt goes on.
+const settlePasses = 4
+
+// SettleKeys makes every stored file that is sealed under another
+// storage's key match the place it is in: opened, or sealed under that
+// place's own key. A move takes the sealed bytes along and its conversion
+// (afterTransfer) may not have been made: cut short, or, for libraries
+// before 2 January 2027, never. With j.Owner only that storage's keys are
+// looked for, and they are deleted when a whole pass over every file row
+// finds none sealed under them. Rows are walked by id, which a move
+// keeps, so nothing slips past by moving. Running it again is harmless.
+func (s *Service) SettleKeys(ctx context.Context, j KeyJob) error {
+	r := s.rest()
+	if r == nil {
+		return nil
+	}
+	q := store.New(s.pool)
+	keys, err := q.CryptKeyOwners(ctx)
+	if err != nil {
+		return err
+	}
+	owners := map[[sealstream.KeyIDLen]byte]string{}
+	for _, k := range keys {
+		if j.Owner == "" || k.Owner == j.Owner {
+			owners[[sealstream.KeyIDLen]byte(k.ID)] = k.Owner
+		}
+	}
+	if len(owners) == 0 {
+		return nil
+	}
+	// The regular scan leaves the libraries out: files there that have no
+	// row yet get one.
+	libs, err := q.LibraryStorages(ctx)
+	if err != nil {
+		return err
+	}
+	for _, key := range libs {
+		if _, err := s.Scan(ctx, key); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	for range settlePasses {
+		found, err := s.settlePass(ctx, r, owners, j.Owner == "")
+		if err != nil {
+			return err
+		}
+		if !found {
+			if j.Owner == "" {
+				return nil
+			}
+			return q.DeleteCryptKeys(ctx, j.Owner)
+		}
+	}
+	return errCryptConverted
+}
+
+// settlePass looks at every file once and converts what is sealed under a
+// key of owners and is not in that owner's storage; found says there was
+// any. A file that cannot be converted now fails the pass at its end. With
+// all, owners are the keys of everybody, and a file whose key is not among
+// them is written to the log: only a database backup still has it.
+func (s *Service) settlePass(ctx context.Context, r *atrest.Backend, owners map[[sealstream.KeyIDLen]byte]string, all bool) (found bool, err error) {
+	q, pol := store.New(s.pool), NewCryptPolicy(s.pool, s.keyring)
+	changed := map[string]bool{}
+	var failed error
+	for after := int64(0); ; {
+		rows, err := q.StoredFilesAfter(ctx, after)
+		if err != nil {
+			return found, err
+		}
+		if len(rows) == 0 {
+			break
+		}
+		for _, f := range rows {
+			after = f.ID
+			full, ok := fullPath(f.StorageKey, f.Path)
+			if !ok {
+				continue
+			}
+			left, err := s.leftSealed(ctx, r, owners, f, full, all)
+			if err == nil && left {
+				found = true
+				// What is in the trash is sealed when its storage has a key.
+				owner := f.Home
+				var seal bool
+				if f.Home != f.StorageKey {
+					seal, err = s.keyring.Has(ctx, f.Home)
+				} else {
+					owner, seal, err = pol.SealFor(ctx, full)
+				}
+				if err == nil {
+					_, err = s.convertFile(ctx, r, f.StorageKey, f.Path, f.ID, full, owner, seal)
+				}
+				changed[f.StorageKey] = true
+			}
+			if ctx.Err() != nil {
+				return found, ctx.Err()
+			}
+			if err != nil {
+				if !errors.Is(err, ErrLocked) {
+					s.log.ErrorContext(ctx, "encryption: a file sealed under another storage's key was not converted", "file", full, "err", err)
+				}
+				failed = errCryptConverted
+			}
+		}
+	}
+	for key := range changed {
+		if _, ok := StoragePrefix(key); ok {
+			if err := s.relook(ctx, key); err != nil {
+				return found, err
+			}
+		}
+	}
+	return found, failed
+}
+
+// leftSealed says whether a file or a version of it is sealed under a key
+// of owners, other than its own storage's.
+func (s *Service) leftSealed(ctx context.Context, r *atrest.Backend, owners map[[sealstream.KeyIDLen]byte]string, f store.StoredFilesAfterRow, full string, all bool) (bool, error) {
+	paths := []string{full}
+	for _, v := range f.Versions {
+		paths = append(paths, versionPath(f.ID, v))
+	}
+	for _, p := range paths {
+		id, sealed, err := r.SealedBy(ctx, p)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return false, err
+		}
+		switch owner, ok := owners[id]; {
+		case !sealed:
+		case ok && owner != f.Home:
+			return true, nil
+		case !ok && all:
+			s.log.ErrorContext(ctx, "encryption: the key of a stored file is gone", "file", p, "storage", f.StorageKey, "path", f.Path)
+		}
+	}
+	return false, nil
+}
+
+// fullPath is where a storage's path, or a path in a trash item ("trash:7"),
+// is in the primary store.
+func fullPath(key, inner string) (string, bool) {
+	base, ok := StoragePrefix(key)
+	if idText, trash := strings.CutPrefix(key, "trash:"); trash {
+		id, err := strconv.ParseInt(idText, 10, 64)
+		base, ok = trashPath(id), err == nil
+	}
+	if !ok {
 		return "", false
 	}
 	if inner == "" {
@@ -721,8 +899,8 @@ func (s *Service) Convert(ctx context.Context, j ConvertJob) error {
 		}
 		j.Key, j.Path = e.StorageKey, e.Path
 	}
-	if _, ok := fullPath(j.Key, ""); !ok {
-		return nil
+	if _, ok := StoragePrefix(j.Key); !ok {
+		return nil // in the trash meanwhile
 	}
 	pol := NewCryptPolicy(s.pool, s.keyring)
 	files, err := q.FilesBelow(ctx, store.FilesBelowParams{StorageKey: j.Key, Path: j.Path})
@@ -730,7 +908,7 @@ func (s *Service) Convert(ctx context.Context, j ConvertJob) error {
 		return err
 	}
 	total := int64(len(files))
-	busy := false
+	busy, changed := false, false
 	for i, f := range files {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -740,34 +918,25 @@ func (s *Service) Convert(ctx context.Context, j ConvertJob) error {
 		if err != nil {
 			return err
 		}
-		lk, err := s.locks.Acquire(ctx, 0, j.Key, f.Path, false, false, "Hearth encryption", 2*time.Minute)
-		if err != nil {
-			if errors.Is(err, ErrLocked) {
-				busy = true
-				continue
-			}
+		switch did, err := s.convertFile(ctx, r, j.Key, f.Path, f.ID, full, owner, seal); {
+		case errors.Is(err, ErrLocked):
+			busy = true
+			continue
+		case errors.Is(err, atrest.ErrNoKey):
+			// Nobody can open it any more: the rest is still converted.
+			s.log.ErrorContext(ctx, "encryption: the key of a stored file is gone", "file", full)
+		case err != nil:
 			return err
-		}
-		// Rewritten under an exclusive hold of its place, and only if the
-		// file is still the one at it: otherwise a write that was already
-		// past its lock check could publish between this rewrite's read
-		// and its write, and be overwritten with the older bytes.
-		err = s.hold(ctx, section.Set{Excl: []section.Place{place(j.Key, f.Path)}}, func(h *held) error {
-			cur, err := h.entry(ctx, j.Key, f.Path)
-			if err != nil || cur == nil || cur.ID != f.ID {
-				return err // moved or gone: the conversion queued for its new place finds it
-			}
-			return s.reencode(ctx, r, full, owner, seal)
-		})
-		if err == nil {
-			err = s.reencodeAside(ctx, r, f.ID, owner, seal)
-		}
-		_ = s.locks.Release(ctx, lk.Token)
-		if err != nil && !errors.Is(err, storage.ErrNotFound) {
-			return err
+		default:
+			changed = changed || did
 		}
 		if j.Entry != 0 && (i%50 == 49 || i == len(files)-1) {
 			_ = q.SetCryptFolderProgress(ctx, store.SetCryptFolderProgressParams{EntryID: j.Entry, Done: int64(i + 1), Total: total})
+		}
+	}
+	if changed {
+		if err := s.relook(ctx, j.Key); err != nil {
+			return err
 		}
 	}
 	if busy {
@@ -801,67 +970,111 @@ func (s *Service) Convert(ctx context.Context, j ConvertJob) error {
 	return nil
 }
 
+// convertFile makes one stored file, its versions and its previews sealed
+// under owner's key, or opened, and says whether any was not so yet.
+// ErrLocked: somebody has it open.
+func (s *Service) convertFile(ctx context.Context, r *atrest.Backend, key, inner string, id int64, full, owner string, seal bool) (changed bool, err error) {
+	lk, err := s.locks.Acquire(ctx, 0, key, inner, false, false, "Hearth encryption", 2*time.Minute)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = s.locks.Release(ctx, lk.Token) }()
+	// The file itself last: a conversion cut short is then seen by it.
+	if changed, err = s.reencodeAside(ctx, r, id, owner, seal); err != nil {
+		return changed, err
+	}
+	// Rewritten under an exclusive hold of its place, and only if the
+	// file is still the one at it: otherwise a write that was already
+	// past its lock check could publish between this rewrite's read
+	// and its write, and be overwritten with the older bytes.
+	err = s.hold(ctx, section.Set{Excl: []section.Place{place(key, inner)}}, func(h *held) error {
+		cur, err := h.entry(ctx, key, inner)
+		if err != nil || cur == nil || cur.ID != id {
+			return err // moved or gone: the conversion queued for its new place finds it
+		}
+		did, err := s.reencode(ctx, r, full, owner, seal)
+		changed = changed || did
+		return err
+	})
+	if errors.Is(err, storage.ErrNotFound) {
+		err = nil
+	}
+	return changed, err
+}
+
+// relook records the sizes again after a conversion in a storage that has
+// no key of its own: its listings never look for sealed files (MaySeal),
+// so one made before the files were opened took their sealed sizes.
+func (s *Service) relook(ctx context.Context, key string) error {
+	if has, err := s.keyring.Has(ctx, key); err != nil || has {
+		return err
+	}
+	_, err := s.Scan(ctx, key)
+	return err
+}
+
 // reencodeAside converts a file's versions and cached previews as the file
 // itself.
-func (s *Service) reencodeAside(ctx context.Context, r *atrest.Backend, fileID int64, owner string, seal bool) error {
+func (s *Service) reencodeAside(ctx context.Context, r *atrest.Backend, fileID int64, owner string, seal bool) (changed bool, err error) {
 	vids, err := store.New(s.pool).VersionIDsOf(ctx, fileID)
 	if err != nil {
-		return err
+		return false, err
 	}
+	paths := make([]string, 0, len(vids))
 	for _, v := range vids {
-		if err := s.reencode(ctx, r, versionPath(fileID, v), owner, seal); err != nil && !errors.Is(err, storage.ErrNotFound) {
-			return err
-		}
+		paths = append(paths, versionPath(fileID, v))
 	}
-	dir := "previews/" + strconv.FormatInt(fileID, 10)
-	list, err := r.Base().List(ctx, dir)
-	if err != nil {
-		if errors.Is(err, storage.ErrNotFound) {
-			return nil
-		}
-		return err
+	list, err := r.Base().List(ctx, "previews/"+strconv.FormatInt(fileID, 10))
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return false, err
 	}
 	for _, p := range list {
 		if !p.IsDir {
-			if err := s.reencode(ctx, r, p.Path, owner, seal); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				return err
-			}
+			paths = append(paths, p.Path)
 		}
 	}
-	return nil
+	for _, p := range paths {
+		did, err := s.reencode(ctx, r, p, owner, seal)
+		// One whose key is gone stays as it is: nobody can open it.
+		if err != nil && !errors.Is(err, storage.ErrNotFound) && !errors.Is(err, atrest.ErrNoKey) {
+			return changed, err
+		}
+		changed = changed || did
+	}
+	return changed, nil
 }
 
 // reencode rewrites one stored file sealed (under owner's current key) or
 // opened, unless it already is; its time is kept, so sync clients see no
-// change.
-func (s *Service) reencode(ctx context.Context, r *atrest.Backend, full, owner string, seal bool) error {
+// change. It says whether it rewrote it.
+func (s *Service) reencode(ctx context.Context, r *atrest.Backend, full, owner string, seal bool) (bool, error) {
 	id, sealed, err := r.SealedBy(ctx, full)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if seal && sealed {
 		cur, _, err := s.keyring.Current(ctx, owner)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if cur == id {
-			return nil
+			return false, nil
 		}
 	}
 	if !seal && !sealed {
-		return nil
+		return false, nil
 	}
 	raw, err := r.Base().Stat(ctx, full)
 	if err != nil {
-		return err
+		return false, err
 	}
 	info, err := r.Stat(ctx, full)
 	if err != nil {
-		return err
+		return false, err
 	}
 	in, err := r.Read(ctx, full, 0, -1)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer in.Close()
 	if seal {
@@ -870,12 +1083,12 @@ func (s *Service) reencode(ctx context.Context, r *atrest.Backend, full, owner s
 		_, err = r.Base().Write(ctx, full, in, info.Size)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !raw.ModTime.IsZero() {
 		_ = r.SetModTime(ctx, full, raw.ModTime)
 	}
-	return nil
+	return true, nil
 }
 
 // RotateKey gives an owner ("home:5", "tf:3") a new key and re-encrypts
@@ -916,7 +1129,8 @@ func (s *Service) rotateTree(ctx context.Context, r *atrest.Backend, full, owner
 		if _, sealed, err := r.SealedBy(ctx, full); err != nil || !sealed {
 			return err
 		}
-		return s.reencode(ctx, r, full, owner, true)
+		_, err := s.reencode(ctx, r, full, owner, true)
+		return err
 	}
 	list, err := r.Base().List(ctx, full)
 	if err != nil {
@@ -940,6 +1154,10 @@ type E2EEFolder struct {
 	ID       int64  `json:"id"`
 	Counter  int64  `json:"counter"`
 	Envelope []byte `json:"envelope"`
+	// SignerPublic is the public keys the envelope was signed with, as they
+	// were then: the signer may have new ones since, or no account. Absent
+	// where it was not kept (migration 00315).
+	SignerPublic []byte `json:"signerPublic,omitempty"`
 	// Write: the asker may change it.
 	Write bool `json:"write"`
 	// Links are the folder's end-to-end public links, as a member's
@@ -999,7 +1217,7 @@ func (s *Service) E2EEMetadata(ctx context.Context, u User, p string) (E2EEFolde
 		}
 		return E2EEFolder{}, err
 	}
-	out := E2EEFolder{Root: userPathOf(l.m, m.path), ID: m.entryID, Counter: row.Counter, Envelope: row.Envelope,
+	out := E2EEFolder{Root: userPathOf(l.m, m.path), ID: m.entryID, Counter: row.Counter, Envelope: row.Envelope, SignerPublic: row.SignerPublic,
 		Write: l.m.perm.Has(PermUpdate), Links: []E2EELinkKeep{}}
 	if err := json.Unmarshal(row.Links, &out.Links); err != nil {
 		return E2EEFolder{}, err
@@ -1035,9 +1253,16 @@ func (s *Service) PutE2EEMetadata(ctx context.Context, u User, p string, counter
 	// The counter grows: the folder's "crypt" changes for sync clients,
 	// numbered with it (feed.go).
 	err = s.feedTx(ctx, func(q *store.Queries, t *numbers) error {
+		// Locked in a statement of its own: the next one then sees a link
+		// that was being made (elinks.Create) and ends it too.
+		if _, err := q.LockCryptMetadata(ctx, m.entryID); db.NotFound(err) {
+			return ErrCryptCounter
+		} else if err != nil {
+			return err
+		}
 		// A new generation ends the links of older ones in this statement.
 		n, err := q.UpdateCryptMetadata(ctx, store.UpdateCryptMetadataParams{Folder: m.entryID, Counter: counter, Envelope: envelope, UpdatedBy: &uid,
-			Gen: e2ee.EnvelopeGen(envelope)})
+			SignerPublic: id.PublicBundle, Gen: e2ee.EnvelopeGen(envelope)})
 		if err != nil {
 			return err
 		}

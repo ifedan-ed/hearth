@@ -30,7 +30,8 @@ press Esc) to end it early; what was written so far is kept.
 
 You can write your next question while an answer is being written. Send
 puts it in a queue, shown above the field, and it is sent as soon as the
-answer ends. Click the cross on it to take it back.
+answer ends. Click the cross on it to take it back: its words and files
+return to the field, above what you wrote since.
 
 General questions are answered from the model's own knowledge. Your own
 files, mail and the rest are used only when the question is about them,
@@ -47,7 +48,8 @@ looked.
 
 Under such an answer, and under one that was stopped, cut off by a lost
 connection or failed, click Continue to carry it on from where it
-stopped. What was already found is not searched again.
+stopped. What was already found is not searched again. An action still
+waiting for your answer is then passed over: it is not done.
 
 > Note: A lost connection does not lose an answer. If the connection drops
 > while an answer is written, for example when a phone locks, the chat
@@ -119,7 +121,8 @@ forms with a summary of their responses.
 Each one appears as a card that shows exactly what will happen, with
 every recipient and the whole message for mail. Click Confirm to do it,
 as you, or Decline. Recipients who are not in your contacts are pointed
-out.
+out. If something you confirmed took too long or broke off, the card says
+it may be done in part: look before you ask for it again.
 
 Everyone has a Copilot folder at the top of their files. It is made
 when you first open the Copilot, and it cannot be deleted, renamed or
@@ -244,7 +247,7 @@ Each question has Copy question and Edit. Each answer has Copy answer,
 Answer again, Answer with another model and Branch from here (your next
 question follows that answer). Editing a question or asking again keeps
 the earlier versions; the arrows under a question or answer move between
-them.
+them. While an answer is being written, editing and asking again wait.
 
 The model menu in the composer chooses the model for one question; the
 models that can see pictures are marked. Your administrator decides
@@ -299,7 +302,8 @@ heading change by themselves. The name is in the language you write
 in. A chat you renamed keeps your name.
 
 Share link makes a link that anyone signed in to your Hearth can read.
-Nobody else can continue the chat. Choose Stop sharing to end it.
+It shows the conversation as you have it open, with the sources named in
+it. Nobody else can continue the chat. Choose Stop sharing to end it.
 
 ## Working in projects
 

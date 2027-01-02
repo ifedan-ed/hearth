@@ -181,6 +181,15 @@ test('lists: columns, items, views, item permissions, forms and approval', async
   await page.getByRole('button', { name: 'List settings' }).click()
   await expect(page.getByRole('dialog', { name: 'List settings' }).getByRole('list', { name: 'Columns' })).toBeVisible()
   await shot(page, info, 'spaces-list-10-settings')
+  // Items were opened before: a column moved here moves in this list too.
+  const order = () => page.getByRole('dialog', { name: 'List settings' }).getByRole('list', { name: 'Columns' }).locator('.list-title').allTextContents()
+  const was = await order()
+  const at = was.indexOf('Hours')
+  expect(at).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Move Hours up' }).click()
+  await expect.poll(async () => (await order()).indexOf('Hours')).toBe(at - 1)
+  await page.getByRole('button', { name: 'Move Hours down' }).click()
+  await expect.poll(order).toEqual(was)
   await page.getByRole('dialog', { name: 'List settings' }).getByRole('button', { name: 'Close' }).click()
 
   // A form: the reader answers and sees only their own answer.
@@ -225,5 +234,33 @@ test('lists: columns, items, views, item permissions, forms and approval', async
   await expect(r.p.getByText('Water off Monday').first()).toBeAttached()
   await shot(r.p, info, 'spaces-list-15-approved')
   await r.close()
+  await o.dispose()
+})
+
+test('an item whose approval was withdrawn is sent again', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'wo')
+  const editor = unique(info, 'we')
+  await makeUser(baseURL!, owner, { displayName: 'Olga Owner' })
+  const editorU = await makeUser(baseURL!, editor, { displayName: 'Ed Editor' })
+  const o = await api(baseURL!, owner, password)
+  const team = (await o.call('POST', '/teams', { name: `Again ${owner}` })).team
+  await o.call('PUT', `/teams/${team.id}/members/${editorU.id}`, { role: 'member' })
+  const space = await o.call('GET', `/space-of-team/${team.id}`)
+  const list = await o.call('POST', `/spaces/${space.id}/lists`, { title: 'Notices', contentApproval: true })
+  const e = await api(baseURL!, editor, password)
+  const item = await e.call('POST', `/spaces/${space.id}/lists/${list.id}/items`, { data: { title: 'Water off Monday' } })
+  const asked = (await o.call('GET', '/space-approvals')).approvals as { id: number }[]
+  await e.call('POST', `/space-approvals/${asked[0].id}/cancel`)
+
+  await signIn(page, editor, password)
+  await signedIn(page)
+  await page.goto(`/spaces/${space.slug}/lists/${list.id}?item=${item.id}`)
+  const side = page.getByRole('complementary', { name: 'Item' })
+  await expect(side.getByText('Not submitted')).toBeVisible()
+  await shot(page, info, 'spaces-list-16-not-submitted')
+  await side.getByRole('button', { name: 'Submit for approval' }).click()
+  await expect(side.getByText('Waiting for approval')).toBeVisible()
+  await expect(side.getByRole('button', { name: 'Save' })).toBeVisible()
+  await e.dispose()
   await o.dispose()
 })

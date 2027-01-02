@@ -153,12 +153,12 @@ func (s *Service) AddComment(ctx context.Context, a Actor, g Grant, cardID int64
 		for _, m := range ms {
 			if !told[m.ID] {
 				told[m.ID] = true
-				s.tell(ctx, prefs, m.ID, fmt.Sprintf("%s mentioned you on the card %q", a.Name, card.Title), cardLink(g.Board, cardID))
+				s.tell(ctx, prefs, m.ID, fmt.Sprintf("%s mentioned you on the card \"%s\"", a.Name, card.Title), cardLink(g.Board, cardID))
 			}
 		}
 	}
 	for _, uid := range s.watchers(ctx, g.Board, prefs, told) {
-		s.notify(ctx, uid, fmt.Sprintf("%s commented on the card %q", a.Name, card.Title), cardLink(g.Board, cardID))
+		s.notify(ctx, uid, fmt.Sprintf("%s commented on the card \"%s\"", a.Name, card.Title), cardLink(g.Board, cardID))
 	}
 	list, err := s.Comments(ctx, g, cardID)
 	if err != nil {

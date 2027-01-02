@@ -86,8 +86,9 @@ func pptx(title string, doc ast.Node, src []byte) ([]byte, error) {
 // subtitle (characters); a longer one is the opening of a slide.
 const maxSubtitle = 200
 
-// notesLead is how a paragraph of speaker notes opens.
-var notesLead = regexp.MustCompile(`(?i)^\s*(speaker\s+)?notes?\s*:\s*`)
+// notesLead is how a paragraph of speaker notes opens; "Note:" alone opens
+// a remark for the slide.
+var notesLead = regexp.MustCompile(`(?i)^\s*(speaker\s+notes?|notes)\s*:\s*`)
 
 // plan reads the Markdown's blocks into the title slide and the slides.
 func plan(title string, doc ast.Node, src []byte) deck {

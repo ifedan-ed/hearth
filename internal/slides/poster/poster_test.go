@@ -271,3 +271,18 @@ func TestNestedFigureIDsAreTheirOwn(t *testing.T) {
 		}
 	}
 }
+
+// Text without spaces is set over lines as any other, whole.
+func TestWrapWithoutSpaces(t *testing.T) {
+	text := strings.Repeat("植物通过光合作用把光能转化为化学能，", 5) + " and words"
+	f := font{faceOf(false, false), 20}
+	lines, wide := wrap(text, f, 300)
+	if wide != "" || len(lines) < 5 || strings.Join(strings.Fields(strings.Join(lines, "")), "") != strings.Join(strings.Fields(text), "") {
+		t.Fatalf("%q, too wide %q", lines, wide)
+	}
+	for _, l := range lines {
+		if f.width(l) > 300 || strings.HasPrefix(l, "，") {
+			t.Errorf("line %q", l)
+		}
+	}
+}

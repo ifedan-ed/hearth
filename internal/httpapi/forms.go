@@ -36,6 +36,14 @@ type formPeople struct {
 	Grants []acl.Grant `json:"grants" maxItems:"200"`
 }
 
+type formPeopleInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Grants []acl.Grant `json:"grants" maxItems:"200"`
+		Before []acl.Grant `json:"before,omitempty" maxItems:"200" doc:"The grants shown before the change: what others changed since is then kept. Without them, grants replaces the whole list"`
+	}
+}
+
 func (s *Server) registerForms() {
 	tags := []string{"Forms"}
 	op := func(id, method, path, summary string) huma.Operation {
@@ -90,11 +98,8 @@ func (s *Server) registerForms() {
 			return out(formPeople{g}, err)
 		})
 	register(s, op("form-people-set", http.MethodPut, "/forms/{id}/people", "Choose who may answer (Can manage)"), Browser,
-		func(ctx context.Context, in *struct {
-			ID   int64 `path:"id"`
-			Body formPeople
-		}) (*body[formPeople], error) {
-			g, err := s.forms.SetPeople(ctx, who(ctx), in.ID, in.Body.Grants)
+		func(ctx context.Context, in *formPeopleInput) (*body[formPeople], error) {
+			g, err := s.forms.SetPeople(ctx, who(ctx), in.ID, in.Body.Before, in.Body.Grants)
 			return out(formPeople{g}, err)
 		})
 	register(s, op("form-summary", http.MethodGet, "/forms/{id}/summary", "A form's answers in figures, per question (a quiz's scores too)"), Browser,

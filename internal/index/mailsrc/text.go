@@ -73,7 +73,8 @@ func text(m mailText) string {
 	if body == "" && strings.TrimSpace(m.Subject) == "" && len(m.Files) == 0 {
 		return ""
 	}
-	return strings.TrimRight(header(m)+body, "\n")
+	// Postgres takes no NUL in a text.
+	return strings.ReplaceAll(strings.TrimRight(header(m)+body, "\n"), "\x00", "")
 }
 
 // replyIntro matches the line mail clients put above a quoted original,
@@ -147,4 +148,6 @@ func joinAddrs(as []textAddress) string {
 	return strings.Join(parts, ", ")
 }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "\x00", "")), " ")
+}

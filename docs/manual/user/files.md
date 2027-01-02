@@ -186,6 +186,10 @@ The uploads panel at the bottom shows each file or folder as it goes,
 with Cancel and Retry. Large files go up in pieces, so an upload that
 loses its connection carries on where it stopped.
 
+You can go to another app in Hearth while files upload; Hearth tells you
+if one fails. Closing the page while files upload asks first. A file
+your computer cannot read is counted in the panel, and the rest go up.
+
 If something with the same name is already there, Hearth asks once for
 the whole upload:
 
@@ -286,7 +290,7 @@ a bar at the bottom, with Done to finish.
 
 With items selected you can Share (one item), Download, Move, Copy,
 Compress, Rename (two or more), Delete or open Details. Several items
-download together as one zip.
+download together as one zip (1,000 at most).
 
 ## Using the row menu
 
@@ -432,13 +436,18 @@ Versions saved close together are thinned out over time, but the last
 one before somebody else's change stays. A file keeps a limited number
 (your administrator sets how many; 50 by default).
 
+Each version says when it was saved and who replaced it with the next
+one.
+
 In the Versions section:
 
 - Restore version makes that version the current one.
 - Compare with current shows what changed since that version: the
   lines of a text file, the words added and removed in a document or
   presentation (by slide), the cells of a spreadsheet, or a PDF's pages
-  side by side with the changes marked.
+  side by side with the changes marked. A very long line of text is
+  shown whole, as it was and as it is. A file of more than 500,000
+  lines is too large to compare.
 - More for this version has Download, and Name version. A version with a
   name is kept when older ones are thinned out.
 
@@ -466,6 +475,11 @@ can open a file sees its tags.
 Click Delete. The items move to the trash. Deleting a share only removes
 it from your files (Leave share).
 
+A folder of Google Drive can hold documents that Files does not show. If
+you delete it in Files they go with it, to the Drive's own trash, and a
+message says so. Deleted on a synced computer or through WebDAV, such a
+folder stays.
+
 ## Restoring a deleted file
 
 Open Trash at the foot of the navigation to see what you deleted.
@@ -473,6 +487,8 @@ Open Trash at the foot of the navigation to see what you deleted.
 - Click Restore on a row to put it back where it was.
 - Select items, then click Delete for good to remove them now.
 - Empty trash removes everything in it.
+- A file from an end-to-end encrypted folder is listed as Encrypted file:
+  only the folder itself can show its name.
 
 Items in the trash are deleted for good after a time your administrator
 sets (30 days by default).

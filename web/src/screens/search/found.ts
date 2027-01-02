@@ -98,7 +98,10 @@ export function useFound(boot: Boot, registry: Registry, term: string, { pause =
   useEffect(() => {
     if (!on) return
     const show = (f: Found | null) => setFound((shown.current = f))
-    if (!term) return show(null)
+    if (!term) {
+      whole.current = ''
+      return show(null)
+    }
     // Back from one kind: everything is still here.
     const name = JSON.stringify([term, when, round])
     if (whole.current === name) return

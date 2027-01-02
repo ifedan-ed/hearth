@@ -12,6 +12,7 @@ import (
 	"hearth/internal/extract"
 	"hearth/internal/llm"
 	"hearth/internal/mailapp"
+	"hearth/internal/orgpolicy"
 )
 
 // Replies drafted as mail arrives (docs/plans/copilot-parity.md, section
@@ -115,7 +116,7 @@ func (s *Service) DraftReply(ctx context.Context, raw json.RawMessage) error {
 		name = u.Username
 	}
 	cfg, err := s.turnSettings(ctx, Person{ID: u.ID, Username: u.Username, Name: name}, "", 0, 0)
-	if errors.Is(err, ErrOff) || (err == nil && !cfg.draftReplies) {
+	if errors.Is(err, ErrOff) || errors.Is(err, ErrDisabled) || errors.Is(err, orgpolicy.ErrCopilotOff) || (err == nil && !cfg.draftReplies) {
 		return nil
 	}
 	if err != nil {

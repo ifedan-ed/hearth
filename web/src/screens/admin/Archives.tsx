@@ -23,11 +23,12 @@ export function Archives() {
 }
 
 function Limits({ data, reload }: { data: Settings; reload: () => Promise<void> }) {
-  const fromData = () => ({ gb: String(+(data.maxBytes / GB).toFixed(2)), files: String(data.maxFiles), ratio: String(data.maxRatio) })
+  const fromData = () => ({ gb: String(+(data.maxBytes / GB).toFixed(3)), files: String(data.maxFiles), ratio: String(data.maxRatio) })
   const [v, setV] = useState(fromData)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => setV(fromData()), [data])
-  const next = { maxBytes: Math.round(Number(v.gb) * GB), maxFiles: Number(v.files), maxRatio: Number(v.ratio) }
+  // A size left as it was is sent as it is, not as the field rounds it.
+  const next = { maxBytes: v.gb === fromData().gb ? data.maxBytes : Math.round(Number(v.gb) * GB), maxFiles: Number(v.files), maxRatio: Number(v.ratio) }
   const changed = next.maxBytes !== data.maxBytes || next.maxFiles !== data.maxFiles || next.maxRatio !== data.maxRatio
   const save = useAction(async (e: FormEvent) => {
     e.preventDefault()

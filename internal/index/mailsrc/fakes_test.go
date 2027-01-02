@@ -36,6 +36,8 @@ type fakeMail struct {
 	log     []change
 	forget  bool // answer the next Email/changes with cannotCalculateChanges
 	queries atomic.Int32
+	// midway happens once, after the next page of a listing is answered.
+	midway func()
 	// gets counts Email/get requests (reading for the index; batch.go).
 	gets atomic.Int32
 	// blobs are the files' bytes by blob id; downloads counts fetches.
@@ -53,6 +55,11 @@ func newFakeMail(acct string) *fakeMail {
 func (f *fakeMail) add(id, subject, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.put(id, subject, body)
+}
+
+// put is add for who holds the lock (midway).
+func (f *fakeMail) put(id, subject, body string) {
 	f.emails[id] = jmap.Email{ID: id, Subject: subject, From: []jmap.Address{{Name: "Ann", Email: "Ann@example.org"}},
 		To:         []jmap.Address{{Email: f.username}},
 		ReceivedAt: "2026-11-20T10:00:00Z", TextBody: []jmap.BodyPart{{PartID: "1", Type: "text/plain"}},
@@ -141,7 +148,12 @@ func (f *fakeMail) answer(name string, a map[string]any, id string) jmap.Invocat
 			start = i + 1
 		}
 		end := min(start+int(a["limit"].(float64)), len(f.order))
-		return jmap.Call(name, map[string]any{"ids": f.order[start:end], "total": len(f.order)}, id)
+		page := jmap.Call(name, map[string]any{"ids": f.order[start:end], "total": len(f.order)}, id)
+		if f.midway != nil {
+			f.midway()
+			f.midway = nil
+		}
+		return page
 	case "Email/changes":
 		if f.forget {
 			// Once: the state a client reads afterwards is one the

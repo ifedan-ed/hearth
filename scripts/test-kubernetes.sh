@@ -25,8 +25,10 @@
 # flight through a rolling restart of web, both whole; the event stream
 # reconnecting through it; a request finishing on a pod being deleted;
 # the HPA on web only; a PodDisruptionBudget refusing to evict the last
-# web pod. Its namespaces are removed at the end, passed or not (KEEP=1
-# keeps them to look at); the cluster is otherwise left as it was found.
+# web pod. It makes the namespaces hearth, hearth-deps and hearth-client
+# and stops when one of them is already there: what the cluster had
+# before is never touched. Those it made are removed at the end, passed or
+# not (KEEP=1 keeps them to look at; remove them before the next run).
 set -euo pipefail
 . "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
@@ -46,9 +48,11 @@ H="$tools/helm"
 # Scratch on disk in the checkout, never /tmp (AGENTS.md).
 mkdir -p .work/scratch
 work=$(mktemp -d "$PWD/.work/scratch/kubernetes.XXXXXX")
+# The namespaces this run made: the end removes these and no others.
+made=()
 cleanup() {
   status=$?
-  if [ "$status" != 0 ]; then
+  if [ "$status" != 0 ] && [ ${#made[@]} -gt 0 ]; then
     # What went wrong, before the namespaces go.
     echo "---- pods, logs and events (exit $status)"
     $K get pods -A -o wide 2>/dev/null | grep -E "^($NS|$DEPS|$CLIENT_NS) " || true
@@ -57,9 +61,10 @@ cleanup() {
     done
     $K -n $NS get events --sort-by=.lastTimestamp 2>/dev/null | tail -20 || true
   fi
-  if [ -z "${KEEP:-}" ]; then
+  if [ -z "${KEEP:-}" ] && [ ${#made[@]} -gt 0 ]; then
+    # Hearth's own namespace is the first one made.
     $H uninstall hearth -n $NS --wait >/dev/null 2>&1 || true
-    $K delete namespace $NS $DEPS $CLIENT_NS --wait=true --timeout=180s >/dev/null 2>&1 || true
+    $K delete namespace "${made[@]}" --wait=true --timeout=180s >/dev/null 2>&1 || true
   fi
   rm -rf "$work"
 }
@@ -70,18 +75,22 @@ fail() { echo "FAIL  $(date -u +%H:%M:%S)  $*"; exit 1; }
 $K version 2>/dev/null | sed 's/^/      /'
 pass "tools: $(basename "$tools"); nodes: $($K get nodes -o jsonpath='{range .items[*]}{.metadata.name} {.status.nodeInfo.kubeletVersion} {.status.nodeInfo.containerRuntimeVersion}{"\n"}{end}' | paste -sd ';')"
 
+# Before anything else: `create` refuses a namespace that is there, and
+# the run ends with that one untouched.
+for ns in $NS $DEPS $CLIENT_NS; do
+  $K create namespace $ns >/dev/null || fail "namespace $ns could not be made; if this cluster already has one, the test does not run beside it"
+  made+=("$ns")
+done
+
 # ---------------------------------------------------- dependencies ----
 dbpass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 qkey=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
-$K create namespace $DEPS >/dev/null
 $K -n $DEPS create secret generic deps --from-literal=password="$dbpass" --from-literal=qdrant-key="$qkey" >/dev/null
 $K apply -f deploy/kubernetes/test/deps.yaml >/dev/null
 $K -n $DEPS wait --for=condition=available deploy --all --timeout=300s >/dev/null
 pass "Postgres, Valkey, Silo (S3, with its bucket) and Qdrant ready"
 
 # --------------------------------------------------------- install ----
-$K create namespace $NS >/dev/null
-$K create namespace $CLIENT_NS >/dev/null
 masterkey=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 # The secrets as an operator keeps them: the chart's Secret, and a second
 # one for Qdrant's key (secrets.files may name several).
@@ -192,7 +201,13 @@ $K -n $DEPS run outsider --image=$CURL --restart=Never --command -- \
   curl -s -m 5 -o /dev/null -w '%{http_code}' $svc/readyz >/dev/null 2>&1 || true
 $K -n $DEPS wait --for=jsonpath='{.status.phase}'=Succeeded pod/outsider --timeout=60s >/dev/null 2>&1 || true
 outsider=$($K -n $DEPS logs outsider 2>/dev/null || true)
-if [ "$outsider" = "200" ]; then echo "NOTE  NetworkPolicy not enforced by this cluster's CNI (outsider got 200)"; else pass "NetworkPolicy: a pod outside the allowed namespace is refused (${outsider:-no answer})"; fi
+# 000 is curl's word for no answer at all; anything else, or nothing, says
+# the question was never asked.
+case "$outsider" in
+200) echo "NOTE  NetworkPolicy not enforced by this cluster's CNI (outsider got 200)" ;;
+000) pass "NetworkPolicy: a pod outside the allowed namespace is refused" ;;
+*) fail "the pod outside the allowed namespace did not ask (${outsider:-no output})" ;;
+esac
 
 # ------------------------------------------- sessions across pods ----
 adminpw=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')

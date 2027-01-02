@@ -1,10 +1,11 @@
 // Leaving an account: Sign out (the account card, the idle limit), and
 // Switch account on a page the account cannot open (NoAccess.tsx). Loaded
 // with that page's code, when one of them is pressed: few visits are.
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import { forgetDeviceKeys } from '../lib/devicekeys'
 import { connect, disconnect } from '../lib/events'
 import { keepForSwitch } from '../lib/signinReturn'
+import { toast } from '../ui/ui'
 
 // next: on to the organisation's provider's own sign-out, when the admins
 // chose that (internal/sso).
@@ -19,10 +20,22 @@ function forget() {
   try { sessionStorage.setItem('hearth.signed-out', '1') } catch { /* no storage: the page then may try */ }
 }
 
-/** Sign out, to the start page's sign-in. */
-export async function signOut() {
+/** Sign out, to the start page's sign-in. Where the server was not reached
+ *  the person is still signed in, and is told; after the idle limit the
+ *  page is left all the same (the server ends an unused session itself). */
+export async function signOut(idle?: boolean) {
   disconnect() // it would hear of the session's end and say so
-  const out = await api<Out>('POST', '/auth/signout').catch(() => null)
+  let out: Out
+  try {
+    out = await api<Out>('POST', '/auth/signout')
+  } catch (e) {
+    // true alone: a button gives its press.
+    if (idle !== true && !(e instanceof ApiError && e.status === 401)) {
+      connect()
+      toast('Not signed out. Try again')
+      return
+    }
+  }
   forget()
   location.assign(out?.next || '/')
 }

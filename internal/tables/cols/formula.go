@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Calculated columns: a small formula language as SharePoint's (Excel's):
@@ -31,7 +32,14 @@ type value struct {
 	b    bool
 }
 
-func num(f float64) value  { return value{kind: 'n', n: f} }
+// num is a number, or empty for what is none (a division of two values
+// past the largest): an answer with it could not be written as JSON.
+func num(f float64) value {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return value{}
+	}
+	return value{kind: 'n', n: f}
+}
 func text(s string) value  { return value{kind: 's', s: s} }
 func boolean(b bool) value { return value{kind: 'b', b: b} }
 
@@ -44,10 +52,21 @@ func (v value) number() float64 {
 			return 1
 		}
 	case 's':
+		// "nan" and "infinity" are words here, not numbers.
 		f, _ := strconv.ParseFloat(strings.TrimSpace(v.s), 64)
-		return f
+		return num(f).n
 	}
 	return 0
+}
+
+// worded is text that is no number: arithmetic with it has no answer (an
+// empty text counts as 0, as an empty cell does).
+func (v value) worded() bool {
+	if v.kind != 's' || strings.TrimSpace(v.s) == "" {
+		return false
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(v.s), 64)
+	return err != nil || num(f).kind == 0
 }
 
 func (v value) str() string {
@@ -77,6 +96,23 @@ func (v value) truth() bool {
 	return false
 }
 
+// joined is a with b after it, no longer than a note may be: a formula
+// that names a long text many times is worked out for every row shown.
+func joined(a, b string) string {
+	room := maxNote - utf8.RuneCountInString(a)
+	if room <= 0 {
+		return a
+	}
+	n := 0
+	for i := range b {
+		if n == room {
+			return a + b[:i]
+		}
+		n++
+	}
+	return a + b
+}
+
 // node is one part of a parsed formula.
 type node interface {
 	eval(env func(string) value) value
@@ -94,12 +130,21 @@ type call struct {
 	args []node
 }
 
-func (l lit) eval(func(string) value) value            { return l.v }
-func (r ref) eval(env func(string) value) value        { return env(r.name) }
-func (u unaryMinus) eval(env func(string) value) value { return num(-u.x.eval(env).number()) }
+func (l lit) eval(func(string) value) value     { return l.v }
+func (r ref) eval(env func(string) value) value { return env(r.name) }
+func (u unaryMinus) eval(env func(string) value) value {
+	x := u.x.eval(env)
+	if x.worded() {
+		return value{}
+	}
+	return num(-x.number())
+}
 
 func (b binary) eval(env func(string) value) value {
 	l, r := b.l.eval(env), b.r.eval(env)
+	if strings.Contains("+-*/", b.op) && (l.worded() || r.worded()) {
+		return value{}
+	}
 	switch b.op {
 	case "+":
 		return num(l.number() + r.number())
@@ -113,7 +158,7 @@ func (b binary) eval(env func(string) value) value {
 		}
 		return num(l.number() / r.number())
 	case "&":
-		return text(l.str() + r.str())
+		return text(joined(l.str(), r.str()))
 	}
 	// Comparisons: numbers as numbers, anything else as text (ISO dates
 	// compare correctly as text).
@@ -159,6 +204,17 @@ var functions = map[string][2]int{
 
 func (c call) eval(env func(string) value) value {
 	arg := func(i int) value { return c.args[i].eval(env) }
+	switch c.fn {
+	case "ROUND", "ABS", "MIN", "MAX":
+		// Each worked out once: these nest.
+		vals := make([]value, len(c.args))
+		for i := range vals {
+			if vals[i] = arg(i); vals[i].worded() {
+				return value{}
+			}
+		}
+		arg = func(i int) value { return vals[i] }
+	}
 	switch c.fn {
 	case "IF":
 		if arg(0).truth() {
@@ -212,11 +268,11 @@ func (c call) eval(env func(string) value) value {
 		v := arg(0)
 		return boolean(v.kind == 0 || (v.kind == 's' && v.s == ""))
 	case "CONCAT":
-		var b strings.Builder
+		s := ""
 		for i := range c.args {
-			b.WriteString(arg(i).str())
+			s = joined(s, arg(i).str())
 		}
-		return text(b.String())
+		return text(s)
 	}
 	return value{}
 }

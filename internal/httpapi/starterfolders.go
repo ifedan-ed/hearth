@@ -14,9 +14,13 @@ import (
 // admins only; the folders themselves are made by the accounts' own
 // creation, not through the API.
 
-type starterFoldersOutput struct{ Body starterfolders.NewAccountFolders }
+type starterFoldersOutput struct {
+	Body starterfolders.NewAccountFolders
+}
 
-type starterFoldersInput struct{ Body starterfolders.NewAccountFolders }
+type starterFoldersInput struct {
+	Body starterfolders.NewAccountFolders
+}
 
 func (s *Server) registerStarterFolders() {
 	tags := []string{"Files"}

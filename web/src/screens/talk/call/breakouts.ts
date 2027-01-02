@@ -143,8 +143,10 @@ function apply(plan: Breakouts) {
   live.setSplit(plan.open)
   clearTimeout(timer)
   // At the timer's end the plan is read again: Hearth closes the rooms for
-  // the first device that asks after it.
-  if (plan.open && plan.endsAt) timer = setTimeout(() => void refresh(), Math.max(0, Date.parse(plan.endsAt) - Date.now()) + 500)
+  // the first device that asks after it. Still open then, this device's
+  // clock is ahead: it asks again every few seconds.
+  const left = Date.parse(plan.endsAt ?? '') - Date.now()
+  if (plan.open && plan.endsAt) timer = setTimeout(() => void refresh(), left > 0 ? left + 500 : 3000)
   void go(() => target(state.plan ?? plan))
 }
 
@@ -190,10 +192,15 @@ export const close = async () => apply(await ask<Breakouts>('POST', '/close'))
 
 // endForAll is the host ending the call for everyone (every room): the
 // others hear it as the call over and say Call ended; here it ends at
-// once. Over already (another host was first) ends it here too.
+// once. Over already (another host was first) ends it here too; an end
+// that failed is said, and the host stays in the call.
 export async function endForAll() {
   const current = currentRoom()
-  await askCall('POST', '/end').catch(() => {})
+  try {
+    await askCall('POST', '/end')
+  } catch (e) {
+    if (current() && (e as { code?: string }).code !== 'talk_no_call') throw e
+  }
   if (current()) await live.hangUp()
 }
 

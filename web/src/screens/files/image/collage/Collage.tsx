@@ -15,7 +15,8 @@ import { EditorBar } from '../../../../ui/editorbar'
 import { Icon } from '../../../../ui/icons'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../../../ui/ui'
 import { filesApi, urls, type Item } from '../../fapi'
-import { folderWords, join, parent, uniqueName } from '../../paths'
+import { join, parent } from '../../paths'
+import { folderWords, uniqueName } from '../../names'
 import { Choice, Colours, Slider } from '../controls'
 import { drawCollage } from './draw'
 import { cells, layoutsFor, MIDDLE, pan, placed, SHAPES, swapped, zoomed, ZOOM, type Box, type Layout, type Shape, type Size, type View } from './layout'
@@ -139,7 +140,7 @@ export function Collage({ items, onDone, onClose }: SelectionDialogProps) {
         </aside>
       </div>
       {naming && (
-        <SaveAs folder={parent(items[0].path)} size={sheet} busy={save.busy} state={save.busy ? (done < items.length ? `Drawing ${done} of ${items.length}` : 'Saving') : ''} error={save.error}
+        <SaveAs folder={parent(items[0].path)} size={sheet} busy={save.busy} sending={save.busy && done >= items.length} state={save.busy ? (done < items.length ? `Drawing ${done} of ${items.length}` : 'Saving') : ''} error={save.error}
           onClose={() => { stop.current?.abort(); setNaming(false) }} onSave={(name) => void save.run(name)} />
       )}
     </dialog>
@@ -157,16 +158,18 @@ function Small({ layout, sheet }: { layout: Layout; sheet: Size }) {
   )
 }
 
-function SaveAs({ folder, size, busy, state, error, onClose, onSave }: { folder: string; size: Size; busy: boolean; state: string; error: unknown; onClose: () => void; onSave: (name: string) => void }) {
+// SaveAs asks for the name. sending: the file is on its way, and there is
+// nothing left to cancel.
+function SaveAs({ folder, size, busy, sending, state, error, onClose, onSave }: { folder: string; size: Size; busy: boolean; sending: boolean; state: string; error: unknown; onClose: () => void; onSave: (name: string) => void }) {
   const [name, setName] = useState('Collage')
   return (
-    <Dialog open title="Save collage" onClose={onClose}>
+    <Dialog open title="Save collage" onClose={() => { if (!sending) onClose() }}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim()) }}>
         <Field label="Name" value={name} required maxLength={240} onChange={(e) => setName(e.target.value)} autoFocus />
         <p className="muted co-state" role="status">{state || `JPEG, ${size.w} × ${size.h} px, in ${folderWords(folder)}`}</p>
         {error instanceof ApiError || !error ? <ErrorText error={error} /> : <div className="error-text" role="alert">{(error as Error).message}</div>}
         <div className="actions">
-          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button type="button" disabled={sending} onClick={onClose}>Cancel</Button>
           <Button kind="primary" type="submit" busy={busy} disabled={!name.trim()}>Save</Button>
         </div>
       </form>

@@ -19,10 +19,13 @@ func TestXLSX(t *testing.T) {
 		}
 	}
 	// 1 March 1900 is 61 and 1 January 2026 46023, as Excel shows them.
-	for d, want := range map[string]float64{"1900-03-01": 61, "2026-01-01": 46023} {
+	for d, want := range map[string]float64{"1900-03-01": 61, "2026-01-01": 46023, "2200-01-01": 109575, "9999-12-31": 2958465} {
 		tm, _ := time.Parse("2006-01-02", d)
 		if got := Serial(tm); got != want {
 			t.Errorf("Serial(%s) = %v, want %v", d, got, want)
+		}
+		if got := FromSerial(want); !got.Equal(tm) {
+			t.Errorf("FromSerial(%v) = %v, want %s", want, got, d)
 		}
 	}
 	noon := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)

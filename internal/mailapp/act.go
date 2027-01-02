@@ -68,10 +68,23 @@ func (s *Service) SenderOf(ctx context.Context, u User, account int64) (Sender, 
 		return Sender{}, err
 	}
 	out := Sender{Own: map[string]bool{strings.ToLower(a.Username): true}}
-	// The mailbox's own address first, then the person's address, then
-	// the server's first: an account's identities include its aliases and
-	// its groups' addresses (the server makes one for each), in no order
-	// that says which is the person's.
+	for _, i := range ids.List {
+		out.Own[strings.ToLower(i.Email)] = true
+	}
+	from := ownIdentity(ids.List, a, u)
+	if from == nil {
+		return Sender{}, errNoIdentity
+	}
+	out.Identity = *from
+	return out, nil
+}
+
+// ownIdentity is the identity the person writes from in this account, nil
+// when it has none. The mailbox's own address first, then the person's
+// address, then the server's first: an account's identities include its
+// aliases and its groups' addresses (the server makes one for each), in no
+// order that says which is the person's.
+func ownIdentity(list []jmap.Identity, a MailAccount, u User) *jmap.Identity {
 	rank := func(i jmap.Identity) int {
 		switch {
 		case strings.EqualFold(i.Email, a.Username):
@@ -81,17 +94,13 @@ func (s *Service) SenderOf(ctx context.Context, u User, account int64) (Sender, 
 		}
 		return 0
 	}
-	found := false
-	for _, i := range ids.List {
-		out.Own[strings.ToLower(i.Email)] = true
-		if !found || rank(i) > rank(out.Identity) {
-			out.Identity, found = i, true
+	var best *jmap.Identity
+	for i := range list {
+		if best == nil || rank(list[i]) > rank(*best) {
+			best = &list[i]
 		}
 	}
-	if !found {
-		return Sender{}, errNoIdentity
-	}
-	return out, nil
+	return best
 }
 
 // SendMail sends a message from the account in one request to the mail
@@ -214,7 +223,9 @@ func (s *Service) Original(ctx context.Context, u User, account int64, emailID s
 		"ids": []string{emailID},
 		"properties": []string{"id", "subject", "from", "replyTo", "to", "cc", "messageId", "references", "receivedAt",
 			"preview", "textBody", "attachments", "bodyValues"},
-		"fetchTextBodyValues": true, "maxBodyValueBytes": 200000,
+		// Whole, with no limit on a part: what is cut here is missing from
+		// the message that is sent.
+		"fetchTextBodyValues": true,
 	}, "g"))
 	if err != nil {
 		return Original{}, err

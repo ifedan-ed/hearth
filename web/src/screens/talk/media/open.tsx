@@ -164,7 +164,14 @@ function useRing(room: number, first: Sent) {
     return () => { live = false }
   }, [first, read])
   const more = useCallback(() => {
-    void read().then((got) => got.length && setRing((r) => [...got, ...r]), () => {})
+    void (async () => {
+      // A page of videos alone has no picture: on to the one before it.
+      let got: Shot[]
+      do {
+        got = await read()
+      } while (!got.length && older.current.more && !older.current.busy)
+      if (got.length) setRing((r) => [...got, ...r])
+    })().catch(() => {})
   }, [read])
   return { ring, more }
 }

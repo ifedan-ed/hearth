@@ -50,11 +50,14 @@ export default function Find({ id, epub, chapters, onPick, local }: Props) {
   // answer is kept.
   useEffect(() => {
     const words = q.trim()
-    if (words === last.get(id)?.q) return
+    // (One still going when the panel closed is begun again.)
+    const had = last.get(id)
+    if (words === had?.q && had.s.state !== 'reading') return setBusy(false)
     // A new search takes the last one's words off the page.
     showFound([])
     if (words.length < 2) {
       setResult(null)
+      setBusy(false)
       last.delete(id)
       return
     }
@@ -86,6 +89,8 @@ export default function Find({ id, epub, chapters, onPick, local }: Props) {
       })
     }, WAIT)
     return () => {
+      // Its answer is no longer wanted, also when the words are now too few.
+      asked.current++
       clearTimeout(t)
       ctl.abort()
     }

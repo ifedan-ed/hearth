@@ -80,9 +80,13 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
 // KeepDialog sets how long the log's and the reads' entries are kept.
 export function KeepDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [days, setDays] = useState('')
+  const load = useAction(async () => {
+    const s = await api<Schemas['AuditSettingsOutputBody']>('GET', '/admin/audit/settings')
+    setDays(s.keepDays ? String(s.keepDays) : '')
+  })
   useEffect(() => {
-    if (!open) return
-    void api<Schemas['AuditSettingsOutputBody']>('GET', '/admin/audit/settings').then((s) => setDays(s.keepDays ? String(s.keepDays) : ''), () => {})
+    if (open) void load.run()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   const save = useAction(async () => {
     await api('PUT', '/admin/audit/settings', { keepDays: Math.max(0, Math.min(36500, Math.floor(Number(days) || 0))) })
@@ -92,8 +96,8 @@ export function KeepDialog({ open, onClose }: { open: boolean; onClose: () => vo
     <Dialog open={open} title="Keep entries" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
         <Field label="Keep for (days)" type="number" inputMode="numeric" min={1} max={36500} placeholder="Always" value={days} onChange={(e) => setDays(e.target.value)} />
-        <ErrorText error={save.error} />
-        <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+        <ErrorText error={load.error || save.error} />
+        <div className="actions"><Button kind="primary" type="submit" busy={save.busy} disabled={load.busy || !!load.error}>Save</Button></div>
       </form>
     </Dialog>
   )

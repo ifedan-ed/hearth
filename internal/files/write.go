@@ -538,6 +538,14 @@ func (w *writing) finish(ctx context.Context) (Done, error) {
 		if err := w.allowed(ctx, h, pe, old, w.st.Size); err != nil {
 			return err
 		}
+		if w.kept {
+			// The upload may have been dropped, or finished by another
+			// request, since its bytes were read: gone, there is nothing to
+			// publish (and steps would take them for published already).
+			if _, err := s.store.StagedInfo(ctx, w.st.Ref); err != nil {
+				return mapStorageErr(err)
+			}
+		}
 		op := &writeOp{Full: w.full, Staged: w.st.Ref, Size: w.st.Size, Hash: w.sum, MTime: w.opt.MTime, Exec: w.opt.Exec, ETag: newETag(), Author: w.u.ID,
 			Session: w.gate.id()}
 		if old != nil {

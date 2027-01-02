@@ -256,6 +256,9 @@ func readClock(ws []word, i int) (clockTime, int) {
 	return clockTime{}, 0
 }
 
+// partOfDay: the word says only about when.
+func partOfDay(k string) bool { return k == "morning" || k == "afternoon" || k == "evening" }
+
 // clockOf reads one word as a time: 9am, 9:30pm, 12am (midnight), 17:00,
 // 09:05.
 func clockOf(k string) (clockTime, bool) {
@@ -335,11 +338,16 @@ func (r repeat) String() string {
 }
 
 // first is the rule's first date from now: on or after today for a rule
-// without a time, after now with one.
+// without a time, after now with one. On weekdays it is the next of them,
+// whatever the interval: "every other monday" is counted from next Monday,
+// not from today's week.
 func (r repeat) first(now time.Time, c *clockTime) (time.Time, bool) {
 	start := day(now)
 	if c != nil {
 		start = time.Date(start.Year(), start.Month(), start.Day(), c.h, c.m, 0, 0, start.Location())
+	}
+	if len(r.byDay) > 0 {
+		r.interval = 1
 	}
 	opt, err := rrule.StrToROptionInLocation(r.String(), start.Location())
 	if err != nil {

@@ -228,7 +228,10 @@ function OneKind({ first = [], ...asking }: Asking & { first?: SearchResult[] })
   // never lands in another's list.
   useEffect(() => {
     let live = true
-    if (state !== 'all' && had.current.size <= page * PAGE) void load(() => live)
+    if (state !== 'all') {
+      if (had.current.size <= page * PAGE) void load(() => live)
+      else setState('more')
+    }
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page])

@@ -7,6 +7,7 @@
 //
 // Not independently reviewed yet.
 import { api, ApiError } from '../api/client'
+import { uniqueName } from '../screens/files/names'
 import { call, CryptError, faultOf, fromB64, randomName, toB64 } from './client'
 
 // ------------------------------------------------------------- one's keys --
@@ -35,6 +36,8 @@ export async function setUp(passphrase: string, replace = false): Promise<{ reco
   await api(replace ? 'PUT' : 'POST', '/crypt/identity', {
     public: c.public, sealedPrivate: c.sealedPrivate, passWrap: c.passWrap, recoveryWrap: c.recoveryWrap,
   })
+  // This tab takes them only now: refused, it keeps the ones it has.
+  await call('unlock', { public: fromB64(c.public), sealedPrivate: fromB64(c.sealedPrivate), passWrap: fromB64(c.passWrap), passphrase }).catch(lock)
   return { recoveryKey: c.recoveryKey, fingerprint: c.fingerprint }
 }
 
@@ -42,6 +45,7 @@ export async function setUp(passphrase: string, replace = false): Promise<{ reco
 // recovery key.
 export async function unlock(id: Identity, secret: { passphrase?: string; recoveryKey?: string }) {
   const a = account(id)
+  await call('ready', undefined as never)
   try {
     if (secret.recoveryKey) await call('unlockRecovery', { ...a, recoveryKey: secret.recoveryKey })
     else await call('unlock', { ...a, passphrase: secret.passphrase ?? '' })
@@ -57,6 +61,7 @@ export const lock = () => call('lock', undefined as never)
 // the old one or by the recovery key.
 export async function changePassphrase(id: Identity, next: string, proof: { old?: string; recoveryKey?: string }) {
   let wrap: Uint8Array
+  await call('ready', undefined as never)
   try {
     wrap = await call('changePassphrase', { ...account(id), ...proof, next })
   } catch {
@@ -69,17 +74,12 @@ export async function changePassphrase(id: Identity, next: string, proof: { old?
 
 export type Person = { username: string; public: string; fingerprint: string }
 
-const people = new Map<string, Person>()
-
-// person is someone's public keys (fetched once per page).
+// person is someone's public keys, as they are now: they may make new ones
+// at any time.
 export async function person(username: string): Promise<Person> {
-  const key = username.toLowerCase()
-  const known = people.get(key)
-  if (known) return known
   const p = await api<Person>('GET', `/crypt/people/${encodeURIComponent(username)}`)
   // The server's fingerprint is not trusted: the core computes its own.
   p.fingerprint = await call('fingerprint', { public: fromB64(p.public) })
-  people.set(key, p)
   return p
 }
 
@@ -110,7 +110,7 @@ export type Folder = {
 // LinkKeep is one link of the folder as members get it with the metadata.
 export type LinkKeep = { id: number; token: string; entry: number; name: string; gen: number; dir: boolean; keep: string }
 
-type Stored = { root: string; id: number; counter: number; envelope: string; write: boolean; links: LinkKeep[] }
+type Stored = { root: string; id: number; counter: number; envelope: string; signerPublic?: string; write: boolean; links: LinkKeep[] }
 
 // The highest counter seen per folder on this device: an older copy of the
 // metadata (a replay by the server) is refused.
@@ -141,13 +141,17 @@ export async function openFolder(path: string): Promise<Folder> {
   const id = String(s.id)
   const signerFp = await call('signer', { envelope })
   // The signer's name is in the (signed) member list; their public keys
-  // come from the server and must hash to the fingerprint signed there.
+  // come from the server and must hash to the fingerprint signed there:
+  // those kept from the signing, or else the ones they have now.
   const body = JSON.parse(new TextDecoder().decode(fromB64(JSON.parse(envelope).body))) as { members: Member[] }
   const signer = body.members.find((m) => m.fp === signerFp)
   if (!signer) throw new CryptError('The folder’s metadata is signed by someone who is not in it')
-  const pub = await person(signer.user)
-  if (pub.fingerprint !== signerFp) throw new CryptError(`${signer.user}’s keys have changed since they signed this folder`)
-  const signerPublic = fromB64(pub.public)
+  let signerPublic = fromB64(s.signerPublic ?? '')
+  if (!s.signerPublic || await call('fingerprint', { public: signerPublic }) !== signerFp) {
+    const now = await person(signer.user)
+    if (now.fingerprint !== signerFp) throw new CryptError(`${signer.user}’s keys have changed since they signed this folder`)
+    signerPublic = fromB64(now.public)
+  }
   const min = seen(id)
   let verified: { counter: number; gen: number; members: Member[] }
   try {
@@ -220,17 +224,22 @@ export async function addMember(path: string, p: Person, write: boolean) {
 }
 
 // removeMember takes someone out and makes a new folder key for what is
-// written from now on, wrapped for everyone left. Their keys are checked
-// against the fingerprints already in the folder: a changed key stops it.
+// written from now on, wrapped for everyone left. Who has other keys by now,
+// or none, goes too: the keys the folder was shared with are no more, and
+// with their account gone nobody could take them out by hand.
 export async function removeMember(path: string, username: string) {
   await change(path, async (f) => {
-    f.members = f.members.filter((m) => m.user.toLowerCase() !== username.toLowerCase())
+    const left = f.members.filter((m) => m.user.toLowerCase() !== username.toLowerCase())
     f.gen++
     f.key = await call('randomKey', undefined as never)
-    for (const m of f.members) {
-      const p = await person(m.user)
-      if (p.fingerprint !== m.fp) throw new CryptError(`${m.user}’s keys changed; the folder was not re-keyed`)
-      m.key = toB64(await call('wrapFor', { public: fromB64(p.public), key: f.key, folder: f.id, gen: f.gen }))
+    f.members = []
+    for (const m of left) {
+      const p = await person(m.user).catch((e) => {
+        if (e instanceof ApiError && e.status === 404) return null
+        throw e
+      })
+      if (p?.fingerprint !== m.fp) continue
+      f.members.push({ ...m, key: toB64(await call('wrapFor', { public: fromB64(p.public), key: f.key, folder: f.id, gen: f.gen })) })
     }
   })
 }
@@ -257,7 +266,9 @@ export async function upload(path: string, parent: string, file: File, send: (se
   const sealed = await call('encryptBlob', { blob: file, fileKey: key })
   await send(new File([sealed], name, { lastModified: file.lastModified }), serverPath(f, parent) + '/' + name)
   await change(path, (g) => {
-    g.entries[name] = { name: file.name, parent, dir: false, key: toB64(key), size: file.size, mime: file.type || 'application/octet-stream', mtime: Math.floor(file.lastModified / 1000) }
+    // The server cannot see that the name is taken: numbered here.
+    const taken = Object.values(g.entries).filter((e) => e.parent === parent).map((e) => e.name)
+    g.entries[name] = { name: uniqueName(file.name, taken), parent, dir: false, key: toB64(key), size: file.size, mime: file.type || 'application/octet-stream', mtime: Math.floor(file.lastModified / 1000) }
   })
   return name
 }

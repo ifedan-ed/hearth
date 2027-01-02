@@ -8,13 +8,20 @@ export type Draft = { title: string; description: string; body: Body }
 
 export const draftOf = (f: Form): Draft => ({ title: f.title, description: f.description, body: f.body })
 
+// named are the places of a list's names, without the empty and repeated.
+function named(xs: string[]) {
+  const seen = new Set<string>()
+  return xs.flatMap((x, i) => {
+    const n = x.trim().toLowerCase()
+    return n === '' || seen.has(n) || !seen.add(n) ? [] : [i]
+  })
+}
+
 // tidy leaves the empty and repeated names out of a list, or gives first
 // when none is left.
 function tidy(xs: string[] | undefined, first: string) {
-  if (!xs) return xs
-  const seen = new Set<string>()
-  const out = xs.map((x) => x.trim()).filter((x) => x !== '' && !seen.has(x.toLowerCase()) && !!seen.add(x.toLowerCase()))
-  return out.length ? out : [first]
+  const out = xs && named(xs).map((i) => xs[i].trim())
+  return out?.length === 0 ? [first] : out
 }
 
 // forSave is the draft as the server takes it while someone is still
@@ -34,10 +41,13 @@ export function forSave(d: Draft): Draft {
   const question = (q: Question): Question => {
     let choices = tidy(q.choices, q.kind === 'ranking' ? 'Item 1' : 'Option 1')
     if (q.kind === 'ranking' && choices && choices.length < 2) choices = [...choices, choices[0] === 'Item 2' ? 'Item 1' : 'Item 2']
-    const named = q.kind === 'single' || q.kind === 'dropdown' || q.kind === 'multiple'
-    const key = q.correct?.map((c) => c.trim()).filter((c) => (named ? choices?.includes(c) : c !== ''))
+    const ofList = q.kind === 'single' || q.kind === 'dropdown' || q.kind === 'multiple'
+    const key = q.correct?.map((c) => c.trim()).filter((c) => (ofList ? choices?.includes(c) : c !== ''))
+    // A grid's row left out takes its column along: by place, the answers
+    // of every row after it would go to the row before.
+    const places = q.kind === 'grid' && q.columns ? named(q.rows ?? []) : []
     return {
-      ...q, title: q.title.trim() || 'Untitled question', choices, rows: tidy(q.rows, 'Row 1'),
+      ...q, columns: places.length ? places.map((i) => q.columns![i] ?? 0) : q.columns, title: q.title.trim() || 'Untitled question', choices, rows: tidy(q.rows, 'Row 1'),
       correct: key?.length ? [...new Set(key)] : undefined, showIf: rule(q.showIf, lists),
     }
   }
@@ -46,11 +56,29 @@ export function forSave(d: Draft): Draft {
 }
 
 // withColumns copies the columns the server gave each question into the
-// draft's questions of the same id.
+// draft's questions of the same id. A grid's rows may have changed since
+// they were sent, or been left out of it (forSave): each keeps its own
+// column, and one without takes that of the row sent under its name.
 export function withColumns(draft: Body, saved: Body): Body {
-  const cols = new Map(saved.sections.flatMap((s) => s.questions.map((q) => [q.id, q.columns] as const)))
-  const same = (a?: number[], b?: number[]) => (a ?? []).join() === (b ?? []).join()
-  return { sections: draft.sections.map((s) => ({ ...s, questions: s.questions.map((q) => (cols.has(q.id) && !same(q.columns, cols.get(q.id)) ? { ...q, columns: cols.get(q.id) } : q)) })) }
+  const sent = new Map(saved.sections.flatMap((s) => s.questions.map((q) => [q.id, q] as const)))
+  const columns = (q: Question) => {
+    const was = sent.get(q.id)
+    if (!was || q.kind !== 'grid' || was.kind !== 'grid') return was ? was.columns : q.columns
+    const made = was.columns ?? []
+    return q.rows?.map((r, i) => {
+      const own = q.columns?.[i] ?? 0
+      const c = made.includes(own) ? 0 : made[was.rows?.indexOf(r.trim()) ?? -1]
+      return c && !q.columns?.includes(c) ? c : own
+    })
+  }
+  return {
+    sections: draft.sections.map((s) => ({
+      ...s, questions: s.questions.map((q) => {
+        const cols = columns(q)
+        return (cols ?? []).join() === (q.columns ?? []).join() ? q : { ...q, columns: cols }
+      }),
+    })),
+  }
 }
 
 // cleanRules drops the conditions a change left wrong: on a question no

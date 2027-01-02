@@ -159,7 +159,7 @@ func All(d Deps) []tool.Module {
 		with(documents.Module, documents.Deps{Files: d.Files, PDF: d.Documents, Origin: d.Origin}),
 		mod(pictures.Pictures(gd), gd),
 		mod(pictures.Figures(gd), gd),
-		with(presentations.Module, presentations.Deps{Files: d.Files, Extract: d.Extract}),
+		with(presentations.Module, presentations.Deps{Files: d.Files, Extract: d.Extract, Log: d.Log}),
 		with(books.Module, books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages, Pictures: pics}),
 		with(pages.Module, pages.Deps{Files: d.Files}),
 		with(memory.Module, memory.Deps{Store: d.Memory}),

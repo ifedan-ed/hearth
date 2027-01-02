@@ -37,6 +37,13 @@
     function el(id) { return document.getElementById('q-' + id) }
     function inputs(id) { var e = el(id); return e ? Array.prototype.slice.call(e.querySelectorAll('input,textarea,select')) : [] }
 
+    // numberOf is logic.go's readNum (NaN for no number).
+    function numberOf(s) {
+      s = s.trim()
+      if (!/^[+-]?[1-9]\d{0,2},\d{3}$/.test(s)) s = s.replace(',', '.')
+      return s === '' ? NaN : Number(s)
+    }
+
     // value reads one question's answer as logic.go's Value.
     function value(id) {
       var q = qs[id], v = {}, list = inputs(id)
@@ -71,7 +78,7 @@
       var other = el(id).querySelector('.other-text')
       if (other) v.other = other.value
       if ((q.kind === 'number' || q.kind === 'scale' || q.kind === 'rating') && v.text !== undefined && v.text.trim() !== '') {
-        var n = Number(v.text.trim())
+        var n = numberOf(v.text)
         if (isFinite(n)) v.num = n
       }
       return v
@@ -89,7 +96,7 @@
 
     // is and holds are logic.go's Condition.is and holds.
     function is(q, v, want) {
-      if (numeric(q.kind)) { var w = Number(want); return want !== '' && isFinite(w) && v.num !== undefined && v.num === w }
+      if (numeric(q.kind)) { return v.num !== undefined && v.num === numberOf(want) }
       if (q.kind === 'single' || q.kind === 'dropdown' || q.kind === 'date' || q.kind === 'time') return !!v.text && v.text === want
       return !!v.text && v.text.trim().toLowerCase() === (want || '').trim().toLowerCase()
     }
@@ -105,8 +112,8 @@
           return want !== '' && (v.text || '').toLowerCase().indexOf(want.toLowerCase()) >= 0
         case 'gt': case 'lt':
           if (numeric(q.kind)) {
-            var w = Number(want)
-            if (want === '' || !isFinite(w) || v.num === undefined) return false
+            var w = numberOf(want)
+            if (!isFinite(w) || v.num === undefined) return false
             return c.op === 'gt' ? v.num > w : v.num < w
           }
           if (!v.text) return false

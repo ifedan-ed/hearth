@@ -21,7 +21,7 @@ export async function react(id: number, seq: number, emoji: string) {
   try {
     const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_REACTION, ref: seq, payload: { v: 1, emoji, on } })
     await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-    await deliver(id, sealed.client, sealed.body)
+    await deliver(id, sealed.client, sealed.body, undefined, 0, undefined, null)
   } catch {
     // Refused (or the keys moved on): back as it was before the press.
     show(!on, local + 0.25)

@@ -51,6 +51,14 @@ UPDATE link_uploads SET state = CASE WHEN state = 'queued' THEN 'cancelled' ELSE
 WHERE id = $1 AND user_id = $2 AND state IN ('queued', 'running')
 RETURNING state;
 
+-- name: EndLostLinkUploads :exec
+-- Uploads whose job is over though their end was never written (the
+-- database failed at that moment): failed a day later, so they stop
+-- counting against the person's limit.
+UPDATE link_uploads l SET state = 'failed', error = 'The download stopped; try again', finished_at = now()
+WHERE l.state IN ('queued', 'running', 'cancelling') AND l.created_at < now() - interval '1 day'
+    AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = sqlc.arg(kind) AND j.key = l.id::text AND j.state IN ('pending', 'running'));
+
 -- name: SweepLinkUploads :execrows
 DELETE FROM link_uploads WHERE created_at < now() - interval '7 days'
     AND state IN ('cancelled', 'done', 'failed');

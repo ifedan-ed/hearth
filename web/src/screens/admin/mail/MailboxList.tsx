@@ -15,10 +15,12 @@
 // Assign. A mailbox's mail may be forwarded, with a copy kept or not, and
 // what was deleted in it put back (DeletedMail.tsx).
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, type Schemas } from '../../../api/client'
+import { api } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { usePhone } from '../../../lib/media'
-import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, PasswordField, Switch, toast, useAction } from '../../../ui/ui'
+import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, Switch, toast, useAction } from '../../../ui/ui'
+import { PasswordField } from '../../../ui/rarer'
+import { allUsers } from '../allUsers'
 import { DeletedMail } from './DeletedMail'
 import { AddressChips, AddressField, aliasAddresses, gbOf, guardFor, HearthBadge, mbOf, same, unownedSentence, usage, type Domain, type Mailbox } from './parts'
 
@@ -29,17 +31,10 @@ type Person = { id: number; name: string }
 type Assignment = { address: string; person: string; from?: string; connected: boolean; note?: string }
 
 /** The people who may own a mailbox: members, not guests, not disabled. */
-function usePeople(): Person[] {
-  const people = useData(async () => {
-    const all: Schemas['UsersListOutputBody']['users'] = []
-    for (;;) {
-      const page = await api<Schemas['UsersListOutputBody']>('GET', `/admin/users?limit=200&offset=${all?.length ?? 0}`)
-      all?.push(...(page.users ?? []))
-      if (!page.users?.length || (all?.length ?? 0) >= page.total) return all
-    }
-  })
-  return (people.data ?? []).filter((u) => u.kind === 'user' && !u.disabled)
-    .map((u) => ({ id: u.id, name: u.displayName ? `${u.displayName} (${u.username})` : u.username }))
+function usePeople() {
+  const { data, error } = useData(allUsers)
+  return { error, people: (data ?? []).filter((u) => u.kind === 'user' && !u.disabled)
+    .map((u): Person => ({ id: u.id, name: u.displayName ? `${u.displayName} (${u.username})` : u.username })) }
 }
 
 /** Give a mailbox to a person and say what came of it. */
@@ -52,9 +47,11 @@ export function MailboxList({ domain, list, unowned, canForward, reload, creatin
   domain: Domain; list: Mailbox[]; unowned: number; canForward: boolean; reload: () => Promise<void>; creating: boolean; onCreated: () => void
 }) {
   const [open, setOpen] = useState<Mailbox | null>(null)
-  const people = usePeople()
+  const { people, error } = usePeople()
   return (
     <>
+      {/* Without them a mailbox can be given to nobody. */}
+      <ErrorText error={error} />
       {unowned > 0 && <p className="mailadm-unowned">{unownedSentence(unowned)}</p>}
       {list.length === 0 ? <Empty icon="mail" text="No mailboxes" /> : (
         <ul className="list">
@@ -151,6 +148,9 @@ function MailboxDialog({ box, canForward, people, onClose, onChanged }: { box: M
   // Whose it is in Hearth: the person Hearth records, or none.
   const ownerNow = box.hearth?.userId ? String(box.hearth.userId) : ''
   const [owner, setOwner] = useState(ownerNow)
+  // Its person may be a guest or disabled: still shown, to unassign.
+  const choices = !ownerNow || people.some((p) => String(p.id) === ownerNow) ? people
+    : [{ id: Number(ownerNow), name: box.hearth?.person || box.address }, ...people]
   // A member's own mailbox carries their name; one assigned to them keeps its own.
   const member = box.hearth?.kind === 'member' && !box.hearth.assigned
   const fixed = box.hearth?.kind === 'key' || box.hearth?.kind === 'kept'
@@ -194,7 +194,7 @@ function MailboxDialog({ box, canForward, people, onClose, onChanged }: { box: M
               onClose()
             })
           }}>
-            <PersonSelect id="mailadm-owner" people={people} value={owner} onChange={setOwner} />
+            <PersonSelect id="mailadm-owner" people={choices} value={owner} onChange={setOwner} />
             <Button type="submit" busy={act.busy} disabled={owner === ownerNow}>{!owner ? 'Unassign' : ownerNow ? 'Move' : 'Assign'}</Button>
           </form>
         )}

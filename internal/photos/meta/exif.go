@@ -8,6 +8,7 @@ package meta
 // below holds that base.
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -35,8 +36,13 @@ type entry struct {
 	raw      [4]byte // the value, or its offset
 }
 
-// maxEntries bounds one IFD; real ones have tens.
-const maxEntries = 1000
+// maxEntries bounds one IFD; real ones have tens. maxDirs bounds the IFDs
+// read of one file, and so how deep SubIFDs may lie within each other:
+// walkMain calls itself for each, and real files have a handful.
+const (
+	maxEntries = 1000
+	maxDirs    = 64
+)
 
 func newTIFF(r io.ReaderAt, base, size int64) (*tiff, int64, error) {
 	h, err := readAt(r, base+size, base, 8)
@@ -57,7 +63,7 @@ func newTIFF(r io.ReaderAt, base, size int64) (*tiff, int64, error) {
 
 // ifd reads the directory at off and the offset of the next one.
 func (t *tiff) ifd(off int64) ([]entry, int64, error) {
-	if off <= 0 || t.seen[off] {
+	if off <= 0 || t.seen[off] || len(t.seen) >= maxDirs {
 		return nil, 0, errBounds
 	}
 	t.seen[off] = true
@@ -135,7 +141,13 @@ func (t *tiff) str(e entry) string {
 	if err != nil {
 		return ""
 	}
-	if i := strings.IndexByte(string(b), 0); i >= 0 {
+	return text(b)
+}
+
+// text is a file's bytes as text the database takes: up to the first NUL,
+// what is valid UTF-8 of it, trimmed.
+func text(b []byte) string {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
 		b = b[:i]
 	}
 	return strings.TrimSpace(strings.ToValidUTF8(string(b), ""))

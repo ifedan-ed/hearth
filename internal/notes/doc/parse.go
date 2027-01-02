@@ -16,6 +16,8 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
+
+	"hearth/internal/mdtable"
 )
 
 // The reader. It turns a page's Markdown into the editor's document and,
@@ -49,7 +51,7 @@ var md = func() goldmark.Markdown {
 	p := parser.NewParser(parser.WithBlockParsers(blocks...), parser.WithInlineParsers(inlines...),
 		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))
 	return goldmark.New(goldmark.WithParser(p),
-		goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList, extension.Linkify, extension.Footnote))
+		goldmark.WithExtensions(mdtable.Table, extension.Strikethrough, extension.TaskList, extension.Linkify, extension.Footnote))
 }()
 
 // startKey is the attribute where startNoter puts a block's start.
@@ -302,6 +304,9 @@ type reader struct {
 	// cannot carry (a link inside a picture's alt text); the block is
 	// then kept as its source.
 	lossy bool
+	// deep: inline pieces nested past maxInline were not read; the block
+	// they are in is kept as its source.
+	deep bool
 	// whole: blocks overlap in a way the source map cannot follow; the
 	// whole body is kept as one Markdown block (rare: FuzzRead).
 	whole bool
@@ -312,6 +317,34 @@ type reader struct {
 // maxDepth is how deep quotes and lists are read as such; deeper is kept
 // as source.
 const maxDepth = 32
+
+// maxInline is how deep emphasis and links are read inside each other.
+// goldmark has no limit, and reading them calls itself for each level: one
+// line of a few megabytes used up the stack, which ends the whole server.
+const maxInline = 100
+
+// deepInlines: n's inline pieces are nested past maxInline. It goes
+// through them without calling itself.
+func deepInlines(n ast.Node) bool {
+	depth := 0
+	for c := n.FirstChild(); c != nil; {
+		if in := c.FirstChild(); in != nil {
+			if depth++; depth > maxInline {
+				return true
+			}
+			c = in
+			continue
+		}
+		for c.NextSibling() == nil {
+			if c = c.Parent(); c == n {
+				return false
+			}
+			depth--
+		}
+		c = c.NextSibling()
+	}
+	return false
+}
 
 // lineOf is the index of the line holding offset off.
 func (r *reader) lineOf(off int) int {
@@ -697,10 +730,14 @@ func fenceAt(src []byte, off int) (byte, int) {
 // block converts one block node; lo and hi are its lines.
 func (r *reader) block(n ast.Node, lo, hi int) ([]*Node, style) {
 	st := style{}
+	r.deep = false
 	switch n := n.(type) {
 	case *ast.Paragraph, *ast.TextBlock:
 		r.lossy = false
 		ns := r.paragraph(n, &st)
+		if r.deep {
+			return []*Node{markdownBlock(r.ownText(n, lo, hi))}, style{}
+		}
 		if r.lossy && lo <= hi {
 			// Something in it the editor cannot hold (FuzzRead): its
 			// lines as they are, so no edit drops it.
@@ -711,7 +748,12 @@ func (r *reader) block(n ast.Node, lo, hi int) ([]*Node, style) {
 		if v, ok := n.Attribute(startKey); ok && n.Lines().Len() > 0 && r.lineOf(v.(int)) != r.lineOf(n.Lines().At(0).Start) {
 			st.setext = true
 		}
-		return []*Node{{Type: "heading", Attrs: map[string]any{"level": float64(n.Level)}, Content: r.inlines(n, &st)}}, st
+		r.lossy = false
+		in := r.inlines(n, &st)
+		if r.deep || r.lossy {
+			return []*Node{markdownBlock(strings.Repeat("#", n.Level) + " " + strings.ReplaceAll(r.ownText(n, lo, hi), "\n", " "))}, style{}
+		}
+		return []*Node{{Type: "heading", Attrs: map[string]any{"level": float64(n.Level)}, Content: in}}, st
 	case *ast.ThematicBreak:
 		return []*Node{{Type: "horizontalRule"}}, st
 	case *ast.FencedCodeBlock:
@@ -767,7 +809,11 @@ func (r *reader) block(n ast.Node, lo, hi int) ([]*Node, style) {
 		// Raw HTML is kept as its source, never drawn.
 		return []*Node{markdownBlock(t)}, st
 	case *east.Table:
+		r.lossy = false
 		t := r.table(n)
+		if r.deep || r.lossy {
+			return []*Node{markdownBlock(r.linesText(lo, hi))}, style{}
+		}
 		if r.morePipes(lo, hi) && !holdsWords(t, r.linesText(lo, hi)) {
 			// A row with more cells than the header (a "|" in code
 			// splits a cell): GitHub's tables drop the extra cells, so the
@@ -867,9 +913,13 @@ func (r *reader) paragraph(n ast.Node, st *style) []*Node {
 		}
 		if len(out) > 0 && len(cur) > 0 && cur[0].Type == "text" {
 			// Text after a picture: the space between them goes.
-			c := *cur[0]
-			c.Text = strings.TrimLeft(c.Text, " ")
-			cur[0] = &c
+			// Spaces alone here have a mark and stay: a text with
+			// nothing in it is one the editor cannot open.
+			if t := strings.TrimLeft(cur[0].Text, " "); t != "" {
+				c := *cur[0]
+				c.Text = t
+				cur[0] = &c
+			}
 		}
 		if href, label, ok := loneLink(cur); ok && split && IsLocal(href) && strings.Contains(href, ResourceDir+"/") {
 			// A file link left alone beside a picture is a file, as it
@@ -1153,9 +1203,14 @@ func (r *reader) table(t *east.Table) *Node {
 	return out
 }
 
-// inlines converts a block's inline children, carrying marks down.
+// inlines converts a block's inline children, carrying marks down. Nested
+// too deep they are not read: r.deep then says to keep the block's source.
 func (r *reader) inlines(n ast.Node, st *style) []*Node {
-	is := &inlineState{st: st}
+	if deepInlines(n) {
+		r.deep = true
+		return nil
+	}
+	is := &inlineState{st: st, in: n.Kind()}
 	r.inline(n, nil, is)
 	// Tags left open over nothing (from the first such one on, all are):
 	// kept as their source, in order, none formatting the others (dropped,
@@ -1184,6 +1239,9 @@ type inlineState struct {
 	// the tag as written and where the output stood when it opened.
 	html []openTag
 	st   *style
+	// in is the kind of block the line is: a heading and a table's cell
+	// hold no blocks, so a picture there is a chip.
+	in ast.NodeKind
 }
 
 // openTag is a raw formatting tag still open: a tag that ends up over no
@@ -1320,7 +1378,7 @@ func (r *reader) inline(n ast.Node, marks []Mark, st *inlineState) {
 					src += dest(string(c.Destination))
 				}
 				if len(c.Title) > 0 {
-					src += ` "` + strings.ReplaceAll(string(c.Title), `"`, `\"`) + `"`
+					src += titled(string(c.Title))
 				}
 				st.out = append(st.out, chip(src+")", cur))
 				continue
@@ -1330,8 +1388,7 @@ func (r *reader) inline(n ast.Node, marks []Mark, st *inlineState) {
 				// is kept as its source rather than lose the title on the
 				// block's next edit (FuzzRead's word check).
 				if src, ok := r.linkSource(c); ok {
-					t := strings.ReplaceAll(string(c.Title), `"`, `\"`)
-					st.out = append(st.out, chip(src+"("+dest(string(c.Destination))+` "`+t+`")`, cur))
+					st.out = append(st.out, chip(src+"("+dest(string(c.Destination))+titled(string(c.Title))+")", cur))
 					continue
 				}
 			}
@@ -1389,6 +1446,17 @@ func (r *reader) inline(n ast.Node, marks []Mark, st *inlineState) {
 			if !plainOnly(c) {
 				r.lossy = true // alt text with a link, code, math, a picture
 			}
+			if st.in == ast.KindHeading || st.in == east.KindTableCell {
+				// The editor's pictures are blocks: one in a heading or a
+				// cell is refused by its schema, and the whole heading or
+				// cell deleted as the page opens. Kept as its source.
+				src := image(plain(c, r.src), string(c.Destination), string(c.Title))
+				if st.in == east.KindTableCell {
+					src = escapePipes(src)
+				}
+				st.out = append(st.out, chip(src, cur))
+				continue
+			}
 			st.out = append(st.out, imageNode(string(c.Destination), plain(c, r.src), string(c.Title)))
 		case *ast.RawHTML:
 			raw := string(c.Segments.Value(r.src))
@@ -1423,6 +1491,10 @@ func (r *reader) inline(n ast.Node, marks []Mark, st *inlineState) {
 						break
 					}
 				}
+			case len(st.html) >= maxInline:
+				// More open at once than anyone writes: read one by one
+				// against all the others, a line of them takes for ever.
+				st.out = append(st.out, chip(strings.ReplaceAll(raw, "\r\n", "\n"), cur))
 			default:
 				st.html = append(st.html, openTag{mark: htmlMark(tag), raw: strings.ReplaceAll(raw, "\r\n", "\n"), at: len(st.out), marks: cur})
 			}
@@ -1658,6 +1730,10 @@ func holdsWords(n *Node, src string) bool {
 		}
 	})
 	all := b.String()
+	// Most words are looked up; only one that is part of another is
+	// searched for, which takes as long as the block is.
+	words := map[string]bool{}
+	eachWord(all, func(w string) bool { words[w] = true; return true })
 	src = formatTagsRe.ReplaceAllString(src, " ") // tags read as marks or breaks
 	src = boxesRe.ReplaceAllString(src, " ")      // to-do boxes, read as "checked"
 	for {                                         // list numbers (again where markers touch: "1. 2)")
@@ -1667,14 +1743,26 @@ func holdsWords(n *Node, src string) bool {
 		}
 		src = next
 	}
+	return eachWord(src, func(w string) bool {
+		if !words[w] && !strings.Contains(all, w) {
+			return false
+		}
+		words[w] = true
+		return true
+	})
+}
+
+// eachWord calls f for each run of letters and digits in s until it says
+// no, and reports whether it never did.
+func eachWord(s string, f func(w string) bool) bool {
 	start := -1
-	for i, ch := range src + " " {
+	for i, ch := range s + " " {
 		word := unicode.IsLetter(ch) || unicode.IsDigit(ch)
 		switch {
 		case word && start < 0:
 			start = i
 		case !word && start >= 0:
-			if !strings.Contains(all, src[start:i]) {
+			if !f(s[start:i]) {
 				return false
 			}
 			start = -1
@@ -1796,15 +1884,25 @@ func (st *inlineState) text(t string, marks []Mark) {
 	st.out = append(st.out, n)
 }
 
-// mergeText joins neighbouring text nodes with the same marks.
+// mergeText joins neighbouring text nodes with the same marks (all of a
+// run at once: a long line is thousands of pieces).
 func mergeText(in []*Node) []*Node {
 	var out []*Node
-	for _, n := range in {
-		if k := len(out); k > 0 && n.Type == "text" && out[k-1].Type == "text" && sameMarks(out[k-1].Marks, n.Marks) {
-			out[k-1] = &Node{Type: "text", Text: out[k-1].Text + n.Text, Marks: n.Marks}
-			continue
+	for i := 0; i < len(in); {
+		j := i + 1
+		for in[i].Type == "text" && j < len(in) && in[j].Type == "text" && sameMarks(in[i].Marks, in[j].Marks) {
+			j++
 		}
-		out = append(out, n)
+		if j == i+1 {
+			out = append(out, in[i])
+		} else {
+			var t strings.Builder
+			for _, n := range in[i:j] {
+				t.WriteString(n.Text)
+			}
+			out = append(out, &Node{Type: "text", Text: t.String(), Marks: in[j-1].Marks})
+		}
+		i = j
 	}
 	return out
 }

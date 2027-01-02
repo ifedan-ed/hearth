@@ -8,7 +8,7 @@
 // (TestSigningDrafts). Needs the PDF engine.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { api, makeUser, password, shot, signIn, signedIn, unique, uploadFile, watchPolicy } from './helpers'
+import { api, makeUser, nav, password, shot, signIn, signedIn, unique, uploadFile, watchPolicy } from './helpers'
 
 test.setTimeout(150_000)
 
@@ -83,6 +83,14 @@ test('a request kept as a draft, reopened, moved, sent; another deleted', async 
   await expect(anns(page)).toHaveCount(1)
   await expect(fields(page)).toHaveCount(count)
   await shot(page, info, 'sd3-reopened')
+
+  // "Request signatures" leaves it for a new one; Back opens it again.
+  await (await nav(page, 'PDF')).getByRole('link', { name: 'Request signatures' }).click()
+  await expect(page.getByText('Choose the PDF to send for signing.')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByTestId('page-1')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Ann First')
+  await expect(anns(page)).toHaveCount(1)
 
   // A field moved is saved, and a reload shows it where it was put.
   const before = (await drafts())[0]

@@ -331,7 +331,8 @@ func (s *Server) registerSSO() {
 		})
 
 	register(s, huma.Operation{OperationID: "admin-sso-save", Method: http.MethodPut, Path: "/admin/sso", Tags: admin,
-		Summary: "Save the organisation's identity provider"}, AdminFresh,
+		// Up to 1 MB of SAML metadata (saml.MaxMetadata), escaped as JSON.
+		MaxBodyBytes: 4 << 20, Summary: "Save the organisation's identity provider"}, AdminFresh,
 		func(ctx context.Context, in *ssoSaveInput) (*ssoSaveOutput, error) {
 			st, err := s.sso.Save(ctx, actor(principal(ctx)), in.Body)
 			return &ssoSaveOutput{Body: st}, err

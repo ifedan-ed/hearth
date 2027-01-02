@@ -1,6 +1,7 @@
 package files
 
 import (
+	"errors"
 	"io"
 	"sync"
 )
@@ -69,13 +70,25 @@ type beside struct {
 	work  chan *[]byte
 	slots chan struct{}
 	done  chan struct{}
-	once  sync.Once
+	// mu keeps Read and the end of work apart; ended: wait was called.
+	mu    sync.Mutex
+	ended bool
 }
 
+// errEnded answers a Read after wait.
+var errEnded = errors.New("files: the body is not read any more")
+
 // Read reads from the body and queues a copy of what came for the
-// watchers before handing it on.
+// watchers before handing it on. A store that failed early may leave a
+// reader of its own behind (an HTTP transport sending the body): what that
+// one still reads after wait goes nowhere.
 func (b *beside) Read(p []byte) (int, error) {
 	n, err := b.r.Read(p)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ended {
+		return 0, errEnded
+	}
 	for off := 0; off < n; {
 		b.slots <- struct{}{}
 		buf := besidePool.Get().(*[]byte)
@@ -101,6 +114,11 @@ func (b *beside) run() {
 // wait ends the queue and waits until the watchers have every chunk.
 // Safe to call more than once.
 func (b *beside) wait() {
-	b.once.Do(func() { close(b.work) })
+	b.mu.Lock()
+	if !b.ended {
+		b.ended = true
+		close(b.work)
+	}
+	b.mu.Unlock()
 	<-b.done
 }

@@ -12,8 +12,9 @@ package signing
 // it fails a job (signing.finish, one per request) tries again with
 // backoff. A job that has used up its attempts is listed as failed in
 // Admin, Jobs, with its error, and every admin is told; Retry there, or
-// `hearth signing finish`, runs it again. `hearth signing unfinished`
-// lists any request still waiting.
+// `hearth signing finish`, runs it again. The hourly sweep finishes what
+// no job knows of: a server stopped between the last signature and this
+// work. `hearth signing unfinished` lists any request still waiting.
 
 import (
 	"context"
@@ -76,10 +77,28 @@ var ErrFinishing = errors.New("signing: the request is being finished elsewhere"
 // own run, the job, the command), so a record is never sealed twice.
 const finishLock = 0x5167_6e46 // "SgnF"
 
+// place waits for a place among those that hold a database connection while
+// the engines work, and answers how to give it back. They are a quarter of
+// the pool at most: each needs another connection on the way, and the rest
+// of Hearth needs its own.
+func (s *Service) place(ctx context.Context) (func(), error) {
+	select {
+	case s.places <- struct{}{}:
+		return func() { <-s.places }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // Finish does request id's closing work now (the command's way, and the
 // job's): only what is still missing. It answers ErrFinishing while
 // another run holds the request.
 func (s *Service) Finish(ctx context.Context, id int64) error {
+	leave, err := s.place(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	conn, err := s.d.Pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -97,6 +116,16 @@ func (s *Service) Finish(ctx context.Context, id int64) error {
 	return s.finish(ctx, id)
 }
 
+// everyoneSigned says whether a request's signers have all signed.
+func everyoneSigned(signers []store.SignSigner) bool {
+	for _, sg := range signers {
+		if sg.Status != "signed" {
+			return false
+		}
+	}
+	return len(signers) > 0
+}
+
 // finish is Finish under the lock.
 func (s *Service) finish(ctx context.Context, id int64) error {
 	r, err := s.q.GetSignRequest(ctx, id)
@@ -109,13 +138,8 @@ func (s *Service) finish(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		if len(signers) == 0 {
+		if !everyoneSigned(signers) {
 			return nil
-		}
-		for _, sg := range signers {
-			if sg.Status != "signed" {
-				return nil
-			}
 		}
 		return s.complete(ctx, id)
 	case "completed":
@@ -127,6 +151,25 @@ func (s *Service) finish(ctx context.Context, id int64) error {
 		}
 	}
 	return nil
+}
+
+// Sweep is the hourly look at every request: those past their date are
+// closed, and closing work left undone is done. One request failing does
+// not stop the others; its own job tells the admins.
+func (s *Service) Sweep(ctx context.Context) error {
+	if err := s.Expire(ctx); err != nil {
+		return err
+	}
+	left, err := s.Unfinished(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range left {
+		if err := s.Finish(ctx, u.ID); err != nil && !errors.Is(err, ErrFinishing) {
+			s.d.Log.WarnContext(ctx, "signing: a request is still not finished", "request", u.ID, "missing", u.Missing, "err", err)
+		}
+	}
+	return ctx.Err()
 }
 
 // finishLater hands request id's closing work to the job after a failure

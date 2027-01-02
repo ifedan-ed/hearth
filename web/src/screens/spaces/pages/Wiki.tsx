@@ -9,8 +9,10 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, t
 import { api } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Link, navigate, useSearch } from '../../../lib/router'
+import { holdPage } from '../../../lib/stale'
 import { useUsable } from '../../../lib/usable'
 import { Icon } from '../../../ui/icons'
+import { useLeaveGuard } from '../../../ui/leave'
 import { RowMenu, type MenuAction } from '../../../ui/rowmenu'
 import { NoAccess } from '../../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
@@ -20,6 +22,7 @@ import { PublishDialog, mayPublish } from '../publish'
 import { can, spaceHref, type Page, type PageInfo } from '../sapi'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
 import { Markdown, wikiResolver } from '../../../ui/markdown'
+import { gone, PageChanged, pageChanged } from './changed'
 import { PageComments } from './comments'
 import { VersionsPanel } from './versions'
 import { WikiTrash } from './WikiTrash'
@@ -234,16 +237,19 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
   const look = useAction(async (change: { icon?: string; isTemplate?: boolean }) => {
     if (!page) return
     const p = await api<Page>('PUT', `/spaces/${space.id}/pages/${page.id}/look`, { icon: page.icon ?? '', isTemplate: !!page.isTemplate, ...change })
-    setPage(p)
+    setPage((now) => (now?.id === p.id ? p : now))
     onChanged()
   })
   if (error && !refused(error)) return <NotNow retry={async () => setAgain((n) => n + 1)} />
   if (error) return <NoAccess what="page" />
   if (!page) return <Loading />
   const arriving = page.id !== id
+  // Its place is the tree's: a move changes that alone.
+  const at = pages.find((p) => p.id === page.id)
+  const placed = at ? { ...page, parentId: at.parentId, order: at.order } : page
   const edit = can(page.level, 'edit')
   if (editing && arriving) return <Loading />
-  if (editing && edit) return <WikiEditor key={page.id} ctx={ctx} page={page} pages={pages} onSaved={(p) => { setPage(p); onChanged() }} />
+  if (editing && edit) return <WikiEditor key={page.id} ctx={ctx} page={placed} pages={pages} onSaved={(p) => { setPage((now) => (now?.id === p.id ? p : now)); onChanged() }} />
   const hasKids = pages.some((p) => p.parentId === page.id && !p.isTemplate)
   const exportURL = (format: 'pdf' | 'md', subpages = false) => `/api/v1/spaces/${space.id}/pages/${page.id}/export?format=${format}${subpages ? '&subpages=true' : ''}`
   const download = (href: string) => {
@@ -300,7 +306,7 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
         onRestored={(p) => { setPage(p); setVersions(false); onChanged(); toast(`Restored as version ${p.version}`) }} />}
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={space.id} object={{ kind: 'page', id: page.id }} title={page.title} />
       <PublishDialog space={space} kind="page" pageId={page.id} title={page.title} open={publish} onClose={() => setPublish(false)} />
-      {moving && <MovePage ctx={ctx} page={page} pages={pages} onClose={() => setMoving(false)} onMoved={(p) => { setMoving(false); onMoved(p) }} />}
+      {moving && <MovePage ctx={ctx} page={placed} pages={pages} onClose={() => setMoving(false)} onMoved={(p) => { setMoving(false); onMoved(p) }} />}
     </article>
   )
 }
@@ -373,31 +379,51 @@ function MovePage({ ctx, page, pages, onClose, onMoved }: { ctx: SpaceCtx; page:
   )
 }
 
-function WikiEditor({ ctx, page, pages, onSaved }: { ctx: SpaceCtx; page: Page; pages: PageInfo[]; onSaved: (p: Page) => void }) {
+function WikiEditor({ ctx, page: now, pages, onSaved }: { ctx: SpaceCtx; page: Page; pages: PageInfo[]; onSaved: (p: Page) => void }) {
   const { space } = ctx
+  const editor = useRef<HTMLFormElement>(null)
+  const [page] = useState(now)
   const [title, setTitle] = useState(page.title)
   const [parentId, setParentId] = useState(page.parentId ?? 0)
   const [text, setText] = useState(textOf(page))
   const [preview, setPreview] = useState(false)
   const excluded = below(pages, page.id)
   const resolve = useMemo(() => wikiResolver(space.slug, pages), [space.slug, pages])
-  const save = useAction(async () => {
-    const p = await api<Page>('PUT', `/spaces/${space.id}/pages/${page.id}`, { title, parentId, content: { blocks: [{ id: 'wiki', kind: 'text', span: 3, text }] } })
-    onSaved(p)
-    toast('Saved')
-    navigate(wikiHref(space.slug, p.id), true)
-  })
-  const cancel = async () => {
-    if ((text !== textOf(page) || title !== page.title) && !(await ask('Your changes will be lost.', 'Discard changes'))) return
-    navigate(wikiHref(space.slug, page.id), true)
+  const dirty = text !== textOf(page) || title !== page.title || parentId !== (page.parentId ?? 0)
+  const question = 'Discard your changes to this page?'
+  const leave = useLeaveGuard(dirty, wikiHref(space.slug, page.id), question)
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
+  const leaveTo = async (to: string) => {
+    if (!dirty || (await ask(question, 'Discard'))) leave.go(to)
   }
+  // The tree, with its links, stands beside the editor.
+  const save = useAction(async (replace?: unknown) => {
+    const p = await api<Page>('PUT', `/spaces/${space.id}/pages/${page.id}`, {
+      title, content: { blocks: [{ id: 'wiki', kind: 'text', span: 3, text }] },
+      // Left alone, the page stays where it is now, moved meanwhile or not.
+      parentId: parentId === (page.parentId ?? 0) ? undefined : parentId,
+      version: replace === true ? undefined : page.version,
+    }).catch(gone)
+    const here = !!editor.current // not left while it saved
+    onSaved(p)
+    if (!here) return
+    toast('Saved')
+    leave.go(wikiHref(space.slug, p.id))
+  })
+  const discard = useAction(async () => {
+    const p = await api<Page>('GET', `/spaces/${space.id}/pages/${page.id}`)
+    const here = !!editor.current
+    onSaved(p)
+    if (here) leave.go(wikiHref(space.slug, page.id))
+  })
+  const busy = save.busy || discard.busy
   return (
-    <form className="wiki-page stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run() }}>
+    <form ref={editor} className="wiki-page stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run() }}>
       <div className="field-row wiki-edit-row">
-        <Field label="Title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className="grow" />
+        <Field label="Title" disabled={busy} required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className="grow" />
         <div className="field">
           <label htmlFor="wiki-parent">Under</label>
-          <select id="wiki-parent" value={parentId} onChange={(e) => setParentId(Number(e.target.value))}>
+          <select id="wiki-parent" disabled={busy} value={parentId} onChange={(e) => setParentId(Number(e.target.value))}>
             <option value={0}>Top level</option>
             {pages.filter((p) => !excluded.has(p.id) && !p.isTemplate).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
           </select>
@@ -409,10 +435,13 @@ function WikiEditor({ ctx, page, pages, onSaved }: { ctx: SpaceCtx; page: Page; 
       </div>
       {preview
         ? <div className="wiki-preview"><Markdown text={text} wiki={resolve} /></div>
-        : <textarea aria-label="Text" className="space-textarea mono wiki-text" rows={18} value={text} onChange={(e) => setText(e.target.value)} />}
-      <ErrorText error={save.error} />
+        : <textarea aria-label="Text" disabled={busy} className="space-textarea mono wiki-text" rows={18} value={text} onChange={(e) => setText(e.target.value)} />}
+      {pageChanged(save.error)
+        ? <PageChanged busy={discard.busy} onReplace={() => void save.run(true)} onDiscard={() => void discard.run()} />
+        : <ErrorText error={save.error} />}
+      <ErrorText error={discard.error} />
       <div className="actions">
-        <Button type="button" onClick={() => void cancel()}>Cancel</Button>
+        <Button type="button" onClick={() => void leaveTo(wikiHref(space.slug, page.id))}>Cancel</Button>
         <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
       </div>
     </form>

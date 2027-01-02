@@ -126,6 +126,11 @@ func (s *Service) StartOAuth(ctx context.Context, u User, input, provider string
 	}
 	if fresh {
 		q.Set("prompt", "login")
+		if provider == "google" {
+			// Google knows no "login", and without consent it gives no
+			// refresh token: the mailbox would be signed out in an hour.
+			q.Set("prompt", "select_account consent")
+		}
 	}
 	raw, _ := json.Marshal(p)
 	if err := s.kv.Do(ctx, s.kv.B().Set().Key(pendingKey(state)).Value(string(raw)).Px(pendingTTL).Build()).Error(); err != nil {

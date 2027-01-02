@@ -10,7 +10,8 @@ import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import { usePages } from '../../ui/find'
-import { ask, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { NotNow } from '../../ui/waiting'
 
 type Contact = Schemas['TalkServerContact']

@@ -21,6 +21,8 @@ import (
 type fakeJobs struct {
 	kinds map[string]jobs.Kind
 	queue []fakeJob
+	// before is asked before a job is queued; an error is the scheduler's.
+	before func(ctx context.Context) error
 }
 
 type fakeJob struct {
@@ -34,7 +36,12 @@ func (f *fakeJobs) Register(k jobs.Kind) {
 	}
 	f.kinds[k.Name] = k
 }
-func (f *fakeJobs) Enqueue(_ context.Context, kind, _ string, payload any, _ time.Time) (int64, error) {
+func (f *fakeJobs) Enqueue(ctx context.Context, kind, _ string, payload any, _ time.Time) (int64, error) {
+	if f.before != nil {
+		if err := f.before(ctx); err != nil {
+			return 0, err
+		}
+	}
 	raw, err := json.Marshal(payload)
 	f.queue = append(f.queue, fakeJob{kind, raw})
 	return 1, err

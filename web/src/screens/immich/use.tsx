@@ -66,7 +66,7 @@ export function useOriginals() {
     }
   }
   const actions = (count: number, ids: () => Promise<string[]>): { label: string; icon: IconName; hidden: boolean; run: () => void }[] => {
-    const with_ = (f: (ids: string[]) => void) => () => void ids().then((v) => { if (v.length) f(v) }, () => toast('Immich did not answer'))
+    const with_ = (f: (ids: string[]) => void) => () => void ids().then((v) => { if (v.length) f(v) }, (e) => toast(e instanceof ApiError ? e.message : 'Immich did not answer'))
     return [
       { label: 'Save to Files', icon: 'folderPlus', hidden: count > MOST, run: with_((v) => setOpen({ kind: 'save', ids: v })) },
       { label: 'Send in Talk', icon: 'chat', hidden: !apps.has('talk') || count > MOST_SENT, run: with_((v) => setOpen({ kind: 'talk', ids: v })) },

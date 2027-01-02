@@ -460,33 +460,14 @@ func (s *Service) SetMembers(ctx context.Context, id int64, want []int64) error 
 	return s.Members(ctx, id, add, remove)
 }
 
-// memberOf puts a person in or out of a group through users.SetGroups.
+// memberOf puts a person in or out of a group (users.SetGroupMember: a
+// directory sends its groups' changes side by side).
 func (s *Service) memberOf(ctx context.Context, uid, gid int64, in bool) error {
-	u, err := s.users.Get(ctx, uid)
-	if errors.Is(err, fault.NotFound) || db.NotFound(err) {
+	err := s.users.SetGroupMember(ctx, Actor, uid, gid, in)
+	if errors.Is(err, fault.NotFound) {
 		return ErrInvalid
 	}
-	if err != nil {
-		return err
-	}
-	var gids []int64
-	has := false
-	for _, g := range u.Groups {
-		if g.ID == gid {
-			has = true
-			if !in {
-				continue
-			}
-		}
-		gids = append(gids, g.ID)
-	}
-	if has == in {
-		return nil
-	}
-	if in {
-		gids = append(gids, gid)
-	}
-	return s.users.SetGroups(ctx, Actor, uid, gids)
+	return err
 }
 
 // DeleteGroup deletes one of the directory's groups.

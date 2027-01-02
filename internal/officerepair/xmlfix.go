@@ -2,10 +2,12 @@ package officerepair
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -31,7 +33,8 @@ import (
 // so neither entity expansion nor external entities can happen; the
 // rewriter drops DOCTYPE and other directives outright (office XML has
 // none). Depth is capped (Limits.MaxDepth), and the work is linear in the
-// part's size: every resync moves forward.
+// part's size: every resync moves forward, and what resyncs read again is
+// bounded (maxAgain).
 
 // Namespaces the rewriter knows.
 const (
@@ -123,8 +126,15 @@ type frame struct {
 	remove bool
 }
 
+// maxAgain is how many times a part's size may be read again after broken
+// stretches. Most are found broken within a few bytes, but something
+// opened and never closed (a comment, a CDATA section) is only known to be
+// so at the part's end; a part with more of those than this loses what
+// follows.
+const maxAgain = 16
+
 // fixXML rewrites data leniently; see the top of this file.
-func fixXML(data []byte, opt fixOptions) ([]byte, fixResult, error) {
+func fixXML(ctx context.Context, data []byte, opt fixOptions) ([]byte, fixResult, error) {
 	res := fixResult{removed: map[string]int{}, where: map[string]int{}}
 	data = cleanChars(data)
 	out := bytes.NewBuffer(make([]byte, 0, len(data)+64))
@@ -235,8 +245,11 @@ func fixXML(data []byte, opt fixOptions) ([]byte, fixResult, error) {
 		}
 	}
 
-	pos := int64(0)
+	pos, again := int64(0), int64(0)
 	for pos < int64(len(data)) {
+		if err := ctx.Err(); err != nil {
+			return nil, res, err
+		}
 		dec := xml.NewDecoder(bytes.NewReader(data[pos:]))
 		dec.Strict = false
 		dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
@@ -263,7 +276,11 @@ func fixXML(data []byte, opt fixOptions) ([]byte, fixResult, error) {
 				if next < 0 {
 					pos = int64(len(data))
 				} else {
+					read := pos + dec.InputOffset()
 					pos = from + 1 + int64(next)
+					if again += max(0, read-pos); again > maxAgain*int64(len(data)) {
+						pos = int64(len(data))
+					}
 				}
 				break
 			}
@@ -392,18 +409,28 @@ func fixXML(data []byte, opt fixOptions) ([]byte, fixResult, error) {
 // missing target, the kind of thing that is lost ("" none). A hyperlink
 // keeps its other attributes with the dangling one left out.
 func keepAttrs(attrs []xml.Attr, resolve func(string, string, bool) qname, opt fixOptions, el qname) ([]xml.Attr, string) {
-	// Filtered in place: the decoder gives each token its own slice, and
-	// elements have few attributes, so the repeat check is a scan.
+	// Filtered in place: the decoder gives each token its own slice. Most
+	// elements have few attributes, so the repeat check is a scan; a map
+	// for one with many.
 	kept := attrs[:0]
 	lost := ""
-next:
+	var seen map[xml.Name]bool
+	if len(attrs) > 32 {
+		seen = make(map[xml.Name]bool, len(attrs))
+	}
+	repeated := func(n xml.Name) bool {
+		if seen != nil {
+			was := seen[n]
+			seen[n] = true
+			return was
+		}
+		return slices.ContainsFunc(kept, func(k xml.Attr) bool { return k.Name == n })
+	}
 	for _, a := range attrs {
-		for _, k := range kept {
-			if k.Name == a.Name {
-				// A repeated attribute makes the element unreadable to
-				// strict parsers; the first one stands.
-				continue next
-			}
+		if repeated(a.Name) {
+			// A repeated attribute makes the element unreadable to
+			// strict parsers; the first one stands.
+			continue
 		}
 		q := resolve(a.Name.Space, a.Name.Local, true)
 		if (q.ns == nsRel || q.ns == nsRelStrict) && opt.gone != nil && a.Value != "" && opt.gone(a.Value) {

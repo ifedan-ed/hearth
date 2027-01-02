@@ -84,6 +84,12 @@ team's schedule.
    Every 15 minutes to Once a week.
 4. Select Subscribe.
 
+A warning sign beside a subscription means it could not be read the last
+time. Select it to see why, and the address.
+
+If you share a subscription, the people you share it with see its events
+and that it is a subscription. Only you see its web address.
+
 Subscribed events are read only. To keep your own copy of one, open it
 and select Copy to my calendar.
 
@@ -96,6 +102,10 @@ events Into.
 An import sends nothing: attendees of a meeting you organize are not
 invited, and organizers of a meeting you were invited to get no answer.
 Reminders still ahead ring as usual.
+
+An event from a file or another app can have a repeat rule that Hearth
+cannot follow. Hearth shows it once, at its own start, as an event that
+does not repeat. To make it repeat, open it and choose a Repeat.
 
 To export, select Export in a calendar's Actions. Hearth downloads the
 calendar as one .ics file.
@@ -445,7 +455,8 @@ Hearth link.
 
 Each booking is an event in your calendar with the visitor as an
 attendee. Moving or deleting it in Calendar moves or cancels the
-booking. The visitor gets an update. Each guest you add in Calendar
+booking. The visitor gets an update. Deleting the event once its time
+has passed changes nothing in the booking and sends nothing. Each guest you add in Calendar
 gets a separate invitation with the public page title, time and meeting
 details. The invitation leaves out your event notes, form answers, the
 visitor's phone number and other guests' addresses.
@@ -460,8 +471,9 @@ For Hearth Talk and other meetings arranged by Hearth, selecting End
 meeting on the Hearth page closes the invitation. The booking stays
 on the calendar. Once that invitation ends or expires, the booking
 page explains why Join meeting and Reschedule are unavailable.
-Visitors can still cancel from their confirmation link. To choose a
-new time, cancel the appointment and book again.
+Visitors can still cancel from their confirmation link until the booked
+time has passed. To choose a new time, cancel the appointment and book
+again.
 
 After the invitation closes, Add to calendar downloads the event
 without the meeting link. New booking emails to the visitor explain
@@ -588,7 +600,8 @@ is the number of minutes the meeting lasts, even across a clock change.
 To change your answers, open the link in the same browser and select
 Save answers after making the changes. The poll shows the names of
 people who chose Yes or Maybe. Other visitors cannot see your email
-address on the poll.
+address on the poll. The link does not open while the account of the
+person who made the poll is disabled.
 
 ### Scheduling a time from a poll
 

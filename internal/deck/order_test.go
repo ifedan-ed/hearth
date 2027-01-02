@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -86,5 +87,16 @@ func TestReadsDeckExport(t *testing.T) {
 	}
 	if old.Boards[0].Owner.UID != "ann" || old.Boards[0].Stacks[0].Title != "S" {
 		t.Fatalf("%+v", old)
+	}
+}
+
+// TestFolderName: a board's files go into a folder Files takes, whatever
+// the board is called.
+func TestFolderName(t *testing.T) {
+	for title, want := range map[string]string{"Plans": "Plans", "a/b\\c": "a-b-c", "..": "Board", ".": "Board",
+		strings.Repeat("\u6f22", 100): strings.Repeat("\u6f22", 83)} {
+		if got := folderName(title); got != want {
+			t.Errorf("%q: %q", title, got)
+		}
 	}
 }

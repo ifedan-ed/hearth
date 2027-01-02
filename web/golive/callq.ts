@@ -29,7 +29,12 @@ export async function sample(page: Page) {
             !/Connecting|Reconnecting|Calling|Waiting for|Call ended/i.test(String(row.status))) {
           row.present = Array.from(room.remoteParticipants.values(), (p: any) => p.name).sort()
         }
+        // What arrived from each of the others, from nothing: in a group,
+        // one of them may be silent or without a picture all along.
+        const people: Record<string, { audioBytes: number; energy: number; frames: number }> = {}
+        row.people = people
         for (const p of room.remoteParticipants.values()) {
+          const from = (people[p.identity] ??= { audioBytes: 0, energy: 0, frames: 0 })
           for (const pub of p.trackPublications.values()) {
             const kind = pub.kind as string
             row[`${kind}Subscribed`] = pub.isSubscribed
@@ -45,14 +50,16 @@ export async function sample(page: Page) {
                 row[`${kind}Bytes`] = ((row[`${kind}Bytes`] as number) ?? 0) + (s.bytesReceived ?? 0)
                 row[`${kind}Lost`] = ((row[`${kind}Lost`] as number) ?? 0) + (s.packetsLost ?? 0)
                 if (kind === 'video') {
-                  row.width = s.frameWidth ?? 0
-                  row.height = s.frameHeight ?? 0
-                  row.fps = s.framesPerSecond ?? 0
-                  row.frames = s.framesDecoded ?? 0
+                  // The smallest and slowest of the others' pictures.
+                  row.width = Math.min((row.width as number) ?? Infinity, s.frameWidth ?? 0)
+                  row.height = Math.min((row.height as number) ?? Infinity, s.frameHeight ?? 0)
+                  row.fps = Math.min((row.fps as number) ?? Infinity, s.framesPerSecond ?? 0)
+                  from.frames += s.framesDecoded ?? 0
                 } else {
-                  row.energy = s.totalAudioEnergy ?? 0
-                  row.concealed = s.concealedSamples ?? 0
-                  row.samples = s.totalSamplesReceived ?? 0
+                  from.audioBytes += s.bytesReceived ?? 0
+                  from.energy += s.totalAudioEnergy ?? 0
+                  row.concealed = ((row.concealed as number) ?? 0) + (s.concealedSamples ?? 0)
+                  row.samples = ((row.samples as number) ?? 0) + (s.totalSamplesReceived ?? 0)
                 }
               }
             })
@@ -123,10 +130,12 @@ export async function summary(page: Page, who: string, from: number, to = Infini
     return v[Math.floor(v.length / 2)] ?? 0
   }
   // Sound arrived and played all along: its bytes and energy grew in
-  // each ten-second stretch.
+  // each ten-second stretch, from each of the others.
+  const people = [...new Set(rows.flatMap((r) => Object.keys(r.people ?? {})))]
   const steady = (k: string) => {
-    for (let i = 10; i < rows.length; i += 10) if ((rows[i][k] ?? 0) <= (rows[i - 10][k] ?? 0)) return false
-    return rows.length > 10
+    const of = (i: number, who: string): number => rows[i].people?.[who]?.[k] ?? 0
+    for (let i = 10; i < rows.length; i += 10) if (people.some((who) => of(i, who) <= of(i - 10, who))) return false
+    return rows.length > 10 && people.length > 0
   }
   const samples = delta('samples', 'audioStream').total
   return {

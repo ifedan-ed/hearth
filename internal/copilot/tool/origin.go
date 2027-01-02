@@ -175,18 +175,31 @@ func addressKey(address string) string {
 // address, which carries nothing.
 var addressRe = regexp.MustCompile("(?i)\\bhttps?://[^\\s<>\"'`]+|\\b(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:[:/?][^\\s<>\"'`]*)?")
 
+// closing are the marks that may belong to the sentence around an
+// address rather than to the address.
+const closing = ".,;:!?)]}*_"
+
+// maxClosing is how many closing marks are taken off one at a time. A
+// sentence ends in a few; each reading is a copy of the address, so an
+// address with thousands of them must not give thousands of copies.
+const maxClosing = 8
+
 // addressesIn are the addresses written in text: each as written and,
-// where it ends in punctuation, also with each closing mark taken off
-// in turn, since "(see example.org/a)." and a page whose own address
-// ends in a bracket both occur and every such reading is the person's
-// own words.
+// where it ends in punctuation, also with each of its last closing marks
+// taken off in turn and with all of them off, since "(see
+// example.org/a)." and a page whose own address ends in a bracket both
+// occur and every such reading is the person's own words.
 func addressesIn(text string) []string {
 	var out []string
 	for _, a := range addressRe.FindAllString(text, -1) {
 		out = append(out, a)
-		for a != "" && strings.ContainsRune(".,;:!?)]}*_", rune(a[len(a)-1])) {
+		bare := strings.TrimRight(a, closing)
+		for n := 0; n < maxClosing && len(a) > len(bare); n++ {
 			a = a[:len(a)-1]
 			out = append(out, a)
+		}
+		if len(a) > len(bare) {
+			out = append(out, bare)
 		}
 	}
 	return out

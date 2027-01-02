@@ -74,7 +74,7 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 	ld, err := src.Load(ctx, kind, ref)
 	switch {
 	case errors.Is(err, ErrGone):
-		return s.Forget(ctx, src.Kinds(), []string{ref})
+		return s.Forget(ctx, sameRefs(src, kind), []string{ref})
 	case err != nil:
 		return err
 	}
@@ -83,7 +83,7 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 	} else if ld.Skip == "" && !ld.Picture && !s.Reader.Supported(ld.Name, ld.Doc.Mime) {
 		// Not a document (a zip, a video): no row at all, and none left
 		// from when it was one (renamed from .txt).
-		return s.Forget(ctx, src.Kinds(), []string{ref})
+		return s.Forget(ctx, sameRefs(src, kind), []string{ref})
 	}
 	if ld.Text == nil && ld.Skip == "" && !ld.Picture && !s.streamed(ld) && !s.Reader.Plain(ld.Name, ld.Doc.Mime) && ld.Doc.Size > MaxRead {
 		ld.Skip = reasonTooBig
@@ -132,7 +132,7 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 			// indexed file. Remove its old searchable content. Do not
 			// cache an empty extraction against the bytes, since another
 			// file can have the correct extension.
-			return s.Forget(ctx, src.Kinds(), []string{ref})
+			return s.Forget(ctx, sameRefs(src, kind), []string{ref})
 		} else if err != nil {
 			return err
 		}
@@ -462,6 +462,16 @@ func titleWords(title string) string {
 	return strings.NewReplacer("_", " ", ".", " ", "-", " ").Replace(base) + " " + strings.TrimPrefix(ext, ".")
 }
 
+// sameRefs are the kinds under which a document of this kind may stand in
+// the index: all its source's, as a file moved into a notebook keeps its
+// number and becomes a note, or only its own (OwnRefs).
+func sameRefs(src Source, kind string) []string {
+	if _, ok := src.(OwnRefs); ok {
+		return []string{kind}
+	}
+	return src.Kinds()
+}
+
 // Forget removes documents (gone from their source) and their vectors.
 func (s *Service) Forget(ctx context.Context, kinds, refs []string) error {
 	ids, err := s.q.ForgetIndexDocs(ctx, store.ForgetIndexDocsParams{Kinds: kinds, Refs: refs})
@@ -511,7 +521,7 @@ func (s *Service) forgetPoints(ctx context.Context, ids []int64) error {
 func shortReason(err error) string {
 	msg := err.Error()
 	if len(msg) > 300 {
-		msg = msg[:300]
+		msg = strings.ToValidUTF8(msg[:300], "") // the cut may split a letter
 	}
 	return msg
 }

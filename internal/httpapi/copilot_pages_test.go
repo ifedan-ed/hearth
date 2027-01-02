@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"hearth/internal/audit"
 	"hearth/internal/files"
 	"hearth/internal/htmlpage"
 )
@@ -42,6 +43,16 @@ func TestCopilotPages(t *testing.T) {
 	if pg.header.Get("X-Frame-Options") != "SAMEORIGIN" || !strings.HasPrefix(pg.header.Get("Content-Type"), "text/html") ||
 		!strings.Contains(string(pg.raw), "capital of France") || !strings.HasPrefix(string(pg.raw), "<!doctype html>") {
 		t.Fatalf("page %v %.200s", pg.header, pg.raw)
+	}
+	// In a tab of its own it is still framed, by a document that runs
+	// nothing and whose frame stays at Hearth.
+	tab := must(t, al.do("GET", "/api/v1/copilot/pages/"+key+"?alone=true", nil), 200)
+	if got := tab.header.Get("Content-Security-Policy"); got != htmlpage.AlonePolicy || !strings.Contains(got, "default-src 'none'; frame-src 'self'") {
+		t.Fatalf("policy of the tab %q", got)
+	}
+	if doc := string(tab.raw); strings.Contains(doc, "capital of France") || strings.Contains(doc, "<script") || !strings.Contains(doc, `src="/api/v1/copilot/pages/`+key+`"`) ||
+		!strings.Contains(doc, `sandbox="allow-scripts allow-forms allow-modals"`) || !strings.Contains(doc, "<title>Capitals quiz</title>") {
+		t.Fatalf("the tab: %s", doc)
 	}
 	if dl := must(t, al.do("GET", "/api/v1/copilot/pages/"+key+"?download=true", nil), 200); !strings.Contains(dl.header.Get("Content-Disposition"), "Capitals%20quiz.html") {
 		t.Fatalf("download %v", dl.header)
@@ -103,6 +114,16 @@ func TestCopilotPages(t *testing.T) {
 	al.ask(chat, call("make_page", map[string]any{"title": "x", "html": `<script>fetch("/api/v1/files/list")</script>`}))
 	if got := e.toolResults(chat); !strings.Contains(got, "network requests") {
 		t.Fatalf("refusal: %s", got)
+	}
+	// No room left in her files: the page is shown all the same, and the
+	// model told that it was not saved.
+	if err := e.app.Files.SetUserQuota(ctx, audit.Actor{}, alID, 1); err != nil {
+		t.Fatal(err)
+	}
+	full := stepView(t, al.ask(chat, call("make_page", map[string]any{"title": "Full", "html": "<p>here</p>"})), "make_page")
+	must(t, al.do("GET", "/api/v1/copilot/pages/"+full["key"].(string), nil), 200)
+	if got := e.toolResults(chat); full["path"] != nil || !strings.Contains(got, "could not be saved to their files (Not enough storage space)") {
+		t.Fatalf("with no room left: %v %s", full, got)
 	}
 }
 

@@ -48,8 +48,9 @@ func (f font) ascent() float64 {
 // blockHeight is n lines' height.
 func (f font) blockHeight(n int) float64 { return float64(n) * f.lineHeight() }
 
-// wrap breaks text into lines no wider than w, greedily, at spaces. A word
-// wider than w on its own is returned as tooWide (the first such), and the
+// wrap breaks text into lines no wider than w, greedily, at spaces, and
+// between the characters of a script without them (fonts.BreaksBetween).
+// A word wider than w on its own is returned as tooWide (the first such), and the
 // lines are then not to be used: a poster never breaks a word, and never
 // draws one past its column.
 func wrap(text string, f font, w float64) (lines []string, tooWide string) {
@@ -57,8 +58,23 @@ func wrap(text string, f font, w float64) (lines []string, tooWide string) {
 	space := f.width(" ")
 	var line strings.Builder
 	lineW := 0.0
+	parts, opens := make([]string, 0, len(words)), make([]bool, 0, len(words)) // opens: begins a word
 	for _, word := range words {
-		ww := f.width(word)
+		start, prev := 0, rune(0)
+		for i, r := range word {
+			if i > 0 && fonts.BreaksBetween(prev, r) {
+				parts, opens = append(parts, word[start:i]), append(opens, start == 0)
+				start = i
+			}
+			prev = r
+		}
+		parts, opens = append(parts, word[start:]), append(opens, start == 0)
+	}
+	for i, word := range parts {
+		ww, space := f.width(word), space
+		if !opens[i] {
+			space = 0
+		}
 		if ww > w {
 			return nil, word
 		}
@@ -67,7 +83,9 @@ func wrap(text string, f font, w float64) (lines []string, tooWide string) {
 			line.WriteString(word)
 			lineW = ww
 		case lineW+space+ww <= w:
-			line.WriteByte(' ')
+			if opens[i] {
+				line.WriteByte(' ')
+			}
 			line.WriteString(word)
 			lineW += space + ww
 		default:

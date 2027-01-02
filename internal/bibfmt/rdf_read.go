@@ -55,7 +55,7 @@ func readRDF(in *input, b *builder) error {
 		}
 	}
 	cols := rdfCollections(g)
-	notesUsed := map[*rdfNode]bool{}
+	notes := map[*rdfNode]string{}
 	memos := 0
 	for _, n := range g.order {
 		zt := n.first("z:itemType")
@@ -67,20 +67,21 @@ func readRDF(in *input, b *builder) error {
 			continue
 		}
 		rec := b.next()
-		e := rdfEntry(g, n, zt, notesUsed)
+		e := rdfEntry(g, n, zt, notes)
 		e.Collections = cols[n.id]
 		if err := b.add(rec, e); err != nil {
 			return err
 		}
 	}
-	if standalone := memos - len(notesUsed); standalone > 0 {
+	if standalone := memos - len(notes); standalone > 0 {
 		b.problem(0, "%d notes not attached to any item, skipped", standalone)
 	}
 	return nil
 }
 
-// rdfEntry maps one item resource.
-func rdfEntry(g *rdfGraph, n *rdfNode, zt string, notesUsed map[*rdfNode]bool) Entry {
+// rdfEntry maps one item resource. notes are the notes read so far as
+// Markdown: one that many items name is converted once.
+func rdfEntry(g *rdfGraph, n *rdfNode, zt string, notes map[*rdfNode]string) Entry {
 	var e Entry
 	it := &e.Item
 	it.Type = cslType(zt)
@@ -90,11 +91,13 @@ func rdfEntry(g *rdfGraph, n *rdfNode, zt string, notesUsed map[*rdfNode]bool) E
 	}
 	e.Key = n.first("z:citationKey")
 	for _, p := range n.props {
-		target := g.resolve(p)
+		if p.pred == "z:itemType" || p.pred == "z:citationKey" || p.pred == "dc:relation" {
+			continue
+		}
+		target := g.follow(p)
 		switch {
-		case p.pred == "z:itemType" || p.pred == "z:citationKey" || p.pred == "dc:relation":
 		case rdfCreators[p.pred] != "":
-			rdfNames(g, it, rdfCreators[p.pred], target)
+			rdfNames(g, &e, rdfCreators[p.pred], target)
 		case rdfFields[p.pred] != "" && p.lit != "":
 			v := rdfFields[p.pred]
 			if v == "edition" && (it.Type == "software" || it.Type == "dataset") {
@@ -114,7 +117,10 @@ func rdfEntry(g *rdfGraph, n *rdfNode, zt string, notesUsed map[*rdfNode]bool) E
 		case p.pred == "dc:publisher" && target != nil:
 			setTextOnce(it, "publisher", target.first("foaf:name"))
 			for _, q := range target.props {
-				if adr := g.resolve(q); q.pred == "vcard:adr" && adr != nil {
+				if q.pred != "vcard:adr" {
+					continue
+				}
+				if adr := g.follow(q); adr != nil {
 					setTextOnce(it, "publisher-place", adr.first("vcard:locality"))
 				}
 			}
@@ -125,9 +131,13 @@ func rdfEntry(g *rdfGraph, n *rdfNode, zt string, notesUsed map[*rdfNode]bool) E
 		case p.pred == "bib:presentedAt" && target != nil:
 			setTextOnce(it, "event-title", target.first("dc:title"))
 		case p.pred == "dcterms:isReferencedBy" && target != nil:
-			notesUsed[target] = true
-			if v := target.first("rdf:value"); v != "" {
-				e.Notes = append(e.Notes, noteMarkdown(v))
+			md, ok := notes[target]
+			if !ok {
+				md = g.b.text(0, "a note", noteMarkdown(target.first("rdf:value")))
+				notes[target] = md
+			}
+			if md != "" && g.b.repeat(len(md)) {
+				e.Notes = append(e.Notes, md)
 			}
 		case p.pred == "link:link" && target != nil:
 			if f, ok := rdfFile(g, target); ok {
@@ -143,7 +153,7 @@ func rdfEntry(g *rdfGraph, n *rdfNode, zt string, notesUsed map[*rdfNode]bool) E
 // rdfNames reads a creator list: an rdf:Seq of foaf:Person resources
 // (surname and given name; a surname alone is an organisation, as Zotero
 // writes single-field names).
-func rdfNames(g *rdfGraph, it *csl.Item, v string, seq *rdfNode) {
+func rdfNames(g *rdfGraph, e *Entry, v string, seq *rdfNode) {
 	if seq == nil {
 		return
 	}
@@ -151,7 +161,7 @@ func rdfNames(g *rdfGraph, it *csl.Item, v string, seq *rdfNode) {
 	if seq.typ == "rdf:Seq" || seq.typ == "rdf:Bag" || seq.first("foaf:surname") == "" {
 		people = people[:0]
 		for _, li := range seq.props {
-			if p := g.resolve(li); p != nil {
+			if p := g.follow(li); p != nil {
 				people = append(people, p)
 			}
 		}
@@ -164,11 +174,11 @@ func rdfNames(g *rdfGraph, it *csl.Item, v string, seq *rdfNode) {
 		switch {
 		case fam == "":
 		case given == "":
-			addName(it, v, csl.Name{Literal: fam})
+			addName(e, v, csl.Name{Literal: fam})
 		default:
 			n := csl.Name{Given: given}
 			n.NonDroppingParticle, n.Family = splitParticle(fam)
-			addName(it, v, n)
+			addName(e, v, n)
 		}
 	}
 }
@@ -241,7 +251,7 @@ func rdfContainer(g *rdfGraph, it *csl.Item, c *rdfNode, depth int) {
 				rdfIdentifier(it, p.lit, nil)
 			}
 		case "dcterms:isPartOf":
-			if s := g.resolve(p); s != nil && s != c {
+			if s := g.follow(p); s != nil && s != c {
 				rdfContainer(g, it, s, depth+1)
 			}
 		}
@@ -277,7 +287,7 @@ func rdfFile(g *rdfGraph, a *rdfNode) (File, bool) {
 				}
 			}
 		case "dc:identifier":
-			if t := g.resolve(p); t != nil {
+			if t := g.follow(p); t != nil {
 				f.URL = t.first("rdf:value")
 			}
 		}
@@ -296,7 +306,9 @@ func rdfCollections(g *rdfGraph) map[string][][]string {
 			collections = append(collections, n)
 		}
 	}
+	title := make(map[*rdfNode]string, len(collections))
 	for _, c := range collections {
+		title[c] = c.first("dc:title")
 		for _, p := range c.props {
 			if child := g.resolve(p); p.pred == "dcterms:hasPart" && child != nil && child.typ == "z:Collection" {
 				parent[child] = c
@@ -308,12 +320,17 @@ func rdfCollections(g *rdfGraph) map[string][][]string {
 		seen := map[*rdfNode]bool{}
 		for ; c != nil && !seen[c] && len(names) < maxXMLDepth; c = parent[c] {
 			seen[c] = true
-			names = append([]string{c.first("dc:title")}, names...)
+			names = append([]string{title[c]}, names...)
 		}
 		return names
 	}
 	out := map[string][][]string{}
 	for _, c := range sortedNodes(collections) {
+		path := pathOf(c)
+		size := 0
+		for _, name := range path {
+			size += 16 + len(name)
+		}
 		for _, p := range c.props {
 			child := g.resolve(p)
 			id := p.ref
@@ -323,8 +340,8 @@ func rdfCollections(g *rdfGraph) map[string][][]string {
 				}
 				id = child.id
 			}
-			if p.pred == "dcterms:hasPart" && id != "" {
-				out[id] = append(out[id], pathOf(c))
+			if p.pred == "dcterms:hasPart" && id != "" && g.b.repeat(size) {
+				out[id] = append(out[id], path)
 			}
 		}
 	}

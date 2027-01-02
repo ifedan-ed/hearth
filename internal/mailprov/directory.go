@@ -144,11 +144,11 @@ func (c *Client) listing(ctx context.Context, filter map[string]any) ([]DirAccou
 	return out, nil
 }
 
-// Exists says which of these account ids the server holds, asked by id
+// Exists gives those of these accounts that the server holds, asked by id
 // (never through a listing): how the reconcile makes sure a mailbox it
 // did not see listed is really gone.
-func (c *Client) Exists(ctx context.Context, ids []string) (map[string]bool, error) {
-	out := make(map[string]bool, len(ids))
+func (c *Client) Exists(ctx context.Context, ids []string) (map[string]*DirAccount, error) {
+	out := make(map[string]*DirAccount, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -161,20 +161,18 @@ func (c *Client) Exists(ctx context.Context, ids []string) (map[string]bool, err
 	for i := 0; i < len(ids); i += page {
 		part := ids[i:min(i+page, len(ids))]
 		var g struct {
-			List []struct {
-				ID string `json:"id"`
-			} `json:"list"`
-			NotFound []string `json:"notFound"`
+			List     []DirAccount `json:"list"`
+			NotFound []string     `json:"notFound"`
 		}
-		if err := c.Call(ctx, "x:Account/get", map[string]any{"ids": part, "properties": []string{"name"}}, &g); err != nil {
+		if err := c.Call(ctx, "x:Account/get", map[string]any{"ids": part, "properties": dirProps}, &g); err != nil {
 			return nil, err
 		}
 		// Each id must be answered one way or the other.
 		if len(g.List)+len(g.NotFound) != len(part) {
 			return nil, fmt.Errorf("%w: %d ids asked, %d answered", ErrIncomplete, len(part), len(g.List)+len(g.NotFound))
 		}
-		for _, a := range g.List {
-			out[a.ID] = true
+		for i := range g.List {
+			out[g.List[i].ID] = &g.List[i]
 		}
 	}
 	return out, nil

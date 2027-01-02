@@ -58,7 +58,7 @@ function Home() {
               <Link className="tables-item" href={tableHref(t.id)}>
                 <span className="tables-icon" aria-hidden><Icon name="table" /></span>
                 <span className="tables-name">{t.title}</span>
-                <span className="tables-meta muted">{t.level === 'full' ? '' : 'Shared · '}{new Intl.NumberFormat().format(t.rows)} rows</span>
+                <span className="tables-meta muted">{t.level === 'full' ? '' : 'Shared · '}{new Intl.NumberFormat().format(t.rows)} {t.rows === 1 ? 'row' : 'rows'}</span>
                 <span className="tables-meta muted">{when.format(new Date(t.modifiedAt))}</span>
               </Link>
             </li>

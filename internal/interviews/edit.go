@@ -72,11 +72,13 @@ func (s *Service) change(ctx context.Context, owner, id int64, fn func(q *store.
 }
 
 // follow brings the calls made so far after the timetable: those without a
-// place and those finished end, the others are open until their new time.
+// place and those finished end, the others are open until their new time. The
+// change is stored, so this is done also when the page was closed.
 func (s *Service) follow(ctx context.Context, w whole, before, still []store.InterviewMeetingsRow) {
 	if s.d.Calls == nil {
 		return
 	}
+	ctx = context.WithoutCancel(ctx)
 	for _, m := range before {
 		if !slices.Contains(still, m) {
 			if err := s.d.Calls.EndMeetingOf(ctx, w.day.OwnerID, m.Token); err != nil {

@@ -105,6 +105,9 @@ type cleaner struct {
 	// it is <style>.
 	stack  []frame
 	rooted bool
+	// css gathers the open <style>'s text: a comment or CDATA section in
+	// it splits the text, and only the whole can be checked.
+	css strings.Builder
 }
 
 type frame struct {
@@ -178,6 +181,11 @@ func (c *cleaner) start(t xml.StartElement) error {
 		}
 		c.rooted = true
 	}
+	if len(c.stack) > 0 && c.stack[len(c.stack)-1].style {
+		c.drop("element in a style")
+		c.skip = 1
+		return nil
+	}
 	name := t.Name.Local
 	foreign := t.Name.Space != "" && t.Name.Space != "svg"
 	switch {
@@ -221,6 +229,14 @@ func (c *cleaner) end() {
 	}
 	f := c.stack[len(c.stack)-1]
 	c.stack = c.stack[:len(c.stack)-1]
+	if f.style {
+		if css, ok := cleanCSS(c.css.String()); ok {
+			_ = xml.EscapeText(&c.buf, []byte(css))
+		} else {
+			c.drop("unsafe style")
+		}
+		c.css.Reset()
+	}
 	if f.written {
 		c.buf.WriteString("</" + f.name + ">")
 	}
@@ -230,16 +246,11 @@ func (c *cleaner) text(t xml.CharData) {
 	if c.skip > 0 || len(c.stack) == 0 {
 		return
 	}
-	s := string(t)
 	if c.stack[len(c.stack)-1].style {
-		css, ok := cleanCSS(s)
-		if !ok {
-			c.drop("unsafe style")
-			return
-		}
-		s = css
+		c.css.Write(t)
+		return
 	}
-	_ = xml.EscapeText(&c.buf, []byte(s))
+	_ = xml.EscapeText(&c.buf, t)
 }
 
 // attr writes one attribute if it is allowed and its value is safe.
@@ -325,10 +336,12 @@ func lowerCompact(v string) string {
 }
 
 // safeValue refuses a value that names a script address or refers to
-// anything outside the file through url().
+// anything outside the file: through url(), the other functions that
+// fetch, or any of them spelled with a CSS escape.
 func safeValue(v string) bool {
 	l := lowerCompact(v)
-	if strings.Contains(l, "javascript:") || strings.Contains(l, "vbscript:") || strings.Contains(l, "data:text") {
+	if strings.Contains(l, "javascript:") || strings.Contains(l, "vbscript:") || strings.Contains(l, "data:text") ||
+		strings.Contains(l, "image-set(") || strings.Contains(l, "src(") || strings.Contains(l, `\`) && strings.Contains(l, "(") {
 		return false
 	}
 	return urlsLocal(l)
@@ -342,7 +355,7 @@ func urlsLocal(l string) bool {
 		if i < 0 {
 			return true
 		}
-		inner := strings.Trim(l[i+4:], `"'`)
+		inner := strings.TrimLeft(l[i+4:], `"'`)
 		if !strings.HasPrefix(inner, "#") {
 			return false
 		}
@@ -357,19 +370,21 @@ var cssDenied = []string{"@import", "@font-face", "image-set(", "src(", "express
 
 // cleanCSS returns CSS without comments if it is safe, or false.
 func cleanCSS(css string) (string, bool) {
-	// Comments go first, so they cannot hide a denied word.
-	for {
-		i := strings.Index(css, "/*")
-		if i < 0 {
+	// Comments go first, so they cannot hide a denied word. One pass: a
+	// file may hold millions of them.
+	var b strings.Builder
+	for rest := css; ; {
+		before, after, found := strings.Cut(rest, "/*")
+		b.WriteString(before)
+		if !found {
 			break
 		}
-		j := strings.Index(css[i+2:], "*/")
-		if j < 0 {
-			css = css[:i]
+		if _, rest, found = strings.Cut(after, "*/"); !found {
 			break
 		}
-		css = css[:i] + " " + css[i+2+j+2:]
+		b.WriteByte(' ')
 	}
+	css = b.String()
 	l := lowerCompact(css)
 	for _, d := range cssDenied {
 		if strings.Contains(l, strings.ReplaceAll(d, " ", "")) {

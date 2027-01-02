@@ -13,7 +13,16 @@
 import init, * as core from './pkg/hearth_crypt_wasm.js'
 import wasmUrl from './pkg/hearth_crypt_wasm_bg.wasm?url'
 
-const ready = init({ module_or_path: wasmUrl })
+// The core, asked for again by the next call when it could not be loaded.
+let failed = false
+const load = () => {
+  failed = false
+  return init({ module_or_path: wasmUrl }).catch(() => {
+    failed = true
+    throw new Error('The encryption part of Hearth could not be loaded')
+  })
+}
+let ready = load()
 
 // New files: 1 MiB chunks (docs/encryption.md). The file is read in
 // groups of GROUP chunks (one read of a Blob crosses to the browser
@@ -43,13 +52,16 @@ function remember(pub: Uint8Array, priv: Uint8Array) {
 }
 
 const calls = {
-  // Makes new keys under a passphrase and unlocks them.
+  // Fails when the core is not there: what a later refusal means is then
+  // the core's own.
+  async ready() {
+    await ready
+  },
+  // Makes new keys under a passphrase. They are not this worker's until
+  // the server has them and they are unlocked.
   async create(a: { passphrase: string }): Promise<Created> {
     await ready
-    const c = JSON.parse(core.accountCreate(a.passphrase)) as Created
-    const pub = b64(c.public)
-    remember(pub, core.accountUnlock(pub, b64(c.sealedPrivate), b64(c.passWrap), a.passphrase))
-    return c
+    return JSON.parse(core.accountCreate(a.passphrase)) as Created
   },
   async unlock(a: Omit<Account, 'recoveryWrap'> & { passphrase: string }) {
     await ready
@@ -306,6 +318,7 @@ export type Calls = typeof calls
 
 self.onmessage = async (e: MessageEvent<{ id: number; name: keyof Calls; args: never }>) => {
   const { id, name, args } = e.data
+  if (failed) ready = load()
   try {
     const value = await (calls[name] as (a: unknown) => Promise<unknown>)(args)
     self.postMessage({ id, ok: true, value })

@@ -105,7 +105,7 @@ func (q *Queries) MailIndexBackfillDone(ctx context.Context, accountID int64) er
 }
 
 const mailIndexBackfillPage = `-- name: MailIndexBackfillPage :exec
-UPDATE mail_index_accounts SET anchor = $2, total = $3, last_sync_at = now(), last_error = '' WHERE account_id = $1
+UPDATE mail_index_accounts SET anchor = $2, total = CASE WHEN total = 0 THEN $3 ELSE total END, last_sync_at = now(), last_error = '' WHERE account_id = $1
 `
 
 type MailIndexBackfillPageParams struct {
@@ -114,6 +114,8 @@ type MailIndexBackfillPageParams struct {
 	Total     int32
 }
 
+// The total is the first page's: what arrives during the pass is added with
+// the changes after it.
 func (q *Queries) MailIndexBackfillPage(ctx context.Context, arg MailIndexBackfillPageParams) error {
 	_, err := q.db.Exec(ctx, mailIndexBackfillPage, arg.AccountID, arg.Anchor, arg.Total)
 	return err

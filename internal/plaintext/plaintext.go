@@ -6,6 +6,7 @@ package plaintext
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -38,7 +39,7 @@ func Of(t string) string {
 	var kept []string
 	keep := func(s string) string {
 		kept = append(kept, s)
-		return held
+		return held(len(kept) - 1)
 	}
 	var lines []string
 	fence := ""
@@ -55,17 +56,16 @@ func Of(t string) string {
 			lines = append(lines, plainLine(l, keep))
 		}
 	}
-	// Each kept piece goes back where its stand-in is, in order.
-	var b strings.Builder
-	for _, r := range strings.Join(lines, " ") {
-		if r == heldRune && len(kept) > 0 {
-			b.WriteString(kept[0])
-			kept = kept[1:]
-		} else {
-			b.WriteRune(r)
+	// Each kept piece goes back where its stand-in is, by its number: one
+	// in a link's address went with it. An unknown one stays as typed.
+	back := reHeld.ReplaceAllStringFunc(strings.Join(lines, " "), func(h string) string {
+		n, err := strconv.Atoi(reHeld.FindStringSubmatch(h)[1])
+		if err != nil || n >= len(kept) {
+			return h
 		}
-	}
-	return strings.Join(strings.Fields(b.String()), " ")
+		return kept[n]
+	})
+	return strings.Join(strings.Fields(back), " ")
 }
 
 // Line is Of for a history that quotes a comment: a text of marks alone
@@ -78,13 +78,12 @@ func Line(t string) string {
 }
 
 // held stands for an escaped character or a piece of code while the
-// marks around it are taken away (a private-use character).
-const (
-	heldRune = ''
-	held     = string(heldRune)
-)
+// marks around it are taken away: its number between two private-use
+// characters.
+func held(n int) string { return "\ue000" + strconv.Itoa(n) + "\ue001" }
 
 var (
+	reHeld  = regexp.MustCompile(`\x{e000}(\d+)\x{e001}`)
 	reFence = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 	// A rule, or a table's line under its head.
 	reRule = regexp.MustCompile(`^[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*)$`)

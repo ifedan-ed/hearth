@@ -108,6 +108,11 @@ func (s *Service) renew(ctx context.Context, a MailAccount, refused string) (Sec
 		return Secret{}, err
 	}
 	defer unlock()
+	// Gone through with though the request is given up: the server may have
+	// ended the old refresh token before the new one is stored. Shorter
+	// than the lock.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancel()
 	sec, err := s.secretOf(ctx, a.ID)
 	if err != nil {
 		return Secret{}, err

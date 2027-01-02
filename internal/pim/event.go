@@ -158,10 +158,19 @@ func text(c *ical.Component, name string) string {
 	if p == nil {
 		return ""
 	}
-	if v, err := p.Text(); err == nil {
-		return v
+	return TextOf(p)
+}
+
+var unescaper = strings.NewReplacer(`\\`, `\`, `\;`, ";", `\,`, ",", `\n`, "\n", `\N`, "\n")
+
+// TextOf is the text of a property with one value. A comma belongs to it
+// even where a program did not escape it: go-ical's Text reads a list and
+// gives what stands before the first bare comma.
+func TextOf(p *ical.Prop) string {
+	if _, err := p.Text(); err != nil {
+		return p.Value
 	}
-	return p.Value
+	return unescaper.Replace(p.Value)
 }
 
 func setText(c *ical.Component, name, v string) {
@@ -298,6 +307,7 @@ func ReadEvent(o Object, coll Collection, rid string) (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
+	obj.dropUnfollowed()
 	var e Event
 	switch {
 	case rid == "":

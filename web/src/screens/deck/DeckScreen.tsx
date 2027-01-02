@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { ApiError } from '../../api/client'
-import { on } from '../../lib/events'
+import { on, onCatchUp } from '../../lib/events'
 import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { useSeen } from '../../lib/seen'
@@ -63,7 +63,8 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
         t = setTimeout(() => void load(), 150)
       }
     })
-    return () => { off(); clearTimeout(t) }
+    const back = onCatchUp(() => void load())
+    return () => { off(); back(); clearTimeout(t) }
   }, [load])
 
   // /deck/new-card opens its dialog here.

@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"net/mail"
+	"strings"
 	"testing"
 	"time"
+
+	"hearth/internal/files"
+	hmail "hearth/internal/mail"
 )
 
 // A date field gets the day where the signer is, and UTC's when the page
@@ -109,5 +114,58 @@ func TestSignFieldChecks(t *testing.T) {
 	}
 	if err := brokenEarlier(before, map[string]sigField{"Old": kept["Old"]}); err != ErrFieldLocked {
 		t.Errorf("the earlier signature gone: %v", err)
+	}
+}
+
+// A copy's file name is one Files takes whatever the request is called,
+// with a number after it too.
+func TestCopyName(t *testing.T) {
+	const suffix = " (signing certificate).pdf"
+	for name, want := range map[string]string{
+		"Lease": "Lease" + suffix, "Team/Lease 2026\\27\n": "Team-Lease 2026-27-" + suffix,
+	} {
+		if got := copyName(name, suffix); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+	got := copyName(strings.Repeat("ж", 125), suffix)
+	if !files.ValidName(strings.TrimSuffix(got, ".pdf")+" 999.pdf") || !strings.HasSuffix(got, "ж"+suffix) {
+		t.Errorf("a long name: %d bytes, %q", len(got), got)
+	}
+}
+
+// The copies mailed have names a mail takes, whatever the request is called.
+func TestMailedName(t *testing.T) {
+	const suffix = " (signed).pdf"
+	for name, want := range map[string]string{`Lease for "The Barn"`: "Lease for 'The Barn'" + suffix, "a\\b\nc": "a-b-c" + suffix} {
+		got := mailedName(name, suffix)
+		if got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+		if _, err := hmail.Compose(mail.Address{Address: "hearth@example.org"}, &mail.Address{Address: "ann@example.org"},
+			hmail.Message{Subject: "Completed", Text: "x", Attachments: []hmail.Attachment{{Name: got, Type: "application/pdf"}}}); err != nil {
+			t.Errorf("%q: %v", got, err)
+		}
+	}
+}
+
+// An address is partly hidden by characters, not bytes.
+func TestMaskEmail(t *testing.T) {
+	for a, want := range map[string]string{"jane@example.org": "j***@example.org", "é@example.org": "é***@example.org", "@x": "@x"} {
+		if got := maskEmail(a); got != want {
+			t.Errorf("%q: %q, want %q", a, got, want)
+		}
+	}
+}
+
+// Numbers no file has, stated as a signature's place, are no signature.
+func TestLastTimestampOddRanges(t *testing.T) {
+	for _, r := range []string{
+		"9223372036854775807 9223372036854775807 40 1", "9223372036854775807 0 40 1", "9223372036854775806 0 40 1",
+		"99999999999999999999 99999999999999999999 40 1", "0 40 41 1", "0 1 9223372036854775807 1", "0 0 0 0",
+	} {
+		if ts, err := lastTimestamp([]byte("%PDF-1.7 /ByteRange [" + r + "]" + strings.Repeat(" ", 60))); ts != nil || err == nil {
+			t.Errorf("%s: %v, %v", r, ts, err)
+		}
 	}
 }

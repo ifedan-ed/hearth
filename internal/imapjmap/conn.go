@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -61,6 +62,7 @@ func New(cfg Config, blobs BlobStore) (*Conn, error) {
 type link struct {
 	c        *imapclient.Client
 	raw      net.Conn
+	guard    *guard
 	caps     imap.CapSet
 	selected string
 	used     time.Time
@@ -74,8 +76,13 @@ func (c *Conn) dialIMAP(ctx context.Context, handler *imapclient.UnilateralDataH
 	if err != nil {
 		return nil, fmt.Errorf("the IMAP server is not reachable: %w", err)
 	}
-	_ = raw.SetDeadline(time.Now().Add(c.cfg.Timeout))
-	opts := &imapclient.Options{UnilateralDataHandler: handler, TLSConfig: c.cfg.tlsFor(s.Host)}
+	// Closing the socket, not a deadline on it: the IMAP library takes the
+	// deadline away after every answer.
+	late := time.AfterFunc(c.cfg.Timeout, func() { _ = raw.Close() })
+	defer late.Stop()
+	defer context.AfterFunc(ctx, func() { _ = raw.Close() })()
+	g := &guard{}
+	opts := &imapclient.Options{UnilateralDataHandler: handler, TLSConfig: c.cfg.tlsFor(s.Host), DebugWriter: g}
 	var cl *imapclient.Client
 	switch s.Security {
 	case TLS:
@@ -101,8 +108,7 @@ func (c *Conn) dialIMAP(ctx context.Context, handler *imapclient.UnilateralDataH
 	if caps.Has(imap.CapCondStore) && caps.Has(imap.CapEnable) {
 		_, _ = cl.Enable(imap.CapCondStore).Wait()
 	}
-	_ = raw.SetDeadline(time.Time{})
-	return &link{c: cl, raw: raw, caps: caps, used: time.Now()}, nil
+	return &link{c: cl, raw: raw, guard: g, caps: caps, used: time.Now()}, nil
 }
 
 // signIn logs in with the password, or XOAUTH2 with a token (renewed and
@@ -110,21 +116,43 @@ func (c *Conn) dialIMAP(ctx context.Context, handler *imapclient.UnilateralDataH
 func (c *Conn) signIn(ctx context.Context, cl *imapclient.Client) error {
 	a := c.cfg.IMAP.Auth
 	if a.Token == nil {
-		if err := cl.Login(a.Username, a.Password).Wait(); err != nil {
-			return fmt.Errorf("%w: %v", jmap.ErrUnauthorized, err)
-		}
-		return nil
+		return signInError(cl.Login(a.Username, a.Password).Wait())
 	}
+	var refusal error
 	for attempt := 0; attempt < 2; attempt++ {
 		tok, err := a.Token(ctx, attempt > 0)
 		if err != nil {
 			return err
 		}
-		if err := cl.Authenticate(xoauth2(a.Username, tok)); err == nil {
-			return nil
+		refusal = signInError(cl.Authenticate(xoauth2(a.Username, tok)))
+		if !errors.Is(refusal, jmap.ErrUnauthorized) {
+			return refusal
 		}
 	}
-	return jmap.ErrUnauthorized
+	return refusal
+}
+
+// signInError is ErrUnauthorized only when the server refused what it was
+// given: that stops the mailbox until the person signs in again. A lost
+// connection or a server that is too busy just now passes by itself.
+func signInError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var no *imap.Error
+	refused := errors.As(err, &no) && no.Type != imap.StatusResponseTypeBye &&
+		// Gmail says it in words only.
+		!strings.Contains(strings.ToLower(no.Text), "too many simultaneous connections")
+	if refused {
+		switch no.Code {
+		case imap.ResponseCodeUnavailable, imap.ResponseCodeLimit, imap.ResponseCodeInUse, imap.ResponseCodeServerBug, imap.ResponseCodeContactAdmin:
+			refused = false
+		}
+	}
+	if refused {
+		return fmt.Errorf("%w: %v", jmap.ErrUnauthorized, err)
+	}
+	return fmt.Errorf("the IMAP server could not sign in just now: %w", err)
 }
 
 // xoauth2 is Google's and Microsoft's SASL mechanism for OAuth tokens.
@@ -155,8 +183,9 @@ func (c *Conn) withIMAP(ctx context.Context, fn func(*link) error) error {
 		}
 	}
 	if c.cmd != nil && time.Since(c.cmd.used) > 30*time.Second {
-		_ = c.cmd.raw.SetDeadline(time.Now().Add(10 * time.Second))
-		if err := c.cmd.c.Noop().Wait(); err != nil {
+		raw := c.cmd.raw
+		late := time.AfterFunc(10*time.Second, func() { _ = raw.Close() })
+		if err := c.cmd.c.Noop().Wait(); err != nil || !late.Stop() {
 			c.dropCmd()
 		}
 	}
@@ -168,12 +197,13 @@ func (c *Conn) withIMAP(ctx context.Context, fn func(*link) error) error {
 		c.cmd = l
 	}
 	l := c.cmd
+	l.guard.reset()
 	_ = l.raw.SetDeadline(time.Now().Add(c.cfg.Timeout))
-	stop := context.AfterFunc(ctx, func() { _ = l.raw.SetDeadline(time.Now()) })
+	stop := context.AfterFunc(ctx, func() { _ = l.raw.Close() })
 	err := fn(l)
-	stop()
+	cut := !stop()
 	l.used = time.Now()
-	if err != nil && isConnError(err) {
+	if cut || err != nil && isConnError(err) {
 		c.dropCmd()
 	} else {
 		_ = l.raw.SetDeadline(time.Time{})

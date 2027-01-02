@@ -18,8 +18,8 @@ import { on } from '../../lib/events'
 import { whenIdle } from '../../lib/idle'
 import { Icon } from '../../ui/icons'
 import { IconButton, Loading } from '../../ui/ui'
-import { followInk, readInk, type Ink } from './ink'
-import { InkPaths, inkKit } from './inkpaths'
+import { NotNow } from '../../ui/waiting'
+import type { Ink } from './ink'
 import { fileURL, resolvePath } from './napi'
 import type { PageCtx } from './extensions'
 import type { Drawing, EditorProps, Start } from './ink/InkEditor'
@@ -28,10 +28,16 @@ import './ink.css'
 
 const base = (p: string) => p.split('/').pop() ?? p
 
-// The ink editor's chunk, fetched once for every drawing on the page.
+// What reads and draws strokes (inkpaths.tsx) is fetched with the first
+// drawing shown: most pages have none.
+let kit: typeof import('./inkpaths') | null = null
+const loadKit = async () => (kit ??= await import('./inkpaths'))
+
+// The ink editor's chunk, fetched once for every drawing on the page,
+// with its panel, so a lost connection does not miss it.
 let editorChunk: Promise<ComponentType<EditorProps>> | null = null
 let loadedEditor: ComponentType<EditorProps> | null = null
-const loadEditor = () => (editorChunk ??= import('./ink/InkEditor').then((m) => (loadedEditor = m.default)))
+const loadEditor = () => (editorChunk ??= Promise.all([import('./ink/InkEditor'), import('./ink/InkStyle')]).then(([m]) => (loadedEditor = m.default)))
 
 // Each open page owns its drawing sessions. A block can be replaced
 // without losing its press, strokes or undo steps. Reopening the page
@@ -40,8 +46,10 @@ export function InkView({ node, extension, deleteNode, selected }: NodeViewProps
   const ctx = extension.options.ctx as PageCtx
   const path = resolvePath(ctx.path, String(node.attrs.src ?? ''))
   const drawings = ctx.drawings ??= new Map<string, Drawing>()
-  let slot = drawings.get(path)
-  if (!slot) drawings.set(path, slot = {})
+  // (By its address in the page, which stays when the notebook is renamed.)
+  const src = String(node.attrs.src)
+  let slot = drawings.get(src)
+  if (!slot) drawings.set(src, slot = {})
   return <DrawingView key={path} path={path} slot={slot} ctx={ctx} selected={selected} deleteNode={deleteNode} />
 }
 
@@ -57,13 +65,27 @@ function DrawingView({ path, slot, ctx, selected, deleteNode }: Pick<NodeViewPro
     editor()
   }
 
-  const load = useCallback(() => { void readInk(path).then(setInk) }, [path])
-  useEffect(() => { if (!slot.edit) load() }, [slot, load])
+  const [failed, setFailed] = useState(false)
+  // A drawing already shown stays when a later read fails.
+  const load = useCallback(async () => {
+    const read = await loadKit().then((k) => k.inkKit.readInk(path), () => null)
+    setFailed(!read)
+    if (read) setInk(read)
+  }, [path])
+  useEffect(() => { if (!slot.edit) void load() }, [slot, load])
+  const shown = !!ink
   // Someone else's save of this block, before the editor took over: draw
   // their strokes too (the editor merges them itself).
   useEffect(() => {
-    if (!ctx.canEdit || !Editor) return followInk(path, load)
-  }, [path, load, Editor, ctx.canEdit])
+    if (ctx.canEdit && Editor && shown) return
+    let gone = false
+    let off: (() => void) | undefined
+    void loadKit().then((k) => { if (!gone) off = k.inkKit.followInk(path, () => void load()) }, () => {})
+    return () => {
+      gone = true
+      off?.()
+    }
+  }, [path, load, Editor, ctx.canEdit, shown])
   const editor = useCallback(() => { void loadEditor().then((E) => setEditor(() => E)) }, [])
   // Ready the editor while the page is idle, on pages that can be edited;
   // at once when a press is waiting for it.
@@ -101,10 +123,10 @@ function DrawingView({ path, slot, ctx, selected, deleteNode }: Pick<NodeViewPro
     begin({ pen })
   }
 
-  if (ctx.canEdit && Editor && ink) {
+  if (ctx.canEdit && Editor && ink && kit) {
     return (
       <NodeViewWrapper className={`note-ink${selected ? ' selected' : ''}`} data-ink="" contentEditable={false}>
-        <Editor kit={inkKit} path={path} initial={ink} slot={slot} onRemove={() => deleteNode()} />
+        <Editor kit={kit.inkKit} path={path} initial={ink} slot={slot} onRemove={() => deleteNode()} />
       </NodeViewWrapper>
     )
   }
@@ -124,12 +146,12 @@ function DrawingView({ path, slot, ctx, selected, deleteNode }: Pick<NodeViewPro
         )}
         {/* Drawn at its natural size, smaller only when the column is
             narrower (ink.ts, "Coordinates"). */}
-        <svg className="ink-canvas" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMinYMin meet" role="img" aria-label="Ink drawing"
+        {failed && !ink ? <NotNow retry={load} /> : <svg className="ink-canvas" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMinYMin meet" role="img" aria-label="Ink drawing"
           style={{ maxWidth: w }} data-strokes={ink?.strokes.length ?? 0} onPointerDown={down}>
           <rect width={w} height={h} fill="transparent" />
-          {ink && <InkPaths strokes={ink.strokes} />}
-        </svg>
-        {!ink && <div className="ink-loading"><Loading /></div>}
+          {ink && kit && <kit.InkPaths strokes={ink.strokes} />}
+        </svg>}
+        {!ink && !failed && <div className="ink-loading"><Loading /></div>}
       </div>
     </NodeViewWrapper>
   )

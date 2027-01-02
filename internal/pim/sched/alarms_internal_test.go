@@ -187,3 +187,25 @@ END:VEVENT`
 		t.Fatalf("%+v", hits)
 	}
 }
+
+// An event whose rule is not followed reminds once, at its own start, as
+// the calendar shows it.
+func TestAlarmOfUnfollowedRule(t *testing.T) {
+	body := `
+BEGIN:VEVENT
+UID:a
+DTSTART:20270104T040000Z
+RRULE:FREQ=HOURLY;INTERVAL=24;BYHOUR=5
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT10M
+END:VALARM
+END:VEVENT`
+	hits := nextAlarms(calText(body), time.UTC, at("2027-01-01 00:00"))
+	if len(hits) != 1 || !hits[0].Fire.Equal(at("2027-01-04 03:50")) {
+		t.Fatalf("%+v", hits)
+	}
+	if hits = nextAlarms(calText(body), time.UTC, at("2027-01-04 04:00")); len(hits) != 0 {
+		t.Fatalf("again: %+v", hits)
+	}
+}

@@ -404,12 +404,16 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	if a.State != "pending" || a.RunID == nil {
 		return ErrNoAction
 	}
-	r, err := s.q.ResumeCopilotRun(ctx, store.ResumeCopilotRunParams{BusyUntil: new(s.now().Add(holdFor)), Run: *a.RunID, ID: chatID, UserID: p.ID})
+	r, err := s.q.ResumeCopilotRun(ctx, store.ResumeCopilotRunParams{BusyUntil: new(s.now().Add(holdFor)), Run: *a.RunID, ID: chatID, UserID: p.ID, Action: a.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		if _, err := s.chatOf(ctx, p.ID, chatID); err != nil {
+		chat, err := s.chatOf(ctx, p.ID, chatID)
+		if err != nil {
 			return err
 		}
-		return ErrBusy
+		if chat.BusyUntil != nil && chat.BusyUntil.After(s.now()) {
+			return ErrBusy
+		}
+		return ErrNoAction // decided meanwhile, in another tab
 	}
 	if err != nil {
 		return err
@@ -422,7 +426,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 		return err
 	}
 	tn := cfg.turn(p, chat.ID)
-	tn.run, tn.prompt, tn.model = run.ID, run.PromptID, llm.ModelInfo{Name: run.Model}
+	tn.run, tn.prompt, tn.model = run.ID, run.PromptID, llm.ModelInfo{Name: cfg.goingOn(run.Model)}
 	info := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &info})
 	cites, err := s.loadCitations(ctx, chat.ID, func(src ChatSource) { emit(TurnEvent{Type: "source", Source: &src}) })
@@ -431,7 +435,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	}
 	state, text, note, link := "declined", "The person declined; nothing was done.", "declined", ""
 	if yes {
-		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cfg.keep, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, chatPages{s: s, chat: chat.ID, user: p.ID}, a)
+		state, text, note, link, err = s.runAction(ctx, p, tn.model.Name, cfg.lim, cfg.tools, cfg.keep, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, chatPages{s: s, chat: chat.ID, user: p.ID}, a)
 		if err != nil {
 			return err
 		}

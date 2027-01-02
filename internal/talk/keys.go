@@ -201,7 +201,11 @@ func (s *Service) identities(ctx context.Context, uid int64) ([]Identity, error)
 
 // SetSwitches changes the person's Talk settings. Requiring two-factor
 // needs an account that has one, and a session that used it (so nobody
-// locks this very session out by mistake).
+// locks this very session out by mistake). No longer requiring it needs
+// such a session too while the sealed copy is kept, or a password alone
+// could drop the requirement and then take the key. A sign-in through the
+// organisation may always: where its provider's second step is not
+// counted, the person has no sign-in that passes.
 func (s *Service) SetSwitches(ctx context.Context, p Person, sw Switches) (Me, error) {
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		a, err := q.TalkAccount(ctx, p.ID)
@@ -219,6 +223,9 @@ func (s *Service) SetSwitches(ctx context.Context, p Person, sw Switches) (Me, e
 			if !has || !p.SecondFactor {
 				return ErrNeedsTwo
 			}
+		}
+		if !sw.RequireTwoFactor && a.UnlockNeedsTwoFactor && len(a.UnlockSealed) > 0 && !p.SecondFactor && !p.SSO {
+			return ErrNeedsTwo
 		}
 		if err := q.TalkSetSwitches(ctx, store.TalkSetSwitchesParams{UserID: p.ID, ShowOnline: sw.Online, ShowLastSeen: sw.LastSeen,
 			ShowTyping: sw.Typing, UnlockNeedsTwoFactor: sw.RequireTwoFactor}); err != nil {

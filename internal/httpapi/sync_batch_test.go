@@ -3,11 +3,15 @@ package httpapi_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"hearth/internal/httpapi"
 )
 
 // batchItem is one file of an uploaded batch as a test writes it.
@@ -390,4 +394,74 @@ func TestSyncBatchBesideSingleRequests(t *testing.T) {
 			t.Fatalf("hello lost %s: %v", k, lim)
 		}
 	}
+}
+
+// TestSyncBatchStalled: a device that announces a batch and then sends
+// nothing gives its place back in a minute (here a moment), not after the
+// half hour an upload may take, and so does one that sends a byte now and
+// then; one that arrives slowly is waited for.
+func TestSyncBatchStalled(t *testing.T) {
+	_, _, d, root := syncHome(t)
+	defer httpapi.SetSyncBatchStall(300 * time.Millisecond)()
+	body, sender := io.Pipe()
+	defer sender.Close()
+	req, _ := http.NewRequest("POST", d.e.base+"/api/v1/sync/batch/files", body)
+	req.ContentLength = 1000
+	req.Header.Set("Content-Type", "application/vnd.hearth.batch")
+	req.Header.Set("X-Hearth-Sync-Api", "1")
+	req.Header.Set("Authorization", "Bearer "+d.token)
+	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("a batch that never comes: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 503 || res.Header.Get("Retry-After") == "" {
+		t.Fatalf("a batch that never comes: %d", res.StatusCode)
+	}
+	drip, drop := io.Pipe()
+	defer drip.Close()
+	go func() {
+		for {
+			if _, err := drop.Write([]byte("x")); err != nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
+	req, _ = http.NewRequest("POST", d.e.base+"/api/v1/sync/batch/files", drip)
+	req.ContentLength = 400_000
+	req.Header.Set("Content-Type", "application/vnd.hearth.batch")
+	req.Header.Set("X-Hearth-Sync-Api", "1")
+	req.Header.Set("Authorization", "Bearer "+d.token)
+	if res, err = (&http.Client{Timeout: 20 * time.Second}).Do(req); err != nil {
+		t.Fatalf("a batch that drips: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 503 {
+		t.Fatalf("a batch that drips: %d", res.StatusCode)
+	}
+	// A slow line is not a quiet one: this takes several times as long as
+	// nothing may be sent, and arrives.
+	slow, feed := io.Pipe()
+	whole := batchBody(batchCreate(root, "slow.txt", bytes.Repeat([]byte("s"), 20_000)))
+	go func() {
+		for part := range slices.Chunk(whole, len(whole)/10+1) {
+			_, _ = feed.Write(part)
+			time.Sleep(150 * time.Millisecond)
+		}
+		feed.Close()
+	}()
+	req, _ = http.NewRequest("POST", d.e.base+"/api/v1/sync/batch/files", slow)
+	req.ContentLength = int64(len(whole))
+	req.Header.Set("Content-Type", "application/vnd.hearth.batch")
+	req.Header.Set("X-Hearth-Sync-Api", "1")
+	req.Header.Set("Authorization", "Bearer "+d.token)
+	if res, err = (&http.Client{Timeout: 20 * time.Second}).Do(req); err != nil {
+		t.Fatalf("a batch over a slow line: %v", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("a batch over a slow line: %d", res.StatusCode)
+	}
+	must(t, d.batchUp(batchBody(batchCreate(root, "after.txt", []byte("after")))), 200)
 }

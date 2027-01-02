@@ -4,7 +4,8 @@
 // version). Restrictions are only lifted with the permissions password:
 // Hearth never breaks a file's security (decisions.md, "PDF passwords").
 import { useState } from 'react'
-import { Button, PasswordField, toast } from '../../../ui/ui'
+import { Button, toast } from '../../../ui/ui'
+import { PasswordField } from '../../../ui/rarer'
 import { pdfApi, type Agreed, type PDFDoc } from '../api'
 import { JobStatus, type Job } from './kit'
 
@@ -58,8 +59,8 @@ export function ProtectForm({ job, id, canCreate }: { job: Job; id: number; canC
 // a signed PDF.
 export function UnprotectForm({ job, id, apply, onDone }: { job: Job; id: number; apply: (fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>) => Promise<boolean>; onDone?: () => void }) {
   const [password, setPassword] = useState('')
-  const remove = () => job.run('unprotect', async () => {
-    if (!(await apply((etag, agreed) => pdfApi.unprotect(id, etag, password, agreed)))) return ''
+  const remove = () => job.run('unprotect', async (signal) => {
+    if (!(await apply((etag, agreed) => pdfApi.unprotect(id, etag, password, agreed, signal)))) return ''
     onDone?.()
     return 'Password removed, saved as a new version'
   })

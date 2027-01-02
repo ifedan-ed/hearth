@@ -63,3 +63,10 @@
 /* In a native app's web view the bar has no name (the app's bar has it):
    its tools sit at the end, where the name would have pushed them. */
 .ty-app-bar { justify-content: flex-end; }
+
+/* Cite: a reference's title over its authors. */
+.ty-cite-head { margin: 0 0 4px; font-size: var(--font-size-300); color: var(--muted); }
+.ty-cite-list { list-style: none; margin: 0; padding: 0; }
+.ty-cite-list button { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: var(--click); padding: 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ty-cite-list button:hover { background: var(--surface-2); }
+.ty-cite-meta { color: var(--muted); font-size: var(--font-size-200); }

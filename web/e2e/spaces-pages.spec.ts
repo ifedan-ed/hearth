@@ -175,3 +175,46 @@ test('space pages, news and wiki', async ({ page, browser, baseURL }, info) => {
   await rctx.close()
   await o.dispose()
 })
+
+test('the second of two people saving a page chooses', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'pg2')
+  await makeUser(baseURL!, owner, { displayName: 'Olive Owner' })
+  const o = await api(baseURL!, owner, password)
+  const team = (await o.call('POST', '/teams', { name: `Two ${owner}` })).team
+  const space = await o.call('GET', `/space-of-team/${team.id}`)
+  const sp = `/spaces/${space.id}/pages`
+  const text = (t: string) => ({ blocks: [{ id: 'wiki', kind: 'text', span: 3, text: t }] })
+  const wiki = await o.call('POST', sp, { kind: 'wiki', title: 'Log', content: text('First') })
+  const plans = await o.call('POST', sp, { kind: 'page', title: 'Plans', content: text('First') })
+  const theirs = (p: { id: number }, title: string) => o.call('PUT', `${sp}/${p.id}`, { title, content: text('Theirs') })
+  const changed = page.getByRole('alert').filter({ hasText: 'The page changed meanwhile' })
+  await signIn(page, owner, password)
+  await signedIn(page)
+
+  // A wiki page: mine is kept in the editor, then replaces theirs.
+  await page.goto(`/spaces/${space.slug}/wiki/${wiki.id}?edit=1`)
+  const box = page.getByLabel('Text', { exact: true })
+  await expect(box).toHaveValue('First')
+  await box.fill('Mine')
+  await theirs(wiki, 'Log')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(changed).toBeVisible()
+  await expect(box).toHaveValue('Mine')
+  const [scroll, width] = await page.evaluate(() => [document.scrollingElement!.scrollWidth, window.innerWidth])
+  expect(scroll).toBeLessThanOrEqual(width)
+  await shot(page, info, 'spaces-pages-14-changed')
+  await changed.getByRole('button', { name: 'Replace' }).click()
+  await expect(page.locator('.wiki-page .md')).toHaveText('Mine')
+
+  // A page of blocks: theirs is shown instead.
+  await page.goto(`/spaces/${space.slug}/pages/${plans.id}?edit=1`)
+  await page.getByLabel('Title').fill('My plans')
+  await theirs(plans, 'Their plans')
+  await page.getByRole('button', { name: 'Save as draft' }).click()
+  await expect(changed).toBeVisible()
+  await expect(page.getByLabel('Title')).toHaveValue('My plans')
+  await changed.getByRole('button', { name: 'Discard mine' }).click()
+  await expect(page.getByRole('heading', { name: 'Their plans', level: 2 })).toBeVisible()
+  await expect(page.getByText('Theirs', { exact: true })).toBeVisible()
+  await o.dispose()
+})

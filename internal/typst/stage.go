@@ -49,9 +49,10 @@ func Usable(rel string) bool {
 
 // fileName is what a string written in Typst source must look like to be
 // fetched before the compile (stage): a path ending in a name with an
-// extension, no spaces at its ends. Other strings are text, and a name
+// extension, no spaces at its ends (inside it they are common: "Screenshot
+// 2026-12-01 at 10.15.png"). Other strings are text, and a name
 // built some other way is fetched when typst asks for it (stageMissing).
-var fileName = regexp.MustCompile(`^[^\s"]{0,240}[^/\s.][.][A-Za-z0-9_+-]{1,16}$`)
+var fileName = regexp.MustCompile(`^(?:[^\s"][^\r\n"]{0,239})?[^/\s.][.][A-Za-z0-9_+-]{1,16}$`)
 
 // maxGuesses bounds the strings of one source file looked up as files
 // before the compile: each is a lookup in Files, and a document of a
@@ -222,8 +223,9 @@ func (s *stager) stage(ctx context.Context, rel string) (bool, error) {
 	return true, nil
 }
 
-// searched is typst's report of a file it looked for.
-var searched = regexp.MustCompile(`file not found \(searched at ([^)]+)\)`)
+// searched is typst's report of a file it looked for, to the line's last
+// bracket: a name may hold one ("photo (1).png").
+var searched = regexp.MustCompile(`file not found \(searched at (.+)\)`)
 
 // stageMissing copies in the files typst looked for and did not find,
 // when they exist and are inside the folder; it says whether it copied

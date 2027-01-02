@@ -13,6 +13,7 @@ import (
 	"hearth/internal/auth/password"
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/fault"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
 )
@@ -289,16 +290,21 @@ func (s *Service) SyncProviderGroups(ctx context.Context, userID int64, managed,
 // (refused its refresh: disabled or deleted there). Its sessions, sync
 // devices and the toggles end as an admin's Disable ends them. The last
 // active admin is kept, as always. false: nothing changed (already
-// disabled, or the last admin).
+// disabled, or the last admin). Asked again for an account the provider
+// had disabled, it ends what a failure the first time left open.
 func (s *Service) DisableByProvider(ctx context.Context, id int64) (bool, error) {
-	var changed bool
+	var changed, before bool
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		row, err := load(ctx, q, id)
 		if err != nil {
 			return err
 		}
+		before = row.DisabledBy != nil
 		if err := keepAnAdmin(ctx, q, row); err != nil {
-			return nil // never the last admin; logged by the caller's count
+			if f, ok := fault.As(err); ok && f.Code == "last_admin" {
+				return nil // never the last admin; logged by the caller's count
+			}
+			return err
 		}
 		n, err := q.DisableByProvider(ctx, id)
 		if err != nil || n == 0 {
@@ -307,21 +313,21 @@ func (s *Service) DisableByProvider(ctx context.Context, id int64) (bool, error)
 		changed = true
 		return audit.Record(ctx, q, ProviderActor, audit.IdentityDisabled, audit.UserTarget(id, row.Username), nil)
 	})
-	if err != nil || !changed {
+	if err != nil || !changed && !before {
 		return false, err
 	}
 	if err := s.sessions.EndSyncDevices(ctx, id); err != nil {
-		return true, err
+		return changed, err
 	}
 	if err := s.sessions.EndSessions(ctx, id, ""); err != nil {
-		return true, err
+		return changed, err
 	}
 	for _, t := range s.toggles {
 		if err := t(ctx, id, true); err != nil {
-			return true, fmt.Errorf("account %d disabled by the provider, but: %w", id, err)
+			return changed, fmt.Errorf("account %d disabled by the provider, but: %w", id, err)
 		}
 	}
-	return true, nil
+	return changed, nil
 }
 
 // EnableByProvider enables an account that only the provider had

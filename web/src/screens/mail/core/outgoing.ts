@@ -82,6 +82,17 @@ async function bringAttachments(draft: Draft) {
   }
 }
 
+/**
+ * The draft's saved copy goes once the new message exists, in a request of
+ * its own. Asked for together, a server that refused the new one (mailbox
+ * full, a file's upload gone) still removed the old, and with it all that
+ * was saved. One that stays behind is only a draft too many.
+ */
+async function dropSaved(draft: Draft) {
+  if (!draft.savedId || !draft.savedAccount) return
+  await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] }).catch(() => undefined)
+}
+
 /** Save or replace the server copy of a draft; returns where it now lives. */
 export async function saveDraft(draft: Draft): Promise<{ id: string, acct: string }> {
   const identity = identityFor(draft.account, draft.identityId)
@@ -90,15 +101,10 @@ export async function saveDraft(draft: Draft): Promise<{ id: string, acct: strin
   // often has only an Inbox): it is made, as Archive is.
   const drafts = { id: await ensureRoleMailbox(draft.account, 'drafts', 'Drafts') }
   await bringAttachments(draft)
-  const sameAccount = draft.savedId && draft.savedAccount === draft.account
   const r = await setOrThrow(draft.account, {
     create: { d: toEmailCreate(draft, identity, drafts.id, { $draft: true }, senderFor(draft.account)) },
-    ...(sameAccount ? { destroy: [draft.savedId] } : {}),
   })
-  if (draft.savedId && draft.savedAccount && !sameAccount) {
-    // The From account changed: the old copy goes from the old account.
-    await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] }).catch(() => undefined)
-  }
+  await dropSaved(draft)
   const id = r.s.args.created.d.id as string
   await attachFrom(draft, id).catch(() => undefined)
   return { id, acct: draft.account }
@@ -157,12 +163,10 @@ export async function send(draft: Draft, answering: Answering | null): Promise<S
   await bringAttachments(draft)
   const c = client(acct)
   const accountId = c.accountId
-  const sameAccount = draft.savedId && draft.savedAccount === acct
   const calls: Invocation[] = [
     ['Email/set', {
       accountId,
       create: { draft: toEmailCreate(draft, identity, drafts.id, { $draft: true }, senderFor(acct)) },
-      ...(sameAccount ? { destroy: [draft.savedId] } : {}),
     }, 'e'],
     ['EmailSubmission/set', {
       accountId,
@@ -171,10 +175,10 @@ export async function send(draft: Draft, answering: Answering | null): Promise<S
     }, 's'],
   ]
   const r = await c.request(calls)
-  // Made but not sent: the copy in Drafts is the draft from now on (the
-  // one saved before it went with this request), so the next save
-  // replaces it instead of leaving it behind.
+  // Made but not sent: the copy in Drafts is the draft from now on, so the
+  // next save replaces it instead of leaving it behind.
   const made = r.e.args.created?.draft?.id as string | undefined
+  if (made) await dropSaved(draft)
   if (made && r.s.args.notCreated?.sub) {
     draft.savedId = made
     draft.savedAccount = acct
@@ -184,15 +188,12 @@ export async function send(draft: Draft, answering: Answering | null): Promise<S
   if (notCreated) throw new Error(notCreated.description || notCreated.type || 'The mail server did not accept the message.')
   const info: SentInfo = { emailId: r.e.args.created.draft.id as string, submissionId: r.s.args.created.sub.id as string,
     messageId: r.e.args.created.draft.messageId?.[0] as string | undefined }
-  await afterSending(draft, answering)
+  afterSending(draft, answering)
   return info
 }
 
-/** The old draft goes (from another account too); the original is flagged. */
-async function afterSending(draft: Draft, answering: Answering | null) {
-  if (draft.savedId && draft.savedAccount && draft.savedAccount !== draft.account) {
-    await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] }).catch(() => undefined)
-  }
+/** The old draft leaves the screen; the original is flagged. */
+function afterSending(draft: Draft, answering: Answering | null) {
   if (draft.savedId && draft.savedAccount) forgetEmail(draft.savedAccount, draft.savedId)
   if (answering && account(splitRef(answering.ref).acct)?.connected) {
     void setKeyword([answering.ref], answering.kind === 'forward' ? '$forwarded' : '$answered', true)
@@ -211,12 +212,11 @@ export async function sendLater(draft: Draft, answering: Answering | null, at: D
   if (draft.to.length + draft.cc.length + draft.bcc.length === 0) throw new Error('Add a recipient.')
   await bringAttachments(draft)
   const scheduled = await ensureRoleMailbox(acct, 'scheduled', 'Scheduled')
-  const sameAccount = draft.savedId && draft.savedAccount === acct
   const r = await setOrThrow(acct, {
     create: { d: toEmailCreate(draft, identity, scheduled, { $draft: true }, senderFor(acct)) },
-    ...(sameAccount ? { destroy: [draft.savedId] } : {}),
   })
   const emailId = r.s.args.created.d.id as string
+  await dropSaved(draft)
   // The draft it was made from is gone; taken back, its files are here.
   await attachFrom(draft, emailId).catch(() => undefined)
   let key: string
@@ -224,12 +224,14 @@ export async function sendLater(draft: Draft, answering: Answering | null, at: D
     key = await nc.addSendLater(acct, emailId, identity.id, at, remindAt, draft.subject)
   } catch (e) {
     // Nothing would send it: the message in Scheduled is the draft now, and
-    // goes when that is saved or sent.
+    // goes when that is saved or sent. Not saved yet, so that closing it
+    // without a change puts it in Drafts.
     draft.savedId = emailId
     draft.savedAccount = acct
+    draft.unsaved = true
     throw e
   }
-  await afterSending(draft, answering)
+  afterSending(draft, answering)
   return { emailId, key }
 }
 

@@ -425,7 +425,7 @@ func (s *Service) organizerChanged(ctx context.Context, owner pim.User, me strin
 		}
 		for a, p := range targets {
 			if serverSchedules(p) {
-				s.send(ctx, owner, a, MethodCancel, cancel(src, a), nil)
+				s.send(ctx, owner, a, MethodCancel, cancel(src, a), nil, "")
 			}
 		}
 		return nil
@@ -434,6 +434,7 @@ func (s *Service) organizerChanged(ctx context.Context, owner pim.User, me strin
 		return nil // already cancelled; nothing new to say
 	}
 	changed := oldCal == nil || fingerprint(oldCal, false) != fingerprint(newCal, false)
+	dates := changedDates(oldCal, newCal)
 	var errs []error
 	for a, p := range after {
 		if !serverSchedules(p) {
@@ -444,13 +445,13 @@ func (s *Service) organizerChanged(ctx context.Context, owner pim.User, me strin
 			continue
 		}
 		method := MethodRequest
-		if err := s.send(ctx, owner, a, method, request(newCal, a), nil); err != nil {
+		if err := s.send(ctx, owner, a, method, request(newCal, a), nil, dates); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	for a, p := range before {
 		if _, still := after[a]; !still && serverSchedules(p) {
-			if err := s.send(ctx, owner, a, MethodCancel, cancel(oldCal, a), nil); err != nil {
+			if err := s.send(ctx, owner, a, MethodCancel, cancel(oldCal, a), nil, ""); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -561,8 +562,9 @@ func firstAnswer(a map[string]string) string {
 // any mail program (as Google Calendar mails its own guests), and the
 // copy here is already in their calendar (mail arriving for it changes
 // nothing, internal/mailapp arrivals.go). Hearth's own mailer never
-// mails people here: they have the notification.
-func (s *Service) send(ctx context.Context, from pim.User, to, method string, msg *ical.Calendar, booking *bookingRef) error {
+// mails people here: they have the notification. dates are the dates of a
+// series the message is about (changedDates), for the mail's words.
+func (s *Service) send(ctx context.Context, from pim.User, to, method string, msg *ical.Calendar, booking *bookingRef, dates string) error {
 	if len(items(msg)) == 0 {
 		return nil
 	}
@@ -580,7 +582,7 @@ func (s *Service) send(ctx context.Context, from pim.User, to, method string, ms
 				return nil
 			}
 		}
-		s.mailInvitation(ctx, from, to, method, msg, booking)
+		s.mailInvitation(ctx, from, to, method, msg, booking, dates)
 	}
 	return nil
 }
@@ -621,6 +623,17 @@ func nameOf(u pim.User) string {
 	return u.Username
 }
 
+// again runs f once more while what it read was changed by somebody else
+// before it wrote: two guests answering at one moment, a guest changing
+// their copy as the organizer's change arrives. f reads anew each time.
+func again(f func() error) error {
+	err := f()
+	for tries := 1; errors.Is(err, pim.ErrPrecondition) && tries < 10; tries++ {
+		err = f()
+	}
+	return err
+}
+
 // deliverLocal puts a REQUEST or CANCEL in a local attendee's inbox and
 // their calendar: a new or updated copy (their answer kept as the
 // organizer last heard it, their own alarms kept), or the copy marked
@@ -631,9 +644,28 @@ func (s *Service) deliverLocal(ctx context.Context, from, to pim.User, method st
 		return err
 	}
 	uid := uidOf(msg)
+	if _, ok, err := s.copiesFrom(ctx, from, to, uid); err != nil || !ok {
+		return err
+	}
+	if _, err := s.pim.Deliver(ctx, to.ID, inboxURI(), method, uid, data); err != nil {
+		return err
+	}
+	told := map[int64]bool{}
+	return again(func() error {
+		copies, ok, err := s.copiesFrom(ctx, from, to, uid)
+		if err != nil || !ok {
+			return err
+		}
+		return s.updateCopies(ctx, from, to, method, msg, copies, told)
+	})
+}
+
+// copiesFrom are a person's copies of the event uid that from organizes;
+// false when one of them is somebody else's event.
+func (s *Service) copiesFrom(ctx context.Context, from, to pim.User, uid string) ([]pim.Object, bool, error) {
 	copies, err := s.pim.CopiesOf(ctx, to.ID, uid)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	// Only the organizer of the copies already there may change or cancel
 	// them (RFC 6638 3.2.2: the server checks the ORGANIZER). A meeting's
@@ -650,13 +682,16 @@ func (s *Service) deliverLocal(ctx context.Context, from, to pim.User, method st
 		}
 		if org, _ := organizerOf(cal); !isMe(from, org) {
 			s.log.InfoContext(ctx, "scheduling: a message about another organizer's event refused", "from", from.ID, "to", to.ID)
-			return nil
+			return nil, false, nil
 		}
 	}
-	if _, err := s.pim.Deliver(ctx, to.ID, inboxURI(), method, uid, data); err != nil {
-		return err
-	}
-	title := titleOf(msg)
+	return copies, true, nil
+}
+
+// updateCopies is deliverLocal's part in the calendar. told are the copies
+// a CANCEL has been written in already.
+func (s *Service) updateCopies(ctx context.Context, from, to pim.User, method string, msg *ical.Calendar, copies []pim.Object, told map[int64]bool) error {
+	title, uid := titleOf(msg), uidOf(msg)
 	switch method {
 	case MethodRequest:
 		next := clone(msg)
@@ -666,7 +701,13 @@ func (s *Service) deliverLocal(ctx context.Context, from, to pim.User, method st
 				return s.bookResource(ctx, to, who, copies[0].CollectionID, copies[0].URI, next)
 			}
 			keepAlarms(copies[0], next)
-			return s.writeCopy(ctx, copies[0].CollectionID, copies[0].URI, next, copies[0].ETag, fmt.Sprintf("%s changed %s", nameOf(from), title), to.ID)
+			words := fmt.Sprintf("%s changed %s", nameOf(from), title)
+			if was, err := pim.ParseICS([]byte(copies[0].Data)); err == nil {
+				if dates := changedDates(was, next); dates != "" {
+					words += " (" + dates + ")"
+				}
+			}
+			return s.writeCopy(ctx, copies[0].CollectionID, copies[0].URI, next, copies[0].ETag, words, to.ID)
 		}
 		cal, err := s.pim.DefaultCalendar(ctx, to)
 		if err != nil {
@@ -679,7 +720,7 @@ func (s *Service) deliverLocal(ctx context.Context, from, to pim.User, method st
 	case MethodCancel:
 		for _, cp := range copies {
 			cal, err := pim.ParseICS([]byte(cp.Data))
-			if err != nil {
+			if err != nil || told[cp.ID] {
 				continue
 			}
 			cancelledKeys := map[string]bool{}
@@ -695,6 +736,7 @@ func (s *Service) deliverLocal(ctx context.Context, from, to pim.User, method st
 			if err := s.writeCopy(ctx, cp.CollectionID, cp.URI, cal, cp.ETag, fmt.Sprintf("%s cancelled %s", nameOf(from), title), to.ID); err != nil {
 				return err
 			}
+			told[cp.ID] = true
 		}
 	}
 	return nil
@@ -761,7 +803,7 @@ func (s *Service) deliverReply(ctx context.Context, from, org pim.User, msg *ica
 			who = a
 		}
 	}
-	return s.applyReply(ctx, org, uid, who, msg, nameOf(from))
+	return again(func() error { return s.applyReply(ctx, org, uid, who, msg, nameOf(from)) })
 }
 
 // applyReply sets an attendee's answers from a REPLY in the organizer's
@@ -789,7 +831,7 @@ func (s *Service) applyReply(ctx context.Context, org pim.User, uid, who string,
 				continue
 			}
 			answer = a
-			c := override(cal, rc.Props.Get(ical.PropRecurrenceID))
+			c := override(cal, msg, rc.Props.Get(ical.PropRecurrenceID), org.Zone)
 			if c == nil {
 				continue
 			}
@@ -823,7 +865,7 @@ func answerWords(a string) string {
 
 // mailInvitation sends a REQUEST or CANCEL by mail, with answer links on
 // a request (for mail programs that cannot answer an iMIP message).
-func (s *Service) mailInvitation(ctx context.Context, from pim.User, to, method string, msg *ical.Calendar, booking *bookingRef) {
+func (s *Service) mailInvitation(ctx context.Context, from pim.User, to, method string, msg *ical.Calendar, booking *bookingRef, dates string) {
 	if !s.canMail(from) {
 		return
 	}
@@ -833,6 +875,9 @@ func (s *Service) mailInvitation(ctx context.Context, from pim.User, to, method 
 	}
 	e := mail.Event{Kind: "request", Site: s.origin, From: nameOf(from), FromEmail: from.Email, Title: titleOf(msg), Calendar: data, Method: method}
 	fillWhen(&e, msg, nil)
+	if dates != "" {
+		e.When = dates
+	}
 	if method == MethodCancel {
 		e.Kind = "cancel"
 	} else {
@@ -859,7 +904,7 @@ func (s *Service) mailReply(ctx context.Context, from pim.User, org string, msg 
 		return
 	}
 	e := mail.Event{Kind: "reply", Site: s.origin, From: nameOf(from), FromEmail: from.Email, Title: titleOf(msg), Answer: answerWords(answer), Calendar: data, Method: MethodReply}
-	fillWhen(&e, msg, from.Zone)
+	fillWhen(&e, msg, from.PickedZone())
 	s.queueEventMail(ctx, from, org, e, nil)
 }
 

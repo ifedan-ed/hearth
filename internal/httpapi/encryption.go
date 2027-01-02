@@ -24,6 +24,12 @@ type cryptOutput struct {
 	}
 }
 
+// sealedBody is the request body that carries an end-to-end folder's
+// sealed metadata, or a link's manifest of it: both grow with the folder,
+// to e2ee's 16 MB, a third more in base64. Huma's own 1 MB is reached at
+// some two thousand files.
+const sealedBody = 24 << 20
+
 type cryptSetInput struct {
 	Body struct {
 		Path string `json:"path" maxLength:"4096"`
@@ -94,7 +100,7 @@ func (s *Server) registerEncryption() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "crypt-folder-set", Method: http.MethodPut, Path: "/crypt/folder",
-		Summary: "Turn a folder's encryption on (at rest or end to end) or off"}), Member,
+		Summary: "Turn a folder's encryption on (at rest or end to end) or off", MaxBodyBytes: sealedBody}), Member,
 		func(ctx context.Context, in *cryptSetInput) (*cryptOutput, error) {
 			c, err := s.files.SetEncryption(ctx, fuser(principal(ctx)), in.Body.Path, in.Body.Mode, in.Body.Envelope)
 			out := &cryptOutput{}
@@ -148,7 +154,7 @@ func (s *Server) registerEncryption() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "crypt-metadata-put", Method: http.MethodPut, Path: "/crypt/metadata",
-		Summary: "Store an end-to-end folder's next metadata (counter one above the stored one)"}), Browser,
+		Summary: "Store an end-to-end folder's next metadata (counter one above the stored one)", MaxBodyBytes: sealedBody}), Browser,
 		func(ctx context.Context, in *metadataPutInput) (*metadataOutput, error) {
 			f, err := s.files.PutE2EEMetadata(ctx, fuser(principal(ctx)), in.Body.Path, in.Body.Counter, in.Body.Envelope)
 			return &metadataOutput{Body: f}, err

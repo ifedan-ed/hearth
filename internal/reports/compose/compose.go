@@ -139,6 +139,11 @@ func Run(ctx context.Context, model Model, job Job, state State, save func(State
 	if job.PictureTimeout <= 0 {
 		job.PictureTimeout = slidecompose.PictureTimeout
 	}
+	if !state.Outlined {
+		// Stopped while its outline was written: that is asked for whole
+		// again, so the lines had are not kept beside it.
+		state.Title, state.Subtitle, state.Outline, state.Sections = "", "", nil, nil
+	}
 	r := &run{job: job, model: model, start: time.Now(), save: save, state: state}
 	system := prompt.System(job.Answer, job.Sources)
 	slots := make(chan struct{}, job.Width)
@@ -275,7 +280,9 @@ func (r *run) outline(ctx context.Context, system string, begin func(int)) error
 			return err
 		}
 		if have = len(r.snapshot().Outline); have < want {
-			r.update(func(s *State) { s.Note = fmt.Sprintf("%d written of the %d sections asked; the outline gave no more", have, want) })
+			r.update(func(s *State) {
+				s.Note = fmt.Sprintf("%d written of the %d sections asked; the outline gave no more", have, want)
+			})
 		}
 	}
 	r.update(func(s *State) {
@@ -467,7 +474,8 @@ func sentences(b spec.Block) []string {
 // as on a slide, and the report prints the caption under it).
 func (r *run) figure(ctx context.Context, n int, raw json.RawMessage, caption string) (spec.Image, error) {
 	var args map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &args); err != nil {
+	// A null reads without an error, as no object at all.
+	if err := json.Unmarshal(raw, &args); err != nil || args == nil {
 		return spec.Image{}, fmt.Errorf("figure must be an object with type, alt and spec")
 	}
 	title, _ := json.Marshal(caption)

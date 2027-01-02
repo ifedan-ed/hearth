@@ -27,7 +27,9 @@ import (
 // sign-ins and ends its push sessions (IMAP IDLE, ActiveSync Ping), so
 // every mail program of the mailbox asks Hearth again on its next
 // sign-in, and a revoked password is refused. The mailbox passwords made
-// for phone profiles on other domains go at the same time (Kick).
+// for phone profiles on other domains go with the profile's own at the
+// same time (Kick); a disabled person's mailboxes are shut on the mail
+// server itself (access.go).
 
 // endSigninsTimeout bounds the whole round for one person: it runs after
 // the change is saved, inside the request that made it.

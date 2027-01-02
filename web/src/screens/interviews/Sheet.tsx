@@ -21,7 +21,7 @@ export default function Sheet({ base, item, call, onClose }: { base: string; ite
   const at = `${base}/applicants/${item.applicant}`
   const name = item.with.join(' and ')
   const [paper, setPaper] = useState(false)
-  const form = <Form at={at} paper={paper} onPaper={() => setPaper(!paper)} />
+  const form = <Form key={at} at={at} paper={paper} onPaper={() => setPaper(!paper)} />
   const pdf = <Suspense fallback={<Loading />}><PdfView url={`/api/v1${at}/application`} /></Suspense>
   if (call) {
     return (
@@ -55,24 +55,31 @@ function Form({ at, paper, onPaper }: { at: string; paper: boolean; onPaper: () 
   const url = `${at}/sheet`
   const keeper = useMemo(() => keeperOf(url), [url])
   const [view, setView] = useState<SheetView | null>(null)
-  const [draft, setDraft] = useState<Draft>({ marks: {}, notes: '', done: false })
+  // What the form holds: what this browser still has to send, else the
+  // server's sheet. Nothing can be marked before it is known: a save
+  // replaces the whole sheet.
+  const [draft, setDraft] = useState<Draft | null>(keeper.waiting)
   const [state, setState] = useState<State | null>(null)
   const [error, setError] = useState<unknown>(null)
   // Done was pressed and is not answered yet.
   const [sending, setSending] = useState(false)
   useEffect(() => {
     let gone = false
-    const read = () => api<SheetView>('GET', url).then((v) => { if (!gone) setView(v); return v })
+    const show = (v: SheetView) => {
+      setView(v)
+      setDraft((d) => d ?? keeper.waiting ?? { marks: v.marks, notes: v.notes, done: false })
+    }
+    const read = () => api<SheetView>('GET', url).then((v) => { if (!gone) show(v) })
     keeper.told = (s, v, e) => {
       setState(s)
       setError(e ?? null)
-      if (v) setView(v)
+      if (v) show(v)
       if (s !== 'saving') setSending(false)
       // Refused: the sheet as it is now, read only when scoring is closed.
       if (e instanceof ApiError) void read().catch(() => {})
     }
     // What was typed before it was closed goes first.
-    void keeper.flush().then(read).then((v) => { if (!gone) setDraft({ marks: v.marks, notes: v.notes, done: false }) }, (e) => { if (!gone) setError(e) })
+    void keeper.flush().then(read).catch((e) => { if (!gone) setError(e) })
     const hide = () => { if (document.visibilityState === 'hidden') void keeper.flush() }
     document.addEventListener('visibilitychange', hide)
     return () => {
@@ -82,7 +89,7 @@ function Form({ at, paper, onPaper }: { at: string; paper: boolean; onPaper: () 
       void keeper.flush()
     }
   }, [url, keeper])
-  if (!view) return error ? <ErrorText error={error} /> : <Loading />
+  if (!view || !draft) return error ? <ErrorText error={error} /> : <Loading />
   const put = (d: Draft, wait?: number) => {
     setDraft(d)
     keeper.put(d, wait)

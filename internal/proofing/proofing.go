@@ -27,6 +27,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sync/singleflight"
+
 	"hearth/internal/fault"
 	"hearth/internal/telemetry"
 )
@@ -40,6 +42,10 @@ const maxReplacements = 5
 
 // languagesFor is how long the server's language list is kept.
 const languagesFor = time.Hour
+
+// failedFor is how long a server that did not give its list is not asked
+// again.
+const failedFor = 10 * time.Second
 
 var (
 	// ErrOff: no LanguageTool server is set up.
@@ -55,9 +61,15 @@ type Client struct {
 	base string
 	http *http.Client
 
+	// asking is the one request for the language list; it is never made
+	// with mu held.
+	asking  singleflight.Group
 	mu      sync.Mutex
 	langs   []ProofingLanguage
 	fetched time.Time
+	// failed is why the list could not be had, and failedAt when.
+	failed   error
+	failedAt time.Time
 }
 
 // New is a client for the server at base (http://hearth-languagetool:8010);
@@ -182,10 +194,38 @@ func (c *Client) Languages(ctx context.Context) ([]ProofingLanguage, error) {
 		return nil, ErrOff
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.langs != nil && time.Since(c.fetched) < languagesFor {
-		return c.langs, nil
+	langs, failed := c.langs, c.failed
+	fresh, waits := time.Since(c.fetched) < languagesFor, time.Since(c.failedAt) < failedFor
+	c.mu.Unlock()
+	if langs != nil && fresh {
+		return langs, nil
 	}
+	if failed != nil && waits {
+		return nil, failed
+	}
+	asked := c.asking.DoChan("", func() (any, error) {
+		langs, err := c.languages(context.WithoutCancel(ctx))
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.failed, c.failedAt = err, time.Now(); err == nil {
+			c.langs, c.fetched = langs, time.Now()
+		}
+		return langs, err
+	})
+	select {
+	case r := <-asked:
+		langs, _ := r.Val.([]ProofingLanguage)
+		return langs, r.Err
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, ctx.Err())
+	}
+}
+
+// languages asks the server for its list.
+func (c *Client) languages(ctx context.Context) ([]ProofingLanguage, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v2/languages", nil)
 	if err != nil {
 		return nil, err
@@ -202,7 +242,6 @@ func (c *Client) Languages(ctx context.Context) ([]ProofingLanguage, error) {
 		langs = append(langs, ProofingLanguage{Name: l.Name, Code: l.LongCode})
 	}
 	slices.SortFunc(langs, func(a, b ProofingLanguage) int { return strings.Compare(a.Name, b.Name) })
-	c.langs, c.fetched = langs, time.Now()
 	return langs, nil
 }
 

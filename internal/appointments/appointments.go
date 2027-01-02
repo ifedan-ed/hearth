@@ -191,6 +191,7 @@ var (
 	ErrNotFound           = fault.New(404, "not_found", "Not found")
 	ErrSlotTaken          = fault.Conflict("slot_taken", "This time is no longer free")
 	ErrBookingChanged     = fault.Conflict("booking_changed", "This booking changed. Open your booking link to see its current details.")
+	ErrOver               = fault.Conflict("booking_over", "This booking is over")
 	ErrUnavailable        = fault.Conflict("unavailable", "This page takes no bookings now")
 	ErrMeetingUnavailable = fault.New(503, "meeting_unavailable", "The video meeting could not be arranged. Try again later.")
 	ErrClosed             = fault.Conflict("poll_closed", "This poll is closed")

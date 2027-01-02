@@ -236,22 +236,37 @@ func (d *Dir) PutBytes(name string, data []byte) error {
 	return d.Put(name, bytes.NewReader(data), -1)
 }
 
-// Open opens a file the job wrote.
+// Open opens a file the job wrote: a plain file only. A link the program
+// left there would be followed with the server's rights, out of the
+// folder it was kept in, and a pipe would never answer.
 func (d *Dir) Open(name string) (*os.File, error) {
 	p, err := d.path(name)
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(p)
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err == nil && !st.Mode().IsRegular() {
+		err = fmt.Errorf("confined: %q is not a plain file", name)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // ReadFile reads a (small) file the job wrote.
 func (d *Dir) ReadFile(name string) ([]byte, error) {
-	p, err := d.path(name)
+	f, err := d.Open(name)
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(p)
+	defer f.Close()
+	return io.ReadAll(f)
 }
 
 // List names the files in the folder whose names start with prefix, in

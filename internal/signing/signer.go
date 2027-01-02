@@ -32,6 +32,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/fieldrules"
 	"hearth/internal/plaintext"
 )
 
@@ -120,7 +121,10 @@ func (s *Service) View(ctx context.Context, ls *LinkSigner, c Client) (SignerVie
 	passed := ls.verified()
 	out := SignerView{Request: r.Name, From: owner.name(), Status: r.Status, Expires: r.ExpiresAt, Others: []RequestSigner{}, Fields: []SignField{},
 		Me: toSigner(me), PaperRequested: me.PaperRequestedAt != nil, Record: r.Status == "completed" && r.RecordSha256 != ""}
-	out.Me.Email = me.Email
+	if !passed {
+		// Whoever opened a forwarded link sees it as verify.destination has it.
+		out.Me.Email = maskEmail(me.Email)
+	}
 	out.Verify = VerifyState{Method: me.VerifyMethod, Passed: passed}
 	switch me.VerifyMethod {
 	case VerifyEmailCode:
@@ -147,7 +151,7 @@ func (s *Service) View(ctx context.Context, ls *LinkSigner, c Client) (SignerVie
 	for _, sg := range signers {
 		if sg.ID != me.ID {
 			v := toSigner(sg)
-			v.Email = ""
+			v.Email, v.Verified = "", ""
 			out.Others = append(out.Others, v)
 		}
 	}
@@ -357,6 +361,9 @@ func (s *Service) PaperCopy(ctx context.Context, ls *LinkSigner, note string, c 
 	if err := tx.Commit(ctx); err != nil {
 		return SignerView{}, err
 	}
+	// Committed: what follows is done even when the person has closed the
+	// page by then.
+	ctx = context.WithoutCancel(ctx)
 	s.tellOwner(ctx, r.ID, "paper", me.Name)
 	s.mailOwner(ctx, r.ID, "paper", me.ID)
 	return s.View(ctx, ls, c)
@@ -421,25 +428,62 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 	if !ok {
 		return SignerView{}, faultInvalid("bad_source", "Say how the signature was made: drawn, typed or image")
 	}
-	tx, err := s.d.Pool.Begin(ctx)
+	next, done, err := s.signNow(ctx, ls, in, how, c)
 	if err != nil {
 		return SignerView{}, err
+	}
+	// Committed: what follows is done even when the person has closed the
+	// page by then.
+	ctx = context.WithoutCancel(ctx)
+	s.tellOwner(ctx, ls.signer.RequestID, "signed", ls.signer.Name)
+	for _, sg := range next {
+		s.tellSigner(ctx, ls.signer.RequestID, sg, "invite")
+	}
+	if done {
+		// The signature is kept whatever follows: a failure in the closing
+		// work is retried by a job (finish.go), never put to the signer.
+		if err := s.Finish(ctx, ls.signer.RequestID); err != nil {
+			s.finishLater(ctx, ls.signer.RequestID, err)
+		}
+	}
+	return s.View(ctx, ls, c)
+}
+
+// signNow makes the signature and keeps it: who is to sign next, and
+// whether everyone has.
+func (s *Service) signNow(ctx context.Context, ls *LinkSigner, in SignerInput, how string, c Client) ([]store.SignSigner, bool, error) {
+	// One at a time per request, each holding a connection while the engine
+	// signs; so not more at once than leave the others theirs, and nothing
+	// in here may ask the pool for a second one.
+	leave, err := s.place(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer leave()
+	// The authority's certificate, read before the transaction.
+	ca, err := s.ca(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	tx, err := s.d.Pool.Begin(ctx)
+	if err != nil {
+		return nil, false, err
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
 	r, me, err := s.openSigner(ctx, q, ls)
 	if err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
 	switch {
 	case me.Status != "pending":
-		return SignerView{}, ErrNotYourTurn
+		return nil, false, ErrNotYourTurn
 	case me.ConsentedAt == nil:
-		return SignerView{}, ErrConsent
+		return nil, false, ErrConsent
 	}
 	fields, err := q.ListSignFields(ctx, r.ID)
 	if err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
 	fill := map[string]any{}
 	var sigs []signature
@@ -468,83 +512,74 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 		case "text":
 			v = strings.TrimSpace(plaintext.Typed(in.Values[strconv.FormatInt(f.ID, 10)]))
 			if v == "" {
-				return SignerView{}, ErrMissingValue
+				return nil, false, ErrMissingValue
 			}
-			// The field's rules, as the PDF's own script would refuse it.
+			// The field's rules, as the PDF's own script would refuse it;
+			// without a limit of their own, the page's.
+			rules := fieldrules.FieldRules{}
 			if r := rulesOf(f); r != nil {
-				if msg := r.Check(v); msg != "" {
-					name := f.Label
-					if name == "" {
-						name = "A field"
-					}
-					return SignerView{}, fault.Invalid("breaks_rule", name+": "+msg)
-				}
+				rules = *r
 			}
-			v = truncate(v, 500)
+			if rules.MaxChars == 0 {
+				rules.MaxChars = 500
+			}
+			if msg := rules.Check(v); msg != "" {
+				name := f.Label
+				if name == "" {
+					name = "A field"
+				}
+				return nil, false, fault.Invalid("breaks_rule", name+": "+msg)
+			}
 		}
 		fill[fieldName(f)] = v
 		if err := q.SetSignFieldValue(ctx, store.SetSignFieldValueParams{ID: f.ID, SignerID: me.ID, Value: v}); err != nil {
-			return SignerView{}, err
+			return nil, false, err
 		}
 	}
 	// A certificate for this signer, naming them, valid long enough to
 	// outlive any request (the timestamp proves when it was used).
-	is, err := s.issue(ctx, "signer", me.UserID, me.Name, me.Email, 2*365*24*time.Hour)
+	is, err := s.newCert(ca, me.Name, me.Email, 2*365*24*time.Hour)
 	if err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
-	p12, pw, err := s.p12(ctx, is)
+	p12, pw, err := ca.p12(is)
 	if err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
 	before := r.DocSha256
 	out, certs, err := s.certSign(ctx, r.Doc, identity{p12: p12, password: pw, hearth: true}, fill, sigs, false)
 	if err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
-	// The certificate signs this once; its key is not kept after.
-	if err := q.DropSigningKey(ctx, is.row.ID); err != nil {
-		return SignerView{}, err
+	// The certificate signs this once; its key is not kept.
+	if err := s.keepCert(ctx, q, is, "signer", me.UserID, me.Email, []byte{}); err != nil {
+		return nil, false, err
 	}
 	after := sha256Hex(out)
 	if err := q.SetSignRequestDoc(ctx, store.SetSignRequestDocParams{ID: r.ID, Doc: out, DocSha256: after, Certs: certs}); err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
 	if err := q.SetSignerStatus(ctx, store.SetSignerStatusParams{ID: me.ID, Status: "signed"}); err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
 	// The record of intent: what was adopted (the picture's own hash), where
 	// it went, with which certificate, and who was signed in for an account
 	// check.
 	detail := fmt.Sprintf("Pressed Sign: signature %s (picture SHA-256 %s) in %d field(s) on page %s; certificate %s",
-		how, sha256Hex(in.Signature), len(sigs), strings.Join(pages, ", "), is.row.Serial)
+		how, sha256Hex(in.Signature), len(sigs), strings.Join(pages, ", "), is.serial())
 	if me.VerifyMethod == VerifyAccount {
 		detail += "; " + ls.visitor.accountDetail()
 	}
 	id := me.ID
 	if err := s.appendEvent(ctx, q, r.ID, entry{signer: &id, kind: evSigned, actor: who(me), client: c, before: before, after: after, detail: detail}); err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
 	// Who is next (placeholders.go, advance); all signed: done.
 	next, done, err := s.advance(ctx, q, r.ID, r.Ordered)
 	if err != nil {
-		return SignerView{}, err
+		return nil, false, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return SignerView{}, err
-	}
-	s.tellOwner(ctx, r.ID, "signed", me.Name)
-	for _, sg := range next {
-		s.tellSigner(ctx, r.ID, sg, "invite")
-	}
-	if done {
-		// The signature is kept whatever follows: a failure in the closing
-		// work is retried by a job (finish.go), never put to the signer.
-		if err := s.Finish(ctx, r.ID); err != nil {
-			s.finishLater(ctx, r.ID, err)
-		}
-	}
-	return s.View(ctx, ls, c)
+	return next, done, tx.Commit(ctx)
 }
 
 // DeclineAsSigner declines the request for everyone (also how a signer
@@ -573,6 +608,9 @@ func (s *Service) DeclineAsSigner(ctx context.Context, ls *LinkSigner, reason st
 	if err := tx.Commit(ctx); err != nil {
 		return SignerView{}, err
 	}
+	// Committed: what follows is done even when the person has closed the
+	// page by then.
+	ctx = context.WithoutCancel(ctx)
 	s.afterClose(ctx, r.ID, "declined", reason)
 	s.mailOwner(ctx, r.ID, "declined", me.ID)
 	return s.View(ctx, ls, c)

@@ -6,6 +6,9 @@ describe('interview days', () => {
     const people = [{ name: 'Amara Osei', email: 'amara@example.org' }, { name: 'Lucas Meyer', email: 'lucas@example.org' }, { name: 'Hana Sato', email: '' }]
     expect(parsePeople('Amara Osei, amara@example.org\n\nlucas@example.org\tLucas Meyer\n  Hana Sato  ')).toEqual(people)
     expect(parsePeople('Amara Osei <amara@example.org>')).toEqual(people.slice(0, 1))
+    expect(parsePeople('"Haddad, Dr. Leila" <leila@example.org>,\nMeyer, Lucas <lucas@example.org>')).toEqual([
+      { name: 'Haddad, Dr. Leila', email: 'leila@example.org' }, { name: 'Meyer, Lucas', email: 'lucas@example.org' }])
+    expect(parsePeople(writePeople([{ name: 'Meyer, Lucas', email: 'lucas@example.org' }]))[0].name).toBe('Meyer, Lucas')
     expect(parsePeople(writePeople(people))).toEqual(people)
     expect(parsePeople('eve@example.org')).toEqual([{ name: 'eve', email: 'eve@example.org' }])
     expect(parsePeople(' \n,\n')).toEqual([])

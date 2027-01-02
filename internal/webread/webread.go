@@ -21,11 +21,14 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+	"golang.org/x/net/html/charset"
 
 	"hearth/internal/netguard"
 )
@@ -134,7 +137,8 @@ func (r *Reader) Read(ctx context.Context, raw string) (Page, error) {
 		return Page{}, ErrTooBig
 	}
 	p := Page{URL: res.Request.URL.String()}
-	ct, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	contentType := res.Header.Get("Content-Type")
+	ct, _, _ := mime.ParseMediaType(contentType)
 	switch {
 	case ct == "application/pdf" || ct == "" && bytes.HasPrefix(body, []byte("%PDF-")):
 		if r.pdf == nil {
@@ -147,16 +151,30 @@ func (r *Reader) Read(ctx context.Context, raw string) (Page, error) {
 		p.Kind, p.Text = "pdf", tidy(text)
 	case ct == "text/html" || ct == "application/xhtml+xml" || ct == "" && looksHTML(body):
 		p.Kind = "html"
-		p.Title, p.Text = Main(body)
+		p.Title, p.Text = Main(toUTF8(body, contentType))
 	case strings.HasPrefix(ct, "text/") || ct == "application/json":
-		p.Kind, p.Text = "text", tidy(strings.ToValidUTF8(string(body), ""))
+		p.Kind, p.Text = "text", tidy(string(toUTF8(body, contentType)))
 	default:
 		return Page{}, ErrKind
 	}
 	if p.Title == "" {
-		p.Title = u.Host + u.Path
+		p.Title = strings.ToValidUTF8(u.Host+u.Path, "")
 	}
 	return p, nil
+}
+
+// toUTF8 is a page's bytes as valid UTF-8, read in the encoding its
+// Content-Type, its byte order mark or its <meta> names. Windows-1252 is
+// what a browser takes when nothing is named, so a page that is valid
+// UTF-8 as it stands is left alone then.
+func toUTF8(body []byte, contentType string) []byte {
+	enc, name, _ := charset.DetermineEncoding(body, contentType)
+	if name != "windows-1252" || !utf8.Valid(body) {
+		if out, err := enc.NewDecoder().Bytes(body); err == nil {
+			body = out
+		}
+	}
+	return bytes.ToValidUTF8(body, nil)
 }
 
 // short is an error without the address repeated (the model has it).
@@ -259,7 +277,7 @@ func textOf(n *html.Node) string {
 			b.WriteString(n.Data)
 			return
 		case html.ElementNode:
-			if skipped[n.DataAtom] || attr(n, "hidden") != "" || attr(n, "aria-hidden") == "true" {
+			if skipped[n.DataAtom] || has(n, "hidden") || attr(n, "aria-hidden") == "true" {
 				return
 			}
 			if blocks[n.DataAtom] {
@@ -296,6 +314,12 @@ func attr(n *html.Node, key string) string {
 		}
 	}
 	return ""
+}
+
+// has says whether the attribute is there, whatever its value ("hidden"
+// has none).
+func has(n *html.Node, key string) bool {
+	return slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Key == key })
 }
 
 // tidy collapses spaces within lines and runs of empty lines.

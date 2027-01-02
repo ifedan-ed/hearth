@@ -3,12 +3,12 @@ package pdfops
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -77,6 +77,58 @@ func (r PDFRedaction) marks() []pdfengine.Step {
 	return steps
 }
 
+// openIn opens the PDF worked on.
+func openIn() pdfengine.Step { return step("doc_open", map[string]any{"path": "in.pdf"}) }
+
+// matches is how many places what (words, or a pattern) would mark in the
+// document open opens, and on which pages. It is a run of its own: the
+// engine answers what matches nothing with an error, which would stop the
+// other steps of a longer one.
+func matches(ctx context.Context, j *pdfengine.Job, open pdfengine.Step, what string, v any) (int, []int, error) {
+	rep, err := run(ctx, j, open, step("redact_mark", map[string]any{"doc": 1, what: v}))
+	if f, ok := fault.As(err); ok && strings.Contains(f.Message, "nothing matched") {
+		return 0, nil, nil
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	var res struct {
+		Marked int   `json:"marked"`
+		Pages  []int `json:"pages_marked"`
+	}
+	err = rep.First(1, &res)
+	return res.Marked, res.Pages, err
+}
+
+// present is r without the words and patterns in.pdf does not hold, so
+// that one found nowhere does not stop the removal of the rest.
+func (r PDFRedaction) present(ctx context.Context, j *pdfengine.Job) (PDFRedaction, error) {
+	out := r
+	out.Find, out.Patterns = nil, nil
+	if len(r.Find) > 0 {
+		n, _, err := matches(ctx, j, openIn(), "words", r.Find)
+		if err != nil {
+			return r, err
+		}
+		if n > 0 {
+			out.Find = r.Find
+		}
+	}
+	for _, p := range r.Patterns {
+		n, _, err := matches(ctx, j, openIn(), "pattern", p)
+		if err != nil {
+			return r, err
+		}
+		if n > 0 {
+			out.Patterns = append(out.Patterns, p)
+		}
+	}
+	if len(out.Marks)+len(out.Find)+len(out.Patterns) == 0 {
+		return r, fault.New(422, "nothing_matched", "Nothing matched, so there is nothing to remove")
+	}
+	return out, nil
+}
+
 // Found is where a word or pattern occurs, before anything is removed.
 type PDFFound struct {
 	What  string `json:"what"`
@@ -105,12 +157,14 @@ func (s *Service) Preview(ctx context.Context, u files.User, id int64, r PDFReda
 	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
 		return nil, err
 	}
-	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"})}
+	return preview(ctx, j, r)
+}
+
+// preview is Preview of the job's in.pdf.
+func preview(ctx context.Context, j *pdfengine.Job, r PDFRedaction) ([]PDFFound, error) {
+	steps := []pdfengine.Step{openIn()}
 	for _, f := range r.Find {
 		steps = append(steps, step("text_find", map[string]any{"doc": 1, "query": f, "limit": 500}))
-	}
-	for _, p := range r.Patterns {
-		steps = append(steps, step("redact_mark", map[string]any{"doc": 1, "pattern": p}))
 	}
 	rep, err := run(ctx, j, steps...)
 	if err != nil {
@@ -125,13 +179,12 @@ func (s *Service) Preview(ctx context.Context, u files.User, id int64, r PDFReda
 		_ = rep.First(1+i, &res)
 		out = append(out, PDFFound{What: f, Count: res.Count, Matches: res.Matches})
 	}
-	for i, p := range r.Patterns {
-		var res struct {
-			Marked int   `json:"marked"`
-			Pages  []int `json:"pages_marked"`
+	for _, p := range r.Patterns {
+		n, pages, err := matches(ctx, j, openIn(), "pattern", p)
+		if err != nil {
+			return nil, err
 		}
-		_ = rep.First(1+len(r.Find)+i, &res)
-		out = append(out, PDFFound{What: p, Count: res.Marked, Pages: res.Pages})
+		out = append(out, PDFFound{What: p, Count: n, Pages: pages})
 	}
 	return out, nil
 }
@@ -193,10 +246,14 @@ func (s *Service) Redact(ctx context.Context, u files.User, id int64, r PDFRedac
 // passed every check (red.pdf or clean.pdf). Anything still readable is
 // an error and no file is offered.
 func redactJob(ctx context.Context, j *pdfengine.Job, r PDFRedaction) (PDFRedacted, string, error) {
+	here, err := r.present(ctx, j)
+	if err != nil {
+		return PDFRedacted{}, "", err
+	}
 	// The original's own audit first: a file may already draw something
 	// over text (a figure over its caption), which is no fault of this
 	// redaction and must not stop it.
-	steps := append([]pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"}), step("doc_audit_redactions", map[string]any{"doc": 1}), infoStep()}, r.marks()...)
+	steps := append([]pdfengine.Step{openIn(), step("doc_audit_redactions", map[string]any{"doc": 1}), infoStep()}, here.marks()...)
 	steps = append(steps, step("redact_apply", map[string]any{"doc": 1}), step("doc_save", map[string]any{"doc": 1, "path": "red.pdf"}), step("doc_hidden_info", map[string]any{"doc": 1}))
 	rep, err := run(ctx, j, steps...)
 	if err != nil {
@@ -314,19 +371,43 @@ func newFindings(before, after audit) int {
 	return n
 }
 
-// says whether a form field's value (a string, or a list of them) holds
-// words, as the search on the pages compares them: capitals and the kind
-// of spaces between them aside.
-func says(value json.RawMessage, words string) bool {
-	plain := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+// valuesOf are the texts of a form field's value (a string, or a list of
+// them; a check box has none).
+func valuesOf(value json.RawMessage) []string {
 	var one string
 	var many []string
 	if json.Unmarshal(value, &one) == nil {
 		many = []string{one}
 	} else if json.Unmarshal(value, &many) != nil {
-		return false
+		return nil
 	}
-	return slices.ContainsFunc(many, func(v string) bool { return strings.Contains(plain(v), plain(words)) })
+	return slices.DeleteFunc(many, func(v string) bool { return strings.TrimSpace(v) == "" })
+}
+
+// says whether a form field's value holds words, as the search on the
+// pages compares them: capitals and the kind of spaces between them aside.
+func says(value json.RawMessage, words string) bool {
+	plain := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	return slices.ContainsFunc(valuesOf(value), func(v string) bool { return strings.Contains(plain(v), plain(words)) })
+}
+
+// valuesPage is the step that makes a PDF of the values, for the engine's
+// patterns, which search pages only. A ";" between two values keeps them
+// from reading as one. A character its fonts may lack is no part of a number;
+// a letter of an address or a name stands as x.
+func valuesPage(values []string) pdfengine.Step {
+	text := strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r) || unicode.IsControl(r):
+			return ' '
+		case r <= unicode.MaxLatin1:
+			return r
+		case unicode.IsLetter(r):
+			return 'x'
+		}
+		return ';'
+	}, strings.Join(values, " ; "))
+	return step("doc_create", map[string]any{"from": "text", "text": text})
 }
 
 // verify reads the saved file again: the engine's audit for covers over
@@ -358,6 +439,10 @@ func verify(ctx context.Context, j *pdfengine.Job, name string, r PDFRedaction, 
 		} `json:"fields"`
 	}
 	_ = rep.First(2, &form)
+	var values []string
+	for _, field := range form.Fields {
+		values = append(values, valuesOf(field.Value)...)
+	}
 	k := 3
 	for _, f := range r.Find {
 		var res struct {
@@ -391,25 +476,19 @@ func verify(ctx context.Context, j *pdfengine.Job, name string, r PDFRedaction, 
 		checks = append(checks, PDFCheck{What: "text in the box on page " + strconv.Itoa(m.Page), Found: found})
 		k++
 	}
-	// Each pattern is looked for again in a run of its own: the engine
-	// answers a pattern that matches nothing with an error, which here is
-	// the good outcome.
 	for _, p := range r.Patterns {
-		rep, err := j.Run(ctx, []pdfengine.Step{step("doc_open", map[string]any{"path": name}), step("redact_mark", map[string]any{"doc": 1, "pattern": p})})
-		var se *pdfengine.StepError
-		found := 0
-		switch {
-		case errors.As(err, &se) && strings.Contains(se.Message, "nothing matched"):
-		case err != nil:
+		n, _, err := matches(ctx, j, step("doc_open", map[string]any{"path": name}), "pattern", p)
+		if err != nil {
 			return nil, err
-		default:
-			var res struct {
-				Marked int `json:"marked"`
-			}
-			_ = rep.First(1, &res)
-			found = max(res.Marked, 1)
 		}
-		checks = append(checks, PDFCheck{What: p + " matches", Found: found})
+		checks = append(checks, PDFCheck{What: p + " matches", Found: n})
+		if len(values) == 0 {
+			continue
+		}
+		if n, _, err = matches(ctx, j, valuesPage(values), "pattern", p); err != nil {
+			return nil, err
+		}
+		checks = append(checks, PDFCheck{What: p + " matches in the form’s fields", Found: n})
 	}
 	return checks, nil
 }

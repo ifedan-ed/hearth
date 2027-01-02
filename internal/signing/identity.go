@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -126,7 +127,8 @@ func maskEmail(a string) string {
 	if at < 1 {
 		return a
 	}
-	return a[:1] + "***" + a[at:]
+	_, n := utf8.DecodeRuneInString(a)
+	return a[:n] + "***" + a[at:]
 }
 
 // noteVerified records the first pass of a link or account check (a

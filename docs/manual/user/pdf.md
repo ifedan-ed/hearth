@@ -296,7 +296,8 @@ Click it to verify them (on a phone, More > Verify signatures).
 > in a dialog titled "Signed PDF", and saves only if you click Change
 > anyway.
 
-Comments and filling in a form do not break signatures that allow them.
+Comments and filling in a form do not break signatures that allow them;
+when one does not, Hearth asks here too.
 
 ## Filling in forms
 
@@ -375,7 +376,8 @@ Prepare form turns a PDF into a fillable form.
 4. Select the field to change it: move it, resize it from its handles (or
    with the arrow keys), Duplicate it, align it with others (Left, Top,
    Same size), make it required, set its Rules, give a drop-down its
-   Choices, or set its text size.
+   Choices, or set its text size. The choices of a drop-down made
+   elsewhere that hands on other values than it shows cannot be changed.
 5. Click Save.
 
 ![Prepare form with the row of field kinds across the page.](../images/pdf-prepare-form.png)
@@ -431,7 +433,8 @@ them. The result is a new file, "name (redacted).pdf".
 1. Click Redact.
 2. Mark what to remove:
    - draw boxes on the pages;
-   - under Words and phrases, type each word or phrase and click Add;
+   - under Words and phrases, type each word or phrase and click Add
+     (the one still in the field counts too);
    - under Patterns, tick the kinds to find, such as email addresses,
      phone numbers, dates, card numbers, IBANs or US social security
      numbers.
@@ -445,7 +448,9 @@ Hearth reads the saved file back and lists each check under "Checked in
 the saved file". Click Open the redacted file to see it.
 
 > Note: If anything readable is left in the saved file, nothing is
-> saved. The original and its versions are left as they were.
+> saved. The original and its versions are left as they were. The values
+> of a form's fields count too, also where the page does not show them:
+> clear the field, then redact again.
 
 If comments, or layers that are switched off, may still hold what you
 removed, the result says so. Also remove hidden information takes out the
@@ -464,8 +469,8 @@ search the PDF and select its text; the pictures stay as they were.
 
 Recognition runs in the background: the button shows Recognising… and
 you can leave the page. When it is done you get a notification saying
-how many words were read on how many pages, and the PDF has a new
-version with the text. A page that is still open shows it at once.
+how many words were read on how many pages, and how many pages could not
+be read, and the PDF has a new version with the text. A page that is still open shows it at once.
 Columns are read in order. The built-in reader reads English; Google
 Cloud Vision and Mistral OCR read other languages too.
 
@@ -655,7 +660,7 @@ either.
 
 ### Managing your signatures
 
-Go to the PDF app, then Signing > My signatures. Click New signature and
+Go to the PDF app, then Signing > My signatures. Click Add a signature and
 choose how to make it:
 
 - Draw: with a finger, pen or mouse.

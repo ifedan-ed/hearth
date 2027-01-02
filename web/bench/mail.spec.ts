@@ -8,6 +8,7 @@
 // JSON-lines file the results are appended to), BENCH_RUNS (default 7).
 import { appendFileSync } from 'node:fs'
 import { test, type Browser, type Page } from '@playwright/test'
+import { fillSignIn } from '../e2e/helpers'
 
 const RUNS = Number(process.env.BENCH_RUNS ?? 7)
 // After the screen is usable, what still loads in this window counts too
@@ -142,9 +143,7 @@ test('Hearth Mail', async ({ browser }, info) => {
   const base = process.env.HEARTH_URL!
   await run(browser, info.project.name, base, hearth, async (p) => {
     await p.goto(base + '/')
-    await p.getByLabel('Username or email').fill(process.env.HEARTH_USER!)
-    await p.getByLabel('Password', { exact: true }).fill(process.env.HEARTH_PASS!)
-    await p.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await fillSignIn(p, process.env.HEARTH_USER!, process.env.HEARTH_PASS!)
     // Hearth signs in on / itself (no /login page), so the address says
     // nothing: the signed-in home screen does.
     await p.getByRole('heading', { name: 'Home' }).waitFor({ timeout: 60_000 })

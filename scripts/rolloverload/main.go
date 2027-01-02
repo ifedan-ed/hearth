@@ -125,6 +125,10 @@ func (t *tally) fail(format string, args ...any) {
 	t.mu.Unlock()
 }
 
+// patience is how long an answer may take: a request that hangs has failed
+// too, and its line must not stand still unseen.
+var patience = time.Minute
+
 // try is one request whose only good end is a 2xx answer read whole. A
 // request cut short by the load's own end is not a failure.
 func (t *tally) try(ctx context.Context, p *person, method, path string, body io.Reader) {
@@ -132,7 +136,9 @@ func (t *tally) try(ctx context.Context, p *person, method, path string, body io
 	if body != nil {
 		ctype = "application/octet-stream"
 	}
-	res, err := p.send(ctx, method, path, body, ctype)
+	one, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	res, err := p.send(one, method, path, body, ctype)
 	if err != nil {
 		if ctx.Err() == nil {
 			t.fail("%s %s: %v", method, path, err)

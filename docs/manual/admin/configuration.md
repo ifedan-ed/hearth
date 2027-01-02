@@ -38,7 +38,8 @@ Required.
 The address people use, such as `https://hearth.example.org`, with no
 path. It sets the cookie's Secure flag, the passkeys' relying party and
 the only origin a changing request may come from. It must be https;
-plain http is accepted only for `localhost`.
+plain http is accepted only for `localhost`. Capital letters in the name
+and the scheme's own port (`:443`) make no difference.
 
 ### LISTEN
 
@@ -597,6 +598,11 @@ The address of the mail server's own administration console, such as
 Hearth's), no path. With it and the two settings below, Administration,
 Mailboxes, Domains has a Server console button that opens the console
 with your Hearth sign-in and no second one. All three or none.
+
+On Hearth's own host name with another port (`https://hearth.example.org:8443`)
+the console stays off: there is no Server console button, and Hearth's log
+says so at start. Give the console a host name of its own and set that
+here, or remove the three settings.
 
 > Warning: Hearth Mail has no such console and no longer takes a
 > console sign-in through Hearth. Leave the three `MAIL_CONSOLE_*`
@@ -1665,7 +1671,7 @@ busy.
 Default: `01:00-07:00`.
 
 The night window, as `HH:MM-HH:MM`, when heavier background work runs
-faster. Empty: no night window.
+faster. `off`: no night window.
 
 ### JOBS_TIME_ZONE
 
@@ -1725,7 +1731,8 @@ Processor cores restic may use.
 
 Default: empty (a database is made and dropped beside the main one).
 
-An empty Postgres database for the weekly restore test. Without it,
+An empty Postgres database for the weekly restore test, which empties it
+again afterwards. One that holds other tables is refused. Without it,
 Hearth makes and drops one next to `DATABASE_URL`'s, which needs the
 CREATEDB right.
 

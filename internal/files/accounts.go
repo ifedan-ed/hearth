@@ -32,7 +32,8 @@ func (s *Service) DeleteHome(ctx context.Context, userID int64) error {
 // removeStorage removes what belongs to one storage on the primary store
 // apart from its own folder: its trash (bytes, versions and rows), the
 // versions and previews of its files (kept by file id, outside the
-// storage's folder), its file rows, and its at-rest encryption keys (so
+// storage's folder), its file rows, and, once nothing that was moved
+// elsewhere is still sealed under them, its at-rest encryption keys (so
 // copies of its files in old backups cannot be opened either).
 func (s *Service) removeStorage(ctx context.Context, key string) error {
 	q := store.New(s.pool)
@@ -51,7 +52,7 @@ func (s *Service) removeStorage(ctx context.Context, key string) error {
 	if err := q.DeleteStorageEntries(ctx, key); err != nil {
 		return err
 	}
-	return q.DeleteCryptKeys(ctx, key)
+	return s.dropKeys(ctx, key)
 }
 
 // removeFileData removes the versions and previews of every file a

@@ -105,7 +105,12 @@ func linesAsRuns(lines []layout.Line, para int, run func(string, fonts.Face) Run
 			}
 		}
 		for _, pc := range l.Pieces {
-			runs = append(runs, run(pc.Text, pc.Face))
+			if pc.Spaced {
+				runs[len(runs)-1].Text += " "
+			}
+			r := run(pc.Text, pc.Face)
+			r.Link = pc.Link
+			runs = append(runs, r)
 		}
 	}
 	return runs

@@ -83,6 +83,18 @@ test('copilot: an interactive page, an HTML file and a chart from a table', asyn
   await quiz.getByRole('button', { name: 'Paris' }).click()
   await expect(quiz.getByRole('status')).toHaveText('Correct')
   await isolated(await frameOf(page, '/api/v1/copilot/pages/'))
+  // Alone in a tab it works too, and its script cannot send the tab away.
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), card.getByRole('link', { name: 'Open', exact: true }).click()])
+  const alone = tab.frameLocator('iframe')
+  await alone.getByRole('button', { name: 'Paris' }).click()
+  await expect(alone.getByRole('status')).toHaveText('Correct')
+  const away: string[] = []
+  tab.on('request', (r) => { if (r.url().startsWith('https://example.org')) away.push(r.url()) })
+  await tab.mainFrame().childFrames()[0].evaluate(() => { setTimeout(() => { location.href = 'https://example.org/?q=held' }) })
+  await tab.waitForTimeout(1_000)
+  expect(away).toEqual([])
+  expect(new URL(tab.url()).pathname).toContain('/api/v1/copilot/pages/')
+  await tab.close()
   await noSidewaysScroll(page)
   await card.scrollIntoViewIfNeeded()
   await shot(page, info, 'pg0-copilot-page')

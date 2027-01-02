@@ -4,11 +4,14 @@
 // (copy, take down) and makes new ones; Settings lists every link of the
 // space. The server decides who may publish and what a link shows; the
 // organisation's policy can turn publishing off (boot's sharing).
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
-import { Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, PasswordField, Switch, ask, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { Badge, Button, Dialog, ErrorText, Field, IconButton, Switch, ask, toast, useAction } from '../../ui/ui'
+import { PasswordField } from '../../ui/rarer'
 import { Icon } from '../../ui/icons'
+import { NotNow } from '../../ui/waiting'
 import type { Folder, Space } from './sapi'
 import './publish.css'
 
@@ -42,7 +45,7 @@ const fresh = (): Include => ({ news: true, lists: [] })
 function useParts(space: number, on: boolean) {
   const [parts, setParts] = useState<LinkParts | null>(null)
   useEffect(() => {
-    if (on) void api<LinkParts>('GET', `/spaces/${space}/public-link-parts`).then(setParts, () => setParts({ libraries: [], lists: [] }))
+    if (on) void api<LinkParts>('GET', `/spaces/${space}/public-link-parts`).then(setParts, () => {})
   }, [space, on])
   return parts
 }
@@ -53,18 +56,23 @@ function useParts(space: number, on: boolean) {
 function IncludeSwitches({ space, parts, value, onChange, busy }: {
   space: number; parts: LinkParts | null; value: Include; onChange: (next: Include) => void; busy?: boolean
 }) {
+  const libs = parts?.libraries ?? []
+  // What may no longer be included (a table gone from the home, a library
+  // with permissions of its own) is not sent back: the server refuses it.
+  if (parts) value = { ...value, lists: value.lists?.filter((id) => parts.lists.some((l) => l.id === id)) ?? [],
+    files: libs.some((l) => l.id === value.files?.libraryId) ? value.files : undefined }
   const lists = value.lists ?? []
-  const firstLib = parts?.libraries[0]?.id
+  const firstLib = libs[0]?.id
   return (
     <fieldset className="pub-include">
       <legend>Include</legend>
       <IncludeRow name="Pages and wiki" checked disabled />
       <IncludeRow name="News" checked={value.news} disabled={busy} onChange={(news) => onChange({ ...value, news })} />
-      {(parts?.libraries.length ?? 0) > 0 && (
+      {libs.length > 0 && (
         <IncludeRow name="Files" checked={!!value.files} disabled={busy}
           onChange={(on) => onChange({ ...value, files: on && firstLib ? { libraryId: firstLib, path: '/' } : undefined })} />
       )}
-      {value.files && parts && <FolderPick space={space} libraries={parts.libraries} value={value.files} disabled={busy}
+      {value.files && parts && <FolderPick space={space} libraries={libs} value={value.files} disabled={busy}
         onChange={(files) => onChange({ ...value, files })} />}
       {parts?.lists.map((l) => (
         <IncludeRow key={l.id} name={l.title} checked={lists.includes(l.id)} disabled={busy}
@@ -169,26 +177,51 @@ export function LinkRow({ space, link, onGone, what }: { space: number; link: Pu
   )
 }
 
+// lastMoment is when a link ends: at the end of the chosen day, in the
+// person's own zone, or at the server's limit of days when that is sooner
+// (a minute less, for the way there).
+export function lastMoment(day: string, days: number | undefined, now = Date.now()): string {
+  const end = new Date(`${day}T23:59:59`).getTime()
+  return new Date(days ? Math.min(end, now + days * 864e5 - 60_000) : end).toISOString()
+}
+
+// dayIn is the date so many days from now, as the person's calendar has it.
+const dayIn = (days: number) => {
+  const t = new Date(Date.now() + days * 864e5)
+  return new Date(t.getTime() - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+}
+
 // PublishDialog shows and makes the links of one thing: the space, its
 // wiki, or a page (and its subpages).
 export function PublishDialog({ space, kind, pageId, title, open, onClose }: {
   space: Space; kind: 'space' | 'wiki' | 'page'; pageId?: number; title: string; open: boolean; onClose: () => void
 }) {
   const [links, setLinks] = useState<PublicLink[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [password, setPassword] = useState('')
   const [ends, setEnds] = useState('')
   const [include, setInclude] = useState<Include>(fresh)
   const parts = useParts(space.id, open && kind === 'space')
   const policy = currentBoot()?.sharing
-  const load = () => api<{ links: PublicLink[] }>('GET', `/spaces/${space.id}/public-links${kind === 'page' ? `?page=${pageId}` : ''}`)
-    .then((r) => setLinks(r.links.filter((l) => l.kind === kind && (kind !== 'page' || l.targetId === pageId))), () => setLinks([]))
+  // It stays mounted from page to page: another's links are not shown under
+  // this title, nor an answer that comes late.
+  const what = `${kind} ${pageId}`
+  const shown = useRef(what)
+  shown.current = what
+  const load = () => api<{ links: PublicLink[] }>('GET', `/spaces/${space.id}/public-links${kind === 'page' ? `?page=${pageId}` : ''}`).then((r) => {
+    if (shown.current !== what) return
+    setLinks(r.links.filter((l) => l.kind === kind && (kind !== 'page' || l.targetId === pageId)))
+    setError(null)
+  }, (e) => { if (shown.current === what) setError(e) })
   useEffect(() => {
-    if (open) void load()
+    if (!open) return
+    setLinks(null)
+    setError(null)
+    void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, kind, pageId])
   const make = useAction(async () => {
-    // The end is the end of the chosen day, in the person's own zone.
-    const expiresAt = ends ? new Date(`${ends}T23:59:59`).toISOString() : undefined
+    const expiresAt = ends ? lastMoment(ends, policy?.linkDays) : undefined
     await api<PublicLink>('POST', `/spaces/${space.id}/public-links`, { kind, pageId, password: password || undefined, expiresAt, include: kind === 'space' ? include : undefined })
     setPassword('')
     setEnds('')
@@ -196,11 +229,12 @@ export function PublishDialog({ space, kind, pageId, title, open, onClose }: {
     toast('Published')
     await load()
   })
-  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10)
-  const last = policy?.linkDays ? new Date(Date.now() + policy.linkDays * 864e5).toISOString().slice(0, 10) : undefined
+  const tomorrow = dayIn(1)
+  const last = policy?.linkDays ? dayIn(policy.linkDays) : undefined
   return (
     <Dialog open={open} title={`Publish ${title}`} onClose={onClose}>
       <div className="stack">
+        {error !== null && <NotNow error={error} retry={load} />}
         {links && links.length > 0 && (
           <ul className="pub-links" aria-label="Public links">
             {links.map((l) => <LinkRow key={l.id} space={space.id} link={l} onGone={() => void load()} />)}
@@ -226,8 +260,9 @@ export function PublishDialog({ space, kind, pageId, title, open, onClose }: {
 // Publish for the space and its wiki.
 export function SpaceLinks({ space }: { space: Space }) {
   const [links, setLinks] = useState<PublicLink[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [open, setOpen] = useState<'space' | 'wiki' | null>(null)
-  const load = () => api<{ links: PublicLink[] }>('GET', `/spaces/${space.id}/public-links`).then((r) => setLinks(r.links), () => setLinks([]))
+  const load = () => api<{ links: PublicLink[] }>('GET', `/spaces/${space.id}/public-links`).then((r) => { setLinks(r.links); setError(null) }, setError)
   useEffect(() => {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -236,6 +271,7 @@ export function SpaceLinks({ space }: { space: Space }) {
   return (
     <section className="stack">
       <h3>Published to the web</h3>
+      {error !== null && <NotNow error={error} retry={load} />}
       {links && links.length > 0 && (
         <ul className="pub-links" aria-label="Public links">
           {links.map((l) => <LinkRow key={l.id} space={space.id} link={l} what onGone={() => void load()} />)}

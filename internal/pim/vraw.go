@@ -129,24 +129,36 @@ func parseVRaw(data []byte) ([]*vCardLines, error) {
 // the previous one) and splits on CRLF or LF. vCard 2.1's quoted-printable
 // soft breaks ("=" at the end of a line) are joined too.
 func unfold(data []byte) []string {
+	const quotedFold = "QUOTED-PRINTABLE="             // broken right after the encoding's name
 	text := strings.TrimPrefix(string(data), "\ufeff") // a byte order mark, as Windows programs write
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	var out []string
-	qp := false
-	for _, line := range strings.Split(text, "\n") {
+	// The line being gathered, in one buffer: a photo is thousands of
+	// folded lines, and joining strings copied all before it for each.
+	var line []byte
+	named := false  // its colon has come, which ends its name and parameters
+	quoted := false // those say quoted-printable
+	for i, next := range strings.Split(text, "\n") {
 		switch {
-		case qp && len(out) > 0:
-			out[len(out)-1] = strings.TrimSuffix(out[len(out)-1], "=") + line
-		case (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")) && len(out) > 0:
-			out[len(out)-1] += line[1:]
+		case i == 0:
+		case quoted && bytes.HasSuffix(line, []byte("=")),
+			!named && bytes.EqualFold(line[max(0, len(line)-len(quotedFold)):], []byte(quotedFold)):
+			line = line[:len(line)-1]
+		case strings.HasPrefix(next, " ") || strings.HasPrefix(next, "\t"):
+			next = next[1:]
 		default:
-			out = append(out, line)
+			out = append(out, string(line))
+			line, named, quoted = line[:0], false, false
 		}
-		last := out[len(out)-1]
-		qp = strings.Contains(strings.ToUpper(strings.SplitN(last, ":", 2)[0]), "QUOTED-PRINTABLE") && strings.HasSuffix(last, "=")
+		from := len(line)
+		line = append(line, next...)
+		if c := strings.IndexByte(next, ':'); !named && c >= 0 {
+			named = true
+			quoted = bytes.Contains(bytes.ToUpper(line[:from+c]), []byte("QUOTED-PRINTABLE"))
+		}
 	}
-	return out
+	return append(out, string(line))
 }
 
 // parseVLine reads one unfolded content line.
@@ -294,6 +306,9 @@ func writeFolded(b *bytes.Buffer, s string) {
 		for cut > 0 && s[cut]&0xC0 == 0x80 { // inside a UTF-8 character
 			cut--
 		}
+		if cut == 0 { // not UTF-8: no character starts here
+			cut = limit
+		}
 		if !first {
 			b.WriteByte(' ')
 		}
@@ -358,27 +373,34 @@ func (c *vCardLines) set(name string, lines []vLine) {
 	c.Lines = out
 }
 
-// setText sets a single text property ("" removes it).
-func (c *vCardLines) setText(name, v string) {
-	if strings.TrimSpace(v) == "" {
+// setText sets a text property shown as one field, which holds the card's
+// first such line ("" removes them all). Further lines stay as they are,
+// and so does everything when the field was not changed.
+func (c *vCardLines) setText(name, v string) { c.setField(name, v, escText(v)) }
+
+// setField is setText with the value as the card writes it.
+func (c *vCardLines) setField(name, v, raw string) {
+	l := c.first(name)
+	switch {
+	case strings.TrimSpace(v) == "":
 		c.set(name, nil)
-		return
+	case l == nil:
+		c.set(name, []vLine{{Name: name, Value: raw}})
+	case unescText(l.Value) != v:
+		l.Value = raw
 	}
-	if l := c.first(name); l != nil {
-		nl := *l
-		nl.Value = escText(v)
-		c.set(name, []vLine{nl})
-		return
-	}
-	c.set(name, []vLine{{Name: name, Value: escText(v)}})
 }
 
 // version is "3.0" or "4.0" (or what the card says).
 func (c *vCardLines) version() string { return strings.TrimSpace(c.value("VERSION")) }
 
+// newlines makes every kind of line end one. A CR left in a value ends the
+// line when the card is read again, which made the whole card unreadable.
+var newlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // escText escapes a text value (RFC 6350 3.4).
 func escText(s string) string {
-	return strings.NewReplacer(`\`, `\\`, "\n", `\n`, ",", `\,`, ";", `\;`).Replace(strings.ReplaceAll(s, "\r\n", "\n"))
+	return strings.NewReplacer(`\`, `\\`, "\n", `\n`, ",", `\,`, ";", `\;`).Replace(newlines.Replace(s))
 }
 
 // unescText undoes escText (and accepts \N, as some writers use).

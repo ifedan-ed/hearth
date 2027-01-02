@@ -38,7 +38,8 @@ type Invited struct {
 // InviteGuest finds the account with this address or makes a guest for
 // it. A member with the address is that member (shared with as anyone
 // else); a guest switched off for idling is switched back on, since
-// someone shared with them again. actor is the member sharing.
+// someone shared with them again. One an admin disabled or deleted stays
+// so: refused as a disabled member is. actor is the member sharing.
 func (s *Service) InviteGuest(ctx context.Context, actor audit.Actor, address string) (Invited, error) {
 	email, err := cleanEmail(strings.ToLower(address))
 	if err != nil || email == nil {
@@ -51,7 +52,13 @@ func (s *Service) InviteGuest(ctx context.Context, actor audit.Actor, address st
 	row, err := q.FindUserByLogin(ctx, *email)
 	switch {
 	case err == nil && row.Email != nil && strings.EqualFold(*row.Email, *email):
-		if row.Kind == KindGuest && row.DisabledAt != nil {
+		idle := false
+		if row.Kind == KindGuest && row.DisabledAt != nil && row.DeletedAt == nil {
+			if idle, err = q.SwitchedOffIdle(ctx, row.ID); err != nil {
+				return Invited{}, err
+			}
+		}
+		if idle {
 			if err := s.SetDisabled(ctx, actor, row.ID, false); err != nil {
 				return Invited{}, err
 			}
@@ -123,6 +130,8 @@ func (s *Service) SwitchOffIdleGuests(ctx context.Context, idle time.Duration) (
 		return 0, err
 	}
 	for _, g := range rows {
+		// Under no name: how InviteGuest tells it from an admin's word
+		// (SwitchedOffIdle).
 		if err := s.SetDisabled(ctx, audit.Actor{}, g.ID, true); err != nil {
 			return 0, err
 		}

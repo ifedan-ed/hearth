@@ -721,7 +721,7 @@ func (q *Queries) StatsDayOnOrBefore(ctx context.Context, day pgtype.Date) (Stat
 }
 
 const statsErrors = `-- name: StatsErrors :many
-SELECT msg, sum(n)::bigint AS n FROM stats_errors WHERE day >= $1::date AND day <= $2::date
+SELECT msg, sum(n)::bigint AS n FROM stats_errors WHERE day >= $1::date AND day < $2::date
 GROUP BY msg ORDER BY n DESC, msg
 `
 
@@ -815,9 +815,9 @@ func (q *Queries) StatsRecordDay(ctx context.Context, day pgtype.Date) error {
 const statsRoutes = `-- name: StatsRoutes :many
 SELECT route, method, sum(n)::bigint AS n, sum(total_ms)::float8 AS total_ms,
     ARRAY(SELECT sum(x)::bigint FROM stats_routes r2, unnest(r2.buckets) WITH ORDINALITY AS u(x, i)
-          WHERE r2.route = r.route AND r2.method = r.method AND r2.day >= $1::date AND r2.day <= $2::date
+          WHERE r2.route = r.route AND r2.method = r.method AND r2.day >= $1::date AND r2.day < $2::date
           GROUP BY i ORDER BY i)::bigint[] AS buckets
-FROM stats_routes r WHERE day >= $1::date AND day <= $2::date
+FROM stats_routes r WHERE day >= $1::date AND day < $2::date
 GROUP BY route, method
 `
 
@@ -834,6 +834,8 @@ type StatsRoutesRow struct {
 	Buckets []int64
 }
 
+// A report's days end before the day it is made on, which is the next one's
+// first.
 func (q *Queries) StatsRoutes(ctx context.Context, arg StatsRoutesParams) ([]StatsRoutesRow, error) {
 	rows, err := q.db.Query(ctx, statsRoutes, arg.Since, arg.Until)
 	if err != nil {

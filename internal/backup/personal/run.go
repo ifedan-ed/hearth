@@ -117,10 +117,11 @@ func (s *Service) runJob(ctx context.Context, raw json.RawMessage) error {
 		return jobs.Permanent(err)
 	}
 	_, err := s.run(ctx, p.ID, p.Now, true)
-	if errors.Is(err, errTurn) {
+	if errors.Is(err, errTurn) || errors.Is(err, errChanged) {
 		// Behind the backups waiting now, as backlog: a run the person
 		// asked for started at once, and its rest takes turns with the
-		// nightly ones (the hours still do not apply to it).
+		// nightly ones (the hours still do not apply to it). One changed
+		// while it ran starts again the same way, as it is now.
 		return jobs.Yield(jobs.PriorityBulk)
 	}
 	// The outcome is on the backup's row; the next night tries again.
@@ -151,6 +152,10 @@ var errHours = errors.New("the hours for backups ended")
 // errTurn: the run's turn ended with other backups waiting; it stops and
 // goes on when its turn comes again.
 var errTurn = errors.New("other backups are waiting")
+
+// errChanged: the backup was given another target or key, or removed,
+// while it ran; what the run copies is not this backup's any more.
+var errChanged = errors.New("the backup was changed while it ran")
 
 // Run copies one backup now. asked: the person pressed "Back up now" (the
 // hours do not apply).
@@ -184,7 +189,7 @@ func (s *Service) run(ctx context.Context, id int64, asked, turns bool) (Report,
 	runErr := s.copyAll(ctx, r, w, asked, turns, &rep)
 	rep.Seconds = s.d.Now().Sub(started).Seconds()
 	msg := ""
-	stopped := errors.Is(runErr, errHours) || errors.Is(runErr, errTurn) || errors.Is(runErr, context.Canceled) ||
+	stopped := errors.Is(runErr, errHours) || errors.Is(runErr, errTurn) || errors.Is(runErr, errChanged) || errors.Is(runErr, context.Canceled) ||
 		errors.Is(runErr, context.DeadlineExceeded)
 	if runErr != nil && !stopped {
 		msg = runErr.Error()
@@ -196,6 +201,9 @@ func (s *Service) run(ctx context.Context, id int64, asked, turns bool) (Report,
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	failures, err := q.FinishPersonalBackup(fctx, store.FinishPersonalBackupParams{ID: id, Report: body, Error: msg})
+	if db.NotFound(err) {
+		return rep, nil // deleted while it ran
+	}
 	if err != nil {
 		return rep, err
 	}
@@ -205,8 +213,8 @@ func (s *Service) run(ctx context.Context, id int64, asked, turns bool) (Report,
 			announce()
 		}
 	}
-	if errors.Is(runErr, errTurn) {
-		return rep, errTurn
+	if errors.Is(runErr, errTurn) || errors.Is(runErr, errChanged) {
+		return rep, runErr
 	}
 	if stopped {
 		return rep, nil
@@ -225,12 +233,12 @@ func short(m string) string {
 // it stops with errTurn once its turn is over and another backup waits.
 func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window, asked, turns bool, rep *Report) error {
 	q := store.New(s.d.Pool)
-	u, err := q.GetUser(ctx, r.UserID)
+	u, err := owner(ctx, q, r.UserID)
 	if err != nil {
 		return err
 	}
 	user := files.User{ID: u.ID, Username: u.Username}
-	target, err := s.target(ctx, r)
+	target, err := s.target(ctx, &r)
 	if err != nil {
 		return err
 	}
@@ -249,18 +257,21 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 	known := map[int64]store.PersonalBackupFilesRow{}
 	// at says whose copy is at each place of the target: a mirror removes a
 	// file's old copy only while no other file has its name by now (one
-	// deleted and saved anew, or two that changed names).
+	// deleted and saved anew, or two that changed names). Names that differ
+	// only in capitals are one place, as they are to OneDrive and to many
+	// WebDAV servers: removing the old one would remove the copy just made.
 	at := map[string]int64{}
+	spot := strings.ToLower
 	rows, err := q.PersonalBackupFiles(ctx, r.ID)
 	if err != nil {
 		return err
 	}
 	for _, f := range rows {
 		known[f.EntryID] = f
-		at[f.Path] = f.EntryID
+		at[spot(f.Path)] = f.EntryID
 	}
 	limit := s.limiter(w.bytes)
-	c := &copier{s: s, ctx: ctx, target: target, recipient: recipient, limit: limit, rep: rep, backup: r.ID, made: map[string]bool{"": true}}
+	c := &copier{s: s, ctx: ctx, target: target, recipient: recipient, limit: limit, rep: rep, backup: &r, made: map[string]bool{"": true}}
 	seen := map[int64]bool{}
 	folders := r.Folders
 	if len(folders) == 0 {
@@ -300,6 +311,9 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 			if err != nil {
 				return err
 			}
+			if _, err := owner(ctx, q, r.UserID); err != nil {
+				return err
+			}
 			for _, e := range page {
 				after = e.ID
 				if seen[e.ID] {
@@ -333,22 +347,22 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 				old, had := known[e.ID]
 				if had && old.Etag == e.Etag && old.Path == dest {
 					rep.Unchanged++
-					at[dest] = e.ID
+					at[spot(dest)] = e.ID
 					continue
 				}
-				if err := c.copy(e.ID, dest, e.Etag, e.Size); err != nil {
+				if err := c.copy(e.ID, dest); err != nil {
 					if ctx.Err() != nil {
 						return ctx.Err()
 					}
-					if errors.Is(err, errTarget) {
+					if errors.Is(err, errTarget) || errors.Is(err, errChanged) {
 						return err
 					}
 					rep.Failed++
 					rep.Errors = appendErr(rep.Errors, e.Path+": "+err.Error())
 					continue
 				}
-				at[dest] = e.ID
-				if had && old.Path != dest && r.Mirror && at[old.Path] == e.ID {
+				at[spot(dest)] = e.ID
+				if had && spot(old.Path) != spot(dest) && r.Mirror && at[spot(old.Path)] == e.ID {
 					c.remove(old.Path)
 				}
 			}
@@ -357,13 +371,16 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 			}
 		}
 	}
+	if err := c.current(); err != nil {
+		return err
+	}
 	// Files that left (deleted, moved out of the folders chosen): their
 	// record goes; their copy too when the person asked for a mirror.
 	for id, f := range known {
 		if seen[id] || missing {
 			continue
 		}
-		if r.Mirror && at[f.Path] == id {
+		if r.Mirror && at[spot(f.Path)] == id {
 			c.remove(f.Path)
 		}
 		if err := q.DeletePersonalBackupFile(ctx, store.DeletePersonalBackupFileParams{BackupID: r.ID, EntryID: id}); err != nil {
@@ -372,6 +389,16 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 	}
 	rep.Done = rep.Failed == 0
 	return nil
+}
+
+// owner is the person whose backup it is, while their account is on: a
+// run waiting its turn, or going on for hours, ends when it is disabled.
+func owner(ctx context.Context, q *store.Queries, id int64) (store.User, error) {
+	u, err := q.GetUser(ctx, id)
+	if err == nil && u.DisabledAt != nil {
+		err = errors.New("the account is disabled")
+	}
+	return u, err
 }
 
 // under says whether a path is in one of the folders.
@@ -403,12 +430,15 @@ type copier struct {
 	recipient age.Recipient
 	limit     *rate.Limiter
 	rep       *Report
-	backup    int64
+	backup    *store.PersonalBackup // as the run read it
 	made      map[string]bool
 }
 
 // copy writes one file to dest and records it.
-func (c *copier) copy(id int64, dest, etag string, size int64) error {
+//
+// Its size is the one it has now, not the one listed: a file that grew
+// since would be cut off where the target takes only what it is told.
+func (c *copier) copy(id int64, dest string) error {
 	src, entry, err := c.s.d.Files.OpenEntry(c.ctx, id)
 	if err != nil {
 		return err
@@ -422,11 +452,12 @@ func (c *copier) copy(id int64, dest, etag string, size int64) error {
 	}
 	defer rc.Close()
 	var body io.Reader = &throttled{r: rc, l: c.limit, ctx: c.ctx}
-	length := size
+	length := entry.Size
 	if c.recipient != nil {
 		// Encrypted as it streams: the plain bytes never touch the disk
 		// or the target.
 		pr, pw := io.Pipe()
+		defer pr.Close() // ends the encryption when the target stops reading
 		go func(in io.Reader) {
 			w, err := age.Encrypt(pw, c.recipient)
 			if err == nil {
@@ -443,11 +474,47 @@ func (c *copier) copy(id int64, dest, etag string, size int64) error {
 		return err
 	}
 	c.rep.Written++
-	c.rep.Bytes += size
+	c.rep.Bytes += entry.Size
 	// The etag recorded is the one read: a file changed while it was
 	// copied is copied again next time.
-	return store.New(c.s.d.Pool).PutPersonalBackupFile(c.ctx, store.PutPersonalBackupFileParams{BackupID: c.backup, EntryID: id, Path: dest,
-		Etag: entry.Etag, Size: size})
+	return c.record(store.PutPersonalBackupFileParams{EntryID: id, Path: dest, Etag: entry.Etag, Size: entry.Size})
+}
+
+// record notes a file as copied, or stops the run (errChanged) when the
+// copy is not this backup's any more.
+func (c *copier) record(f store.PutPersonalBackupFileParams) error {
+	for {
+		f.BackupID, f.SecretSealed = c.backup.ID, c.backup.SecretSealed
+		n, err := store.New(c.s.d.Pool).PutPersonalBackupFile(c.ctx, f)
+		if err != nil || n > 0 {
+			return err
+		}
+		// Saved since: a new name is no other copy.
+		if err := c.current(); err != nil {
+			return err
+		}
+	}
+}
+
+// current reads the backup again: errChanged when it is gone, or has
+// another target or key than the run copies to.
+func (c *copier) current() error {
+	now, err := store.New(c.s.d.Pool).PersonalBackup(c.ctx, c.backup.ID)
+	if db.NotFound(err) {
+		return errChanged
+	}
+	if err != nil {
+		return err
+	}
+	same, err := c.s.sameCopy(*c.backup, now)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return errChanged
+	}
+	*c.backup = now
+	return nil
 }
 
 // makeRoot makes the target's own folder when its kind can (a WebDAV

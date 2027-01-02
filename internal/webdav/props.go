@@ -1,18 +1,22 @@
 package webdav
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/xml"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"hearth/internal/davns"
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -53,6 +57,9 @@ var allprop = []pname{
 	{nsDAV, "lockdiscovery"},
 }
 
+// favourite is the person's star: set by PROPPATCH, kept by Files.
+var favourite = pname{nsOC, "favorite"}
+
 // protected properties cannot be set or removed.
 var protected = map[string]bool{}
 
@@ -74,6 +81,51 @@ type propfindBody struct {
 	all   bool
 	names bool
 	props []pname
+	// asked and nameBytes are what ask has taken so far.
+	asked     map[pname]bool
+	nameBytes int
+}
+
+// What one request may name. Every property asked for is answered for
+// every entry of the folder, by its name when there is none, so a list
+// without an end would make an answer without one. Clients ask for some
+// tens, in well under 2 KB.
+const (
+	maxProps     = 200
+	maxPropNames = 16 << 10 // bytes of names and namespaces
+)
+
+var errManyProps = fault.New(400, "too_many_properties", "Too many properties in one request")
+
+// ask adds a property to those asked for; one named again counts once.
+func (b *propfindBody) ask(p pname) error {
+	if b.asked[p] {
+		return nil
+	}
+	if b.asked == nil {
+		b.asked = map[pname]bool{}
+	}
+	b.asked[p] = true
+	b.nameBytes += len(p.ns) + len(p.local)
+	if len(b.asked) > maxProps || b.nameBytes > maxPropNames {
+		return errManyProps
+	}
+	b.props = append(b.props, p)
+	return nil
+}
+
+// wantsStored says whether the answer needs the properties clients stored
+// (dav_props): not when every one asked for is Hearth's own.
+func (b propfindBody) wantsStored() bool {
+	if b.all || b.names {
+		return true
+	}
+	for _, p := range b.props {
+		if !protected[p.key()] && p != favourite {
+			return true
+		}
+	}
+	return false
 }
 
 // readPropfind parses a PROPFIND body; empty means allprop.
@@ -120,7 +172,9 @@ func readPropfind(r io.Reader) (propfindBody, error) {
 			case depth == 2 && t.Name.Space == nsDAV && t.Name.Local == "prop":
 				inProp, sawChild = true, true
 			case depth == 3 && inProp:
-				out.props = append(out.props, pname{t.Name.Space, t.Name.Local})
+				if err := out.ask(pname{t.Name.Space, t.Name.Local}); err != nil {
+					return out, err
+				}
 			}
 		case xml.EndElement:
 			if depth == 2 {
@@ -138,7 +192,8 @@ func readPropfind(r io.Reader) (propfindBody, error) {
 var errBadXML = fault.New(400, "bad_request", "The XML body could not be read")
 
 // nodeInfo is everything the properties of a list of nodes need, read in a
-// few queries for the whole list.
+// few queries for the whole list; the properties clients stored (dead)
+// for one group of nodes at a time (writeNodes).
 type nodeInfo struct {
 	extras files.Extras
 	dead   map[int64][]store.DavProp
@@ -151,8 +206,8 @@ type nodeInfo struct {
 // the sync apps read them.
 var shareTypeNumbers = map[string]int{"user": 0, "group": 1, "link": 3, "email": 4, "remote": 6, "team": 7}
 
-func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks bool) (nodeInfo, error) {
-	info := nodeInfo{dead: map[int64][]store.DavProp{}, shares: map[int64][]int{}, lock: map[string][]files.Lock{}}
+func (h *Handler) loadInfo(req *request, nodes []files.Node, wantLocks bool) (nodeInfo, error) {
+	info := nodeInfo{shares: map[int64][]int{}, lock: map[string][]files.Lock{}}
 	ids := make([]int64, 0, len(nodes))
 	for _, n := range nodes {
 		ids = append(ids, n.ID)
@@ -167,16 +222,6 @@ func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks
 		info.quota = files.Quota{Limit: -1}
 	} else if info.extras, err = h.files.ExtrasOf(req.ctx, req.u, ids); err != nil {
 		return info, err
-	}
-	q := store.New(h.pool)
-	if wantDead {
-		rows, err := q.DavProps(req.ctx, ids)
-		if err != nil {
-			return info, err
-		}
-		for _, r := range rows {
-			info.dead[r.FileID] = append(info.dead[r.FileID], r)
-		}
 	}
 	// The share kinds came with the extras (files.ExtrasOf, one statement
 	// with the favourites).
@@ -276,6 +321,10 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 			// person's tree is named after them. Clients that read names
 			// from here no longer have to decode them out of the href.
 			if n.Path == "/" || n.Name == "" {
+				if req.visit != nil {
+					// A link's: after what it shares, not who made it.
+					return put(xmlEscape(req.visit.link.Root.Name))
+				}
 				return put(xmlEscape(req.u.Username))
 			}
 			return put(xmlEscape(n.Name))
@@ -419,7 +468,7 @@ func activeLock(lk *files.Lock, root string) string {
 func ownerXML(owner string) string { return owner }
 
 // writeResponse writes one <d:response> for a node.
-func (h *Handler) writeResponse(req *request, b *bytes.Buffer, n files.Node, info nodeInfo, body propfindBody) {
+func (h *Handler) writeResponse(req *request, b *bufio.Writer, n files.Node, info nodeInfo, body propfindBody) {
 	b.WriteString("<d:response><d:href>" + xmlEscape(req.href(n.Path, n.IsDir)) + "</d:href>")
 	if body.names {
 		b.WriteString("<d:propstat><d:prop>")
@@ -510,27 +559,56 @@ func (h *Handler) propfind(req *request) error {
 			wantLocks = true
 		}
 	}
-	info, err := h.loadInfo(req, nodes, true, wantLocks)
+	info, err := h.loadInfo(req, nodes, wantLocks)
 	if err != nil {
 		return err
 	}
-	return h.multistatus(req, func(b *bytes.Buffer) {
-		for _, n := range nodes {
-			h.writeResponse(req, b, n, info, body)
+	return h.writeNodes(req, nodes, info, body)
+}
+
+// storedGroup is for how many nodes the properties clients stored are in
+// memory at once: one may have maxPropsKept of them.
+const storedGroup = 256
+
+// writeNodes answers with a response for each node.
+func (h *Handler) writeNodes(req *request, nodes []files.Node, info nodeInfo, body propfindBody) error {
+	return h.multistatus(req, func(b *bufio.Writer) {
+		for group := range slices.Chunk(nodes, storedGroup) {
+			if body.wantsStored() {
+				ids := make([]int64, len(group))
+				for i, n := range group {
+					ids[i] = n.ID
+				}
+				rows, err := store.New(h.pool).DavProps(req.ctx, ids)
+				if err != nil {
+					// Half an answer must not pass for a whole one.
+					h.log.ErrorContext(req.ctx, "webdav: stored properties not read", "err", err)
+					panic(http.ErrAbortHandler)
+				}
+				info.dead = map[int64][]store.DavProp{}
+				for _, r := range rows {
+					info.dead[r.FileID] = append(info.dead[r.FileID], r)
+				}
+			}
+			for _, n := range group {
+				h.writeResponse(req, b, n, info, body)
+			}
 		}
 	})
 }
 
-// multistatus writes a 207 answer.
-func (h *Handler) multistatus(req *request, fill func(*bytes.Buffer)) error {
-	var b bytes.Buffer
-	b.WriteString(`<?xml version="1.0" encoding="utf-8"?>` + "\n<d:multistatus " + rootNS + ">")
-	fill(&b)
-	b.WriteString("</d:multistatus>")
+// multistatus writes a 207 answer as fill makes it, never whole in memory:
+// a large folder's, with long names asked for, is hundreds of megabytes.
+func (h *Handler) multistatus(req *request, fill func(*bufio.Writer)) error {
 	req.w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	req.w.WriteHeader(http.StatusMultiStatus)
-	_, err := req.w.Write(b.Bytes())
-	return err
+	b := bufio.NewWriterSize(req.w, 32<<10)
+	b.WriteString(`<?xml version="1.0" encoding="utf-8"?>` + "\n<d:multistatus " + rootNS + ">")
+	fill(b)
+	b.WriteString("</d:multistatus>")
+	// A client that went away: there is nobody to answer any more.
+	_ = b.Flush()
+	return nil
 }
 
 // patchOp is one property set or removed by PROPPATCH.
@@ -549,6 +627,7 @@ func readPropPatch(r io.Reader) ([]patchOp, error) {
 	var stack [][]xml.Attr // namespace declarations in scope, per depth
 	mode := ""
 	sawRoot := false
+	size := 0
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
@@ -576,7 +655,7 @@ func readPropPatch(r io.Reader) ([]patchOp, error) {
 				var inner struct {
 					Inner string `xml:",innerxml"`
 				}
-				if err := d.DecodeElement(&inner, &t); err != nil {
+				if err := d.DecodeElement(&inner, &t); err != nil || badInside(inner.Inner) {
 					return nil, errBadXML
 				}
 				var scope strings.Builder
@@ -591,6 +670,12 @@ func readPropPatch(r io.Reader) ([]patchOp, error) {
 				}
 				ops = append(ops, patchOp{name: pname{t.Name.Space, t.Name.Local}, remove: mode == "remove",
 					xmlns: scope.String(), value: inner.Inner})
+				// Each keeps the declarations of all around it: counted, or
+				// many small ones under a long one would add up.
+				size += scope.Len() + len(t.Name.Space)
+				if len(ops) > maxProps || size > 1<<20 {
+					return nil, errManyProps
+				}
 				continue // DecodeElement consumed its end
 			}
 			stack = append(stack, decls)
@@ -618,6 +703,21 @@ func badNamespace(attrs []xml.Attr) bool {
 		}
 	}
 	return false
+}
+
+// badInside is badNamespace for everything in an element's content, which
+// is kept as it was sent and given back to every client.
+func badInside(content string) bool {
+	d := xml.NewDecoder(strings.NewReader(content))
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return err != io.EOF
+		}
+		if t, ok := tok.(xml.StartElement); ok && badNamespace(t.Attr) {
+			return true
+		}
+	}
 }
 
 func nsDecls(attrs []xml.Attr) []xml.Attr {
@@ -684,29 +784,43 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 	}
 	if !failed {
 		q := store.New(h.pool)
+		if err := roomForProps(req.ctx, q, n.ID, ops); err != nil {
+			return err
+		}
+		// The time first: it alone may still be refused. Then the star, and
+		// the stored properties all in one transaction.
 		for i, op := range ops {
-			switch {
-			case op.name == lastModified:
+			if op.name == lastModified {
 				if err := h.setTime(req, n, times[i], tokens); err != nil {
 					return err
 				}
-			case op.name.ns == nsOC && op.name.local == "favorite":
+			}
+		}
+		for _, op := range ops {
+			if op.name == favourite {
 				on := strings.TrimSpace(op.value) == "1" && !op.remove
 				if _, err := h.files.SetFavourite(req.ctx, req.u, req.path, on); err != nil {
 					return err
 				}
-			case op.remove:
-				if err := q.RemoveDavProp(req.ctx, store.RemoveDavPropParams{FileID: n.ID, Ns: op.name.ns, Name: op.name.local}); err != nil {
-					return err
+			}
+		}
+		if err := db.InTx(req.ctx, h.pool, func(q *store.Queries) error {
+			for _, op := range ops {
+				var err error
+				switch {
+				case op.name == lastModified || op.name == favourite:
+				case op.remove:
+					err = q.RemoveDavProp(req.ctx, store.RemoveDavPropParams{FileID: n.ID, Ns: op.name.ns, Name: op.name.local})
+				default:
+					err = q.SetDavProp(req.ctx, store.SetDavPropParams{FileID: n.ID, Ns: op.name.ns, Name: op.name.local, Xmlns: op.xmlns, Value: op.value})
 				}
-			default:
-				if len(op.value) > 65536 {
-					return fault.New(507, "too_large", "Property too large")
-				}
-				if err := q.SetDavProp(req.ctx, store.SetDavPropParams{FileID: n.ID, Ns: op.name.ns, Name: op.name.local, Xmlns: op.xmlns, Value: op.value}); err != nil {
+				if err != nil {
 					return err
 				}
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	} else {
 		for i := range status {
@@ -715,7 +829,7 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 			}
 		}
 	}
-	return h.multistatus(req, func(b *bytes.Buffer) {
+	return h.multistatus(req, func(b *bufio.Writer) {
 		b.WriteString("<d:response><d:href>" + xmlEscape(req.href(n.Path, n.IsDir)) + "</d:href>")
 		byStatus := map[int][]pname{}
 		for i, op := range ops {
@@ -736,6 +850,54 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 		}
 		b.WriteString("</d:response>")
 	})
+}
+
+// What is kept of the properties clients store on one item: every allprop
+// PROPFIND of its folder reads them all.
+const (
+	maxPropValue = 64 << 10
+	maxPropsKept = 256 << 10
+)
+
+// roomForProps refuses ops when what they set is too large, or when they
+// make an item's stored properties more than maxPropsKept in all. An item
+// that holds more already keeps it, and may be given less.
+func roomForProps(ctx context.Context, q *store.Queries, id int64, ops []patchOp) error {
+	set := map[pname]int{}
+	for _, op := range ops {
+		if op.name == lastModified || op.name == favourite {
+			continue
+		}
+		if op.remove {
+			set[op.name] = 0
+			continue
+		}
+		if len(op.value) > maxPropValue {
+			return fault.New(507, "too_large", "Property too large")
+		}
+		set[op.name] = len(op.xmlns) + len(op.value)
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	stored, err := q.DavProps(ctx, []int64{id})
+	if err != nil {
+		return err
+	}
+	before, after := 0, 0
+	for _, d := range stored {
+		before += len(d.Xmlns) + len(d.Value)
+		if _, changed := set[pname{d.Ns, d.Name}]; !changed {
+			after += len(d.Xmlns) + len(d.Value)
+		}
+	}
+	for _, n := range set {
+		after += n
+	}
+	if after > maxPropsKept && after > before {
+		return fault.New(507, "too_large", "Too many properties on one item")
+	}
+	return nil
 }
 
 // lastModified is the property a client sets a file's or a folder's time

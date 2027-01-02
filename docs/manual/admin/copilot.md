@@ -83,7 +83,8 @@ docker compose exec -T hearth /hearth copilot set --model <model> [--office] [--
 ```
 
 `<model>` is the model's name in LiteLLM. `--office` turns the Office
-assistant on, `--off` turns the Copilot off.
+assistant on, `--off` turns the Copilot off; `--office=false` and
+`--off=false` do the opposite. A switch you leave out stays as it is.
 
 To show the Copilot's switches and model, run:
 

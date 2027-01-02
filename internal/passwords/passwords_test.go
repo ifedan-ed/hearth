@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"strings"
@@ -367,6 +369,12 @@ func TestRemoveHandsOverOrganisations(t *testing.T) {
 		}
 	}
 
+	// The owner's own delete reaches Vaultwarden, which refuses a wrong
+	// vault password (a route it does not have answers 404).
+	if res := f.pass(a, "DELETE", "/api/organizations/"+o.ID, map[string]string{"masterPasswordHash": b64(randBytes(32))}); res.Status != 400 {
+		t.Fatalf("delete with a wrong vault password: %d %s", res.Status, res.Body)
+	}
+
 	if err := f.s.Remove(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -427,5 +435,120 @@ func TestCreateAfterAHalfMadeAccount(t *testing.T) {
 	}
 	if _, err := f.s.Create(ctx, p, testIP, n); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRemoveAfterTheVaultWasDeleted: a vault its person deleted in a
+// Bitwarden app holds up neither the disabling nor the deletion of their
+// Hearth account.
+func TestRemoveAfterTheVaultWasDeleted(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p := f.person("kim")
+	f.create(p, false)
+	a, err := f.s.account(ctx, p.ID)
+	if err != nil || a == nil {
+		t.Fatal(err)
+	}
+	if err := f.vw.DeleteUser(ctx, a.VwID); err != nil {
+		t.Fatal(err)
+	}
+	for _, disabled := range []bool{true, false} {
+		if err := f.s.SetDisabled(ctx, p.ID, disabled); err != nil {
+			t.Fatalf("disabled %v: %v", disabled, err)
+		}
+	}
+	// The person is offered to set up Passwords anew.
+	if st, err := f.s.State(ctx, p); err != nil || st.HasVault || !st.VaultDeleted || st.Email == "" {
+		t.Fatalf("after the vault was deleted: %+v %v", st, err)
+	}
+	f.create(p, false)
+	if st, err := f.s.State(ctx, p); err != nil || !st.HasVault || st.VaultDeleted {
+		t.Fatalf("after setting up again: %+v %v", st, err)
+	}
+	if res := f.pass(p, "GET", "/api/sync", nil); res.Status != 200 {
+		t.Fatalf("the new vault: %d", res.Status)
+	}
+	if a, err = f.s.account(ctx, p.ID); err != nil || a == nil {
+		t.Fatal(err)
+	}
+	if err := f.vw.DeleteUser(ctx, a.VwID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.Remove(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := f.s.account(ctx, p.ID); err != nil || a != nil {
+		t.Fatalf("Hearth's record stayed: %v", err)
+	}
+}
+
+// TestTwoSetUpsAtOnce: of two tabs setting up together one makes the
+// vault, and it is there afterwards.
+func TestTwoSetUpsAtOnce(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p := f.person("lee")
+	errs := make(chan error, 2)
+	for range 2 {
+		n, _ := newVault(false)
+		go func() {
+			_, err := f.s.Create(ctx, p, testIP, n)
+			errs <- err
+		}()
+	}
+	made := 0
+	for range 2 {
+		if err := <-errs; err == nil {
+			made++
+		} else if !errors.Is(err, ErrHasVault) {
+			t.Errorf("the second set-up: %v", err)
+		}
+	}
+	if made != 1 {
+		t.Fatalf("%d set-ups made a vault", made)
+	}
+	if res := f.pass(p, "GET", "/api/sync", nil); res.Status != 200 {
+		t.Fatalf("the vault after both: %d", res.Status)
+	}
+}
+
+// TestOnlyACertainAnswerMeansDeleted: a vault server that is down, fails,
+// or is not Vaultwarden at all never makes a vault count as deleted.
+func TestOnlyACertainAnswerMeansDeleted(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p := f.person("mia")
+	f.create(p, false)
+	real := f.s.d.VW
+	defer func() { f.s.d.VW = real }()
+	answer := func(status int, body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/admin" {
+				http.SetCookie(w, &http.Cookie{Name: "VW_ADMIN", Value: "x", Path: "/admin"})
+				w.WriteHeader(http.StatusSeeOther)
+				return
+			}
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}))
+	}
+	down := answer(200, "")
+	down.Close()
+	broken, proxy := answer(500, `{"message":"User doesn't exist"}`), answer(404, "404 page not found")
+	defer broken.Close()
+	defer proxy.Close()
+	for name, srv := range map[string]*httptest.Server{"down": down, "broken": broken, "another server": proxy} {
+		f.s.d.VW = vaultwarden.New(srv.URL, "x")
+		if st, err := f.s.State(ctx, p); err != nil || !st.HasVault || st.VaultDeleted {
+			t.Errorf("%s: %+v %v", name, st, err)
+		}
+		n, _ := newVault(false)
+		if _, err := f.s.Create(ctx, p, testIP, n); err == nil {
+			t.Errorf("%s: a second vault was made", name)
+		}
+		if a, err := f.s.account(ctx, p.ID); err != nil || a == nil {
+			t.Fatalf("%s: Hearth's record went: %v", name, err)
+		}
 	}
 }

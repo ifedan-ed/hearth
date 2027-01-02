@@ -131,8 +131,9 @@ func (m module) writePage() *tool.Tool {
 			}
 			state := "written as a draft"
 			if kind != "wiki" && (kind == "news" || c.Args.Bool("publish")) {
-				if p, err = m.Spaces.PublishPage(ctx, c.Person.Spaces, space.ID, p.ID, ""); err != nil {
-					return tool.Result{}, fmt.Errorf("the page was written as a draft, but publishing failed: %w", err)
+				made := p.ID
+				if p, err = m.Spaces.PublishPage(ctx, c.Person.Spaces, space.ID, made, ""); err != nil {
+					return tool.Result{}, tool.Partly(fmt.Sprintf("the page is written as a draft (page %d), but it could not be published", made), err)
 				}
 			}
 			switch p.State {
@@ -241,8 +242,8 @@ func (m module) editPage() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			p, err := m.Spaces.SavePage(ctx, c.Person.Spaces, e.space.ID, e.page.ID, spacesvc.PageEdit{Title: e.title, ParentID: e.page.ParentID,
-				Content: e.content, Comment: "Edited through the Copilot", Over: e.page.Version})
+			p, err := m.Spaces.SavePage(ctx, c.Person.Spaces, e.space.ID, e.page.ID, spacesvc.PageEdit{Title: e.title, Content: e.content,
+				Comment: "Edited through the Copilot", Over: e.page.Version})
 			if errors.Is(err, spacesvc.ErrPageChanged) {
 				return tool.Result{}, tool.Refuse(e.page.Title + " changed while waiting; read it again and propose the edit anew")
 			}
@@ -254,7 +255,7 @@ func (m module) editPage() *tool.Tool {
 				state = "published"
 			} else if c.Args.Bool("publish") {
 				if p, err = m.Spaces.PublishPage(ctx, c.Person.Spaces, e.space.ID, p.ID, ""); err != nil {
-					return tool.Result{}, fmt.Errorf("the edit was saved as a draft, but publishing failed: %w", err)
+					return tool.Result{}, tool.Partly("the edit is saved as a draft, but it could not be published", err)
 				}
 				state = "published"
 				if p.State == "pending" {
@@ -484,9 +485,12 @@ func (m module) planItem(ctx context.Context, c *tool.Call) (itemPlan, error) {
 	}
 	ip.values = map[string]any{}
 	for k, v := range raw {
-		i := slices.IndexFunc(ip.cols, func(col cols.Column) bool {
-			return col.Key == k || strings.EqualFold(col.Title, k)
-		})
+		// By key first: the confirmed run is given the keys, and another
+		// column's title may read like one.
+		i := slices.IndexFunc(ip.cols, func(col cols.Column) bool { return col.Key == k })
+		if i < 0 {
+			i = slices.IndexFunc(ip.cols, func(col cols.Column) bool { return strings.EqualFold(col.Title, k) })
+		}
 		if i < 0 || ip.cols[i].Kind == "calculated" {
 			var names []string
 			for _, col := range ip.cols {

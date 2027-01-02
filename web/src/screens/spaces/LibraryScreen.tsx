@@ -441,6 +441,7 @@ function NewFolder({ open, onClose, space, lib, folder, onDone }: { open: boolea
   const [name, setName] = useState('')
   useEffect(() => { if (open) setName('') }, [open])
   const make = useAction(async () => {
+    if (name.includes('/')) throw new ApiError(422, 'name', 'A name cannot hold "/"')
     await api('POST', `/spaces/${space}/libraries/${lib}/folders`, { path: joinPath(folder, name.trim()) })
     onDone()
     onClose()
@@ -550,8 +551,10 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, on
             {edit && !doc.checkedOutBy && <Button icon="checkOut" onClick={() => act.run(() => post('checkout'), 'Checked out')}>Check out</Button>}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="checkIn" onClick={() => setDialog('checkin')}>Check in</Button> : null}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="discard" onClick={() => act.run(async () => {
-              if (await ask('Discard the check-out and every change made since?', 'Discard check-out')) await post('discard')
-            }, 'Check-out discarded')}>Discard check-out</Button> : null}
+              if (!(await ask('Discard the check-out and every change made since?', 'Discard check-out'))) return
+              await post('discard')
+              toast('Check-out discarded')
+            })}>Discard check-out</Button> : null}
             {full && lib.contentApproval && (doc.approval === 'pending' || doc.approval === 'rejected') && (
               <>
                 <Button icon="approve" onClick={() => act.run(() => review(true), 'Approved')}>Approve</Button>
@@ -716,8 +719,12 @@ function SignOffDialog({ space, lib, doc, onClose, onDone }: { space: number; li
       setFound([])
       return
     }
-    const t = setTimeout(() => api<{ people: Person[] }>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => setFound(r.people ?? []), () => setFound([])), 200)
-    return () => clearTimeout(t)
+    let old = false
+    const t = setTimeout(() => api<{ people: Person[] }>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => old || setFound(r.people ?? []), () => old || setFound([])), 200)
+    return () => {
+      old = true
+      clearTimeout(t)
+    }
   }, [q])
   const send = useAction(async () => {
     await api('POST', `/spaces/${space}/signoffs`, { target: 'file', path: doc.path, containerId: lib, approvers: picked.map((p) => p.id), mode,

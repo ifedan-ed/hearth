@@ -263,7 +263,7 @@ func TestSSOOnlyGetsNoMail(t *testing.T) {
 	must(t, ssoSetup(t, admin, p, nil), 200)
 	c := e.client()
 	askReset(t, e, c, "nurse")
-	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "nurse"}), 200)
+	askCode(t, e, c, "nurse")
 	if n := mail.count(); n != 0 {
 		t.Fatalf("mailed to an account held to the provider: %+v", mail.sent)
 	}
@@ -291,7 +291,7 @@ func TestMemberCodeSignin(t *testing.T) {
 
 	c := e.client()
 	// By username: the code goes to the account's address.
-	st := must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "Eve"}), 200)
+	st := askCode(t, e, c, "Eve")
 	if n := mail.count(); n != 1 || mail.sent[0].To != "eve@hospital.org" {
 		t.Fatalf("mail: %+v", mail.sent)
 	}
@@ -313,7 +313,7 @@ func TestMemberCodeSignin(t *testing.T) {
 	// With an authenticator app: the code leaves the second step due, and
 	// a mailed code is not among its ways.
 	d := e.client()
-	must(t, d.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "dan@hospital.org"}), 200)
+	askCode(t, e, d, "dan@hospital.org")
 	r = must(t, d.do("POST", "/api/v1/auth/signin/guest-code/verify", map[string]string{"address": "dan@hospital.org", "code": mail.last(t)}), 200)
 	if r.body["signedIn"] != false || !strings.Contains(string(r.raw), `"pending":["totp","backup_code"]`) {
 		t.Fatalf("not held at the second step: %s", r.raw)
@@ -351,7 +351,7 @@ func TestMemberCodeSignin(t *testing.T) {
 	}
 	_, _ = e.app.KV.Do(ctx, e.app.KV.B().Del().Key("auth:guestcode-sent:"+itoa(eve.ID)).Build()).AsInt64()
 	before := mail.count()
-	must(t, e.client().do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "eve"}), 200)
+	askCode(t, e, e.client(), "eve")
 	if mail.count() != before {
 		t.Fatal("a member was mailed a code with members' codes off")
 	}

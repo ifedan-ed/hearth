@@ -68,7 +68,8 @@ func (s *Service) scheduleDue(ctx context.Context, c Card) {
 }
 
 // remind tells a due card's assignees (each person behind a group or
-// team too) that it is due; with nobody assigned, its maker; and those
+// team too) that it is due; with nobody assigned, its maker while they can
+// read the board; and those
 // following the whole board. Nobody who turned the board's notifications
 // off is told. Nothing is sent for a card done, archived, deleted, or
 // due at another time now.
@@ -95,11 +96,11 @@ func (s *Service) remind(ctx context.Context, p duePayload) error {
 		}
 		to = s.usersOf(ctx, c.BoardID, list)
 	} else if c.OwnerID != nil {
-		to = []int64{*c.OwnerID}
+		to = s.usersOf(ctx, c.BoardID, []Subject{{Kind: "user", ID: *c.OwnerID}})
 	}
 	prefs := s.boardPrefs(ctx, c.BoardID)
 	told := map[int64]bool{}
-	msg := fmt.Sprintf("The card %q on %q is due", c.Title, c.BoardTitle)
+	msg := fmt.Sprintf("The card \"%s\" on \"%s\" is due", c.Title, c.BoardTitle)
 	for _, uid := range to {
 		told[uid] = true
 		s.tell(ctx, prefs, uid, msg, cardLink(c.BoardID, c.ID))

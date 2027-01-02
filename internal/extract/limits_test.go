@@ -3,9 +3,11 @@ package extract
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 const bookOne = `<workbook xmlns:r="r"><sheets><sheet name="A" r:id="r1"/></sheets></workbook>`
@@ -75,5 +77,54 @@ func TestUnpackedTotal(t *testing.T) {
 	}
 	if _, err := parts(b.Bytes()); err == nil {
 		t.Error("1.5 GB unpacked is read")
+	}
+}
+
+// Once the cells a workbook may hold are used up, the rest of it is not
+// gone through: many tables of repeated cells are a small file and hours.
+func TestRepeatedTablesEnd(t *testing.T) {
+	full := strings.Repeat(`<table name="A"><table-row number-rows-repeated="100000"><table-cell number-columns-repeated="1000"><p>x</p></table-cell></table-row></table>`, 2000)
+	// A value at the foot of each of many sheets makes the rows above it.
+	foot := strings.Repeat(`<table name="A"><table-row number-rows-repeated="99999"/><table-row><table-cell><p>x</p></table-cell></table-row></table>`, 2000)
+	for name, tables := range map[string]string{"full": full, "foot": foot} {
+		data := zipOf(t, map[string]string{"content.xml": "<d>" + tables + "</d>"})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			g, err := Grids("a.ods", data)
+			rows := 0
+			for _, s := range g {
+				rows += len(s.Rows)
+			}
+			if n := cells(g); err != nil || n == 0 || n+rows > maxGridCells {
+				t.Errorf("%s: %d cells, %d rows, %v", name, n, rows, err)
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Minute):
+			t.Fatalf("%s: still reading after a minute", name)
+		}
+	}
+}
+
+// An OpenDocument text of repeated blanks stops at the longest text.
+func TestRepeatedBlanksEnd(t *testing.T) {
+	text, err := odf(zipOf(t, map[string]string{"content.xml": "<d><p>" + strings.Repeat(`<s c="99"/>`, 1_000_000) + "</p></d>"}))
+	if err != nil || len(text) == 0 || len(text) > maxText+100 {
+		t.Errorf("%d bytes, %v", len(text), err)
+	}
+}
+
+// A comparison of two workbooks never passes over the end of a sheet.
+func TestWorkbookPartTooLarge(t *testing.T) {
+	data := zipOf(t, map[string]string{"xl/workbook.xml": bookOne, "xl/_rels/workbook.xml.rels": relsOne,
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row><c r="A1"><v>1</v></c></row>` + strings.Repeat(" ", maxPart) +
+			`<row><c r="A2"><v>2</v></c></row></sheetData></worksheet>`})
+	if _, err := Workbook(data); !errors.Is(err, errPartSize) {
+		t.Errorf("read in part: %v", err)
+	}
+	if g, err := Grids("a.xlsx", data); err != nil || cells(g) != 1 {
+		t.Errorf("its text: %d cells, %v", cells(g), err)
 	}
 }

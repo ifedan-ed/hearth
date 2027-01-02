@@ -27,7 +27,10 @@ export default function SpaceSearch({ ctx, q }: { ctx: SpaceCtx; q: string }) {
   useEffect(() => setText(q), [q])
   const asked = q.trim().length > 1
   // Nothing asked yet (the phone's search button): the field alone.
-  const { data, error, reload } = useData(() => asked ? steady(() => api<{ hits: SearchHit[] }>('GET', `/spaces/${ctx.space.id}/search?q=${encodeURIComponent(q)}`)) : Promise.resolve({ hits: [] }), [q])
+  // The answer keeps its words: the one before is not shown under these.
+  const { data, error, reload } = useData(async () => ({
+    q, hits: asked ? (await steady(() => api<{ hits: SearchHit[] }>('GET', `/spaces/${ctx.space.id}/search?q=${encodeURIComponent(q)}`))).hits : [],
+  }), [q])
   useUsable(data !== null || !!error)
   const go = (v: string) => { if (v.trim().length > 1) navigate(spaceHref(ctx.space.slug, `/search?q=${encodeURIComponent(v.trim())}`), true) }
   return (
@@ -37,7 +40,7 @@ export default function SpaceSearch({ ctx, q }: { ctx: SpaceCtx; q: string }) {
         <input type="search" aria-label="Search for" placeholder={`Search ${ctx.space.title}`} value={text} autoFocus={!asked}
           enterKeyHint="search" onChange={(e) => setText(e.target.value)} />
       </form>
-      {!asked ? null : error ? <NotNow retry={reload} /> : !data ? <Loading /> : data.hits.length === 0 ? <Empty icon="search" text="Nothing found" /> : (
+      {!asked ? null : error ? <NotNow retry={reload} /> : data?.q !== q ? <Loading /> : data.hits.length === 0 ? <Empty icon="search" text="Nothing found" /> : (
         <ul className="space-hits">
           {data.hits.map((h, i) => (
             <li key={i}>

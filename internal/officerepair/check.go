@@ -75,10 +75,13 @@ func Check(file []byte) error {
 			return fmt.Errorf("%s: relationships outside _rels", key)
 		}
 		for _, r := range parseRels(d) {
-			if r.External {
+			if r.External || strings.HasPrefix(r.Target, "#") {
 				continue
 			}
 			t := strings.ToLower(resolveTarget(src, r.Target))
+			if _, ok := parts[t]; !ok {
+				t = strings.ToLower(joinTarget(src, r.Target)) // pkg.target
+			}
 			if _, ok := parts[t]; !ok {
 				return fmt.Errorf("%s: %s leads to missing %s", key, r.ID, t)
 			}

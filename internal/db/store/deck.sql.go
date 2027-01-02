@@ -1973,6 +1973,24 @@ func (q *Queries) EditDeckComment(ctx context.Context, arg EditDeckCommentParams
 	return err
 }
 
+const leaveDeckAttachments = `-- name: LeaveDeckAttachments :execrows
+DELETE FROM deck_attachments WHERE card_id = $1 AND NOT added_by = ANY($2::bigint[])
+`
+
+type LeaveDeckAttachmentsParams struct {
+	CardID  int64
+	Members []int64
+}
+
+// Take a card's attachments off that nobody of these people added.
+func (q *Queries) LeaveDeckAttachments(ctx context.Context, arg LeaveDeckAttachmentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, leaveDeckAttachments, arg.CardID, arg.Members)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const lockDeckBoard = `-- name: LockDeckBoard :one
 SELECT id FROM deck_boards WHERE id = $1 FOR UPDATE
 `

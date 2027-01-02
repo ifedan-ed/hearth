@@ -85,9 +85,10 @@ export default function Picker({ anchor, label, onPick, onClose, quick, pressed 
   }, [anchor, sheet])
   useEffect(() => {
     // Focus the search on a computer; on a phone the keyboard would cover
-    // half the sheet before anything is chosen.
-    if (!sheet) box.current?.querySelector<HTMLInputElement>('input')?.focus()
-  }, [sheet])
+    // half the sheet before anything is chosen. Once it is placed: hidden,
+    // it takes no focus.
+    if (!sheet && pos) box.current?.querySelector<HTMLInputElement>('input')?.focus()
+  }, [sheet, !pos])
 
   const pick = (e: string) => {
     keepRecent(e)

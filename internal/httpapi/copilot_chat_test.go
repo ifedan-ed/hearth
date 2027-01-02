@@ -75,6 +75,35 @@ func echo(r llmtest.Request) llmtest.Reply {
 	return llmtest.Reply{Text: "?"}
 }
 
+// TestCopilotSharedSources: a shared chat gives its reader the sources of
+// what it shows, not those of a question its owner edited away; the owner
+// still has them all.
+func TestCopilotSharedSources(t *testing.T) {
+	e := newCopilotEnv(t)
+	al, _ := e.person("alice")
+	bo, _ := e.person("bob")
+	upload(t, al, "/Private report.txt", "Not for the link.")
+	tr := al.ask(0, "Find my 'report'")
+	chat := tr.chat()
+	if len(tr.of("source")) != 1 {
+		t.Fatalf("no source: %s", tr.raw)
+	}
+	r := must(t, al.do("PUT", "/api/v1/copilot/chats/"+itoa(chat)+"/share", map[string]bool{"on": true}), 200)
+	shared := func() string {
+		return string(must(t, bo.do("GET", "/api/v1/copilot/shared/"+r.body["share"].(string), nil), 200).raw)
+	}
+	if got := shared(); !strings.Contains(got, `"title":"Private report.txt"`) {
+		t.Fatalf("a source the answer cites is not given: %s", got)
+	}
+	al.question(map[string]any{"chat": chat, "text": "hello", "edit": al.chat(chat, "").Turns[0].Message})
+	if got := shared(); strings.Contains(got, "Private report") || !strings.Contains(got, `"sources":[]`) {
+		t.Errorf("the reader is given sources of a branch not shown: %s", got)
+	}
+	if c := al.chat(chat, ""); len(c.Sources) != 1 {
+		t.Errorf("the owner's sources: %+v", c.Sources)
+	}
+}
+
 func TestCopilotBranches(t *testing.T) {
 	e := newCopilotEnv(t)
 	e.llm.Script = echo

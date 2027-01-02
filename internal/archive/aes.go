@@ -136,6 +136,7 @@ type aesReader struct {
 	raw io.Reader // the entry's raw bytes, for the MAC after the data
 	ctr *ctrLE
 	mac hash.Hash
+	end error // what the end was: io.EOF, or ErrDamaged when the MAC differs
 }
 
 // newAESReader reads an entry's raw bytes (compressed: all of them,
@@ -162,19 +163,20 @@ func newAESReader(raw io.Reader, compressed int64, password string, strength byt
 }
 
 func (a *aesReader) Read(p []byte) (int, error) {
+	if a.end != nil {
+		return 0, a.end
+	}
 	n, err := a.r.Read(p)
 	a.mac.Write(p[:n])
 	a.ctr.xor(p[:n])
 	if err == io.EOF {
-		var got [aesMACLen]byte
-		if _, e := io.ReadFull(a.raw, got[:]); e != nil {
-			return n, ErrDamaged
-		}
 		// The check passed (1 in 65,536 wrong passwords do): a MAC that
 		// does not match is damage or, rarely, that.
-		if !hmac.Equal(got[:], a.mac.Sum(nil)[:aesMACLen]) {
-			return n, ErrDamaged
+		var got [aesMACLen]byte
+		if _, e := io.ReadFull(a.raw, got[:]); e != nil || !hmac.Equal(got[:], a.mac.Sum(nil)[:aesMACLen]) {
+			err = ErrDamaged
 		}
+		a.end = err
 	}
 	return n, err
 }

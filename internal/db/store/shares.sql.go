@@ -312,6 +312,40 @@ func (q *Queries) IsTeamMember(ctx context.Context, arg IsTeamMemberParams) (boo
 	return exists, err
 }
 
+const lockShare = `-- name: LockShare :one
+SELECT id, owner_id, file_id, share_type, with_user_id, with_group_id, with_team_id, with_text, permissions, token, password_hash, expires_at, download_limit, download_count, hide_download, label, note, remote_id, created_at, auto_place FROM shares WHERE id = $1 FOR UPDATE
+`
+
+// The share as it is now, held until the change being made to it is
+// written: two changes at once do not undo each other.
+func (q *Queries) LockShare(ctx context.Context, id int64) (Share, error) {
+	row := q.db.QueryRow(ctx, lockShare, id)
+	var i Share
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.FileID,
+		&i.ShareType,
+		&i.WithUserID,
+		&i.WithGroupID,
+		&i.WithTeamID,
+		&i.WithText,
+		&i.Permissions,
+		&i.Token,
+		&i.PasswordHash,
+		&i.ExpiresAt,
+		&i.DownloadLimit,
+		&i.DownloadCount,
+		&i.HideDownload,
+		&i.Label,
+		&i.Note,
+		&i.RemoteID,
+		&i.CreatedAt,
+		&i.AutoPlace,
+	)
+	return i, err
+}
+
 const membershipsOf = `-- name: MembershipsOf :many
 SELECT 'group'::text AS kind, gm.group_id AS id FROM group_members gm WHERE gm.user_id = $1::bigint
 UNION ALL SELECT 'team'::text, tm.team_id FROM team_members tm WHERE tm.user_id = $1::bigint

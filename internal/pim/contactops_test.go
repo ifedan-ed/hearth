@@ -196,6 +196,19 @@ func TestTasks(t *testing.T) {
 		t.Fatalf("completed late: %+v %v", ch, err)
 	}
 
+	// Without its last date a task repeats no more, and can be done; so can
+	// one another program stored with a rule and no date.
+	undated, err := e.p.UpdateTask(e.ctx, a, l, late.URI, "", pim.TaskEdit{Due: str("")})
+	if err != nil || undated.RRule != "" {
+		t.Fatalf("no due date: %+v %v", undated, err)
+	}
+	if _, _, err := e.p.PutObject(e.ctx, a, l, "rule.ics", []byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VTODO\r\nUID:rule\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:Rule\r\nRRULE:FREQ=DAILY\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"), pim.Put{Origin: "dav"}); err != nil {
+		t.Fatal(err)
+	}
+	if ch, err := e.p.CompleteTask(e.ctx, a, l, "rule.ics", "", true, false); err != nil || ch[0].Status != pim.TaskCompleted {
+		t.Fatalf("a rule without a date: %+v %v", ch, err)
+	}
+
 	// Deleting a parent lifts its subtasks; moving takes subtasks along.
 	other, _ := e.p.CreateCollection(e.ctx, a, pim.NewCollection{Kind: pim.KindCalendar, Name: "Chores", Components: []string{pim.CompTodo}})
 	if _, err := e.p.MoveTask(e.ctx, a, l, p.URI, other); err != nil {
@@ -206,6 +219,15 @@ func TestTasks(t *testing.T) {
 		t.Fatalf("%d moved", len(ts))
 	}
 	moved := task(t, ts, "Move house")
+	// Changed meanwhile, it is not deleted and keeps its subtasks.
+	for _, children := range []bool{true, false} {
+		if err := e.p.DeleteTask(e.ctx, a, other, moved.URI, "stale", children); !errors.Is(err, pim.ErrPrecondition) {
+			t.Fatalf("a stale etag: %v", err)
+		}
+		if ts, _ = e.p.Tasks(e.ctx, a, []pim.Collection{other}); len(ts) != 3 || task(t, ts, "Pack books").Parent != moved.UID {
+			t.Fatalf("its subtasks were touched: %+v", ts)
+		}
+	}
 	if err := e.p.DeleteTask(e.ctx, a, other, moved.URI, "", false); err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ func TestGridsKeepColumns(t *testing.T) {
 		"content.xml": `<office:document-content><office:body><office:spreadsheet>` +
 			`<table:table table:name="Plan">` +
 			`<table:table-row><table:table-cell office:value-type="string"><text:p>Month</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Cost</text:p></table:table-cell></table:table-row>` +
-			`<table:table-row><table:table-cell office:value-type="string"><text:p>Jan</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="1200.5"><text:p>1,200.50</text:p></table:table-cell></table:table-row>` +
+			`<table:table-row><table:table-cell office:value-type="string"><office:annotation><dc:creator>Ann</dc:creator><text:p>Check this</text:p></office:annotation><text:p>Jan</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="1200.5"><text:p>1,200.50</text:p></table:table-cell></table:table-row>` +
 			`<table:table-row><table:table-cell table:number-columns-repeated="2"/><table:table-cell office:value-type="float" office:value="3"><text:p>3</text:p></table:table-cell></table:table-row>` +
 			`<table:table-row table:number-rows-repeated="1048570"><table:table-cell table:number-columns-repeated="1024"/></table:table-row>` +
 			`</table:table></office:spreadsheet></office:body></office:document-content>`,

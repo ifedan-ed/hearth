@@ -59,11 +59,7 @@ func (c *Client) FullText(ctx context.Context, pmcid string) (FullText, error) {
 		return FullText{}, ErrNotFound
 	}
 	v := url.Values{"db": {"pmc"}, "id": {strings.TrimPrefix(id, "PMC")}}
-	body, err := c.get(ctx, c.eutils("PMC", "efetch", v, recordFor))
-	if err != nil {
-		return FullText{}, err
-	}
-	return ParseJATS(body)
+	return read(ctx, c, c.eutils("PMC", "efetch", v, recordFor), ParseJATS)
 }
 
 // jats is the part of a JATS article read here.
@@ -119,7 +115,8 @@ func (s jsec) flatten(prefix string, out *[]Section) {
 // ParseJATS reads a PMC article set's first article.
 func ParseJATS(body []byte) (FullText, error) {
 	var set struct {
-		Articles []jats `xml:"article"`
+		XMLName  xml.Name `xml:"pmc-articleset"`
+		Articles []jats   `xml:"article"`
 	}
 	d := xml.NewDecoder(bytes.NewReader(body))
 	d.Strict = false

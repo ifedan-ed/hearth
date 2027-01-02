@@ -7,7 +7,7 @@ import { kdfOf } from './account'
 import { b64, fromB64 } from './bytes'
 import { decryptCipher, encryptItem, itemKey, withHistory } from './cipher'
 import {
-  BwError, DEFAULT_KDF, decrypt, decryptFile, decryptText, encrypt, encryptFile, encryptText, forget, newSymKey, inV2, rsaDecrypt, rsaEncrypt, rsaGenerate, symKey, unwrapKey, wrapKey,
+  BwError, bytesOf, DEFAULT_KDF, decrypt, decryptFile, decryptText, encrypt, encryptFile, encryptText, forget, newSymKey, inV2, rsaDecrypt, rsaEncrypt, rsaGenerate, symKey, unwrapKey, wrapKey,
   type Kdf, type SymKey,
 } from './crypto'
 import type { Collection, Folder, Item, Org, WireCipher, WireSync } from './model'
@@ -102,7 +102,7 @@ export class Vault {
 
   // The user key's bytes, for "Unlock with Hearth's sign-in".
   get userKeyBytes(): Uint8Array {
-    return this.userKey.raw
+    return bytesOf(this.userKey)
   }
 
   // load decrypts a sync: the private key, the organisation keys, then
@@ -231,9 +231,27 @@ export class Vault {
     const next = withHistory(before, it)
     const saved = await this.write((again) => this.send(next, again))
     if (next.orgId && before && !sameSet(before.collectionIds, next.collectionIds)) {
-      await vw('PUT', `/api/ciphers/${next.id}/collections`, { collectionIds: next.collectionIds })
+      try {
+        await vw('PUT', `/api/ciphers/${next.id}/collections`, { collectionIds: next.collectionIds })
+      } catch (e) {
+        // The item itself is saved: the next try of what the editor
+        // holds goes from that, or it would be refused as out of date.
+        await this.refresh().catch(() => {})
+        Object.assign(it, { history: next.history, login: next.login, revisionDate: this.items.find((x) => x.id === saved.id)?.revisionDate ?? saved.revisionDate })
+        throw e
+      }
     }
-    await this.refresh()
+    try {
+      await this.refresh()
+    } catch (e) {
+      // Saved all the same: told as failed, it would be saved a second
+      // time. What the server answered is shown until the next reading.
+      const kept = e instanceof KeyChanged ? null : await this.decryptOne({ ...saved, collectionIds: next.collectionIds })
+      if (!kept) throw e
+      this.items = [...this.items.filter((x) => x.id !== kept.id), kept].sort(byName)
+      this.onChange?.()
+      return kept
+    }
     return this.items.find((x) => x.id === saved.id) ?? next
   }
 
@@ -297,8 +315,15 @@ export class Vault {
     forget(attKey)
     const form = new FormData()
     form.append('data', new Blob([data as BlobPart]), 'data')
-    const res = await transport.raw('POST', `/api/ciphers/${it.id}/attachment/${meta.attachmentId}`, form)
-    if (!res.ok) throw new ApiError(res.status, 'upload', 'The attachment was not saved')
+    const at = `/api/ciphers/${it.id}/attachment/${meta.attachmentId}`
+    try {
+      const res = await transport.raw('POST', at, form)
+      if (!res.ok) throw new ApiError(res.status, 'upload', 'The attachment was not saved')
+    } catch (e) {
+      // Its entry was made first: without its bytes it goes again.
+      await vw('DELETE', at).catch(() => {})
+      throw e
+    }
     await this.refresh()
   }
 
@@ -348,21 +373,21 @@ export class Vault {
     // With the account's key of this moment: an import is one large call.
     await this.refresh()
     const known = new Map(this.folders.map((f) => [f.name, f.id]))
-    const newFolders: string[] = []
+    // The folders of these items: one that exists by its id, which the
+    // server then uses. It takes an item's folder from relations alone.
+    const used: { id?: string; name: string }[] = []
     const relations: { key: number; value: number }[] = []
     const ciphers = []
     for (let i = 0; i < items.length; i++) {
       const name = folderNames[i]
-      let it = items[i]
-      if (name && known.has(name)) it = { ...it, folderId: known.get(name)! }
-      else if (name) {
-        let at = newFolders.indexOf(name)
-        if (at < 0) at = newFolders.push(name) - 1
+      if (name) {
+        let at = used.findIndex((f) => f.name === name)
+        if (at < 0) at = used.push({ id: known.get(name), name }) - 1
         relations.push({ key: i, value: at })
       }
-      ciphers.push(await encryptItem({ ...it, orgId: null, keyStr: null, src: null }, this.userKey, this.userId, this.sealNew))
+      ciphers.push(await encryptItem({ ...items[i], orgId: null, keyStr: null, src: null }, this.userKey, this.userId, this.sealNew))
     }
-    const folders = await Promise.all(newFolders.map(async (n) => ({ name: await encryptText(this.userKey, n) })))
+    const folders = await Promise.all(used.map(async (f) => ({ id: f.id, name: await encryptText(this.userKey, f.name) })))
     await vw('POST', '/api/ciphers/import', { ciphers, folders, folderRelationships: relations })
     await this.refresh()
   }
@@ -398,7 +423,7 @@ export class Vault {
 
   // deleteOrg needs the vault password: Vaultwarden checks its hash.
   async deleteOrg(org: Org, authHash: string) {
-    await vw('POST', `/api/organizations/${org.id}/delete`, { masterPasswordHash: authHash })
+    await vw('DELETE', `/api/organizations/${org.id}`, { masterPasswordHash: authHash })
     await this.refresh()
   }
 
@@ -436,11 +461,17 @@ export class Vault {
   // confirmPending confirms every accepted member still waiting for the
   // organisation key.
   async confirmPending(orgId: string) {
-    const orgKey = this.key(orgId)
-    for (const m of await this.members(orgId)) {
-      if (m.status !== 1) continue
-      const pk = await vw<{ publicKey: string }>('GET', `/api/users/${m.userId}/public-key`)
-      await vw('POST', `/api/organizations/${orgId}/users/${m.id}/confirm`, { key: await rsaEncrypt(fromB64(pk.publicKey), orgKey.raw) })
+    // A copy of its own: the vault read again, or locked, overwrites its
+    // keys, and those still to come would get zeros.
+    const orgKey = bytesOf(this.key(orgId)).slice()
+    try {
+      for (const m of await this.members(orgId)) {
+        if (m.status !== 1) continue
+        const pk = await vw<{ publicKey: string }>('GET', `/api/users/${m.userId}/public-key`)
+        await vw('POST', `/api/organizations/${orgId}/users/${m.id}/confirm`, { key: await rsaEncrypt(fromB64(pk.publicKey), orgKey) })
+      }
+    } finally {
+      orgKey.fill(0)
     }
   }
 

@@ -116,6 +116,16 @@ type pathQuery struct {
 
 type itemOutput struct{ Body FileItem }
 
+// deletedOutput is 204, or 200 with a body when there is something to say.
+type deletedOutput struct {
+	Status int
+	Body   *deletedOutputBody
+}
+
+type deletedOutputBody struct {
+	Unlisted bool `json:"unlisted" doc:"The folder also held something Files does not show, such as a Google document, which went with it"`
+}
+
 // listInput is a folder to list, optionally on a condition: an app that
 // keeps the folder offline sends the validator it holds and is answered
 // 304 with no body when nothing it shows changed.
@@ -199,6 +209,9 @@ type transferInput struct {
 type streamBody struct {
 	body io.Reader
 	size int64
+	// readBy sets until when the rest of the body may arrive (Resolve's
+	// uploadReadTime until then; the zero time: no limit).
+	readBy func(time.Time) error
 }
 
 // uploadReadTime is how long one upload body may take to arrive: a 10 MB
@@ -210,7 +223,8 @@ const uploadReadTime = 30 * time.Minute
 
 // Resolve takes the body reader and its length (-1 when not sent).
 func (b *streamBody) Resolve(ctx huma.Context) []error {
-	_ = ctx.SetReadDeadline(time.Now().Add(uploadReadTime))
+	b.readBy = ctx.SetReadDeadline
+	_ = b.readBy(time.Now().Add(uploadReadTime))
 	b.body = ctx.BodyReader()
 	b.size = -1
 	if cl := ctx.Header("Content-Length"); cl != "" {
@@ -290,7 +304,10 @@ type contentInput struct {
 
 type zipInput struct {
 	Paths []string `query:"path,explode" maxItems:"1000"`
-	Name  string   `query:"name" maxLength:"200"`
+	// IDs name them by id instead: a long selection's paths make an
+	// address that proxies refuse.
+	IDs  []int64 `query:"id,explode" maxItems:"1000"`
+	Name string  `query:"name" maxLength:"200"`
 }
 
 type previewInput struct {
@@ -822,8 +839,15 @@ func (s *Server) registerFiles() {
 	}
 
 	register(s, reg(huma.Operation{OperationID: "files-delete", Method: http.MethodDelete, Path: "/files", Summary: "Delete (to the trash)"}), Device,
-		func(ctx context.Context, in *pathQuery) (*empty, error) {
-			return &empty{}, s.files.Delete(ctx, fuser(principal(ctx)), in.Path, nil)
+		func(ctx context.Context, in *pathQuery) (*deletedOutput, error) {
+			gone, err := s.files.DeleteEntry(ctx, fuser(principal(ctx)), in.Path, files.DeleteOptions{})
+			if err != nil {
+				return nil, err
+			}
+			if gone.Unlisted {
+				return &deletedOutput{Status: http.StatusOK, Body: &deletedOutputBody{Unlisted: true}}, nil
+			}
+			return &deletedOutput{Status: http.StatusNoContent}, nil
 		})
 
 	register(s, reg(huma.Operation{OperationID: "files-download", Method: http.MethodGet, Path: "/files/content",
@@ -946,12 +970,20 @@ func (s *Server) registerFiles() {
 		Responses: map[string]*huma.Response{"200": {Description: "A zip archive", Content: map[string]*huma.MediaType{"application/zip": {}}}}}), Device,
 		func(ctx context.Context, in *zipInput) (*huma.StreamResponse, error) {
 			u := fuser(principal(ctx))
-			if len(in.Paths) == 0 {
+			paths := in.Paths
+			for _, id := range in.IDs {
+				p, _, err := s.files.PathOfID(ctx, u, id)
+				if err != nil {
+					return nil, err
+				}
+				paths = append(paths, p)
+			}
+			if len(paths) == 0 {
 				return nil, fault.Invalid("no_paths", "Nothing to download")
 			}
 			// Check every path before the first byte, so a bad one is an
 			// error and not a broken archive.
-			for _, p := range in.Paths {
+			for _, p := range paths {
 				n, err := s.files.Stat(ctx, u, p)
 				if err != nil {
 					return nil, err
@@ -970,8 +1002,10 @@ func (s *Server) registerFiles() {
 				// Under a policy that marks views, the entries the person
 				// may not change are marked (watermark.go).
 				mark := s.zipMarker(viewerMark(principal(ctx), time.Now()), true)
-				if err := s.files.Zip(hctx.Context(), u, in.Paths, hctx.BodyWriter(), mark); err != nil {
+				if err := s.files.Zip(hctx.Context(), u, paths, hctx.BodyWriter(), mark); err != nil {
 					s.log.WarnContext(hctx.Context(), "zip stopped", "err", err)
+					// The archive has no end, so the download must not look done.
+					panic(http.ErrAbortHandler)
 				}
 			}}, nil
 		})

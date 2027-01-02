@@ -36,7 +36,7 @@ var (
 	ErrBadSticker  = fault.Invalid("talk_bad_sticker", "A sticker is a PNG, WebP, GIF or JPEG picture of at most 1 MB")
 	ErrBadPackName = fault.Invalid("talk_bad_pack", "Name the pack (at most 100 characters)")
 	ErrNoSticker   = fault.New(404, "talk_no_sticker", "That sticker is not there")
-	ErrBadUpload   = fault.Invalid("talk_bad_attachment", "An attachment is sealed bytes of at most 8 MB")
+	ErrBadUpload   = fault.Invalid("talk_bad_attachment", "An attachment is sealed bytes of at most 26 MB")
 	ErrNoUpload    = fault.New(404, "talk_no_attachment", "That attachment is not there")
 )
 

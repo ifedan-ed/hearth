@@ -429,7 +429,9 @@ func (w *writer) numbering() string {
 
 // styles are the report's styles: Calibri 11 pt body at 1.15 lines,
 // headings in the accent kept with what follows, the title page's, the
-// caption, the quote, list, table and reference styles.
+// caption, the quote, list, table and reference styles. A paragraph's
+// properties stand in the schema's order (borders, tabs, spacing, indents,
+// alignment), which a strict reader asks for.
 func styles(accent string) string {
 	heading := func(id, name string, level, halfPoints, before int) string {
 		return `<w:style w:type="paragraph" w:styleId="` + id + `"><w:name w:val="` + name + `"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>` +
@@ -443,19 +445,19 @@ func styles(accent string) string {
 		`<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:color w:val="1E293B"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>` +
 		`<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
 		`<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:widowControl/></w:pPr></w:style>` +
-		para("Title", "Title", `<w:spacing w:after="240" w:line="240" w:lineRule="auto"/><w:pBdr><w:bottom w:val="single" w:sz="18" w:space="12" w:color="`+accent+`"/></w:pBdr>`,
+		para("Title", "Title", `<w:pBdr><w:bottom w:val="single" w:sz="18" w:space="12" w:color="`+accent+`"/></w:pBdr><w:spacing w:after="240" w:line="240" w:lineRule="auto"/>`,
 			`<w:b/><w:color w:val="`+accent+`"/><w:sz w:val="56"/><w:szCs w:val="56"/>`) +
 		para("Subtitle", "Subtitle", `<w:spacing w:before="120" w:after="480"/>`, `<w:color w:val="475569"/><w:sz w:val="30"/><w:szCs w:val="30"/>`) +
 		para("Byline", "Byline", `<w:spacing w:after="0"/>`, `<w:color w:val="475569"/>`) +
 		heading("Heading1", "heading 1", 0, 32, 360) + heading("Heading2", "heading 2", 1, 26, 240) +
 		para("Caption", "caption", `<w:spacing w:before="80" w:after="240"/>`, `<w:color w:val="475569"/><w:sz w:val="19"/><w:szCs w:val="19"/>`) +
-		para("Figure", "Figure", `<w:jc w:val="center"/><w:spacing w:before="120" w:after="0"/>`, ``) +
-		para("Quote", "Quote", `<w:pBdr><w:left w:val="single" w:sz="18" w:space="10" w:color="`+accent+`"/></w:pBdr><w:ind w:left="400" w:right="400"/><w:spacing w:after="80"/>`,
+		para("Figure", "Figure", `<w:spacing w:before="120" w:after="0"/><w:jc w:val="center"/>`, ``) +
+		para("Quote", "Quote", `<w:pBdr><w:left w:val="single" w:sz="18" w:space="10" w:color="`+accent+`"/></w:pBdr><w:spacing w:after="80"/><w:ind w:left="400" w:right="400"/>`,
 			`<w:i/><w:color w:val="334155"/>`) +
 		para("QuoteBy", "Quote attribution", `<w:ind w:left="400"/>`, `<w:color w:val="475569"/><w:sz w:val="20"/><w:szCs w:val="20"/>`) +
 		para("ListParagraph", "List Paragraph", `<w:spacing w:after="80"/><w:contextualSpacing/>`, ``) +
 		para("TableText", "Table text", `<w:spacing w:before="40" w:after="40" w:line="240" w:lineRule="auto"/>`, `<w:sz w:val="20"/><w:szCs w:val="20"/>`) +
-		para("Reference", "Reference", `<w:tabs><w:tab w:val="left" w:pos="567"/></w:tabs><w:ind w:left="567" w:hanging="567"/><w:spacing w:after="100"/>`, `<w:sz w:val="20"/><w:szCs w:val="20"/>`) +
+		para("Reference", "Reference", `<w:tabs><w:tab w:val="left" w:pos="567"/></w:tabs><w:spacing w:after="100"/><w:ind w:left="567" w:hanging="567"/>`, `<w:sz w:val="20"/><w:szCs w:val="20"/>`) +
 		para("Footer", "footer", `<w:spacing w:after="0"/>`, `<w:color w:val="64748B"/><w:sz w:val="18"/><w:szCs w:val="18"/>`) +
 		`<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="` + accent + `"/><w:u w:val="single"/></w:rPr></w:style>` +
 		`<w:style w:type="table" w:styleId="ReportTable"><w:name w:val="Report table"/><w:tblPr><w:tblBorders>` +

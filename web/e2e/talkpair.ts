@@ -36,6 +36,9 @@ export async function startWith(page: Page, login: string, name: string) {
 
 // plus chooses an entry of the composer's + menu.
 export async function plus(page: Page, item: string) {
+  // Firefox under test says at once that the file window was cancelled, and
+  // takes the files after it: no browser of a person does.
+  if (page.context().browser()?.browserType().name() === 'firefox') await page.evaluate(() => addEventListener('cancel', (e) => e.stopImmediatePropagation(), { capture: true }))
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('menuitem', { name: item }).click()
 }

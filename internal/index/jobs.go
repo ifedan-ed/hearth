@@ -55,7 +55,11 @@ const reconcileEvery = 6 * time.Hour
 // Call once at start-up, after AddSource, before the runner runs.
 func (s *Service) Register() {
 	s.Jobs.AddLane(jobs.Lane{Name: Lane, Width: laneWidth, Rate: s.rate})
-	s.Jobs.Register(jobs.Kind{Name: kindDoc, Lane: Lane, Forget: true, MaxAttempts: 3, Timeout: docMost + time.Minute,
+	// A document that cannot be fetched (its mail server or its storage is
+	// away) is tried for about a day: nothing else would bring one never
+	// indexed back. One that is fetched and cannot be read is no failure
+	// of its job: its text says so.
+	s.Jobs.Register(jobs.Kind{Name: kindDoc, Lane: Lane, Forget: true, MaxAttempts: jobs.MailAttempts, Timeout: docMost + time.Minute,
 		Handler: s.runDoc, OnFail: s.docFailed})
 	s.Jobs.Register(jobs.Kind{Name: kindBackfill, Handler: s.backfill})
 	s.Jobs.Register(jobs.Kind{Name: kindReconcile, Every: reconcileEvery, Timeout: time.Hour, Handler: s.runReconcile})
@@ -304,8 +308,12 @@ func (s *Service) indexNow(ctx context.Context, kind, ref string, prio int) erro
 			return err
 		}
 		ld, err := src.Load(ctx, kind, ref)
+		if errors.Is(err, ErrGone) {
+			// Gone while it was read: what forgot it came before its row.
+			return s.Forget(ctx, sameRefs(src, kind), []string{ref})
+		}
 		if err != nil {
-			return nil // gone or not indexable now: its next change says so
+			return nil // its next change says so
 		}
 		row, err := s.q.IndexDoc(ctx, store.IndexDocParams{Kind: ld.Doc.Kind, Ref: ref})
 		if err != nil || row.Etag == ld.Doc.Etag && !s.recognised(ctx, row) {

@@ -3,8 +3,11 @@ package officerepair
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/xml"
+	"html"
 	"io"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -34,7 +37,7 @@ const nsManifest = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
 var hrefRe = regexp.MustCompile(`xlink:href="([^"]*)"`)
 
 // repairODF runs step 2 for an OpenDocument package.
-func (p *pkg) repairODF() error {
+func (p *pkg) repairODF(ctx context.Context) error {
 	man := p.data("META-INF/manifest.xml")
 	if bytes.Contains(man, []byte("encryption-data")) {
 		return ErrEncrypted
@@ -54,11 +57,17 @@ func (p *pkg) repairODF() error {
 		}
 		gone := map[string]bool{}
 		for _, m := range hrefRe.FindAllSubmatch(x.data, -1) {
-			h := strings.TrimPrefix(string(m[1]), "./")
+			// As the attribute reads; the part's name has its percent signs
+			// resolved, or is stored with them (pkg.target).
+			h := strings.TrimPrefix(html.UnescapeString(string(m[1])), "./")
 			if h == "" || strings.Contains(h, ":") || strings.HasPrefix(h, "#") || strings.HasPrefix(h, "../") {
 				continue // a link out of the package, or within the text
 			}
-			if !p.has(h) && !p.hasDir(h) {
+			name, err := url.PathUnescape(h)
+			if err != nil {
+				name = h
+			}
+			if !p.has(h) && !p.hasDir(h) && !p.has(name) && !p.hasDir(name) {
 				gone[h] = true
 			}
 		}
@@ -70,7 +79,7 @@ func (p *pkg) repairODF() error {
 		if x.corrupt {
 			data = cutBeforeBreak(cleanChars(data))
 		}
-		fixed, res, err := fixXML(data, fixOptions{goneHref: gone, maxDepth: p.lim.MaxDepth})
+		fixed, res, err := fixXML(ctx, data, fixOptions{goneHref: gone, maxDepth: p.lim.MaxDepth})
 		if err == ErrNoContent && key != "content.xml" {
 			p.drop(x.name)
 			p.changed = true

@@ -2,8 +2,8 @@
 // chat: the card under the step's line, with the page working in a
 // sandboxed frame (PageFrame, files/Viewer.tsx; the server serves it with
 // internal/htmlpage's policy), and Show in Files (it was delivered as a
-// file, tools/pages), Open (the page alone, in a tab: the same policy
-// holds there) and Download. A page kept in the chat only (the person
+// file, tools/pages), Open (the page alone, in a tab: framed there too,
+// htmlpage.Alone) and Download. A page kept in the chat only (the person
 // keeps the Copilot out of Files) has Save to Files instead; a chat
 // shared by link shows the page to others, never saves it for them. Its own chunk, loaded when a chat first
 // shows a page.
@@ -53,7 +53,7 @@ export default function Page({ step }: StepViewProps) {
         ) : (
           <button type="button" className="btn btn-primary" onClick={save} disabled={saving} aria-busy={saving || undefined}>Save to Files</button>
         ))}
-        <a className="btn btn-secondary" href={src} target="_blank" rel="noopener noreferrer">Open</a>
+        <a className="btn btn-secondary" href={src + '?alone=true'} target="_blank" rel="noopener noreferrer">Open</a>
         <a className="btn btn-secondary" href={src + '?download=true'} download>Download</a>
         {err && <span className="cp-deck-line" data-failed>{err}</span>}
       </div>

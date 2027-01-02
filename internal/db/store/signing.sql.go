@@ -519,16 +519,6 @@ func (q *Queries) DeleteSignatureMark(ctx context.Context, arg DeleteSignatureMa
 	return result.RowsAffected(), nil
 }
 
-const dropSigningKey = `-- name: DropSigningKey :exec
-UPDATE signing_certs SET key_sealed = ''::bytea WHERE id = $1
-`
-
-// A one-time signer certificate's key, once its one signature is made.
-func (q *Queries) DropSigningKey(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, dropSigningKey, id)
-	return err
-}
-
 const dueArchives = `-- name: DueArchives :many
 SELECT id FROM sign_requests WHERE status = 'completed' AND archive AND archive_due IS NOT NULL AND archive_due <= $1
 ORDER BY archive_due LIMIT 50
@@ -1901,10 +1891,10 @@ func (q *Queries) SignersOutOfTheWay(ctx context.Context, arg SignersOutOfTheWay
 }
 
 const unfinishedSignRequests = `-- name: UnfinishedSignRequests :many
-SELECT r.id, r.status, r.name, r.record_sha256 = '' AS no_record, r.result_path = '' AS no_copies
+SELECT r.id, r.status, r.name, r.record_sha256 = '' AS no_record, r.certificate_path = '' AS no_copies
 FROM sign_requests r
 WHERE (r.status IN ('completed', 'declined', 'cancelled', 'expired') AND r.record_sha256 = '')
-   OR (r.status = 'completed' AND r.result_path = '')
+   OR (r.status = 'completed' AND r.certificate_path = '')
    OR (r.status = 'active'
        AND EXISTS (SELECT 1 FROM sign_signers s WHERE s.request_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM sign_signers s WHERE s.request_id = r.id AND s.status <> 'signed'))
@@ -1920,9 +1910,9 @@ type UnfinishedSignRequestsRow struct {
 }
 
 // Requests whose closing work is not all done (signing.finish): a closed
-// one with no sealed record, a completed one whose copies were never
-// saved, and an active one every signer has signed (the completion
-// itself stopped part-way).
+// one with no sealed record, a completed one whose copies are not all
+// saved (the certificate's is the last), and an active one every signer
+// has signed (the completion itself stopped part-way).
 func (q *Queries) UnfinishedSignRequests(ctx context.Context) ([]UnfinishedSignRequestsRow, error) {
 	rows, err := q.db.Query(ctx, unfinishedSignRequests)
 	if err != nil {

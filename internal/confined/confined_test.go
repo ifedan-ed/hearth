@@ -98,6 +98,36 @@ func TestRunSeesOnlyItsFolderAndNoSecrets(t *testing.T) {
 	}
 }
 
+// What a program leaves is read only when it is a plain file of its own.
+func TestReadsOnlyPlainFiles(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("not the job's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := dir(t, runner(t, Config{Path: script(t, "true")}))
+	if err := os.Symlink(outside, filepath.Join(d.Root(), "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Mkfifo(filepath.Join(d.Root(), "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(d.Root(), "folder"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"link", "pipe", "folder"} {
+		if f, err := d.Open(name); err == nil {
+			_ = f.Close()
+			t.Errorf("Open(%q) accepted", name)
+		}
+		if _, err := d.ReadFile(name); err == nil {
+			t.Errorf("ReadFile(%q) accepted", name)
+		}
+	}
+	if _, err := d.Open("none"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a missing file: %v", err)
+	}
+}
+
 func TestTimeoutAndStdoutLimit(t *testing.T) {
 	r := runner(t, Config{Path: script(t, `sleep 5`), Timeout: 200 * time.Millisecond})
 	start := time.Now()

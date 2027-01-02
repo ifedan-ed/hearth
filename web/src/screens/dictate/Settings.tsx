@@ -2,6 +2,7 @@
 // model (Settings, Dictate) and the admins' default model
 // (Administration, Dictate). The models are those LiteLLM offers for
 // speech to text (internal/dictate).
+import { useRef } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
@@ -17,11 +18,22 @@ export function Personal() {
   const mine = useData(() => api<Dictation>('GET', '/me/dictate'))
   const models = useData(() => api<Models>('GET', '/dictate/models'))
   useUsable(mine.data !== null)
+  // The choice shows at once, so a second one made before the answer
+  // carries the first too; only the last answer is taken.
+  const last = useRef(0)
   const save = useAction(async (patch: Partial<Dictation>) => {
-    const d = mine.data!
-    const next = await api<Dictation>('PUT', '/me/dictate', { model: patch.model ?? d.model, language: patch.language ?? d.language })
-    mine.setData(next)
-    setDictateSettings(next)
+    const d = { ...mine.data!, ...patch }
+    const n = ++last.current
+    mine.setData(d)
+    try {
+      const next = await api<Dictation>('PUT', '/me/dictate', { model: d.model, language: d.language })
+      if (n !== last.current) return
+      mine.setData(next)
+      setDictateSettings(next)
+    } catch (e) {
+      void mine.reload()
+      throw e
+    }
   })
   const d = mine.data
   if (mine.error) return <NotNow error={mine.error} retry={mine.reload} />

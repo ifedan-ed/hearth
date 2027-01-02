@@ -57,7 +57,16 @@ test('contacts: make, edit, photo, groups, import, duplicates, share', async ({ 
   // Edit: a job title; the rest stays.
   await card.getByRole('button', { name: 'Edit' }).click()
   const ed2 = page.getByRole('form', { name: 'Edit Katherine Johnson' })
+  // What is typed while the photo is being removed stays.
+  let typed = () => {}
+  const wait = new Promise<void>((done) => { typed = done })
+  await page.route(/\/photo$/, async (r) => { await wait; await r.continue() })
+  await ed2.getByRole('button', { name: 'Remove', exact: true }).first().click()
   await ed2.getByLabel('Job title').fill('Research mathematician')
+  typed()
+  await expect(ed2.getByRole('button', { name: 'Add photo' })).toBeVisible()
+  await expect(ed2.getByLabel('Job title')).toHaveValue('Research mathematician')
+  await page.unroute(/\/photo$/)
   await shot(page, info, 'b3-contact-edit')
   // Leaving with changes asks first (on a phone the back gesture too);
   // keeping on keeps what was typed.
@@ -162,4 +171,30 @@ test('contacts: the choice in a set of duplicates stays its own', async ({ page,
   await sets.nth(0).getByRole('button', { name: 'Not the same' }).click()
   await expect(sets).toHaveCount(1)
   await expect(sets.nth(0).getByRole('radio').nth(1)).toBeChecked()
+})
+
+test('contacts: one being written asks before a link or Back takes it away', async ({ page, baseURL }, info) => {
+  const me = unique(info, 'cask')
+  await makeUser(baseURL!, me)
+  await signIn(page, me, password)
+  await signedIn(page)
+  await page.goto('/contacts')
+  await (isPhone(info) ? page.getByRole('button', { name: 'New contact' }).first() : (await nav(page, 'Address books and groups')).getByRole('button', { name: 'New contact' })).click()
+  const job = page.getByLabel('Job title')
+  await job.fill('Gardener')
+  const discard = page.getByRole('dialog', { name: 'Discard' })
+  await page.evaluate(() => history.back())
+  await expect(discard).toBeVisible()
+  await discard.getByRole('button', { name: 'Cancel' }).click()
+  await expect(job).toHaveValue('Gardener')
+  if (!isPhone(info)) {
+    await (await nav(page, 'Address books and groups')).getByRole('button', { name: 'Find duplicates' }).click()
+    await expect(discard).toBeVisible()
+    await discard.getByRole('button', { name: 'Cancel' }).click()
+    await expect(job).toHaveValue('Gardener')
+  }
+  await page.evaluate(() => history.back())
+  await discard.getByRole('button', { name: 'Discard' }).click()
+  await expect(job).toHaveCount(0)
+  await expect(page).toHaveURL(/\/contacts$/)
 })

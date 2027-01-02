@@ -111,7 +111,8 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
   // them; else nothing until the picture itself is decoded.
   const [src, setSrc] = useState(pictures ? thumbUrl(item) : '')
   const [ready, setReady] = useState(false)
-  const [failed, setFailed] = useState(false)
+  // failed: no copy could be decoded, so the file itself; then nothing.
+  const [failed, setFailed] = useState<'' | 'copies' | 'all'>('')
   const view = useRef<View>(FIT)
   const pic = useRef<Size>({ w: 1, h: 1 })
   const drag = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
@@ -134,7 +135,7 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
       }, () => {
         if (!live) return
         if (i + 1 < list.length) load(i + 1)
-        else setFailed(true)
+        else setFailed('copies')
       })
     }
     load(0)
@@ -285,8 +286,8 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
   return (
     <div ref={box} className="viewer-stage pic-stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}
       data-ready={ready ? 'true' : undefined} data-tier={tier}>
-      {failed
-        ? <img src={urls.content(item.path)} alt={item.name} className="pic" draggable={false} />
+      {failed === 'all' ? <p role="status">This picture cannot be shown</p> : failed
+        ? <img src={urls.content(item.path)} alt={item.name} className="pic" draggable={false} onError={() => setFailed('all')} />
         : src && <img ref={img} src={src} alt={item.name} className={`pic${ready ? '' : ' pic-thumb'}`} draggable={false}
             onLoad={(e) => {
               // The thumbnail's size, only until a real copy is decoded:

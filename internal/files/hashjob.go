@@ -73,6 +73,7 @@ func (h *Hasher) Run(ctx context.Context, budget time.Duration) (HashRun, error)
 	var run HashRun
 	end := time.Now().Add(budget)
 	q := store.New(h.s.pool)
+pages:
 	for time.Now().Before(end) && ctx.Err() == nil {
 		rows, err := q.UnhashedFiles(ctx, store.UnhashedFilesParams{After: h.after, Kinds: hashKinds, Lim: 50})
 		if err != nil {
@@ -87,7 +88,7 @@ func (h *Hasher) Run(ctx context.Context, budget time.Duration) (HashRun, error)
 				break
 			}
 			if err := h.waitForRoom(ctx, end); err != nil {
-				break
+				break pages // no room until the end: nothing more to ask for
 			}
 			h.after = r.ID
 			n, ok, err := h.hashOne(ctx, r)

@@ -330,7 +330,7 @@ type ChainReport struct {
 	Anchors int `json:"anchors"`
 	// Problems lists the first few faults; Faults counts them all.
 	Problems []ChainProblem `json:"problems"`
-	Faults   int       `json:"faults"`
+	Faults   int            `json:"faults"`
 }
 
 func (r *ChainReport) add(p ChainProblem) {

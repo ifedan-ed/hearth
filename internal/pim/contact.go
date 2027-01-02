@@ -344,7 +344,8 @@ func applyContact(c *vCardLines, m Contact) {
 	} else {
 		keepSet(c, "N", []string{joinEsc(n, ";")})
 	}
-	c.setText("NICKNAME", m.Nickname)
+	// Nicknames are a list, its commas not escaped (RFC 6350 6.2.3).
+	c.setField("NICKNAME", m.Nickname, strings.ReplaceAll(escText(m.Nickname), `\,`, ","))
 	if was := contactOf(c); was.Org == m.Org && was.Department == m.Department {
 		// As it was: units the form shows on one line stay apart.
 	} else if m.Org == "" && m.Department == "" {

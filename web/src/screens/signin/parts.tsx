@@ -4,7 +4,7 @@
 // (what stands around the form) and its stylesheet, so behaviour, names
 // for screen readers and what password managers see are the same in all.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
-import { wordsOf } from '../../api/client'
+import { lost, wordsOf } from '../../api/client'
 import { returnPath } from '../../lib/signinReturn'
 import { theming } from '../../lib/theming'
 import { methodTitles, type GuestFlow, type KerberosFlow, type Method, type ResetFlow, type SecondFlow, type SigninLink, type SignInFlow } from './flow'
@@ -448,6 +448,12 @@ export function Sent({ Frame, to, onBack }: { Frame: Frame; to: string; onBack: 
   )
 }
 
+// Again is the way on after a page's first request that reached no server:
+// its link's token is out of the address by then, so a reload has none.
+export function Again({ error, onClick }: { error: unknown; onClick: () => void }) {
+  return lost(error) ? <div className="sx-actions"><Btn kind="primary" onClick={onClick}>Try again</Btn></div> : null
+}
+
 // LinkForm is a mailed sign-in link's step. This browser's own link
 // signs in at once; any other says where the sign-in began, shows the
 // code to type there, and offers to sign in here instead.
@@ -462,7 +468,10 @@ export function LinkForm({ link, flow, Frame }: { link: SigninLink; flow: GuestF
   if (link.mine) {
     return (
       <Frame title="Signing in">
-        <div className="sx-form"><Notice error={flow.error} /></div>
+        <div className="sx-form">
+          <Notice error={flow.error} />
+          {lost(flow.error) && <div className="sx-actions"><Btn kind="primary" busy={flow.busy} onClick={() => void flow.verify(undefined, link)}>Try again</Btn></div>}
+        </div>
       </Frame>
     )
   }

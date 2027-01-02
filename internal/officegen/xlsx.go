@@ -2,6 +2,7 @@ package officegen
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -86,16 +87,25 @@ func Workbook(title string, sheets []Sheet) ([]byte, error) {
 	return pack(parts)
 }
 
+// numeral is a number as written: commas only between thousands.
+var numeral = regexp.MustCompile(`^-?(0|[1-9]\d*|[1-9]\d{0,2}(,\d{3})+)?(\.\d*)?$`)
+
 // number reads a cell as a number when it is one as written ("12",
-// "-3.5", "1,234.5"), never a code with leading zeros ("007") or a
-// date.
+// "-3.5", "1,234.5"), never what would be another value or lose
+// something: a code with leading zeros ("007"), a decimal comma ("1,5"),
+// a telephone number with its plus, more whole digits than a spreadsheet
+// keeps (15), or a date.
 func number(s string) (string, bool) {
-	t := strings.ReplaceAll(strings.TrimSpace(s), ",", "")
-	if t == "" || (len(t) > 1 && t[0] == '0' && t[1] != '.') {
+	t := strings.TrimSpace(s)
+	if !numeral.MatchString(t) {
+		return "", false
+	}
+	t = strings.ReplaceAll(t, ",", "")
+	if whole, _, _ := strings.Cut(strings.TrimPrefix(t, "-"), "."); len(whole) > 15 {
 		return "", false
 	}
 	f, err := strconv.ParseFloat(t, 64)
-	if err != nil || strings.ContainsAny(t, "eEnNiI") {
+	if err != nil {
 		return "", false
 	}
 	return strconv.FormatFloat(f, 'f', -1, 64), true

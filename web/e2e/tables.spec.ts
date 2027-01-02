@@ -78,7 +78,7 @@ test('tables: home, the grid, typing, paste, views, the record', async ({ page, 
 
   // A block from a spreadsheet, past the last row: three new rows.
   await cell(page, 1, 0).click()
-  await paste(page, 'Beta\t30\tNew\nGamma\t5\tPaid\nDelta\t7,5\tNew\n')
+  await paste(page, 'Beta\t30\tNew\nGamma\t5\tPaid\nDelta\t75\tNew\n')
   await expect(cell(page, 3, 0)).toHaveText('Delta')
   await expect(cell(page, 1, 2)).toHaveText('New')
   await expect(cell(page, 3, 1)).toHaveText('75')

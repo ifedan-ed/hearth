@@ -84,10 +84,11 @@ func PlainMessage(h Head, payload []byte) []byte {
 // would take for one. Go's JSON decoding (ReadBody, and any reader written
 // like it) matches a field's name without regard to case, so "From" or
 // "BOTNAME" is refused as "from" and "botName" are; strings.EqualFold
-// folds as that decoding does.
+// folds as that decoding does. JSON's null is no payload, though it decodes
+// without an error.
 func fromMember(payload []byte) bool {
 	var top map[string]json.RawMessage
-	if json.Unmarshal(payload, &top) != nil {
+	if json.Unmarshal(payload, &top) != nil || top == nil {
 		return false
 	}
 	for k := range top {

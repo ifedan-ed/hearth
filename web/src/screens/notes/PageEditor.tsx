@@ -11,7 +11,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { getSchema, type Editor } from '@tiptap/core'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import Collaboration from '@tiptap/extension-collaboration'
-import { prosemirrorJSONToYDoc } from '@tiptap/y-tiptap'
+import { prosemirrorJSONToYDoc, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import * as Y from 'yjs'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
@@ -22,10 +23,9 @@ import { DictateButton } from '../../ui/dictate/Dictate'
 import { NavToggle } from '../../ui/layout'
 import { Icon, type IconName } from '../../ui/icons'
 import { Avatar, Loading, toast } from '../../ui/ui'
-import { NoteSync } from './collab'
+import { mayPass, NoteSync, SAVED_BY } from './collab'
 import { EditorTarget } from '../../ui/dictate/editor'
 import { extensionsFor, type PageCtx } from './extensions'
-import { emptyInkFile, newInkWidth } from './ink'
 import { TableBar } from './TableBar'
 import { inTable } from './tableops'
 import { napi, resolvePath, type DocJSON, type Page, type PageRef, type Viewer } from './napi'
@@ -41,10 +41,13 @@ const LinkDialog = lazy(() => import('./LinkDialog'))
 const TagBar = lazy(() => import('./TagBar'))
 
 const SAVE_AFTER = 1500
+const AGAIN_AFTER = 5000
 
 // The schema alone (for turning the loaded document into a Yjs state).
 let schemaCache: ReturnType<typeof getSchema> | null = null
 const schema = () => (schemaCache ??= getSchema(extensionsFor(null)))
+// docOf is the page's text read from its co-editing state, without an editor.
+const docOf = (y: Y.Doc) => yXmlFragmentToProseMirrorRootNode(y.getXmlFragment('default'), schema()).toJSON() as DocJSON
 
 type Props = {
   page: Page
@@ -54,6 +57,8 @@ type Props = {
   // onRenamed: the page's title or file moved (the list follows).
   onRenamed: (p: Page) => void
   onMenu: (e: React.MouseEvent) => void
+  // fresh: the page just made, if one was: its title has the cursor.
+  fresh?: React.RefObject<string>
   back?: () => void
   // fullWidth: the page fills the pane (the page's menu, Full width).
   fullWidth: boolean
@@ -66,7 +71,7 @@ type Props = {
 // page nobody has opened to edit yet).
 type Ready = { sync: NoteSync | null }
 
-export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidth, heading }: Props) {
+export function PageEditor({ page, me, reload, onRenamed, onMenu, fresh, back, fullWidth, heading }: Props) {
   const [ready, setReady] = useState<Ready | null>(null)
   const [viewers, setViewers] = useState<Viewer[]>([])
   // The presence heartbeat answers every 30 s with who is here; the same
@@ -74,7 +79,7 @@ export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidt
   // whole editor, its drawings included, in the middle of typing).
   const showViewers = useCallback((next: Viewer[]) => setViewers((cur) => sameViewers(cur, next) ? cur : next), [])
   // The body's save scheduler, called when co-editing sees a local edit.
-  const saver = useRef<() => void>(() => {})
+  const saver = useRef<(after?: number) => void>(() => {})
   // Start co-editing: the stored state, or (the first editor) one made
   // from the file's document and offered to the server; a tab that lost
   // that race loads the page again. Before the frame is drawn: a page that has
@@ -98,7 +103,10 @@ export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidt
       }
       if (!live) return
       if (state) {
-        sync = new NoteSync(page.id, page.canEdit, state, page.yseq, { reload, viewers: showViewers, changed: () => saver.current() })
+        sync = new NoteSync(page.id, page.canEdit, state, page.yseq, { reload: (lost) => {
+          if (lost) toast('The page was changed elsewhere. Your last words may be missing.')
+          reload()
+        }, viewers: showViewers, changed: () => saver.current() })
       }
       setReady({ sync })
     }
@@ -107,8 +115,10 @@ export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidt
       live = false
       sync?.close()
     }
-    // A new load of the page (a reload) starts again.
-  }, [page.id, page.etag, page.ystate, page.yseq, page.canEdit, reload])
+    // A new load of the page (a reload) starts again, and so does a page
+    // whose notebook or section has another name: its drawings' and
+    // pictures' addresses begin with it.
+  }, [page.id, page.path.slice(0, page.path.lastIndexOf('/')), page.etag, page.ystate, page.yseq, page.canEdit, reload])
 
   // A reader without co-editing state follows saves by loading again.
   useEffect(() => {
@@ -118,10 +128,10 @@ export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidt
 
   if (!ready) return <div className="note-page"><Loading /></div>
   return <PageBody key={page.id + (ready.sync ? ':y' : ':s')} page={page} me={me} sync={ready.sync} viewers={viewers.filter((v) => v.userId !== me)} saver={saver}
-    reload={reload} onRenamed={onRenamed} onMenu={onMenu} back={back} fullWidth={fullWidth} heading={heading} />
+    reload={reload} onRenamed={onRenamed} onMenu={onMenu} fresh={fresh} back={back} fullWidth={fullWidth} heading={heading} />
 }
 
-function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back, fullWidth, heading }: Props & { sync: NoteSync | null; viewers: Viewer[]; saver: React.RefObject<() => void> }) {
+function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, fresh, back, fullWidth, heading }: Props & { sync: NoteSync | null; viewers: Viewer[]; saver: React.RefObject<(after?: number) => void> }) {
   const ctx = useRef<PageCtx>({ id: page.id, path: page.path, canEdit: page.canEdit, upload: async (f, name) => (await napi.addFile(page.id, f, name)).src })
   ctx.current.path = page.path
   const [title, setTitle] = useState(page.title)
@@ -142,6 +152,10 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
   const [immich, setImmich] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const pictureInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (fresh?.current === page.id && matchMedia('(hover: hover)').matches) titleBox.current?.select()
+    if (fresh) fresh.current = ''
+  }, [fresh, page.id])
   // Where field-sizing is missing (older Safari), the title's height
   // follows its text here instead.
   const titleBox = useRef<HTMLTextAreaElement>(null)
@@ -210,39 +224,82 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     },
   }, [extensions])
 
+  // Loaded anew while one is writing (its section renamed, the file changed
+  // outside): the new editor takes the focus and the caret of the old one.
+  const caret = useRef<{ from: number; to: number } | null>(null)
+  useEffect(() => {
+    if (!editor) return
+    const at = caret.current
+    caret.current = null
+    if (at) {
+      editor.view.focus()
+      // Once the shared text is in it.
+      setTimeout(() => {
+        if (editor.isDestroyed) return
+        const end = editor.state.doc.content.size
+        editor.commands.setTextSelection({ from: Math.min(at.from, end), to: Math.min(at.to, end) })
+      })
+    }
+    const keep = () => { caret.current = editor.view.hasFocus() ? { from: editor.state.selection.from, to: editor.state.selection.to } : null }
+    editor.on('destroy', keep)
+    return () => { editor.off('destroy', keep) }
+  }, [editor])
+
   // Saving: a pause in typing, then the document (and the co-editing
   // state it came from) goes to the server, which writes the file.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const since = useRef(0) // the first edit the timer waits with
   const inFlight = useRef<Promise<void> | null>(null)
-  const save = useCallback(async () => {
+  // later: the page was left and its last save goes again by itself.
+  const later = useRef<NoteSync | null>(null)
+  // failing: the last save did not get through, and goes again by itself.
+  const failing = useRef(false)
+  const save = useCallback(async (again = false): Promise<void> => {
     if (!editor || editor.isDestroyed || !page.canEdit) return
     setStatus('saving')
     const doc = editor.getJSON() as DocJSON
     const y = sync?.state()
     try {
       await napi.save(page.id, doc, y?.state, y?.seq)
+      failing.current = false
       // Unless it was edited while this went out: that is saved next.
       if (!timer.current) setStatus('saved')
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'changed') {
+      const changed = e instanceof ApiError && e.code === 'changed'
+      // Another tab's save can be ahead of this one only by what is
+      // still on its way here: then it is saved with that.
+      if (changed && !again && y && !sync!.isClosed && await sync!.passed(y.seq) && !editor.isDestroyed) return save(true)
+      // Left by now: nothing arrives here any more, so what is missing is
+      // asked for, and the page saved with it.
+      if (sync?.isClosed && (changed || mayPass(e))) {
+        if (later.current === sync) return
+        later.current = sync
+        if (!changed) toast('The page is saved when the connection is back')
+        if (!(await sync.saveLater(docOf))) toast('A page you left was changed elsewhere. Check that your last words are on it.', { label: 'Open', run: () => navigate('/notes/p/' + page.id) })
+        return
+      }
+      if (changed) {
         toast('The page was changed elsewhere; it has been reloaded')
         setStatus('saved')
         reload()
         return
       }
-      setStatus('unsaved')
-      toast(e instanceof ApiError ? e.message : 'The page could not be saved')
-      // No network: saved when it is back, not only with the next edit.
-      if (!(e instanceof ApiError)) window.addEventListener('online', () => saver.current(), { once: true })
+      if (!failing.current) toast(e instanceof ApiError ? e.status === 404 ? 'This page was deleted' : e.message : 'The page could not be saved')
+      // No connection, or Hearth restarting: again in a while, not only with
+      // the next edit, and said once.
+      failing.current = mayPass(e)
+      if (!failing.current) setStatus('unsaved')
+      else if (!timer.current) saver.current(AGAIN_AFTER)
     }
   }, [editor, page.id, page.canEdit, sync, reload])
-  const schedule = useCallback(() => {
+  const schedule = useCallback((after = SAVE_AFTER) => {
     setStatus('unsaved')
     if (timer.current) clearTimeout(timer.current)
+    else since.current = Date.now()
     timer.current = setTimeout(() => {
       timer.current = null
-      inFlight.current = (inFlight.current ?? Promise.resolve()).then(save)
-    }, SAVE_AFTER)
+      inFlight.current = (inFlight.current ?? Promise.resolve()).then(() => save())
+    }, Math.min(after, Math.max(0, since.current + SAVED_BY - Date.now())))
   }, [save])
   saver.current = schedule
   useEffect(() => {
@@ -264,12 +321,21 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
   // before the page goes, and the app's own load for a newer build waits.
   useEffect(() => holdPage(() => statusRef.current !== 'saved' || (!!sync && !sync.idle()), true), [sync])
 
+  // Renamed elsewhere: the new title shows, unless another is being typed
+  // here. The old one left in the box was written back when it lost focus.
+  const known = useRef(page.title)
+  useEffect(() => {
+    if (title === known.current) setTitle(page.title)
+    known.current = page.title
+  }, [page.title])
   const rename = async () => {
     const t = title.trim()
     if (!t || t === page.title) { setTitle(page.title); return }
     try {
       const p = await napi.change(page.id, { title: t })
       ctx.current.path = p.path
+      // (The name it got: "A/B" is "A B", a taken one has a number.)
+      setTitle((now) => now.trim() === t ? p.title : now)
       onRenamed(p)
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'Could not rename the page')
@@ -291,6 +357,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     if (!editor) return
     try {
       // As wide as the text column it goes into (ink.ts, "Coordinates").
+      const { emptyInkFile, newInkWidth } = await import('./inkpaths')
       const file = emptyInkFile(newInkWidth(editor.view.dom.clientWidth))
       const src = await ctx.current.upload(new Blob([file], { type: 'image/svg+xml' }), 'ink.ink.svg')
       insertBlock(editor, { type: 'ink', attrs: { src } })
@@ -350,9 +417,10 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       {sketchNew && editor && (
         <SketchEditor create={async (png) => {
           const r = await napi.addFile(page.id, png, 'sketch.excalidraw.png')
-          insertBlock(editor, { type: 'sketch', attrs: { src: r.src } })
+          // (Its keys stay the sketch's while it is open.)
+          insertBlock(editor, { type: 'sketch', attrs: { src: r.src } }, false)
           return resolvePath(ctx.current.path, r.src)
-        }} onClose={() => setSketchNew(false)} />
+        }} onClose={() => { setSketchNew(false); editor.commands.focus() }} />
       )}
     </article>
   )
@@ -360,8 +428,17 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
 
 // insertBlock puts a block (a picture, ink, a sketch) after the selection,
 // never in place of it: a selected picture stays.
-function insertBlock(editor: Editor, node: DocJSON) {
-  editor.chain().focus().insertContentAt(editor.state.selection.to, node).run()
+// The caret goes on behind it, in an empty paragraph of its own: left on
+// the block, the next key typed would take its place.
+function insertBlock(editor: Editor, node: DocJSON, focus = true) {
+  (focus ? editor.chain().focus() : editor.chain()).insertContentAt(editor.state.selection.to, node).command(({ tr, state }) => {
+    const { to, $to } = tr.selection
+    if (!(tr.selection instanceof NodeSelection)) return true
+    const next = $to.nodeAfter
+    if (next?.type.name !== 'paragraph' || next.content.size) tr.insert(to, state.schema.nodes.paragraph.create())
+    tr.setSelection(TextSelection.near(tr.doc.resolve(to + 1)))
+    return true
+  }).run()
 }
 
 type Btn = { icon: IconName; label: string; run: () => void; active?: boolean; key?: string }

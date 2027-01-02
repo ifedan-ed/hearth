@@ -29,9 +29,11 @@ export default function ChatPanel({ onClose }: { onClose: () => void }) {
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
     if (!text.trim()) return
+    setText('')
     const ok = await chat.send(text)
     setFailed(!ok)
-    if (ok) setText('')
+    // Not sent: back in the field, before what was typed since.
+    if (!ok) setText((now) => (now ? `${text}\n${now}` : text))
   }
   return (
     <aside className="call-chat" aria-label="Meeting chat">

@@ -1,0 +1,23 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "heading",
+      "attrs": {
+        "level": 1
+      },
+      "content": [
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "![logo](logo.png)"
+          }
+        },
+        {
+          "type": "text",
+          "text": " Clinic handbook"
+        }
+      ]
+    }
+  ]
+}

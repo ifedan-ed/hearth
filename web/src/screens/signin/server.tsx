@@ -5,7 +5,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
-import { Btn, Notice, Text, type Frame } from './parts'
+import { Again, Btn, Notice, Text, type Frame } from './parts'
 
 export function ServerForm({ Frame }: { Frame: Frame }) {
   const [at] = useState(() => `/server-invites/open/${encodeURIComponent(new URLSearchParams(location.search).get('token') || '-')}`)
@@ -15,7 +15,12 @@ export function ServerForm({ Frame }: { Frame: Frame }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   useUsable(info !== null || gone !== null)
-  useEffect(() => void api<Schemas['TalkOpenInvitation']>('GET', at).then(setInfo, setGone), [at])
+  const open = () => {
+    setGone(null)
+    api<Schemas['TalkOpenInvitation']>('GET', at).then(setInfo, setGone)
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(open, [at])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -29,7 +34,7 @@ export function ServerForm({ Frame }: { Frame: Frame }) {
     }
   }
 
-  if (gone) return <Frame title="Invitation"><div className="sx-form"><Notice error={gone} /></div></Frame>
+  if (gone) return <Frame title="Invitation"><div className="sx-form"><Notice error={gone} /><Again error={gone} onClick={open} /></div></Frame>
   if (!info) return <Frame title="Invitation"><div className="sx-form" aria-busy="true" /></Frame>
   return (
     <Frame title={`Invitation from ${info.name}`}>

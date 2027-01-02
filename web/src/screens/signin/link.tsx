@@ -8,7 +8,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Boot, type Schemas } from '../../api/client'
 import { returnFromTrip } from '../../lib/signinReturn'
 import { useUsable } from '../../lib/usable'
-import { Btn, Notice, Secret, Text, type Frame } from './parts'
+import { Again, Btn, Notice, Secret, Text, type Frame } from './parts'
 
 function readTicket(): string {
   const t = location.hash.slice(1)
@@ -27,12 +27,15 @@ export function LinkAccountForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   useUsable(info !== null || lost !== null)
-  useEffect(() => {
-    if (!ticket) {
-      setLost(gone())
-      return
-    }
+  const open = () => {
+    setLost(null)
     api<Schemas['LinkAccount']>('POST', '/auth/sso/link/info', { ticket }).then(setInfo, setLost)
+  }
+  useEffect(() => {
+    if (ticket) open()
+    else setLost(gone())
+    // Once per ticket.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticket])
 
   const submit = async (e: FormEvent) => {
@@ -50,7 +53,7 @@ export function LinkAccountForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b:
     }
   }
 
-  if (lost) return <Frame title="Link your account"><div className="sx-form"><Notice error={lost} /></div></Frame>
+  if (lost) return <Frame title="Link your account"><div className="sx-form"><Notice error={lost} /><Again error={lost} onClick={open} /></div></Frame>
   if (!info) return <Frame title="Link your account"><div className="sx-form" aria-busy="true" /></Frame>
   return (
     <Frame title={`Link to ${info.provider}`}>

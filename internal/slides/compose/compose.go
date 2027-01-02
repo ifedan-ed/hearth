@@ -225,6 +225,11 @@ func Run(ctx context.Context, model Model, job Job, state State, save func(State
 	if job.PictureTimeout <= 0 {
 		job.PictureTimeout = PictureTimeout
 	}
+	if !state.Outlined {
+		// Stopped while its outline was written: that is asked for whole
+		// again, so the lines had are not kept beside it.
+		state.Title, state.Subtitle, state.Outline, state.Slides = "", "", nil, nil
+	}
 	r := &run{job: job, model: model, start: time.Now(), save: save, state: state}
 	system := prompt.System(job.Answer, job.Sources)
 

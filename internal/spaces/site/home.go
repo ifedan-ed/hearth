@@ -82,7 +82,7 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 				if r.Date != nil {
 					x.Date = r.Date.Format("2 Jan 2006")
 					if r.Timed {
-						x.Date = r.Date.Format("2 Jan 2006, 15:04")
+						x.Date = r.Date.Format("2 Jan 2006, 15:04 MST")
 					}
 				}
 				d.Rows = append(d.Rows, x)

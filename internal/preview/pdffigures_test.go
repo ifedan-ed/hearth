@@ -2,10 +2,12 @@ package preview
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +71,21 @@ func white(img image.Image) float64 {
 		}
 	}
 	return float64(w) / float64(n)
+}
+
+// A picture placed on a page again and again is drawn maxFigures times.
+func TestPDFPageFiguresBound(t *testing.T) {
+	g := New(Config{PDFWorkers: 1, Timeout: time.Minute})
+	defer g.Close()
+	drawn := strings.Repeat("q 50 0 0 50 10 10 cm /I Do Q\n", 3*maxFigures)
+	pdf := testObjects("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /I 5 0 R >> >> >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(drawn), drawn),
+		fmt.Sprintf("<< /Type /XObject /Subtype /Image /Width 48 /Height 48 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length %d >>\nstream\n%s\nendstream", 48*48, strings.Repeat("a", 48*48)))
+	got, _, err := g.PDFPageFigures(ctx, BytesSource(pdf), []int{1})
+	if err != nil || len(got[1]) != maxFigures {
+		t.Fatalf("%d pictures: %v", len(got[1]), err)
+	}
 }
 
 // TestPDFPageTextFigures: read_pages' one pass gives the same text as

@@ -132,7 +132,8 @@ func (s *Service) onMailServer(a mailapp.MailAccount) bool {
 
 // ProfileMailboxes lists the mailboxes a profile may carry for the
 // person: every mailbox connected in their web Mail that lives on Hearth
-// Mail (less one they do not own on a Hearth-checked domain, see above),
+// Mail (less one they do not own on a Hearth-checked domain, see above, or
+// that they do not own and are signed out of: they have no way in left),
 // all ticked: the native one first, then the others they own in their
 // own order, then the rest. Past ProfileMailboxMax the rest come
 // unticked. None when an admin switched mail in profiles off or Hearth
@@ -163,6 +164,9 @@ func (s *Service) ProfileMailboxes(ctx context.Context, u mailapp.User) ([]Profi
 		address := strings.ToLower(a.Username)
 		m := ProfileMailbox{ID: a.ID, Address: address, own: isOwn[address]}
 		if !m.own {
+			if a.NeedsSignIn {
+				continue
+			}
 			// Left out on a Hearth-checked domain (see above).
 			_, domain, _ := strings.Cut(address, "@")
 			only, err := s.domainHearthOnly(ctx, domain)
@@ -300,8 +304,10 @@ type ProfilePassword struct {
 // in the order chosen: the profile's Hearth app password for every owned
 // mailbox on a Hearth-checked domain when ProfileScope made it a Mail
 // one, and for every other mailbox an app password made now on the mail
-// server and recorded so it goes when the profile's access goes. A mailbox not offered (another
-// kind, switched off since) refuses the whole profile.
+// server and recorded so it goes when the profile's access goes. A mailbox
+// not offered (another kind, switched off since), or not theirs and no
+// longer open to the password they connected it with, refuses the whole
+// profile.
 func (s *Service) DeviceMailboxes(ctx context.Context, u mailapp.User, ap ProfilePassword, chosen []int64, device string) ([]DeviceMailbox, error) {
 	if len(chosen) == 0 {
 		return nil, nil
@@ -313,8 +319,17 @@ func (s *Service) DeviceMailboxes(ctx context.Context, u mailapp.User, ap Profil
 	// Every mailbox is checked before any password is made, so a refused
 	// profile leaves nothing behind on the mail server.
 	for _, id := range chosen {
-		if _, ok := byID[id]; !ok {
+		m, ok := byID[id]
+		if !ok {
 			return nil, ErrNotOffered
+		}
+		if m.own {
+			continue
+		}
+		if err := s.d.Mail.SignedIn(ctx, u, id); errors.Is(err, mailapp.ErrNeedsSignIn) {
+			return nil, ErrNotOffered
+		} else if err != nil {
+			return nil, err
 		}
 	}
 	q := store.New(s.d.Pool)

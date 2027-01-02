@@ -106,7 +106,7 @@ func (s *Service) Note(ctx context.Context, userID int64, kind, target, name, ac
 	if s == nil || userID == 0 || target == "" || !s.on.Load() {
 		return
 	}
-	k := key{userID, kind, target, action}
+	k := key{userID, kind, trim(target, len(target)), action}
 	s.mu.Lock()
 	if _, have := s.pending[k]; !have && len(s.pending) < maxPending {
 		s.pending[k] = read{at: s.now(), name: trim(name, 500), ip: audit.OriginOf(ctx).IP}
@@ -121,11 +121,14 @@ func (s *Service) File(ctx context.Context, userID, fileID int64, name, action s
 	}
 }
 
+// trim is s as the log takes it: at most n bytes, without what Postgres
+// refuses in a text (a letter cut in two, a NUL), which would fail the one
+// statement that holds everybody's reads.
 func trim(s string, n int) string {
 	if len(s) > n {
-		return s[:n]
+		s = s[:n]
 	}
-	return s
+	return strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 }
 
 // Run reads the switch, then flushes every few seconds until ctx ends,

@@ -22,7 +22,9 @@ const STEP: Record<What, string> = {
 
 /** The results of a message, each once, the ones that need a look first. */
 function results(m: Track): Result[] {
-  const has = new Set((m.recipients ?? []).map((r) => r.result))
+  // Turned away before it named a recipient.
+  if (!m.recipients?.length) return ['refused']
+  const has = new Set(m.recipients.map((r) => r.result))
   return (['refused', 'waiting', 'spam', 'unknown', 'delivered'] as const).filter((r) => has.has(r))
 }
 
@@ -54,7 +56,7 @@ export function Tracks() {
               <button className="list-main" onClick={() => setOpen(m)}>
                 <span className="list-icon"><Icon name="mail" /></span>
                 <span className="list-text">
-                  <span className="list-title">{firstOf((m.recipients ?? []).map((r) => r.address))}</span>
+                  <span className="list-title">{firstOf((m.recipients ?? []).map((r) => r.address)) || 'No recipient'}</span>
                   <span className="muted">{`From ${m.from || 'Hearth Mail'} · ${when(m.at)}`}</span>
                 </span>
               </button>
@@ -67,7 +69,7 @@ export function Tracks() {
       {open && (
         <Dialog open title={open.from || 'Hearth Mail'} onClose={() => setOpen(null)} page="back">
           <div className="stack">
-            <ul className="mailflow-rows" aria-label="Recipients">
+            {(open.recipients ?? []).length > 0 && <ul className="mailflow-rows" aria-label="Recipients">
               {(open.recipients ?? []).map((r) => (
                 <li key={r.address}>
                   <div className="mailflow-row-head"><span className="list-title">{r.address}</span><Badge tone={RESULT[r.result].tone}>{RESULT[r.result].text}</Badge></div>
@@ -75,7 +77,7 @@ export function Tracks() {
                   {(r.server || r.nextTry) && <span className="muted">{[r.server, r.nextTry && `Next try ${when(r.nextTry)}`].filter(Boolean).join(' · ')}</span>}
                 </li>
               ))}
-            </ul>
+            </ul>}
             {(open.steps ?? []).length > 0 && (
               <section className="stack" aria-label="Steps">
                 <h3 className="mailadm-h3">Steps</h3>

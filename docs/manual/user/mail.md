@@ -171,7 +171,7 @@ stars, archives, deletes or moves them to Junk.
 
 Archiving, deleting or moving a conversation takes its messages out of
 the folder you are in. Your own answers stay in Sent. In Trash, Delete
-removes for good only the messages that are in Trash.
+asks first, then removes for good only the messages that are in Trash.
 
 ### Starring a conversation
 
@@ -211,7 +211,8 @@ stays: the attachment is saved beside it with a number, such as
 To save a sender's attachments as their mail arrives, tick Always save
 from (their address) here before you select Save here. From then on
 each message from that sender with attachments is saved into that
-folder by itself, in your own mailbox. The message itself is not
+folder by itself, in your own mailbox. If that cannot be done, you get
+a notification. The message itself is not
 changed: your phone and other mail apps still show the attachments.
 To stop, open Mail settings and remove the sender under Saving
 attachments.
@@ -363,7 +364,8 @@ the place, the people invited and any clash with your calendar.
 
 - Select Accept, Maybe or Decline. The event goes into your Hearth
   calendar, and your answer goes back to the organiser from your
-  mailbox.
+  mailbox. If the event is there already, your reminders and the dates
+  changed since stay.
 - When the organiser changes the meeting, the card says "Updated
   invitation" and offers Update calendar.
 - A cancelled meeting offers Remove from calendar.

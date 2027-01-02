@@ -23,6 +23,7 @@ import { can, pageHref, spaceHref, type Block, type Page } from '../sapi'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
 import { NotNow, refused, steady } from '../steady'
 import { BlockSettings, blockKinds, blockName, BlockView, newBlock } from './blocks'
+import { gone, PageChanged, pageChanged } from './changed'
 import { PageComments } from './comments'
 import { VersionsPanel } from './versions'
 import './pages.css'
@@ -152,26 +153,42 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
   // Only compare the contents of changed blocks while typing.
   const dirty = title !== opened.title || blocks.length !== original.length ||
     blocks.some((b, i) => b !== original[i] && JSON.stringify(b) !== JSON.stringify(original[i]))
-  const leave = useLeaveGuard(dirty, here(page, ctx.space.slug), 'Discard your changes to this page?')
+  const question = 'Discard your changes to this page?'
+  const leave = useLeaveGuard(dirty, here(page, ctx.space.slug), question)
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
   const submitting = ctx.space.pageApproval && !can(page.level, 'full')
   const base = `/spaces/${ctx.space.id}/pages/${page.id}`
-  const save = async () => (dirty ? api<Page>('PUT', base, { title, content: { blocks } }) : page)
-  const saveDraft = useAction(async () => {
-    const p = await save()
+  // The version the editor's page is made from: its own saves move it on
+  // (a page saved whose publishing then failed).
+  const version = useRef<string | undefined>(opened.version)
+  const save = async (replace: boolean) => {
+    if (!dirty) return page
+    const p = await api<Page>('PUT', base, { title, content: { blocks }, version: replace ? undefined : version.current }).catch(gone)
+    version.current = p.version
+    return p
+  }
+  const saveDraft = useAction(async (replace?: unknown) => {
+    const p = await save(replace === true)
     if (!editor.current) return
     onSaved(p)
     toast('Draft saved')
     leave.go(here(p, ctx.space.slug))
   })
-  const publish = useAction(async () => {
-    let p = await save()
+  const publish = useAction(async (replace?: unknown) => {
+    let p = await save(replace === true)
     if (p.state === 'draft') p = await api<Page>('POST', `${base}/publish`, {})
     if (!editor.current) return
     onSaved(p)
     toast(p.state === 'pending' ? 'Submitted for approval' : 'Published')
     leave.go(here(p, ctx.space.slug))
   })
+  const discard = useAction(async () => {
+    const p = await api<Page>('GET', base)
+    if (!editor.current) return
+    onSaved(p)
+    leave.go(here(p, ctx.space.slug))
+  })
+  const changed = pageChanged(saveDraft.error) ? saveDraft : pageChanged(publish.error) ? publish : null
   const update = (b: Block) => setBlocks((bs) => bs.map((x) => (x.id === b.id ? b : x)))
   const move = (i: number, by: number) => setBlocks((bs) => {
     const out = [...bs]
@@ -195,7 +212,7 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
   }
   const currentIndex = blocks.findIndex((b) => b.id === selected)
   const current = blocks[currentIndex]
-  const busy = saveDraft.busy || publish.busy
+  const busy = saveDraft.busy || publish.busy || discard.busy
   return (
     <SpacePage title={`Editing ${page.title}`} actions={
       <>
@@ -207,7 +224,10 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
       <div ref={editor} className="pg-edit-head">
         <Field label="Title" disabled={busy} required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </div>
-      <ErrorText error={saveDraft.error ?? publish.error} />
+      {changed
+        ? <PageChanged busy={busy} onReplace={() => void changed.run(true)} onDiscard={() => void discard.run()} />
+        : <ErrorText error={saveDraft.error ?? publish.error} />}
+      <ErrorText error={discard.error} />
       <div className="pg-grid editing" aria-busy={busy}>
         {blocks.map((b, i) => (
           <div key={b.id} className={`pg-blk span-${b.span || 3} kind-${b.kind}${selected === b.id ? ' selected' : ''}`}>

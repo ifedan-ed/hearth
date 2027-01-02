@@ -236,3 +236,114 @@ test('Find in a PDF, through the content index', async ({ page, baseURL }, info)
   await expect.poll(() => page.evaluate(() => (CSS as unknown as { highlights: Map<string, unknown> }).highlights.has('reader-found'))).toBe(true)
   await shot(page, info, 'reader-77-find-pdf-shown')
 })
+
+// follow goes to an address as a link in the app does, the reader staying.
+const follow = (page: Page, to: string) => page.evaluate((url) => {
+  history.pushState({ at: (history.state?.at ?? 0) + 1, from: location.pathname + location.search }, '', url)
+  dispatchEvent(new PopStateEvent('popstate'))
+}, to)
+
+test('a link to a place in the book or PDF already open goes there, and Back returns', async ({ page, baseURL }, info) => {
+  const name = await reader(page, baseURL!, 'rl', info)
+  const pdf = await uploadFile(baseURL!, name, '/thirty.pdf', makePdf(bookPages(30)))
+  const book = await uploadFile(baseURL!, name, '/book.epub', readFileSync(fx('book.epub')))
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto(`/reader/${pdf}`)
+  await expect(where(page)).toContainText('Page 1 of 30')
+  await follow(page, `/reader/${pdf}?page=17`)
+  await expect(where(page)).toContainText('Page 17 of 30')
+  await expect(page.locator('.rpdf-page[data-page="17"]')).toBeInViewport()
+  await follow(page, `/reader/${pdf}?page=9`)
+  await expect(where(page)).toContainText('Page 9 of 30')
+  await page.getByRole('button', { name: /^Back to/ }).click()
+  await expect(where(page)).toContainText('Page 17 of 30')
+
+  await page.goto(`/reader/${book}`)
+  const article = page.getByRole('article', { name: 'Chapter' })
+  await expect(article.locator('img').first()).toBeVisible()
+  const a = await api(baseURL!, name, password)
+  const long = longest((await a.call('POST', `/reader/${book}/open`)).chapters)
+  await a.dispose()
+  await follow(page, `/reader/${book}?chapter=${long}&q=Andersen`)
+  await expect(article).toContainText('BIBLIOGRAPHY')
+  await expect.poll(() => page.evaluate(() => (CSS as unknown as { highlights: Map<string, unknown> }).highlights.has('reader-found'))).toBe(true)
+})
+
+const longest = (chapters: { weight: number }[]) => chapters.reduce((best, c, i) => (c.weight > chapters[best].weight ? i : best), 0)
+
+test('a book in pages: whole pages at every width, and the place held as the text grows', async ({ page, baseURL }, info) => {
+  const name = await reader(page, baseURL!, 'rpg', info)
+  const id = await uploadFile(baseURL!, name, '/book.epub', readFileSync(fx('book.epub')))
+  const a = await api(baseURL!, name, password)
+  const long = longest((await a.call('POST', `/reader/${id}/open`)).chapters)
+  await a.call('PUT', '/me/reader', { ...(await a.call('GET', '/me/reader')), $schema: undefined, defaultModel: undefined, defaultVoice: undefined, speech: undefined, flow: 'pages', width: 'narrow' })
+  await a.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto(`/reader/${id}?chapter=${long}`)
+  const sc = page.locator('.reader-scroll.epub-pages')
+  await expect(page.getByRole('article', { name: 'Chapter' })).toContainText('BIBLIOGRAPHY')
+  // The columns are one screen apart, as the turns are.
+  const wide = () => page.locator('.reader-page').evaluate((el) => el.getBoundingClientRect().width)
+  const room = await sc.evaluate((el) => el.clientWidth)
+  expect(Math.abs(await wide() - room)).toBeLessThan(2)
+  for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.reader-pageno')).toContainText(/^20 \//)
+  await page.waitForTimeout(400)
+  // The first words on the page, marked to be found again.
+  await sc.evaluate((el) => {
+    const v = el.getBoundingClientRect()
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const r = document.createRange()
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      for (let i = 0; i < (n as Text).data.length; i++) {
+        r.setStart(n, i)
+        r.setEnd(n, i + 1)
+        const b = r.getBoundingClientRect()
+        if (b.width && b.left >= v.left && b.right <= v.right) {
+          ;(window as unknown as { kept: Range }).kept = r
+          return
+        }
+      }
+    }
+  })
+  const held = () => sc.evaluate((el) => {
+    const b = (window as unknown as { kept: Range }).kept.getBoundingClientRect()
+    const v = el.getBoundingClientRect()
+    return { shown: b.left >= v.left - 1 && b.right <= v.right + 1, whole: Math.abs(el.scrollLeft / el.clientWidth - Math.round(el.scrollLeft / el.clientWidth)) < 0.02 }
+  })
+  expect(await held()).toEqual({ shown: true, whole: true })
+  await page.getByRole('button', { name: 'Text and display' }).click()
+  const look = page.getByRole('dialog', { name: 'Text and display' })
+  for (let i = 0; i < 3; i++) await look.getByRole('button', { name: 'Larger text' }).click()
+  await expect.poll(held).toEqual({ shown: true, whole: true })
+  await expect(page.locator('.reader-pageno')).not.toContainText(/^20 \//)
+  await page.keyboard.press('Escape')
+  await expect(look).toBeHidden()
+  if (!isPhone(info)) {
+    await openPanel(page, 'Contents')
+    await expect.poll(() => sc.evaluate((el) => el.clientWidth)).toBeLessThan(room)
+    await expect.poll(held).toEqual({ shown: true, whole: true })
+  }
+  await shot(page, info, 'reader-78-pages-held')
+})
+
+test('a chapter that cannot be fetched leaves no other text, and Try again brings it', async ({ page, baseURL }, info) => {
+  const name = await reader(page, baseURL!, 'rc', info)
+  const id = await uploadFile(baseURL!, name, '/book.epub', readFileSync(fx('book.epub')))
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto(`/reader/${id}`)
+  const article = page.getByRole('article', { name: 'Chapter' })
+  await expect(article.locator('img').first()).toBeVisible()
+  const next = `**/api/v1/reader/${id}/chapters/*`
+  await page.route(next, (r) => r.abort())
+  await page.getByRole('button', { name: 'Next chapter' }).click()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(article).toBeEmpty()
+  await page.unroute(next)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(article).not.toBeEmpty()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+})

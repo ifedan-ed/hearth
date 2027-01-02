@@ -72,6 +72,8 @@ function formOf(ev: Ev, tz: string): Form {
     status: ev.status ?? '', meeting: ev.talkMeeting ?? '',
   }
   if (ev.allDay) {
+    // Its days have no zone; given times, they are in the one shown.
+    f.timeZone = tz
     f.startDay = ev.start
     f.endDay = addDays(ev.end, -1) < ev.start ? ev.start : addDays(ev.end, -1)
   } else {
@@ -126,6 +128,9 @@ export function describeTrigger(t: string): string {
   if (known) return known.label
   const m = /^(-?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(t)
   if (!m) return `At ${t}`
+  // Minutes that make whole days or hours are said so (a booking page's).
+  const min = !m[2] && !m[3] && !m[4] && !m[6] ? +(m[5] ?? 0) : 0
+  if (min >= 60 && min % 60 === 0) return describeTrigger(`${m[1]}P${min % 1440 ? `T${min / 60}H` : `${min / 1440}D`}`)
   const parts: string[] = []
   const add = (n: string | undefined, unit: string) => { if (n && +n) parts.push(`${+n} ${unit}${+n === 1 ? '' : 's'}`) }
   add(m[2], 'week'); add(m[3], 'day'); add(m[4], 'hour'); add(m[5], 'minute'); add(m[6], 'second')
@@ -160,7 +165,10 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
     if (error) saveError.current?.scrollIntoView({ block: 'center' })
   }, [error])
   const invitedHere = isInvitation(occ)
-  const readOnly = !!occ && (!cal?.writable || !!occ.private || invitedHere)
+  // Edits begun stay when the right to make them is taken away meanwhile:
+  // Save then says so, and they can still be copied.
+  const begun = !!form && !!opened.current && JSON.stringify(form) !== opened.current
+  const readOnly = !!occ && ((!cal?.writable && !begun) || !!occ.private || invitedHere)
   const sourceOwned = !occ || !!cal?.owned
   const owned = sourceOwned && !!form && !!byId.get(form.calendarId)?.owned
   const services = useConferences(form?.meeting ?? '', !!form && sourceOwned && !readOnly && !base?.talkMeeting && !base?.booking)
@@ -350,7 +358,7 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
       action={!readOnly && form && <Button kind="primary" type="submit" form={formId} busy={busy} disabled={blocked}>Save</Button>}>
       {!form || !base ? (error ? <ErrorText error={error} /> : <Loading />) : (
         <>
-          {occ?.myPartStat && <Invite partStat={occ.myPartStat} organizer={base.organizer} respond={respond} />}
+          {occ?.myPartStat && base.status !== 'CANCELLED' && <Invite partStat={occ.myPartStat} organizer={base.organizer} respond={respond} />}
           {readOnly ? <Details ev={base} f={form} tz={tz} cal={cal} /> : (
             <form id={formId} className="stack ed" onSubmit={save} aria-busy={busy}>
               <fieldset disabled={busy} className="stack ed-fields">
@@ -456,11 +464,13 @@ function Details({ ev, f, tz, cal }: { ev: Ev; f: Form; tz: string; cal?: Collec
     }
     const z = zoneOrDisplay(ev.timeZone, tz)
     const s = instantOf(parseWall(ev.start), z), e = instantOf(parseWall(ev.end), zoneOrDisplay(ev.endTimeZone || ev.timeZone, tz))
-    return `${format(s, tz, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}, ${time(s, tz)} – ${time(e, tz)}`
+    const [from, to] = [s, e].map((x) => format(x, tz, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }))
+    return `${from}, ${time(s, tz)} – ${from === to ? '' : `${to}, `}${time(e, tz)}`
   }, [ev, f, tz])
   return (
     <div className="stack ed-details">
       <h3 className="ed-title">{ev.title}</h3>
+      {ev.status === 'CANCELLED' && <p role="status"><strong>Cancelled</strong></p>}
       <p><Icon name="clock" size={16} /> {when}</p>
       {ev.rrule && <p><Icon name="restore" size={16} /> {describeRule(ev.rrule, ruleZone(f))}</p>}
       {ev.location && <p><Icon name="home" size={16} /> {ev.location}</p>}
@@ -702,7 +712,7 @@ function Repeat({ f, set, error }: { f: Form; set: Set; error?: string }) {
               <option value="until">On a date</option>
               <option value="count">After a number of times</option>
             </select>
-            {ends === 'until' && <input type="date" aria-label="Last day" min={f.startDay} value={rule.until} onChange={(e) => editRule({ until: e.target.value })} />}
+            {ends === 'until' && <input type="date" aria-label="Last day" min={f.startDay} value={rule.until} onChange={(e) => e.target.value && editRule({ until: e.target.value })} />}
             {ends === 'count' && <input type="number" aria-label="Times" min={1} max={9999} value={rule.count} onChange={(e) => editRule({ count: Math.max(1, +e.target.value || 1) })} />}
           </div>
           <p className="muted">{describeRule(f.rrule, zone)}</p>
@@ -762,6 +772,12 @@ function Attendees({ f, set, tz }: { f: Form; set: Set; tz: string }) {
     setQ('')
     setFound([])
   }
+  // A typed address takes precedence over a partial search match.
+  const typed = q.trim()
+  const addTyped = () => {
+    const choice = address.test(typed) ? found.find((p) => p.email.toLowerCase() === typed.toLowerCase()) : found[0]
+    add(choice?.email ?? typed, choice?.name)
+  }
   return (
     <div className="field att">
       <label htmlFor={id}>Attendees</label>
@@ -770,13 +786,18 @@ function Attendees({ f, set, tz }: { f: Form; set: Set; tz: string }) {
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
             e.preventDefault()
-            // A typed address takes precedence over a partial search match.
-            const typed = q.trim()
-            const choice = address.test(typed) ? found.find((p) => p.email.toLowerCase() === typed.toLowerCase()) : found[0]
-            add(choice?.email ?? typed, choice?.name)
+            addTyped()
+          }}
+          // Left for Save, a whole address is invited too; not for the list under it.
+          // Pressed with the mouse, Save would move away under it as the list
+          // grows: then once the button is let go.
+          onBlur={(e) => {
+            if (!address.test(typed) || e.currentTarget.parentElement?.contains(e.relatedTarget)) return
+            if (e.relatedTarget?.matches(':active')) window.addEventListener('mouseup', addTyped, { once: true, capture: true })
+            else addTyped()
           }} />
         {found.length > 0 && (
-          <ul className="share-found" role="listbox">
+          <ul className="share-found" role="listbox" onMouseDown={(e) => e.preventDefault()}>
             {found.map((s) => (
               <li key={s.email}><button type="button" onClick={() => add(s.email, s.name)}>
                 <Icon name={s.from === 'user' ? 'user' : 'users'} size={18} /><span>{s.name || s.email}</span><span className="muted">{s.email}</span>

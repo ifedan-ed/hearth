@@ -54,6 +54,11 @@ func TestCombineSharing(t *testing.T) {
 	if !want.LinkWorks(true, now, in(7)) || want.LinkWorks(true, now, nil) || want.LinkWorks(false, now, in(1)) || want.LinkWorks(true, now, in(8)) {
 		t.Fatal("works")
 	}
+	// A link to the last day allowed works, though the database dates it
+	// from the start of its transaction, before its end was reckoned.
+	if last, err := want.NewLink(true, nil, now); err != nil || !want.LinkWorks(true, now.Add(-50*time.Millisecond), last) {
+		t.Errorf("a link to the last day: %v %v", last, err)
+	}
 	if (orgpolicy.Sharing{NoLinks: true}).LinkWorks(true, now, in(1)) || !(orgpolicy.Sharing{}).LinkWorks(false, now, nil) {
 		t.Fatal("switches")
 	}

@@ -23,17 +23,18 @@ export function Recent({ boot, data }: SectionProps) {
   const [filter, setFilter] = useState('')
   const fix = useFiles()
   const all = fix(data.recentFiles ?? [])
-  const [kind, setKind] = useState<RecentFile[]>()
+  // null: they could not be read.
+  const [kind, setKind] = useState<RecentFile[] | null>()
   const asked = filter && filter !== 'shared' ? filter : ''
   useEffect(() => {
     let now = true
-    if (asked) api<{ files: RecentFile[] }>('GET', `/home/recent?kind=${asked}`).then((r) => now && setKind(r.files), () => now && setKind([]))
+    if (asked) api<{ files: RecentFile[] }>('GET', `/home/recent?kind=${asked}`).then((r) => now && setKind(r.files), () => now && setKind(null))
     return () => { now = false }
   }, [asked, data.recentFiles])
   if (!all.length) return null
   const me = boot.user!.username
   // What stood here stays until the answer comes.
-  const rows = asked ? kind ? fix(kind) : all : filter ? all.filter((it) => !!it.foreign || !!it.mountKind) : all
+  const rows = asked ? kind === undefined ? all : fix(kind ?? []) : filter ? all.filter((it) => !!it.foreign || !!it.mountKind) : all
   return (
     <section className="hm-sec" aria-labelledby="hma-recent">
       <Head id="hma-recent" title="Recent" href="/files/recent" link="All">
@@ -41,7 +42,7 @@ export function Recent({ boot, data }: SectionProps) {
           {FILTERS.map(([id, label]) => <button key={id} type="button" className="hm-chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
         </div>
       </Head>
-      {rows.length === 0 ? <None text="Nothing of this kind lately" /> : (
+      {rows.length === 0 ? <None text={asked && kind === null ? 'Could not load these just now' : 'Nothing of this kind lately'} /> : (
         <ul className="hma-rows">
           {rows.map((it) => (
             <MenuRow key={it.id} it={it}><Link href={fileHref(it.path)} className="hma-row">

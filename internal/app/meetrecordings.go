@@ -130,9 +130,12 @@ func recordingName(r meetrec.Kept, zone *time.Location) string {
 		return c
 	}, meetingTitle(r.Title))
 	title = strings.Join(strings.Fields(title), " ")
-	if rs := []rune(title); len(rs) > 80 {
-		title = strings.TrimSpace(string(rs[:80]))
+	// Files counts a name in bytes, of which a letter may have four.
+	rs := []rune(title)
+	for len(rs) > 80 || len(string(rs)) > 200 {
+		rs = rs[:len(rs)-1]
 	}
+	title = strings.TrimSpace(string(rs))
 	return title + " " + r.RecordedAt.In(zone).Format("2006-01-02 15.04") + ".mp4"
 }
 

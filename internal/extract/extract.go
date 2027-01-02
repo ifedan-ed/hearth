@@ -198,6 +198,10 @@ func (x *Extractor) Read(ctx context.Context, name, mime string, data []byte) (D
 			}
 			b.WriteString(strings.TrimSpace(p) + "\n\n")
 		}
+		if x.laid != nil && b.Len() > 0 && len(pages) == x.maxPages {
+			// A model would take it for the whole document.
+			b.WriteString("(Reading stopped after page " + strconv.Itoa(len(pages)) + ": what follows, if anything, is not here.)\n")
+		}
 		out = b.String()
 	default:
 		return Doc{}, ErrUnsupported
@@ -236,6 +240,9 @@ func fromHTML(data []byte) string {
 			switch string(name) {
 			case "script", "style", "head", "noscript":
 				skip++
+			case "body":
+				// </head> may be left out.
+				skip = 0
 			case "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "table":
 				b.WriteByte('\n')
 			case "td", "th":

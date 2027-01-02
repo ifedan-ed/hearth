@@ -3,8 +3,10 @@
 // every file with AES-256; "None" stores the files as they are.
 import { useState, type FormEvent } from 'react'
 import type { SelectionDialogProps } from '../../../shell/modules'
-import { Button, Dialog, ErrorText, Field, PasswordField, useAction } from '../../../ui/ui'
-import { basename, parent, splitExt } from '../paths'
+import { Button, Dialog, ErrorText, Field, useAction } from '../../../ui/ui'
+import { PasswordField } from '../../../ui/rarer'
+import { basename, parent } from '../paths'
+import { splitExt } from '../names'
 import { archivesApi } from './api'
 import { track } from './jobs'
 

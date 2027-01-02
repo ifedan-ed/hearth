@@ -226,6 +226,15 @@ func TestNotesCoEditing(t *testing.T) {
 	if r := must(t, d.do("POST", base+"/presence", nil), 200); len(r.body["viewers"].([]any)) != 1 {
 		t.Fatalf("after leaving: %s", r.raw)
 	}
+	// Two tabs of one browser have one session: an edit in one reaches the
+	// other, and closing one tells the other, which was taken off with it.
+	mine, stop2 := openStream(t, d)
+	defer stop2()
+	waitFor(t, mine, "event: hello")
+	must(t, d.do("POST", base+"/updates", map[string]any{"data": []byte{13, 14}}), 200)
+	waitFor(t, mine, base64.StdEncoding.EncodeToString([]byte{13, 14}))
+	must(t, d.do("DELETE", base+"/presence", nil), 204)
+	waitFor(t, mine, `"left":true`)
 }
 
 // TestNotesEveryEndpointChecksAccess calls every Notes operation as the
@@ -506,6 +515,18 @@ func TestNotesImports(t *testing.T) {
 		t.Fatalf("folder import: %s", r.raw)
 	}
 	fileText(t, d, "/Notebooks/From Files/Work/Standup.md")
+	// A title longer than a file's name may be is cut, one too large for a
+	// page is named, and the rest comes.
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Long"}), 201)
+	must(t, d.put("/Long/A.md", "---\ntitle: "+strings.Repeat("語", 110)+"\n---\nWords"), 200)
+	must(t, d.put("/Long/B.md", strings.Repeat("words ", 1_500_000)), 200)
+	must(t, d.put("/Long/C.md", "Last"), 200)
+	r = must(t, d.do("POST", "/api/v1/notes/import-folder", map[string]any{"path": "/Long", "name": "Long titles"}), 200)
+	if num(t, r.body, "pages") != 2 || !strings.Contains(string(r.raw), "B: too large") {
+		t.Fatalf("long titles: %s", r.raw)
+	}
+	fileText(t, d, "/Notebooks/Long titles/General/"+strings.Repeat("語", 80)+".md")
+	fileText(t, d, "/Notebooks/Long titles/General/C.md")
 	// A broken file is the person's mistake, not a server error.
 	if r := d.do("POST", "/api/v1/notes/import?kind=joplin&name=x", []byte("not a tar")); r.status != 422 {
 		t.Fatalf("bad export: %d %s", r.status, r.raw)

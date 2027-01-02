@@ -80,8 +80,8 @@
 {{if .Cancelled}}{{else if .Confirm}}<form method="post" action="{{.CancelURL}}" class="ask"><h2>Cancel this booking?</h2><input type="hidden" name="moveRevision" value="{{.MoveRevision}}"><div class="actions"><button type="submit" class="danger">Cancel booking</button><a class="button" href="{{.Self}}">Keep it</a></div></form>
 {{else}}<h2>Add to calendar</h2>
 <div class="actions"><a class="button" href="{{.ICS}}" download="booking.ics">Calendar file</a>{{range .Calendars}}<a class="button" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}}</a>{{end}}</div>
-<h2>Change of plan</h2>
-<div class="actions">{{if .Move}}<a class="button" href="{{.Move}}">Reschedule</a>{{end}}<a class="button danger" href="{{.AskCancel}}">Cancel</a></div>{{end}}
+{{if not .Over}}<h2>Change of plan</h2>
+<div class="actions">{{if .Move}}<a class="button" href="{{.Move}}">Reschedule</a>{{end}}<a class="button danger" href="{{.AskCancel}}">Cancel</a></div>{{end}}{{end}}
 {{template "endcard" .}}{{end}}
 
 {{define "poll"}}{{template "head" .}}<main>

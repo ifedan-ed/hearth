@@ -7,6 +7,7 @@
 import { appendFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { measure, type Result, type Usable } from './measure'
+import { fillSignIn } from '../e2e/helpers'
 
 test.use({ timezoneId: 'Europe/Berlin', locale: 'en-GB' })
 
@@ -28,9 +29,7 @@ test('Hearth Calendar', async ({ page }, info) => {
   // Origin); cookies do not care about the port, so the measured pages
   // can come through the compressing proxy at HEARTH_URL.
   await page.goto((process.env.HEARTH_SIGNIN_URL ?? base) + '/')
-  await page.getByLabel('Username or email').fill(process.env.HEARTH_USER!)
-  await page.getByLabel('Password', { exact: true }).fill(process.env.HEARTH_PASS!)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(page, process.env.HEARTH_USER!, process.env.HEARTH_PASS!)
   // Signed in: the dashboard's heading (its greeting).
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   for (const v of views) {

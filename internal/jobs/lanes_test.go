@@ -377,8 +377,10 @@ func TestHoursAndDayNight(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
-	if h, _ := jobs.ParseHours("", nil); h.Contains(time.Now()) {
-		t.Fatal("no window contains a time")
+	for _, none := range []string{"", "off"} {
+		if h, err := jobs.ParseHours(none, nil); err != nil || h.Contains(time.Now()) {
+			t.Fatalf("%q: no window contains a time (%v)", none, err)
+		}
 	}
 }
 
@@ -462,5 +464,35 @@ func TestProcLoadPressure(t *testing.T) {
 	mem, cpu := p.Pressure()
 	if mem != 20 || cpu < 40 || cpu > 52 {
 		t.Fatalf("the container's own: memory %v, processors %v", mem, cpu)
+	}
+}
+
+// A job waiting to be tried again goes now when a person's change asks for
+// it, and keeps its time when a sweep does.
+func TestEnqueueManyHurriesARetry(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx := context.Background()
+	r := jobs.New(pool, slog.Default(), 1)
+	r.AddLane(jobs.Lane{Name: "meta", Width: 1})
+	r.Register(jobs.Kind{Name: "test.meta", Lane: "meta", Handler: func(context.Context, json.RawMessage) error { return nil }})
+	item := []jobs.Batch{{Key: "1"}}
+	if err := r.EnqueueMany(ctx, "test.meta", jobs.PriorityNormal, item); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET run_at = now() + interval '1 hour', attempts = 11`); err != nil {
+		t.Fatal(err)
+	}
+	waits := func() (later bool) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT run_at > now() + interval '30 minutes' FROM jobs`).Scan(&later); err != nil {
+			t.Fatal(err)
+		}
+		return later
+	}
+	if err := r.EnqueueMany(ctx, "test.meta", jobs.PriorityBulk, item); err != nil || !waits() {
+		t.Errorf("a sweep: %v, or it was hurried", err)
+	}
+	if err := r.EnqueueMany(ctx, "test.meta", jobs.PriorityNormal, item); err != nil || waits() {
+		t.Errorf("a person's change: %v, or it still waits", err)
 	}
 }

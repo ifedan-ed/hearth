@@ -19,8 +19,8 @@ work=$(mktemp -d "$PWD/.work/scratch/dav-clients.XXXXXX")
 started=""
 server_pid=""
 cleanup() {
-  [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
-  [ -n "$started" ] && docker rm -f $started >/dev/null 2>&1
+  [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null || true
+  eval "$started" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -30,7 +30,7 @@ if [ -z "${TEST_DATABASE_URL:-}" ]; then
   NO_MAIL_SERVER=1 scripts/test.sh --keep > "$work/env"
   # shellcheck disable=SC1090
   source <(grep '^export' "$work/env")
-  started=$(sed -n 's/.*docker rm -f //p' "$work/env")
+  started=$(sed -n 's/^# remove with: //p' "$work/env")
 fi
 
 # The server refuses to start without the web app inside it.

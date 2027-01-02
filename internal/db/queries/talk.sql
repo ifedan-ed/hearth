@@ -102,15 +102,17 @@ JOIN talk_accounts a ON a.user_id = m.user_id
 JOIN talk_identities i ON i.user_id = a.user_id AND i.pgen = a.pgen
 WHERE m.room_id = $1;
 
+-- Everyone in the room: a new key is made from this list, by the web and
+-- the phones' apps, and one without the last of them is refused.
 -- name: TalkMembers :many
 SELECT m.user_id, m.role, m.read_seq, u.username, u.display_name, u.kind,
        (a.user_id IS NOT NULL)::boolean AS has_keys, r.standard
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id JOIN users u ON u.id = m.user_id
 LEFT JOIN talk_accounts a ON a.user_id = m.user_id
-WHERE m.room_id = $1 ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)) LIMIT $2;
+WHERE m.room_id = $1 ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username));
 
 -- Everyone else who wrote in the room: those who left or were taken out,
--- members past the first page, and accounts since deleted (found false).
+-- and accounts since deleted (found false).
 -- One step in the index per writer, however many messages there are.
 -- name: TalkOtherWriters :many
 WITH RECURSIVE w AS (
@@ -207,7 +209,11 @@ WITH r AS (
           SELECT 1 FROM talk_messages own WHERE own.room_id = @room_id AND own.seq = @ref::bigint AND own.sender_id = @sender_id))
       AND (@ref::bigint = 0 OR NOT EXISTS (
           SELECT 1 FROM talk_messages ex WHERE ex.room_id = @room_id AND ex.seq = @ref::bigint AND ex.kind = 0))
-    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name, tr.far, tr.expire_secs
+    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name, tr.far, tr.expire_secs,
+        -- In a chat with another server a message sent later is still kept
+        -- as such while it goes (scheduled.go, Release).
+        (@later::boolean OR (tr.far AND EXISTS (SELECT 1 FROM talk_scheduled sl
+            WHERE sl.room_id = tr.id AND sl.sender_id = @sender_id AND sl.client_id = @client_id AND NOT sl.stale))) AS later
 ), ins AS (
     INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words, created_at, expires_at)
     SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs, sqlc.narg(words)::text, coalesce(sqlc.narg(at)::timestamptz, now()),
@@ -220,10 +226,10 @@ WITH r AS (
 ), rd AS (
     -- Who sends has read what is there; one sent later goes while its
     -- sender is away, so it counts as read and what came before does not.
-    UPDATE talk_members rm SET unread_mark = rm.unread_mark AND @later::boolean,
-        read_seq = CASE WHEN @later::boolean AND rm.read_msgs + (@ref::bigint = 0)::int < ins.num THEN rm.read_seq ELSE ins.seq END,
-        read_msgs = CASE WHEN @later::boolean THEN rm.read_msgs + (@ref::bigint = 0)::int ELSE ins.num END
-    FROM ins WHERE rm.room_id = @room_id AND rm.user_id = @sender_id
+    UPDATE talk_members rm SET unread_mark = rm.unread_mark AND r.later,
+        read_seq = CASE WHEN r.later AND rm.read_msgs + (@ref::bigint = 0)::int < ins.num THEN rm.read_seq ELSE ins.seq END,
+        read_msgs = CASE WHEN r.later THEN rm.read_msgs + (@ref::bigint = 0)::int ELSE ins.num END
+    FROM ins, r WHERE rm.room_id = @room_id AND rm.user_id = @sender_id
 ), th AS (
     INSERT INTO talk_threads AS t (room_id, root_seq, replies, last_seq, last_at)
     SELECT @room_id, @ref::bigint, 1, ins.seq, ins.created_at FROM ins WHERE @kind::smallint = 1 AND @ref::bigint > 0
@@ -246,7 +252,7 @@ WITH r AS (
       AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = rt.sender_id AND g.room_id = @room_id AND g.seq = rt.seq)
     ON CONFLICT DO NOTHING
 )
-SELECT ins.seq, ins.created_at, ins.num, @later::boolean AS later, m.members, m.notified, r.kind AS room_kind, r.name AS room_name, r.far, (r.far AND NOT @standard::boolean)::boolean AS between,
+SELECT ins.seq, ins.created_at, ins.num, r.later::boolean AS later, m.members, m.notified, r.kind AS room_kind, r.name AS room_name, r.far, (r.far AND NOT @standard::boolean)::boolean AS between,
        (CASE WHEN @kind::smallint = 1 AND @ref::bigint = 0 THEN coalesce((
            SELECT coalesce(nullif(u.display_name, ''), u.username) FROM users u WHERE u.id = @sender_id AND (u.disabled_at IS NULL OR u.kind = 'remote')), '')
         ELSE '' END)::text AS sender_name,
@@ -335,7 +341,7 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       r.far, (r.host <> '')::boolean AS elsewhere, coalesce(fc.state, '')::text AS far_state, r.host, r.host_room, r.calls_url,
+       r.far, (r.host <> '')::boolean AS elsewhere, (CASE WHEN r.direct_key LIKE 'gone:%' THEN 'refused' ELSE coalesce(fc.state, '') END)::text AS far_state, r.host, r.host_room, r.calls_url,
        (CASE WHEN r.host = '' THEN m.user_id ELSE coalesce((SELECT nr.number FROM talk_numbers nr WHERE nr.room_id = r.id AND nr.user_id = m.user_id), 0) END)::bigint AS number,
        coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted, m.cleared_seq, m.unread_mark,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,

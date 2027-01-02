@@ -85,7 +85,7 @@ func UserOf(r store.User) User {
 		u.Email = *r.Email
 	}
 	if l := LoadZone(r.Timezone); l != nil {
-		u.Zone = l
+		u.Zone, u.zonePicked = l, true
 	}
 	return u
 }

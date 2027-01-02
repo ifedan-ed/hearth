@@ -390,10 +390,11 @@ func (s *Service) closeProviderRooms(ctx context.Context) {
 
 // endMeeting ends one meeting: its row says so and lets go of the room,
 // and the room is deleted with everything in it (messages, guests, calls)
-// in the same transaction; then a call going on is closed in LiveKit, so
-// whoever is still in it is put out.
+// in the same transaction; then a call going on is closed in LiveKit, its
+// breakout rooms too, so whoever is still in it is put out.
 func (s *Service) endMeeting(ctx context.Context, id int64, dueOnly bool, event *MeetingEvent) (bool, error) {
 	var call int64
+	var rooms int // the call's breakout rooms
 	var ended bool
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		if event != nil {
@@ -418,6 +419,10 @@ func (s *Service) endMeeting(ctx context.Context, id int64, dueOnly bool, event 
 		}
 		if c, err := q.TalkLiveCall(ctx, *room); err == nil {
 			call = c.ID
+			// The plan goes with the room.
+			if rooms, err = s.breakoutRooms(ctx, q, call); err != nil {
+				return err
+			}
 		} else if !db.NotFound(err) {
 			return err
 		}
@@ -433,6 +438,7 @@ func (s *Service) endMeeting(ctx context.Context, id int64, dueOnly bool, event 
 	if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
 		s.d.Log.Warn("talk: ended meeting's call not closed", "call", call, "err", err)
 	}
+	s.closeRooms(ctx, call, rooms)
 	return ended, nil
 }
 

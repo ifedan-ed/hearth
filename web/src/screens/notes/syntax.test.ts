@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import { getSchema } from '@tiptap/core'
 import { Node as PMNode } from '@tiptap/pm/model'
-import { prosemirrorJSONToYDoc, yDocToProsemirrorJSON } from '@tiptap/y-tiptap'
+import { prosemirrorJSONToYDoc, yDocToProsemirrorJSON, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap'
 import { extensionsFor } from './extensions'
 import { wikiTarget } from './links'
 
@@ -50,6 +50,9 @@ describe('the syntax vectors in the editor', () => {
       expect(clean(node.toJSON() as J)).toEqual(clean(json))
       const y = prosemirrorJSONToYDoc(schema, json, 'default')
       expect(clean(yDocToProsemirrorJSON(y, 'default') as J)).toEqual(clean(json))
+      // Drawn from that state, as the page opens: a node the schema does
+      // not take is deleted here, and that deletion saved.
+      expect(clean(yXmlFragmentToProseMirrorRootNode(y.getXmlFragment('default'), schema).toJSON() as J)).toEqual(clean(json))
     })
   }
 })

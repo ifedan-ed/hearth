@@ -361,7 +361,9 @@ const maxDeps = 64
 
 // Ensure makes sure the version, and the packages it imports, are
 // mirrored and unpacked, fetching what is missing (only versions the
-// index lists).
+// index lists). Only the version asked for can fail it: the others are
+// found by their text (depsIn), a comment or an example too, so one that
+// cannot be had may never be needed, and typst names it if it is.
 func (s *Service) Ensure(ctx context.Context, sp Spec) error {
 	if s == nil {
 		return ErrOff
@@ -376,10 +378,10 @@ func (s *Service) Ensure(ctx context.Context, sp Spec) error {
 		}
 		seen[cur] = true
 		if len(seen) > maxDeps {
-			return fault.Invalid("typst_package_deps", "The package imports too many other packages")
+			return nil
 		}
 		deps, err := s.ensureOne(ctx, cur)
-		if err != nil {
+		if err != nil && (cur == sp || ctx.Err() != nil) {
 			return err
 		}
 		todo = append(todo, deps...)

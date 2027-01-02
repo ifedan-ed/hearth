@@ -47,6 +47,8 @@ type convertEngine struct {
 	beforeFetch func() resp
 	// errCode, when set, is the engine error every conversion ends in.
 	errCode int
+	// cut breaks the finished PDF off half way.
+	cut bool
 }
 
 func newConvertEngine(t *testing.T) *convertEngine {
@@ -67,6 +69,14 @@ func (ce *convertEngine) serve(t *testing.T) func(http.ResponseWriter, *http.Req
 		case strings.HasPrefix(r.URL.Path, "/cache/files/"):
 			if r.URL.Query().Get("md5") != "x" {
 				http.Error(w, "no", http.StatusForbidden)
+				return
+			}
+			ce.mu.Lock()
+			cut := ce.cut
+			ce.mu.Unlock()
+			if cut {
+				w.Header().Set("Content-Length", fmt.Sprint(len(ce.pdf)))
+				_, _ = w.Write(ce.pdf[:len(ce.pdf)/2])
 				return
 			}
 			_, _ = w.Write(ce.pdf)
@@ -280,6 +290,40 @@ func TestSpaceOfficeReader(t *testing.T) {
 	ce.beforeFetch = nil
 	ce.mu.Unlock()
 	ce.checkErrors(t, func() resp { return w.owner.do("GET", view, nil) })
+}
+
+// A reader who stops reading a library file's PDF holds none of the
+// engine's two places, and an engine that breaks off is an error, not a
+// PDF cut short.
+func TestSpaceOfficeReaderSlow(t *testing.T) {
+	w := newSpaceWorld(t, func(c *config.Config) { c.Office.JWTSecret = convertSecret })
+	ce := newConvertEngine(t)
+	// More than the connections' own buffers hold.
+	ce.pdf = append([]byte("%PDF-"), make([]byte, 32<<20)...)
+	w.e.useEngine(t, true, ce.srv.URL, w.e.base, nil)
+	lib := must(t, w.owner.do("POST", w.base+"/libraries", map[string]any{"title": "Slow", "showInFiles": false}), 201)
+	file := w.base + "/libraries/" + itoa(num(t, lib.body, "id")) + "/content?path=/plan.docx"
+	must(t, w.member.do("PUT", file, []byte("a plan")), 200)
+	for range 2 {
+		res, err := w.member.hc.Get(w.e.base + file + "&asPdf=1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 200 || res.ContentLength != int64(len(ce.pdf)) {
+			t.Fatalf("status %d, length %d of %d", res.StatusCode, res.ContentLength, len(ce.pdf))
+		}
+	}
+	// Without a free place this waits a minute and is refused.
+	if r := must(t, w.member.do("GET", file+"&asPdf=1", nil), 200); len(r.raw) != len(ce.pdf) {
+		t.Fatalf("%d bytes of %d", len(r.raw), len(ce.pdf))
+	}
+	ce.mu.Lock()
+	ce.cut = true
+	ce.mu.Unlock()
+	if r := w.member.do("GET", file+"&asPdf=1", nil); r.status < 500 {
+		t.Fatalf("an engine that broke off: %d, %d bytes", r.status, len(r.raw))
+	}
 }
 
 func TestConvertToPDFThroughHearthOffice(t *testing.T) {

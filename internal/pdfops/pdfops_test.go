@@ -3,9 +3,11 @@ package pdfops
 import (
 	"errors"
 	"io"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestSplitParts(t *testing.T) {
@@ -17,6 +19,8 @@ func TestSplitParts(t *testing.T) {
 		{5, PDFSplit{Every: 2}, [][]int{{1, 2}, {3, 4}, {5}}},
 		{5, PDFSplit{Before: []int{4, 2, 9}}, [][]int{{1}, {2, 3}, {4, 5}}},
 		{5, PDFSplit{Ranges: [][2]int{{2, 3}, {5, 5}}}, [][]int{{2, 3}, {5}}},
+		{5, PDFSplit{Every: 5}, [][]int{{1, 2, 3, 4, 5}}},
+		{5, PDFSplit{Every: math.MaxInt}, [][]int{{1, 2, 3, 4, 5}}},
 	}
 	for _, c := range cases {
 		got, err := splitParts(c.n, c.how)
@@ -27,8 +31,31 @@ func TestSplitParts(t *testing.T) {
 	if _, err := splitParts(5, PDFSplit{Ranges: [][2]int{{3, 2}}}); err == nil {
 		t.Error("a backwards range was accepted")
 	}
+	if got, err := splitParts(5, PDFSplit{Ranges: [][2]int{{1, 100_000}}}); err == nil {
+		t.Errorf("a range past the last page made a list of %d pages", len(got[0]))
+	}
+	whole := make([][2]int, maxParts)
+	for i := range whole {
+		whole[i] = [2]int{1, 25_000}
+	}
+	if _, err := splitParts(25_000, PDFSplit{Ranges: whole}); err == nil {
+		t.Error("a thousand copies of 25,000 pages were accepted")
+	}
 	if _, err := splitParts(5, PDFSplit{}); err != ErrNoChange {
 		t.Errorf("no split: %v", err)
+	}
+}
+
+func TestExtractName(t *testing.T) {
+	if got := extractName("Scan.pdf", []int{1, 2, 3, 7}); got != "Scan (pages 1-3, 7).pdf" {
+		t.Error(got)
+	}
+	var odd []int
+	for p := 1; p < 130; p += 2 {
+		odd = append(odd, p)
+	}
+	if got := extractName("Scan.pdf", odd); got != "Scan (65 pages).pdf" {
+		t.Error(got)
 	}
 }
 
@@ -62,6 +89,23 @@ func TestRunLetters(t *testing.T) {
 		Ranges: []PDFTextRange{{Range: []int{0, 5}, Font: "helvetica", Bold: true}}}, "", nil)
 	if err == nil || !strings.Contains(err.Error(), "Ẹ") {
 		t.Fatalf("a similar face without agreement: %v %v", step, err)
+	}
+}
+
+// Words are found wherever a stream's pieces part, and not where they only
+// begin.
+func TestContains(t *testing.T) {
+	const words = "/NeedAppearances true"
+	for _, at := range []int{0, 1, 64<<10 - 21, 64<<10 - 5, 64 << 10, 200_000} {
+		text := strings.Repeat("x", at) + words
+		for name, r := range map[string]io.Reader{"whole": strings.NewReader(text), "a byte at a time": iotest.OneByteReader(strings.NewReader(text))} {
+			if ok, err := contains(r, words); !ok || err != nil {
+				t.Errorf("%s, at %d: %v %v", name, at, ok, err)
+			}
+		}
+		if ok, err := contains(strings.NewReader(text[:len(text)-1]), words); ok || err != nil {
+			t.Errorf("cut short at %d: %v %v", at, ok, err)
+		}
 	}
 }
 

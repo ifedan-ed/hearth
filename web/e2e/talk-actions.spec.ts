@@ -86,6 +86,32 @@ test('talk: anyone\'s message has React, Reply and Copy on hover, a right click 
   for (const p of [ada, ben]) await p.ctx.close()
 })
 
+test('talk: each picture of a grid has its own actions', async ({ browser, baseURL }, info) => {
+  test.setTimeout(150_000)
+  const { ada, ben } = await pair(browser, baseURL!, info, 'mg')
+  await say(ada.page, info, 'The pictures')
+  const chooser = ada.page.waitForEvent('filechooser')
+  await plus(ada.page, 'Upload from device')
+  await (await chooser).setFiles([1, 2, 3, 4].map((n) => ({ name: `p${n}.png`, mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') })))
+  const cells = ben.page.locator('.talk-messages .talk-grid-cell')
+  await expect(cells).toHaveCount(4)
+  const last = cells.nth(3)
+  const seq = await last.getAttribute('data-seq')
+  if (isPhone(info)) await hold(ben.page, last)
+  else await last.hover()
+  const bar = ben.page.getByRole('toolbar', { name: 'Message actions' })
+  await expect(bar).toHaveCount(1)
+  const box = (await bar.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(ben.page.viewportSize()!.width)
+  await shot(ben.page, info, 'ta2-actions-grid')
+  await bar.getByRole('button', { name: 'Delete' }).click()
+  await ben.page.getByRole('dialog', { name: 'Delete message' }).getByRole('button', { name: 'Delete for me' }).click()
+  await expect(cells).toHaveCount(3)
+  await expect(ben.page.locator(`.talk-messages [data-seq="${seq}"]`)).toHaveCount(0)
+  for (const p of [ada, ben]) await p.ctx.close()
+})
+
 test('talk: a document made in a chat is in the Talk folder, the members can edit it, it opens over the chat and closes back to it', async ({ browser, baseURL }, info) => {
   test.setTimeout(150_000)
   const { ada, ben, benName } = await pair(browser, baseURL!, info, 'md')

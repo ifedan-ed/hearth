@@ -111,8 +111,12 @@ func (s *Server) registerTableImports() {
 				hctx.SetHeader("Content-Disposition", contentDisposition("attachment", name+" - left out.csv"))
 				hctx.SetHeader("Cache-Control", "no-store")
 				hctx.SetStatus(http.StatusOK)
-				if err := s.tables.LeftOut(ctx, who(ctx), in.ID, hctx.BodyWriter()); err != nil && ctx.Err() == nil {
-					slog.ErrorContext(ctx, "table import's left-out rows cut short", "import", in.ID, "err", err)
+				if err := s.tables.LeftOut(ctx, who(ctx), in.ID, hctx.BodyWriter()); err != nil {
+					if ctx.Err() == nil {
+						slog.ErrorContext(ctx, "table import's left-out rows cut short", "import", in.ID, "err", err)
+					}
+					// An answer that ends in order would pass for the whole file.
+					panic(http.ErrAbortHandler)
 				}
 			}}, nil
 		})

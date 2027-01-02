@@ -55,7 +55,7 @@ function line(bytesPerSecond: number, have: { n: number; size: number }[] = [], 
   }
   vi.stubGlobal('XMLHttpRequest', FakeXHR)
   vi.stubGlobal('fetch', async (url: string, init: { method: string }) => {
-    const json = (status: number, data: unknown) => ({ status, statusText: '', headers: new Headers(), json: async () => data })
+    const json = (status: number, data: unknown) => ({ status, statusText: '', headers: new Headers(), json: async () => data, text: async () => JSON.stringify(data) })
     if (init.method === 'POST' && url.endsWith('/files/uploads?inPlace=true')) { seen.started++; return json(201, {}) }
     if (init.method === 'POST' && url.endsWith('/finish')) { seen.finished++; return json(200, { id: 1 }) }
     if (init.method === 'GET') return json(200, { chunks: have })
@@ -204,5 +204,42 @@ describe('a remembered upload', () => {
     expect(parseResume(JSON.stringify({ id: 'a', cuts: [5, 11] }), 10)).toBeNull()
     expect(parseResume('web-0123', 10)).toBeNull()
     expect(parseResume(null, 10)).toBeNull()
+  })
+})
+
+describe('an upload whose answer was lost', () => {
+  const small = () => ({ name: 'a.txt', size: 5, lastModified: 1_700_000_000_000 }) as unknown as File
+  // The first try is stored but its answer never comes; the second is told
+  // the name is taken. there is what the folder then holds.
+  function lossy(there: object) {
+    let tries = 0
+    vi.stubGlobal('XMLHttpRequest', class {
+      status = 0
+      responseText = ''
+      upload = {}
+      onload?: () => void
+      onerror?: () => void
+      open() {}
+      setRequestHeader() {}
+      abort() {}
+      send() {
+        if (tries++ === 0) { this.onerror?.(); return }
+        this.status = 409
+        this.responseText = JSON.stringify({ code: 'exists', message: 'Something with this name is already there' })
+        this.onload?.()
+      }
+    })
+    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, statusText: '', headers: new Headers(), json: async () => there, text: async () => JSON.stringify(there) }))
+  }
+  it('is taken as done when the file there is the one sent', async () => {
+    lossy({ isDir: false, size: 5, mtime: '2023-11-14T22:13:20Z' })
+    await send(small())
+  })
+  it('is refused when another file has the name', async () => {
+    lossy({ isDir: false, size: 6, mtime: '2023-11-14T22:13:20Z' })
+    const done = uploadFile(small(), '/a.txt', { overwrite: false, signal: new AbortController().signal, onProgress: () => {} })
+    const refused = expect(done).rejects.toMatchObject({ status: 409 })
+    await vi.runAllTimersAsync()
+    await refused
   })
 })

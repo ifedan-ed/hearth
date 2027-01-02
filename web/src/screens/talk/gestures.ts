@@ -1,61 +1,8 @@
-// A message's touch gestures, as phones' chat apps have them: pulling it to
-// the right replies quoting it (useSwipeReply), and pressing and holding it
-// shows its actions (useHold), which a right click does with a mouse. Both
-// are on every message, whoever wrote it.
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type TouchEvent } from 'react'
+// Pressing and holding a message shows its actions, as phones' chat apps
+// have it, which a right click does with a mouse. It is on every message,
+// whoever wrote it. (Pulling one to the right is swipe.ts.)
+import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react'
 import { HOLD_MS, SLOP } from '../../ui/hold'
-
-// SWIPE is how far a message is pulled to the right to reply quoting it.
-const SWIPE = 64
-
-// useSwipeReply lets a touch pull a message to the right: it follows the
-// finger (a transform set on the element, no redraw per move), shows the
-// reply mark once far enough, and on release there answers by quoting it.
-// A mostly vertical move is the list's scroll and is left alone.
-export function useSwipeReply(onReply?: () => void) {
-  const ref = useRef<HTMLDivElement>(null)
-  const start = useRef<{ x: number; y: number; on: boolean | null } | null>(null)
-  const [ready, setReady] = useState(false)
-  // Following the finger with no easing; the way back eases (talk.css).
-  const set = (dx: number) => {
-    const el = ref.current
-    if (!el) return
-    el.style.transition = dx ? 'none' : ''
-    el.style.transform = dx ? `translateX(${dx}px)` : ''
-  }
-  const handlers = onReply ? {
-    onTouchStart: (e: TouchEvent) => {
-      const t = e.touches[0]
-      start.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, on: null } : null
-    },
-    onTouchMove: (e: TouchEvent) => {
-      const st = start.current
-      if (!st) return
-      const t = e.touches[0]
-      const dx = t.clientX - st.x
-      const dy = t.clientY - st.y
-      if (st.on === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) st.on = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5
-      if (!st.on) return
-      const pull = Math.min(Math.max(dx, 0), SWIPE * 1.4)
-      set(pull)
-      if ((pull >= SWIPE) !== ready) setReady(pull >= SWIPE)
-    },
-    onTouchEnd: () => {
-      const st = start.current
-      start.current = null
-      if (!st?.on) return
-      set(0)
-      if (ready) onReply()
-      setReady(false)
-    },
-    onTouchCancel: () => {
-      start.current = null
-      set(0)
-      setReady(false)
-    },
-  } : {}
-  return { ref, handlers, ready }
-}
 
 // useHold calls onHold when a finger stays on the message for HOLD_MS
 // without wandering more than SLOP (a scroll sends pointercancel and ends

@@ -178,7 +178,9 @@ func (b *build) sites() {
 	for _, slug := range []string{SiteIntranet, SiteClinic} {
 		owner := "site:" + slug
 		for k := range 22 {
-			title := g.unique(func() string { return pick(g, pageTopics) + " " + strconv.Itoa(2025+g.n(2)) + " " + pick(g, []string{"update", "guide", "notes", "FAQ", "news"}) })
+			title := g.unique(func() string {
+				return pick(g, pageTopics) + " " + strconv.Itoa(2025+g.n(2)) + " " + pick(g, []string{"update", "guide", "notes", "FAQ", "news"})
+			})
 			contact := g.person()
 			d := &Doc{ID: fmt.Sprintf("page-%s-%02d", slug[:4], k), Kind: "page", Owner: owner, Title: title, Format: "page", Date: g.day(), People: []string{contact},
 				Blocks: []F.Block{F.Para(g.paragraph(4)), F.Para("Questions to " + contact + "."), F.Para(g.paragraph(3))}}

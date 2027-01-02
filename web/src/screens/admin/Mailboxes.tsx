@@ -224,11 +224,25 @@ function Members() {
   const { data, error, reload } = useData(() => api<Schemas['MailProvOutputBody']>('GET', '/admin/mail/provisioning'))
   const groups = useData(() => api<{ groups: { id: number; name: string }[] }>('GET', '/admin/groups'))
   const [f, setF] = useState<Settings | null>(null)
-  useEffect(() => { if (data) setF(data.settings) }, [data])
+  // The quota as typed, in GB; what is saved is f's, in MB.
+  const [quota, setQuota] = useState('')
+  const fill = (s: Settings) => {
+    setF(s)
+    setQuota(s.quotaMb ? String(s.quotaMb / 1024) : '')
+  }
+  // Filled once, and again by Save: Check now and Import now read the page
+  // again, and leave what is changed here.
+  const fresh = useRef(true)
+  useEffect(() => {
+    if (!data || !fresh.current) return
+    fresh.current = false
+    fill(data.settings)
+  }, [data])
   const save = useAction(async (e: FormEvent) => {
     e.preventDefault()
     const { updatedAt: _u, ...rest } = f!
     await api('PUT', '/admin/mail/provisioning', rest)
+    fresh.current = true
     await reload()
     toast('Saved')
   })
@@ -239,7 +253,6 @@ function Members() {
   if (!data || !f) return <Waiting error={error} retry={reload} />
   const st = data.status
   const set = (patch: Partial<Settings>) => setF({ ...f, ...patch })
-  const gb = (mb: number) => (mb ? String(Math.round((mb / 1024) * 10) / 10) : '')
   return (
     <form className="stack mailadm-members" onSubmit={(e) => void save.run(e)}>
       <div className="setting">
@@ -273,8 +286,8 @@ function Members() {
         </select>
       </div>
       <div className="field-pair">
-        <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={gb(f.quotaMb)}
-          onChange={(e) => set({ quotaMb: Math.max(0, Math.round(Number(e.target.value) * 1024) || 0) })} />
+        <Field label="Quota (GB)" type="number" inputMode="decimal" min={0} step="any" placeholder="Server's own" value={quota}
+          onChange={(e) => { setQuota(e.target.value); set({ quotaMb: Math.max(0, Math.round(Number(e.target.value) * 1024) || 0) }) }} />
         <Field label="Keep a deleted member's mail (days)" type="number" inputMode="numeric" min={0} max={3650} value={f.retentionDays}
           onChange={(e) => set({ retentionDays: Math.max(0, Math.min(3650, Math.floor(Number(e.target.value) || 0))) })} />
       </div>

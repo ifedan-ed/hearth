@@ -85,12 +85,26 @@ SELECT * FROM talk_rooms WHERE host = $1 AND host_room = $2;
 -- name: TalkDropDirect :exec
 DELETE FROM talk_rooms WHERE id = $1 AND kind = 'direct' AND far;
 
+-- One about to go lets go of its people's key first, so that the chat that
+-- stays can have it, and take the files, before this one is dropped. The
+-- copy of a chat its host has lost is not dropped: it stays to be read, and
+-- takes no more messages (TalkFarChat, TalkRoomList).
+-- name: TalkGiveUpDirect :exec
+UPDATE talk_rooms SET direct_key = 'gone:' || id WHERE id = $1 AND kind = 'direct' AND far;
+
+-- name: TalkMoveAttachments :exec
+UPDATE talk_attachments SET room_id = @to_room WHERE room_id = @from_room AND host_id = 0;
+
+-- Whether somebody has written in a chat.
+-- name: TalkWroteIn :one
+SELECT EXISTS (SELECT 1 FROM talk_messages WHERE room_id = $1 AND sender_id = $2);
+
 -- A chat with people of other servers, as a person's send needs it: where
 -- it is numbered and how far it goes; for a direct one, the other person
 -- and how the two stand (a group's people were all asked before).
 -- name: TalkFarChat :one
 SELECT r.kind, r.standard, r.gen, r.host, r.host_room, r.calls_url, r.last_seq, coalesce(u.id, 0)::bigint AS far_id,
-       (CASE WHEN r.kind = 'group' THEN 'accepted' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
+       (CASE WHEN r.kind = 'group' THEN 'accepted' WHEN r.direct_key LIKE 'gone:%' THEN 'refused' ELSE coalesce(c.state, '') END)::text AS state, coalesce(c.told, true)::boolean AS told
 FROM talk_rooms r JOIN talk_members me ON me.room_id = r.id AND me.user_id = @user_id
 LEFT JOIN talk_members o ON r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> @user_id
 LEFT JOIN users u ON u.id = o.user_id
@@ -152,6 +166,10 @@ ON CONFLICT (room_id, host_id) WHERE host_id <> 0 DO UPDATE SET host_id = EXCLUD
 
 -- name: TalkAttachmentHost :one
 SELECT host_id FROM talk_attachments WHERE id = $1 AND room_id = $2;
+
+-- An attachment from before the chat was accepted, now on its host.
+-- name: TalkAttachmentSent :exec
+UPDATE talk_attachments SET host_id = @host_id WHERE id = @id AND room_id = @room_id AND host_id = 0;
 
 -- name: TalkFillAttachment :exec
 UPDATE talk_attachments a SET data = @data, expires_at = (
@@ -218,7 +236,9 @@ FROM talk_messages m LEFT JOIN talk_media d ON d.room_id = m.room_id AND d.seq =
 
 -- The messages the person wrote in a chat, to send them in another.
 -- name: TalkOwnWritten :many
-SELECT m.client_id, m.body FROM talk_messages m WHERE m.room_id = $1 AND m.sender_id = $2 AND m.kind = 1 AND m.ref = 0
+SELECT m.client_id, m.body, coalesce((SELECT e.body FROM talk_messages e WHERE e.room_id = m.room_id AND e.ref = m.seq AND e.kind = 2
+    AND e.sender_id = m.sender_id ORDER BY e.seq DESC LIMIT 1), ''::bytea)::bytea AS edited
+FROM talk_messages m WHERE m.room_id = $1 AND m.sender_id = $2 AND m.kind = 1
   AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = m.room_id AND d.ref = m.seq AND d.kind = 3) ORDER BY m.seq;
 
 -- Encrypted chats between servers (internal/talk farkeys.go; migration 00301).

@@ -52,7 +52,7 @@ func TestSendToDovecot(t *testing.T) {
 	exec(t, pool, `INSERT INTO stats_instances (worker, release, started_at, seen_at) VALUES ('a', '0123456789abcdef0123456789abcdef01234567', $1, now())`, until.Add(-75*time.Hour))
 	b := make([]int64, 12)
 	b[3], b[4], b[5] = 700, 280, 20
-	exec(t, pool, `INSERT INTO stats_routes (day, route, method, n, total_ms, buckets) VALUES ($1, '/api/v1/files/{path...}', 'GET', 1000, 61000, $2)`, stats.Day(in), b)
+	exec(t, pool, `INSERT INTO stats_routes (day, route, method, n, total_ms, buckets) VALUES ($1, '/api/v1/files/{path...}', 'GET', 1000, 61000, $2)`, stats.Day(since), b)
 
 	host, portText, _ := net.SplitHostPort(smtpAddr)
 	port, _ := strconv.Atoi(portText)

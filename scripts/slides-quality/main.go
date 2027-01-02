@@ -35,6 +35,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -275,7 +276,9 @@ func summary(all []*result) {
 				continue
 			}
 			n++
-			first, done = append(first, r.FirstSlideMS), append(done, r.DoneMS)
+			if r.Error == "" { // a failed one has no times
+				first, done = append(first, r.FirstSlideMS), append(done, r.DoneMS)
+			}
 			calls, refused, cut, failed, kinds = calls+r.Calls, refused+r.Refused, cut+r.Cut, failed+r.Failed, kinds+r.Kinds
 			if r.Scores != nil {
 				scored++
@@ -294,7 +297,7 @@ func summary(all []*result) {
 
 func median(v []int64) float64 {
 	if len(v) == 0 {
-		return 0
+		return math.NaN() // no time, not a fast one
 	}
 	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
 	return float64(v[len(v)/2])

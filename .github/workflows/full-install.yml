@@ -4,6 +4,9 @@
 # the last release updated to it and taken back. Run it before each
 # release; everything must pass.
 name: full install
+# A run with another run's image says so: `release` counts only those that
+# built their own.
+run-name: full install${{ inputs.image_run != '' && ', the image of an earlier run' || '' }}
 
 on:
   workflow_dispatch:

@@ -58,6 +58,16 @@ func TestMailConsole(t *testing.T) {
 		t.Fatalf("not read: %+v", c.MailConsole)
 	}
 
+	// Another port of Hearth's own host: Hearth starts, the console is off.
+	for _, u := range []string{"https://hearth.example.com:8443", "https://Hearth.example.com"} {
+		m["MAIL_CONSOLE_URL"] = u
+		c, err = load(env(m), files(fs))
+		if err != nil || c.MailConsole.On() || !c.MailConsole.OnHearthsHost {
+			t.Errorf("%s: %v %+v", u, err, c.MailConsole)
+		}
+	}
+	m["MAIL_CONSOLE_URL"] = "https://mail-admin.example.org/"
+
 	for name, change := range map[string]map[string]string{
 		"one missing":        {"MAIL_CONSOLE_ACCOUNT": ""},
 		"http":               {"MAIL_CONSOLE_URL": "http://mail-admin.example.org"},

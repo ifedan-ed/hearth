@@ -77,7 +77,7 @@ export function VersionsSection({ item, onChanged }: { item: Item; onChanged: ()
           <li key={v.id} className="dp-version">
             <span className="what">
               <span className="dp-version-when">{when(v.mtime)}</span>
-              <span className="muted small">{size(v.size)}{v.author ? ` · ${v.author}` : ''}</span>
+              <span className="muted small">{size(v.size)}{/* Who saved over it: who wrote it is not kept. */}{v.author ? ` · replaced by ${v.authorName || v.author}` : ''}</span>
               {naming?.id === v.id ? (
                 <form className="dp-inline" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await filesApi.labelVersion(item.path, v.id, naming.label); setNaming(null) }) }}>
                   <input className="dp-field" aria-label="Version name" autoFocus maxLength={100} value={naming.label} onChange={(e) => setNaming({ id: v.id, label: e.target.value })}

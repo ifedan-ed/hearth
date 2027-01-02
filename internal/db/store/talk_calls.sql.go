@@ -655,6 +655,31 @@ func (q *Queries) TalkCallsUnanswered(ctx context.Context, ring float64) ([]Talk
 	return items, nil
 }
 
+const talkCallsWith = `-- name: TalkCallsWith :many
+SELECT id FROM talk_calls WHERE ended_at IS NULL AND host_call IS NULL AND $1::bigint = ANY(people)
+`
+
+// The calls LiveKit here carries that someone is in.
+func (q *Queries) TalkCallsWith(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkCallsWith, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkCopyCall = `-- name: TalkCopyCall :one
 INSERT INTO talk_calls (room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined, host_call, told_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::bigint, $12)

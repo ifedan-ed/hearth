@@ -6,7 +6,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { RowMenu } from '../../ui/rowmenu'
 import { can, filesApi, P } from '../files/fapi'
-import { folderWords } from '../files/paths'
+import { folderWords } from '../files/names'
 import { fromInput, useUploader } from '../files/uploads'
 
 const PickFolder = lazy(() => import('../files/PickFolder').then((m) => ({ default: m.PickFolder })))

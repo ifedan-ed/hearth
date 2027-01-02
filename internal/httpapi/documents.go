@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"hearth/internal/readaudit"
 	"hearth/internal/typst"
 	"hearth/internal/typstbib"
 	"hearth/internal/typstlive"
@@ -65,6 +66,7 @@ func (s *Server) registerDocuments() {
 			if err != nil {
 				return nil, err
 			}
+			s.reads.File(ctx, principal(ctx).User.ID, in.FileID, x.Of, readaudit.Downloaded)
 			return &huma.StreamResponse{Body: func(hctx huma.Context) {
 				hctx.SetHeader("Content-Type", x.Mime)
 				hctx.SetHeader("Content-Disposition", contentDisposition("attachment", x.Name))
@@ -129,10 +131,11 @@ func (s *Server) registerDocuments() {
 			if err := s.freshBibliographies(ctx, in.FileID); err != nil {
 				return nil, err
 			}
-			p, _, err := s.documents.Make(ctx, fuser(principal(ctx)), in.FileID)
+			p, n, err := s.documents.Make(ctx, fuser(principal(ctx)), in.FileID)
 			if err != nil {
 				return nil, err
 			}
+			s.reads.File(ctx, principal(ctx).User.ID, n.ID, n.Name, readaudit.Downloaded)
 			return &huma.StreamResponse{Body: func(hctx huma.Context) {
 				hctx.SetHeader("Content-Type", "application/pdf")
 				hctx.SetHeader("Content-Disposition", contentDisposition("attachment", p.Name))

@@ -197,6 +197,10 @@ func cleanName(name string) (string, error) {
 	if r := []rune(name); len(r) > 120 {
 		name = strings.TrimSpace(string(r[:120]))
 	}
+	// Files takes names of 250 bytes: room for " (2).md" after it.
+	if len(name) > 240 {
+		name = strings.TrimSpace(strings.ToValidUTF8(name[:240], ""))
+	}
 	return name, nil
 }
 

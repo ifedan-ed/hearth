@@ -29,7 +29,7 @@
 // comes. Each change is also kept on the device at once (pending.ts) until
 // its save lands, and put back when the drawing next opens: a page closed
 // inside that half second, before the save's read answered, lost it.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react'
 import { currentBoot } from '../../../lib/boot'
 import { Icon } from '../../../ui/icons'
 import { RowMenu } from '../../../ui/rowmenu'
@@ -63,6 +63,7 @@ class InkSession {
   erased = new Set<string>()
   sized = false
   restored = false
+  kept = ''
   timer: ReturnType<typeof setTimeout> | null = null
   chain = Promise.resolve()
   etag?: string
@@ -92,8 +93,11 @@ export type Drawing = { start?: Start; edit?: InkSession }
 // screen's chunk.
 export type EditorProps = { kit: InkKit; path: string; initial: Ink; slot: Drawing; onRemove: () => void }
 
-type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso'
-type Prefs = { tool: Tool; pen: [number, number]; hl: [number, number]; whole: boolean; penOnly: boolean }
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso'
+export type Prefs = { tool: Tool; pen: [number, number]; hl: [number, number]; whole: boolean; penOnly: boolean }
+
+const styles = () => import('./InkStyle')
+const InkStyle = lazy(styles)
 
 // The tools and their look, remembered on this device.
 const prefsKey = 'hearth.notes.ink'
@@ -164,10 +168,8 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
   // Open with the drawing, not with this view of it: the page's sync may
   // put a new view in its place, and the panel closed by itself.
   const setPop = (on: boolean) => { if (edit.pop !== on) { edit.pop = on; bump() } }
-  const [popLeft, setPopLeft] = useState(0)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const styleBtn = useRef<HTMLButtonElement>(null)
-  const popEl = useRef<HTMLDivElement>(null)
 
   const root = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -187,6 +189,8 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
   // keepNow writes what is waiting to the device, synchronously, so a page
   // closed before the save lands still has it (pending.ts).
   const keepNow = useCallback(() => {
+    if (edit.kept && edit.kept !== kept) localStorage.removeItem(edit.kept)
+    edit.kept = kept
     keep(localStorage, kept, edit.ink, added, erased, edit.sized)
   }, [edit, added, erased, kept])
 
@@ -220,7 +224,9 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
   // Changes an earlier page kept but could not save: back on the drawing
   // and saved now, merged into the file as any other change.
   useEffect(() => {
-    if (edit.restored) return
+    // (A session goes on in a renamed notebook with what could not be
+    // saved at the old address.)
+    if (edit.restored) return void ((added.size || erased.size || edit.sized) && save())
     edit.restored = true
     const p = take(localStorage, kept)
     if (!p) return
@@ -230,7 +236,7 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
     if (r.sized) edit.sized = true
     put(r.ink)
     flush()
-  }, [edit, added, erased, kept, put, flush])
+  }, [edit, added, erased, kept, put, flush, save])
   // Leaving the page or the block: what is waiting is written at once.
   useEffect(() => {
     const away = () => { if (edit.timer) flush() }
@@ -262,9 +268,15 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
     const cur = edit.ink
     put({ ...cur, strokes: applyOp(cur.strokes, op) })
   }, [edit, put])
-  const track = (op: Op) => {
+  // mark counts an Op as this tab's own. The eraser marks each step as it
+  // shows it: a save answered while it is down merges by these sets, and
+  // brought the cut stroke back whole without its pieces.
+  const mark = (op: Op) => {
     for (const s of op.remove) { added.delete(s.id); erased.add(s.id) }
     for (const s of op.add) { erased.delete(s.id); added.add(s.id) }
+  }
+  const track = (op: Op) => {
+    mark(op)
     save()
   }
   const record = (op: Op, shown = false) => {
@@ -274,22 +286,14 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
     history.push(op)
     bump()
   }
-  const undo = () => {
-    const op = history.undo()
+  const again = (op: Op | null | undefined) => {
     if (!op) return
     show(op)
     track(op)
     setSel([])
-    bump()
   }
-  const redo = () => {
-    const op = history.redo()
-    if (!op) return
-    show(op)
-    track(op)
-    setSel([])
-    bump()
-  }
+  const undo = () => again(history.undo())
+  const redo = () => again(history.redo())
 
   // ----- drawing size -----
   // roomier lets a drawing narrower than its column (one made on a phone,
@@ -303,6 +307,10 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
     put({ ...cur, w: Math.round(column) })
     edit.sized = true
     save()
+  }
+  const draw = () => {
+    roomier()
+    setDrawing(true)
   }
   const taller = () => {
     put({ ...edit.ink, h: edit.ink.h + 200 })
@@ -362,6 +370,7 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
       const step = g.whole ? eraseWhole(strokes, pts, r) : erasePart(strokes, pts, r, strokeID)
       if (step.add.length || step.remove.length) {
         show(step)
+        mark(step)
         g.op = combine(g.op, step)
       }
     }
@@ -470,26 +479,11 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
       record(op)
       if (op.add.length) setSel(op.add.map((s) => s.id))
     } else if (g.kind === 'pan') {
-      glide(g.el, g.v)
+      void styles().then((m) => m.glide(g.el, g.v, () => !!gesture.current), () => {})
     }
     // A lasso, a scroll or a cancelled stroke can end without a save
     // to bring in a change that arrived during the gesture.
     if (edit.stale) { edit.stale = false; refresh() }
-  }
-
-  // glide carries a finger's scroll on after it lifts, slowing down, as a
-  // native scroll does.
-  const glide = (el: Element, v: number) => {
-    let last = performance.now()
-    const step = (now: number) => {
-      const dt = now - last
-      last = now
-      v *= Math.pow(0.95, dt / 16)
-      if (Math.abs(v) < 0.02 || gesture.current) return
-      el.scrollBy(0, v * dt)
-      requestAnimationFrame(step)
-    }
-    requestAnimationFrame(step)
   }
 
   const down = (e: RPointerEvent<SVGSVGElement>) => {
@@ -504,10 +498,7 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
       if (g.kind === 'draw' && g.type === 'touch' && (type === 'pen' || type === 'touch')) finish(g, true, true)
       if (type !== 'pen') return
     }
-    if (type === 'pen' && !edit.drawing) {
-      roomier()
-      setDrawing(true)
-    }
+    if (type === 'pen' && !edit.drawing) draw()
     const contact = Math.max(e.width || 0, e.height || 0)
     if (!mayDraw(type, { drawing: edit.drawing, penOnly: prefsRef.current.penOnly, penDown: false, touches: type === 'touch' ? touches.size : 0, contact })) {
       // Pen only: one finger scrolls the page (natively where the browser
@@ -550,14 +541,10 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
     const start = slot.start
     slot.start = undefined
     const pen = start?.pen
-    if (start?.draw) {
-      roomier()
-      setDrawing(true)
-    }
+    if (start?.draw) draw()
     if (!pen || pen.taken) return
     pen.taken = true
-    roomier()
-    setDrawing(true)
+    draw()
     const stroke = newStroke(kit, prefsRef.current.tool === 'highlighter' ? prefsRef.current : { ...prefsRef.current, tool: 'pen' }, null)
     for (const [cx, cy, p] of pen.pts) {
       const [x, y] = at(cx, cy)
@@ -586,25 +573,6 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
       el.removeEventListener('contextmenu', menu)
     }
   }, [])
-
-  // The panel sits under its button, inside the toolbar's width; a press
-  // outside it or Escape closes it.
-  useLayoutEffect(() => {
-    if (!pop) return
-    const b = styleBtn.current, p = popEl.current
-    const bar = p?.parentElement
-    if (!b || !p || !bar) return
-    setPopLeft(Math.max(0, Math.min(b.offsetLeft, bar.clientWidth - p.offsetWidth)))
-  }, [pop, prefs.tool])
-  useEffect(() => {
-    if (!pop) return
-    const away = (e: PointerEvent) => {
-      const t = e.target as Node
-      if (!popEl.current?.contains(t) && !root.current?.querySelector('.ink-tools')?.contains(t)) setPop(false)
-    }
-    addEventListener('pointerdown', away, true)
-    return () => removeEventListener('pointerdown', away, true)
-  }, [pop])
 
   const deleteSelection = () => {
     record({ add: [], remove: selected() })
@@ -642,11 +610,13 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
   const box = boundsOf(selStrokes)
   const k = svg.current ? edit.ink.w / (svg.current.getBoundingClientRect().width || 1) : 1
   const { w, h } = ink
-  const colours = tool === 'highlighter' ? highlightColors : inkColors
-  const names = tool === 'highlighter' ? highlightColorNames : inkColorNames
-  const widths = tool === 'highlighter' ? highlightWidths : penWidths
-  const style = tool === 'highlighter' ? prefs.hl : prefs.pen
-  const setStyle = (v: [number, number]) => setPrefs(tool === 'highlighter' ? { hl: v } : { pen: v })
+  const hl = tool === 'highlighter'
+  const colours = hl ? highlightColors : inkColors
+  const names = hl ? highlightColorNames : inkColorNames
+  const widths = hl ? highlightWidths : penWidths
+  const style = hl ? prefs.hl : prefs.pen
+  const setStyle = (v: [number, number]) => setPrefs(hl ? { hl: v } : { pen: v })
+  const size = dotSize(widths[style[1]], tool)
 
   const styleLabel = tool === 'eraser' ? 'Eraser options' : 'Colour and width'
   const more = (b: HTMLElement) => {
@@ -676,7 +646,7 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
               <button ref={styleBtn} type="button" className={`ink-tool ink-style${pop ? ' on' : ''}`} aria-label={styleLabel} title={styleLabel} aria-expanded={pop} onClick={() => setPop(!pop)}>
                 {tool === 'eraser'
                   ? <Icon name={prefs.whole ? 'eraser' : 'eraserPart'} size={20} />
-                  : <span className="ink-dot" style={{ background: colours[style[0]], width: dotSize(widths[style[1]], tool), height: dotSize(widths[style[1]], tool) }} />}
+                  : <span className="ink-dot" style={{ background: colours[style[0]], width: size, height: size }} />}
               </button>
             )}
             <IconButton icon="undo" label="Undo" disabled={!history.canUndo} onClick={undo} />
@@ -686,29 +656,9 @@ export default function InkEditor({ kit, path, initial, slot, onRemove }: Editor
         <span className="grow" />
         <IconButton icon="more" label="More ink actions" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)} />
         {pop && drawing && tool !== 'lasso' && (
-          <div ref={popEl} className="popover ink-pop" data-surface="popover" role="group" aria-label={styleLabel} style={{ left: popLeft }}>
-            {tool === 'eraser' ? (
-              <div className="ink-pop-row">
-                <button type="button" className={`ink-btn${prefs.whole ? ' on' : ''}`} aria-pressed={prefs.whole} onClick={() => setPrefs({ whole: true })}>Whole strokes</button>
-                <button type="button" className={`ink-btn${prefs.whole ? '' : ' on'}`} aria-pressed={!prefs.whole} onClick={() => setPrefs({ whole: false })}>Part</button>
-              </div>
-            ) : (
-              <>
-                <div className="ink-pop-row" role="group" aria-label="Colour">
-                  {colours.map((c, i) => (
-                    <button key={c} type="button" className={`ink-color${style[0] === i ? ' on' : ''}`} aria-label={names[i]} aria-pressed={style[0] === i} title={names[i]}
-                      onClick={() => setStyle([i, style[1]])}><span style={{ background: c }} /></button>
-                  ))}
-                </div>
-                <div className="ink-pop-row" role="group" aria-label="Width">
-                  {widths.map((s, i) => (
-                    <button key={s} type="button" className={`ink-width${style[1] === i ? ' on' : ''}`} aria-label={widthNames[i]} aria-pressed={style[1] === i} title={widthNames[i]}
-                      onClick={() => setStyle([style[0], i])}><span style={{ width: dotSize(s, tool), height: dotSize(s, tool) }} /></button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
+          <Suspense fallback={null}>
+            <InkStyle btn={styleBtn} tool={tool} label={styleLabel} prefs={prefs} setPrefs={setPrefs} looks={{ colours, names, widths, widthNames }} style={style} setStyle={setStyle} dotSize={dotSize} close={() => setPop(false)} />
+          </Suspense>
         )}
       </div>
       {menu && (

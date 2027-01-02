@@ -19,8 +19,8 @@ type docxWriter struct {
 	src  []byte
 	b    strings.Builder
 	rels []string
-	// lists counts the numbering instances: each list restarts at 1.
-	lists []bool // true: ordered
+	// lists are the numbering instances, one for each list.
+	lists []docxList
 }
 
 func docx(title string, doc ast.Node, src []byte) ([]byte, error) {
@@ -100,13 +100,24 @@ func orStyle(s, d string) string {
 	return s
 }
 
+// docxList is one list as word/numbering.xml has it: the level its items
+// stand at and the number its first one has.
+type docxList struct {
+	ordered      bool
+	level, start int
+}
+
 // list writes a list's items as numbered paragraphs of one numbering
 // instance (so each list starts at its own first number), nested lists
 // a level further in.
 func (w *docxWriter) list(l *ast.List, depth int) {
-	w.lists = append(w.lists, l.IsOrdered())
-	num := len(w.lists)
 	lvl := min(depth, 8)
+	it := docxList{level: lvl, start: 1}
+	if l.IsOrdered() {
+		it.ordered, it.start = true, l.Start
+	}
+	w.lists = append(w.lists, it)
+	num := len(w.lists)
 	for item := l.FirstChild(); item != nil; item = item.NextSibling() {
 		first := true
 		for c := item.FirstChild(); c != nil; c = c.NextSibling() {
@@ -265,13 +276,13 @@ func (w *docxWriter) numbering() string {
 		}
 		b.WriteString(`</w:abstractNum>`)
 	}
-	for i, ordered := range w.lists {
+	for i, l := range w.lists {
 		abs := 0
-		if ordered {
+		if l.ordered {
 			abs = 1
 		}
-		// Each instance starts its levels again at 1.
-		b.WriteString(fmt.Sprintf(`<w:num w:numId="%d"><w:abstractNumId w:val="%d"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`, i+1, abs))
+		// Each instance starts its own level at its own first number.
+		b.WriteString(fmt.Sprintf(`<w:num w:numId="%d"><w:abstractNumId w:val="%d"/><w:lvlOverride w:ilvl="%d"><w:startOverride w:val="%d"/></w:lvlOverride></w:num>`, i+1, abs, l.level, l.start))
 	}
 	b.WriteString(`</w:numbering>`)
 	return b.String()

@@ -157,6 +157,7 @@ function Import({ vault: v }: { vault: Vault }) {
           setParsed(null)
           setNeedPw(false)
           if (!f) return
+          run.setError(null)
           const loaded = { name: f.name, text: await f.text() }
           setFile(loaded)
           void read.run(loaded)

@@ -35,7 +35,9 @@ export default function Forms({ path }: ScreenProps) {
   if (answer) return <BackToForm token={answer.token} />
   if (route && /^\d+$/.test(route.id)) {
     const tab = route.tab === 'answers' || route.tab === 'settings' ? route.tab : 'questions'
-    return <AppFrame className="forms-frame"><FormPage id={Number(route.id)} tab={tab} /></AppFrame>
+    // A page of its own per form: another form's questions are never in
+    // the editor of this one.
+    return <AppFrame className="forms-frame"><FormPage key={route.id} id={Number(route.id)} tab={tab} /></AppFrame>
   }
   return <AppFrame className="forms-frame"><Home /></AppFrame>
 }

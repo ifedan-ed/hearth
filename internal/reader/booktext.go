@@ -7,9 +7,13 @@ import (
 	"unicode/utf16"
 )
 
-// maxText is where a book's text ends for the index: the longest novels
-// are a few MB.
+// maxText is the most of a book's text that is indexed, or kept for
+// searching inside it (find.go): the longest novels are a few MB.
 const maxText = 64 << 20
+
+// maxUnpacked is the most of a book's chapters that is unpacked for their
+// text: a small file may hold any amount of markup with no text in it.
+const maxUnpacked = 4 * maxText
 
 // BookText is an EPUB's whole text for the content index (internal/extract
 // takes it through extract.EPUB, so Library's search finds words inside
@@ -24,10 +28,14 @@ func BookText(data []byte) (string, error) {
 		return "", err
 	}
 	var out strings.Builder
+	var unpacked int64
 	for i := range b.Chapters {
+		if unpacked += b.Chapters[i].Weight; unpacked > maxUnpacked {
+			break
+		}
 		h, err := b.Chapter(i, func(string) string { return "" })
 		if err != nil {
-			return "", err
+			continue // it cannot be unpacked: the others are found
 		}
 		cw := chapterText(h)
 		out.WriteString("--- Chapter " + strconv.Itoa(i+1) + " ---\n")

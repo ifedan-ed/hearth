@@ -264,7 +264,10 @@ func (p *pins) of(ctx context.Context, host string) (netip.Addr, error) {
 	}
 	addrs, err := p.f.resolve(ctx, host)
 	if err != nil || len(addrs) == 0 {
-		if ctx.Err() != nil {
+		// Only the answer "no such name" is for good: a name server that
+		// is slow or failing may answer the next time.
+		var de *net.DNSError
+		if err != nil && !(errors.As(err, &de) && de.IsNotFound) {
 			return netip.Addr{}, ErrUnreachable
 		}
 		return netip.Addr{}, errNoHost
@@ -784,14 +787,17 @@ var extensions = map[string]string{
 // pages are the extensions a web page is asked for by.
 var pages = map[string]bool{".html": true, ".htm": true, ".xhtml": true, ".shtml": true}
 
+// texts are the extensions of plain text that may begin as a page does.
+var texts = map[string]bool{".md": true, ".markdown": true, ".txt": true}
+
 // nameFor is the file's name: Content-Disposition's, else the last part
 // of the address it came from (after redirects), else "download";
 // cleaned to a name Files takes. The bytes' kind decides: a web page is
 // ErrWebPage unless the name asks for one; a name whose extension's
 // kind the bytes show to be another known kind takes that kind's
 // extension ("photo.jpg" that is a PNG is "photo.png"); one whose bytes
-// show nothing of its kind is refused; a name with no extension is given
-// its kind's.
+// show nothing of its kind is refused; a name with no extension, or only a
+// number for one, is given its kind's.
 func nameFor(res *http.Response, kind string) (string, error) {
 	name := ""
 	if cd := res.Header.Get("Content-Disposition"); cd != "" {
@@ -804,11 +810,18 @@ func nameFor(res *http.Response, kind string) (string, error) {
 	}
 	name = clean(name)
 	ext := strings.ToLower(path.Ext(name))
+	sent, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if kind == "text/html" {
-		if pages[ext] {
+		// Markdown may begin with a tag: the server says which it is.
+		if pages[ext] || texts[ext] && sent != "text/html" {
 			return name, nil
 		}
 		return "", ErrWebPage
+	}
+	if kind == "application/octet-stream" && (ext == ".mp3" || ext == ".mp4") {
+		// Not every one is known by its first bytes: an MP3 without tags,
+		// an MP4 of a brand that does not name it.
+		return name, nil
 	}
 	if want, ok := signatures[ext]; ok {
 		for _, k := range want {
@@ -821,11 +834,15 @@ func nameFor(res *http.Response, kind string) (string, error) {
 		}
 		return "", errType(ext)
 	}
+	if ext != "" && strings.Trim(ext[1:], "0123456789") == "" && signed(kind) {
+		// The number a paper's address ends in ("2301.12345").
+		return name + extensions[kind], nil
+	}
 	if ext == "" {
 		if e, ok := extensions[kind]; ok && kind != "text/plain" && kind != "application/octet-stream" {
 			name += e
-		} else if t, _, err := mime.ParseMediaType(res.Header.Get("Content-Type")); err == nil && extensions[t] != "" && t != "text/html" {
-			name += extensions[t]
+		} else if extensions[sent] != "" && sent != "text/html" {
+			name += extensions[sent]
 		} else if e, ok := extensions[kind]; ok {
 			name += e
 		}

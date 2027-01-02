@@ -1,0 +1,7 @@
+/* Recording a voice message (voice.tsx) in the composer's place. */
+.talk-recorder { display: flex; align-items: center; gap: 10px; padding: 8px 12px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border); background: var(--surface); min-height: 56px; box-sizing: border-box; }
+.talk-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: talk-rec calc(var(--duration-slow) * 4) ease-in-out infinite; }
+@keyframes talk-rec { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .talk-rec-dot { animation: none; } }
+.talk-rec-level { flex: 1; height: 6px; border-radius: var(--radius-pill); background: var(--surface-3); overflow: hidden; }
+.talk-rec-level span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--duration-faster) linear; }

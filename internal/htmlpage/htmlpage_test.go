@@ -75,3 +75,12 @@ func TestPolicy(t *testing.T) {
 		}
 	}
 }
+
+// TestAlone: a title is text in the document around a page, whatever it
+// holds: it adds nothing to the frame.
+func TestAlone(t *testing.T) {
+	doc := Alone(`A "quiz" sandbox="allow-same-origin"><b>`, "/api/v1/copilot/pages/k")
+	if strings.Contains(doc, `sandbox="allow-same-origin"`) || strings.Contains(doc, "<b>") || strings.Count(doc, `sandbox="`) != 1 {
+		t.Fatal(doc)
+	}
+}

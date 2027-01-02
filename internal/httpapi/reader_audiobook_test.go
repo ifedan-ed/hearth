@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
 	"hearth/internal/audiometa/audiogen"
+	"hearth/internal/config"
 )
 
 // Audiobooks in the Library (internal/reader audiobook.go), with files
@@ -205,6 +209,7 @@ func TestAudiobookFolder(t *testing.T) {
 		t.Errorf("cover: %d", res.StatusCode)
 	}
 
+	old := tracks[2]
 	// A file added later joins the book when it is next opened, and the
 	// book's version changes.
 	putAudio(t, d, "/Tides/Part 3.flac", audiogen.FLAC(audiogen.Tags{Title: "The Third"}, 7))
@@ -217,6 +222,12 @@ func TestAudiobookFolder(t *testing.T) {
 	if ch := objects(a2["chapters"]); len(ch) != 4 || ch[2]["title"] != "The Third" {
 		t.Errorf("chapters after adding: %v", ch)
 	}
+	// A player that opened it before still gets the file it means.
+	res, body = d.raw("GET", base+"/audio/2?file="+itoa(pnum(old["file"])), nil, nil)
+	if res.StatusCode != 200 || int64(len(body)) != pnum(old["size"]) || res.Header.Get("Content-Type") != "audio/mpeg" {
+		t.Errorf("the third track of before: %d %s, %d bytes, want %v", res.StatusCode, res.Header.Get("Content-Type"), len(body), old["size"])
+	}
+	must(t, d.do("GET", base+"/audio/0?file="+itoa(dir), nil), 404)
 	// A file taken away is no longer handed out, even before the book
 	// is opened again.
 	must(t, d.do("DELETE", "/api/v1/files?path="+q("/Tides/Part 3.flac"), nil), 204)
@@ -322,5 +333,44 @@ func TestAudiobookPlace(t *testing.T) {
 	must(t, phone.do("DELETE", base, nil), 204)
 	if lib := objects(must(t, phone.do("GET", "/api/v1/reader/library", nil), 200).body["items"]); len(lib) != 0 {
 		t.Errorf("after removing: %v", lib)
+	}
+}
+
+// TestAudiobookStorageFails: a part whose storage does not answer when the
+// book is first opened is not left out for good.
+func TestAudiobookStorageFails(t *testing.T) {
+	var root string
+	e := newEnv(t, func(c *config.Config) { root = c.Storage.Dir })
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	for i := range 3 {
+		putAudio(t, d, fmt.Sprintf("/Tides/Part %d.mp3", i+1), audiogen.MP3{Seconds: 10}.Bytes())
+	}
+	var part string
+	if err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+		if filepath.Base(p) == "Part 2.mp3" {
+			part = p
+		}
+		return err
+	}); err != nil || part == "" {
+		t.Fatalf("the part on the disk: %q %v", part, err)
+	}
+	// There, but not to be read: one gone from the disk leaves the folder.
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	if err := os.Chmod(part, 0); err != nil {
+		t.Fatal(err)
+	}
+	open := "/api/v1/reader/" + itoa(fileID(t, d, "/Tides")) + "/open"
+	if r := d.do("POST", open, nil); r.status == 200 {
+		t.Errorf("opened without a part: %s", r.raw)
+	}
+	if err := os.Chmod(part, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tr := objects(audioOf(t, must(t, d.do("POST", open, nil), 200))["tracks"]); len(tr) != 3 {
+		t.Errorf("tracks: %v", tr)
 	}
 }

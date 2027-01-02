@@ -131,6 +131,9 @@ func importWiktionary(ctx context.Context, tx pgx.Tx, lang string, r io.Reader, 
 	if line == 0 {
 		return fmt.Errorf("Wiktionary: the file is empty")
 	}
+	if n == 0 {
+		return fmt.Errorf("Wiktionary: no translations for %q in the file: is it another language's?", lang)
+	}
 	st.Translations = n
 	st.Forms, err = fs.copy(ctx, tx)
 	return err

@@ -3,6 +3,7 @@ package tool
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +44,23 @@ func TestOriginNamed(t *testing.T) {
 	} {
 		if o.Named(a) {
 			t.Errorf("%s was never written by the person or listed by a search, and passed", a)
+		}
+	}
+}
+
+// TestOriginReadingsBounded: an address followed by thousands of closing
+// marks gives a few readings, not one (each a copy of it) per mark, and
+// the address without them is still the person's own.
+func TestOriginReadingsBounded(t *testing.T) {
+	for _, mark := range []string{")", ".", "_", "*", "!"} {
+		text := "https://example.org/a" + strings.Repeat(mark, 20000)
+		if n := len(addressesIn(text)); n > maxClosing+2 {
+			t.Errorf("%d readings of one address ending in %q", n, mark)
+		}
+		o := NewOrigin()
+		o.NameIn(text)
+		if !o.Named("https://example.org/a") {
+			t.Errorf("the address before a run of %q was not known", mark)
 		}
 	}
 }

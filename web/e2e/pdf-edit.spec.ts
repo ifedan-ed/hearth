@@ -910,6 +910,46 @@ test('a click when Undo appears opens the paragraph in the saved version', async
   await expect.poll(async () => (await s.paragraphs(made.id)).map((q) => q.text).join(' '), { timeout: 15_000 }).toMatch(/Bring seeds\..*And a spade\./)
 })
 
+// Undo with a block open: what was typed is the newest change, and is what
+// it takes back. The version an undo makes used to leave the open block
+// unable to be saved, its text lost.
+test('Undo while a paragraph is open takes back what was typed, and it opens again', async ({ page, baseURL }, info) => {
+  test.skip(way(info) !== 'mouse', 'Undo is in a menu on touch screens')
+  const s = await person(page, info, baseURL!, 'undoopen')
+  const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Letter', from: 'text', text: 'Dear Ada,\n\nThe garden opens on Monday morning.\n\nPlease bring your own gloves and water.' })
+  await open(page, made.id)
+  const ps = await s.paragraphs(made.id)
+  const text = async () => (await s.paragraphs(made.id)).map((q) => q.text).join(' ')
+  const edit = async (start: string, add: string) => {
+    const p = ps.find((q) => q.text.startsWith(start))!
+    await reveal(page, p.rect)
+    await press(page, info, await at(page, p.rect))
+    await expect(editor(page)).toHaveValue(new RegExp('^' + start), { timeout: 30_000 })
+    await page.keyboard.press('End')
+    await page.keyboard.insertText(add)
+  }
+  await tool(page, 'Edit text and pictures')
+  await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
+  await edit('The garden', ' Bring seeds.')
+  await page.keyboard.press('Escape')
+  await expect.poll(text, { timeout: 30_000 }).toContain('Bring seeds.')
+  const undo = page.getByRole('button', { name: 'Undo', exact: true })
+  await expect(undo).toBeEnabled({ timeout: 30_000 })
+  await settle(page, 1)
+  await edit('Please bring', ' And a spade.')
+  let undone = 0
+  page.on('response', (r) => { if (r.url().endsWith(`/pdf/${made.id}/undo`) && r.ok()) undone++ })
+  await undo.click()
+  await expect.poll(() => undone, { timeout: 30_000 }).toBe(1)
+  await expect.poll(text, { timeout: 30_000 }).not.toContain('And a spade.')
+  expect(await text()).toContain('Bring seeds.')
+  await expect(editor(page)).toHaveCount(0, { timeout: 30_000 })
+  await settle(page, 1)
+  await edit('Please bring', ' And a rake.')
+  await page.keyboard.press('Escape')
+  await expect.poll(text, { timeout: 30_000 }).toContain('And a rake.')
+})
+
 // A press in the moment the saved version's pages replace the old ones
 // (pdf.js takes them away as it is given the new document and puts them
 // back a moment later) edits the text there once the page is back. It

@@ -70,6 +70,22 @@ func (s *Service) RestoreServer(ctx context.Context, k KitPlace, run string, to 
 	if len(unknown) > 0 {
 		return rep, fmt.Errorf("backup: this build cannot restore %s (restore with the release %s, or skip them)", strings.Join(unknown, ", "), m.Release)
 	}
+	// Every folder is looked at before the first part goes in: the database
+	// takes the longest, and would have to be emptied for another try.
+	for _, rec := range m.Parts {
+		if skipped[rec.Name] {
+			continue
+		}
+		var err error
+		if rec.Dir != "" {
+			err = emptyDir(to.Dirs[rec.Name])
+		} else if ready := known[rec.Name].Ready; ready != nil {
+			err = ready(to)
+		}
+		if err != nil {
+			return rep, fmt.Errorf("%s: %w", rec.Title, err)
+		}
+	}
 	for _, rec := range m.Parts {
 		if skipped[rec.Name] {
 			rep.Parts = append(rep.Parts, PartOutcome{Name: rec.Name, Title: rec.Title, OK: true, Detail: "skipped"})
@@ -78,11 +94,7 @@ func (s *Service) RestoreServer(ctx context.Context, k KitPlace, run string, to 
 		say(rec.Title + "…")
 		res := PartOutcome{Name: rec.Name, Title: rec.Title}
 		if rec.Dir != "" {
-			target := to.Dirs[rec.Name]
-			if err := emptyDir(target); err != nil {
-				return rep, fmt.Errorf("%s: %w", rec.Title, err)
-			}
-			if err := data.repo.Restore(ctx, rec.Snapshot+":"+rec.Dir, target, nil); err != nil {
+			if err := data.repo.Restore(ctx, rec.Snapshot+":"+rec.Dir, to.Dirs[rec.Name], nil); err != nil {
 				return rep, fmt.Errorf("%s: %w", rec.Title, err)
 			}
 			res.Summary = map[string]int64{"files": rec.Files, "bytes": rec.Bytes}
@@ -203,13 +215,14 @@ func (s *Service) RestoreAnchors(ctx context.Context, k KitPlace, run string) ([
 	return out, json.Unmarshal(buf.Bytes(), &out)
 }
 
-// pickRun is a run's snapshot among snaps ("latest" or "": the newest),
-// nil when there is none.
+// pickRun is a run's snapshot among snaps ("latest" or "": the newest;
+// the beginning of an id, such as a date, will do, as in findRun), nil
+// when there is none.
 func pickRun(snaps []restic.Snapshot, run string) *restic.Snapshot {
 	var pick *restic.Snapshot
 	for i := range snaps {
 		sn := &snaps[i]
-		if run != "" && run != "latest" && sn.Tag("run") != run {
+		if run != "" && run != "latest" && !strings.HasPrefix(sn.Tag("run"), run) {
 			continue
 		}
 		if pick == nil || sn.Time.After(pick.Time) {
@@ -235,9 +248,13 @@ func cleanRel(p string) (string, error) {
 	return c, nil
 }
 
-// stageDir is a folder on disk for one restore's or test's files.
+// stageDir is a folder on disk for one restore's or test's files. What one
+// that was killed left there goes first: the lane runs one at a time.
 func (s *Service) stageDir(name string) (string, error) {
 	dir := filepath.Join(s.d.Config.WorkDir, "stage")
+	if err := os.RemoveAll(dir); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

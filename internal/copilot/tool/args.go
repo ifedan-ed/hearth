@@ -129,6 +129,13 @@ func ParseDay(s string, z *time.Location) (time.Time, bool) {
 	return t, err == nil
 }
 
+// DayEnd is the last minute of a day in its own zone, by the clock: a
+// day the clocks change in is not 24 hours long.
+func DayEnd(day time.Time) time.Time {
+	y, m, d := day.Date()
+	return time.Date(y, m, d, 23, 59, 0, 0, day.Location())
+}
+
 // ParseWhen reads a model's time: a day ("2026-11-30") or a wall time
 // ("2026-11-30T14:00", seconds optional) in the person's zone. allDay
 // says it was a day.

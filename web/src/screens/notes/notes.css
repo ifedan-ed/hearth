@@ -117,6 +117,8 @@ h2.note-title { margin: 0 0 16px; }
 .note-body ul[data-type='taskList'] li > label { display: flex; }
 .note-body ul[data-type='taskList'] li > label > input { width: 24px; height: 24px; margin: 0; }
 .note-body ul[data-type='taskList'] li > div { flex: 1; }
+/* On a touch screen the box is a finger high: its text stands level with it. */
+@media (pointer: coarse) { .note-body ul[data-type='taskList'] li > div { padding-top: 12px; } }
 .note-body ul[data-type='taskList'] li[data-checked='true'] > div { color: var(--muted); text-decoration: line-through; }
 /* A table is as wide as the text, or wider when it has many columns (its
    min-width is 140 px a column, set on it by the editor): then its box

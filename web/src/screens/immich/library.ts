@@ -9,6 +9,7 @@
 //
 // Found is a search: one run of photos in Immich's order, a page at a
 // time.
+import { ApiError } from '../../api/client'
 import type { Layout } from '../photos/timeline/layout'
 import { rowAt } from '../photos/timeline/layout'
 import type { Shown, Source } from '../photos/source'
@@ -171,7 +172,9 @@ export class ImmichLibrary implements Pictures {
     for (const i of [...places].sort((a, b) => a - b)) {
       if (!this.window(i)) await this.load(i)
       const p = this.at(i)
-      if (p) out.push(p)
+      // Never a part of them without a word.
+      if (!p) throw new ApiError(409, 'stale', 'The photos changed meanwhile. Select them again')
+      out.push(p)
     }
     return out
   }

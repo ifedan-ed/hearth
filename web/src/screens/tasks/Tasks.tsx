@@ -239,6 +239,12 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
     if (view.kind === 'cards' && !hasDeck) setView({ kind: 'all' })
   }, [lists, view, hasDeck, fresh])
 
+  // The day, for a page left open past midnight.
+  const [day, setDay] = useState(todayKey)
+  useEffect(() => {
+    const t = setInterval(() => setDay(todayKey()), 60_000)
+    return () => clearInterval(t)
+  }, [])
   const visible = useMemo(() => new Set(lists.filter((l) => !l.hidden).map((l) => l.id)), [lists])
   const inView = useMemo(() => {
     const end = todayEnd()
@@ -251,7 +257,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
         default: return visible.has(t.list)
       }
     })
-  }, [tasks, view, visible])
+  }, [tasks, view, visible, day])
   // Today and Upcoming read by time; a list by its own order.
   const viewSort: Sort = view.kind === 'today' || view.kind === 'upcoming' ? 'due' : sort
   const rows = useMemo(() => tree(inView, viewSort, !showDone), [inView, viewSort, showDone])
@@ -452,7 +458,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
     setDrag('')
     if (!moving || keyOf(moving) === keyOf(onto) || moving.list !== onto.list) return
     // Never under itself.
-    for (let p = onto.parent; p; p = (tasks ?? []).find((x) => x.list === onto.list && x.uid === p)?.parent) if (p === moving.uid) return
+    if (subtasksOf(tasks ?? [], moving).some((x) => x.uid === onto.uid)) return
     const parent = onto.parent ?? ''
     // Dropped among another section's tasks, it joins that section.
     const section = onto.section ?? ''
@@ -536,7 +542,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
     setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
       { label: 'Edit', icon: 'pencil', run: () => setDialog({ kind: 'list', edit: l }) },
       { label: 'Share', icon: 'share', run: () => setDialog({ kind: 'share', coll: l }), hidden: !l.owned },
-      { label: l.hidden ? 'Show in views' : 'Hide from views', icon: 'list', run: () => void api('PATCH', `/pim/collections/${l.id}`, { name: l.name, color: l.color, description: l.description, order: l.order, components: l.components, hidden: !l.hidden }).then(load) },
+      { label: l.hidden ? 'Show in views' : 'Hide from views', icon: 'list', run: () => void api('PATCH', `/pim/collections/${l.id}`, { name: l.name, color: l.color, description: l.description, order: l.order, components: l.components, hidden: !l.hidden }).then(load, (e) => toast(e instanceof ApiError ? e.message : 'Could not change it')) },
       'sep',
       { label: l.owned ? 'Delete' : 'Leave', icon: 'trash', danger: true, run: () => void deleteList(l) },
     ] })

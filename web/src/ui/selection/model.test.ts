@@ -72,6 +72,13 @@ describe('selection model', () => {
     expect(selecting(toggle(toggle(s, 'f1'), 'f1'))).toBe(true)
   })
 
+  it('drops nothing while some rows have not been fetched', () => {
+    const s = toggle(toggle(empty<string>(), 'f1'), 'f4000')
+    const some = arraySource(rows.slice(0, 200), (r) => r.id)
+    expect(prune(s, { ...some, partial: true })).toBe(s)
+    expect(keys(prune(s, some))).toEqual(['f1'])
+  })
+
   it('drops keys that left the list, and the anchor with them', () => {
     let s = toggle(empty<string>(), 'f1')
     s = toggle(s, 'f2')

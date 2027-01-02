@@ -36,7 +36,9 @@ function NewThread({ room, onClose, onOpen }: { room: Room; onClose: () => void;
   const [text, setText] = useState('')
   const act = useAction(async () => {
     const seq = await send(room.id, text, { title: title.trim() })
+    // With no connection it waits in the chat.
     if (seq) onOpen(seq)
+    else onClose()
   })
   return (
     <AppSidebar label="New thread" title="New thread" onClose={onClose}>
@@ -70,11 +72,14 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
     void openThread(room.id, root)
     return () => closeThread(room.id, root)
   }, [room.id, root])
-  // A reply of one's own (or the first load) brings the view to the end.
+  // A reply of one's own (or the first ones drawn) brings the view to the
+  // end. been: it was there with replies.
+  const been = useRef(false)
   const last = t.messages[t.messages.length - 1]
   useEffect(() => {
-    if (box.current && (!last || last.sender === me || t.version < 3)) box.current.scrollTop = box.current.scrollHeight
-  }, [last, me, t.version])
+    if (box.current && (!last || last.sender === me || !been.current)) box.current.scrollTop = box.current.scrollHeight
+    if (last && t.root) been.current = true
+  }, [last, me, t.root, t.version])
   const nameOf = (m: Msg) => (room.kind !== 'direct' ? names[m.sender] ?? '' : m.sender === me ? '' : roomName(room))
   const rows = useMemo(() => {
     let prev: Msg | undefined
@@ -92,14 +97,14 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
           {t.error ? <div className="error-text" role="alert">{t.error}</div> : !t.root ? <Loading /> : (
             <>
               <MessageRow m={t.root} mine={t.root.sender === me} first day={null} name={nameOf(t.root)}
-                reacts={reacts.get(t.root.seq)} me={me} room={room.id} active={active === t.root.seq} setActive={setActive} onMore={onMore} />
+                reacts={reacts.get(t.root.seq)} me={me} room={room.id} active={active === t.root.seq ? active : 0} setActive={setActive} onMore={onMore} />
               <div className="talk-thread-count" role="separator">
                 <span>{t.messages.length === 1 ? '1 reply' : `${t.messages.filter((m) => !m.pending).length} replies`}</span>
               </div>
               {rows.map(({ m, first }) => (
                 <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} day={null} name={nameOf(m)}
                   reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id}
-                  active={active === m.seq} setActive={setActive} onMore={onMore} />
+                  active={active === m.seq ? active : 0} setActive={setActive} onMore={onMore} />
               ))}
             </>
           )}
@@ -141,9 +146,10 @@ export function ThreadsView({ rooms, ready }: { rooms: Room[]; ready: boolean })
       if (got.signers.length) await call('signers', { signers: got.signers })
       const opened = got.threads.length ? await call('open', { messages: got.threads.map((t) => ({ ...t.root, room: t.room })) }) : []
       if (!live) return
+      setError(null)
       setItems(got.threads.map((t, i) => {
         const p = opened[i]?.ok ? opened[i].payload : undefined
-        return { room: t.room, root: t.root.seq, line: p?.title || (p ? plainText(lineOf(p)) : 'Message'), replies: t.replies, unread: t.unread, lastAt: t.lastAt }
+        return { room: t.room, root: t.root.seq, line: (typeof p?.title === 'string' && p.title) || (p ? plainText(lineOf(p)) : 'Message'), replies: t.replies, unread: t.unread, lastAt: t.lastAt }
       }))
     })().catch((e) => live && setError(e))
     return () => {

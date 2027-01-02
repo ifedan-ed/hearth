@@ -50,7 +50,9 @@ func (s *Server) registerArchives() {
 		func(ctx context.Context, in *archiveCompressInput) (*body[archives.ArchiveJob], error) {
 			return out(s.archives.Compress(ctx, fuser(principal(ctx)), in.Body))
 		})
-	register(s, op("archive-extract", http.MethodPost, "/files/archives/extract", "Extract an archive, or the items chosen (in the background)"), Browser,
+	extract := op("archive-extract", http.MethodPost, "/files/archives/extract", "Extract an archive, or the items chosen (in the background)")
+	extract.MaxBodyBytes = 8 << 20 // Up to 10,000 items chosen, by their paths.
+	register(s, extract, Browser,
 		func(ctx context.Context, in *archiveExtractInput) (*body[archives.ArchiveJob], error) {
 			return out(s.archives.Extract(ctx, fuser(principal(ctx)), in.Body))
 		})

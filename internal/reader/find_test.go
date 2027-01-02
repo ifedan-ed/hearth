@@ -1,6 +1,8 @@
 package reader
 
 import (
+	"bytes"
+	"errors"
 	"testing"
 	"unicode/utf16"
 
@@ -63,5 +65,46 @@ func TestPDFPlace(t *testing.T) {
 	f = pdfPlace(index.Passage{Page: 1, Text: text, Marks: [][2]int{{0, 4}}})
 	if f.Page != 1 {
 		t.Errorf("page %d", f.Page)
+	}
+}
+
+// Searching a small book of many long chapters is refused instead of
+// keeping gigabytes of their text.
+func TestFindInLongBook(t *testing.T) {
+	data := longBook(t)
+	b, err := Open(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.find("a"); !errors.Is(err, errLongBook) {
+		t.Fatalf("searched: %v", err)
+	}
+	if b.text.texts != nil || b.text.size != 0 {
+		t.Error("the text of a refused book is kept")
+	}
+}
+
+// The text a search keeps counts in the cache: books searched push the
+// others out as large books do.
+func TestSearchedBookCountsItsText(t *testing.T) {
+	page := `<html><body><p>The white whale swam on and on.</p></body></html>`
+	one, two := book3(t, page), book3(t, page)
+	c := newCache(one.size + two.size)
+	c.put(bookKey{id: 1}, one)
+	c.put(bookKey{id: 2}, two)
+	if c.get(bookKey{id: 1}) == nil || c.get(bookKey{id: 2}) == nil {
+		t.Fatal("two books do not fit: the test shows nothing")
+	}
+	if _, err := two.find("whale"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		c.grow(bookKey{id: 2}, two)
+	}
+	if c.get(bookKey{id: 1}) != nil || c.get(bookKey{id: 2}) == nil {
+		t.Error("the searched book's text was not counted")
+	}
+	if c.used != two.size+two.text.size {
+		t.Errorf("%d bytes counted, want %d", c.used, two.size+two.text.size)
 	}
 }

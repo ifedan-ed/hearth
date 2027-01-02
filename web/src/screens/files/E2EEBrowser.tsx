@@ -11,6 +11,7 @@ import { E2EE_LIMITS } from '../../crypt/Folder'
 import { KeysGate, NotReviewed } from '../../crypt/Keys'
 import type { LinkItem } from '../../crypt/LinksDialog'
 import { currentBoot } from '../../lib/boot'
+import { holdPage } from '../../lib/stale'
 import { ago, when } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -97,9 +98,15 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
     }
   }
 
+  // The page is held while they go up, as for any upload (uploads.tsx).
   const sendFiles = (files: File[]) => run(`Encrypting and uploading ${files.length === 1 ? files[0].name : `${files.length} files`}`, async () => {
-    for (const file of files) {
-      await upload(root, here, file, (sealed, dest) => uploadFile(sealed, dest, { overwrite: false, signal: new AbortController().signal, onProgress: () => {} }).then(() => {}))
+    const release = holdPage(() => true, true)
+    try {
+      for (const file of files) {
+        await upload(root, here, file, (sealed, dest) => uploadFile(sealed, dest, { overwrite: false, signal: new AbortController().signal, onProgress: () => {} }).then(() => {}))
+      }
+    } finally {
+      release()
     }
     toast(files.length === 1 ? `${files[0].name} uploaded, encrypted` : `${files.length} files uploaded, encrypted`)
   })

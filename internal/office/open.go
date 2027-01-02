@@ -6,9 +6,11 @@ import (
 	"errors"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -321,9 +323,12 @@ func (s *Service) open(ctx context.Context, a *Access, pers store.UserOffice, in
 		q.Set("actionlink", in.At.actionLink())
 	}
 	u.RawQuery = q.Encode()
-	secure, text := s.secureView(ctx, a)
+	secure, text, err := s.secureView(ctx, a)
+	if err != nil {
+		return OfficeSession{}, err
+	}
 	dark := pers.Theme == "dark" || pers.Theme == "hearth" && in.Dark
-	cfg, err := s.docsAPIConfig(ctx, set, pers, a.Person, look{dark: dark, app: in.App, secure: secure, mark: text})
+	cfg, err := s.docsAPIConfig(ctx, set, pers, a.Person, look{dark: dark, app: in.App, secure: secure, mark: text, viewOnly: secure || hidesDownload(a)})
 	if err != nil {
 		return OfficeSession{}, err
 	}
@@ -371,7 +376,16 @@ type look struct {
 	// secure: secure view, with mark as the watermark's text.
 	secure bool
 	mark   string
+	// viewOnly: no download and no print: secure view, and a link that
+	// hides the download.
+	viewOnly bool
 }
+
+// hidesDownload says whether a document is opened through a link with
+// "Hide download": the editor then offers no download, export or print,
+// as Hearth's own page for the link does not. No watermark: that is secure
+// view's.
+func hidesDownload(a *Access) bool { return a.Link != nil && a.Link.Share.HideDownload }
 
 // docsAPIConfig is Hearth Office's open settings (docs_api_config, merged
 // by the engine's WOPI page into the editor's own configuration; the
@@ -429,11 +443,12 @@ func (s *Service) docsAPIConfig(ctx context.Context, set OfficeSettings, pers st
 	}
 	editor["plugins"] = plugins
 	cfg := map[string]any{"editorConfig": editor}
-	if l.secure {
-		cfg["document"] = map[string]any{
-			"options":     map[string]any{"watermark": watermarkShape(l.mark)},
-			"permissions": map[string]any{"download": false, "print": false},
+	if l.viewOnly {
+		doc := map[string]any{"permissions": map[string]any{"download": false, "print": false}}
+		if l.secure {
+			doc["options"] = map[string]any{"watermark": watermarkShape(l.mark)}
 		}
+		cfg["document"] = doc
 	}
 	b, err := json.Marshal(cfg)
 	return string(b), err
@@ -488,15 +503,26 @@ func (s *Service) addins(ctx context.Context, person *store.User) (map[string]an
 
 // watermarkShape is the editor's watermark: the text in grey, large and
 // diagonal, drawn over every page (the shape sdkjs's CWatermarkOnDraw
-// reads).
+// reads). Its parts (who, when) stand on lines of their own, in letters
+// small enough that an address or a date is not broken.
 func watermarkShape(text string) map[string]any {
+	lines := strings.Split(text, " · ")
+	size := 36
+	for _, l := range lines {
+		// 160 mm across; a bold letter is about 0.2 mm wide per point.
+		size = min(size, max(12, 780/max(1, utf8.RuneCountInString(l))))
+	}
+	pars := make([]any, len(lines))
+	for i, l := range lines {
+		pars[i] = map[string]any{"align": 2, "fill": []int{}, "linespacing": 1, "runs": []any{map[string]any{
+			"text": l, "fill": []int{128, 128, 128}, "font-family": "Arial", "font-size": size, "bold": true,
+			"italic": false, "strikeout": false, "underline": false,
+		}}}
+	}
 	return map[string]any{
 		"transparent": 0.3, "type": "rect", "width": 160, "height": 60, "rotate": -45,
 		"margins": []int{0, 0, 0, 0}, "fill": []int{}, "stroke-width": 0, "stroke": []int{}, "align": 1,
-		"paragraphs": []any{map[string]any{"align": 2, "fill": []int{}, "linespacing": 1, "runs": []any{map[string]any{
-			"text": text, "fill": []int{128, 128, 128}, "font-family": "Arial", "font-size": 36, "bold": true,
-			"italic": false, "strikeout": false, "underline": false,
-		}}}},
+		"paragraphs": pars,
 	}
 }
 
@@ -511,37 +537,41 @@ func (s *Service) SetPolicy(c *orgpolicy.Cache) { s.policy = c }
 // views, their name and address. The same words and time as the PDFs' and
 // pictures' (internal/watermark). The policy is the cache's (no
 // statement once read).
-func (s *Service) policyMark(ctx context.Context, a *Access) (string, bool) {
+func (s *Service) policyMark(ctx context.Context, a *Access) (string, bool, error) {
 	if a.CanWrite {
-		return "", false
+		return "", false, nil
 	}
 	now := s.now()
 	if l := a.Link; l != nil {
 		if l.Policy.OfficeMarked() && l.Policy.WatermarkLinks {
-			return watermark.Mark{Who: watermark.LinkWho(l.Share.ID, l.Share.ShareType == shares.TypeEmail, l.Share.WithText), At: now}.Text(), true
+			return watermark.Mark{Who: watermark.LinkWho(l.Share.ID, l.Share.ShareType == shares.TypeEmail, l.Share.WithText), At: now}.Text(), true, nil
 		}
-		return "", false
+		return "", false, nil
 	}
 	if a.Person == nil || s.policy == nil {
-		return "", false
+		return "", false, nil
 	}
 	e, err := s.policy.For(ctx, a.Person.ID)
-	if err != nil || !e.Sharing.OfficeMarked() || !e.Sharing.WatermarkViews {
-		return "", false
+	if err != nil {
+		return "", false, err
 	}
-	return watermark.Mark{Who: watermark.PersonWho(*a.Person), At: now}.Text(), true
+	if !e.Sharing.OfficeMarked() || !e.Sharing.WatermarkViews {
+		return "", false, nil
+	}
+	return watermark.Mark{Who: watermark.PersonWho(*a.Person), At: now}.Text(), true, nil
 }
 
 // secureView says whether a document opens in secure view for this person
 // and with which text: the sharing policy's watermark first, else the
-// admins' Office watermark.
-func (s *Service) secureView(ctx context.Context, a *Access) (bool, string) {
-	if text, ok := s.policyMark(ctx, a); ok {
-		return true, text
+// admins' Office watermark. When that cannot be read the document does not
+// open: it might be one that must not leave the editor.
+func (s *Service) secureView(ctx context.Context, a *Access) (bool, string, error) {
+	if text, ok, err := s.policyMark(ctx, a); err != nil || ok {
+		return ok, text, err
 	}
 	w := a.Settings.Watermark
 	if !w.Enabled {
-		return false, ""
+		return false, "", nil
 	}
 	var personID int64
 	if a.Person != nil {
@@ -551,36 +581,29 @@ func (s *Service) secureView(ctx context.Context, a *Access) (bool, string) {
 		w.ReadOnly && !a.CanWrite ||
 		w.Shares && (a.Node.MountKind == files.MountShare || a.Link != nil) ||
 		w.Links && a.Link != nil ||
-		w.HideDownload && a.Link != nil && a.Link.Share.HideDownload ||
-		s.inGroups(ctx, personID, w.GroupIDs)
-	if !on && len(w.TagIDs) > 0 {
-		if tags, err := s.q.TagIDsOfFile(ctx, a.Node.ID); err == nil {
-			for _, t := range tags {
-				if contains64(w.TagIDs, t) {
-					on = true
-					break
-				}
-			}
+		w.HideDownload && a.Link != nil && a.Link.Share.HideDownload
+	if !on {
+		var err error
+		if on, err = s.inGroups(ctx, personID, w.GroupIDs); err != nil {
+			return false, "", err
 		}
 	}
+	if !on && len(w.TagIDs) > 0 {
+		tags, err := s.q.TagIDsOfFile(ctx, a.Node.ID)
+		if err != nil {
+			return false, "", err
+		}
+		on = slices.ContainsFunc(tags, func(t int64) bool { return slices.Contains(w.TagIDs, t) })
+	}
 	if !on {
-		return false, ""
+		return false, "", nil
 	}
 	email := ""
 	if a.Person != nil && a.Person.Email != nil {
 		email = *a.Person.Email
 	}
 	text := strings.NewReplacer("{user}", a.Grant.Name, "{email}", email, "{date}", s.now().Format(time.DateOnly)).Replace(w.Text)
-	return true, text
-}
-
-func contains64(list []int64, v int64) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
+	return true, text, nil
 }
 
 // IsOfficeError says whether err is one of Office's own refusals (the web

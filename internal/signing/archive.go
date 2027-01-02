@@ -99,7 +99,8 @@ func lastTimestamp(pdf []byte) (*timestamp.Timestamp, error) {
 		}
 	}
 	start, end := best[0]+best[1], best[2]
-	if end <= start+2 || end > len(pdf) || pdf[start] != '<' || pdf[end-1] != '>' {
+	// (Written so that numbers past an int's, added up, are refused too.)
+	if start < 0 || start >= end-2 || end > len(pdf) || pdf[start] != '<' || pdf[end-1] != '>' {
 		return nil, errors.New("the document has no signature")
 	}
 	raw, err := hex.DecodeString(string(pdf[start+1 : end-1]))

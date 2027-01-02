@@ -70,6 +70,12 @@ test('the list: search, tags, more, and Back where it was', async ({ page, baseU
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(GARDEN)
   await expect(page).toHaveURL(/q=smallgard/)
+  // The whole list from the navigation, and Back: the search again.
+  await (await nav(page, 'Files')).getByRole('link', { name: 'Saved pages' }).click()
+  await expect(find(page)).toHaveValue('')
+  await page.goBack()
+  await expect(find(page)).toHaveValue('smallgard')
+  await expect(rows).toHaveCount(1)
   await find(page).fill('')
   await page.getByRole('combobox', { name: 'Tag' }).selectOption('video')
   await expect(rows).toHaveCount(1)

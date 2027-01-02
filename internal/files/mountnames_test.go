@@ -429,3 +429,43 @@ func TestMountPlacedOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestOneFolderByTwoWays: with a folder and one inside it both shared,
+// moving or copying something over the folder it is in, or onto itself
+// through the other share, is refused and changes nothing.
+func TestOneFolderByTwoWays(t *testing.T) {
+	e := newMountEnv(t)
+	ada, bob := e.user("ada"), e.user("bob")
+	for _, d := range []string{"/X", "/X/sub", "/X/sub/child"} {
+		if _, err := e.svc.Mkdir(e.ctx, ada, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.write(ada, "/X/sub/child/a.txt", "kept")
+	e.byHand(bob)
+	for _, p := range []string{"/X", "/X/sub"} {
+		id, _ := e.share(ada, p, bob)
+		if _, err := e.svc.PlaceShare(e.ctx, bob, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.svc.Invalidate(bob.ID)
+	for _, c := range []struct {
+		from, to string
+		want     error
+	}{
+		{"/sub/child", "/X/sub", files.ErrOntoParent},
+		{"/sub/child", "/X/sub/child", files.ErrForbidden},
+		{"/sub/child", "/X/sub/child/in", files.ErrIntoItself},
+	} {
+		if _, _, err := e.svc.Move(e.ctx, bob, c.from, c.to, true, nil); !is(err, c.want) {
+			t.Errorf("move %s to %s: %v", c.from, c.to, err)
+		}
+		if _, _, err := e.svc.Copy(e.ctx, bob, c.from, c.to, true, nil); !is(err, c.want) {
+			t.Errorf("copy %s to %s: %v", c.from, c.to, err)
+		}
+	}
+	if got := e.read(ada, "/X/sub/child/a.txt"); got != "kept" {
+		t.Fatalf("after the refusals: %q", got)
+	}
+}

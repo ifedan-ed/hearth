@@ -100,7 +100,7 @@ func (s *Service) restorePIM(ctx context.Context, req RestoreAsk, rep *PiecesRep
 		made, err := s.d.PIM.CreateCollection(ctx, into, pim.NewCollection{Kind: c.kind, Name: restoredName(c.name, label),
 			Description: c.descr, Color: c.color, TimeZone: c.zone, Components: c.components})
 		if err != nil {
-			rep.Errors = appendErr(rep.Errors, c.name, err)
+			rep.fail(c.name, err)
 			continue
 		}
 		rep.Collections++
@@ -156,7 +156,7 @@ func (s *Service) restoreItems(ctx context.Context, pool *pgxpool.Pool, into pim
 	for _, it := range items {
 		if _, _, err := s.d.PIM.PutObject(ctx, into, to, it.uri, []byte(it.data),
 			pim.Put{IfNoneMatch: true, Origin: pim.OriginRestore}); err != nil {
-			rep.Errors = appendErr(rep.Errors, c.name+"/"+it.uri, err)
+			rep.fail(c.name+"/"+it.uri, err)
 			continue
 		}
 		rep.Items++

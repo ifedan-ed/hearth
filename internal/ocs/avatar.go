@@ -21,7 +21,8 @@ import (
 // it beside the account). Only for people of this server; 404 otherwise.
 func (h *Handler) avatar(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.authenticate(w, r); err != nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		status, msg := h.unsigned(w, r, err)
+		http.Error(w, msg, status)
 		return
 	}
 	size, err := strconv.Atoi(r.PathValue("size"))

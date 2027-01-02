@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"hearth/internal/copilot/tool"
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -167,39 +168,56 @@ func (s *Service) CreateFolder(ctx context.Context, userID int64, name string, p
 
 // ChangeFolder renames, moves or reorders a folder.
 func (s *Service) ChangeFolder(ctx context.Context, userID, id int64, c FolderChange) (ChatFolder, error) {
-	r, err := s.folderOf(ctx, userID, id)
-	if err != nil {
-		return ChatFolder{}, err
-	}
-	arg := store.UpdateCopilotFolderParams{ID: id, UserID: userID, Name: r.Name, ParentID: r.ParentID, Position: r.Position}
-	if c.Name != nil {
-		if arg.Name = tool.OneLine(*c.Name, 100); arg.Name == "" {
-			return ChatFolder{}, errFolderName
+	var out store.CopilotFolder
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		// Read, checked and written with the person's folders held.
+		if err := q.LockCopilotFolders(ctx, userID); err != nil {
+			return err
 		}
-	}
-	if c.Parent != nil {
-		if arg.ParentID, err = s.parentOf(ctx, userID, *c.Parent); err != nil {
-			return ChatFolder{}, err
-		}
-		if arg.ParentID != nil {
-			// The new parent may not be the folder or lie inside it.
-			inside, err := s.q.CopilotFolderWithin(ctx, store.CopilotFolderWithinParams{Folder: *arg.ParentID, Within: id})
-			if err != nil {
-				return ChatFolder{}, err
+		own := func(id int64) (store.CopilotFolder, error) {
+			r, err := q.GetCopilotFolder(ctx, store.GetCopilotFolderParams{ID: id, UserID: userID})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return r, errNoFolder
 			}
-			if inside {
-				return ChatFolder{}, errFolderLoop
+			return r, err
+		}
+		r, err := own(id)
+		if err != nil {
+			return err
+		}
+		arg := store.UpdateCopilotFolderParams{ID: id, UserID: userID, Name: r.Name, ParentID: r.ParentID, Position: r.Position}
+		if c.Name != nil {
+			if arg.Name = tool.OneLine(*c.Name, 100); arg.Name == "" {
+				return errFolderName
 			}
 		}
-	}
-	if c.Position != nil {
-		arg.Position = int32(*c.Position)
-	}
-	r, err = s.q.UpdateCopilotFolder(ctx, arg)
+		if c.Parent != nil {
+			arg.ParentID = nil
+			if *c.Parent != 0 {
+				if _, err := own(*c.Parent); err != nil {
+					return err
+				}
+				// The new parent may not be the folder or lie inside it.
+				inside, err := q.CopilotFolderWithin(ctx, store.CopilotFolderWithinParams{Folder: *c.Parent, Within: id})
+				if err != nil {
+					return err
+				}
+				if inside {
+					return errFolderLoop
+				}
+				arg.ParentID = c.Parent
+			}
+		}
+		if c.Position != nil {
+			arg.Position = int32(*c.Position)
+		}
+		out, err = q.UpdateCopilotFolder(ctx, arg)
+		return err
+	})
 	if err != nil {
 		return ChatFolder{}, folderErr(err)
 	}
-	return folderOf(r), nil
+	return folderOf(out), nil
 }
 
 // DeleteFolder deletes a folder and the folders inside it; their chats

@@ -69,6 +69,8 @@ type deckCardOut struct{ Body deck.Card }
 type deckCardsOut struct {
 	Body struct {
 		Cards []deck.Card `json:"cards"`
+		// LeftOff: see MoveCard.
+		LeftOff int64 `json:"leftOff,omitempty" doc:"Attachments left off a card moved to another board: who added them cannot open it"`
 	}
 }
 type deckDueOut struct {
@@ -496,8 +498,9 @@ func (s *Server) registerDeck() {
 		})
 	register(s, reg("deck-card-move", http.MethodPost, "/deck/cards/{card}/move", "Move a card in its stack, to another stack, or to another board's"), DeckEdit,
 		func(ctx context.Context, in *deckCardMoveIn) (*deckCardsOut, error) {
-			list, err := s.deck.MoveCard(ctx, actor(ctx), deckGrant(ctx), in.Card, in.Body)
+			list, left, err := s.deck.MoveCard(ctx, actor(ctx), deckGrant(ctx), in.Card, in.Body)
 			out := &deckCardsOut{}
+			out.Body.LeftOff = left
 			out.Body.Cards = list
 			return out, err
 		})

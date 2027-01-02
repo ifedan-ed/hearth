@@ -227,19 +227,18 @@ var (
 // in the form CalDAV clients already know ("<uri>_shared_by_<owner>").
 const sharedMark = "_shared_by_"
 
-// segments splits a path below Base, unescaped.
+// segments splits a path below Base. The path is unescaped already, as
+// url.URL's Path is: unescaped again, a name holding "%" became another.
 func segments(p string) ([]string, bool) {
 	rest := strings.Trim(strings.TrimPrefix(p, Base), "/")
 	if rest == "" {
 		return nil, true
 	}
 	parts := strings.Split(rest, "/")
-	for i, x := range parts {
-		v, err := url.PathUnescape(x)
-		if err != nil || v == "" || v == "." || v == ".." {
+	for _, x := range parts {
+		if x == "" || x == "." || x == ".." {
 			return nil, false
 		}
-		parts[i] = v
 	}
 	return parts, true
 }

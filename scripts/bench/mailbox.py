@@ -144,7 +144,8 @@ def upload(raw):
 
 done = 0
 batch = {}
-for i, (when, m) in enumerate(build()):
+mail = build()
+for i, (when, m) in enumerate(mail):
     kw = {} if rnd.random() < 0.25 else {"$seen": True}
     batch[f"m{i}"] = {"blobId": upload(m.as_bytes()), "mailboxIds": {INBOX: True}, "keywords": kw,
                       "receivedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when))}
@@ -155,4 +156,6 @@ for i, (when, m) in enumerate(build()):
 if batch:
     r = jmap(["Email/import", {"accountId": ACCOUNT, "emails": batch}, "i"])[0][1]
     done += len(r.get("created") or {})
-print(f"imported {done} messages into {USER}'s Inbox")
+print(f"imported {done} of {len(mail)} messages into {USER}'s Inbox")
+if done < len(mail):
+    sys.exit(1)

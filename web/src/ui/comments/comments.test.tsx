@@ -194,6 +194,19 @@ describe('the comment box', () => {
     expect(onSend).toHaveBeenCalledWith('**@ben', [2])
     expect(el.value).toBe('')
   })
+  it('picks no one found for a shorter name while the longer one is looked up', async () => {
+    const late: ((found: typeof people) => void)[] = []
+    const host = draw(createElement(CommentBox, { label: 'New comment', find: (q: string) => (q === 'b' ? people : new Promise<typeof people>((done) => late.push(done))), onSend: async () => {} }))
+    const el = host.querySelector('textarea')!
+    await focus(el, host)
+    await type(el, '@b')
+    await type(el, 'en')
+    await key(el, 'Enter')
+    expect(el.value).toBe('@ben')
+    await act(async () => late[0]([people[1]]))
+    await key(el, 'Enter')
+    await vi.waitFor(() => expect(el.value).toBe('@ben '))
+  })
   it('goes on with a list on Enter, and formats with the keys', async () => {
     const host = draw(createElement(CommentBox, { label: 'New comment', onSend: async () => {} }))
     const el = host.querySelector('textarea')!
@@ -214,4 +227,19 @@ describe('the comment box', () => {
     expect(el.value).toBe('kept')
     expect(host.querySelector('[role=alert]')).not.toBeNull()
   })
+})
+
+it('keeps what was typed while the comment went', async () => {
+  let posted = () => {}
+  const host = draw(createElement(CommentBox, { label: 'New comment', onSend: () => new Promise<void>((done) => { posted = done }) }))
+  const box = host.querySelector('textarea')!
+  const write = (v: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, v)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await write('First.')
+  await act(async () => host.querySelector('form')!.requestSubmit())
+  await write('First. And then')
+  await act(async () => posted())
+  expect(box.value).toBe(' And then')
 })

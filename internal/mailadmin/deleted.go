@@ -192,19 +192,26 @@ func (s *Service) PutBack(ctx context.Context, actor audit.Actor, id string, mes
 		err = ask(messages)
 	} else {
 		// All of them, in turns of what one request takes. The server names
-		// so many at a time, so it is asked again until it names no new one;
-		// those asked for stay listed until it has put them back.
+		// so many at a time, so the list is walked to its end; those asked
+		// for stay on it until it has put them back, and then move the rest
+		// up past the walk, so it is walked again until nothing on it is new.
 		done := map[string]bool{}
-		for err == nil {
+		for at, found := 0, false; err == nil; {
 			var q struct{ IDs []string }
-			if err = c.Call(ctx, "x:ArchivedItem/query", map[string]any{"accountId": id, "filter": map[string]any{"@type": "Email"}}, &q); err != nil {
+			if err = c.Call(ctx, "x:ArchivedItem/query", map[string]any{"accountId": id, "filter": map[string]any{"@type": "Email"}, "position": at}, &q); err != nil {
 				err = s.refusal(ctx, err)
 				break
 			}
-			fresh := slices.DeleteFunc(q.IDs, func(m string) bool { return done[m] })
-			if len(fresh) == 0 {
-				break
+			if len(q.IDs) == 0 {
+				if !found {
+					break
+				}
+				at, found = 0, false
+				continue
 			}
+			at += len(q.IDs)
+			fresh := slices.DeleteFunc(q.IDs, func(m string) bool { return done[m] })
+			found = found || len(fresh) > 0
 			for turn := range slices.Chunk(fresh, deletedShown) {
 				if err = ask(turn); err != nil {
 					break

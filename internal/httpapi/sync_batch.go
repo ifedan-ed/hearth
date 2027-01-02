@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -70,6 +73,46 @@ const syncBatchType = "application/vnd.hearth.batch"
 // or hostile client cannot make the server hold an unbounded number of
 // bodies (review of 2026-12-10, S4).
 const syncBatchBodiesMax = 16
+
+// syncBatchStall is how long a batch that has its place may send nothing (a
+// test shortens it), and syncBatchSlowest the slowest line it is waited
+// for over, four batches at once on it, in bytes a second, counted from the
+// bytes that came: the desktop keeps going down to 16 KiB/s. The half hour of an ordinary upload would
+// let one device that sends nothing keep the places from everybody
+// else's.
+var syncBatchStall = 60 * time.Second
+
+const syncBatchSlowest = 4 << 10
+
+// errSyncBatchStalled is for a line that went quiet: the same batch is
+// sent again, it was not wrong.
+var errSyncBatchStalled = &fault.Error{Status: 503, Code: "unavailable", Message: "The batch stopped arriving", RetryAfter: 5 * time.Second}
+
+// readSyncBatch fills raw from the body for as long as bytes keep coming.
+func readSyncBatch(in *streamBody, raw []byte) error {
+	start := time.Now()
+	for n := 0; n < len(raw); {
+		by := time.Now().Add(syncBatchStall)
+		if last := start.Add(syncBatchStall + time.Duration(n)*time.Second/syncBatchSlowest); by.After(last) {
+			by = last
+		}
+		_ = in.readBy(by)
+		k, err := in.body.Read(raw[n:])
+		n += k
+		if n == len(raw) {
+			break
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return errSyncBatchStalled
+		}
+		if err != nil {
+			return errSyncBadRequest
+		}
+	}
+	// The writes are not held to the body's time.
+	_ = in.readBy(time.Time{})
+	return nil
+}
 
 // syncBatchBodies holds one place for each uploaded batch being held.
 var syncBatchBodies = make(chan struct{}, syncBatchBodiesMax)
@@ -281,10 +324,8 @@ func (s *Server) registerSyncBatches(op func(id, method, path, summary string) h
 			}
 			defer func() { <-syncBatchBodies }()
 			raw := make([]byte, in.size)
-			if _, err := io.ReadFull(in.body, raw); err != nil {
-				// The body ended before its announced length: nothing of
-				// it is used.
-				return nil, errSyncBadRequest
+			if err := readSyncBatch(&in.streamBody, raw); err != nil {
+				return nil, err
 			}
 			items, err := parseSyncBatch(raw)
 			if err != nil {

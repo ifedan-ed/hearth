@@ -161,6 +161,9 @@ type arrivedMail struct {
 	Auth []string `json:"header:Authentication-Results:asText:all"`
 }
 
+// cancelAgain is when a cancellation that found no event looks once more.
+const cancelAgain = 5 * time.Minute
+
 // maxCalendarPart bounds the calendar part read (an invitation is a few
 // kilobytes; a big series with time zones some tens).
 const maxCalendarPart = 1 << 20
@@ -234,7 +237,14 @@ func (s *Service) itipArrived(ctx context.Context, a MailAccount, p jobPayload) 
 	case "REQUEST":
 		return s.landInvitation(ctx, owner, a, cal, sender)
 	case "CANCEL":
-		return s.landCancel(ctx, owner, cal, sender)
+		held, err := s.landCancel(ctx, owner, cal, sender)
+		if err != nil || held || p.Again {
+			return err
+		}
+		// The invitation may have come with it, its own job still to run.
+		p.Again = true
+		_, err = s.jobs.Enqueue(ctx, jobItip, jobKey(a.ID, jobItip, p.EmailID), p, time.Now().Add(cancelAgain))
+		return err
 	case "REPLY":
 		if s.sched == nil {
 			return nil
@@ -357,15 +367,16 @@ func (s *Service) landInvitation(ctx context.Context, owner pim.User, a MailAcco
 // landCancel marks an arrived cancellation on the event in Calendar: the
 // whole event cancelled (kept, struck through, until the person removes
 // it, as Google does), or the occurrences cancelled taken out of the
-// series. Nothing happens when the calendar holds a newer version.
-func (s *Service) landCancel(ctx context.Context, owner pim.User, cal *ical.Calendar, sender string) error {
+// series. Nothing happens when the calendar holds a newer version. held
+// is false when the calendar does not have the event.
+func (s *Service) landCancel(ctx context.Context, owner pim.User, cal *ical.Calendar, sender string) (held bool, err error) {
 	uid := summarize(cal, nil).UID
 	if uid == "" {
-		return nil
+		return true, nil
 	}
 	copies, err := s.pim.CopiesOf(ctx, owner.ID, uid)
 	if err != nil || len(copies) == 0 {
-		return err
+		return false, err
 	}
 	for _, cp := range copies {
 		old, err := pim.ParseICS([]byte(cp.Data))
@@ -389,13 +400,13 @@ func (s *Service) landCancel(ctx context.Context, owner pim.User, cal *ical.Cale
 		}
 		coll, err := s.pim.Collection(ctx, owner, cp.CollectionID)
 		if err != nil {
-			return err
+			return true, err
 		}
 		if err := s.putDelivered(ctx, owner, coll, cp.URI, cp.ETag, next); err != nil {
-			return err
+			return true, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // fromOrganizer says whether an arrived message may change the copy the

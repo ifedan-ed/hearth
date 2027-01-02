@@ -29,7 +29,7 @@ async function ask(page: Page, info: TestInfo, row: Locator) {
 async function choose(page: Page, info: TestInfo, row: Locator, item: string) {
   await (await ask(page, info, row)).getByRole('menuitem', { name: item, exact: true }).click()
 }
-const answer = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+const answer = (page: Page) => page.getByRole('dialog').getByRole('button', { name: /^(Delete|Leave share)$/ }).click()
 const noSideways = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 
 // person has files in folders, a favourite, a tag, and a file and a folder

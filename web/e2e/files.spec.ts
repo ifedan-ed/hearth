@@ -185,6 +185,8 @@ test('New text file and New Markdown file', async ({ page, baseURL }, info) => {
   await expect(dlg.getByText('Shopping.txt')).toBeVisible()
   await dlg.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByRole('dialog', { name: 'Shopping.txt' })).toBeVisible()
+  // Nothing in it to read: it opens to be written.
+  await expect(page.getByRole('textbox', { name: 'Text', exact: true })).toBeEditable()
   await shot(page, info, 'files-new-text-open')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Shopping.txt' })).toBeHidden()

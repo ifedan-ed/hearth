@@ -89,16 +89,18 @@ export function watch(root: HTMLElement, rules: RuleSet, say: (name: string, mes
 // holdFields keeps the form's fields as they are while held says so: the
 // file is being saved, or its new version is on its way to the screen and
 // will take these inputs' place. What was typed or ticked in that time
-// was in neither, and went without a word. It returns the way to stop.
+// was in neither, and went without a word. What is drawn, highlighted or
+// written on the pages with pdf.js's tools waits the same way. It returns
+// the way to stop.
 export function holdFields(root: HTMLElement, held: () => boolean): () => void {
   const stop = (e: Event) => {
-    if (!held() || !(e.target instanceof Element) || !e.target.closest('.annotationLayer :is(input, textarea, select)')) return
+    if (!held() || !(e.target instanceof Element) || !e.target.closest('.annotationLayer :is(input, textarea, select), .annotationEditorLayer, .textLayer.highlighting')) return
     // (Leaving a field with Tab, and copying from one, change nothing.)
     if (e instanceof KeyboardEvent && (e.key === 'Tab' || e.ctrlKey || e.metaKey)) return
     e.preventDefault()
     e.stopPropagation()
   }
-  const kinds = ['beforeinput', 'click', 'mousedown', 'keydown'] as const
+  const kinds = ['beforeinput', 'click', 'pointerdown', 'mousedown', 'keydown'] as const
   for (const k of kinds) root.addEventListener(k, stop, true)
   return () => { for (const k of kinds) root.removeEventListener(k, stop, true) }
 }

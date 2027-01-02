@@ -53,21 +53,29 @@ export function Theming({ boot }: ScreenProps) {
   const registry = useRegistry()
   const { data, error, reload, setData } = useData(() => api<Instance>('GET', '/theming'))
   const [form, setForm] = useState<Instance | null>(null)
-  useEffect(() => setForm(data), [data])
+  useEffect(() => setForm((f) => f ?? data), [data])
+  // An image is saved at once and the rest with Save: what is changed in
+  // the form and not saved stays.
+  const pictures = (now: Instance) => {
+    setData(now)
+    setForm((f) => f && { ...f, images: now.images, backgroundKind: f.backgroundKind === 'image' && !now.images.background ? now.backgroundKind : f.backgroundKind })
+  }
   useUsable(data !== null)
   // After a change the page takes the new look at once.
   const refresh = async () => applyTheming((await api<Schemas['Boot']>('GET', '/auth/me')).theming)
   const save = useAction(async (next: Instance) => {
-    setData(await api<Instance>('PUT', '/theming', next))
+    const now = await api<Instance>('PUT', '/theming', next)
+    setData(now)
+    setForm(now)
     await refresh()
     toast('Saved')
   })
   const upload = useAction(async (kind: string, f: File) => {
-    setData(await api<Instance>('PUT', `/theming/images/${kind}`, undefined, { raw: f }))
+    pictures(await api<Instance>('PUT', `/theming/images/${kind}`, undefined, { raw: f }))
     await refresh()
   })
   const remove = useAction(async (kind: string) => {
-    setData(await api<Instance>('DELETE', `/theming/images/${kind}`))
+    pictures(await api<Instance>('DELETE', `/theming/images/${kind}`))
     await refresh()
   })
   if (!form) return <Waiting error={error} retry={reload} />

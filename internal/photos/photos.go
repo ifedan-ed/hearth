@@ -37,6 +37,7 @@ import (
 	"errors"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -180,7 +181,7 @@ func (s skipped) Error() string { return s.why }
 
 func (s *Service) finishStage(ctx context.Context, id int64, stage, state, tool, msg string) {
 	if len(msg) > 500 {
-		msg = msg[:500]
+		msg = strings.ToValidUTF8(msg[:500], "") // not half a letter
 	}
 	if err := store.New(s.pool).FinishPhotoStage(ctx, store.FinishPhotoStageParams{FileID: id, Stage: stage, State: state, Tool: tool, Error: msg}); err != nil {
 		s.log.WarnContext(ctx, "photos: stage not recorded", "file", id, "stage", stage, "err", err)

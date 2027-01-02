@@ -762,6 +762,21 @@ func (q *Queries) SharersWithUser(ctx context.Context, withUserID *int64) ([]int
 	return items, nil
 }
 
+const switchedOffIdle = `-- name: SwitchedOffIdle :one
+SELECT coalesce((SELECT actor_id IS NULL AND actor_name = '' FROM audit_log
+    WHERE action = 'admin.user_disabled' AND target_type = 'user' AND target_id = $1::bigint::text
+    ORDER BY at DESC, id DESC LIMIT 1), false)::boolean
+`
+
+// Whether Hearth itself disabled the account last (the daily round of idle
+// guests, recorded under no name), not an admin.
+func (q *Queries) SwitchedOffIdle(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, switchedOffIdle, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const touchLogin = `-- name: TouchLogin :exec
 UPDATE users SET last_login_at = now() WHERE id = $1
 `

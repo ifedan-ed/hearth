@@ -4,6 +4,8 @@ import { eventHints, fromMarkup, fromText } from './eventHints'
 const received = new Date('2026-11-23T10:00:00Z') // a Monday
 const tz = 'Africa/Lagos' // UTC+1, no DST
 
+const ld = (json: unknown) => `<html><head><script type="application/ld+json">${JSON.stringify(json)}</script></head><body>Hi</body></html>`
+
 describe('events in the text', () => {
   it('a date and a time in one sentence', () => {
     const [h] = fromText('Your booking LOS-LHR is confirmed', 'Flight SW 412 departs Lagos at 23:15 on 14 December and lands at 05:40.', received, tz)
@@ -43,7 +45,6 @@ describe('events in the text', () => {
 })
 
 describe('schema.org markup', () => {
-  const ld = (json: unknown) => `<html><head><script type="application/ld+json">${JSON.stringify(json)}</script></head><body>Hi</body></html>`
   it('a flight with times in UTC becomes local wall time', () => {
     const [h] = fromMarkup(ld({
       '@context': 'http://schema.org', '@type': 'FlightReservation', reservationNumber: 'RXJ34P',
@@ -101,5 +102,21 @@ describe('markup identifiers and meeting links', () => {
       location: { '@type': 'VirtualLocation', url: 'https://us02web.zoom.us/j/123' },
     })}</script>`
     expect(fromMarkup(html, tz)[0]).toMatchObject({ url: 'https://us02web.zoom.us/j/123', location: '', kind: 'event' })
+  })
+  it('a name that is a value object is its text, and any other object none', () => {
+    const at = (name: unknown) => fromMarkup(ld({ '@type': 'EventReservation', reservationFor: { '@type': 'Event', name, startDate: '2026-12-14T19:00:00', location: { name: { no: 'text' } } } }), tz)
+    expect(at({ '@value': 'Concert', '@language': 'en' })[0]).toMatchObject({ title: 'Concert', location: '' })
+    expect(at({ no: 'text' })[0].title).toBe('Event')
+  })
+  it('a time not written as ISO makes no suggestion, and no failure', () => {
+    for (const startDate of ['December 14, 2026 7:00 PM', '14/12/2026 19:00', '+012026-12-14T19:00:00Z', '2026-99-99', 'soon']) {
+      expect(fromMarkup(ld({ '@type': 'Event', name: 'Concert', startDate }), tz), startDate).toEqual([])
+    }
+  })
+  it('reads a long message of nothing but openings in no time', () => {
+    const start = performance.now()
+    expect(fromMarkup('<script '.repeat(40_000), tz)).toEqual([])
+    expect(fromMarkup('<script type="application/ld+json">'.repeat(10_000), tz)).toEqual([])
+    expect(performance.now() - start).toBeLessThan(1000)
   })
 })

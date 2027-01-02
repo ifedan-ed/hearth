@@ -8,17 +8,22 @@
 // with Delete and fills down with Ctrl+D. Ctrl+Z undoes. A range of cells
 // is the grid's own; choosing rows for bulk actions is the row's number
 // slot, through ui/selection (AGENTS.md, "Lists").
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { SelectMark, type SelectionApi } from '../../ui/selection'
 import { Icon } from '../../ui/icons'
-import { Button, IconButton } from '../../ui/ui'
-import { formatValue, toLocal, ValueInput, type Names } from './columns'
-import { blockText, cellText, parseBlock, parseCell } from './parse'
+import { Button, IconButton, toast } from '../../ui/ui'
+import { formatValue, readNumber, toLocal, ValueInput, type Names } from './columns'
 import type { RowStore } from './rows'
 import { RowMarks } from './marks'
 import { useMedia } from '../../lib/media'
 import { colourOf, type Column, type Row, type Summary } from './tapi'
+
+// What the first look at a table does without (late.ts), fetched once the
+// grid stands (TableView) or by the first need of it, and kept here so that
+// a copy can be answered within its event.
+let more: typeof import('./late') | undefined
+export const late = async () => (more = await import('./late'))
 
 export const ROW_H = 36
 const HEAD_H = 36
@@ -36,15 +41,15 @@ export type GridCol = { key: string; title: string; kind: Column['kind'] | 'buil
 // A cell's place: row index, shown column index.
 type At = { r: number; c: number }
 
-export type Change = { i: number; row: Row; data: Record<string, unknown> }
+export type Change = { row: Row; data: Record<string, unknown> }
 
 export type GridProps = {
   store: RowStore
   cols: GridCol[]
   /** Saves changed values of rows (several for a paste or a fill). */
   save: (changes: Change[]) => void
-  /** Adds rows after the last one (a paste beyond it). */
-  add: (rows: Record<string, unknown>[]) => void
+  /** Adds rows after the last one (a paste beyond it); joined: one step of undo with the change just saved. */
+  add: (rows: Record<string, unknown>[], joined?: boolean) => void
   undo: () => void
   canAdd: boolean
   open: (i: number) => void
@@ -124,6 +129,8 @@ export function Grid(props: GridProps) {
   // The cell being typed in, with its row as it was when typing began:
   // the value goes to that row even if others' changes moved it.
   const [editing, setEditing] = useState<{ at: At; text?: string; row?: Row } | null>(null)
+  // Saves what the open editor holds: a press on another cell does.
+  const leave = useRef(() => {})
   const onEditing = props.onEditing
   useEffect(() => { onEditing?.(!!editing) }, [editing, onEditing])
   // The row under a mouse: a row is two parts (the frozen pane's and the
@@ -205,6 +212,30 @@ export function Grid(props: GridProps) {
     return { r0: Math.min(a.r, active.r), r1: Math.max(a.r, active.r), c0: Math.min(a.c, active.c), c1: Math.max(a.c, active.c) }
   }, [anchor, active])
 
+  // The chosen cells are a place, but mean the rows there: when rows come
+  // in, go or are sorted anew, the chosen cell stays with its row, and a
+  // block whose rows are no longer the same is let go, so that Delete, a
+  // paste or Ctrl+D never works on rows nobody chose.
+  const chosen = useRef(new Map<number, number>())
+  const { at: rowAt, indexOf } = store
+  useLayoutEffect(() => {
+    const ids = chosen.current
+    for (const r of ids.keys()) if (r < range.r0 || r > range.r1) ids.delete(r)
+    for (let r = range.r0; r <= range.r1; r++) {
+      const id = rowAt(r)?.id
+      if (id === undefined) continue
+      const was = ids.get(r)
+      if (was === undefined) { ids.set(r, id); continue }
+      if (was === id) continue
+      const mine = ids.get(active.r)
+      const to = mine === undefined ? -1 : indexOf(mine)
+      ids.clear()
+      setAnchor(null)
+      if (to >= 0) setActive((a) => ({ r: to, c: a.c }))
+      return
+    }
+  }, [range, active.r, rowAt, indexOf, store.version])
+
   const move = useCallback((to: At, extend = false) => {
     const t = clampAt(to)
     if (extend) setAnchor((a) => a ?? active)
@@ -219,6 +250,25 @@ export function Grid(props: GridProps) {
     return !!row && row.canEdit && !gc.builtin && gc.kind !== 'calculated'
   }
 
+  // whole runs what works on rows r0 to r1 once all of them (and the code
+  // for it, late.ts) are held, at once when they are. Rows that cannot be
+  // fetched, or were moved by someone else meanwhile, leave everything as
+  // it was: never a part of it done without a word.
+  type Late = NonNullable<typeof more>
+  const ready = (r0: number, r1: number): Promise<Late> | undefined => {
+    const were = new Map(chosen.current)
+    const rows = store.load(r0, Math.min(r1, total - 1))
+    return rows || !more ? Promise.all([late(), rows]).then(([m]) => {
+      if (store.count() !== total || [...were].some(([r, id]) => store.at(r)?.id !== id)) throw new Error('The rows changed meanwhile')
+      return m
+    }) : undefined
+  }
+  const whole = (r0: number, r1: number, run: (m: Late) => void) => {
+    const wait = ready(r0, r1)
+    if (!wait) return run(more!)
+    wait.then(run, () => toast('Nothing changed: not all the rows could be fetched'))
+  }
+
   // The values of the chosen block, as changes to save.
   const changesFor = (fn: (r: number, c: number, row: Row) => unknown): Change[] => {
     const out: Change[] = []
@@ -231,23 +281,23 @@ export function Grid(props: GridProps) {
         const v = fn(r, c, row)
         if (v !== undefined) data[cols[c].key] = v
       }
-      if (Object.keys(data).length) out.push({ i: r, row, data })
+      if (Object.keys(data).length) out.push({ row, data })
     }
     return out
   }
 
+  // began: the row as it was when typing began; none for a new row.
   const commit = (at: At, value: unknown, began?: Row) => {
-    const now = store.at(at.r)
-    const row = began && now?.id !== began.id ? began : now
+    const row = began && (store.find(began.id) ?? began)
     setEditing(null)
     box.current?.focus({ preventScroll: true })
     if (value === undefined) return
     if (!row) {
-      if (at.r >= total && props.canAdd) props.add([{ [cols[at.c].key]: value }])
+      if (props.canAdd && value !== null) props.add([{ [cols[at.c].key]: value }])
       return
     }
     if (JSON.stringify(row.data[cols[at.c].key] ?? null) === JSON.stringify(value ?? null)) return
-    props.save([{ i: at.r, row, data: { [cols[at.c].key]: value } }])
+    props.save([{ row, data: { [cols[at.c].key]: value } }])
   }
 
   const startEdit = (at: At, text?: string) => {
@@ -255,7 +305,7 @@ export function Grid(props: GridProps) {
     if (at.r >= total ? !props.canAdd || gc.builtin || gc.kind === 'calculated' : !editable(at.r, at.c)) return
     if (gc.kind === 'boolean' && text === undefined) {
       const row = store.at(at.r)
-      commit(at, !(row?.data[gc.key]))
+      commit(at, !(row?.data[gc.key]), row)
       return
     }
     setEditing({ at, text, row: store.at(at.r) })
@@ -267,6 +317,8 @@ export function Grid(props: GridProps) {
     // A row's number slot keeps the selection's own keys (arrows move
     // between rows, Space selects, Enter opens).
     if (t.closest('[data-sel-index]')) return sel.onKeyDown(e)
+    // The header's and the footer's buttons have keys of their own.
+    if (t.closest('button')) return
     const mod = e.ctrlKey || e.metaKey
     const { r, c } = active
     const page = Math.max(1, Math.floor((box.current?.clientHeight ?? 400) / ROW_H) - 2)
@@ -279,7 +331,11 @@ export function Grid(props: GridProps) {
       case 'PageUp': e.preventDefault(); return move({ r: r - page, c }, e.shiftKey)
       case 'Home': e.preventDefault(); return move({ r: mod ? 0 : r, c: 0 }, e.shiftKey)
       case 'End': e.preventDefault(); return move({ r: mod ? total - 1 : r, c: cols.length - 1 }, e.shiftKey)
-      case 'Tab': e.preventDefault(); return move({ r, c: c + (e.shiftKey ? -1 : 1) })
+      case 'Tab':
+        // Past the first or last column, Tab leaves the grid.
+        if (c === (e.shiftKey ? 0 : cols.length - 1)) return
+        e.preventDefault()
+        return move({ r, c: c + (e.shiftKey ? -1 : 1) })
       case 'Enter':
         e.preventDefault()
         if (e.shiftKey) return move({ r: r - 1, c })
@@ -294,71 +350,68 @@ export function Grid(props: GridProps) {
         return sel.onKeyDown(e)
       case 'Delete': case 'Backspace': {
         e.preventDefault()
-        const ch = changesFor(() => null)
-        if (ch.length) props.save(ch)
-        return
+        return whole(range.r0, range.r1, () => {
+          const ch = changesFor(() => null)
+          if (ch.length) props.save(ch)
+        })
       }
     }
     if (mod && (e.key === 'd' || e.key === 'D')) {
       // Fill down: the block's first row into the rows under it.
       e.preventDefault()
-      const top = store.at(range.r0)
-      if (!top) return
-      const ch = changesFor((rr, cc) => (rr === range.r0 ? undefined : top.data[cols[cc].key] ?? null))
-      if (ch.length) props.save(ch)
-      return
+      return whole(range.r0, range.r1, () => {
+        const top = store.at(range.r0)
+        if (!top) return
+        const ch = changesFor((rr, cc) => (rr === range.r0 ? undefined : top.data[cols[cc].key] ?? null))
+        if (ch.length) props.save(ch)
+      })
     }
     if (mod && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) { e.preventDefault(); return props.undo() }
     if (mod && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); return sel.selectAll() }
     if (!mod && !e.altKey && e.key.length === 1) {
-      // Typing starts editing with what was typed.
+      // Typing starts editing with what was typed. The field of a small form
+      // takes the key itself: it has the focus before the browser types it.
+      if (['note', 'person', 'lookup'].includes(cols[c]?.kind)) return flushSync(() => startEdit(active, e.key))
       e.preventDefault()
       startEdit(active, e.key)
     }
   }
 
+  const copied = (m: Late) => m.copyBlock(range, (r, c) => {
+    const row = store.at(r), gc = cols[c]
+    return row ? makerName(row, gc, store.names) ?? m.cellText(gc.col, valueOf(row, gc), store.names) : ''
+  })
   const onCopy = (e: ClipboardEvent) => {
     if (editing) return
-    const cells: string[][] = []
-    for (let r = range.r0; r <= range.r1; r++) {
-      const row = store.at(r)
-      const line: string[] = []
-      for (let c = range.c0; c <= range.c1; c++) line.push(row ? makerName(row, cols[c], store.names) ?? cellText(cols[c].col, valueOf(row, cols[c]), store.names) : '')
-      cells.push(line)
-    }
-    e.clipboardData.setData('text/plain', blockText(cells))
     e.preventDefault()
+    const wait = ready(range.r0, range.r1)
+    if (!wait) return e.clipboardData.setData('text/plain', copied(more!))
+    // The event's own clipboard is gone by the time the rows have come: the
+    // browser is given the text as a promise, still within the key press.
+    const text = wait.then((m) => new Blob([copied(m)], { type: 'text/plain' }))
+    text.catch(() => { /* said below */ })
+    const put = async () => navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })])
+    const n = range.r1 - range.r0 + 1
+    put().then(() => toast(n === 1 ? 'Copied' : `${n} rows copied`), () => toast('Not copied'))
   }
 
   const onPaste = (e: ClipboardEvent) => {
-    if (editing) return
-    const block = parseBlock(e.clipboardData.getData('text/plain'))
-    if (!block.length) return
+    // A picture, say, has no text: nothing is emptied for it.
+    if (editing || !e.clipboardData.types.includes('text/plain')) return
+    // Read now: the event's clipboard is empty once it is over.
+    const text = e.clipboardData.getData('text/plain')
     e.preventDefault()
-    // One cell copied into a chosen block fills the block; else the
-    // block lands from the active cell, as many rows and columns as it has.
-    const one = block.length === 1 && block[0].length === 1
-    const r0 = one ? range.r0 : active.r, c0 = one ? range.c0 : active.c
-    const r1 = one ? range.r1 : r0 + block.length - 1
-    const changes: Change[] = []
-    const fresh: Record<string, unknown>[] = []
-    for (let r = r0; r <= r1; r++) {
-      const line = one ? block[0] : block[r - r0]
-      const data: Record<string, unknown> = {}
-      const span = one ? range.c1 - range.c0 + 1 : line.length
-      for (let k = 0; k < span && c0 + k < cols.length; k++) {
-        const gc = cols[c0 + k]
-        if (gc.builtin || gc.kind === 'calculated') continue
-        const v = parseCell(gc.col, one ? line[0] : line[k], store.names)
-        if (v !== undefined) data[gc.key] = v
-      }
-      if (!Object.keys(data).length) continue
-      const row = store.at(r)
-      if (row) { if (row.canEdit) changes.push({ i: r, row, data }) }
-      else if (r >= total && props.canAdd) fresh.push(data)
+    const paste = (m: Late) => {
+      const p = m.pasteAt(text, range, active)
+      whole(p.r0, p.r1, () => {
+        const { changes, fresh, left } = m.pasted(p, cols, store, props.canAdd)
+        if (changes.length) props.save(changes)
+        if (fresh.length) props.add(fresh, changes.length > 0)
+        if (left) toast(left === 1 ? '1 value could not be pasted' : `${left} values could not be pasted`)
+      })
     }
-    if (changes.length) props.save(changes)
-    if (fresh.length) props.add(fresh)
+    if (more) paste(more)
+    else whole(range.r0, range.r1, paste)
   }
 
   // A cell carries its column; its row part carries the row (one
@@ -378,7 +431,7 @@ export function Grid(props: GridProps) {
   const edCol = ed ? cols[ed.at.c] : null
   const edRow = ed ? ed.row ?? store.at(ed.at.r) : undefined
   const editor = ed && edCol && (
-    <CellEditor key={`${ed.at.r}:${ed.at.c}`} gc={edCol} row={edRow} text={ed.text} names={store.names}
+    <CellEditor key={`${ed.at.r}:${ed.at.c}`} gc={edCol} row={edRow} text={ed.text} names={store.names} leave={leave}
       // The first column's editor sits in the frozen pane, whose tops start under the header.
       style={{ top: (ed.at.c === 0 ? 0 : HEAD_H) + flat.of(ed.at.r) * ROW_H, left: lefts[ed.at.c], minWidth: edCol.width }}
       done={(v, go) => {
@@ -396,7 +449,10 @@ export function Grid(props: GridProps) {
       onPointerDown={(e) => {
         const at = cellAt(e)
         if (!at || e.button !== 0) return
-        if (editing && (editing.at.r !== at.r || editing.at.c !== at.c)) setEditing(null)
+        // Another cell pressed while typing: the value is saved first. Taking
+        // the editor away would lose it, as React drops the blur of an
+        // element it removes.
+        if (editing && (editing.at.r !== at.r || editing.at.c !== at.c)) leave.current()
         dragging.current = true
         move(at, e.shiftKey)
       }}
@@ -606,6 +662,8 @@ function groupValue(gc: GridCol, v: string | null): unknown {
   switch (gc.kind) {
     case 'number': case 'currency': case 'rating': case 'lookup': case 'person': return Number(v)
     case 'boolean': return v === 'true'
+    // Grouped by the first choice.
+    case 'multichoice': return [v]
   }
   return v
 }
@@ -616,7 +674,7 @@ function SummaryText({ gc, fn, summary, names }: { gc: GridCol; fn?: string; sum
   if (!fn) return null
   const v = summary?.values?.[gc.key]
   const shown = v === undefined || v === null ? '' : fn === 'count' || fn === 'filled' ? new Intl.NumberFormat().format(v as number)
-    : formatValue(gc.col, fn === 'avg' ? Math.round((v as number) * 100) / 100 : v, names)
+    : formatValue(gc.col, fn === 'avg' ? Math.round((v as number) * 100) / 100 : gc.kind === 'boolean' ? v === 'true' : v, names)
   return <><span className="muted">{fnName[fn]}</span> {shown}</>
 }
 
@@ -669,7 +727,7 @@ const FrozenPart = memo(function FrozenPart({ id, i, row, top, gc, left, names, 
       <div className="tg-num" role="rowheader" {...sel.rowProps(i)} tabIndex={focusSlot ? 0 : -1}>
         <span className="tg-n">{i + 1}</span>
         <SelectMark on={selected} tab={false} label={label} onPick={(shift) => (shift ? sel.extendTo(i) : sel.toggle(i))} />
-        {row && (row.unique || row.approval === 'pending' || row.approval === 'rejected') && <RowMarks row={row} />}
+        {row && (row.unique || row.approval === 'pending' || row.approval === 'draft' || row.approval === 'rejected') && <RowMarks row={row} />}
         {/* Text, not an icon element: one light node a row, as rows stream past. */}
         {row && openShown && <button type="button" className="tg-open" aria-label={`Open ${label}`} title="Open" onClick={() => open(i)}><span aria-hidden>⤢</span></button>}
       </div>
@@ -741,63 +799,120 @@ function gridCell(gc: GridCol, c: number, left: number, row: Row | undefined, na
 // under it (several choices, people, a note, a lookup, a rating).
 const inline = new Set(['text', 'number', 'currency', 'url', 'email', 'phone', 'date', 'datetime', 'choice'])
 
-function CellEditor({ gc, row, text, names, style, done, cancel }: {
+function CellEditor({ gc, row, text, names, style, leave, done, cancel }: {
   gc: GridCol; row?: Row; text?: string; names: Names; style: CSSProperties
+  /** Set to what saves the value as it stands, for the grid to call. */
+  leave: RefObject<() => void>
   done: (v: unknown, go?: 'down' | 'right' | 'left') => void; cancel: () => void
 }) {
   const current = row?.data[gc.key]
-  const [draft, setDraft] = useState<unknown>(() => (text !== undefined && inline.has(gc.kind) && gc.kind !== 'choice' ? parseCell(gc.col, text, names) ?? text : current))
+  const [draft, setDraft] = useState<unknown>(current)
   const [raw, setRaw] = useState(() => (text !== undefined ? text : current === undefined || current === null ? '' : String(current)))
-  const ref = useRef<HTMLElement | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  // A choice is found by what was typed so far, and a date typed is read as
+  // text: their own fields would miss the key that opened them, and make
+  // another choice or date of the rest.
+  const typed = useRef('')
+  const seek = (t: string) => {
+    typed.current = t = t.trimStart()
+    const all = gc.col.settings?.choices ?? [], low = t.toLowerCase()
+    setDraft(t && (all.find((c) => c.toLowerCase() === low) ?? all.find((c) => c.toLowerCase().startsWith(low))) || current)
+  }
+  // Whether the choice shown was reached with the keyboard.
+  const stepped = useRef(true)
+  const dated = gc.kind === 'date' || gc.kind === 'datetime'
+  const asText = !dated || text !== undefined
   useEffect(() => {
-    const el = ref.current as HTMLInputElement | null
+    const el = box.current?.querySelector<HTMLInputElement>('input[type=radio]:checked') ?? box.current?.querySelector<HTMLInputElement>('input, select, textarea')
     el?.focus()
-    if (el && text !== undefined && typeof el.setSelectionRange === 'function' && el.type === 'text') el.setSelectionRange(el.value.length, el.value.length)
+    if (text === undefined) return
+    if (gc.kind === 'choice') seek(text)
+    else if (gc.kind === 'note') el?.select()
+    else if (el?.type === 'text') el.setSelectionRange(el.value.length, el.value.length)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text])
   // Tab or Enter saves, and the input's blur as it goes would save again:
   // once only.
   const finished = useRef(false)
-  const finish = (go?: 'down' | 'right' | 'left') => {
+  const finish = (go?: 'down' | 'right' | 'left', value = draft) => {
     if (finished.current) return
     finished.current = true
+    if (dated && asText) {
+      const read = (m: NonNullable<typeof more>) => {
+        const d = m.typedDate(gc.col, raw)
+        if (d === undefined) toast(`Not a date: ${raw}`)
+        done(d, go)
+      }
+      if (more) read(more)
+      else late().then(read, () => { toast('Not saved'); cancel() })
+      return
+    }
     if (gc.kind === 'text' || gc.kind === 'url' || gc.kind === 'email' || gc.kind === 'phone') return done(raw.trim() === '' ? null : raw, go)
-    if (gc.kind === 'number' || gc.kind === 'currency') return done(raw.trim() === '' ? null : parseCell(gc.col, raw), go)
-    done(draft === '' ? null : draft, go)
+    if (gc.kind === 'number' || gc.kind === 'currency') {
+      const n = raw.trim() === '' ? null : readNumber(raw)
+      if (n === undefined) toast(`Not a number: ${raw}`)
+      return done(n, go)
+    }
+    done(value === '' ? null : value, go)
   }
+  useLayoutEffect(() => { leave.current = finish })
   const keys = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return cancel() }
-    if (e.key === 'Enter' && gc.kind !== 'note') { e.preventDefault(); return finish('down') }
-    if (e.key === 'Tab') { e.preventDefault(); return finish(e.shiftKey ? 'left' : 'right') }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finished.current = true; return cancel() }
+    const on = e.target as HTMLElement
+    // In a small form Enter presses the button it is on, and Tab goes
+    // through several choices or the people found, to Done.
+    if (e.key === 'Enter' && gc.kind !== 'note' && !on.closest('button')) { e.preventDefault(); return finish('down') }
+    if (e.key === 'Tab' && (!['multichoice', 'person'].includes(gc.kind) || (!e.shiftKey && on.matches('.actions > :last-child')))) { e.preventDefault(); return finish(e.shiftKey ? 'left' : 'right') }
   }
   if (inline.has(gc.kind)) {
     let input: ReactElement
     if (gc.kind === 'choice') {
       input = (
-        <select ref={(el) => { ref.current = el }} value={(draft as string) ?? ''} aria-label={gc.title}
-          onChange={(e) => { setDraft(e.target.value || null); done(e.target.value || null) }} onKeyDown={keys} onBlur={() => finish()}>
+        <select value={(draft as string) ?? ''} aria-label={gc.title} onBlur={() => finish()}
+          // One picked with the mouse is saved at once, one reached with the
+          // arrows when the cell is left.
+          onPointerDown={() => { stepped.current = false }}
+          onChange={(e) => {
+            typed.current = ''
+            if (stepped.current) setDraft(e.target.value || null)
+            else finish(undefined, e.target.value || null)
+          }}
+          onKeyDown={(e) => {
+            stepped.current = true
+            const t = typed.current
+            if (e.key === 'Backspace' ? t : e.key.length === 1 && (t || e.key !== ' ') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              e.preventDefault()
+              return seek(e.key === 'Backspace' ? t.slice(0, -1) : t + e.key)
+            }
+            keys(e)
+          }}>
           <option value="">None</option>
           {(gc.col.settings?.choices ?? []).map((c) => <option key={c}>{c}</option>)}
         </select>
       )
     } else {
-      const type = gc.kind === 'date' ? 'date' : gc.kind === 'datetime' ? 'datetime-local' : gc.kind === 'number' || gc.kind === 'currency' ? 'text' : 'text'
-      const value = gc.kind === 'date' ? (draft as string) ?? '' : gc.kind === 'datetime' ? toLocal(draft) : raw
+      const type = asText ? 'text' : gc.kind === 'date' ? 'date' : 'datetime-local'
+      const value = asText ? raw : gc.kind === 'date' ? (draft as string) ?? '' : toLocal(draft)
       input = (
-        <input ref={(el) => { ref.current = el }} type={type} value={value} aria-label={gc.title} inputMode={gc.kind === 'number' || gc.kind === 'currency' ? 'decimal' : undefined}
+        <input type={type} value={value} aria-label={gc.title} inputMode={gc.kind === 'number' || gc.kind === 'currency' ? 'decimal' : undefined}
           onChange={(e) => {
-            if (gc.kind === 'date') setDraft(e.target.value || null)
-            else if (gc.kind === 'datetime') setDraft(e.target.value ? new Date(e.target.value).toISOString() : null)
-            else setRaw(e.target.value)
+            if (asText) setRaw(e.target.value)
+            else if (gc.kind === 'date') setDraft(e.target.value || null)
+            else setDraft(e.target.value ? new Date(e.target.value).toISOString() : null)
           }} onKeyDown={keys} onBlur={() => finish()} />
       )
     }
-    return <div className="tg-editor" style={style}>{input}</div>
+    return <div className="tg-editor" ref={box} style={style}>{input}</div>
   }
   // A small form under the cell.
   return (
-    <div className="tg-editor tg-pop" role="dialog" aria-label={gc.title} data-surface="popover" style={style} onKeyDown={keys}>
+    <div className="tg-editor tg-pop" ref={box} role="dialog" aria-label={gc.title} data-surface="popover" style={style} onKeyDown={keys}>
       <div className="stack">
-        <ValueInput col={gc.col} value={draft} names={names} onChange={setDraft} />
+        <ValueInput col={gc.col} value={draft} names={names} onChange={(v) => {
+          setDraft(v)
+          // The one person picked takes the field's place: on to Done.
+          if (gc.kind === 'person' && !gc.col.settings?.multiple) box.current?.querySelector<HTMLElement>('.actions > :last-child')?.focus()
+        }} />
         <div className="actions">
           <Button kind="ghost" type="button" onClick={cancel}>Cancel</Button>
           <Button kind="primary" type="button" onClick={() => finish()}>Done</Button>

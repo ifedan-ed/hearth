@@ -1048,6 +1048,10 @@ SELECT a.id, a.at, a.actor_id, a.action, a.file_id, a.name, a.path, a.details, a
 FROM activities a LEFT JOIN users u ON u.id = a.actor_id
 WHERE a.user_ids @> ARRAY[$1::bigint] AND ($2::bigint = 0 OR a.id < $2::bigint)
   AND ($3::bigint IS NULL OR a.file_id = $3::bigint)
+  AND ($3::bigint IS NOT NULL OR a.name !~ '^[0-9a-f]{32}$'
+       OR EXISTS (SELECT 1 FROM fs_entries e WHERE e.id = a.file_id AND NOT starts_with(e.storage_key, 'trash:')
+                  AND NOT EXISTS (SELECT 1 FROM crypt_folders c JOIN fs_entries r ON r.id = c.entry_id
+                                  WHERE c.mode = 'e2ee' AND r.storage_key = e.storage_key AND (r.path = '' OR starts_with(e.path, r.path || '/')))))
 ORDER BY a.id DESC LIMIT $4
 `
 
@@ -1077,7 +1081,9 @@ type ListActivityRow struct {
 // Postgres the array's statistics: someone with little activity is found
 // through the index instead of by reading everyone's backwards (236 ms
 // for a new account at 300,000 rows, under 1 ms). One file's goes
-// through activities_file.
+// through activities_file. The whole feed leaves out what is, or was until
+// it was deleted, in an end-to-end encrypted folder: only such things have
+// these names (files.e2eeName), and they say nothing to a reader.
 func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error) {
 	rows, err := q.db.Query(ctx, listActivity,
 		arg.UserID,
@@ -1268,7 +1274,7 @@ func (q *Queries) ListTrash(ctx context.Context, keys []string) ([]TrashItem, er
 }
 
 const listVersions = `-- name: ListVersions :many
-SELECT v.file_id, v.version_id, v.size, v.mtime, v.author_id, v.label, v.content_hash, coalesce(u.username, '') AS author FROM file_versions v LEFT JOIN users u ON u.id = v.author_id
+SELECT v.file_id, v.version_id, v.size, v.mtime, v.author_id, v.label, v.content_hash, coalesce(u.username, '') AS author, coalesce(u.display_name, '') AS author_name FROM file_versions v LEFT JOIN users u ON u.id = v.author_id
 WHERE v.file_id = $1 ORDER BY v.version_id DESC
 `
 
@@ -1281,6 +1287,7 @@ type ListVersionsRow struct {
 	Label       string
 	ContentHash []byte
 	Author      string
+	AuthorName  string
 }
 
 func (q *Queries) ListVersions(ctx context.Context, fileID int64) ([]ListVersionsRow, error) {
@@ -1301,6 +1308,7 @@ func (q *Queries) ListVersions(ctx context.Context, fileID int64) ([]ListVersion
 			&i.Label,
 			&i.ContentHash,
 			&i.Author,
+			&i.AuthorName,
 		); err != nil {
 			return nil, err
 		}
@@ -1768,18 +1776,27 @@ func (q *Queries) PutFile(ctx context.Context, arg PutFileParams) (FsEntry, erro
 }
 
 const recentFiles = `-- name: RecentFiles :many
-SELECT f.id, f.storage_key, f.path, f.parent_id, f.name, f.is_dir, f.size, f.mtime, f.etag, f.mime, f.updated_at, f.change_seq, f.placed_seq, f.content_hash, f.exec FROM unnest($1::text[]) AS k(key)
-CROSS JOIN LATERAL (SELECT id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir
-                      AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, $2::text || '/'))
-                    ORDER BY e.mtime DESC LIMIT $3) f
+WITH sealed AS MATERIALIZED (
+    SELECT r.storage_key AS k, r.path FROM crypt_folders c JOIN fs_entries r ON r.id = c.entry_id
+    WHERE c.mode = 'e2ee' AND r.storage_key = ANY($3::text[])
+), mounts AS (
+    SELECT unnest($3::text[]) AS k, unnest($4::text[]) AS r
+)
+SELECT f.id, f.storage_key, f.path, f.parent_id, f.name, f.is_dir, f.size, f.mtime, f.etag, f.mime, f.updated_at, f.change_seq, f.placed_seq, f.content_hash, f.exec FROM (SELECT DISTINCT mounts.k FROM mounts) AS s
+CROSS JOIN LATERAL (SELECT id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec FROM fs_entries e WHERE e.storage_key = s.k AND NOT e.is_dir
+                      AND EXISTS (SELECT 1 FROM mounts m WHERE m.k = s.k AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+                      AND NOT (starts_with(s.k, 'home:') AND starts_with(e.path, $1::text || '/'))
+                      AND NOT EXISTS (SELECT 1 FROM sealed x WHERE x.k = e.storage_key AND (x.path = '' OR starts_with(e.path, x.path || '/')))
+                    ORDER BY e.mtime DESC LIMIT $2) f
 ORDER BY f.mtime DESC
-LIMIT $3
+LIMIT $2
 `
 
 type RecentFilesParams struct {
-	Keys      []string
 	NotesRoot string
 	Lim       int32
+	Keys      []string
+	Roots     []string
 }
 
 // The newest files of these storages: the newest lim of each, through
@@ -1790,9 +1807,15 @@ type RecentFilesParams struct {
 // a home storage (the folder notes_root and everything under it: pages,
 // _notebook.json, _resources) is left out here, before the limit, so a
 // run of note edits never empties the list; Notes has its own recent
-// pages.
+// pages. And of a storage only what is under one of its roots (as
+// RecentFilesOfKind): the changes beside a shared folder fill no place.
 func (q *Queries) RecentFiles(ctx context.Context, arg RecentFilesParams) ([]FsEntry, error) {
-	rows, err := q.db.Query(ctx, recentFiles, arg.Keys, arg.NotesRoot, arg.Lim)
+	rows, err := q.db.Query(ctx, recentFiles,
+		arg.NotesRoot,
+		arg.Lim,
+		arg.Keys,
+		arg.Roots,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1955,11 +1978,16 @@ func (q *Queries) ReserveTrashID(ctx context.Context) (int64, error) {
 }
 
 const searchNamesPage = `-- name: SearchNamesPage :many
+WITH sealed AS MATERIALIZED (
+    SELECT r.storage_key AS k, r.path FROM crypt_folders c JOIN fs_entries r ON r.id = c.entry_id
+    WHERE c.mode = 'e2ee' AND r.storage_key = ANY($2::text[])
+)
 SELECT e.id, e.storage_key, e.path, e.parent_id, e.name, e.is_dir, e.size, e.mtime, e.etag, e.mime, e.updated_at, e.change_seq, e.placed_seq, e.content_hash, e.exec, lower(e.name) = lower($1::text) AS exact FROM fs_entries e
 WHERE e.storage_key = ANY($2::text[]) AND e.path <> ''
   AND lower(e.name) LIKE '%' || lower($3::text) || '%'
   AND EXISTS (SELECT 1 FROM (SELECT unnest($2::text[]) AS k, unnest($4::text[]) AS r) m
               WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND NOT EXISTS (SELECT 1 FROM sealed x WHERE x.k = e.storage_key AND (x.path = '' OR starts_with(e.path, x.path || '/')))
   AND (NOT $5::bool
        OR (lower(e.name) = lower($1::text), e.mtime, e.id) < ($6::bool, $7::timestamptz, $8::bigint))
 ORDER BY lower(e.name) = lower($1::text) DESC, e.mtime DESC, e.id DESC
@@ -1992,7 +2020,9 @@ type SearchNamesPageRow struct {
 // the one before (keyset), never at an offset. pattern is the typed text
 // escaped for LIKE, name the typed text itself; exact is the order's
 // first key as Postgres computed it (the next page's cursor keeps it, so
-// Go never redoes lower() under the column's collation).
+// Go never redoes lower() under the column's collation). What lies in an
+// end-to-end encrypted folder has only the name its browser made up for
+// the server, so it is left out here, and in the lists below.
 func (q *Queries) SearchNamesPage(ctx context.Context, arg SearchNamesPageParams) ([]SearchNamesPageRow, error) {
 	rows, err := q.db.Query(ctx, searchNamesPage,
 		arg.Name,
@@ -2041,12 +2071,17 @@ func (q *Queries) SearchNamesPage(ctx context.Context, arg SearchNamesPageParams
 }
 
 const searchSimilarNamesPage = `-- name: SearchSimilarNamesPage :many
+WITH sealed AS MATERIALIZED (
+    SELECT r.storage_key AS k, r.path FROM crypt_folders c JOIN fs_entries r ON r.id = c.entry_id
+    WHERE c.mode = 'e2ee' AND r.storage_key = ANY($1::text[])
+)
 SELECT e.id, e.storage_key, e.path, e.parent_id, e.name, e.is_dir, e.size, e.mtime, e.etag, e.mime, e.updated_at, e.change_seq, e.placed_seq, e.content_hash, e.exec FROM fs_entries e
 WHERE e.storage_key = ANY($1::text[]) AND e.path <> ''
   AND lower(e.name) LIKE ANY($2::text[])
   AND lower(e.name) NOT LIKE '%' || lower($3::text) || '%'
   AND EXISTS (SELECT 1 FROM (SELECT unnest($1::text[]) AS k, unnest($4::text[]) AS r) m
               WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND NOT EXISTS (SELECT 1 FROM sealed x WHERE x.k = e.storage_key AND (x.path = '' OR starts_with(e.path, x.path || '/')))
   AND (NOT $5::bool OR (e.mtime, e.id) < ($6::timestamptz, $7::bigint))
 ORDER BY e.mtime DESC, e.id DESC
 LIMIT $8

@@ -65,6 +65,13 @@ func (s *Service) AddSigner(ctx context.Context, u User, id int64, in LateSigner
 		}
 	}
 
+	// It holds a connection while the engine adds the fields (finish.go,
+	// place).
+	leave, err := s.place(ctx)
+	if err != nil {
+		return SignRequest{}, err
+	}
+	defer leave()
 	tx, err := s.d.Pool.Begin(ctx)
 	if err != nil {
 		return SignRequest{}, err
@@ -112,7 +119,8 @@ func (s *Service) AddSigner(ctx context.Context, u User, id int64, in LateSigner
 	}
 	if signed {
 		for _, f := range in.Fields {
-			if f.Kind != "signature" {
+			// Nor may a field go from the document for theirs.
+			if f.Kind != "signature" || f.Field != "" {
 				return SignRequest{}, ErrSignedOnlySig
 			}
 		}
@@ -167,6 +175,9 @@ func (s *Service) AddSigner(ctx context.Context, u User, id int64, in LateSigner
 	if err := tx.Commit(ctx); err != nil {
 		return SignRequest{}, err
 	}
+	// Committed: what follows is done even when the person has closed the
+	// page by then.
+	ctx = context.WithoutCancel(ctx)
 	for _, sg := range next {
 		s.tellSigner(ctx, id, sg, "invite")
 	}

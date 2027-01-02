@@ -23,6 +23,7 @@ package files
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"io"
 	"time"
 
@@ -74,6 +75,7 @@ func (s *Service) rescanContent(ctx context.Context, sum []byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	var unread error // a file that has it could not be read
 	for _, row := range rows {
 		e, err := q.GetEntryByID(ctx, row.FileID)
 		if db.NotFound(err) {
@@ -84,6 +86,9 @@ func (s *Service) rescanContent(ctx context.Context, sum []byte) (bool, error) {
 		}
 		rc, err := s.openContent(ctx, e, row.VersionID)
 		if err != nil {
+			if !errors.Is(err, ErrNotFound) {
+				unread = err
+			}
 			continue
 		}
 		h := sha256.New()
@@ -110,6 +115,9 @@ func (s *Service) rescanContent(ctx context.Context, sum []byte) (bool, error) {
 			s.recordFinding(ctx, fe, r.VersionID, sum, v.Signature, "rescan")
 		}
 		return true, nil
+	}
+	if unread != nil {
+		return false, unread // no verdict: tried again
 	}
 	// No file has this content any more.
 	return false, q.ForgetVerdict(ctx, sum)

@@ -153,9 +153,9 @@ func TestChatsReachTalkPhones(t *testing.T) {
 	if body := got[0]["aps"].(map[string]any)["alert"].(map[string]any)["body"]; body != "3 new messages" {
 		t.Fatalf("folded: %v", body)
 	}
-	svc.ChatRead(uid, 9)
-	svc.ChatRead(uid, 9)
-	svc.ChatRead(uid, 10)
+	svc.ChatRead(uid, 9, 3)
+	svc.ChatRead(uid, 9, 3)
+	svc.ChatRead(uid, 10, 3)
 	p, got, g = seen(4)
 	if len(p) != 2 || p[1] != hex("c") || g != 2 {
 		t.Fatalf("reads pushed to %v and %d Android", p, g)
@@ -170,16 +170,28 @@ func TestChatsReachTalkPhones(t *testing.T) {
 	if got[1]["read"] != true {
 		t.Fatalf("read push: %v", got[1])
 	}
+	// Read on another device within the moment it waits: nothing is pushed;
+	// read up to an earlier message only, it is.
+	svc.ChatMessages([]int64{uid}, ChatMessage{Room: 12, Seq: 5, From: "Ana"})
+	svc.ChatRead(uid, 12, 5)
+	if p, _, g = seen(4); len(p) != 2 || g != 2 {
+		t.Fatalf("a chat already read pushed to %v and %d Android", p, g)
+	}
+	svc.ChatMessages([]int64{uid}, ChatMessage{Room: 12, Seq: 6, From: "Ana"})
+	svc.ChatRead(uid, 12, 5)
+	if p, _, g = seen(6); len(p) != 3 || g != 3 {
+		t.Fatalf("a message not read pushed to %v and %d Android", p, g)
+	}
 	// An Encrypted chat between servers: only to an app that reads them.
 	between := ChatMessage{Room: 11, From: "Ana", Between: true}
 	svc.ChatMessages([]int64{uid}, between)
-	if p, _, g = seen(4); len(p) != 2 || g != 2 {
+	if p, _, g = seen(6); len(p) != 3 || g != 3 {
 		t.Fatalf("a chat the apps cannot read pushed to %v and %d Android", p, g)
 	}
 	must(svc.Register(ctx, uid, talk.ID, PlatformIOS, hex("c"), EnvProduction, KindChat, true, ""))
 	must(svc.Register(ctx, uid, droid.ID, PlatformAndroid, strings.Repeat("t", 40), "", KindVoIP, true, ""))
 	svc.ChatMessages([]int64{uid}, between)
-	if p, _, g = seen(6); len(p) != 3 || p[2] != hex("c") || g != 3 {
+	if p, _, g = seen(8); len(p) != 4 || p[3] != hex("c") || g != 4 {
 		t.Fatalf("and to apps that read it: %v and %d Android", p, g)
 	}
 }

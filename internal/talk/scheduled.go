@@ -360,7 +360,8 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 		switch {
 		case err == nil:
 			out = Released{Outcome: ReleasedSent, Sent: sent}
-		case errors.Is(err, ErrNoRoom), errors.Is(err, ErrDeclined), errors.Is(err, ErrNoThread), errors.Is(err, ErrOnlyHere), errors.Is(err, ErrBadMessage):
+		case errors.Is(err, ErrNoRoom), errors.Is(err, ErrDeclined), errors.Is(err, ErrNoThread), errors.Is(err, ErrOnlyHere), errors.Is(err, ErrBadMessage),
+			errors.Is(err, ErrNoUpload): // its file is gone, and comes no more
 			out.Outcome = ReleasedGone
 		case errors.Is(err, ErrStale):
 			out.Outcome = ReleasedStale
@@ -387,6 +388,9 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 		signers, err := s.signers(ctx, signersOf{{0, h.Sender, h.SenderPgen}: true})
 		if err == nil && IsPlain(due.Body) {
 			s.delivered(ctx, nil, h, due.Body, row)
+			if pl, ok := ParsePlain(due.Body); ok {
+				s.answerers(ctx, h, pl.Payload, row.Seq)
+			}
 		} else if err == nil && len(signers) == 1 {
 			s.delivered(ctx, &signers[0], h, due.Body, row)
 		} else {
@@ -409,7 +413,8 @@ func (s *Service) ReleaseJob(ctx context.Context, payload json.RawMessage) error
 
 // ReleaseDue releases every message whose time has come and that is still
 // kept (the sweep: a job lost between its row and its enqueue, or a
-// release that failed for good). Gives how many went.
+// release that failed for good). One that fails holds up no other, and is
+// tried again by the next sweep. Gives how many went.
 func (s *Service) ReleaseDue(ctx context.Context) (int, error) {
 	ids, err := store.New(s.d.Pool).TalkScheduledDueIDs(ctx)
 	if err != nil {
@@ -418,11 +423,11 @@ func (s *Service) ReleaseDue(ctx context.Context) (int, error) {
 	n := 0
 	for _, id := range ids {
 		r, err := s.Release(ctx, id)
-		if errors.Is(err, ErrAway) {
-			continue // another server's, tried again by the next sweep
-		}
 		if err != nil {
-			return n, err
+			if !errors.Is(err, ErrAway) { // that one is logged already
+				s.d.Log.WarnContext(ctx, "talk: a message sent later not released", "scheduled", id, "err", err)
+			}
+			continue
 		}
 		if r.Outcome == ReleasedSent {
 			n++

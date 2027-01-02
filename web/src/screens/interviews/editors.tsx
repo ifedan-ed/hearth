@@ -2,6 +2,7 @@
 // applicants added and changed, a room with its interviewers, what everybody
 // does together, and one place in the timetable.
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { wordsOf } from '../../api/client'
 import { usePhone } from '../../lib/media'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Switch, toast, useAction } from '../../ui/ui'
 import { Application } from './Application'
@@ -175,7 +176,7 @@ export function EventEditor({ event, ...edit }: Edit & { event?: Event }) {
   return (
     <Editor title={event?.title ?? 'Add to the day'} dirty={JSON.stringify(form) !== JSON.stringify(was)} valid={!!next.title && Number.isInteger(starts) && next.length >= 5} close={() => open(null)}
       save={() => withEvents([...others, next])}
-      more={event && <Button type="button" kind="ghost" icon="trash" onClick={() => void withEvents(others).then(() => open(null), () => {})}>Delete</Button>}>
+      more={event && <Button type="button" kind="ghost" icon="trash" onClick={() => void withEvents(others).then(() => open(null), (e) => toast(wordsOf(e)))}>Delete</Button>}>
       <Field label="Name" value={form.title} required maxLength={120} autoFocus={!event} list="iv-usual" onChange={(e) => setForm({ ...form, title: e.target.value })} />
       <datalist id="iv-usual">{['Welcome', 'Break', 'Lunch', 'Tour', 'Social hour'].map((x) => <option key={x} value={x} />)}</datalist>
       <div className="iv-pair">

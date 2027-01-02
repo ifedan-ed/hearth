@@ -100,7 +100,8 @@ Managers open Settings in the space's navigation:
 Click Save.
 
 > Note: Delete space is offered only for spaces that do not belong to a
-> team.
+> team. A library on hold, files still under retention or checked out by
+> someone else keep the whole space from being deleted.
 
 ### Starting from a template
 
@@ -157,7 +158,8 @@ In a library you can:
   in with a comment, or Discard check-out;
 - click the bell beside the library's name and choose Alert me at
   once, Daily summary or No alerts. The bell is filled while an alert is
-  on. Lists have the same bell.
+  on. Lists have the same bell, and it tells you only of items you can
+  see in the list.
 
 To rename a file, open its details and choose Rename or move. Type
 over the selected name to keep the folder and extension. To move it
@@ -252,6 +254,11 @@ trying again.
 If you select Discard changes, you can still select Cancel to keep
 editing. Save your draft before leaving for another app.
 
+If someone else saved the page while you were editing it, saving says
+"The page changed meanwhile" and keeps what you typed. Replace saves your
+version over theirs, which stays in the version history. Discard mine
+shows their page. Wiki pages work the same way.
+
 Version history lists every saved version; open one and click Restore
 this version to bring it back. Make home page turns a page into the
 space's front page. Without a home page, the front page lists what is
@@ -342,7 +349,8 @@ are reading, and Subpages the pages under it.
   subpages if the page has any.
 - Trash: deleting a page moves it, and the pages under it, to the
   Trash at the foot of the tree. Restore brings them back. After 30
-  days they are deleted for good; managers can delete them sooner.
+  days they are deleted for good; managers can delete them sooner. A
+  page cannot be deleted while a page under it is not yours to delete.
 
 ## Publishing to the web
 
@@ -446,6 +454,11 @@ To ask for a sign-off on a file or item:
 
 Approvers see it under Waiting for you and click Approve or Reject,
 with a comment if they like. Reminders go out on the due date.
+
+In a list whose items need approval, an item whose request was withdrawn
+says Not submitted. Open it and choose Submit for approval to send it
+again. When a manager of the list saves an item that is not approved yet,
+that approves it.
 
 ## Searching a space
 

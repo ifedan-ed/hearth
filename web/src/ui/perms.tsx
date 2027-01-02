@@ -4,7 +4,7 @@
 // thing inherits from what it is in, breaking and restoring that. Spaces
 // uses it for a space and its parts, Tables, Forms and Collectives for
 // theirs: each passes how to load and save its own permissions.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { Badge, Button, Dialog, ErrorText, IconButton, useAction } from './ui'
 import { Waiting } from './waiting'
@@ -30,7 +30,9 @@ type Props = {
   onClose: () => void
   title: string
   load: () => Promise<Perms>
-  save: (inherits: boolean, grants: Grant[]) => Promise<Perms>
+  /** before is the list shown until now: the server keeps what others
+   *  changed in it meanwhile. */
+  save: (inherits: boolean, grants: Grant[], before: Grant[]) => Promise<Perms>
   /** Inheriting: what the thing is ("list", "item") and what it inherits
    *  from ("the space", "its list"); absent for a thing that inherits from
    *  nothing (a space, a person's table). */
@@ -49,12 +51,24 @@ export function PermissionsDialog({ open, onClose, title, load, save, inherit, r
     setPerms(p)
     setDraft(p.grants)
   }
-  const loading = useAction(async () => shown(await load()))
+  // Each opening begins empty: until its own answer comes, the permissions
+  // of what it was open on before are not shown under this title, and a
+  // late answer about that is dropped.
+  const opening = useRef(0)
+  const current = async (ask: () => Promise<Perms>) => {
+    const mine = opening.current
+    const p = await ask()
+    if (mine === opening.current) shown(p)
+  }
+  const loading = useAction(() => current(load))
   useEffect(() => {
-    if (open) void loading.run()
+    if (!open) return
+    opening.current++
+    setPerms(null)
+    void loading.run()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, title])
-  const send = useAction(async (inherits: boolean, grants: Grant[]) => shown(await save(inherits, grants)))
+  const send = useAction(async (inherits: boolean, grants: Grant[]) => current(() => save(inherits, grants, perms?.grants ?? [])))
   const editable = !!perms && (!inherit || !perms.inherits)
   const changed = JSON.stringify(draft) !== JSON.stringify(perms?.grants ?? [])
   return (
@@ -126,8 +140,11 @@ function GrantDialog({ open, roles, onClose, onPick }: { open: boolean; roles: P
       setPeople([])
       return
     }
-    const t = setTimeout(() => api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => setPeople(r.people ?? []), () => setPeople([])), 200)
-    return () => clearTimeout(t)
+    // An answer to words typed before is dropped.
+    let live = true
+    const show = (found: Schemas['Person'][]) => { if (live) setPeople(found) }
+    const t = setTimeout(() => api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => show(r.people ?? []), () => show([])), 200)
+    return () => { live = false; clearTimeout(t) }
   }, [q])
   const pick = (g: Omit<Grant, 'level'>) => {
     onPick({ ...g, level } as Grant)

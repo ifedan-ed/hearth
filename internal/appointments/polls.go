@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -383,7 +384,7 @@ func (s *Service) Vote(ctx context.Context, pollToken, voteToken string, in Vote
 	}
 	in.Name = strings.Join(strings.Fields(plaintext.Typed(in.Name)), " ")
 	in.Email = strings.TrimSpace(plaintext.Typed(in.Email))
-	if in.Name == "" || len(in.Name) > 200 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 200 {
 		return "", fault.Invalid("name", "Give your name")
 	}
 	if in.Email != "" && (len(in.Email) > 320 || mail.Placeholder(in.Email)) {

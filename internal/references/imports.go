@@ -197,6 +197,7 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 		return out, nil
 	}
 	var withFiles []pending
+	left := 0 // files of records the library has already
 	err = s.addTx(ctx, g.Library, func(q *store.Queries) error {
 		var idx *dupIndex
 		if !opt.Copies {
@@ -250,6 +251,11 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 				id := idOf(p)
 				out.duplicate(p.e.Item.Title, id, p.why)
 				existing = append(existing, id)
+				for _, f := range p.e.Files {
+					if inZip[f.Path] != nil {
+						left++
+					}
+				}
 			}
 		}
 		if collection > 0 && len(existing) > 0 {
@@ -293,6 +299,9 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 	})
 	if err != nil {
 		return Imported{}, err
+	}
+	if left > 0 {
+		out.first(fmt.Sprintf("Attached files left out, as their references were in the library already: %d", left))
 	}
 	// The export's files go to Files after the records are in: a failed
 	// file (quota, a virus) costs that file only.
@@ -355,8 +364,13 @@ func (o *Imported) sourcesDown(down map[string]int) {
 		lines = append(lines, fmt.Sprintf("%s: %s could not be reached; added as they came and checked again later", what, src))
 	}
 	if len(lines) > 0 {
-		o.Problems = append(lines, o.Problems...)[:min(len(lines)+len(o.Problems), 50)]
+		o.first(lines...)
 	}
+}
+
+// first puts lines at the head of the problems.
+func (o *Imported) first(lines ...string) {
+	o.Problems = append(lines, o.Problems...)[:min(len(lines)+len(o.Problems), maxProblems)]
 }
 
 // quotedTitle is a title as a problem line names it: quoted, at most 80

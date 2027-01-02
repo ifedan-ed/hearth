@@ -10,6 +10,7 @@ package users
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -813,6 +814,10 @@ func (s *Service) SetAdmin(ctx context.Context, actor audit.Actor, id int64, adm
 // ErrHeld refuses to delete an account under a legal hold.
 var ErrHeld = fault.Conflict("legal_hold", "A legal hold is on this person: release it first")
 
+// ErrTeamHeld refuses to delete the only member of a team whose space is
+// under a legal hold: the team goes with its last member.
+var ErrTeamHeld = fault.Conflict("legal_hold", "Something in the space of a team only this person is in is on hold or kept by retention: release it, or add another member, first")
+
 // Deletion is what Delete did: the account is gone, or, under a retention
 // policy, it waits disabled until KeptUntil and goes then.
 type Deletion struct {
@@ -914,7 +919,9 @@ func (s *Service) keep(ctx context.Context, actor audit.Actor, row store.User, u
 // FinishDeletions removes the accounts deleted under a retention policy
 // whose kept days have passed since their deletion (the daily
 // users.finish_deletions). The days are read again each time, so a
-// shorter or longer policy, or a legal hold put on meanwhile, counts.
+// shorter or longer policy, or a legal hold put on meanwhile, counts. One
+// that fails does not keep the others waiting: the error names it at the
+// end. Held back by a team's hold, it waits for the next day.
 func (s *Service) FinishDeletions(ctx context.Context) (int, error) {
 	q := store.New(s.pool)
 	waiting, err := q.UsersWaitingDeletion(ctx)
@@ -922,6 +929,7 @@ func (s *Service) FinishDeletions(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	done := 0
+	var failed error
 	for _, w := range waiting {
 		r, err := q.RetentionOf(ctx, w.ID)
 		if err != nil {
@@ -930,12 +938,22 @@ func (s *Service) FinishDeletions(ctx context.Context) (int, error) {
 		if r.Held || time.Now().Before(w.DeletedAt.AddDate(0, 0, int(r.KeepDays))) {
 			continue
 		}
-		if err := s.purge(ctx, audit.Actor{Name: "retention"}, w.ID); err != nil {
-			return done, fmt.Errorf("finishing the deletion of %s: %w", w.Username, err)
+		// The ones before may have taken long: an admin may have undone
+		// this deletion meanwhile.
+		if row, err := q.GetUser(ctx, w.ID); db.NotFound(err) || err == nil && row.DeletedAt == nil {
+			continue
+		} else if err != nil {
+			return done, err
 		}
-		done++
+		switch err := s.purge(ctx, audit.Actor{Name: "retention"}, w.ID); {
+		case errors.Is(err, ErrTeamHeld):
+		case err != nil:
+			failed = errors.Join(failed, fmt.Errorf("finishing the deletion of %s: %w", w.Username, err))
+		default:
+			done++
+		}
 	}
-	return done, nil
+	return done, failed
 }
 
 // purge removes an account and everything it holds, now.
@@ -946,6 +964,13 @@ func (s *Service) FinishDeletions(ctx context.Context) (int, error) {
 // with it through the foreign keys). A remover that fails leaves the
 // account in place, to be deleted again.
 func (s *Service) purge(ctx context.Context, actor audit.Actor, id int64) error {
+	// Before anything goes: the account row's deletion would be refused at
+	// the end, with the person's things already deleted.
+	if held, err := store.New(s.pool).AloneInHeldTeam(ctx, id); err != nil {
+		return err
+	} else if held {
+		return ErrTeamHeld
+	}
 	// The app passwords go first, and with them the sync devices and the
 	// mail programs signed in with them (EndSyncDevices tells the mail
 	// server), so nothing signs in while the removers run. They would go
@@ -1006,6 +1031,29 @@ func deref(s *string) string {
 // SetGroups makes an account's groups exactly gids, and tells the person
 // about the groups they joined.
 func (s *Service) SetGroups(ctx context.Context, actor audit.Actor, id int64, gids []int64) error {
+	return s.changeGroups(ctx, actor, id, func([]store.GroupsOfUserRow) []int64 { return gids })
+}
+
+// SetGroupMember puts an account in or out of one group and leaves its
+// others as they are, whatever else changes them at the same time.
+func (s *Service) SetGroupMember(ctx context.Context, actor audit.Actor, id, gid int64, in bool) error {
+	return s.changeGroups(ctx, actor, id, func(current []store.GroupsOfUserRow) []int64 {
+		var gids []int64
+		if in {
+			gids = append(gids, gid)
+		}
+		for _, g := range current {
+			if g.ID != gid {
+				gids = append(gids, g.ID)
+			}
+		}
+		return gids
+	})
+}
+
+// changeGroups makes an account's groups what next says of its groups now,
+// read under the account's lock.
+func (s *Service) changeGroups(ctx context.Context, actor audit.Actor, id int64, next func(current []store.GroupsOfUserRow) []int64) error {
 	var announce []func()
 	left := false
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
@@ -1024,7 +1072,7 @@ func (s *Service) SetGroups(ctx context.Context, actor audit.Actor, id int64, gi
 			return err
 		}
 		want := map[int64]bool{}
-		for _, g := range gids {
+		for _, g := range next(current) {
 			want[g] = true
 		}
 		var added, removed []string

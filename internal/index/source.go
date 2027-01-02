@@ -54,6 +54,11 @@ type Source interface {
 	Reconcile(ctx context.Context) error
 }
 
+// OwnRefs is a source whose kinds each number their documents for
+// themselves: a space's page 57 and a table's row 57 are two things, and
+// the one gone says nothing of the other.
+type OwnRefs interface{ OwnRefs() }
+
 // ErrGone is a source's Load answer for a document that no longer
 // exists or may not be indexed.
 var ErrGone = errors.New("index: the document no longer exists")

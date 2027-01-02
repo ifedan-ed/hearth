@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -106,6 +107,44 @@ func tokens() AuthFunc {
 			return "Bearer good", nil
 		}
 		return "Bearer stale", nil
+	}
+}
+
+// zeros is a body without end.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+// TestUploadStream: an upload that comes as a stream goes out whole, also
+// when the first try's token is refused; one over the limit is refused
+// before the mail server is asked; and no temporary file stays behind.
+func TestUploadStream(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	srv, tries := fakeServer(t, "")
+	n := 0
+	c := NewHTTPConn(srv.URL+"/.well-known/jmap", func(_ context.Context, refresh bool) (string, error) {
+		// The session's request is let in, the upload's first try is not.
+		if n++; n == 1 || refresh {
+			return "Bearer good", nil
+		}
+		return "Bearer stale", nil
+	}, http.DefaultTransport)
+	ctx := context.Background()
+	want := strings.Repeat("0123456789", 20_000)
+	b, err := c.Upload(ctx, "A1", "text/plain", io.MultiReader(strings.NewReader(want)))
+	if err != nil || b.BlobID != "B-"+want {
+		t.Fatalf("a streamed upload: %v, %d bytes of %d", err, b.Size, len(want))
+	}
+	if b, err := c.Upload(ctx, "A1", "text/plain", io.MultiReader()); err != nil || b.Size != 0 {
+		t.Fatalf("an empty upload: %v %+v", err, b)
+	}
+	before := tries.Load()
+	if _, err := c.Upload(ctx, "A1", "", io.LimitReader(zeros{}, MaxUpload+1)); !errors.Is(err, ErrUploadSize) || tries.Load() != before {
+		t.Fatalf("an upload over the limit: %v, %d requests", err, tries.Load()-before)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
 	}
 }
 

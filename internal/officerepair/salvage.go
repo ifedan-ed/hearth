@@ -171,8 +171,8 @@ func readEntry(f *zip.File, max int64) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
+	// (No room is made beforehand: the size stated is only the file's word.)
 	var buf bytes.Buffer
-	buf.Grow(int(min(f.UncompressedSize64, uint64(max))))
 	n, err := io.Copy(&buf, io.LimitReader(r, max+1))
 	if n > max {
 		return nil, ErrTooLarge

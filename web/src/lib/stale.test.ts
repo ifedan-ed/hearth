@@ -232,3 +232,18 @@ test('the load waits until the server answers, and then for a field in use', asy
   await vi.advanceTimersByTimeAsync(60_000)
   expect(asked).toHaveBeenCalledTimes(4)
 })
+
+test('a page that had to wait is not loaded over what is not saved yet', async () => {
+  vi.useFakeTimers()
+  const go = vi.fn<(to: URL) => void>()
+  const answers = [() => Promise.reject(new TypeError('Load failed'))]
+  vi.stubGlobal('fetch', vi.fn(() => answers.shift()?.() ?? Promise.resolve(new Response('<!doctype html>'))))
+  vi.stubGlobal('location', { href: location.href, replace: go })
+  const release = holdPage(() => true)
+  whenBack()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(go).not.toHaveBeenCalled()
+  release()
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(go).toHaveBeenCalledTimes(1)
+})

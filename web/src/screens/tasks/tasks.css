@@ -116,6 +116,9 @@
 .tfield .chips { justify-content: flex-end; }
 .tnotes { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 .tnotes:focus { outline: none; border-color: var(--focus); }
+.tnotes-theirs { margin-bottom: 8px; padding: 8px 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.tnotes-theirs > p { margin: 0 0 8px; font-weight: 600; }
+.tnotes-theirs > div:not(.actions) { max-height: 220px; overflow: auto; white-space: pre-wrap; }
 .tpanel-foot { display: flex; gap: 8px; align-items: center; }
 .tpanel-foot select { min-width: 0; min-height: 38px; }
 .tcreated { font-size: var(--font-size-200); margin: 0; }

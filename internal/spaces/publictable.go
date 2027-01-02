@@ -82,7 +82,8 @@ func (s *Service) PublicTable(ctx context.Context, p *Publication, id int64) (Pu
 	return out, nil
 }
 
-// publicValue is a cell as text: dates as a page's dates, numbers with
+// publicValue is a cell as text: dates as a page's dates, times in UTC and
+// saying so (the site has no script to turn them), numbers with
 // the column's places (a currency after its code), yes or no, several
 // choices joined by commas.
 func publicValue(c cols.Column, v any) string {
@@ -91,7 +92,7 @@ func publicValue(c cols.Column, v any) string {
 		if c.Kind == "date" || c.Kind == "datetime" {
 			if t, ok := parseWhen(x); ok {
 				if c.Kind == "datetime" {
-					return t.Format("2 Jan 2006, 15:04")
+					return t.Format("2 Jan 2006, 15:04 MST")
 				}
 				return t.Format("2 Jan 2006")
 			}

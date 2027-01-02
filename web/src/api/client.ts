@@ -82,7 +82,8 @@ export async function api<T = void>(method: string, path: string, body?: unknown
     // The app's build on the server now: a newer one than this page's
     // is taken at the next move to another screen (lib/stale.ts).
     seenBuild(res.headers.get('X-Hearth-Web'))
-    data = status === 204 || status === 202 ? {} : await res.json().catch(() => ({}))
+    // No words at all are an answer too (Vaultwarden's); one cut off is not.
+    data = status === 204 || status === 202 ? {} : await res.text().then((t) => (t ? JSON.parse(t) : {})).catch((e: unknown) => { if (res.ok) throw e; return {} })
   }
   if (method !== 'GET' && status < 300) forget(path.split('/')[1] + ':')
   if (status === 204 || status === 202) return undefined as T

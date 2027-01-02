@@ -277,7 +277,7 @@ func (s *Server) homeData(ctx context.Context, p *Principal, layout string, hidd
 				if out.Errors == nil {
 					out.Errors = map[string]string{}
 				}
-				out.Errors[id] = err.Error()
+				out.Errors[id] = toAPI(ctx, s.log, err).Error()
 			}
 		}()
 	}
@@ -516,7 +516,8 @@ func (s *Server) devices(ctx context.Context, p *Principal) ([]HomeDevice, error
 }
 
 // upcomingEvents are the next occurrences in one's shown calendars within
-// eventDays, those not yet over, soonest first.
+// eventDays, those not yet over, soonest first. An all-day event is its
+// dates, in the person's zone: it lasts until their midnight, not UTC's.
 func (s *Server) upcomingEvents(ctx context.Context, u pim.User, now time.Time) ([]pim.View, error) {
 	all, err := s.pim.Collections(ctx, u, "")
 	if err != nil {
@@ -528,12 +529,22 @@ func (s *Server) upcomingEvents(ctx context.Context, u pim.User, now time.Time) 
 			shown = append(shown, c)
 		}
 	}
-	views, err := s.pim.Views(ctx, u, shown, now, now.AddDate(0, 0, eventDays))
+	views, err := s.pim.Views(ctx, u, shown, now.AddDate(0, 0, -1), now.AddDate(0, 0, eventDays))
 	if err != nil {
 		return nil, err
 	}
-	views = slices.DeleteFunc(views, func(v pim.View) bool { return !v.End.After(now) })
-	slices.SortStableFunc(views, func(a, b pim.View) int { return a.Start.Compare(b.Start) })
+	zone := u.Zone
+	if zone == nil {
+		zone = time.UTC
+	}
+	at := func(t time.Time, day string) time.Time {
+		if d, err := time.ParseInLocation(time.DateOnly, day, zone); err == nil {
+			return d
+		}
+		return t
+	}
+	views = slices.DeleteFunc(views, func(v pim.View) bool { return !at(v.End, v.EndDay).After(now) })
+	slices.SortStableFunc(views, func(a, b pim.View) int { return at(a.Start, a.Day).Compare(at(b.Start, b.Day)) })
 	return views[:min(len(views), homeRow)], nil
 }
 

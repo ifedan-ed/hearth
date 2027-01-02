@@ -155,6 +155,9 @@ func (s *Service) Assign(ctx context.Context, u User, id, signer int64, in NewRe
 	if err := tx.Commit(ctx); err != nil {
 		return SignRequest{}, err
 	}
+	// Committed: what follows is done even when the person has closed the
+	// page by then.
+	ctx = context.WithoutCancel(ctx)
 	for _, sg := range next {
 		s.tellSigner(ctx, id, sg, "invite")
 	}
@@ -249,6 +252,9 @@ func (s *Service) moveOn(ctx context.Context, tx pgx.Tx, q *store.Queries, u Use
 	if err := tx.Commit(ctx); err != nil {
 		return SignRequest{}, err
 	}
+	// Committed: what follows is done even when the person has closed the
+	// page by then.
+	ctx = context.WithoutCancel(ctx)
 	for _, sg := range next {
 		s.tellSigner(ctx, r.ID, sg, "invite")
 	}

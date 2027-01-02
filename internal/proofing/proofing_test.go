@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // standIn answers as LanguageTool's /v2 does (the shapes of its 6.x
@@ -81,5 +82,44 @@ func TestCheck(t *testing.T) {
 	}
 	if New("") != nil {
 		t.Fatal("an empty URL is a client")
+	}
+}
+
+// A server that takes the question and does not answer holds nobody up:
+// who leaves is let go at once, it is asked once however many wait, and
+// after a failure it is left alone for a moment.
+func TestLanguagesOfAHangingServer(t *testing.T) {
+	var listed atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		listed.Add(1)
+		<-release
+		http.Error(w, "boom", 500)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+	waiting := make(chan error, 1)
+	go func() { _, err := c.Languages(t.Context()); waiting <- err }()
+	for listed.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, leave := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer leave()
+	left := make(chan error, 1)
+	go func() { _, err := c.Languages(ctx); left <- err }()
+	select {
+	case err := <-left:
+		if !errors.Is(err, ErrUnavailable) {
+			t.Errorf("who left: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("who left still waits")
+	}
+	close(release)
+	if err := <-waiting; !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("who waited: %v", err)
+	}
+	if _, err := c.Languages(t.Context()); !errors.Is(err, ErrUnavailable) || listed.Load() != 1 {
+		t.Fatalf("after the failure: %v, asked %d times", err, listed.Load())
 	}
 }

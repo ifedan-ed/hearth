@@ -20,6 +20,8 @@ let current: Dictation | null = null
 export const handle: Handler = async (op, args, io) => {
   switch (op) {
     case 'listen':
+      // The panel was closed while this module loaded.
+      if (io.signal.aborted) return null
       return new Promise<null>((resolve, reject) => {
         let failed = ''
         const d = new Dictation({

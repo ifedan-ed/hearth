@@ -29,7 +29,8 @@ import { useBackCloses } from '../../../lib/viewport'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { EditorBar } from '../../../ui/editorbar'
 import { can, filesApi, P, urls, type Item } from '../fapi'
-import { parent, size as bytes, splitExt } from '../paths'
+import { parent, size as bytes } from '../paths'
+import { splitExt } from '../names'
 import { ownFormat, picturesApi, type PictureInfo } from './api'
 import { Icon } from '../../../ui/icons'
 import { change, changed, effectiveAdjust, frameSize, FULL, initialEdit, pictureSize, recipe, redo, start, undo, type Edit, type History, type PictureSize } from './editState'
@@ -279,9 +280,12 @@ function SaveSummary({ item, info, edit, plan }: { item: Item; info: PictureInfo
   )
 }
 
-// undoReplace puts back the picture a Replace kept as the newest version.
+// undoReplace puts back the picture a Replace kept as the newest version,
+// unless somebody saved over the edited one since: the newest is then
+// another.
 async function undoReplace(it: Item) {
   try {
+    if ((await filesApi.stat(it.path)).etag !== it.etag) throw new Error('changed')
     const { versions } = await filesApi.versions(it.path)
     if (!versions.length) throw new Error('no version')
     await filesApi.restoreVersion(it.path, versions[0].id)

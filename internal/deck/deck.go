@@ -47,6 +47,7 @@ var (
 	ErrChanged    = fault.Conflict("changed", "The board changed meanwhile; it has been reloaded")
 	ErrBadColor   = fault.Invalid("bad_color", "A colour is six hex digits")
 	ErrBadTitle   = fault.Invalid("bad_title", "Give it a title")
+	ErrDescribed  = fault.Conflict("changed", "The description was changed meanwhile")
 	ErrNotMember  = fault.Invalid("not_member", "Only people who can see the board can be assigned")
 	ErrNotAuthor  = fault.New(403, "not_author", "Only its author can change a comment")
 	ErrGone       = fault.New(410, "gone", "The file is no longer there")

@@ -50,7 +50,9 @@ export function ExportPDF({ item, dirty, onError, more, labeled }: { item: Item;
       const a = document.createElement('a')
       a.href = url
       // The server names the file (a .zip for pictures of several pages).
-      a.download = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? item.name.replace(/\.[^.]+$/, '') + '.' + format
+      const named = res.headers.get('Content-Disposition') ?? ''
+      const whole = /filename\*=UTF-8''([^;]+)/i.exec(named)?.[1] // with every letter
+      a.download = (whole ? decodeURIComponent(whole) : /filename="([^"]+)"/.exec(named)?.[1]) ?? item.name.replace(/\.[^.]+$/, '') + '.' + format
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     } catch (e) {

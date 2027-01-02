@@ -39,8 +39,17 @@ func (h *Handler) searchPeople(req *request, term string, limit int32) ([]store.
 func (h *Handler) principalSearch(req *request, body *node) error {
 	allOf := body.attr("test") == "allof"
 	var sets []map[int64]store.User
-	for _, ps := range body.all(nsDAV, "property-search") {
+	asked := map[string]bool{}
+	searches := body.all(nsDAV, "property-search")
+	if err := boundTests(len(searches)); err != nil {
+		return err
+	}
+	for _, ps := range searches {
 		match := strings.TrimSpace(ps.child(nsDAV, "match").textOr())
+		if asked[match] {
+			continue // the same words in another property find the same people
+		}
+		asked[match] = true
 		found, err := h.searchPeople(req, match, 50)
 		if err != nil {
 			return err
@@ -66,12 +75,16 @@ func (h *Handler) principalSearch(req *request, body *node) error {
 			}
 		}
 	}
-	return h.writePrincipals(req, result, readProps(body))
+	return h.writePrincipals(req, result, body)
 }
 
 func (h *Handler) csPrincipalSearch(req *request, body *node) error {
 	result := map[int64]store.User{}
-	for _, t := range body.all(nsCS, "search-token") {
+	tokens := body.all(nsCS, "search-token")
+	if err := boundTests(len(tokens)); err != nil {
+		return err
+	}
+	for _, t := range tokens {
 		found, err := h.searchPeople(req, t.text, 50)
 		if err != nil {
 			return err
@@ -80,10 +93,14 @@ func (h *Handler) csPrincipalSearch(req *request, body *node) error {
 			result[u.ID] = u
 		}
 	}
-	return h.writePrincipals(req, result, readProps(body))
+	return h.writePrincipals(req, result, body)
 }
 
-func (h *Handler) writePrincipals(req *request, users map[int64]store.User, pr propRequest) error {
+func (h *Handler) writePrincipals(req *request, users map[int64]store.User, body *node) error {
+	pr, err := readProps(body)
+	if err != nil {
+		return err
+	}
 	ms := newMultistatus()
 	for _, u := range users {
 		t := target{res: res{kind: kPrincipal, href: principalHref(u.Username), user: u}}

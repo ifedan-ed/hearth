@@ -14,7 +14,7 @@
 // read-only with a note saying why; a read-only share has no Edit.
 // This file loads only when a text file opens (the viewer, ../Viewer.tsx,
 // hands it plain text files; isPlainText in ../viewerKinds says which).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { OpenWithProps } from '../../../shell/modules'
 import { Button, Loading } from '../../../ui/ui'
 import { can, P } from '../fapi'
@@ -44,6 +44,9 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
   // share: it simply has no Edit, as a Markdown file).
   const note = f.unreadable ? 'Not UTF-8 text: shown read-only.' : big ? `Over ${TEXT_EDIT_MAX / 1024 / 1024} MB: shown read-only.` : null
   const editable = can(item, P.update) && !f.unreadable && !big && !item.crypt
+  // An empty file, as one just made is, has nothing to read: it opens to
+  // be written.
+  useEffect(() => { if (file?.text === '' && editable) f.startEditing() }, [!file])
   // Use the reader's preferred face for notes. Column-based
   // files and code always stay fixed-width.
   const prose = /\.txt$/i.test(item.name)
@@ -63,7 +66,7 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
           <pre className={`viewer-text text-body writing-paper${kind}${wrap ? '' : ' nowrap'}`} tabIndex={0}>{file.text}</pre>
         ) : (
           <textarea className={`text-source writing-paper${kind}${wrap ? '' : ' nowrap'}`} wrap={wrap ? 'soft' : 'off'} value={draft}
-            onChange={(e) => setDraft(e.target.value)} aria-label="Text" spellCheck={false}
+            onChange={(e) => setDraft(e.target.value)} readOnly={f.settling} aria-label="Text" spellCheck={false}
             autoCapitalize="off" autoCorrect="off" autoFocus={!matchMedia('(pointer: coarse)').matches} />
         )}
       </div>

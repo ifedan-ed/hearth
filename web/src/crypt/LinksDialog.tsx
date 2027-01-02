@@ -8,8 +8,10 @@ import { useEffect, useState } from 'react'
 import { ApiError } from '../api/client'
 import { currentBoot } from '../lib/boot'
 import { endDate, endDay as day } from '../lib/format'
+import { EndDate } from '../ui/enddate'
 import { Icon } from '../ui/icons'
-import { ask, Button, Copy, Dialog, ErrorText, Field, IconButton, toast } from '../ui/ui'
+import { Copy, copyText } from '../ui/copy'
+import { ask, Button, Dialog, ErrorText, Field, IconButton, toast } from '../ui/ui'
 import { addressAgain, linksOf, makeLink, revoke, setOptions, type Link } from './links'
 import '../screens/files/sharing.css'
 
@@ -17,8 +19,15 @@ import '../screens/files/sharing.css'
 // path and id in one's tree, and the name people see.
 export type LinkItem = { name: string | null; path: string; id: number; label: string }
 
-// endOf is the end of a picked day as it is kept (endDay the reverse).
-const endOf = (d: string) => (d ? `${d}T23:59:59Z` : undefined)
+// lastOf is the last moment a link made then may have under the
+// organisation's limit of days (a minute less, for the way there).
+const lastOf = (made: number, days?: number) => (days ? new Date(made + days * 864e5 - 60_000).toISOString() : '')
+// endOf is the end of a picked day as it is kept (endDay the reverse): the
+// day's own, or on the last day allowed its last moment.
+export const endOf = (d: string, made: number, days?: number) => {
+  const last = lastOf(made, days)
+  return d ? (d === day(last) ? last : `${d}T23:59:59Z`) : undefined
+}
 
 export default function LinksDialog({ root, item, onClose }: { root: string; item: LinkItem; onClose: () => void }) {
   const [links, setLinks] = useState<Link[] | null>(null)
@@ -70,12 +79,12 @@ function NewLink({ root, item, needPassword, maxDays, onMade }: {
   const [download, setDownload] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const max = maxDays ? day(new Date(Date.now() + maxDays * 864e5).toISOString()) : undefined
+  const max = day(lastOf(Date.now(), maxDays)) || undefined
   const submit = async () => {
     setBusy(true)
     setError(null)
     try {
-      const { link, address } = await makeLink(root, item.name, item.path, { password: password || undefined, download, expires: end ? new Date(endOf(end)!) : undefined })
+      const { link, address } = await makeLink(root, item.name, item.path, { password: password || undefined, download, expires: end ? new Date(endOf(end, Date.now(), maxDays)!) : undefined })
       setPassword('')
       onMade(link, address)
       toast('Link made')
@@ -112,8 +121,7 @@ function LinkCard({ link: l, root, address, onChange, onRevoke }: {
     try {
       const a = await addressAgain(root, l)
       setShown(a)
-      await navigator.clipboard?.writeText(a).catch(() => {})
-      toast('Copied')
+      if (await copyText(a)) toast('Copied')
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Not copied')
     }
@@ -141,8 +149,8 @@ function LinkCard({ link: l, root, address, onChange, onRevoke }: {
         <div className="share-option-row">
           <span>Ends</span>
           <span className="share-inline">
-            <input type="date" aria-label="End date" value={day(l.expiresAt)} min={day(new Date(Date.now() + 864e5).toISOString())}
-              onChange={(e) => void onChange(l.download, endOf(e.target.value))} />
+            <EndDate label="End date" value={day(l.expiresAt)} min={day(new Date(Date.now() + 864e5).toISOString())}
+              onSave={(d) => void onChange(l.download, endOf(d, Date.parse(l.createdAt), currentBoot()?.sharing?.linkDays))} />
             {l.expiresAt && <IconButton icon="x" label="No end" onClick={() => void onChange(l.download, undefined)} />}
           </span>
         </div>

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"hearth/internal/nativeapp"
 	"hearth/internal/notes"
@@ -44,6 +45,7 @@ type readerMarkInput struct {
 type readerAudioInput struct {
 	ID    int64  `path:"id" doc:"The audiobook's id: its .m4b file's, or its folder's"`
 	N     int    `path:"n" doc:"The track's place in the book's tracks, from 0"`
+	File  int64  `query:"file" doc:"The track's file, as tracks names it: that file is answered even when the book's files changed since"`
 	Range string `header:"Range"`
 }
 
@@ -415,7 +417,7 @@ func (s *Server) registerReader() {
 		Responses: map[string]*huma.Response{"200": {Description: "The audio", Content: map[string]*huma.MediaType{"audio/*": {}}}, "206": {Description: "The range asked for", Content: map[string]*huma.MediaType{"audio/*": {}}}}}, Browser,
 		func(ctx context.Context, in *readerAudioInput) (*huma.StreamResponse, error) {
 			u := fuser(principal(ctx))
-			n, mime, err := s.reader.Track(ctx, u, in.ID, in.N)
+			n, mime, err := s.reader.Track(ctx, u, in.ID, in.N, in.File)
 			if err != nil {
 				return nil, err
 			}
@@ -538,6 +540,11 @@ func (s *Server) registerReader() {
 func (s *Server) audioStream(a *reader.Audio) *huma.StreamResponse {
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
 		defer a.Body.Close()
+		// A listener who takes nothing gives its place back too.
+		_, rw := humago.Unwrap(hctx)
+		rc := http.NewResponseController(rw)
+		_ = rc.SetWriteDeadline(time.Now().Add(reader.SpeechTime))
+		defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 		hctx.SetHeader("Content-Type", a.ContentType)
 		hctx.SetHeader("Cache-Control", "no-store")
 		hctx.SetStatus(http.StatusOK)
@@ -547,7 +554,9 @@ func (s *Server) audioStream(a *reader.Audio) *huma.StreamResponse {
 		for {
 			n, err := a.Body.Read(buf)
 			if n > 0 {
-				_, _ = w.Write(buf[:n])
+				if _, err := w.Write(buf[:n]); err != nil {
+					return
+				}
 				if f != nil {
 					f.Flush()
 				}

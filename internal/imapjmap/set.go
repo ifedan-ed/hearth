@@ -210,15 +210,20 @@ func (c *Conn) appendMessage(ctx context.Context, f *folder, raw []byte, keyword
 		if err != nil {
 			return err
 		}
+		if f.msgs != nil && sel.UIDValidity != f.uidValidity {
+			// The server numbered the folder anew: the cached messages go
+			// with the old numbers.
+			if err := c.sync(l, f); err != nil {
+				return err
+			}
+		}
 		f.uidValidity = sel.UIDValidity
 		s, err := l.c.UIDSearch(&imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: msgID}}}, nil).Wait()
 		if err != nil {
 			return err
 		}
-		for _, u := range s.AllUIDs() {
-			if uint32(u) > uid {
-				uid = uint32(u)
-			}
+		for _, r := range uidsIn(s) {
+			uid = max(uid, uint32(r.Stop))
 		}
 		if uid == 0 {
 			return errors.New("the stored message could not be found again")
@@ -550,10 +555,8 @@ func (c *Conn) emailImport(ctx context.Context, x *exchange, raw json.RawMessage
 		if e.ReceivedAt != nil {
 			when = *e.ReceivedAt
 		}
-		msgID := ""
-		if p, err := parseMessage(data); err == nil {
-			msgID = strings.Trim(p.header.Get("Message-Id"), "<> ")
-		}
+		p := parseMessage(data)
+		msgID := strings.Trim(p.header.Get("Message-Id"), "<> ")
 		uid, err := c.appendMessage(ctx, f, data, e.Keywords, when, msgID)
 		if err != nil {
 			if isConnError(err) {

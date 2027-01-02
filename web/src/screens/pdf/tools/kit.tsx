@@ -40,7 +40,7 @@ export function useJob(): Job {
     setNote((n) => ({ ...n, [what]: '' }))
     try {
       const said = await fn(c.signal)
-      setNote((n) => ({ ...n, [what]: said ?? '' }))
+      setNote((n) => ({ ...n, [what]: said || (c.signal.aborted ? 'Cancelled' : '') }))
     } catch (e) {
       if (c.signal.aborted) setNote((n) => ({ ...n, [what]: 'Cancelled' }))
       else setError(e)

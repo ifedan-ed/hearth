@@ -132,8 +132,10 @@ func randomSerial() *big.Int {
 type issued struct {
 	cert *x509.Certificate
 	key  crypto.Signer
-	row  store.SigningCert
 }
+
+// serial is the certificate's number as it is recorded.
+func (is *issued) serial() string { return hex.EncodeToString(is.cert.SerialNumber.Bytes()) }
 
 // issue makes and records a certificate of kind for name and email.
 func (s *Service) issue(ctx context.Context, kind string, userID *int64, name, email string, valid time.Duration) (*issued, error) {
@@ -141,6 +143,31 @@ func (s *Service) issue(ctx context.Context, kind string, userID *int64, name, e
 	if err != nil {
 		return nil, err
 	}
+	is, err := s.newCert(ca, name, email, valid)
+	if err != nil {
+		return nil, err
+	}
+	pk, err := x509.MarshalPKCS8PrivateKey(is.key)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := s.box.Seal(pk, certContext(is.serial()))
+	if err != nil {
+		return nil, err
+	}
+	return is, s.keepCert(ctx, s.q, is, kind, userID, email, sealed)
+}
+
+// keepCert records a certificate the authority made, with its key sealed
+// (empty: one that signs once, whose key is not kept).
+func (s *Service) keepCert(ctx context.Context, q *store.Queries, is *issued, kind string, userID *int64, email string, sealed []byte) error {
+	_, err := q.AddSigningCert(ctx, store.AddSigningCertParams{Kind: kind, UserID: userID, Email: email, Serial: is.serial(),
+		CertDer: is.cert.Raw, KeySealed: sealed, NotAfter: is.cert.NotAfter})
+	return err
+}
+
+// newCert makes a certificate for name and email under ca, with a new key.
+func (s *Service) newCert(ca *CA, name, email string, valid time.Duration) (*issued, error) {
 	// ECDSA P-256: recommended by ETSI TS 119 312 V2.1.1 with no end date
 	// of its own, where RSA under 3000 bits may not be certified after
 	// 2026; and quick to make, one per signer.
@@ -166,22 +193,8 @@ func (s *Service) issue(ctx context.Context, kind string, userID *int64, name, e
 	if err != nil {
 		return nil, err
 	}
-	cert, _ := x509.ParseCertificate(der)
-	pk, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return nil, err
-	}
-	serial := hex.EncodeToString(cert.SerialNumber.Bytes())
-	sealed, err := s.box.Seal(pk, certContext(serial))
-	if err != nil {
-		return nil, err
-	}
-	row, err := s.q.AddSigningCert(ctx, store.AddSigningCertParams{Kind: kind, UserID: userID, Email: email, Serial: serial,
-		CertDer: der, KeySealed: sealed, NotAfter: cert.NotAfter})
-	if err != nil {
-		return nil, err
-	}
-	return &issued{cert: cert, key: key, row: row}, nil
+	cert, err := x509.ParseCertificate(der)
+	return &issued{cert: cert, key: key}, err
 }
 
 // open turns a stored certificate row back into a usable one.
@@ -202,7 +215,7 @@ func (s *Service) open(row store.SigningCert) (*issued, error) {
 	if !ok {
 		return nil, errors.New("signing: unexpected key type")
 	}
-	return &issued{cert: cert, key: key, row: row}, nil
+	return &issued{cert: cert, key: key}, nil
 }
 
 // seal is Hearth's own certificate for completion certificates, made the
@@ -225,13 +238,19 @@ func hostOf(origin string) string {
 	return origin
 }
 
-// p12 packs a certificate, its key and the authority into PKCS#12 under
-// a one-time password, as the engine takes identities.
+// p12 is a certificate, its key and the authority as the engine takes
+// identities.
 func (s *Service) p12(ctx context.Context, is *issued) ([]byte, string, error) {
 	ca, err := s.ca(ctx)
 	if err != nil {
 		return nil, "", err
 	}
+	return ca.p12(is)
+}
+
+// p12 packs a certificate, its key and the authority into PKCS#12 under
+// a one-time password.
+func (ca *CA) p12(is *issued) ([]byte, string, error) {
 	pw := hex.EncodeToString(randomSerial().Bytes())
 	data, err := pkcs12.Modern.Encode(is.key, is.cert, []*x509.Certificate{ca.Cert}, pw)
 	return data, pw, err

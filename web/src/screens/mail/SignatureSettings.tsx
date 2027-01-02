@@ -10,9 +10,10 @@
 // carries them as inline parts (core/attachments.ts bringPictures).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { navigate } from '../../lib/router'
-import { Button } from '../../ui/ui'
+import { ask, Button } from '../../ui/ui'
 import { urls as filesUrls } from '../files/fapi'
 import * as nc from './core/api'
+import { pictureBlob } from './core/html'
 import { allIdentities } from './core/outgoing'
 import { useMailVersion } from './core/reactive'
 import { savedSignature, serverSignatureHtml } from './core/signatures'
@@ -42,7 +43,7 @@ async function shrink(blob: Blob): Promise<Blob> {
 
 /** Store a picked picture in Hearth; its address. */
 async function storePicture(source: PictureSource): Promise<string> {
-  const blob = 'file' in source ? source.file : await (await fetch(filesUrls.content(source.path), { credentials: 'same-origin' })).blob()
+  const blob = 'file' in source ? source.file : await pictureBlob(filesUrls.content(source.path))
   return nc.addSignaturePicture(await shrink(blob))
 }
 
@@ -57,7 +58,9 @@ export default function SignatureSettings() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const editor = useRef<EditorHandle>(null)
+  const changed = useRef(false)
   useEffect(() => {
+    changed.current = false
     setForm({ onNew: saved?.onNew ?? true, onReply: saved?.onReply ?? true, position: saved?.position ?? 'above' })
     setError('')
     // A new address chosen: its own choices.
@@ -72,6 +75,7 @@ export default function SignatureSettings() {
     if (!v) return
     setBusy(true)
     setError('')
+    changed.current = false
     try {
       // An editor with no words and no picture is no signature.
       const html = v.text.trim() || /<img /.test(v.html) ? v.html : ''
@@ -79,10 +83,18 @@ export default function SignatureSettings() {
       state.signatures = [...state.signatures.filter((s) => !(String(s.account) === connOf(acct) && s.email === email)), sig]
       showSuccess('Signature saved')
     } catch (err) {
+      changed.current = true
       setError(errorText(err))
     } finally {
       setBusy(false)
     }
+  }
+  const decide = (part: Partial<typeof form>) => {
+    changed.current = true
+    setForm({ ...form, ...part })
+  }
+  const choose = async (address: string) => {
+    if (!changed.current || await ask('Discard your changes?', 'Discard')) setWhich(address)
   }
 
   return (
@@ -90,7 +102,7 @@ export default function SignatureSettings() {
       {ids.length > 1 && (
         <div className="field">
           <label htmlFor="mail-sig-from">Address</label>
-          <select id="mail-sig-from" value={which} onChange={(e) => setWhich(e.target.value)}>
+          <select id="mail-sig-from" value={which} onChange={(e) => void choose(e.target.value)}>
             {ids.map(({ acct: a, identity: i }) => (
               <option key={`${a}|${i.id}`} value={`${a}|${i.email.toLowerCase()}`}>
                 {i.name ? `${i.name} <${i.email}>` : i.email}
@@ -102,7 +114,7 @@ export default function SignatureSettings() {
       {/* Keyed by the address: each has its own text. Its server's own
           signature is the start until one is saved here. */}
       <Editor key={which} ref={editor} kind="signature" label="Signature" initial={saved ? saved.html : identity ? serverSignatureHtml(identity) : ''}
-        defaults={{ font: state.composeFont, size: state.composeSize }}
+        defaults={{ font: state.composeFont, size: state.composeSize }} onChange={() => { changed.current = true }}
         onPicture={async (source) => {
           try {
             return await storePicture(source)
@@ -113,15 +125,15 @@ export default function SignatureSettings() {
         }} />
       <div className="mail-set-row">
         <span className="mail-set-text"><span className="mail-set-name">New messages</span></span>
-        <button type="button" role="switch" className="switch" aria-checked={form.onNew} aria-label="Add to new messages" onClick={() => setForm({ ...form, onNew: !form.onNew })}><span /></button>
+        <button type="button" role="switch" className="switch" aria-checked={form.onNew} aria-label="Add to new messages" onClick={() => decide({ onNew: !form.onNew })}><span /></button>
       </div>
       <div className="mail-set-row">
         <span className="mail-set-text"><span className="mail-set-name">Replies and forwards</span></span>
-        <button type="button" role="switch" className="switch" aria-checked={form.onReply} aria-label="Add to replies and forwards" onClick={() => setForm({ ...form, onReply: !form.onReply })}><span /></button>
+        <button type="button" role="switch" className="switch" aria-checked={form.onReply} aria-label="Add to replies and forwards" onClick={() => decide({ onReply: !form.onReply })}><span /></button>
       </div>
       <div className="field">
         <label htmlFor="mail-sig-position">In replies</label>
-        <select id="mail-sig-position" value={form.position} disabled={!form.onReply} onChange={(e) => setForm({ ...form, position: e.target.value as 'above' | 'below' })}>
+        <select id="mail-sig-position" value={form.position} disabled={!form.onReply} onChange={(e) => decide({ position: e.target.value as 'above' | 'below' })}>
           <option value="above">Above the quoted message</option>
           <option value="below">Below the quoted message</option>
         </select>

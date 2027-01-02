@@ -148,8 +148,12 @@ func TestCitationResolveMixed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := db.QueryCount()
 			out, err := f.s.Resolve(ctx, f.dan, tc.ids, tc.uris)
-			if n := db.QueryCount() - before; n != 2 {
-				t.Fatalf("%d statements, want 2", n)
+			statements := int64(2)
+			if tc.uris != nil {
+				statements++ // the records others were merged into
+			}
+			if n := db.QueryCount() - before; n != statements {
+				t.Fatalf("%d statements, want %d", n, statements)
 			}
 			if err != nil || len(out) != len(tc.want) {
 				t.Fatalf("resolved %d: %v", len(out), err)

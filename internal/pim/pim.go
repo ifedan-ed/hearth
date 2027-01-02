@@ -98,6 +98,17 @@ type User struct {
 	Guest       bool
 	// Zone is their time zone, for floating times; nil is UTC.
 	Zone *time.Location
+	// zonePicked: they chose Zone, UTC included (PickedZone).
+	zonePicked bool
+}
+
+// PickedZone is the time zone the person chose in Settings, or nil when
+// they never did: a time is then said to them in the event's own zone.
+func (u User) PickedZone() *time.Location {
+	if u.zonePicked || u.Zone != time.UTC {
+		return u.Zone
+	}
+	return nil
 }
 
 // Is says whether an address (mailto: or bare, any case) is the
@@ -143,7 +154,7 @@ type Collection struct {
 	Writable    bool       `json:"writable"`
 	Owned       bool       `json:"owned"`
 	Hidden      bool       `json:"hidden"`
-	SourceURL   string     `json:"sourceUrl,omitempty"`
+	SourceURL   string     `json:"sourceUrl,omitempty"` // a subscription's address, told to its owner only
 	Refresh     int32      `json:"refreshSeconds,omitempty"`
 	RefreshedAt *time.Time `json:"refreshedAt,omitempty"`
 	RefreshErr  string     `json:"refreshError,omitempty"`
@@ -153,6 +164,9 @@ type Collection struct {
 	// Own values, before a sharee's preferences replaced them.
 	OwnName  string `json:"-"`
 	OwnColor string `json:"-"`
+	// seenIn is the time zone of the person it is seen as: what its
+	// floating and all-day times are read in when it has none of its own.
+	seenIn *time.Location
 }
 
 // Has says whether a calendar takes this component.

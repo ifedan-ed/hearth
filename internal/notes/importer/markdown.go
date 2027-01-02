@@ -2,10 +2,13 @@ package importer
 
 import (
 	"archive/zip"
+	"bytes"
 	"fmt"
 	"io"
 	"net/url"
 	"path"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -48,24 +51,34 @@ func Markdown(t Tree, notebook string, sink Sink) error {
 	}
 	sort.Strings(notes)
 	top := commonTop(notes)
+	named := byName(all)
 	ids := map[string]string{}
 	for _, n := range notes {
 		ids[n] = newID()
 	}
 	for _, name := range notes {
 		b, err := t.Read(name)
-		if err != nil {
-			return err
-		}
 		rel := strings.TrimPrefix(name, top)
 		dir := path.Dir(rel)
 		section := General
 		if dir != "." {
 			section = strings.ReplaceAll(dir, "/", " - ")
 		}
-		meta, body := doc.SplitMeta(b)
 		title := strings.TrimSuffix(path.Base(name), path.Ext(name))
-		created := time.Time{}
+		if err != nil || len(b) > MaxPage {
+			p := Page{Title: title}
+			if err != nil {
+				p.Skipped = []string{title + ": could not be read"}
+			} else {
+				p = p.tooLarge()
+			}
+			if err := sink(p); err != nil {
+				return err
+			}
+			continue
+		}
+		meta, body := doc.SplitMeta(b)
+		created := meta.Created
 		var source string
 		for _, l := range meta.Extra {
 			k, v, _ := strings.Cut(l, ":")
@@ -75,34 +88,24 @@ func Markdown(t Tree, notebook string, sink Sink) error {
 				if v != "" {
 					title = v
 				}
-			case "created":
-				for _, layout := range []string{"2006-01-02 15:04:05Z", time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
-					if t, err := time.Parse(layout, v); err == nil {
-						created = t
-						break
-					}
-				}
 			case "source", "source_url":
 				if strings.HasPrefix(v, "http") {
 					source = v
 				}
 			}
 		}
-		if !meta.Created.IsZero() {
-			created = meta.Created
-		}
 		if created.IsZero() {
 			created = t.Modified(name)
 		}
 		p := Page{ID: ids[name], Notebook: notebook, Section: section, Title: cleanTitle(title, "Untitled"), Created: created, Source: source}
-		p.Doc = doc.ParseMarkdown(body)
-		p.Files = localLinks(p.Doc, path.Dir(name), ids, func(target string) ([]byte, bool) {
-			if !all[target] {
-				return nil, false
-			}
-			data, err := t.Read(target)
-			return data, err == nil
-		})
+		// The rest of the front matter (tags, aliases, other tools' own)
+		// comes along as it is.
+		p.Extra = doc.WithoutKeys(meta.Extra, "title", doc.KeyCreated)
+		if source != "" {
+			p.Extra = doc.WithoutKeys(p.Extra, "source", "source_url")
+		}
+		p.Doc = doc.ParseMarkdown(embeds(body, path.Dir(name), top, all, named))
+		p.Files = localLinks(p.Doc, path.Dir(name), ids, all, t.Read)
 		if err := sink(p); err != nil {
 			return err
 		}
@@ -111,11 +114,13 @@ func Markdown(t Tree, notebook string, sink Sink) error {
 }
 
 // localLinks points a page's relative links at what they name: another
-// page being imported (ids, by its path) becomes a link to it; a file
-// read() finds comes along as one of the page's Files. base is the
-// page's own folder; other links stay as they are.
-func localLinks(d *doc.Node, base string, ids map[string]string, read func(target string) ([]byte, bool)) map[string]File {
+// page being imported (ids, by its path) becomes a link to it; a file of
+// the tree (all) comes along as one of the page's Files, once however
+// many ways the page writes its address. base is the page's own folder;
+// other links stay as they are.
+func localLinks(d *doc.Node, base string, ids map[string]string, all map[string]bool, read func(target string) ([]byte, error)) map[string]File {
 	files := map[string]File{}
+	srcs := map[string]string{} // a file's path -> the link it is known by
 	rewrite(d, func(src string) (string, bool) {
 		if !doc.IsLocal(src) {
 			return "", false
@@ -128,14 +133,77 @@ func localLinks(d *doc.Node, base string, ids map[string]string, read func(targe
 		if id, ok := ids[target]; ok {
 			return doc.NoteScheme + id, true
 		}
-		data, ok := read(target)
-		if !ok {
+		if !all[target] {
 			return "", false
 		}
-		files[src] = File{Name: path.Base(target), Data: data}
+		if known, ok := srcs[target]; ok {
+			return known, true
+		}
+		srcs[target] = src
+		files[src] = File{Name: path.Base(target), Load: func() ([]byte, error) { return read(target) }}
 		return src, true
 	})
 	return files
+}
+
+// embed is a picture or a file put into a page Obsidian's way:
+// ![[picture.png]], ![[Files/plan.pdf#page=2]], ![[picture.png|300]].
+var embed = regexp.MustCompile(`!\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]`)
+
+// byName is where each file of a name is, the one nearest the top first:
+// Obsidian writes a file's name alone wherever it lies.
+func byName(all map[string]bool) map[string]string {
+	out := map[string]string{}
+	for n := range all {
+		k := strings.ToLower(path.Base(n))
+		if was, ok := out[k]; !ok || len(n) < len(was) || (len(n) == len(was) && n < was) {
+			out[k] = n
+		}
+	}
+	return out
+}
+
+// embeds writes those of a page in the folder base as Markdown's own
+// pictures and links, which localLinks then takes along. A page put into
+// another, a file that is not there, and what stands in a code block stay
+// as they are.
+func embeds(body []byte, base, top string, all map[string]bool, named map[string]string) []byte {
+	if !bytes.Contains(body, []byte("![[")) {
+		return body
+	}
+	lines := strings.SplitAfter(string(body), "\n")
+	code := false
+	for i, l := range lines {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			code = !code
+		}
+		if code {
+			continue
+		}
+		lines[i] = embed.ReplaceAllStringFunc(l, func(s string) string {
+			name := strings.TrimSpace(embed.FindStringSubmatch(s)[1])
+			target := path.Join(base, name)
+			if !all[target] {
+				target = path.Join(top, name)
+			}
+			if !all[target] {
+				target = named[strings.ToLower(path.Base(name))]
+			}
+			rel, err := filepath.Rel(base, target)
+			ext := strings.ToLower(path.Ext(target))
+			if target == "" || err != nil || ext == ".md" || ext == ".markdown" {
+				return s
+			}
+			src := strings.NewReplacer("(", "%28", ")", "%29").Replace((&url.URL{Path: filepath.ToSlash(rel)}).EscapedPath())
+			link := "[" + strings.NewReplacer("[", "", "]", "").Replace(path.Base(target)) + "](" + src + ")"
+			switch ext {
+			case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif":
+				return "!" + link
+			}
+			return link
+		})
+	}
+	return []byte(strings.Join(lines, ""))
 }
 
 // commonTop is the folder every note sits in ("Notes/"), or "" when they

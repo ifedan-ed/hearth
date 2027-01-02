@@ -11,7 +11,7 @@
 // that typst does not have is copied into the folder as a .csl file and
 // named by path, which typst reads as any CSL file.
 import { useEffect, useId, useMemo, useState, type ReactNode, type RefObject } from 'react'
-import { api, type Schemas } from '../../../api/client'
+import { api, ApiError, type Schemas } from '../../../api/client'
 import { Button, Dialog, ErrorText, Field, Loading, useAction } from '../../../ui/ui'
 import { rapi, type Collection, type Library, type Paper, type Row } from '../../references/rapi'
 import { filesApi } from '../fapi'
@@ -38,18 +38,11 @@ export const bibApi = {
     api<Bib>('POST', '/typst/bibliographies', { document, library, collection: collection || undefined, name }),
 }
 
-// reread tells the preview the folder's files changed (a kept
-// bibliography written again): the worker reads them again and the
-// document is compiled again with its current text.
-function reread(previewer: Previewer, paths: string[], text: string) {
-  void previewer.call({ kind: 'changed', paths }).then(() => previewer.update(text), () => previewer.update(text))
-}
-
 // refreshBibliographies brings the document's kept bibliographies up to
 // date (when someone starts editing) and has the preview read them again.
 export async function refreshBibliographies(doc: number, previewer: Previewer, text: () => string) {
   const bibs = await bibApi.refresh(doc).catch(() => [] as Bib[])
-  if (bibs.length) reread(previewer, bibs.map((b) => b.name), text())
+  if (bibs.length) previewer.reread(bibs.map((b) => b.name), text())
 }
 
 // The #bibliography call for a kept file in a style.
@@ -69,13 +62,13 @@ export function Cite({ onClose, doc, folder, editor, previewer }: {
   // A citation goes in at the caret; the preview reads the file again.
   const onCite = (key: string, bib: Bib) => {
     editor.current?.insert('@' + key)
-    reread(previewer, [bib.name], editor.current?.text() ?? '')
+    previewer.reread([bib.name], editor.current?.text() ?? '')
   }
   // Set up: the #bibliography line at the end when the document has none.
   const onSetUp = (bib: Bib, style: string) => {
     const ed = editor.current
     if (ed && !/#bibliography\(/.test(ed.text())) ed.append(`\n\n${bibliographyLine(bib.name, style)}\n`)
-    reread(previewer, [bib.name], ed?.text() ?? '')
+    previewer.reread([bib.name], ed?.text() ?? '')
   }
   const [bibs, setBibs] = useState<Bib[] | null>(null)
   const load = useAction(async () => setBibs(await bibApi.refresh(doc)))
@@ -99,6 +92,7 @@ export function Cite({ onClose, doc, folder, editor, previewer }: {
 // SetUp links the folder's bibliography to a library or a collection.
 function SetUp({ doc, folder, onDone }: { doc: number; folder: string; onDone: (b: Bib, style: string) => void }) {
   const [libs, setLibs] = useState<Library[] | null>(null)
+  const [failed, setFailed] = useState<unknown>(null)
   const [lib, setLib] = useState(0)
   const [colls, setColls] = useState<Collection[]>([])
   const [coll, setColl] = useState(0)
@@ -109,13 +103,17 @@ function SetUp({ doc, folder, onDone }: { doc: number; folder: string; onDone: (
     void rapi.libraries().then((ls) => {
       setLibs(ls)
       setLib(ls.find((l) => !l.team)?.id ?? ls[0]?.id ?? 0)
-    })
+    }, setFailed)
     // Hearth's bundled CSL styles, for the ones typst does not have.
     void import('../../../lib/cite/engine').then((m) => m.styles()).then(setCsl)
   }, [])
   useEffect(() => {
     setColl(0)
-    if (lib) void rapi.view(lib).then((v) => setColls(v.collections))
+    setColls([])
+    if (!lib) return
+    let live = true
+    rapi.view(lib).then((v) => { if (live) setColls(v.collections) }, (e: unknown) => { if (live) setFailed(e) })
+    return () => { live = false }
   }, [lib])
   const go = useAction(async () => {
     let chosen = style
@@ -124,14 +122,18 @@ function SetUp({ doc, folder, onDone }: { doc: number; folder: string; onDone: (
       // A dependent style names its parent, which typst cannot follow:
       // the parent's file is copied under the chosen style's name.
       const parent = c.parent ? csl.find((s) => s.id === c.parent) ?? c : c
-      const text = await (await fetch('/csl/styles/' + parent.file)).text()
+      const got = await fetch('/csl/styles/' + parent.file)
+      if (!got.ok) throw new Error('The style could not be read')
+      const text = await got.text()
       const fileName = c.file.replace(/^.*\//, '')
-      await filesApi.create(`${folder.replace(/\/$/, '')}/${fileName}`, new Blob([text], { type: 'application/xml' })).catch(() => undefined)
+      await filesApi.create(`${folder.replace(/\/$/, '')}/${fileName}`, new Blob([text], { type: 'application/xml' })).catch((e) => {
+        if (!(e instanceof ApiError && e.code === 'exists')) throw e
+      })
       chosen = fileName
     }
     onDone(await bibApi.link(doc, lib, coll, name), chosen)
   })
-  if (!libs) return <Loading />
+  if (!libs) return failed ? <ErrorText error={failed} /> : <Loading />
   const typstNames = new Set(STYLES.map((s) => s[0]))
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void go.run() }}>
@@ -151,7 +153,7 @@ function SetUp({ doc, folder, onDone }: { doc: number; folder: string; onDone: (
           </optgroup>
       </Choice>
       <Field label="File" value={name} onChange={(e) => setName(e.target.value)} />
-      <ErrorText error={go.error} />
+      <ErrorText error={go.error ?? failed} />
       <div className="actions">
         <Button kind="primary" busy={go.busy} disabled={!lib}>Use this library</Button>
       </div>
@@ -170,6 +172,7 @@ function Search({ bib, doc, onPick }: { bib: Bib; doc: number; onPick: (key: str
     if (t.length < 2) {
       setMine([])
       setFound([])
+      setBusy(false)
       return
     }
     let live = true
@@ -198,7 +201,7 @@ function Search({ bib, doc, onPick }: { bib: Bib; doc: number; onPick: (key: str
     }
     const now = (await bibApi.refresh(doc)).find((b) => b.id === bib.id) ?? bib
     const key = id ? now.keys[String(id)] : undefined
-    if (!key) throw new Error('That reference could not be added to the bibliography.')
+    if (!key) throw new ApiError(422, 'not_added', 'That reference could not be added to the bibliography.')
     onPick(key, now)
   })
   const inLibrary = useMemo(() => new Set(mine.map((r) => r.pmid).filter(Boolean)), [mine])

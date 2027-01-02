@@ -19,8 +19,9 @@ import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { Loading } from '../../ui/ui'
+import { NotNow } from '../../ui/waiting'
 import { setMailInView } from '../../shell/mailNotify'
-import { boot as start, reloadAccounts, teardown } from './core/accounts'
+import { boot as start, follow, reloadAccounts, teardown } from './core/accounts'
 import { fetchBoot, type MailBoot } from './core/api'
 import { compose, composer, composeFromMailto, editDraftByRef } from './core/composer'
 import { linkFromQuery } from './core/mailto'
@@ -28,7 +29,7 @@ import { composeHref } from '../../lib/mailtoLinks'
 import { restoreReturn } from '../../lib/signinReturn'
 import { listenForOffer } from './core/notifications'
 import { useMailVersion } from './core/reactive'
-import { account, connectedAccounts, onError, state } from './core/state'
+import { account, connectedAccounts, emails, onError, state, threadRefOf } from './core/state'
 import { openMessage } from './core/open'
 import { closeThread, setAutoAdvance } from './core/store'
 import { showError } from './core/toast'
@@ -98,15 +99,18 @@ function startOnce(initial: MailBoot | undefined): Promise<void> {
 export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   useMailVersion()
   const layout = useLayout()
-  const [failed, setFailed] = useState('')
+  const [failed, setFailed] = useState<unknown>(null)
   const [help, setHelp] = useState(false)
   const settings = path === '/mail/settings' || path.startsWith('/mail/settings/')
 
   useEffect(() => {
     onError((m) => showError(m))
     const stopOffer = listenForOffer()
-    startOnce(boot.mail as MailBoot | undefined).catch((e) => setFailed(e instanceof Error ? e.message : 'Mail did not start'))
+    let left = false
+    const again = booting !== null
+    startOnce(boot.mail as MailBoot | undefined).then(() => { if (!left) follow(again) }, setFailed)
     return () => {
+      left = true
       stopOffer()
       teardown()
       setMailInView(null)
@@ -139,9 +143,13 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
         // An open document or PDF goes in a mail of its own, never in one
         // left open (that is in Drafts); a photo may join it.
         const given = takeFiles()
-        if (given.item || !composer.open) compose()
-        composer.draft.given = given
-        if (given.item) composer.draft.sentFrom = cameFrom()
+        if (!given.item && composer.open) composer.draft.given = given
+        else {
+          void compose([], undefined, (d) => {
+            d.given = given
+            if (given.item) d.sentFrom = cameFrom()
+          })
+        }
       }
       waitingLink = null
       navigate('/mail', true)
@@ -150,11 +158,12 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
       waitingLink = null
     }
   }, [path, search, state.booted, live])
-  // asked: the conversation a link on another screen opened. On a phone,
-  // where it covers the list, its Back leads to that screen.
+  // asked: the message a link on another screen opened. On a phone, where
+  // its conversation covers the list, its Back leads to that screen.
   const asked = useRef<string | null>(null)
   const leave = useCallback(() => {
-    const from = asked.current !== null && asked.current === state.selectedThread
+    const mail = asked.current && emails.get(asked.current)
+    const from = mail && threadRefOf(mail) === state.selectedThread
     asked.current = null
     closeThread()
     if (from) goBack('/mail')
@@ -163,8 +172,8 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   useEffect(() => {
     const ref = new URLSearchParams(search).get('open')
     if (state.booted && ref && account(ref.split(':')[0])?.connected) {
-      const elsewhere = !!cameFrom() && !cameFrom().startsWith('/mail')
-      void openMessage(ref).then(() => { asked.current = elsewhere ? state.selectedThread : null })
+      asked.current = cameFrom() && !cameFrom().startsWith('/mail') ? ref : null
+      void openMessage(ref)
       // The query did its work: taken off through the router (in place,
       // the window left where it is), so useSearch hears of it and the
       // same link clicked again is a change, acted on again.
@@ -177,8 +186,8 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   // still on its way out.
   useEffect(() => {
     if (!ownWindow || !state.booted) return
-    if (ownWindow.draft) editDraftByRef(ownWindow.draft).catch((e) => setFailed(e instanceof Error ? e.message : String(e)))
-    else compose()
+    if (ownWindow.draft) editDraftByRef(ownWindow.draft).catch(setFailed)
+    else void compose()
   }, [state.booted])
   const [opened, setOpened] = useState(false)
   useEffect(() => {
@@ -199,7 +208,7 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   const reading = state.selectedThread !== null
   useBackCloses(layout === 'phone' && reading, leave)
 
-  if (failed) return <AppFrame><div className="app-page"><div className="error-text" role="alert">{failed}</div></div></AppFrame>
+  if (failed) return <AppFrame><NotNow error={failed} retry={async () => location.reload()} /></AppFrame>
   if (!state.booted && !state.view) return <Loading />
   if (state.accounts.length === 0 && !settings) return <AppFrame><Connect /></AppFrame>
   if (ownWindow) {
@@ -221,7 +230,7 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
           <MessageList />
           <Reader layout={layout} onBack={leave} />
           {layout !== 'desktop' && !reading && !composer.open && (
-            <button type="button" className="mail-fab" aria-label="New message" onPointerDown={warmComposer} onClick={() => compose()}><Icon name="pencil" size={22} /></button>
+            <button type="button" className="mail-fab" aria-label="New message" onPointerDown={warmComposer} onClick={() => void compose()}><Icon name="pencil" size={22} /></button>
           )}
         </>
       )}

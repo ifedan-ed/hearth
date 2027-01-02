@@ -224,7 +224,8 @@ iPad:
 The profile adds your contacts, calendars and task lists, and each
 ticked mailbox as an account in the iPhone's Mail app. A profile holds at
 most 20 mailboxes: if you have more, the first 20 are ticked and you can
-swap others in. The download link works once and for ten minutes.
+swap others in. A mailbox somebody else gave you access to is left out once
+it no longer takes the password you connected it with. The download link works once and for ten minutes.
 
 To stop, revoke the "Contacts and calendars (iPhone)" password in
 Settings > App passwords. Contacts, calendars and the profile's mail

@@ -467,7 +467,9 @@ var errBadFile = fault.Invalid("bad_file", "This is not a Deck export")
 // name), groups and teams (by name) on this server; a board's original
 // owner, when someone else here, keeps it with every right. Unmatched
 // participants are left out and named in the answer. Deleted boards,
-// stacks and cards are not brought over. Attachments come back when
+// stacks and cards are not brought over. The file is the importer's word
+// only: what others made or said in it is not put in their name here, and
+// a team the importer is not in is not shared with. Attachments come back when
 // their file is in the importer's Files (importFiles); the rest are
 // named in the answer.
 func (s *Service) Import(ctx context.Context, a Actor, raw []byte) (Imported, error) {
@@ -484,6 +486,16 @@ func (s *Service) Import(ctx context.Context, a Actor, raw []byte) (Imported, er
 		m, err := s.matcher(ctx, jb)
 		if err != nil {
 			return out, err
+		}
+		for name, id := range m.teams {
+			// As when sharing (Share).
+			member, err := s.q.IsTeamMember(ctx, store.IsTeamMemberParams{TeamID: id, UserID: a.ID})
+			if err != nil {
+				return out, err
+			}
+			if !member {
+				delete(m.teams, name)
+			}
 		}
 		found, lost, err := s.importFiles(ctx, a, jb)
 		if err != nil {
@@ -799,7 +811,7 @@ func (s *Service) importWith(ctx context.Context, a Actor, jb JBoard, m matcher,
 				if jc.DeletedAt > 0 {
 					continue
 				}
-				if err := s.importCard(ctx, q, a, boardID, stack.ID, &cpos, jc, labels, labelByTitle, m, found); err != nil {
+				if err := s.importCard(ctx, q, a, boardID, stack.ID, &cpos, jc, labels, labelByTitle, m, found, copyOf); err != nil {
 					return err
 				}
 			}
@@ -826,9 +838,9 @@ func (s *Service) importWith(ctx context.Context, a Actor, jb JBoard, m matcher,
 }
 
 // importCard makes one card with its labels, assignees, comments,
-// attachments and cover.
+// attachments and cover. Only a copy of a board here keeps who made it.
 func (s *Service) importCard(ctx context.Context, q *store.Queries, a Actor, boardID, stackID int64, pos *float64, jc JCard,
-	labels map[int64]int64, labelByTitle map[string]int64, m matcher, found map[fileKey]files.Node) error {
+	labels map[int64]int64, labelByTitle map[string]int64, m matcher, found map[fileKey]files.Node, copyOf bool) error {
 	ct, err := title(jc.Title, 255)
 	if err != nil {
 		ct = "Card"
@@ -847,10 +859,9 @@ func (s *Service) importCard(ctx context.Context, q *store.Queries, a Actor, boa
 	if !startFits(p.StartAt, p.DueAt) {
 		p.StartAt = nil
 	}
-	if owner, ok := m.subject(jc.Owner); ok && owner.Kind == "user" {
+	p.OwnerID = &a.ID
+	if owner, ok := m.subject(jc.Owner); copyOf && ok && owner.Kind == "user" {
 		p.OwnerID = &owner.ID
-	} else {
-		p.OwnerID = &a.ID
 	}
 	id, err := q.CreateDeckCard(ctx, p)
 	if err != nil {
@@ -888,11 +899,16 @@ func (s *Service) importCard(ctx context.Context, q *store.Queries, a Actor, boa
 		if t := parseDeckTime(&cm.CreationDateTime); t != nil {
 			cp.CreatedAt = *t
 		}
-		if uid, ok := m.users[strings.ToLower(cm.ActorID)]; ok {
-			cp.AuthorID = &uid
-		} else if cm.ActorDisplayName != "" {
-			// Someone not on this server: their name stays with the words.
-			cp.Body = fmt.Sprintf("%s: %s", cm.ActorDisplayName, cp.Body)
+		uid := m.users[strings.ToLower(cm.ActorID)]
+		name := cm.ActorDisplayName
+		if name == "" {
+			name = m.names[uid]
+		}
+		if uid == a.ID {
+			cp.AuthorID = &a.ID
+		} else if name != "" {
+			// Somebody else, here or not: their name stays with the words.
+			cp.Body = fmt.Sprintf("%s: %s", name, cp.Body)
 		}
 		if _, err := q.CreateDeckComment(ctx, cp); err != nil {
 			return err

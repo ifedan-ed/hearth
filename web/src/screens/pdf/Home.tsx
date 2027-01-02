@@ -21,7 +21,7 @@ import { NotNow } from '../../ui/waiting'
 import { can, filesApi, P } from '../files/fapi'
 import { FileTile } from '../files/FileIcon'
 import { FileRow, useFileMenu } from '../files/filemenu'
-import { folderWords } from '../files/paths'
+import { folderWords } from '../files/names'
 import { PickFiles } from '../files/pick'
 import { PickFolder } from '../files/PickFolder'
 import { PickSearchField } from '../files/PickSearch'
@@ -40,7 +40,8 @@ export default function Home(props: ScreenProps) {
   const hosted = registry.hostedFor('pdf', path, boot)
   // The tool in the address (?tool=merge): the navigation's entries
   // link here.
-  const asked = (hosted ? '' : new URLSearchParams(useSearch()).get('tool') ?? '') as Tool
+  const search = useSearch()
+  const asked = (hosted ? '' : new URLSearchParams(search).get('tool') ?? '') as Tool
   const guest = boot.user?.kind === 'guest'
   const adds = useAdds(guest)
   // Every tool but Open a PDF makes a file.

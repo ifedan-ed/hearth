@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/db"
 )
@@ -184,6 +185,41 @@ func TestHomeData(t *testing.T) {
 	}
 	if _, page := ada.get("/"); !strings.Contains(page, `"hidden":["storage","favourites"]`) {
 		t.Fatal("the Customize choice is not in Home's page")
+	}
+}
+
+// An all-day event is on Home while its day lasts where the person is,
+// not until UTC's midnight.
+func TestHomeAllDayInTheirZone(t *testing.T) {
+	e := newEnv(t)
+	e.user("ada", false, "user")
+	ada := e.client()
+	must(t, ada.signin("ada", pw), 200)
+	now := time.Now()
+	// Where the date is another than UTC's now: behind it in UTC's
+	// morning, ahead of it in its afternoon.
+	name := "Etc/GMT+12"
+	if now.UTC().Hour() >= 12 {
+		name = "Pacific/Kiritimati"
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, ada.do("PUT", "/api/v1/me/timezone", map[string]string{"timeZone": name}), 200)
+	cals := must(t, ada.do("GET", "/api/v1/pim/collections?kind=calendar", nil), 200).body["collections"].([]any)
+	path := fmt.Sprintf("/api/v1/pim/calendars/%d/events", int(cals[0].(map[string]any)["id"].(float64)))
+	for title, off := range map[string]int{"Over": -1, "Today": 0, "Tomorrow": 1} {
+		day := now.In(zone).AddDate(0, 0, off)
+		must(t, ada.do("POST", path, map[string]any{"title": title, "allDay": true,
+			"start": day.Format(time.DateOnly), "end": day.AddDate(0, 0, 1).Format(time.DateOnly)}), 201)
+	}
+	var got []string
+	for _, ev := range must(t, ada.do("GET", "/api/v1/home?layout=today", nil), 200).body["events"].([]any) {
+		got = append(got, ev.(map[string]any)["title"].(string))
+	}
+	if fmt.Sprint(got) != "[Today Tomorrow]" {
+		t.Fatalf("all-day events in %s: %v", name, got)
 	}
 }
 

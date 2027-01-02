@@ -89,7 +89,7 @@ func (s *Service) ResolveFrom(ctx context.Context, u files.User, from, target st
 			return "", err
 		}
 		for _, l := range links {
-			if t, _ := doc.Target(l.Target); t == target && l.ToID != "" {
+			if l.Target == target && l.ToID != "" {
 				id = l.ToID
 				break
 			}

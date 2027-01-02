@@ -129,6 +129,10 @@ WHERE r.id = c.room_id AND c.ended_at IS NULL
          OR c.host_call IS NOT NULL AND c.told_at < now() - interval '1 hour')
 RETURNING c.*;
 
+-- The calls LiveKit here carries that someone is in.
+-- name: TalkCallsWith :many
+SELECT id FROM talk_calls WHERE ended_at IS NULL AND host_call IS NULL AND @user_id::bigint = ANY(people);
+
 -- Calls in chats between servers (farcalls.go). A call as it is now, with
 -- the time it was read, which orders what other servers are told.
 -- name: TalkCallNow :one

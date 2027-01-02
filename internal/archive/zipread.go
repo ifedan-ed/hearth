@@ -8,8 +8,10 @@ import (
 	"hash"
 	"hash/crc32"
 	"io"
+	"unicode/utf8"
 
 	kflate "github.com/klauspost/compress/flate"
+	"golang.org/x/text/encoding/charmap"
 )
 
 // Reading zips: Go's archive/zip reads the directory and the plain
@@ -62,8 +64,14 @@ func (z *zipReader) Next() (Entry, error) {
 	f := z.r.File[z.i]
 	z.cur = f
 	mode := f.Mode()
+	name := f.Name
+	if !utf8.ValidString(name) {
+		// Without the flag for UTF-8 a name is in the old DOS letters
+		// (every byte is one of them).
+		name, _ = charmap.CodePage437.NewDecoder().String(name)
+	}
 	e := Entry{
-		Name: f.Name, Dir: mode.IsDir(), Size: int64(f.UncompressedSize64), Packed: int64(f.CompressedSize64),
+		Name: name, Dir: mode.IsDir(), Size: int64(f.UncompressedSize64), Packed: int64(f.CompressedSize64),
 		MTime: f.Modified, Encrypted: f.Flags&1 != 0,
 		Link: !mode.IsDir() && !mode.IsRegular(),
 	}
@@ -137,7 +145,11 @@ func (z *zipReader) Open() (io.Reader, error) {
 	default:
 		return nil, ErrUnsupported
 	}
-	return &crcReader{r: body, h: crc32.NewIEEE(), want: f.CRC32, check: check, wrongIsPassword: f.Method != methodAES}, nil
+	c := &crcReader{r: body, h: crc32.NewIEEE(), want: f.CRC32, check: check, wrongIsPassword: f.Method != methodAES}
+	if f.Method == methodAES {
+		c.under = plain
+	}
+	return c, nil
 }
 
 func (z *zipReader) Close() error { return nil }
@@ -160,6 +172,9 @@ type crcReader struct {
 	want            uint32
 	check           bool
 	wrongIsPassword bool
+	// under, for AES, is the decrypted stream: a decompressor stops at its
+	// own last block, and the MAC is compared only at the stream's end.
+	under io.Reader
 }
 
 func (c *crcReader) Read(p []byte) (int, error) {
@@ -171,6 +186,11 @@ func (c *crcReader) Read(p []byte) (int, error) {
 				return n, ErrWrongPassword
 			}
 			return n, ErrDamaged
+		}
+		if c.under != nil {
+			if _, err := io.Copy(io.Discard, c.under); err != nil {
+				return n, damaged(err)
+			}
 		}
 		return n, io.EOF
 	}
@@ -210,8 +230,11 @@ func countDirectory(src Source, limit int) (int, error) {
 	dirSize := int64(binary.LittleEndian.Uint32(end[12:]))
 	dirOff := int64(binary.LittleEndian.Uint32(end[16:]))
 	dirEnd := size - tail + int64(at) // where the end record starts
+	n := 0
 	// A zip64 archive puts its own end record (and a locator to it) in
-	// front, with the real size and offset.
+	// front, with the real size and offset. archive/zip follows it only
+	// when the ordinary record is full, so what that one names is counted
+	// too; and it sets memory aside for as many records as are named.
 	if dirEnd >= 20 {
 		var loc [20]byte
 		if _, err := src.ReadAt(loc[:], dirEnd-20); err == nil && binary.LittleEndian.Uint32(loc[:]) == 0x07064b50 {
@@ -219,6 +242,10 @@ func countDirectory(src Source, limit int) (int, error) {
 			var rec [56]byte
 			if off >= 0 && off <= size-56 {
 				if _, err := src.ReadAt(rec[:], off); err == nil && binary.LittleEndian.Uint32(rec[:]) == 0x06064b50 {
+					if binary.LittleEndian.Uint64(rec[32:]) > uint64(limit) {
+						return limit + 1, nil
+					}
+					n = countAt(src, dirOff, dirSize, dirEnd, limit)
 					dirSize = int64(binary.LittleEndian.Uint64(rec[40:]))
 					dirOff = int64(binary.LittleEndian.Uint64(rec[48:]))
 					dirEnd = off
@@ -226,11 +253,17 @@ func countDirectory(src Source, limit int) (int, error) {
 			}
 		}
 	}
+	return max(n, countAt(src, dirOff, dirSize, dirEnd, limit)), nil
+}
+
+// countAt counts the records of a directory of dirSize bytes that an end
+// record at dirEnd says is at dirOff, from both places that can mean.
+func countAt(src Source, dirOff, dirSize, dirEnd int64, limit int) int {
 	n := countFrom(src, dirOff, limit)
 	if alt := dirEnd - dirSize; alt != dirOff {
 		n = max(n, countFrom(src, alt, limit))
 	}
-	return n, nil
+	return n
 }
 
 // countFrom counts directory records from pos while their signature

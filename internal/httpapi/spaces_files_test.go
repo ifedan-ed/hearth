@@ -171,6 +171,8 @@ func TestAdminSpaces(t *testing.T) {
 	if r := w.member.putBytes("/Crew/big.txt", []byte("more than ten bytes")); r.status != 507 {
 		t.Fatalf("a write over the library's quota: %d %s", r.status, r.raw)
 	}
+	// On the space's own page too.
+	must(t, w.member.do("PUT", w.base+"/libraries/"+libID+"/content?path=/big.txt", []byte("more than ten bytes")), 507)
 	if got := list()["libraries"].([]any)[0].(map[string]any)["quota"]; got != float64(10) {
 		t.Fatalf("quota listed %v", got)
 	}

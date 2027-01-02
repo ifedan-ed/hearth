@@ -6,9 +6,11 @@
 //   versions in between skipped.
 // - A compile that runs past TIME_LIMIT (an endless loop) stops the
 //   worker; one whose compiler memory passes MEMORY_LIMIT (a huge
-//   allocation) does too. Either is reported, and the next change starts
-//   a fresh worker. A visitor of a shared document is bounded the same
-//   way: their browser does the work, and nothing runs on the server.
+//   allocation) does too. The limit counts from when the
+//   compiler is ready: on a slow line its download alone takes longer.
+//   Either is reported, and the next change starts a fresh worker. A
+//   visitor of a shared document is bounded the same way: their browser
+//   does the work, and nothing runs on the server.
 import workerUrl from './compiler.worker.ts?worker&url'
 import type { FileSource } from './access'
 import type { Diagnostic, Modules, Page, Request, Response, Run } from './protocol'
@@ -46,6 +48,9 @@ type Waiting = { resolve: (r: Response) => void; reject: (e: Error) => void }
 // for the compiler's 28 MB on the test machine, 2026-12-05).
 let compiled: Modules | undefined
 
+// What a request ends with when its worker was stopped or closed.
+const ended = new Error('closed')
+
 export class Previewer {
   private worker: Worker | null = null
   private seq = 0
@@ -55,6 +60,9 @@ export class Previewer {
   private pages: Page[] = []
   private version = 0
   private stopped = false
+  private closed = false
+  // ready: the worker has the compiler and the fonts.
+  private ready: Promise<void> = Promise.resolve()
 
   constructor(private main: string, private source: FileSource, private onCompiled: (c: Compiled) => void) {}
 
@@ -86,10 +94,16 @@ export class Previewer {
     }
   }
 
+  // close ends it for good: nothing starts a worker again.
   close() {
+    this.closed = true
+    this.end()
+  }
+
+  private end() {
     this.worker?.terminate()
     this.worker = null
-    for (const w of this.waiting.values()) w.reject(new Error('closed'))
+    for (const w of this.waiting.values()) w.reject(ended)
     this.waiting.clear()
   }
 
@@ -100,11 +114,11 @@ export class Previewer {
       if (!p) return
       this.waiting.delete(e.data.id)
       if (e.data.ok && e.data.res) p.resolve(e.data.res)
-      else p.reject(new Error(e.data.error ?? 'The preview failed'))
+      else p.reject(new Error(e.data.error))
     }
     w.onerror = (e) => this.stop(e.message || 'The preview stopped')
     this.worker = w
-    this.call({ kind: 'source', source: this.source, modules: compiled }).then(
+    this.ready = this.call({ kind: 'source', source: this.source, modules: compiled }).then(
       (r) => { if (r.kind === 'ok' && r.modules) compiled ??= r.modules },
       // Stopped or closed before it answered: the next worker compiles.
       () => {},
@@ -112,9 +126,16 @@ export class Previewer {
     return w
   }
 
-  // call sends the worker a request (starting it when none runs), as
-  // "changed" from the citation dialog (Cite.tsx).
+  // reread has the worker read files of the folder again (one written or
+  // added meanwhile), then compiles the document's current text.
+  reread(paths: string[], text: string) {
+    const again = () => this.update(text)
+    void this.call({ kind: 'changed', paths }).then(again, again)
+  }
+
+  // call sends the worker a request (starting it when none runs).
   call(m: Request): Promise<Response> {
+    if (this.closed) return Promise.reject(ended)
     const w = this.worker ?? this.start()
     const id = ++this.seq
     return new Promise((resolve, reject) => {
@@ -128,9 +149,13 @@ export class Previewer {
     const text = this.pending
     this.pending = null
     this.busy = true
-    const timer = setTimeout(() => this.stop(`The preview stopped: the document took longer than ${TIME_LIMIT / 1000} s`), TIME_LIMIT)
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const r = await this.call({ kind: 'compile', seq: this.seq, main: this.main, text })
+      const made = this.call({ kind: 'compile', seq: this.seq, main: this.main, text })
+      // (The compile's own failure is caught below, also while waiting here.)
+      await Promise.race([this.ready, made])
+      timer = setTimeout(() => this.stop(`The preview stopped: the document took longer than ${TIME_LIMIT / 1000} s`), TIME_LIMIT)
+      const r = await made
       if (r.kind !== 'compiled') return
       if (r.ok) {
         this.pages = r.pages
@@ -138,19 +163,21 @@ export class Previewer {
       }
       this.onCompiled({ pages: this.pages, diagnostics: r.diagnostics, ms: r.ms, version: this.version })
       if (r.memory > MEMORY_LIMIT) this.stop(`The preview stopped: the document needs more than ${MEMORY_LIMIT >> 20} MB`)
-    } catch {
-      // Stopped meanwhile (stop reported it) or closed.
+    } catch (e) {
+      // Stopped meanwhile (stop reported it) or closed; anything else, the
+      // compiler did not start or broke, and that worker stays so.
+      if (e !== ended) this.stop('The preview stopped')
     } finally {
       clearTimeout(timer)
       this.busy = false
     }
-    if (this.pending !== null) void this.next()
+    void this.next()
   }
 
   // stop ends the worker (its memory with it) and says why; the next
   // change starts a new one.
   private stop(reason: string) {
-    this.close()
+    this.end()
     this.stopped = true
     this.pending = null
     this.onCompiled({ pages: this.pages, diagnostics: [], ms: 0, stopped: reason, version: this.version })

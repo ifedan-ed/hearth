@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -35,6 +36,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/kv"
 	"hearth/internal/secretbox"
 	"hearth/internal/vaultwarden"
 )
@@ -114,6 +116,9 @@ var (
 type State struct {
 	// HasVault: the person's account exists on Vaultwarden.
 	HasVault bool `json:"hasVault"`
+	// VaultDeleted: there was one, and the person deleted it in a Bitwarden
+	// app; they may set up Passwords anew.
+	VaultDeleted bool `json:"vaultDeleted"`
 	// Email: the account's sign-in name (for Bitwarden's apps, and the
 	// salt of its key derivation); for a person without a vault, the name
 	// it would get.
@@ -182,11 +187,21 @@ func (s *Service) State(ctx context.Context, p Person) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	if a == nil {
-		return s.stateOf(ctx, p, State{Email: s.emailFor(p.Username),
+	if a == nil || s.deleted(ctx, a) {
+		return s.stateOf(ctx, p, State{VaultDeleted: a != nil, Email: s.emailFor(p.Username),
 			Settings: Settings{UnlockWithSignin: true, AutoLockMinutes: 15, ClipboardSeconds: 30}})
 	}
 	return s.stateOf(ctx, p, accountState(a))
+}
+
+// deleted reports that Vaultwarden says the account is gone. One that is
+// down, slow or answers anything else has said nothing: the vault is taken
+// to be there.
+func (s *Service) deleted(ctx context.Context, a *store.PasswordAccount) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	there, err := s.d.VW.HasUser(ctx, a.VwID)
+	return err == nil && !there
 }
 
 // accountState is the stored part of a person's state.
@@ -266,10 +281,30 @@ func (s *Service) Create(ctx context.Context, p Person, ip netip.Addr, n NewVaul
 	if err := n.check(); err != nil {
 		return State{}, err
 	}
+	// One set-up at a time: a second tab's would take the account the first
+	// is making for one left half-made, and delete it.
+	busy := kv.Prefix + "pw:create:" + strconv.FormatInt(p.ID, 10)
+	if err := s.d.KV.Do(ctx, s.d.KV.B().Set().Key(busy).Value("1").Nx().Ex(time.Minute).Build()).Error(); valkey.IsValkeyNil(err) {
+		return State{}, ErrHasVault
+	} else if err != nil {
+		return State{}, err
+	}
+	defer func() { _ = s.d.KV.Do(context.WithoutCancel(ctx), s.d.KV.B().Del().Key(busy).Build()).Error() }()
 	if a, err := s.account(ctx, p.ID); err != nil {
 		return State{}, err
 	} else if a != nil {
-		return State{}, ErrHasVault
+		there, err := s.d.VW.HasUser(ctx, a.VwID)
+		if err != nil {
+			return State{}, err
+		}
+		if there {
+			return State{}, ErrHasVault
+		}
+		// The person deleted it in a Bitwarden app: they start anew.
+		s.forgetToken(ctx, p.ID)
+		if err := store.New(s.d.Pool).DeletePasswordAccount(ctx, p.ID); err != nil {
+			return State{}, err
+		}
 	}
 	email := s.emailFor(p.Username)
 	// An account left on Vaultwarden by an earlier attempt that failed

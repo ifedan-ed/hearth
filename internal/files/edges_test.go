@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -222,6 +223,74 @@ func TestExternalReplaceFailsKeepsFile(t *testing.T) {
 		t.Fatalf("move over: new %v, %v", isNew, err)
 	}
 	if got := e.read(u, "/Far/keep.txt"); got != "newer still" {
+		t.Fatalf("after the move: %q", got)
+	}
+}
+
+// omits is storage whose listings leave out the files named *.gdoc, as
+// Google Drive's leave out its documents.
+type omits struct{ storage.Backend }
+
+func (o omits) List(ctx context.Context, dir string) ([]storage.Info, error) {
+	list, err := o.Backend.List(ctx, dir)
+	return slices.DeleteFunc(list, func(i storage.Info) bool { return strings.HasSuffix(i.Name, ".gdoc") }), err
+}
+
+func (o omits) LeavesOut(ctx context.Context, dir string) (bool, error) {
+	list, err := o.Backend.List(ctx, dir)
+	return slices.ContainsFunc(list, func(i storage.Info) bool { return strings.HasSuffix(i.Name, ".gdoc") }), err
+}
+
+// TestMoveKeepsWhatIsNotListed: a folder of external storage that holds
+// something its listing leaves out is not moved away: the move is refused
+// and everything stays. Without that thing it moves.
+func TestMoveKeepsWhatIsNotListed(t *testing.T) {
+	e, dan, far := farEnvOn(t, func(b storage.Backend) storage.Backend { return omits{b} })
+	if _, err := e.svc.Mkdir(e.ctx, dan, "/Far/Trip"); err != nil {
+		t.Fatal(err)
+	}
+	e.write(dan, "/Far/Trip/ticket.pdf", "ticket")
+	doc := filepath.Join(far, "Trip", "plan.gdoc")
+	if err := os.WriteFile(doc, []byte("plan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.Move(e.ctx, dan, "/Far/Trip", "/Trip", false, nil); !is(err, files.ErrLeavesOut) {
+		t.Errorf("a move that would leave something behind: %v", err)
+	}
+	if b, err := os.ReadFile(doc); err != nil || string(b) != "plan" {
+		t.Fatalf("what the listing leaves out: %q %v", b, err)
+	}
+	if got := e.read(dan, "/Far/Trip/ticket.pdf"); got != "ticket" {
+		t.Fatalf("the rest of the folder: %q", got)
+	}
+	if _, err := e.svc.Stat(e.ctx, dan, "/Trip"); !is(err, files.ErrNotFound) {
+		t.Fatalf("something was made at the target: %v", err)
+	}
+	// Nor does a device delete it, or another folder take its place.
+	if _, err := e.svc.DeleteEntry(e.ctx, dan, "/Far/Trip", files.DeleteOptions{KeepUnlisted: true}); !is(err, files.ErrLeavesOut) {
+		t.Errorf("a device's delete: %v", err)
+	}
+	for _, p := range []string{"/Home", "/Far/Other"} {
+		if _, err := e.svc.Mkdir(e.ctx, dan, p); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.svc.Copy(e.ctx, dan, p, "/Far/Trip", true, nil); !is(err, files.ErrLeavesOut) {
+			t.Errorf("a copy of %s over it: %v", p, err)
+		}
+		if _, _, err := e.svc.Move(e.ctx, dan, p, "/Far/Trip", true, nil); !is(err, files.ErrLeavesOut) {
+			t.Errorf("a move of %s over it: %v", p, err)
+		}
+	}
+	if got := onDisk(t, far) + ": " + onDisk(t, filepath.Join(far, "Trip")); got != "Other Trip: plan.gdoc ticket.pdf" {
+		t.Fatalf("after the refusals: %s", got)
+	}
+	if err := os.Remove(doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.Move(e.ctx, dan, "/Far/Trip", "/Trip", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.read(dan, "/Trip/ticket.pdf"); got != "ticket" {
 		t.Fatalf("after the move: %q", got)
 	}
 }

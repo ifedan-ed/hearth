@@ -74,27 +74,35 @@ type Recipients = { people: Recipient[] | null; groups: Recipient[] | null; team
 // ShareDialog shares a collection (owner only), read-only or writable.
 export function ShareDialog({ coll, onClose }: { coll: Collection | null; onClose: () => void }) {
   const [shares, setShares] = useState<CollectionShare[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Recipients | null>(null)
   const act = useAction(async (f: () => Promise<void>) => f())
   useEffect(() => {
     setShares(null)
+    setError(null)
     setQ('')
     setFound(null)
-    if (coll) void api<{ shares: CollectionShare[] | null }>('GET', `/pim/collections/${coll.id}/shares`).then((r) => setShares(r.shares ?? []), () => setShares([]))
+    if (!coll) return
+    let live = true
+    api<{ shares: CollectionShare[] | null }>('GET', `/pim/collections/${coll.id}/shares`).then((r) => { if (live) setShares(r.shares ?? []) }, (e: unknown) => { if (live) setError(e) })
+    return () => { live = false }
   }, [coll])
   useEffect(() => {
     if (!coll || q.trim().length < 1) {
       setFound(null)
       return
     }
+    let live = true
     const t = setTimeout(() => {
-      void api<Recipients>('GET', '/shares/recipients?q=' + encodeURIComponent(q.trim())).then(setFound, () => setFound(null))
+      api<Recipients>('GET', '/shares/recipients?q=' + encodeURIComponent(q.trim())).then((r) => { if (live) setFound(r) }, () => { if (live) setFound(null) })
     }, 200)
-    return () => clearTimeout(t)
+    return () => { live = false; clearTimeout(t) }
   }, [q, coll])
   if (!coll) return <Dialog open={false} title="" onClose={onClose}>{null}</Dialog>
   const add = (type: 'user' | 'group' | 'team', r: Recipient) => act.run(async () => {
+    // Shared with them already: what they may do stays.
+    if (shares?.some((x) => x.type === type && x.withId === r.id)) return setQ('')
     const sh = await api<CollectionShare>('POST', `/pim/collections/${coll.id}/shares`, { type, withId: r.id, writable: false })
     setShares((xs) => [...(xs ?? []).filter((x) => x.id !== sh.id), sh])
     setQ('')
@@ -130,7 +138,7 @@ export function ShareDialog({ coll, onClose }: { coll: Collection | null; onClos
             ))}
           </div>
         )}
-        {shares === null ? <Loading /> : shares.length === 0 ? <p className="muted">Not shared with anyone</p> : (
+        {shares === null ? (error ? <ErrorText error={error} /> : <Loading />) : shares.length === 0 ? <p className="muted">Not shared with anyone</p> : (
           <ul className="share-list">
             {shares.map((sh) => (
               <li key={sh.id}>

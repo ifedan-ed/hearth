@@ -16,6 +16,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"hearth/internal/notes/convert"
+	"hearth/internal/notes/doc"
 )
 
 // Evernote reads an Evernote export (.enex): one notebook's notes, each
@@ -70,11 +71,12 @@ func Evernote(r io.Reader, notebook string, sink Sink) error {
 }
 
 type enexNote struct {
-	Title     string `xml:"title"`
-	Content   string `xml:"content"`
-	Created   string `xml:"created"`
-	Updated   string `xml:"updated"`
-	SourceURL string `xml:"note-attributes>source-url"`
+	Title     string   `xml:"title"`
+	Content   string   `xml:"content"`
+	Created   string   `xml:"created"`
+	Updated   string   `xml:"updated"`
+	SourceURL string   `xml:"note-attributes>source-url"`
+	Tags      []string `xml:"tag"`
 	Resources []struct {
 		Data struct {
 			Encoding string `xml:"encoding,attr"`
@@ -90,7 +92,10 @@ var objIDRe = regexp.MustCompile(`objID="([0-9a-fA-F]{32})"`)
 
 func (n enexNote) page(notebook string) (Page, error) {
 	p := Page{ID: newID(), Notebook: notebook, Section: General, Title: cleanTitle(n.Title, "Untitled"), Source: n.SourceURL,
-		Created: enexTime(n.Created), Files: map[string]File{}}
+		Created: enexTime(n.Created), Files: map[string]File{}, Extra: doc.TagLines(n.Tags)}
+	if len(n.Content) > MaxPage {
+		return p.tooLarge(), nil
+	}
 	// Resources by the MD5 of their content, which en-media names.
 	byHash := map[string]File{}
 	mimes := map[string]string{}

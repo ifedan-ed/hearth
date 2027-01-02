@@ -55,6 +55,8 @@ type pdfSaveInput struct {
 	// Letters: a text box or field holds letters the PDF standard fonts
 	// lack; the server draws them (pdfops Save).
 	Letters bool `query:"letters" doc:"What was typed has letters past Western European ones: draw them with embedded fonts"`
+	// Check: the page asks the person first when a signature would be lost.
+	Check bool `query:"check" doc:"Refuse with breaks_signatures when the change makes a signature invalid"`
 	streamBody
 }
 
@@ -299,7 +301,7 @@ func (s *Server) registerPDF() {
 		})
 	register(s, op("pdf-save", http.MethodPut, "/pdf/{id}/content", "Save the PDF the browser wrote (comments, drawings, form values) as a new version"), Browser,
 		func(ctx context.Context, in *pdfSaveInput) (*pdfDocOutput, error) {
-			d, err := t.Save(ctx, fuser(principal(ctx)), in.FileID, in.ETag, in.Append, in.Letters, in.body)
+			d, err := t.Save(ctx, fuser(principal(ctx)), in.FileID, in.ETag, in.Append, in.Letters, in.Check, in.body)
 			return &pdfDocOutput{Body: d}, err
 		})
 	register(s, op("pdf-copy", http.MethodPost, "/pdf/{id}/copy", "Copy the PDF as it was loaded to a new file next to it, to go on in"), Browser,
@@ -307,7 +309,11 @@ func (s *Server) registerPDF() {
 			d, err := t.Copy(ctx, fuser(principal(ctx)), in.FileID, in.Body.ETag)
 			return &pdfDocOutput{Body: d}, err
 		})
-	register(s, op("pdf-edit", http.MethodPost, "/pdf/{id}/edit", "Change pages, text, pictures or form fields, as one new version"), Browser,
+	// A signature or initials placed on many pages are a picture (1 MB at
+	// most) in each of the edit's steps.
+	edit := op("pdf-edit", http.MethodPost, "/pdf/{id}/edit", "Change pages, text, pictures or form fields, as one new version")
+	edit.MaxBodyBytes = 32 << 20
+	register(s, edit, Browser,
 		func(ctx context.Context, in *pdfEditInput) (*pdfDocOutput, error) {
 			d, err := t.Edit(ctx, fuser(principal(ctx)), in.FileID, in.Body.ETag, in.Body.Ops, in.Body.BreakSignatures)
 			return &pdfDocOutput{Body: d}, err
@@ -442,7 +448,9 @@ func (s *Server) registerPDF() {
 			c, err := t.Compare(ctx, fuser(principal(ctx)), in.FileID, in.Body.Other, in.Body.Version)
 			return &pdfCompareOutput{Body: c}, err
 		})
-	register(s, op("pdf-new", http.MethodPost, "/pdf/new", "Make a new PDF: blank, from text or from pictures"), Browser,
+	made := op("pdf-new", http.MethodPost, "/pdf/new", "Make a new PDF: blank, from text or from pictures")
+	made.MaxBodyBytes = 6 << 20 // A million characters, of up to four bytes each.
+	register(s, made, Browser,
 		func(ctx context.Context, in *pdfNewInput) (*pdfNodeOutput, error) {
 			n, err := t.Create(ctx, fuser(principal(ctx)), in.Body)
 			return s.pdfNode(ctx, n, err)

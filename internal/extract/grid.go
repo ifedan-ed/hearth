@@ -49,7 +49,9 @@ func Grids(name string, data []byte) ([]Grid, error) {
 }
 
 // put sets a cell, growing the grid to hold it by as many cells as left
-// still allows.
+// still allows (a row added counts as one too: a value at the foot of an
+// empty sheet makes all the rows above it). Once it does not fit, left is
+// 0: the caller reads no further.
 func put(rows [][]string, r, c int, v string, left *int) [][]string {
 	if r < 0 || c < 0 || r >= maxGridRows || c >= maxGridCols || v == "" {
 		return rows
@@ -58,8 +60,9 @@ func put(rows [][]string, r, c int, v string, left *int) [][]string {
 	if r < len(rows) {
 		have = len(rows[r])
 	}
-	if more := c + 1 - have; more > 0 {
+	if more := max(c+1-have, 0) + max(r+1-len(rows), 0); more > 0 {
 		if more > *left {
+			*left = 0
 			return rows
 		}
 		*left -= more
@@ -103,7 +106,7 @@ func cellRef(row, col int) string {
 // the sheets in workbook order, each cell with its reference), each cell
 // put at its reference.
 func xlsxGrids(data []byte) ([]Grid, error) {
-	sheets, err := Workbook(data)
+	sheets, err := workbook(data, open)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +117,9 @@ func xlsxGrids(data []byte) ([]Grid, error) {
 		for _, c := range sh.Cells {
 			if r, col, ok := cellPlace(c.Ref); ok {
 				g.Rows = put(g.Rows, r, col, c.Value, &left)
+			}
+			if left == 0 {
+				return append(out, g), nil
 			}
 		}
 		out = append(out, g)
@@ -146,6 +152,7 @@ func odsGrids(data []byte) ([]Grid, error) {
 	row, col, rowRepeat, cellRepeat := 0, 0, 1, 1
 	var text strings.Builder
 	value, inCell, paras := "", false, 0
+	note := 0 // inside a cell's comment, which is not its text
 	attr := func(t xml.StartElement, name string) string {
 		for _, a := range t.Attr {
 			if a.Name.Local == name {
@@ -183,7 +190,12 @@ func odsGrids(data []byte) ([]Grid, error) {
 					// Dates and times: their ISO form.
 					value = attr(t, "date-value") + attr(t, "time-value")
 				}
+			case "annotation":
+				note++
 			case "p":
+				if note > 0 {
+					break
+				}
 				if inCell && paras > 0 {
 					text.WriteByte('\n')
 				}
@@ -201,17 +213,22 @@ func odsGrids(data []byte) ([]Grid, error) {
 					for k := 0; k < cellRepeat && col+k < maxGridCols; k++ {
 						for r := 0; r < rowRepeat && row+r < maxGridRows; r++ {
 							cur.Rows = put(cur.Rows, row+r, col+k, v, &left)
+							if left == 0 {
+								return out, nil
+							}
 						}
 					}
 				}
 				col += cellRepeat
+			case "annotation":
+				note--
 			case "table-row":
 				row += rowRepeat
 			case "table":
 				cur = nil
 			}
 		case xml.CharData:
-			if inCell {
+			if inCell && note == 0 {
 				text.Write(t)
 			}
 		}

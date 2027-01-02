@@ -852,6 +852,9 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       if (!d) return
       if (runsInto(d.ink, e.block.ink, (blocks.get(e.page) ?? []).filter((b) => b.index !== e.block.index)).length === 0) { best = { size: mid, draft: d }; lo = mid } else hi = mid
     }
+    // Typed in meanwhile: what was measured is not this text.
+    const now = editRef.current
+    if (!now || now.block !== e.block || now.text !== e.text || now.styles !== e.styles) return
     if (!best) { setNotice('nofit'); return }
     const sized = { ...e, size: Math.round(best.size * 100) / 100 }
     setEdit({ ...sized, draft: best.draft, laid: layKey({ ...sized, size: best.size }) })

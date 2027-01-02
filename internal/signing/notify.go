@@ -11,8 +11,12 @@ package signing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
 	"hearth/internal/jobs"
@@ -61,14 +65,27 @@ func (s *Service) tellSigner(ctx context.Context, requestID int64, sg store.Sign
 			"completed": "Signed by everyone: " + r.Name, "declined": "Declined: " + r.Name,
 			"cancelled": "Cancelled: " + r.Name, "expired": "Expired: " + r.Name,
 		}[what]
-		if announce, err := s.d.Notes.Notify(ctx, nil, *sg.UserID, "signing", subject, "/sign/"+s.linkToken(sg.ID)); err == nil {
-			announce()
+		link := "/sign/" + s.linkToken(sg.ID)
+		// The closing work, tried again, tells nobody twice.
+		told := false
+		if what == "completed" {
+			told, _ = s.q.NotificationGiven(ctx, store.NotificationGivenParams{UserID: *sg.UserID, Subject: subject, LinkEnd: link})
+		}
+		if !told {
+			if announce, err := s.d.Notes.Notify(ctx, nil, *sg.UserID, "signing", subject, link); err == nil {
+				announce()
+			}
 		}
 	}
 	if sg.Email == "" || s.d.Mailer == nil || !s.d.Mailer.Enabled() || s.d.Jobs == nil {
 		return
 	}
-	if _, err := s.d.Jobs.Enqueue(ctx, jobMail, "", mailJob{Signer: sg.ID, What: what}, time.Now()); err != nil {
+	key := ""
+	if what == "completed" {
+		// The closing work, tried again, sends no second one while this waits.
+		key = "completed-" + strconv.FormatInt(sg.ID, 10)
+	}
+	if _, err := s.d.Jobs.Enqueue(ctx, jobMail, key, mailJob{Signer: sg.ID, What: what}, time.Now()); err != nil {
 		s.d.Log.WarnContext(ctx, "signing: mail not queued", "err", err)
 	}
 }
@@ -138,7 +155,7 @@ func (s *Service) sendMail(ctx context.Context, j mailJob) error {
 	if err != nil {
 		return err
 	}
-	msg.Attachments = files
+	msg.Attachments = append(files, msg.Attachments...) // the letter has its mark
 	if err := s.d.Mailer.Send(ctx, msg); err != nil || kind != MailCompleted {
 		return err
 	}
@@ -182,7 +199,7 @@ func (s *Service) sendOwnerMail(ctx context.Context, j mailJob) error {
 	if err != nil {
 		return err
 	}
-	msg.Attachments = files
+	msg.Attachments = append(files, msg.Attachments...) // the letter has its mark
 	if err := s.d.Mailer.Send(ctx, msg); err != nil || kind != MailOwnerCompleted {
 		return err
 	}
@@ -206,9 +223,16 @@ func (s *Service) copies(ctx context.Context, id int64, name string) ([]hmail.At
 		return nil, nil
 	}
 	return []hmail.Attachment{
-		{Name: name + " (signed).pdf", Type: "application/pdf", Data: d.Doc},
-		{Name: name + " (signing certificate).pdf", Type: "application/pdf", Data: rec.Record},
+		{Name: mailedName(name, " (signed).pdf"), Type: "application/pdf", Data: d.Doc},
+		{Name: mailedName(name, " (signing certificate).pdf"), Type: "application/pdf", Data: rec.Record},
 	}, nil
+}
+
+// mailedName is a copy's name as an attachment: copyName's, without the
+// quotation mark, which Files takes and a mail's file names do not
+// (mail.Compose).
+func mailedName(request, suffix string) string {
+	return strings.ReplaceAll(copyName(request, suffix), `"`, "'")
 }
 
 // attachedNote is the line a completed mail carries about its copies.
@@ -252,7 +276,8 @@ type JobKind struct {
 }
 
 // JobKinds are the signing jobs: mail, reminders, expiry (at its time,
-// and an hourly sweep for anything a lost job missed), and the daily
+// and an hourly sweep for anything a lost job missed, which also finishes
+// what was left unfinished), and the daily
 // archive renewal and retention; and the retry of a request's closing work
 // (finish.go).
 func (s *Service) JobKinds() []JobKind {
@@ -272,7 +297,13 @@ func (s *Service) JobKinds() []JobKind {
 				return err
 			}
 			r, err := s.q.GetSignRequest(ctx, p.Request)
-			if err != nil || r.Status != "active" || r.RemindDays == 0 {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if r.Status != "active" || r.RemindDays == 0 {
 				return nil
 			}
 			// Not while the sender may not share the file; they may again
@@ -288,7 +319,7 @@ func (s *Service) JobKinds() []JobKind {
 			return nil
 		}},
 		{Name: jobExpire, Handler: func(ctx context.Context, _ json.RawMessage) error { return s.Expire(ctx) }},
-		{Name: jobSweep, Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error { return s.Expire(ctx) }},
+		{Name: jobSweep, Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error { return s.Sweep(ctx) }},
 		{Name: jobArchive, Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error { return s.RenewArchives(ctx) }},
 		{Name: jobRetention, Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error { return s.ApplyRetention(ctx) }},
 		s.finishKind(),

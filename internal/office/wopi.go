@@ -156,13 +156,19 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		"BreadcrumbBrandName":    brand,
 		"BreadcrumbFolderName":   folderName(n.Path),
 	}
-	if secure, _ := s.secureView(ctx, a); secure {
+	secure, _, err := s.secureView(ctx, a)
+	if err != nil {
+		return Reply{}, err
+	}
+	if secure {
 		// A merge's letters could not be saved.
 		info["HearthFilePostMessage"] = false
 		// Secure view: nothing leaves the editor (the watermark itself
 		// goes with the open request, open.go).
-		info["DisablePrint"], info["HidePrintOption"], info["DisableExport"], info["HideExportOption"] = true, true, true, true
 		info["DisableCopy"], info["CopyPasteRestrictions"] = true, "CurrentDocumentOnly"
+	}
+	if secure || hidesDownload(a) {
+		info["DisablePrint"], info["HidePrintOption"], info["DisableExport"], info["HideExportOption"] = true, true, true, true
 	}
 	return Reply{Status: http.StatusOK, JSON: info, Header: map[string]string{}}, nil
 }
@@ -344,12 +350,19 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 	if err != nil {
 		return Reply{}, err
 	}
-	n, _, err := s.files.Write(files.WithAuthors(ctx, who), a.User, path.Join(dir, name), in.Body, in.Size, files.WriteOptions{})
+	// A name that was free is taken only while it still is.
+	opt := files.WriteOptions{}
+	if !in.Overwrite || in.Suggested != "" {
+		opt.IfNoneMatch = "*"
+	}
+	n, _, err := s.files.Write(files.WithAuthors(ctx, who), a.User, path.Join(dir, name), in.Body, in.Size, opt)
 	switch {
 	case errors.Is(err, files.ErrQuota):
 		return reply(http.StatusInsufficientStorage), nil
 	case errors.Is(err, files.ErrLocked):
 		return conflict("", "The target is locked"), nil
+	case opt.IfNoneMatch != "" && errors.Is(err, files.ErrPrecondition):
+		return conflict("", "A file with this name was made meanwhile"), nil
 	case err != nil:
 		return Reply{}, err
 	}

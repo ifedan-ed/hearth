@@ -47,3 +47,10 @@ func TestTextOfEmptyMail(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestTextWithoutNUL(t *testing.T) {
+	got := text(mailText{Subject: "Nu\x00ll", Body: "a\x00b"})
+	if got != "Subject: Null\n\nab" {
+		t.Fatalf("got %q", got)
+	}
+}

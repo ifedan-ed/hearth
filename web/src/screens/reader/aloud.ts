@@ -14,6 +14,7 @@
 // does. A PDF's pages are read for their words alone meanwhile
 // (Pdf.tsx, textOnly), since nothing is drawn while the screen is off.
 import { useEffect, useRef, useState } from 'react'
+import { ApiError } from '../../api/client'
 import { speak } from './api'
 import { showSpeaking } from './text'
 import { speaking, whenAnotherSpeaks } from './voice'
@@ -39,6 +40,10 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
     audio: Map<number, Promise<string>>
     abort: AbortController
     ended: boolean
+    // failed is why the view could hand over no more, if it could not.
+    failed: unknown
+    // waiting: the piece at is not playing yet (its audio is fetched).
+    waiting: boolean
     // asking is the ask for more pieces under way, if any.
     asking: Promise<void> | null
     // turn counts the plays started; a play that waited on its audio
@@ -51,6 +56,17 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
   useEffect(() => {
     if (audio.current) audio.current.playbackRate = speed
   }, [speed])
+
+  // One voice at a time (voice.ts): an audiobook is put away as reading
+  // starts or resumes, and reading pauses when a book plays. Before the
+  // system's player below is set: an audiobook put away clears it.
+  const voiced = state === 'playing' || state === 'loading'
+  const voicedNow = useRef(voiced)
+  voicedNow.current = voiced
+  useEffect(() => {
+    if (voiced) speaking('aloud')
+  }, [voiced])
+  useEffect(() => whenAnotherSpeaks('aloud', () => { if (voicedNow.current) controls.current.pause() }), [])
 
   // The system's player: what is read, its state, and its buttons (play,
   // pause, the previous and next sentence, stop), set while reading.
@@ -104,9 +120,10 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
       r.asking = null
       if (next === null) r.ended = true
       else r.queue.push(...next)
-    }, () => {
+    }, (e: unknown) => {
       r.asking = null
       r.ended = true
+      r.failed = e
     })
     return r.asking
   }
@@ -116,13 +133,21 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
     if (!r) return
     const turn = ++r.turn
     const live = () => run.current === r && r.turn === turn
+    r.at = i
+    r.waiting = true
     // Out of pieces: fetch more until there are some, or the end.
     while (i >= r.queue.length && !r.ended) await more()
     if (!live()) return
-    if (i >= r.queue.length) return stop()
-    r.at = i
+    if (i >= r.queue.length) {
+      if (r.failed) setError(r.failed)
+      else if (!r.queue.length) setError(new ApiError(404, 'no_text', 'There is no text to read here'))
+      return stop()
+    }
     setState('loading')
     const seg = r.queue[i]
+    void fetchPiece(i)
+    await seg.show()
+    if (!live()) return
     const ranges = seg.ranges()
     showSpeaking(ranges)
     // Keep the piece on screen.
@@ -159,7 +184,9 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
     }
     try {
       await a.play()
-      if (live()) setState('playing')
+      if (!live()) return
+      r.waiting = false
+      setState('playing')
     } catch (e) {
       if (live()) {
         setError(e)
@@ -172,7 +199,7 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
   const start = (source: ReadSource) => {
     halt()
     setError(null)
-    run.current = { source, queue: [], at: 0, audio: new Map(), abort: new AbortController(), ended: false, asking: null, turn: 0 }
+    run.current = { source, queue: [], at: 0, audio: new Map(), abort: new AbortController(), ended: false, failed: null, waiting: false, asking: null, turn: 0 }
     void play(0)
   }
 
@@ -194,10 +221,14 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
   }
 
   const pause = () => {
+    // Audio still on its way must not start when it comes.
+    if (run.current?.waiting) run.current.turn++
     audio.current?.pause()
     setState('paused')
   }
   const resume = () => {
+    const r = run.current
+    if (r?.waiting) return void play(r.at)
     void audio.current?.play().then(() => setState('playing'))
   }
   const skip = (by: number) => {
@@ -231,16 +262,6 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
 
   // Leaving the screen stops reading.
   useEffect(() => () => stop(), [])
-
-  // One voice at a time (voice.ts): an audiobook playing pauses as
-  // reading starts or resumes, and reading pauses when a book plays.
-  const voiced = state === 'playing' || state === 'loading'
-  const voicedNow = useRef(voiced)
-  voicedNow.current = voiced
-  useEffect(() => {
-    if (voiced) speaking('aloud')
-  }, [voiced])
-  useEffect(() => whenAnotherSpeaks('aloud', () => { if (voicedNow.current) controls.current.pause() }), [])
 
   controls.current = { pause, resume, skip, stop }
 

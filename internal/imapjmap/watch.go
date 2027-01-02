@@ -18,6 +18,10 @@ const (
 	// idleFor restarts IDLE before the 30 minutes after which servers may
 	// drop an idle client (RFC 2177).
 	idleFor = 25 * time.Minute
+	// checkWithin ends a check of the server that stopped in the middle of
+	// an answer: the mailbox is locked meanwhile. Long, as the first reading
+	// of a large folder is one answer.
+	checkWithin = 15 * time.Minute
 )
 
 // Watch follows the account until ctx ends or the IDLE connection fails.
@@ -29,13 +33,15 @@ func (c *Conn) Watch(ctx context.Context, types []string, onChange func(jmap.Sta
 	if err := c.lock(ctx); err != nil {
 		return err
 	}
-	err := c.listFolders(ctx, false)
+	first, done := context.WithTimeout(ctx, checkWithin)
+	err := c.listFolders(first, false)
 	var inbox *folder
 	if err == nil {
 		if inbox = c.acct.folderByRole("inbox"); inbox != nil {
-			err = c.ensure(ctx, inbox)
+			err = c.ensure(first, inbox)
 		}
 	}
+	done()
 	c.unlock()
 	if err != nil {
 		return err
@@ -77,12 +83,14 @@ func (c *Conn) Watch(ctx context.Context, types []string, onChange func(jmap.Sta
 		if err = c.lock(ctx); err != nil {
 			return
 		}
+		in, done := context.WithTimeout(ctx, checkWithin)
 		if all {
-			err = c.refreshLoaded(ctx)
+			err = c.refreshLoaded(in)
 		} else {
 			inbox.dirty = true
-			err = c.ensure(ctx, inbox)
+			err = c.ensure(in, inbox)
 		}
+		done()
 		now := c.currentStates()
 		c.unlock()
 		if err == nil && now != last {

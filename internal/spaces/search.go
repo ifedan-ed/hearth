@@ -2,6 +2,7 @@ package spaces
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 
@@ -43,15 +44,17 @@ func (s *Service) Search(ctx context.Context, actor Actor, spaceID int64, text s
 
 	// Pages: editors search the latest words, readers the published ones.
 	for _, editor := range []bool{true, false} {
-		rows, err := q.SearchPages(ctx, store.SearchPagesParams{SpaceID: spaceID, Editor: editor, Q: like})
+		scopes := []int64{}
+		for id, lv := range a.levels {
+			if lv >= acl.Read && editor == (lv >= acl.Edit) {
+				scopes = append(scopes, id)
+			}
+		}
+		rows, err := q.SearchPages(ctx, store.SearchPagesParams{SpaceID: spaceID, SpaceScope: a.space.ScopeID, Scopes: scopes, Editor: editor, Q: like})
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
-			lv := a.at(r.ScopeID)
-			if (editor && lv < acl.Edit) || (!editor && (lv < acl.Read || lv >= acl.Edit || !r.HasPublished)) {
-				continue
-			}
 			title := r.Title
 			if !editor && r.PubTitle != nil {
 				title = *r.PubTitle
@@ -69,8 +72,11 @@ func (s *Service) Search(ctx context.Context, actor Actor, spaceID int64, text s
 	}
 	for _, l := range lists {
 		page, err := s.Items(ctx, actor, spaceID, l.ID, ItemQuery{Q: text, Limit: 10, Filters: []cols.Filter{}, Sort: []cols.Sort{}})
-		if err != nil {
+		if errors.Is(err, fault.NotFound) || errors.Is(err, fault.Forbidden) {
 			continue // not readable
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, it := range page.Items {
 			out = append(out, SpaceHit{Kind: "item", Title: titleOf(it.Data, l.Title), Where: l.Title,

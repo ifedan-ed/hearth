@@ -17,8 +17,8 @@ import (
 
 // discoveryTTL is how long a discovery document is trusted before it is
 // read again (WOPI suggests twelve to twenty-four hours). It is also read
-// again when the settings change, and (at most once a minute) when a
-// request's proof does not verify: the engine may have new keys.
+// again when the engine's addresses change, and (at most once a minute)
+// when a request's proof does not verify: the engine may have new keys.
 const discoveryTTL = 12 * time.Hour
 
 // refetchEvery bounds the re-reads a failing proof may cause.
@@ -69,9 +69,12 @@ func (s *Service) kept() *discovered {
 	return s.disc
 }
 
-// discovery is the engine's discovery, read now if not kept or too old.
+// discovery is the engine's discovery, read now if not kept, too old, or
+// read at other addresses than the settings have (another process may have
+// saved them).
 func (s *Service) discovery(ctx context.Context, set OfficeSettings) (*discovered, error) {
-	if d := s.kept(); d != nil && s.now().Sub(d.at) < discoveryTTL {
+	if d := s.kept(); d != nil && s.now().Sub(d.at) < discoveryTTL &&
+		d.public == set.HearthOffice.URL && d.internal == set.HearthOffice.InternalURL {
 		return d, nil
 	}
 	return s.readDiscovery(ctx, set)

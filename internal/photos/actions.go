@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"hearth/internal/db/store"
@@ -203,37 +205,52 @@ func (s *Service) Delete(ctx context.Context, u files.User, ids []int64) (int, e
 	if err != nil {
 		return 0, err
 	}
-	sel := make([]int64, len(nodes))
-	for i, n := range nodes {
-		sel[i] = n.ID
-	}
-	all, err := s.files.ByIDs(ctx, u, s.withFamily(ctx, sel))
-	if err != nil {
-		return 0, err
+	gone := map[int64]bool{}
+	remove := func(n files.Node) error {
+		if gone[n.ID] {
+			return nil
+		}
+		err := s.files.Delete(ctx, u, n.Path, nil)
+		// Not theirs to delete (a read-only share), locked, or gone
+		// meanwhile: left, and not counted.
+		if errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) || errors.Is(err, files.ErrLocked) {
+			return nil
+		}
+		gone[n.ID] = err == nil
+		return err
 	}
 	done := 0
-	var gone []int64
-	for _, n := range all {
-		if err := s.files.Delete(ctx, u, n.Path, nil); err != nil {
-			// Not theirs to delete (a read-only share), locked, or gone
-			// meanwhile: left, and not counted.
-			if errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) || errors.Is(err, files.ErrLocked) {
-				continue
-			}
+	for _, n := range nodes {
+		pair := s.withFamily(ctx, []int64{n.ID})[1:]
+		if err := remove(n); err != nil {
 			return done, err
 		}
-		gone = append(gone, n.ID)
+		if !gone[n.ID] {
+			continue // its pair stays with it
+		}
 		done++
+		if len(pair) == 0 {
+			continue
+		}
+		kids, err := s.files.ByIDs(ctx, u, pair)
+		if err != nil {
+			return done, err
+		}
+		for _, k := range kids {
+			if err := remove(k); err != nil {
+				return done, err
+			}
+		}
 	}
 	// Out of every timeline now, not when the sync the change queued runs:
 	// the person's own timeline is reloaded straight after this answer.
 	// (A file in the trash is in nobody's source; the sync agrees.)
 	if len(gone) > 0 {
-		if err := store.New(s.pool).RemovePhotoItems(ctx, gone); err != nil {
+		if err := store.New(s.pool).RemovePhotoItems(ctx, slices.Collect(maps.Keys(gone))); err != nil {
 			return done, err
 		}
 	}
-	return min(done, len(sel)), nil
+	return done, nil
 }
 
 // DeletedPhoto is a deleted photo, from Files' trash.

@@ -81,7 +81,21 @@ func clientName(ua string) string {
 	return ua
 }
 
+// client is the caller's address and browser, for counting tries.
+func (h *Handler) client(r *http.Request) auth.Client {
+	ip := httpapi.ClientIP(r, h.cfg.TrustedProxies)
+	if !ip.IsValid() {
+		ip = netip.IPv4Unspecified()
+	}
+	return auth.Client{IP: ip, UserAgent: r.UserAgent()}
+}
+
 func (h *Handler) flowStart(w http.ResponseWriter, r *http.Request) {
+	if err := h.auth.BeginLoginFlow(r.Context(), h.client(r)); err != nil {
+		status, msg := h.refusal(w, r, err)
+		http.Error(w, msg, status)
+		return
+	}
 	poll, login := token(), token()
 	st := flowState{Login: login, Client: clientName(r.UserAgent())}
 	raw, _ := json.Marshal(st)
@@ -220,11 +234,7 @@ func (h *Handler) flowGrant(w http.ResponseWriter, r *http.Request) {
 		// The password, here and now: a recent confirmation elsewhere
 		// does not stand for it (see the top of this file). Counted as
 		// every password try is.
-		ip := httpapi.ClientIP(r, h.cfg.TrustedProxies)
-		if !ip.IsValid() {
-			ip = netip.IPv4Unspecified()
-		}
-		if err := h.auth.ConfirmPassword(r.Context(), auth.Client{IP: ip, UserAgent: r.UserAgent()}, sess, r.FormValue("password")); err != nil {
+		if err := h.auth.ConfirmPassword(r.Context(), h.client(r), sess, r.FormValue("password")); err != nil {
 			view.Error = "Wrong password"
 			h.render(w, r, http.StatusOK, view)
 			return

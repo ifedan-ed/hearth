@@ -40,3 +40,15 @@ func TestBetween(t *testing.T) {
 	}
 	t.Logf("5,000 random insertions: longest key %d characters", long)
 }
+
+// A diary written every day for ten years keeps its order.
+func TestAlwaysFirst(t *testing.T) {
+	k := Between("", "")
+	for day := range 3650 {
+		next := Between("", k)
+		if next >= k || !Valid(next) {
+			t.Fatalf("day %d: a key of %d characters", day, len(next))
+		}
+		k = next
+	}
+}

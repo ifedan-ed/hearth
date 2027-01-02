@@ -330,6 +330,7 @@ test('copilot: the panel beside other apps', async ({ page, baseURL }, info) => 
 test('copilot: a chat shared by link, and the settings', async ({ page, browser, baseURL }, info) => {
   test.skip(real, 'one model run is enough with the real model')
   const name = unique(info, 'cs')
+  if (browser.browserType().name() === 'chromium') await page.context().grantPermissions(['clipboard-write'])
   await person(page, baseURL!, name)
   await openCopilot(page)
   await (await ask(page, "Find my 'report'")).firstWord()

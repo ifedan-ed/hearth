@@ -148,7 +148,8 @@ These settings control what others see of you in Talk:
 - Typing: whether others see that you are typing.
 - Require two-factor to open messages: shown when you use two-factor
   authentication. When it is on, your Talk messages open only after a
-  sign-in with your second step.
+  sign-in with your second step. Turning it off needs such a sign-in too,
+  or one through your organization.
 - Link previews: whether a link you send in a Standard chat gets a
   preview. On until you turn it off, for this browser only.
 
@@ -353,6 +354,10 @@ folder out of Hearth and leaves its files where they are.
 The storage must be reachable on the internet. For storage on your
 organisation's own network, ask an administrator to add it.
 
+Google Docs, Sheets and Slides are not shown in Files. A folder of a
+Google Drive that holds one, or two files with the same name, can be
+copied but not moved out of the Drive.
+
 > Note: Passwords and keys for external storage are stored sealed on the
 > server.
 
@@ -394,7 +399,8 @@ Each backup shows its last run. Back up now starts one as soon as the
 server's backup before it is done (backups run one at a time, taking
 turns), Check tests the target, Edit changes it, and Remove stops it
 (the copies stay where they are). Every night switches the nightly run
-off and on.
+off and on. After you connect an account again, the next run copies every
+file anew, as it may be another account.
 
 ## Time zone
 

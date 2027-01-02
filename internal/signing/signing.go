@@ -85,6 +85,8 @@ type Service struct {
 	d   Deps
 	q   *store.Queries
 	box *secretbox.Box
+	// places are what place gives out (finish.go).
+	places chan struct{}
 	// now is the clock (tests move it).
 	now func() time.Time
 	// evidence gives revocation lists to add to every document's
@@ -100,7 +102,8 @@ func New(d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{d: d, q: store.New(d.Pool), box: box, now: time.Now}, nil
+	return &Service{d: d, q: store.New(d.Pool), box: box, now: time.Now,
+		places: make(chan struct{}, max(1, d.Pool.Config().MaxConns/4))}, nil
 }
 
 // SetMailer replaces the mailer (tests record what would be sent).

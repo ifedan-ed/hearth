@@ -95,6 +95,10 @@ const (
 // (after a restart, a failure, the admin's switch turned on).
 const ocrSweepEvery = 10 * time.Minute
 
+// fewTries is how often a document that was fetched is tried when reading
+// it fails; one that cannot be fetched gets jobs.MailAttempts.
+const fewTries = 3
+
 // maxOCRPages is the most pages of one file read: a 2 000-page scan
 // would hold the lane for days, and its first pages say what it is.
 const maxOCRPages = 500
@@ -111,7 +115,7 @@ type ocrJob struct {
 // registerOCR adds the lane and its kinds (Register calls it).
 func (s *Service) registerOCR() {
 	s.Jobs.AddLane(jobs.Lane{Name: OCRLane, Width: 1, Rate: s.ocrRate})
-	s.Jobs.Register(jobs.Kind{Name: kindOCR, Lane: OCRLane, Forget: true, MaxAttempts: 3, Timeout: 15 * time.Minute,
+	s.Jobs.Register(jobs.Kind{Name: kindOCR, Lane: OCRLane, Forget: true, MaxAttempts: jobs.MailAttempts, Timeout: 15 * time.Minute,
 		Handler: s.runOCR, OnFail: s.ocrFailed})
 	s.Jobs.Register(jobs.Kind{Name: kindOCRDue, Every: ocrSweepEvery, Handler: s.ocrDue})
 }
@@ -368,9 +372,10 @@ func (s *Service) recognisePage(ctx context.Context, hash []byte, prio int) erro
 	rd, err := s.OCR.Recognise(ctx, in.ld.Name, in.ld.Doc.Mime, in.data, in.page, model)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			err = ctx.Err()
 		}
-		return err
+		// The page was there: the pages after it do not wait a day for it.
+		return jobs.AtMost(fewTries, err)
 	}
 	pages := rd.Pages
 	if in.pages > 0 {
@@ -448,7 +453,7 @@ func (s *Service) ocrInput(ctx context.Context, hash []byte, n int) (in ocrPage,
 			}
 			data, pages, err := s.Reader.PageAlone(ctx, ld.Name, ld.Doc.Mime, ld.Seek, n)
 			if err != nil {
-				return ocrPage{}, false, err
+				return ocrPage{}, false, jobs.AtMost(fewTries, err)
 			}
 			return ocrPage{ld: ld, data: data, page: 1, pages: pages}, true, nil
 		}

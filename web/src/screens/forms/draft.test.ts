@@ -2,7 +2,7 @@
 // choice as it is typed, nothing typed keeps a form from being saved, and
 // two people's changes meet without either being lost (merge, also Undo).
 import { describe, expect, it } from 'vitest'
-import { chosenAs, cleanRules, conditions, forSave, namingOf, type Draft } from './draft'
+import { chosenAs, cleanRules, conditions, forSave, namingOf, withColumns, type Draft } from './draft'
 import { merge } from './merge'
 import type { Question, Section } from './fapi'
 
@@ -21,6 +21,21 @@ describe('forSave', () => {
     expect(a.choices).toEqual(['Yes', 'No'])
     expect(a.correct).toEqual(['Yes'])
     expect(b.showIf).toEqual(only('Yes'))
+  })
+})
+
+describe('a grid’s columns', () => {
+  const grid = (rows: string[], columns: number[]) => draft([q('g', { kind: 'grid', rows, columns, choices: ['Meat'] })])
+  const of = (d: Draft) => d.body.sections[0].questions[0]
+  it('leave out the column of a row left out, and no other', () => {
+    const sent = of(forSave(grid(['Lunch', '', 'Dinner', 'lunch ', 'Supper'], [1, 2, 3, 0, 5])))
+    expect([sent.rows, sent.columns]).toEqual([['Lunch', 'Dinner', 'Supper'], [1, 3, 5]])
+  })
+  it('come back to the rows they were made for', () => {
+    // A row emptied for now keeps its own; one put in meanwhile has none yet.
+    const mine = grid(['Later', 'Breakfast', 'Lunch', '', 'Dinner'], [0, 0, 1, 2, 3])
+    const saved = grid(['Breakfast', 'Lunch', 'Dinner'], [9, 1, 3])
+    expect(withColumns(mine.body, saved.body).sections[0].questions[0].columns).toEqual([0, 9, 1, 2, 3])
   })
 })
 

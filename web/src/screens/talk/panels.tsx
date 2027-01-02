@@ -9,31 +9,36 @@ import { api, type Schemas } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
+import { Pager } from '../../ui/pager'
 import { RowMenu } from '../../ui/rowmenu'
 import { useServerOf } from '../../people/elsewhere'
 import { NoAccess } from '../../shell/noaccess'
-import { Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { Avatar, Button, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { deleteChat, leaveChat } from './deletechat'
-import { addMembers, join, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
-import { canWrite, deliver, inOrder, refresh, sealGen, state, type Room } from './store'
+import { addMembers, join, noteToSelf, reread, setAbout, setAccess, setPicture, startConversation } from './members'
+import { canWrite, deliver, inOrder, sealGen, state, type Room } from './store'
 import { call } from './crypt'
 import { RoomAvatar, roomName, type MakingWhat } from './Talk'
 import '../../ui/shared.css'
 import './panels.css'
+
+// MEMBERS is how many members Chat details draws at once.
+const MEMBERS = 500
 
 // startChat opens (or finds) a direct room or makes a group (here, with
 // the dialogs that do it: the chat's first use stays small).
 // standard: the room's kind as chosen (undefined: the kind's default).
 async function startChat(kind: 'direct' | 'group', members: number[], name = '', standard?: boolean) {
   const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name, ...(standard === undefined ? {} : { standard }) })
-  await refresh()
+  await reread()
   return r.id
 }
 
 // startFar starts a chat with somebody of another server.
 async function startFar(address: string, encrypted: boolean) {
   const r = await api<{ id: number }>('POST', '/talk/far', { address, encrypted })
-  await refresh()
+  await reread()
   return r.id
 }
 
@@ -41,7 +46,7 @@ async function startFar(address: string, encrypted: boolean) {
 // making the room's next key first when a message would. Here, with the
 // controls that send one (the Copilot's switch, how long messages stay),
 // not in the store: the chat's first use stays small.
-export async function sendNotice(id: number, payload: Record<string, unknown>) {
+export async function sendNotice(id: number, payload: Record<string, unknown>, again?: null) {
   // After the room's messages written before it (inOrder).
   await inOrder(id, async () => {
     const room = state.rooms.find((r) => r.id === id)
@@ -50,7 +55,7 @@ export async function sendNotice(id: number, payload: Record<string, unknown>) {
     const generation = canWrite(room) ? undefined : await (await import('./generation')).makeGeneration(id, gen)
     const sealed = await call('seal', { room: id, gen, kind: 5, ref: 0, payload: { v: 1, ...payload } })
     await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-    await deliver(id, sealed.client, sealed.body, generation, 0, undefined, () => void sendNotice(id, payload))
+    await deliver(id, sealed.client, sealed.body, generation, 0, undefined, again === null ? again : () => void sendNotice(id, payload, null).catch((e: Error) => toast(e.message)))
   })
 }
 
@@ -60,7 +65,7 @@ export async function sendNotice(id: number, payload: Record<string, unknown>) {
 export async function setMuted(id: number, on: boolean) {
   try {
     await api('PUT', `/talk/rooms/${id}/mute`, { on })
-    await refresh()
+    await reread()
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Not saved')
   }
@@ -73,7 +78,7 @@ export async function setMuted(id: number, on: boolean) {
 export async function hide(id: number, away = true) {
   try {
     await api('PUT', `/talk/rooms/${id}/hide`)
-    await refresh()
+    await reread()
     if (away) navigate('/talk')
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Not hidden')
@@ -194,22 +199,30 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
     await setCopilot(room.id, on)
   })
   const [d, setD] = useState<Schemas['TalkDetails'] | null>(null)
+  const [failed, setFailed] = useState<unknown>(null)
+  const [page, setPage] = useState(1)
   const [adding, setAdding] = useState(false)
   const [out, setOut] = useState<{ user: number; name: string } | null>(null)
-  const [name, setName] = useState(room.name)
-  const [description, setDescription] = useState(room.description ?? '')
+  // Until changed here, each is what the chat has now: someone else may
+  // change it meanwhile, and only what was changed here is saved.
+  const [newName, setName] = useState<string | null>(null)
+  const [newDescription, setDescription] = useState<string | null>(null)
+  const name = newName ?? room.name
+  const description = newDescription ?? room.description ?? ''
   const owner = room.role === 'owner'
   // A group of another server is looked after there.
   const mayRemove = owner && room.kind === 'group' && !room.elsewhere
   useEffect(() => {
     let live = true
-    void api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room.id}`).then((x) => live && setD(x))
+    void api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room.id}`).then((x) => live && setD(x), (e) => live && setFailed(e))
     return () => {
       live = false
     }
   }, [room.id, room.members])
   const doAbout = useAction(async () => {
     await setAbout(room.id, name, description)
+    setName(null)
+    setDescription(null)
     toast('Saved')
   })
   const doPicture = useAction(async (f: File | null) => {
@@ -274,9 +287,10 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
         <ErrorText error={doCopilot.error} />
         <Suspense fallback={<div className="talk-details-row" />}><Expiry room={room} /></Suspense>
         <h2 className="talk-details-h">Members</h2>
-        {d === null ? <Loading /> : (
+        {d === null ? failed ? <ErrorText error={failed} /> : <Loading /> : (
+          <>
           <ul className="talk-members">
-            {d.members.map((x) => (
+            {d.members.slice((page - 1) * MEMBERS, page * MEMBERS).map((x) => (
               <li key={x.user}>
                 <Avatar name={x.displayName || x.username} size={32} />
                 <span className="talk-member-name">{x.displayName || x.username}{x.user === me && ' (you)'}</span>
@@ -296,6 +310,8 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
               </li>
             ))}
           </ul>
+          <Pager page={page} size={MEMBERS} shown={d.members.slice((page - 1) * MEMBERS, page * MEMBERS).length} total={d.members.length} onPage={setPage} />
+          </>
         )}
         <Suspense fallback={<Loading />}><MediaSections room={room.id} /></Suspense>
         {mayRemove && <Suspense fallback={null}><Bans room={room} /></Suspense>}
@@ -408,10 +424,11 @@ function usePreview(f: File | null): string {
 function Browse({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('')
   const [rooms, setRooms] = useState<OpenRoom[] | null>(null)
+  const [failed, setFailed] = useState<unknown>(null)
   useEffect(() => {
     let live = true
     const h = setTimeout(() => {
-      void api<{ rooms: OpenRoom[] }>('GET', `/talk/open?q=${encodeURIComponent(q.trim())}`).then((r) => live && setRooms(r.rooms)).catch(() => live && setRooms([]))
+      void api<{ rooms: OpenRoom[] }>('GET', `/talk/open?q=${encodeURIComponent(q.trim())}`).then((r) => live && (setRooms(r.rooms), setFailed(null)), (e) => live && setFailed(e))
     }, q ? 150 : 0)
     return () => {
       live = false
@@ -430,7 +447,7 @@ function Browse({ onClose }: { onClose: () => void }) {
           <Icon name="search" size={18} />
           <input type="search" autoFocus placeholder="Find conversations" aria-label="Find conversations" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        {rooms === null ? <Loading /> : rooms.length === 0 ? <Empty icon="chat" text={q ? 'No conversation matches' : 'No open conversations'} /> : (
+        {failed ? <ErrorText error={failed} /> : rooms === null ? <Loading /> : rooms.length === 0 ? <Empty icon="chat" text={q ? 'No conversation matches' : 'No open conversations'} /> : (
           <ul className="talk-open-list" aria-label="Open conversations">
             {rooms.map((r) => (
               <li key={r.id}>
@@ -647,7 +664,7 @@ function PeoplePicker({ open, title, action, named, far: others = named, exclude
 export async function setFavourite(id: number, on: boolean) {
   try {
     await api('PUT', `/talk/rooms/${id}/favourite`, { on })
-    await refresh()
+    await reread()
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Not saved')
   }

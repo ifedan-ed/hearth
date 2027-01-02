@@ -39,20 +39,26 @@ type Props = {
   // reading: read aloud is on (a tap reads from there instead of turning
   // the page).
   reading?: boolean
+  // look: the text's size, spacing, typeface and margins; the place is
+  // held as it changes.
+  look?: string
   // onJump: a link inside the book is about to move the view, so the
   // screen keeps the place for Back.
   onJump?: () => void
 }
 
-export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition, onTap, onJump, flow = 'scroll', reading }: Props) {
+export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition, onTap, onJump, flow = 'scroll', look, reading }: Props) {
   const paged = flow === 'pages'
   const id = opened.file.id
   const chapters = opened.chapters ?? []
   const weights = chapters.map((c) => c.weight)
   const start = (opened.progress.position ?? {}) as Partial<EpubPosition>
   const [chapter, setChapter] = useState(() => Math.min(Math.max(0, start.chapter ?? 0), Math.max(0, chapters.length - 1)))
-  const [html, setHtml] = useState<string | null>(null)
+  // loaded is the chapter fetched last, which may not be the one asked for.
+  const [loaded, setLoaded] = useState<{ chapter: number; html: string } | null>(null)
+  const html = loaded?.html ?? null
   const [error, setError] = useState<unknown>(null)
+  const [tries, setTries] = useState(0)
   const scroller = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLElement>(null)
   // Where to go once the chapter is drawn: a place in its text, a
@@ -73,9 +79,12 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
   const hold = useRef<number>(-1)
   const frame = useRef(0)
   const still = useRef(0)
-  // A chapter change asked for by read aloud waits for the chapter to be
-  // drawn.
+  // What to do once the chapter asked for is drawn (a place to show in it).
   const drawn = useRef<(() => void) | null>(null)
+  // on is the chapter drawn; aloudWaits is read aloud waiting for the
+  // chapter it has come to, drawn or failed.
+  const on = useRef(-1)
+  const aloudWaits = useRef<(() => void) | null>(null)
 
   // Load the chapter (and keep it: going back is instant).
   useEffect(() => {
@@ -83,16 +92,20 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     setError(null)
     const have = cache.current.get(chapter)
     if (have !== undefined) {
-      setHtml(have)
+      setLoaded({ chapter, html: have })
       return
     }
-    setHtml(null)
+    setLoaded(null)
     readerApi.chapter(id, chapter).then((c) => {
       cache.current.set(chapter, c.html)
-      if (live) setHtml(c.html)
-    }, (e) => live && setError(e))
+      if (live) setLoaded({ chapter, html: c.html })
+    }, (e) => {
+      if (!live) return
+      setError(e)
+      aloudWaits.current?.()
+    })
     return () => { live = false }
-  }, [id, chapter])
+  }, [id, chapter, tries])
 
   // Draw the chapter with its marks. Drawing again when the marks change
   // keeps the text the same, so the place on screen stays.
@@ -100,7 +113,16 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
   const markKey = mine.map((m) => `${m.id}:${m.color}:${m.style}:${m.note ? 1 : 0}`).join(',')
   useEffect(() => {
     const el = page.current
-    if (!el || html === null) return
+    // The chapter asked for is on its way, or failed: the last one's text
+    // is not its.
+    if (el && html === null) {
+      el.replaceChildren()
+      map.current = null
+      on.current = -1
+    }
+    // (A chapter just left is not drawn again with the next one's marks.)
+    if (!el || html === null || loaded?.chapter !== chapter) return
+    on.current = chapter
     const keep = { top: scroller.current?.scrollTop ?? 0, left: scroller.current?.scrollLeft ?? 0 }
     el.replaceChildren(DOMPurify.sanitize(html, CLEAN) ?? '')
     for (const m of mine) {
@@ -151,9 +173,10 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     hold.current = shownFrom(map.current, sc)
     drawn.current?.()
     drawn.current = null
+    aloudWaits.current?.()
     report()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [html, markKey])
+  }, [loaded, markKey])
 
   // shownFrom is the first character on screen: the top line, or in
   // pages the first on the page shown.
@@ -198,6 +221,7 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
       return
     }
     sc.scrollLeft = Math.round(next / w) * w
+    if (map.current) hold.current = shownFrom(map.current, sc)
   }
   const turnRef = useRef(turn)
   turnRef.current = turn
@@ -210,6 +234,8 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || t?.closest('input, textarea, select, [contenteditable], dialog')) return
+      // Space on a button presses it.
+      if (e.key === ' ' && t?.closest('button, a, [role="button"]')) return
       const d = e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey) ? 1
         : e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey) ? -1 : 0
       if (!d) return
@@ -267,6 +293,7 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
   // report tells the screen how far through the book this is, and saves it
   // a moment after scrolling stops, with the first character on screen.
   const report = () => {
+    if (on.current !== chapter) return
     const p = where()
     const percent = epubPercent(weights, p)
     onPosition(percent, chapters[p.chapter]?.title || `Part ${p.chapter + 1}`)
@@ -280,12 +307,16 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
   reportRef.current = report
 
   // Scrolling: one frame's work per frame; the place to hold is taken
-  // when it stops.
+  // when it stops; where settling the text left off (settled) the place
+  // held stays, or it would go back a little with each larger size.
+  const settled = useRef(-1)
   const onScroll = () => {
     clearTimeout(still.current)
     still.current = window.setTimeout(() => {
       const sc = scroller.current
-      if (sc && map.current) hold.current = shownFrom(map.current, sc)
+      if (!sc || (paged ? sc.scrollLeft : sc.scrollTop) === settled.current) return
+      settled.current = -1
+      if (map.current) hold.current = shownFrom(map.current, sc)
     }, 150)
     if (frame.current) return
     frame.current = requestAnimationFrame(() => {
@@ -298,25 +329,42 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     clearTimeout(still.current)
   }, [])
   // The chapter's size changes when its pictures and fonts arrive or the
-  // text size or width changes: the place held stays at the top.
+  // text size or width changes: the place held stays at the top. Pages
+  // keep their height: there it is the columns' width that tells.
+  const settle = useRef(() => {})
   useEffect(() => {
     const el = page.current
     const sc = scroller.current
     if (!el || !sc) return
-    let last = el.offsetHeight
-    const ro = new ResizeObserver(() => {
-      if (el.offsetHeight === last) return
-      last = el.offsetHeight
-      if (hold.current >= 0) showOffset(hold.current)
-    })
+    const size = () => (paged ? `${sc.clientWidth} ${sc.scrollWidth}` : '') + ` ${el.offsetHeight}`
+    let last = size()
+    const check = () => {
+      const now = size()
+      if (now === last) return
+      last = now
+      if (hold.current < 0) return
+      showOffset(hold.current)
+      settled.current = paged ? sc.scrollLeft : sc.scrollTop
+    }
+    settle.current = check
+    const ro = new ResizeObserver(check)
     ro.observe(el)
-    return () => ro.disconnect()
+    if (paged) {
+      el.addEventListener('load', check, true)
+      document.fonts?.addEventListener('loadingdone', check)
+    }
+    return () => {
+      ro.disconnect()
+      el.removeEventListener('load', check, true)
+      document.fonts?.removeEventListener('loadingdone', check)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  useEffect(() => settle.current(), [look])
 
   const go = (n: number, to?: { at?: number; offset?: number; target?: string }) => {
     if (n < 0 || n >= chapters.length) return
-    if (n !== chapter) {
+    if (n !== chapter || on.current !== n) {
       pending.current = to ?? { at: 0 }
       setChapter(n)
       return
@@ -378,13 +426,12 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     } else onTap?.({ x: e.clientX, y: e.clientY, target: t })
   }
 
-  // segmentsFrom are the pieces of the chapter drawn (chap) to read
-  // aloud: from the top, from the first one on screen, or from the
+  // segmentsFrom are the pieces to read aloud of chapter chap, whose text
+  // is under el: from the top, from the first one on screen, or from the
   // sentence holding an offset in the chapter's text.
-  const segmentsFrom = (from: 'top' | 'screen' | number, chap: number): Segment[] => {
-    const el = page.current
+  const segmentsFrom = (from: 'top' | 'screen' | number, chap: number, el: Node, show: (chap: number) => Promise<void>): Segment[] => {
     const sc = scroller.current
-    if (!el || !sc) return []
+    if (!sc) return []
     const map = new TextMap(el)
     const pieces = sentences(map.text, opened.language || 'en')
     const top = sc.getBoundingClientRect().top + 8
@@ -404,9 +451,10 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
       text: p.text,
       key: `${chap}:${p.start}`,
       ranges: () => {
-        const r = el.isConnected ? new TextMap(el).range(p.start, p.end) : null
+        const r = on.current === chap && page.current?.isConnected ? new TextMap(page.current).range(p.start, p.end) : null
         return r ? [r] : []
       },
+      show: () => show(chap),
     }))
   }
 
@@ -470,22 +518,38 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
       if (from && offset < 0) return null
       let at = chapter
       let first = true
+      // reading is the chapter reading is in: the view goes on with it
+      // when it comes to another, and stays where one turns meanwhile.
+      let reading = at
+      const show = async (chap: number) => {
+        if (chap === reading) return
+        reading = chap
+        if (on.current === chap) return
+        await new Promise<void>((done) => {
+          aloudWaits.current = () => {
+            aloudWaits.current = null
+            done()
+          }
+          pending.current = { at: 0 }
+          setChapter(chap)
+        })
+      }
       return {
         next: async () => {
           if (first) {
             first = false
-            return segmentsFrom(from ? offset : 'screen', at)
+            return page.current ? segmentsFrom(from ? offset : 'screen', at, page.current, show) : []
           }
-          // The next chapter, drawn first.
+          // The next chapter's words, the view still on this one.
           at += 1
           while (at < chapters.length && !chapters[at].linear) at += 1
           if (at >= chapters.length) return null
-          await new Promise<void>((done) => {
-            drawn.current = done
-            pending.current = { at: 0 }
-            setChapter(at)
-          })
-          return segmentsFrom('top', at)
+          let text = cache.current.get(at)
+          if (text === undefined) {
+            text = (await readerApi.chapter(id, at)).html
+            cache.current.set(at, text)
+          }
+          return segmentsFrom('top', at, DOMPurify.sanitize(text, CLEAN) ?? document.createDocumentFragment(), show)
         },
       }
     },
@@ -495,6 +559,7 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
   return (
     <div className={`reader-scroll${paged ? ' epub-pages' : ''}`} ref={scroller} onScroll={onScroll} data-flow={flow}>
       <ErrorText error={error} />
+      {!!error && <Button onClick={() => setTries(tries + 1)}>Try again</Button>}
       {html === null && !error && <Loading />}
       <article className="reader-page epub" ref={page} onClick={click} lang={opened.language || undefined} aria-label="Chapter" />
       {html !== null && paged && <PageNumber scroller={scroller} />}

@@ -2,8 +2,11 @@ package photos
 
 import (
 	"context"
+	"path"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
@@ -152,6 +155,7 @@ func (s *Service) addSource(ctx context.Context, u files.User, path, kind string
 	// storage (a photo would otherwise belong to two sources and leave with
 	// either). A source inside the new one gives way to it; the new one
 	// inside another is already shown.
+	var inside []int64
 	for _, e := range existing {
 		if e.Path == clean || e.StorageKey != key {
 			continue
@@ -160,17 +164,44 @@ func (s *Service) addSource(ctx context.Context, u files.User, path, kind string
 		case innerWithin(inner, e.Root):
 			return store.PhotoSource{}, ErrNested
 		case innerWithin(e.Root, inner):
-			if _, err := s.pool.Exec(ctx, "DELETE FROM photo_sources WHERE id = $1", e.ID); err != nil {
-				return store.PhotoSource{}, err
-			}
+			inside = append(inside, e.ID)
 		}
 	}
-	r, err := q.AddPhotoSource(ctx, store.AddPhotoSourceParams{UserID: u.ID, Path: clean, Kind: kind, StorageKey: key, Root: inner})
+	r, err := s.placeSource(ctx, store.AddPhotoSourceParams{UserID: u.ID, Path: clean, Kind: kind, StorageKey: key, Root: inner}, inside)
 	if err != nil {
 		return store.PhotoSource{}, err
 	}
 	s.Forget(u.ID)
 	return r, s.queueScan(ctx, r.ID, u.ID, jobs.PriorityNormal)
+}
+
+// placeSource adds a source in the place of those inside it: their photos
+// go over to it, with what the person marked (archived, hidden). When the
+// person's path showed another folder before, what was of that leaves the
+// timeline.
+func (s *Service) placeSource(ctx context.Context, p store.AddPhotoSourceParams, inside []int64) (store.PhotoSource, error) {
+	var r store.PhotoSource
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		if r, err = store.New(tx).AddPhotoSource(ctx, p); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE photo_items SET source_id = $1 WHERE source_id = ANY($2::bigint[])", r.ID, inside); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM photo_items i USING fs_entries e WHERE i.source_id = $1 AND e.id = i.file_id
+			AND NOT (e.storage_key = $2::text AND ($3::text = '' OR e.path = $3::text OR starts_with(e.path, $3::text || '/')))`,
+			r.ID, p.StorageKey, p.Root); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM photo_sources WHERE id = ANY($1::bigint[]) AND id <> $2", inside, r.ID); err != nil {
+			return err
+		}
+		// The photos of a source that was missing may show again.
+		_, err = tx.Exec(ctx, "UPDATE photo_libraries SET version = version + 1 WHERE user_id = $1", p.UserID)
+		return err
+	})
+	return r, err
 }
 
 // innerWithin reports whether storage path a is b or inside it (""
@@ -216,6 +247,14 @@ func (s *Service) queueScan(ctx context.Context, source, user int64, priority in
 	return err
 }
 
+// raise moves the version of a person's library when what it shows changed
+// without any item changing, so no prepared spine stands.
+func (s *Service) raise(ctx context.Context, user int64) error {
+	_, err := s.pool.Exec(ctx, "UPDATE photo_libraries SET version = version + 1 WHERE user_id = $1", user)
+	s.Forget(user)
+	return err
+}
+
 // validate checks a person's sources against their tree as it is now,
 // as Files' mount table has it (a share taken away or moved, an external
 // storage left out of the timeline): a source no area of their tree holds
@@ -235,11 +274,25 @@ func (s *Service) validate(ctx context.Context, u files.User) ([]int64, error) {
 	}
 	var ok []int64
 	for _, r := range rows {
-		held := false
+		held, at := false, ""
 		for _, a := range areas {
 			if a.key == r.StorageKey && innerWithin(r.Root, a.inner) {
 				held = true
-				break
+				if p := path.Join(a.point, strings.TrimPrefix(r.Root, a.inner)); at == "" || p == r.Path {
+					at = p
+				}
+			}
+		}
+		// An external storage given another name: its source is walked
+		// where it is now.
+		if held && at != r.Path && farKey(r.StorageKey) {
+			tag, err := s.pool.Exec(ctx, `UPDATE photo_sources SET path = $2 WHERE id = $1
+				AND NOT EXISTS (SELECT 1 FROM photo_sources o WHERE o.user_id = $3 AND o.path = $2)`, r.ID, at, u.ID)
+			if err != nil && !lookback.Refused(err) {
+				return nil, err
+			}
+			if err == nil && tag.RowsAffected() > 0 {
+				_ = s.queueScan(ctx, r.ID, u.ID, jobs.PriorityNormal)
 			}
 		}
 		state := "missing"
@@ -261,12 +314,9 @@ func (s *Service) validate(ctx context.Context, u files.User) ([]int64, error) {
 			if err != nil {
 				return nil, err
 			}
-			// What the timeline shows changed without any item changing:
-			// its version moves, so no prepared spine stands.
-			if _, err := s.pool.Exec(ctx, "UPDATE photo_libraries SET version = version + 1 WHERE user_id = $1", u.ID); err != nil {
+			if err := s.raise(ctx, u.ID); err != nil {
 				return nil, err
 			}
-			s.Forget(u.ID)
 			if state == "ok" {
 				_ = s.queueScan(ctx, r.ID, u.ID, jobs.PriorityNormal)
 			}

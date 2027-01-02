@@ -96,6 +96,36 @@ func TestExport(t *testing.T) {
 		t.Fatalf("rows in the sheet: %d (the header and one)", n)
 	}
 
+	// People and looked-up rows by their names, one and several.
+	makers, err := w.svc.Create(ctx, w.ada, tables.TableEdit{Title: "Makers"})
+	w.must(err)
+	oak, err := w.svc.AddRow(ctx, w.svc.Open(w.ada, makers.ID), map[string]any{"title": "Oak & Sons"})
+	w.must(err)
+	for _, c := range []tables.TableColumn{
+		{Title: "Helpers", Kind: "person", Settings: cols.ColumnSettings{Multiple: true}},
+		{Title: "Maker", Kind: "lookup", Settings: cols.ColumnSettings{LookupListID: makers.ID, LookupColumn: "title"}},
+		{Title: "=1+1", Kind: "text"},
+	} {
+		_, err := w.svc.AddColumn(ctx, ada, c)
+		w.must(err)
+	}
+	_, err = w.svc.AddRow(ctx, ada, map[string]any{"title": "Stool", "assigned_to": float64(w.ben.ID),
+		"helpers": []any{float64(w.ada.ID), float64(w.gus.ID)}, "maker": float64(oak.ID)})
+	w.must(err)
+	stool := tables.Query{Where: &tables.Where{Match: "all", Filters: []cols.Filter{{Column: "title", Op: "eq", Value: "Stool"}}}}
+	e, err = w.svc.NewExport(ctx, ada, stool, []string{"title", "assigned_to", "helpers", "maker", "c_1_1"})
+	w.must(err)
+	buf.Reset()
+	w.must(e.CSV(ctx, &buf, loc))
+	if !strings.Contains(buf.String(), "Maker,'=1+1\nStool,ben,\"ada, gus\",Oak & Sons,\n") {
+		t.Errorf("people and looked-up rows as CSV: %q", buf.String())
+	}
+	buf.Reset()
+	w.must(e.XLSX(ctx, &buf, loc))
+	if text, err := extract.New(nil).Text(ctx, "Orders.xlsx", "", buf.Bytes()); err != nil || !strings.Contains(text, "Oak & Sons") || !strings.Contains(text, "ada, gus") {
+		t.Errorf("people and looked-up rows in the workbook: %q %v", text, err)
+	}
+
 	// No file for someone the table is not shared with.
 	if _, err := w.svc.NewExport(ctx, w.svc.Open(w.ben, tb.ID), tables.Query{}, nil); code(err) != "not_found" {
 		t.Fatalf("ben exported ada's table: %v", err)

@@ -3,10 +3,11 @@
 // kind, editing one, a form of columns (a new row, a file's properties, a
 // list's form), and the dialogs that make columns and views.
 // SharePoint's behaviour, Hearth's controls.
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { Button, Dialog, ErrorText, Field, IconButton, useAction } from '../../ui/ui'
-import { choiceColours, colourNames, colourOf, columnKinds, type Column, type ColumnSettings, type Filter, type SimpleView } from './tapi'
+import { choiceColours, colourNames, colourOf, columnKinds, type Column, type ColumnSettings, type Filter, type SimpleView, type Sort, tapi } from './tapi'
+import './picks.css'
 import '../../ui/shared.css'
 
 // Names of the people and looked-up items values mention, as the server
@@ -48,7 +49,7 @@ export function formatValue(col: Pick<Column, 'kind' | 'settings' | 'key'>, v: u
       return Array.isArray(v) ? v.join(', ') : ''
     case 'person': {
       const ids = Array.isArray(v) ? v : [v]
-      return ids.map((id) => names?.people[String(id)] ?? `#${id}`).join(', ')
+      return ids.map((id) => names?.people[String(id)] ?? (names ? 'Deleted person' : `#${id}`)).join(', ')
     }
     case 'lookup':
       return names?.lookups[col.key]?.[String(v)] ?? `#${v}`
@@ -70,6 +71,28 @@ export function ValueView({ col, value, names }: { col: Column; value: unknown; 
   if (col.kind === 'phone' && typeof value === 'string') return <a href={`tel:${value.replace(/[^\d+]/g, '')}`}>{text}</a>
   if (col.kind === 'note') return <span className="space-note">{text}</span>
   return <>{text}</>
+}
+
+// readNumber reads a number as people type and spreadsheets copy it: with
+// a currency or a percent sign ("€ 12", "12 %"), in brackets for minus
+// ("(500.00)"), with thousands set apart ("1,234.50", "12,34,567",
+// "1.234.567,8", "1 234") and with a decimal comma ("12,5"). One comma
+// before three digits sets thousands apart, one point never does. After
+// it letters are a currency ("12 EUR", "12 kr"), never "5k". What is
+// none of these is no number, never a guess.
+export function readNumber(text: string): number | undefined {
+  const brackets = /^[^\d(]*\([^()]*\)\D*$/.test(text)
+  const plain = text.replace(/\s/g, '').replace('\u2212', '-')
+  if (!/\d\P{L}*(F?[A-Z]{3}|kr|zł|Kč|Ft|lei|[đ元円원])?\P{L}*$/u.test(plain)) return undefined
+  const t = plain.replace(/^\(?\p{L}+\.?/u, '').replace(/^[^\d.,+-]+|[^\d.,]+$/g, '')
+  const m = /^([+-]?)([\d.,]*\d[\d.,]*)(e[+-]?\d+)?$/i.exec(t)
+  if (!m || (brackets && m[1])) return undefined
+  let d = m[2]
+  if (/^[1-9]\d{0,2}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(d)) d = d.replaceAll(',', '')
+  else if (/^[1-9]\d{0,2}(\.\d{3})+,\d*$/.test(d) || /^[1-9]\d{0,2}(\.\d{3}){2,}$/.test(d)) d = d.replaceAll('.', '').replace(',', '.')
+  else if (/^\d*,\d*$/.test(d)) d = d.replace(',', '.')
+  const n = Number((brackets ? '-' : m[1]) + d + (m[3] ?? ''))
+  return Number.isFinite(n) ? n : undefined
 }
 
 // toLocal turns a stored datetime into a datetime-local field's value, for both grid cells and the record editor.
@@ -150,12 +173,7 @@ export function ValueInput({ col, value, onChange, names, lookupItems }: {
     case 'person':
       return <PersonInput col={col} value={value} onChange={onChange} names={names} />
     case 'lookup':
-      return wrap(
-        <select id={id} required={col.required} value={value === undefined || value === null ? '' : String(value)} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-          <option value="">None</option>
-          {Object.entries(lookupItems ?? names?.lookups[col.key] ?? {}).map(([k, t]) => <option key={k} value={k}>{t || `#${k}`}</option>)}
-        </select>,
-      )
+      return wrap(<LookupInput id={id} col={col} value={value} onChange={onChange} names={names} items={lookupItems} />)
     case 'calculated':
       return null
     case 'url':
@@ -166,6 +184,35 @@ export function ValueInput({ col, value, onChange, names, lookupItems }: {
       return wrap(<input id={id} type="tel" required={col.required} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />)
   }
   return wrap(<input id={id} required={col.required} maxLength={s.maxLength || 255} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />)
+}
+
+// LookupInput picks a row of the looked-up table: items when the form
+// brought them, else the first 500 of that table, as a form offers. The
+// names a grid holds are only those its rows use already; the value set
+// keeps its name from there.
+function LookupInput({ id, col, value, onChange, names, items }: {
+  id: string; col: Column; value: unknown; onChange: (v: unknown) => void; names?: Names; items?: Record<string, string>
+}) {
+  const from = col.settings?.lookupListId, by = col.settings?.lookupColumn || 'title'
+  const [rows, setRows] = useState<[string, string][]>([])
+  useEffect(() => {
+    if (items || !from) return
+    let live = true
+    tapi.rows(from, { sort: [{ column: by }] }, { limit: 500 }).then((p) => {
+      if (live) setRows(p.rows.map((r) => [String(r.id), typeof r.data[by] === 'string' ? r.data[by] : '']))
+    }, () => { /* the names held are offered */ })
+    return () => { live = false }
+  }, [items, from, by])
+  const now = value === undefined || value === null ? '' : String(value)
+  const offered = items ? Object.entries(items) : rows.length ? rows : Object.entries(names?.lookups[col.key] ?? {})
+  const known = !now || offered.some(([k]) => k === now)
+  return (
+    <select id={id} required={col.required} value={now} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <option value="">None</option>
+      {!known && <option value={now}>{names?.lookups[col.key]?.[now] || `#${now}`}</option>}
+      {offered.map(([k, t]) => <option key={k} value={k}>{t || `#${k}`}</option>)}
+    </select>
+  )
 }
 
 type Person = Schemas['Person']
@@ -184,28 +231,47 @@ function PersonInput({ col, value, onChange, names }: { col: Column; value: unkn
       setFound([])
       return
     }
+    // An answer to words typed before is dropped.
+    let live = true
+    const show = (people: Person[]) => { if (live) setFound(people) }
     const t = setTimeout(() => {
-      api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => setFound(r.people ?? []), () => setFound([]))
+      api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => show(r.people ?? []), () => show([]))
     }, 200)
-    return () => clearTimeout(t)
+    return () => { live = false; clearTimeout(t) }
   }, [q])
-  const name = (n: number) => known[n] ?? names?.people[String(n)] ?? `#${n}`
+  const name = (n: number) => known[n] ?? names?.people[String(n)] ?? (names ? 'Deleted person' : `#${n}`)
   const pick = (p: Person) => {
     setKnown((k) => ({ ...k, [p.id]: p.displayName || p.username }))
+    // Kept where the names came from too: a filter's chip names the person.
+    if (names) names.people[p.id] = p.displayName || p.username
     setQ('')
     setFound([])
     onChange(multiple ? [...new Set([...ids, p.id])] : p.id)
   }
+  // Enter takes the one meant, the arrows walk the names found.
+  const keys = (e: KeyboardEvent<HTMLElement>) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    const typed = e.target instanceof HTMLInputElement
+    const one = typed && e.key === 'Enter' && (found.length === 1 ? found[0] : found.find((p) => [p.displayName, p.username].includes(q.trim())))
+    if (one) pick(one)
+    else if (step && found.length) {
+      const all = [...e.currentTarget.querySelectorAll<HTMLElement>('input, [role=option]')]
+      all[all.indexOf(e.target as HTMLElement) + step]?.focus()
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   const drop = (n: number) => onChange(multiple ? ids.filter((x) => x !== n) : null)
   return (
-    <div className="field">
+    <div className="field" onKeyDown={keys}>
       <label htmlFor={id}>{col.title}{col.required && <span aria-hidden> *</span>}</label>
       {ids.length > 0 && (
         <div className="chips">
           {ids.map((n) => <span key={n} className="chip">{name(n)}<IconButton icon="x" label={`Remove ${name(n)}`} type="button" onClick={() => drop(n)} /></span>)}
         </div>
       )}
-      {(multiple || ids.length === 0) && <input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a person" autoComplete="off" />}
+      {(multiple || ids.length === 0) && <input id={id} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a person"
+        ref={(x) => x?.setCustomValidity(q.trim() && 'Pick a person from the list')} autoComplete="off" />}
       {found.length > 0 && (
         <ul className="space-picks" role="listbox" aria-label={`People for ${col.title}`}>
           {found.map((p) => (
@@ -299,7 +365,8 @@ export function ColumnDialog({ open, onClose, at, column, lists, onSaved }: {
         <div className="field">
           <label htmlFor="col-kind">Type</label>
           <select id="col-kind" value={kind} disabled={!!column} onChange={(e) => { setKind(e.target.value as Column['kind']); setSet({}) }}>
-            {columnKinds.map((k) => <option key={k.kind} value={k.kind}>{k.name}</option>)}
+            {columnKinds.filter((k) => k.kind !== 'lookup' || column || lists.some((l) => l.id !== at.self))
+              .map((k) => <option key={k.kind} value={k.kind}>{k.name}</option>)}
           </select>
         </div>
         {(kind === 'choice' || kind === 'multichoice') && (
@@ -399,7 +466,7 @@ export function ViewDialog({ open, onClose, at, view, columns, builtIns, onSaved
   const all = [...Object.entries(builtIns).map(([key, title]) => ({ key, title, kind: 'builtin' })), ...columns.map((c) => ({ key: c.key, title: c.title, kind: c.kind }))]
   const queryable = all.filter((c) => c.kind !== 'calculated')
   const save = useAction(async () => {
-    const body = { ...at.body, title, columns: shown, filters, sort: sortCol ? [{ column: sortCol, desc }] : [], groupBy: group, isDefault }
+    const body = { ...at.body, title, columns: shown, filters, sort: resorted(view?.sort ?? [], sortCol, desc), groupBy: group, isDefault }
     const v = view ? await api<SimpleView>('PUT', `${at.path}/views/${view.id}`, body) : await api<SimpleView>('POST', `${at.path}/views`, body)
     onSaved(v)
     onClose()
@@ -464,6 +531,13 @@ export function ViewDialog({ open, onClose, at, view, columns, builtIns, onSaved
       </form>
     </Dialog>
   )
+}
+
+// resorted is a view's sorts with the first one as the dialog has it: the
+// others, which it does not show, stay after it. Without a first there are
+// none.
+export function resorted(sorts: Sort[], column: string, desc: boolean): Sort[] {
+  return column ? [{ column, desc }, ...sorts.slice(1).filter((s) => s.column !== column)] : []
 }
 
 // groupItems splits rows by a column's shown value, in their order.

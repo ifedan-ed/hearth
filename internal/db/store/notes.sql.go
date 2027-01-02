@@ -1044,11 +1044,13 @@ const recentNotePages = `-- name: RecentNotePages :many
 SELECT p.id, p.file_id, p.title, left(p.body, 200)::text AS snippet, p.updated_at
 FROM note_pages p JOIN fs_entries e ON e.id = p.file_id
 WHERE e.storage_key = ANY($1::text[]) AND e.path LIKE 'Notebooks/%/%/%.md'
-ORDER BY p.updated_at DESC LIMIT $2
+ORDER BY p.updated_at DESC, p.id DESC
+LIMIT $3 OFFSET $2
 `
 
 type RecentNotePagesParams struct {
 	Keys []string
+	Off  int32
 	Lim  int32
 }
 
@@ -1061,7 +1063,7 @@ type RecentNotePagesRow struct {
 }
 
 func (q *Queries) RecentNotePages(ctx context.Context, arg RecentNotePagesParams) ([]RecentNotePagesRow, error) {
-	rows, err := q.db.Query(ctx, recentNotePages, arg.Keys, arg.Lim)
+	rows, err := q.db.Query(ctx, recentNotePages, arg.Keys, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -1087,10 +1089,12 @@ func (q *Queries) RecentNotePages(ctx context.Context, arg RecentNotePagesParams
 }
 
 const resetNoteYState = `-- name: ResetNoteYState :exec
-UPDATE note_pages SET ystate = NULL, yseq = ylast WHERE id = $1
+UPDATE note_pages SET ystate = NULL, yseq = ylast + 1, ylast = ylast + 1 WHERE id = $1
 `
 
-// The file changed outside: the co-editing state starts again from it.
+// The file changed outside: the co-editing state starts again from it,
+// with a number of its own: a tab that was asleep and still holds the
+// state before is behind the new one, not level with it.
 func (q *Queries) ResetNoteYState(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, resetNoteYState, id)
 	return err
@@ -1349,7 +1353,8 @@ INSERT INTO note_pages (id, file_id, title, body, etag, order_key, also_in, crea
 VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, now(), $9)
 ON CONFLICT (id) DO UPDATE SET file_id = EXCLUDED.file_id, title = EXCLUDED.title, body = EXCLUDED.body,
     etag = EXCLUDED.etag, order_key = EXCLUDED.order_key, also_in = EXCLUDED.also_in, created_at = EXCLUDED.created_at,
-    updated_at = now(), updated_by = COALESCE(EXCLUDED.updated_by, note_pages.updated_by)
+    updated_at = CASE WHEN note_pages.etag = EXCLUDED.etag AND note_pages.title = EXCLUDED.title THEN note_pages.updated_at ELSE now() END,
+    updated_by = COALESCE(EXCLUDED.updated_by, note_pages.updated_by)
 `
 
 type UpsertNotePageParams struct {

@@ -385,8 +385,21 @@ func TestMerge(t *testing.T) {
 	if rows, _ := f.s.List(ctx, g, ListQuery{Words: "chapter"}); len(rows) != 1 || rows[0].ID != a.ID {
 		t.Fatalf("search after merge %v", rows)
 	}
-	// A citation of the merged copy still finds the kept record after the
-	// trash is emptied.
+	// A citation of the merged copy finds the kept record at once, the copy
+	// itself only when it is taken out of the trash again, and the kept
+	// record after the trash is emptied.
+	if got, err := f.s.Resolve(ctx, f.dan, nil, []string{other.URI}); err != nil || got[other.URI].ID != a.ID {
+		t.Fatalf("resolve the merged URI, its copy in the trash: %+v %v", got, err)
+	}
+	if err := f.s.Restore(ctx, g, []int64{b.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.s.Resolve(ctx, f.dan, nil, []string{other.URI}); err != nil || got[other.URI].ID != b.ID {
+		t.Fatalf("resolve the restored copy: %+v %v", got, err)
+	}
+	if err := f.s.Trash(ctx, g, []int64{b.ID}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.s.EmptyTrash(ctx, g); err != nil {
 		t.Fatal(err)
 	}

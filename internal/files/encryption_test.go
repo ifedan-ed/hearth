@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -333,6 +334,12 @@ func TestEndToEndFolder(t *testing.T) {
 	if _, _, err := e.svc.Copy(e.ctx, alice, "/Private", "/Private copy", false, nil); err == nil {
 		t.Fatal("copied the whole end-to-end folder")
 	}
+	// Nor does the folder, or one it is in, go into a library, where
+	// nothing would treat it as end to end.
+	library(e.svc, "Crew", 7)
+	if _, _, err := e.svc.Move(e.ctx, alice, "/Private", "/Crew/Private", false, nil); !is(err, files.ErrCryptBoundary) {
+		t.Fatalf("moved into a library: %v", err)
+	}
 	// The folder itself may move.
 	if _, _, err := e.svc.Move(e.ctx, alice, "/Private", "/Moved", false, nil); err != nil {
 		t.Fatal(err)
@@ -340,7 +347,7 @@ func TestEndToEndFolder(t *testing.T) {
 
 	// Metadata: the next counter only, signed by the writer.
 	md, err := e.svc.E2EEMetadata(e.ctx, alice, "/Moved/"+name)
-	if err != nil || md.Counter != 1 || md.Root != "/Moved" || md.ID != folder.ID {
+	if err != nil || md.Counter != 1 || md.Root != "/Moved" || md.ID != folder.ID || !bytes.Equal(md.SignerPublic, ida.pub) {
 		t.Fatalf("metadata %+v %v", md, err)
 	}
 	if _, err := e.svc.PutE2EEMetadata(e.ctx, alice, "/Moved", 3, ida.envelope(folder.ID, 3)); err == nil {
@@ -382,6 +389,27 @@ func TestEndToEndFolder(t *testing.T) {
 	if _, err := e.svc.PutE2EEMetadata(e.ctx, bob, "/Moved", 3, idb.envelope(folder.ID, 3)); err != nil {
 		t.Fatal(err)
 	}
+	// What Bob signed can be checked by Alice after they made new keys,
+	// and with their keys gone.
+	signedBy := func(when string, pub []byte) {
+		t.Helper()
+		if md, err := e.svc.E2EEMetadata(e.ctx, alice, "/Moved"); err != nil || !bytes.Equal(md.SignerPublic, pub) {
+			t.Fatalf("%s: the signer's keys are not given with the metadata: %v", when, err)
+		}
+	}
+	idn := newFakeIdentity()
+	if _, err := e.ids.Put(e.ctx, bob.ID, e2ee.Identity{Public: idn.pub, SealedPrivate: []byte{1}, PassWrap: []byte{2}, RecoveryWrap: []byte{3}}, true); err != nil {
+		t.Fatal(err)
+	}
+	signedBy("new keys", idb.pub)
+	if _, err := testenvPool(e).Exec(e.ctx, `DELETE FROM crypt_identities WHERE user_id = $1`, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	signedBy("no keys", idb.pub)
+	if _, err := e.svc.PutE2EEMetadata(e.ctx, alice, "/Moved", 4, ida.envelope(folder.ID, 4)); err != nil {
+		t.Fatal(err)
+	}
+	signedBy("signed again", ida.pub)
 
 	// Off only when empty.
 	if _, err := e.svc.SetEncryption(e.ctx, alice, "/Moved", files.CryptNone, nil); err == nil {
@@ -420,5 +448,281 @@ func TestIdentities(t *testing.T) {
 	p, err := e.ids.Public(e.ctx, "ALICE")
 	if err != nil || p.Fingerprint != got.Fingerprint {
 		t.Fatalf("public %+v %v", p, err)
+	}
+}
+
+// TestEncryptionAskedAgain: a folder left in the middle of a conversion
+// (its job was never queued, or gave up) is finished by asking for the
+// same again; asking for the other way round is still refused.
+func TestEncryptionAskedAgain(t *testing.T) {
+	e := newCryptEnv(t)
+	alice := e.user("alice")
+	if _, err := e.svc.Mkdir(e.ctx, alice, "/Secret"); err != nil {
+		t.Fatal(err)
+	}
+	e.write(alice, "/Secret/a.txt", "before")
+	n, _ := e.svc.Stat(e.ctx, alice, "/Secret")
+	leave := func(state string) {
+		t.Helper()
+		if err := e.q.SetCryptFolder(e.ctx, store.SetCryptFolderParams{EntryID: n.ID, Mode: files.CryptRest, State: state, SetBy: &alice.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leave("encrypting")
+	if _, err := e.svc.SetEncryption(e.ctx, alice, "/Secret", files.CryptNone, nil); !is(err, files.ErrCryptBusy) {
+		t.Fatalf("off while it is turned on: %v", err)
+	}
+	if c := e.set(alice, "/Secret", files.CryptRest, nil); c == nil || c.State != "on" {
+		t.Fatalf("asked again: %+v", c)
+	}
+	if e.keyedBy(home(alice, "Secret/a.txt")) == "" {
+		t.Fatal("the file is still plain")
+	}
+	if err := e.q.SetCryptFolderState(e.ctx, store.SetCryptFolderStateParams{EntryID: n.ID, State: "decrypting"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.set(alice, "/Secret", files.CryptNone, nil); c != nil {
+		t.Fatalf("off asked again: %+v", c)
+	}
+	if e.keyedBy(home(alice, "Secret/a.txt")) != "" || e.read(alice, "/Secret/a.txt") != "before" {
+		t.Fatal("the file was not opened again")
+	}
+}
+
+// library gives these people a space's own library ("lib:<id>"), which has
+// no encryption of its own.
+func library(svc *files.Service, name string, id int64) string {
+	key := "lib:" + strconv.FormatInt(id, 10)
+	svc.SetHooks("lib", nil, nil, func(context.Context, files.User) ([]files.LibraryMount, error) {
+		return []files.LibraryMount{{Name: name, Key: key, Perm: files.PermAll, Limit: -1}}, nil
+	})
+	svc.Invalidate()
+	return "sites/libraries/" + strconv.FormatInt(id, 10) + "/files/"
+}
+
+func (e *cryptEnv) hasKeys(u files.User) bool {
+	e.t.Helper()
+	has, err := e.q.CryptKeyOwnerExists(e.ctx, "home:"+strconv.FormatInt(u.ID, 10))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return has
+}
+
+// TestEncryptedIntoLibrary: what is moved or copied from an encrypted
+// folder into a space's library is opened there with its versions, and
+// stays readable when the account it came from is deleted.
+func TestEncryptedIntoLibrary(t *testing.T) {
+	e := newCryptEnv(t)
+	alice, bob := e.user("alice"), e.user("bob")
+	lib := library(e.svc, "Crew", 7)
+	for _, d := range []string{"/Secret", "/Secret/Plans"} {
+		if _, err := e.svc.Mkdir(e.ctx, alice, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.set(alice, "/Secret", files.CryptRest, nil)
+	e.write(alice, "/Secret/a.txt", "the first content")
+	e.write(alice, "/Secret/a.txt", "the second content")
+	e.write(alice, "/Secret/Plans/b.txt", "a plan")
+	if _, _, err := e.svc.Move(e.ctx, alice, "/Secret/a.txt", "/Crew/a.txt", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.Copy(e.ctx, alice, "/Secret/Plans", "/Crew/Plans", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(e.stored(lib + "a.txt")); got != "the second content" {
+		t.Fatalf("moved into the library and still sealed: %q", got)
+	}
+	if got := string(e.stored(lib + "Plans/b.txt")); got != "a plan" {
+		t.Fatalf("copied into the library and still sealed: %q", got)
+	}
+	n, err := e.svc.Stat(e.ctx, bob, "/Crew/Plans/b.txt")
+	if err != nil || n.Size != int64(len("a plan")) {
+		t.Fatalf("the copy's size: %+v %v", n, err)
+	}
+	if err := e.svc.DeleteHome(e.ctx, alice.ID); err != nil {
+		t.Fatal(err)
+	}
+	if e.hasKeys(alice) {
+		t.Fatal("the deleted account's keys are still there")
+	}
+	if e.read(bob, "/Crew/a.txt") != "the second content" || e.read(bob, "/Crew/Plans/b.txt") != "a plan" {
+		t.Fatal("the library's files read wrong")
+	}
+	vs, err := e.svc.Versions(e.ctx, bob, "/Crew/a.txt")
+	if err != nil || len(vs) != 1 {
+		t.Fatalf("versions %+v %v", vs, err)
+	}
+	_, _, r, err := e.svc.ReadVersion(e.ctx, bob, "/Crew/a.txt", vs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if b, err := io.ReadAll(r); err != nil || string(b) != "the first content" {
+		t.Fatalf("the version: %q %v", b, err)
+	}
+}
+
+// TestKeysStayWhileNeeded: files that left an encrypted folder and were
+// never converted (as before libraries were known to the conversion) are
+// opened by the one look after the update, in the trash too; and a deleted
+// account's keys stay until the last such file is opened.
+func TestKeysStayWhileNeeded(t *testing.T) {
+	e := newCryptEnv(t)
+	alice, bob := e.user("alice"), e.user("bob")
+	lib := library(e.svc, "Crew", 7)
+	if _, err := e.svc.Mkdir(e.ctx, alice, "/Secret"); err != nil {
+		t.Fatal(err)
+	}
+	e.set(alice, "/Secret", files.CryptRest, nil)
+	e.svc.SetCryptJobs(func(context.Context, files.ConvertJob) error { return nil })
+	leave := func(name string) {
+		t.Helper()
+		e.write(alice, "/Secret/"+name, "content of "+name)
+		if _, _, err := e.svc.Move(e.ctx, alice, "/Secret/"+name, "/Crew/"+name, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		if e.keyedBy(lib+name) == "" {
+			t.Fatal("the test moved nothing sealed")
+		}
+	}
+	leave("kept.txt")
+	leave("deleted.txt")
+	if err := e.svc.Delete(e.ctx, bob, "/Crew/deleted.txt", nil); err != nil {
+		t.Fatal(err)
+	}
+	// Seen before it was opened: its sealed size was recorded.
+	if _, _, err := e.svc.List(e.ctx, bob, "/Crew"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // again: harmless
+		if err := e.svc.SettleKeys(e.ctx, files.KeyJob{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := string(e.stored(lib + "kept.txt")); got != "content of kept.txt" {
+		t.Fatalf("not opened: %q", got)
+	}
+	if n, err := e.svc.Stat(e.ctx, bob, "/Crew/kept.txt"); err != nil || n.Size != int64(len("content of kept.txt")) {
+		t.Fatalf("size %+v %v", n, err)
+	}
+	if !e.hasKeys(alice) {
+		t.Fatal("the keys of an account that is there went")
+	}
+
+	leave("late.txt")
+	var jobs []files.KeyJob
+	e.svc.SetKeyJobs(func(_ context.Context, j files.KeyJob) error { jobs = append(jobs, j); return nil })
+	if err := e.svc.DeleteHome(e.ctx, alice.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || !e.hasKeys(alice) || e.read(bob, "/Crew/late.txt") != "content of late.txt" {
+		t.Fatalf("after the account went: jobs %+v, keys %v", jobs, e.hasKeys(alice))
+	}
+	// Open somewhere: the keys wait.
+	lk, err := e.svc.LockPath(e.ctx, bob, "/Crew/late.txt", false, false, "", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SettleKeys(e.ctx, jobs[0]); err == nil || !e.hasKeys(alice) {
+		t.Fatalf("the keys went while a file needs them: %v", err)
+	}
+	if err := e.svc.UnlockPath(e.ctx, bob, "/Crew/late.txt", lk.Token); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SettleKeys(e.ctx, jobs[0]); err != nil || e.hasKeys(alice) {
+		t.Fatalf("the keys stayed: %v", err)
+	}
+	if e.read(bob, "/Crew/late.txt") != "content of late.txt" {
+		t.Fatal("unreadable once the keys went")
+	}
+	items, err := e.svc.Trash(e.ctx, bob)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("trash %+v %v", items, err)
+	}
+	if _, err := e.svc.RestoreTrash(e.ctx, bob, items[0].ID); err != nil || e.read(bob, "/Crew/deleted.txt") != "content of deleted.txt" {
+		t.Fatalf("restored from the trash: %v", err)
+	}
+}
+
+// TestRestoredIntoEncryptedFolder: a file deleted before its folder was
+// encrypted is sealed when it comes back into it.
+func TestRestoredIntoEncryptedFolder(t *testing.T) {
+	e := newCryptEnv(t)
+	alice := e.user("alice")
+	if _, err := e.svc.Mkdir(e.ctx, alice, "/Secret"); err != nil {
+		t.Fatal(err)
+	}
+	e.write(alice, "/Secret/a.txt", "plain when deleted")
+	if err := e.svc.Delete(e.ctx, alice, "/Secret/a.txt", nil); err != nil {
+		t.Fatal(err)
+	}
+	e.set(alice, "/Secret", files.CryptRest, nil)
+	items, err := e.svc.Trash(e.ctx, alice)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("trash %+v %v", items, err)
+	}
+	if _, err := e.svc.RestoreTrash(e.ctx, alice, items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if e.keyedBy(home(alice, "Secret/a.txt")) == "" || e.read(alice, "/Secret/a.txt") != "plain when deleted" {
+		t.Fatal("restored into the encrypted folder in the clear")
+	}
+}
+
+// What lies in an end-to-end folder has a name only its browser can read:
+// Recent, the search by name and the activity feed leave it out,
+// though not the folder itself, nor an ordinary file named alike.
+func TestSealedNamesStayInTheirFolder(t *testing.T) {
+	e := newCryptEnv(t)
+	alice := e.user("alice")
+	folder, err := e.svc.Mkdir(e.ctx, alice, "/Vault")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ida := newFakeIdentity()
+	if _, err := e.ids.Put(e.ctx, alice.ID, e2ee.Identity{Public: ida.pub, SealedPrivate: []byte{1}, PassWrap: []byte{2}, RecoveryWrap: []byte{3}}, false); err != nil {
+		t.Fatal(err)
+	}
+	e.set(alice, "/Vault", files.CryptE2EE, ida.envelope(folder.ID, 1))
+	h, _ := sealstream.NewHeader(12, [16]byte{3})
+	enc, _ := sealstream.Encrypt(strings.NewReader("sealed on the device"), h, bytes.Repeat([]byte{5}, 32))
+	blob, _ := io.ReadAll(enc)
+	in, gone, plain := strings.Repeat("ab", 16), strings.Repeat("ac", 16), strings.Repeat("ad", 16)
+	// An ordinary file may have such a name too: it stays in every list.
+	e.write(alice, "/"+plain, "a checksum for a name")
+	e.write(alice, "/Vault/"+in, string(blob))
+	e.write(alice, "/Vault/"+gone, string(blob))
+	if err := e.svc.Delete(e.ctx, alice, "/Vault/"+gone, nil); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := e.svc.Recent(e.ctx, alice, 10)
+	if err != nil || len(nodes) != 1 || nodes[0].Name != plain {
+		t.Errorf("recent: %+v %v", nodes, err)
+	}
+	nodes, err = e.svc.Search(e.ctx, alice, "a", 10)
+	if err != nil || len(nodes) != 2 {
+		t.Errorf("search: %+v %v", nodes, err)
+	}
+	// The second look, for a typing mistake.
+	nodes, err = e.svc.Search(e.ctx, alice, "abababx", 10)
+	if err != nil || len(nodes) != 0 {
+		t.Errorf("search of a misspelt word: %+v %v", nodes, err)
+	}
+	feed, err := e.svc.Activities(e.ctx, alice, 0, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, a := range feed {
+		seen[a.Name] = true
+	}
+	if !seen["Vault"] || !seen[plain] || seen[in] || seen[gone] {
+		t.Errorf("activity: %v", seen)
+	}
+	// The trash still has it, to restore, and says what it is.
+	if items, err := e.svc.Trash(e.ctx, alice); err != nil || len(items) != 1 || items[0].Name != "Encrypted file" {
+		t.Errorf("trash: %+v %v", items, err)
 	}
 }

@@ -23,3 +23,12 @@ it('says a lost connection', async () => {
   expect(await failing(async () => { throw new TypeError('Failed to fetch') })).toBe('No connection')
   expect(wordsOf(new TypeError('x is not a function'))).toBe('Something went wrong')
 })
+
+it('does not take an answer cut off on its way for an empty one', async () => {
+  expect(await failing(async () => new Response('{"files":[{"na', { status: 200 }))).toBe('Something went wrong')
+})
+
+it('takes an answer without a word for what it is (Vaultwarden gives them)', async () => {
+  vi.stubGlobal('fetch', async () => new Response('', { status: 200 }))
+  expect(await api('PUT', '/x')).toEqual({})
+})

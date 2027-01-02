@@ -42,6 +42,11 @@ func TestPlainMessage(t *testing.T) {
 	if !fromMember([]byte(`{"v":1,"text":"hi"}`)) || fromMember([]byte(`{"v":1,"text":"hi","botName":"x"}`)) {
 		t.Fatal("fromMember")
 	}
+	for _, none := range []string{`null`, ` null `, `[]`, `"text"`, `7`, ``} {
+		if fromMember([]byte(none)) {
+			t.Errorf("%q is taken for a member's payload", none)
+		}
+	}
 	for kind, c := range map[int16]struct{ payload, want string }{
 		KindMessage:  {`{"v":1,"title":"Trip","text":"Who  can\ncome?"}`, "Trip Who can come?"},
 		KindEdit:     {`{"v":1,"text":"new"}`, "new"},

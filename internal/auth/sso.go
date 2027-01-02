@@ -89,18 +89,18 @@ func (s *Service) SignInSSO(ctx context.Context, c Client, userID int64, mfa boo
 	}
 	res, err := s.signInWith(ctx, c, row, method, nil, sid)
 	if err == nil && sid != "" {
-		// Front-channel logout names only the provider's session: kept
+		// A logout may name only the provider's session: kept
 		// here to find whose it is (EndSSOSessionsBySID).
 		key := sidKey(sid)
 		if err := s.kv.Do(ctx, s.kv.B().Set().Key(key).Value(strconv.FormatInt(row.ID, 10)).Ex(sidKeep).Build()).Error(); err != nil {
-			s.log.WarnContext(ctx, "sso: provider session not kept for front-channel logout", "err", err)
+			s.log.WarnContext(ctx, "sso: provider session not kept for its logout", "err", err)
 		}
 	}
 	return res, err
 }
 
-// sidKeep is how long a provider session's account is kept for
-// front-channel logout: longer than any browser session lives.
+// sidKeep is how long a provider session's account is kept for its
+// logout: longer than any browser session lives.
 const sidKeep = 400 * 24 * time.Hour
 
 // sidKey is where a provider session's account is kept (its id hashed:
@@ -111,7 +111,7 @@ func sidKey(sid string) string {
 }
 
 // EndSSOSessionsBySID ends the browser sessions of a provider session,
-// whoever's they are (front-channel logout names no account).
+// whoever's they are (a logout that names no account).
 func (s *Service) EndSSOSessionsBySID(ctx context.Context, sid string) (int, error) {
 	v, err := s.kv.Do(ctx, s.kv.B().Get().Key(sidKey(sid)).Build()).ToString()
 	if valkey.IsValkeyNil(err) {

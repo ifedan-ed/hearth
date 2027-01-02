@@ -8,6 +8,7 @@
 # port, and removed at the end. For a test machine, never the live server:
 #   DOCKER="sudo -n docker" scripts/test-scalelite.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 read -ra docker <<<"${DOCKER:-docker}"
 tag=${SCALELITE_TAG:-v1.9.0.1} image=blindsidenetwks/scalelite n=hearth-scalelite

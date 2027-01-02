@@ -578,7 +578,7 @@ test('tasks: a live refresh keeps a pending add saved after its snapshot', async
   let captured!: () => void, release!: () => void
   const snapshot = new Promise<void>(r => { captured = r })
   const held = new Promise<void>(r => { release = r })
-  await page.route('**/api/v1/tasks', async route => {
+  await page.route('**/api/v1/tasks?*', async route => {
     const response = await route.fetch()
     captured()
     await held

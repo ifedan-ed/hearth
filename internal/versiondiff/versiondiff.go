@@ -46,7 +46,7 @@ var (
 	// ErrUnreadable is a version or file whose text could not be read (a
 	// damaged document, a workbook past extract.MaxCells).
 	ErrUnreadable = fault.New(422, "unreadable", "This version could not be read to compare")
-	// ErrTooLarge is a side past MaxInput.
+	// ErrTooLarge is a side past MaxInput or maxLines.
 	ErrTooLarge = fault.New(413, "too_large", "Too large to compare")
 )
 
@@ -66,6 +66,20 @@ const (
 // rest is counted but not shown (Comparison.Cut), so a rewrite of a long
 // book stays a short answer.
 const maxShown = 2000
+
+// maxLines is the most lines (or paragraphs) a side may have. MaxInput
+// does not bound them: 40 MB of empty lines is 40 million, and each costs
+// some hundred bytes here however short it is.
+const maxLines = 500_000
+
+// Bounds on marking words, the costly part: a line over maxWordLine bytes
+// (a minified script, data on one line) is shown removed and added whole,
+// and one comparison fills at most wordRoom cells of pairing tables, a few
+// seconds' work, before its remaining edited lines are shown that way too.
+const (
+	maxWordLine = 20_000
+	wordRoom    = 1_000_000_000
+)
 
 // Comparison is what changed from the version (before) to the current file
 // (after).
@@ -170,7 +184,10 @@ func (c *Comparer) compare(ctx context.Context, name, mime string, before, after
 	case isWorkbook(name):
 		return cells(before, after)
 	case c.x.Plain(name, mime):
-		return lines(textLines(before), textLines(after), KindLines, 3), nil
+		if lineCount(before) > maxLines || lineCount(after) > maxLines {
+			return Comparison{}, ErrTooLarge
+		}
+		return lines(ctx, textLines(before), textLines(after), KindLines, 3)
 	case c.x.Supported(name, mime):
 		var a, b []item
 		g, gctx := errgroup.WithContext(ctx)
@@ -179,7 +196,7 @@ func (c *Comparer) compare(ctx context.Context, name, mime string, before, after
 		if err := g.Wait(); err != nil {
 			return Comparison{}, err
 		}
-		return lines(a, b, KindDocument, 1), nil
+		return lines(ctx, a, b, KindDocument, 1)
 	}
 	return Comparison{}, ErrUnsupported
 }
@@ -196,6 +213,12 @@ func isWorkbook(name string) bool {
 // item is one line or paragraph with the section it is in.
 type item struct {
 	text, section string
+}
+
+// lineCount is how many line ends data has (\n, \r\n or \r), counted
+// before anything is made of them.
+func lineCount(data []byte) int {
+	return bytes.Count(data, []byte("\n")) + bytes.Count(data, []byte("\r")) - bytes.Count(data, []byte("\r\n"))
 }
 
 // textLines is a text file's lines, as they are numbered in an editor.
@@ -239,6 +262,9 @@ func (c *Comparer) paragraphs(ctx context.Context, name, mime string, data []byt
 			section = m[1]
 			continue
 		}
+		if len(out) == maxLines {
+			return nil, ErrTooLarge
+		}
 		out = append(out, item{text: l, section: section})
 	}
 	return out, nil
@@ -247,13 +273,15 @@ func (c *Comparer) paragraphs(ctx context.Context, name, mime string, data []byt
 // lines compares two lists of lines or paragraphs: paired by
 // textdiff.Diff on their text, then, inside each run of changes, a line
 // removed and a line added at the same place that share enough words are
-// one changed line with its words marked.
-func lines(a, b []item, kind string, context int) Comparison {
+// one changed line with its words marked. around is how many unchanged
+// lines are shown on each side of a change. It stops when ctx ends: the
+// person closed the comparison.
+func lines(ctx context.Context, a, b []item, kind string, around int) (Comparison, error) {
 	ta, tb := texts(a), texts(b)
 	ops := textdiff.Diff(ta, tb)
 	// Walk the pairing into lines, numbering both sides.
 	var all []DiffLine
-	ai, bi := 0, 0
+	ai, bi, room := 0, 0, wordRoom
 	for k := 0; k < len(ops); {
 		if ops[k].Kind == ' ' {
 			all = append(all, DiffLine{Kind: "same", Section: b[bi].section, A: ai + 1, B: bi + 1, Text: ops[k].Text})
@@ -270,9 +298,12 @@ func lines(a, b []item, kind string, context int) Comparison {
 			}
 		}
 		for i := 0; i < max(len(rem), len(add)); i++ {
+			if err := ctx.Err(); err != nil {
+				return Comparison{}, err
+			}
 			switch {
 			case i < len(rem) && i < len(add):
-				if parts, ok := words(a[rem[i]].text, b[add[i]].text); ok {
+				if parts, ok := words(a[rem[i]].text, b[add[i]].text, &room); ok {
 					all = append(all, DiffLine{Kind: "changed", Section: b[add[i]].section, A: rem[i] + 1, B: add[i] + 1, Parts: parts})
 					continue
 				}
@@ -302,8 +333,8 @@ func lines(a, b []item, kind string, context int) Comparison {
 			all[i].A, all[i].B = 0, 0
 		}
 	}
-	r.Hunks, r.Tail, r.Cut = hunks(all, context)
-	return r
+	r.Hunks, r.Tail, r.Cut = hunks(all, around)
+	return r, nil
 }
 
 func texts(items []item) []string {
@@ -314,10 +345,10 @@ func texts(items []item) []string {
 	return out
 }
 
-// hunks groups the lines into runs of changes with up to context
-// unchanged lines around each; runs closer than twice that are joined.
-// At most maxShown lines are kept.
-func hunks(all []DiffLine, context int) (out []DiffHunk, tail int, cut bool) {
+// hunks groups the lines into runs of changes with up to around
+// unchanged lines on each side; runs closer than twice that are joined.
+// At most maxShown lines are kept: a run past that is cut where it is.
+func hunks(all []DiffLine, around int) (out []DiffHunk, tail int, cut bool) {
 	out = []DiffHunk{}
 	shown, last := 0, 0 // last: the first line not yet in a hunk
 	for k := 0; k < len(all); {
@@ -325,7 +356,7 @@ func hunks(all []DiffLine, context int) (out []DiffHunk, tail int, cut bool) {
 			k++
 			continue
 		}
-		start := max(k-context, last)
+		start := max(k-around, last)
 		end := k
 		for end < len(all) {
 			if all[end].Kind != "same" {
@@ -336,14 +367,17 @@ func hunks(all []DiffLine, context int) (out []DiffHunk, tail int, cut bool) {
 			for run < len(all) && all[run].Kind == "same" {
 				run++
 			}
-			if run < len(all) && run-end <= 2*context {
+			if run < len(all) && run-end <= 2*around {
 				end = run
 				continue
 			}
-			end = min(end+context, len(all))
+			end = min(end+around, len(all))
 			break
 		}
-		if shown+end-start > maxShown {
+		if room := maxShown - shown; end-start > room {
+			if room > 0 {
+				out = append(out, DiffHunk{Skipped: start - last, Lines: all[start : start+room]})
+			}
 			return out, 0, true
 		}
 		out = append(out, DiffHunk{Skipped: start - last, Lines: all[start:end]})
@@ -355,21 +389,34 @@ func hunks(all []DiffLine, context int) (out []DiffHunk, tail int, cut bool) {
 
 // words marks the words that changed between two versions of a line, or
 // says the two have too little in common to be read as one line edited
-// (then they show as one removed and one added).
-func words(a, b string) ([]DiffPart, bool) {
-	ops := textdiff.Diff(tokens(a), tokens(b))
+// (then they show as one removed and one added). So it says of lines too
+// long to mark, or once room, the pairing left to this comparison, is used.
+func words(a, b string, room *int) ([]DiffPart, bool) {
+	if len(a) > maxWordLine || len(b) > maxWordLine || *room <= 0 {
+		return nil, false
+	}
+	ta, tb := tokens(a), tokens(b)
+	*room -= min(len(ta)*len(tb), textdiff.MaxCells)
+	ops := textdiff.Diff(ta, tb)
 	var parts []DiffPart
+	var text strings.Builder // the last part's text, until the next begins
 	same, total := 0, max(utf8.RuneCountInString(a), utf8.RuneCountInString(b))
 	for _, o := range ops {
 		kind := partKinds[o.Kind]
 		if o.Kind == ' ' && strings.TrimSpace(o.Text) != "" {
 			same += utf8.RuneCountInString(o.Text)
 		}
-		if n := len(parts); n > 0 && parts[n-1].Kind == kind {
-			parts[n-1].Text += o.Text
-			continue
+		if n := len(parts); n == 0 || parts[n-1].Kind != kind {
+			if n > 0 {
+				parts[n-1].Text = text.String()
+				text.Reset()
+			}
+			parts = append(parts, DiffPart{Kind: kind})
 		}
-		parts = append(parts, DiffPart{Kind: kind, Text: o.Text})
+		text.WriteString(o.Text)
+	}
+	if n := len(parts); n > 0 {
+		parts[n-1].Text = text.String()
 	}
 	// Under a third in common: a different paragraph, not an edit.
 	return parts, total > 0 && same*3 >= total

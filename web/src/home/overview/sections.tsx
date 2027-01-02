@@ -8,7 +8,7 @@ import { device } from '../../lib/format'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { activityLine, bytes, clock, dayName, daysOff, distinct, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, kindNames, MenuRow, None, shortDate, since, StorageBar, taskHref } from '../parts'
+import { activityLine, bytes, clock, dayName, daysOff, distinct, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, kindNames, MenuRow, None, shortDate, since, startOf, StorageBar, taskHref } from '../parts'
 
 // Panel is one section of the overview: a bordered box with its name, an
 // optional note (a count that needs attention) and one link.
@@ -101,7 +101,7 @@ export function Calendar({ data }: SectionProps) {
       {!data.events?.length ? <None text="Nothing planned" /> : (
         <table className="hmb-table">
           <thead><tr><th>Event</th><th className="num wide">When</th></tr></thead>
-          <tbody>{data.events.slice(0, 4).map((e) => <tr key={eventKey(e)}><td><Link href={eventHref(e)} className="hmb-item"><i className="hmb-dot" style={{ background: e.color || 'var(--accent)' }} /><span className="hm-name">{e.title || '(no title)'}</span></Link></td><td className="num wide hm-muted">{dayName(new Date(e.start))}{!e.allDay && `, ${clock(new Date(e.start))}`}</td></tr>)}</tbody>
+          <tbody>{data.events.slice(0, 4).map((e) => <tr key={eventKey(e)}><td><Link href={eventHref(e)} className="hmb-item"><i className="hmb-dot" style={{ background: e.color || 'var(--accent)' }} /><span className="hm-name">{e.title || '(no title)'}</span></Link></td><td className="num wide hm-muted">{dayName(startOf(e))}{!e.allDay && `, ${clock(new Date(e.start))}`}</td></tr>)}</tbody>
         </table>
       )}
     </Panel>

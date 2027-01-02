@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,12 +134,18 @@ func TestMergeHits(t *testing.T) {
 // stand-in's embedding model chosen.
 func layoutService(t *testing.T) *Service {
 	t.Helper()
+	return layoutServiceOn(t, llmtest.New())
+}
+
+// layoutServiceOn is layoutService with its model proxy.
+func layoutServiceOn(t *testing.T, proxy http.Handler) *Service {
+	t.Helper()
 	pool := testenv.Postgres(t)
 	qurl, qkey := os.Getenv("TEST_QDRANT_URL"), os.Getenv("TEST_QDRANT_KEY")
 	if qurl == "" {
 		t.Skip("TEST_QDRANT_URL not set; run scripts/test.sh")
 	}
-	llm := httptest.NewServer(llmtest.New())
+	llm := httptest.NewServer(proxy)
 	t.Cleanup(llm.Close)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	s := New(Deps{Pool: pool, Jobs: jobs.New(pool, log, 1), Log: log, LiteLLMURL: llm.URL, LiteLLMKey: llmtest.Key,
@@ -292,5 +300,50 @@ func TestMeaningCutoff(t *testing.T) {
 	}
 	if got, _ := s.Settings(ctx); got.MinScore != 0 {
 		t.Fatalf("cutoff %v kept with no model", got.MinScore)
+	}
+}
+
+// TestMovedWhileEmbedded: a document moved to another storage while the
+// model works on its words is embedded again for its new place.
+func TestMovedWhileEmbedded(t *testing.T) {
+	ctx := context.Background()
+	stand := llmtest.New()
+	var s *Service
+	s = layoutServiceOn(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/embeddings") {
+			if _, err := s.Pool.Exec(ctx, `UPDATE index_docs SET scope = 'home:2', dirs = '{7}' WHERE ref = '1'`); err != nil {
+				t.Error(err)
+			}
+		}
+		stand.ServeHTTP(w, r)
+	}))
+	set, _ := s.Settings(ctx)
+	set.EmbedModel = "standin-embed"
+	if _, err := s.SetSettings(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	_, vec, err := s.meaning(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = vec.Drop(context.Background()) })
+	hash := sha256.Sum256([]byte("moved"))
+	if err := s.storeParts(ctx, addText(hash[:]), "garden committee meeting"); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.q.PutIndexDoc(ctx, putDoc(1, hash[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.runEmbed(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := vec.Scroll(ctx, vectors.Filter{Must: []any{vectors.Match("doc", row.ID)}}, 10, false)
+	if err != nil || len(hits) != 1 || hits[0].Payload["scope"] != "home:2" {
+		t.Fatalf("its points: %+v, %v", hits, err)
+	}
+	var model string
+	if err := s.Pool.QueryRow(ctx, `SELECT vec_model FROM index_docs WHERE id = $1`, row.ID).Scan(&model); err != nil || model != "standin-embed" {
+		t.Errorf("marked %q, %v", model, err)
 	}
 }

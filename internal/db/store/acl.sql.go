@@ -118,14 +118,26 @@ func (q *Queries) LevelsIn(ctx context.Context, arg LevelsInParams) ([]LevelsInR
 	return items, nil
 }
 
+const lockScope = `-- name: LockScope :exec
+SELECT id FROM acl_scopes WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Holds a scope's grants still while one change of them is worked out and
+// written (internal/acl, Merged).
+func (q *Queries) LockScope(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockScope, id)
+	return err
+}
+
 const principalExists = `-- name: PrincipalExists :one
 SELECT CASE $1::text
-    WHEN 'user' THEN EXISTS (SELECT 1 FROM users WHERE id = $2::bigint AND disabled_at IS NULL)
+    WHEN 'user' THEN EXISTS (SELECT 1 FROM users WHERE id = $2::bigint)
     WHEN 'group' THEN EXISTS (SELECT 1 FROM groups WHERE id = $2::bigint)
     WHEN 'team' THEN EXISTS (SELECT 1 FROM teams WHERE id = $2::bigint)
     WHEN 'team_admins' THEN EXISTS (SELECT 1 FROM teams WHERE id = $2::bigint)
     WHEN 'everyone' THEN $2::bigint = 0
-    ELSE false END::boolean
+    ELSE false END::boolean AS found,
+    ($1::text = 'user' AND EXISTS (SELECT 1 FROM users WHERE id = $2::bigint AND disabled_at IS NOT NULL))::boolean AS disabled
 `
 
 type PrincipalExistsParams struct {
@@ -133,11 +145,18 @@ type PrincipalExistsParams struct {
 	ID   int64
 }
 
-func (q *Queries) PrincipalExists(ctx context.Context, arg PrincipalExistsParams) (bool, error) {
+type PrincipalExistsRow struct {
+	Found    bool
+	Disabled bool
+}
+
+// Whether a grant's holder exists, and whether it is a person whose account
+// is disabled: they keep their grants, and can use none meanwhile.
+func (q *Queries) PrincipalExists(ctx context.Context, arg PrincipalExistsParams) (PrincipalExistsRow, error) {
 	row := q.db.QueryRow(ctx, principalExists, arg.Kind, arg.ID)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
+	var i PrincipalExistsRow
+	err := row.Scan(&i.Found, &i.Disabled)
+	return i, err
 }
 
 const scopeGrants = `-- name: ScopeGrants :many

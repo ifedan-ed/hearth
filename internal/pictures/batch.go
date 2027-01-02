@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/valkey-io/valkey-go"
+
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/imageops"
@@ -181,7 +183,7 @@ var BatchLane = jobs.Lane{Name: "pictures-batch", Width: 2}
 // BatchJob is the scheduler's kind for batches (registered by the app
 // with BatchLane).
 func (s *Service) BatchJob() jobs.Kind {
-	return jobs.Kind{Name: BatchKind, Lane: BatchLane.Name, Timeout: 3 * time.Hour, MaxAttempts: 2, Handler: s.runBatch}
+	return jobs.Kind{Name: BatchKind, Lane: BatchLane.Name, Timeout: 3 * time.Hour, MaxAttempts: 2, Handler: s.runBatch, OnFail: s.batchFailed}
 }
 
 // onBulk is the service working through the batch engine.
@@ -201,6 +203,9 @@ func (s *Service) runBatch(ctx context.Context, raw json.RawMessage) error {
 		return jobs.Permanent(err)
 	}
 	st, err := s.load(ctx, p.ID)
+	if err != nil && !valkey.IsValkeyNil(err) {
+		return fmt.Errorf("pictures: batch %s: %w", p.ID, err) // tried again
+	}
 	if err != nil {
 		return jobs.Permanent(fmt.Errorf("pictures: batch %s is gone: %w", p.ID, err))
 	}
@@ -211,8 +216,8 @@ func (s *Service) runBatch(ctx context.Context, raw json.RawMessage) error {
 			continue
 		}
 		res, err := bulk.batchOne(ctx, p.User, it.File, p.Req)
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
+		if err != nil && ctx.Err() != nil {
+			return err // the batch's own end, not a slow store's
 		}
 		if err != nil {
 			it.Error = s.message(err)
@@ -229,6 +234,33 @@ func (s *Service) runBatch(ctx context.Context, raw json.RawMessage) error {
 	return s.save(ctx, &st)
 }
 
+// batchFailed ends a batch whose job failed for good: the pictures it did
+// not come to have failed, so the page that waits for it is told.
+func (s *Service) batchFailed(ctx context.Context, raw json.RawMessage, _ error) {
+	ctx = context.WithoutCancel(ctx)
+	var p batchPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return
+	}
+	st, err := s.load(ctx, p.ID)
+	if err == nil {
+		for i := range st.Items {
+			if it := &st.Items[i]; !it.Done && it.Error == "" {
+				it.Error = notProcessed
+				st.Failed++
+			}
+		}
+		st.Finished = true
+		err = s.save(ctx, &st)
+	}
+	if err != nil && !valkey.IsValkeyNil(err) {
+		s.log.ErrorContext(ctx, "pictures: a failed batch not ended", "err", err)
+	}
+}
+
+// notProcessed is said of a picture that failed for no reason of its own.
+const notProcessed = "This picture could not be processed"
+
 // message is what a person is told about a failed picture: the refusal's
 // own words, or a plain line for anything unexpected (logged).
 func (s *Service) message(err error) string {
@@ -237,7 +269,7 @@ func (s *Service) message(err error) string {
 		return f.Message
 	}
 	s.log.Warn("pictures: batch item failed", "err", err)
-	return "This picture could not be processed"
+	return notProcessed
 }
 
 // batchOne does the batch to one picture.

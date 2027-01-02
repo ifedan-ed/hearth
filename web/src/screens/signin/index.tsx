@@ -45,7 +45,7 @@ const designs: Record<Design, { Frame: Frame; beside: boolean }> = {
 // it refused comes back as /?sso=<code>, said once above the form.
 // Kerberos (Boot.ways.kerberos) adds its own, and is tried as the page
 // opens when the admins chose so (flow.ts, useKerberos).
-export function SignIn({ setBoot, design = theming().signinDesign, sso = currentBoot()?.sso?.name, ways = pageWays() }: { setBoot: (b: Boot) => void; design?: Design; sso?: string; ways?: Ways }) {
+export function SignIn({ setBoot, design = theming().signinDesign, sso = pageSSO(), ways = pageWays() }: { setBoot: (b: Boot) => void; design?: Design; sso?: string; ways?: Ways }) {
   const { Frame, beside } = designs[design]
   const [link] = useState(readSigninLink)
   const [notice] = useState(() => readSSONotice() ?? readEnded())
@@ -81,6 +81,14 @@ function pageWays(): Ways {
   const w = currentBoot()?.ways
   if (w) seenWays = { mail: w.mail, codes: w.codes, signup: w.signup, kerberos: !!w.kerberos, kerberosSilent: !!w.kerberosSilent }
   return seenWays ?? { mail: false, codes: false, signup: false }
+}
+
+// pageSSO is the organisation's provider by name, remembered as pageWays is.
+let seenSSO: string | undefined
+function pageSSO() {
+  const b = currentBoot()
+  if (b?.ways || b?.sso) seenSSO = b.sso?.name
+  return seenSSO
 }
 
 // The words for a refused round trip through the provider

@@ -95,6 +95,12 @@ func TestTablesApp(t *testing.T) {
 	if sum.body["total"] != float64(3) || vals["amount"] != 39.5 || vals["title"] != float64(3) {
 		t.Fatalf("summary %v", sum.body)
 	}
+	// A count, and a sum kept on a column that holds text now, leave the
+	// other sums.
+	odd := url.QueryEscape(`{"status":"count","title":"sum","amount":"sum"}`)
+	if vals := obj(must(t, w.member.do("GET", base+"/summary?summary="+odd, nil), 200).body["values"]); vals["status"] != float64(3) || vals["amount"] != 39.5 {
+		t.Fatalf("summary with a count: %v", vals)
+	}
 	groups := list(sum, "groups")
 	if len(groups) != 2 || obj(groups[0])["value"] != "New" || obj(groups[1])["count"] != float64(2) {
 		t.Fatalf("groups %v", groups)
@@ -129,6 +135,53 @@ func TestTablesApp(t *testing.T) {
 	}
 	must(t, w.stranger.do("GET", lb+"/rows", nil), 404)
 	must(t, w.owner.do("GET", lb+"/permissions", nil), 409)
+}
+
+// TestTablesFiltersDaysAndEmpties: a filter on a day takes the whole of it,
+// for a column's times and for when a row was made; "is not" keeps the rows
+// without a value; a row is found by its number; and the times of groups
+// and of the summary row are ones every browser reads.
+func TestTablesFiltersDaysAndEmpties(t *testing.T) {
+	e := newEnv(t)
+	e.user("ada", false, "")
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	tb := num(t, must(t, c.do("POST", "/api/v1/tables", map[string]any{"title": "Visits", "template": "custom"}), 201).body, "id")
+	base := fmt.Sprintf("/api/v1/tables/%d", tb)
+	must(t, c.do("POST", base+"/columns", map[string]any{"title": "At", "kind": "datetime"}), 201)
+	must(t, c.do("POST", base+"/columns", map[string]any{"title": "Status", "kind": "choice", "settings": map[string]any{"choices": []string{"New", "Done"}}}), 201)
+	must(t, c.do("POST", base+"/columns", map[string]any{"title": "Paid", "kind": "boolean"}), 201)
+	rows := list(must(t, c.do("POST", base+"/rows", map[string]any{"rows": []any{
+		map[string]any{"title": "A", "at": "2027-01-04T08:30:00Z", "status": "Done", "paid": false},
+		map[string]any{"title": "B", "at": "2027-01-05T00:00:00Z", "status": "New"},
+		map[string]any{"title": "C"},
+	}}), 201), "rows")
+	if _, err := e.app.Pool.Exec(t.Context(), "UPDATE tbl_rows SET created_at = '2027-01-04 12:00Z' WHERE table_id = $1 AND data->>'title' <> 'B'", tb); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool.Exec(t.Context(), "UPDATE tbl_rows SET created_at = '2027-01-05 00:00Z' WHERE table_id = $1 AND data->>'title' = 'B'", tb); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []struct{ column, op, value, want string }{
+		{"at", "eq", "2027-01-04", "A"}, {"at", "le", "2027-01-04", "A"}, {"at", "gt", "2027-01-04", "B"}, {"at", "ge", "2027-01-05", "B"},
+		{"at", "lt", "2027-01-05", "A"}, {"at", "ne", "2027-01-04", "BC"},
+		{"created", "eq", "2027-01-04", "AC"}, {"created", "le", "2027-01-04", "AC"}, {"created", "gt", "2027-01-04", "B"}, {"created", "ne", "2027-01-04", "B"},
+		{"status", "ne", "Done", "BC"}, {"id", "eq", fmt.Sprint(num(t, obj(rows[1]), "id")), "B"},
+	} {
+		where := url.QueryEscape(fmt.Sprintf(`{"match":"all","filters":[{"column":%q,"op":%q,"value":%q}]}`, f.column, f.op, f.value))
+		got := ""
+		for _, r := range list(must(t, c.do("GET", base+"/rows?where="+where+"&sort="+url.QueryEscape(`[{"column":"title"}]`), nil), 200), "rows") {
+			got += obj(obj(r)["data"])["title"].(string)
+		}
+		if got != f.want {
+			t.Errorf("%s %s %s: %q, want %q", f.column, f.op, f.value, got, f.want)
+		}
+	}
+	sum := must(t, c.do("GET", base+"/summary?group=created&summary="+url.QueryEscape(`{"created":"max"}`), nil), 200)
+	groups := list(sum, "groups")
+	if len(groups) != 2 || obj(groups[0])["value"] != "2027-01-04T12:00:00Z" || obj(sum.body["values"])["created"] != "2027-01-05T00:00:00Z" {
+		t.Errorf("times as %v", sum.body)
+	}
 }
 
 // TestTablesOwnerDeleted: an account with tables of its own, rows in them

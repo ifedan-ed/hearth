@@ -25,6 +25,8 @@ export type DocState = {
   // footnotes: numbered in the order they are first referred to; their
   // definitions' tokens arrive as the slice holding them is read.
   footnotes: Map<string, { n: number; tokens: Token[] | null; refs: number }>
+  // noted counts the footnotes numbered so far.
+  noted?: number
   // slugs counts heading ids, so a repeated heading gets "-1", "-2".
   slugs: Map<string, number>
 }
@@ -291,7 +293,9 @@ function number(doc: DocState, tokens: Token[]) {
     if (t.type === 'footnoteRef') {
       const r = t as FootnoteRef
       let f = doc.footnotes.get(r.name)
-      if (!f) doc.footnotes.set(r.name, (f = { n: doc.footnotes.size + 1, tokens: null, refs: 0 }))
+      if (!f) doc.footnotes.set(r.name, (f = { n: 0, tokens: null, refs: 0 }))
+      // By its first mention, wherever the note itself stands.
+      if (!f.n) f.n = doc.noted = (doc.noted ?? 0) + 1
       r.n = f.n
       r.first = f.refs++ === 0
     } else if (t.type === 'footnote') {

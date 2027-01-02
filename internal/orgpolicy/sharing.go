@@ -113,7 +113,10 @@ func (a Sharing) LinkWorks(hasPassword bool, created time.Time, expires *time.Ti
 	case a.LinkDays == 0:
 		return true
 	}
-	return expires != nil && !expires.After(created.Add(time.Duration(a.LinkDays)*24*time.Hour))
+	// A minute more: the end is reckoned by Hearth's clock (NewLink) and
+	// created is the database's, from when its transaction began, so a link
+	// to the last day allowed ends a moment after created's.
+	return expires != nil && !expires.After(created.Add(time.Duration(a.LinkDays)*24*time.Hour+time.Minute))
 }
 
 // Cache is people's policies kept against the policy version (the

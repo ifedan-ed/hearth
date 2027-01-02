@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"hearth/internal/audit"
@@ -94,6 +95,22 @@ func TestFederatedOfferTellsNothing(t *testing.T) {
 		name, err := e.sh.Receive(e.ctx, ocm.Request{}, offer(older, to, "5", "s3cr3t"))
 		if err != nil || name != to {
 			t.Errorf("%s: answered %q %v, want the name as sent", to, name, err)
+		}
+	}
+	// Nor does text the database would refuse, for a real account only.
+	for _, spoil := range []func(in *shares.IncomingShare){
+		func(in *shares.IncomingShare) { in.SenderDisplayName = "Ann\x00" },
+		func(in *shares.IncomingShare) { in.Name = "Report\x00.pdf" },
+		func(in *shares.IncomingShare) { in.ProviderID = "6\x00" },
+		func(in *shares.IncomingShare) { in.ProviderID = shares.FlexString(strings.Repeat("6", 1001)) },
+	} {
+		for _, to := range []string{"dan", "nobody"} {
+			in := offer(older, to, "6", "s3cr3t")
+			spoil(&in)
+			var f *fault.Error
+			if _, err := e.sh.Receive(e.ctx, ocm.Request{}, in); !errors.As(err, &f) || f.Status != 400 {
+				t.Errorf("%s: %v, want a refusal", to, err)
+			}
 		}
 	}
 	var rows int

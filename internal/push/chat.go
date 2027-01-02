@@ -36,6 +36,8 @@ import (
 // ChatMessage is a new message in a chat as Talk gives it.
 type ChatMessage struct {
 	Room int64
+	// Seq is its place in the chat, which a reading is measured against.
+	Seq int64 `json:"-"`
 	// Name is a group chat's name; empty for a direct chat, which is
 	// named after whoever wrote.
 	Name string
@@ -71,10 +73,15 @@ func (s *Service) ChatMessages(users []int64, m ChatMessage) {
 			b.last, b.count = m, b.count+1
 			continue
 		}
-		s.chatDue[k] = &chatBurst{last: m, count: 1}
+		b := &chatBurst{last: m, count: 1}
+		s.chatDue[k] = b
 		time.AfterFunc(s.chatDelay, func() {
 			s.chatMu.Lock()
-			b := s.chatDue[k]
+			if s.chatDue[k] != b {
+				// Read while it waited (ChatRead).
+				s.chatMu.Unlock()
+				return
+			}
 			delete(s.chatDue, k)
 			s.chatShown[k] = true
 			s.chatMu.Unlock()
@@ -87,12 +94,16 @@ func (s *Service) ChatMessages(users []int64, m ChatMessage) {
 	}
 }
 
-// ChatRead says a person read a chat (on any device): if their Talk
-// phones were told of its new messages since, those notifications are
-// taken away. It never waits.
-func (s *Service) ChatRead(userID, room int64) {
+// ChatRead says a person read a chat up to seq (on any device): a
+// notification still waiting to be sent of nothing newer is not sent, and if
+// their Talk phones were told of its new messages since, those
+// notifications are taken away. It never waits.
+func (s *Service) ChatRead(userID, room, seq int64) {
 	k := chatKey{userID, room}
 	s.chatMu.Lock()
+	if b := s.chatDue[k]; b != nil && b.last.Seq <= seq {
+		delete(s.chatDue, k)
+	}
 	shown := s.chatShown[k]
 	delete(s.chatShown, k)
 	s.chatMu.Unlock()

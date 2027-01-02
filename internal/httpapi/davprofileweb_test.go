@@ -1,17 +1,22 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"hearth/internal/config"
+	"hearth/internal/mailapp"
+	"hearth/internal/mailprov"
 )
 
 // TestDavProfileWeb: web Settings makes the same phone profile as the
@@ -197,6 +202,73 @@ func TestDavProfileMailboxesAllTicked(t *testing.T) {
 	must(t, c.signin("dan", pw), 200)
 	if web := offeredBoxes(t, c, "/api/v1/me/dav-profile/mailboxes"); fmt.Sprint(web) != fmt.Sprint(got) {
 		t.Fatalf("web offers %v, the app %v", web, got)
+	}
+}
+
+// A mailbox that is not the person's own, and that no longer takes the
+// password they connected it with, gets no new one for a phone: neither
+// when Mail knows it is signed out, nor when it does not know it yet.
+func TestDavProfileMailboxLockedOut(t *testing.T) {
+	const address = "info@example.org"
+	var changed atomic.Bool
+	var made atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, _, basic := r.BasicAuth(); basic && changed.Load() {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"capabilities":{"urn:ietf:params:jmap:core":{"maxObjectsInGet":500,"maxObjectsInSet":500},"urn:ietf:params:jmap:mail":{},"urn:hearth-mail:jmap":{}},
+				"accounts":{"A":{"name":"info@example.org","isPersonal":true}},"primaryAccounts":{"urn:ietf:params:jmap:mail":"A","urn:hearth-mail:jmap":"admin"},
+				"username":"info@example.org","apiUrl":"/jmap/","downloadUrl":"/d/{accountId}/{blobId}/{name}?type={type}","uploadUrl":"/u/{accountId}",
+				"eventSourceUrl":"/e?types={types}&closeafter={closeafter}&ping={ping}","state":"s"}`)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		answer := `["x",{"ids":[],"list":[]},"0"]`
+		switch {
+		case bytes.Contains(body, []byte("x:Domain/query")):
+			answer = `["x:Domain/query",{"ids":["domain"]},"0"]`
+		case bytes.Contains(body, []byte("x:Account/query")):
+			answer = `["x:Account/query",{"ids":["info"]},"0"]`
+		case bytes.Contains(body, []byte("x:Account/get")):
+			answer = `["x:Account/get",{"list":[{"id":"info","@type":"User","name":"info","domainId":"domain"}]},"0"]`
+		case bytes.Contains(body, []byte("x:AppPassword/set")):
+			made.Add(1)
+			answer = `["x:AppPassword/set",{"created":{"p":{"id":"new","secret":"fixture"}}},"0"]`
+		}
+		_, _ = io.WriteString(w, `{"methodResponses":[`+answer+`]}`)
+	}))
+	defer srv.Close()
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: srv.URL, ProvisionToken: "token"}
+	})
+	dan := e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	r := must(t, c.do("POST", "/api/v1/mail/accounts", map[string]string{"address": srv.URL, "username": address, "secret": "what dan typed", "auth": "password"}), 201)
+	box := int64(r.body["account"].(map[string]any)["id"].(float64))
+	profile := func() error {
+		t.Helper()
+		var ap int64
+		if err := e.app.Pool.QueryRow(t.Context(), `INSERT INTO app_passwords(user_id,name,token_hash) VALUES ($1,'Profile',sha256(gen_random_uuid()::text::bytea)) RETURNING id`, dan.ID).Scan(&ap); err != nil {
+			t.Fatal(err)
+		}
+		_, err := e.app.MailProv.DeviceMailboxes(t.Context(), mailapp.User{ID: dan.ID}, mailprov.ProfilePassword{ID: ap, Scope: "dav"}, []int64{box}, "iPhone")
+		return err
+	}
+	if err := profile(); err != nil || made.Load() != 1 {
+		t.Fatalf("while the password is right: %v, %d made", err, made.Load())
+	}
+	changed.Store(true)
+	for _, when := range []string{"not noticed yet", "signed out"} {
+		if err := profile(); !errors.Is(err, mailprov.ErrNotOffered) || made.Load() != 1 {
+			t.Fatalf("%s: %v, %d made", when, err, made.Load())
+		}
+		if got := offeredBoxes(t, c, "/api/v1/me/dav-profile/mailboxes"); len(got) != 0 {
+			t.Fatalf("%s: offered %v", when, got)
+		}
 	}
 }
 

@@ -173,8 +173,7 @@ func tableOf(name, ext, sheet string, data []byte) (table, error) {
 }
 
 // gridTable is a sheet's table: its first row with anything in it is the
-// header, the rows after it (empty ones left out) the data, each as long
-// as the header.
+// header, the rows after it (empty ones left out) the data.
 func gridTable(rows [][]string) (table, bool) {
 	var t table
 	for _, r := range rows {
@@ -187,21 +186,32 @@ func gridTable(rows [][]string) (table, bool) {
 			}
 			continue
 		}
-		row := make([]string, len(t.head))
-		copy(row, r)
-		t.rows = append(t.rows, row)
+		t.rows = append(t.rows, r)
 	}
 	return t, t.head != nil && len(t.rows) > 0
 }
 
-// table is a table read from a file: its header and its rows, every row
-// as long as the header.
+// table is a table read from a file: its header and its rows, each as
+// long as the file has it (a short row padded to a wide header costs far
+// more memory than the file); cell reads one.
 type table struct {
 	head []string
 	rows [][]string
 	// comma is the decimal comma's table (a ; separated file from a
 	// spreadsheet set to a European language writes 1,5).
 	comma bool
+	// points: with the decimal comma, a point between groups of three
+	// digits separates thousands (1.250 is 1250), which a table that also
+	// writes a number like 0.980 or 1.2 does not mean.
+	points bool
+}
+
+// cell is a row's cell in column i: empty where the row ends before it.
+func cell(row []string, i int) string {
+	if i < len(row) {
+		return row[i]
+	}
+	return ""
 }
 
 // readTable reads CSV or TSV text: the separator is the tab for .tsv,
@@ -224,7 +234,7 @@ func readTable(data []byte, ext string) (table, error) {
 	rd := csv.NewReader(bytes.NewReader(data))
 	rd.Comma, rd.FieldsPerRecord, rd.LazyQuotes, rd.ReuseRecord = sep, -1, true, false
 	var t table
-	t.comma = sep == ';'
+	t.comma, t.points = sep == ';', sep == ';'
 	for {
 		rec, err := rd.Read()
 		if errors.Is(err, io.EOF) {
@@ -243,9 +253,11 @@ func readTable(data []byte, ext string) (table, error) {
 		if len(t.rows) == maxTableRows {
 			return table{}, fmt.Errorf("the table has more than %d rows", maxTableRows)
 		}
-		row := make([]string, len(t.head))
-		copy(row, rec)
-		t.rows = append(t.rows, row)
+		t.points = t.points && !slices.ContainsFunc(rec, func(c string) bool {
+			c = strings.TrimSpace(c)
+			return pointed.MatchString(c) && !pointThousands.MatchString(c)
+		})
+		t.rows = append(t.rows, rec)
 	}
 	if len(t.head) == 0 || len(t.rows) == 0 {
 		return table{}, errors.New("the table has no rows under its header")
@@ -264,7 +276,13 @@ func (t table) column(name string) (int, error) {
 	return 0, fmt.Errorf("there is no column %q; the columns are: %s", name, strings.Join(t.head, ", "))
 }
 
-var thousands = regexp.MustCompile(`^-?\d{1,3}(,\d{3})+(\.\d+)?$`)
+var (
+	thousands = regexp.MustCompile(`^-?\d{1,3}(,\d{3})+(\.\d+)?$`)
+	// pointThousands are thousands separated by points, with a decimal
+	// comma or none; pointed is a number with one point.
+	pointThousands = regexp.MustCompile(`^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$`)
+	pointed        = regexp.MustCompile(`^-?\d+\.\d+$`)
+)
 
 // number reads a cell as a number: spaces, a currency sign before and a
 // per cent sign after are left out, thousands separators understood, and
@@ -275,10 +293,13 @@ func (t table) number(s string) (float64, bool) {
 	s = strings.TrimSuffix(s, "%")
 	s = strings.ReplaceAll(s, " ", "")
 	switch {
-	case thousands.MatchString(s):
-		s = strings.ReplaceAll(s, ",", "")
+	case t.points && pointThousands.MatchString(s):
+		s = strings.Replace(strings.ReplaceAll(s, ".", ""), ",", ".", 1)
+	// The decimal comma first: there 3,250 is 3.25, as 3,2 is 3.2.
 	case t.comma && strings.Count(s, ",") == 1 && !strings.Contains(s, "."):
 		s = strings.Replace(s, ",", ".", 1)
+	case thousands.MatchString(s):
+		s = strings.ReplaceAll(s, ",", "")
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
@@ -348,7 +369,7 @@ func (t table) bars(xi int, ys []int, names []string, combine string, top int) (
 	groups := map[string]*group{}
 	skipped := 0
 	for _, r := range t.rows {
-		x := strings.TrimSpace(r[xi])
+		x := strings.TrimSpace(cell(r, xi))
 		if x == "" {
 			skipped++
 			continue
@@ -357,7 +378,7 @@ func (t table) bars(xi int, ys []int, names []string, combine string, top int) (
 		ok := true
 		if combine != "count" {
 			for i, yi := range ys {
-				if vals[i], ok = t.number(r[yi]); !ok {
+				if vals[i], ok = t.number(cell(r, yi)); !ok {
 					break
 				}
 			}
@@ -450,8 +471,8 @@ func (t table) lines(kind string, xi int, ys []int, names []string, combine stri
 	for i, yi := range ys {
 		var pts [][2]float64
 		for _, r := range t.rows {
-			x, okx := t.number(r[xi])
-			y, oky := t.number(r[yi])
+			x, okx := t.number(cell(r, xi))
+			y, oky := t.number(cell(r, yi))
 			if !okx || !oky {
 				if i == 0 {
 					skipped++
@@ -461,8 +482,9 @@ func (t table) lines(kind string, xi int, ys []int, names []string, combine stri
 			pts = append(pts, [2]float64{x, y})
 		}
 		if len(pts) == 0 {
-			if _, ok := t.number(t.rows[0][xi]); !ok {
-				return drawnChart{}, fmt.Errorf("%s holds no numbers (%q); a bar chart shows categories", t.head[xi], t.rows[0][xi])
+			x := cell(t.rows[0], xi)
+			if _, ok := t.number(x); !ok {
+				return drawnChart{}, fmt.Errorf("%s holds no numbers (%q); a bar chart shows categories", t.head[xi], x)
 			}
 			return drawnChart{}, fmt.Errorf("%s holds no numbers", names[i])
 		}
@@ -480,13 +502,17 @@ func (t table) lines(kind string, xi int, ys []int, names []string, combine stri
 				return drawnChart{}, fmt.Errorf("%s: %v", t.head[xi], err)
 			}
 		}
-		pts = thin(pts, maxPoints)
-		out := make([][]float64, len(pts))
+		// The range told is the whole series', also where its peak is not
+		// among the points drawn.
 		lo, hi := math.Inf(1), math.Inf(-1)
-		for j, p := range pts {
-			out[j] = []float64{round(p[0]), round(p[1])}
+		for _, p := range pts {
 			lo, hi = min(lo, p[1]), max(hi, p[1])
 			xlo, xhi = min(xlo, p[0]), max(xhi, p[0])
+		}
+		pts = thin(pts, maxPoints)
+		out := make([][]float64, len(pts))
+		for j, p := range pts {
+			out[j] = []float64{round(p[0]), round(p[1])}
 		}
 		series[i] = map[string]any{"label": names[i], "points": out}
 		sums = append(sums, fmt.Sprintf("%s from %s to %s (%d points)", names[i], num(lo), num(hi), len(out)))
@@ -548,15 +574,27 @@ func label(names []string, combine string) string {
 	return ""
 }
 
-// round keeps six significant digits, so the figure's spec (and the
-// chat's stored copy) does not carry a float's noise.
+// round keeps six significant digits, and never fewer than two decimals,
+// so the figure's spec (and the chat's stored copy) does not carry a
+// float's noise and a date, a time or a large total stays whole.
 func round(v float64) float64 {
 	if v == 0 {
 		return 0
 	}
-	f, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 6, 64), 64)
+	form, digits := byte('g'), 6
+	if math.Abs(v) >= 1e4 {
+		form, digits = 'f', 2
+	}
+	f, _ := strconv.ParseFloat(strconv.FormatFloat(v, form, digits, 64), 64)
 	return f
 }
 
-// num is a number as the model is told it.
-func num(v float64) string { return strconv.FormatFloat(v, 'g', 6, 64) }
+// num is a number as the model is told it: written out, but for the very
+// large and the very small.
+func num(v float64) string {
+	form := byte('f')
+	if a := math.Abs(v); a >= 1e15 || a < 1e-4 && a > 0 {
+		form = 'g'
+	}
+	return strconv.FormatFloat(round(v), form, -1, 64)
+}

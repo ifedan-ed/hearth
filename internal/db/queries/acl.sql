@@ -17,6 +17,11 @@ ON CONFLICT (scope_id, kind, principal_id) DO UPDATE SET level = EXCLUDED.level;
 -- name: ClearGrants :exec
 DELETE FROM acl_grants WHERE scope_id = $1;
 
+-- Holds a scope's grants still while one change of them is worked out and
+-- written (internal/acl, Merged).
+-- name: LockScope :exec
+SELECT id FROM acl_scopes WHERE id = $1 FOR NO KEY UPDATE;
+
 -- The grants of a scope with the names of whom they are for.
 -- name: ScopeGrants :many
 SELECT g.kind, g.principal_id, g.level,
@@ -72,11 +77,14 @@ GROUP BY u.id, u.username, u.display_name
 ORDER BY max(g.level) DESC, lower(COALESCE(NULLIF(u.display_name, ''), u.username))
 LIMIT 500;
 
+-- Whether a grant's holder exists, and whether it is a person whose account
+-- is disabled: they keep their grants, and can use none meanwhile.
 -- name: PrincipalExists :one
 SELECT CASE sqlc.arg(kind)::text
-    WHEN 'user' THEN EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(id)::bigint AND disabled_at IS NULL)
+    WHEN 'user' THEN EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(id)::bigint)
     WHEN 'group' THEN EXISTS (SELECT 1 FROM groups WHERE id = sqlc.arg(id)::bigint)
     WHEN 'team' THEN EXISTS (SELECT 1 FROM teams WHERE id = sqlc.arg(id)::bigint)
     WHEN 'team_admins' THEN EXISTS (SELECT 1 FROM teams WHERE id = sqlc.arg(id)::bigint)
     WHEN 'everyone' THEN sqlc.arg(id)::bigint = 0
-    ELSE false END::boolean;
+    ELSE false END::boolean AS found,
+    (sqlc.arg(kind)::text = 'user' AND EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(id)::bigint AND disabled_at IS NOT NULL))::boolean AS disabled;

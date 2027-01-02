@@ -14,24 +14,25 @@ import { currentBoot } from '../../lib/boot'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { EditorTarget } from '../../ui/dictate/editor'
 import { useFileDrop } from '../../lib/filedrop'
+import { holdPage } from '../../lib/stale'
 import { DropOverlay } from '../../ui/dropzone'
 import { Icon } from '../../ui/icons'
 import { captureDrop } from '../files/dropcapture'
 import { Button, IconButton } from '../../ui/ui'
-import { addHearthFiles, addLocalFiles, addPicture, attachCap, attachLimits, bringPictures, linkTooBig, retry, switchMode } from './core/attachments'
+import { addHearthFiles, addLocalFiles, addPicture, attachCap, attachLimits, bringPictures, limitBroken, linkTooBig, retry, switchMode } from './core/attachments'
 import { takeAddresses } from './core/address'
-import { composer, draftSaver, openWindow, sendLater, sendWithUndo } from './core/composer'
+import { composer, draftSaver, isEmpty, keepsOpen, openWindow, sendLater, sendWithUndo } from './core/composer'
 import { fileSize } from './core/format'
-import { allIdentities, discardDraft, identityFor } from './core/outgoing'
+import { discardDraft, identityFor } from './core/outgoing'
 import { useMailVersion } from './core/reactive'
 import { signatureFor } from './core/signatures'
-import { account, errorText, isGroup, state } from './core/state'
+import { errorText, isGroup, state } from './core/state'
 import { showError } from './core/toast'
 import { whenText } from './core/when'
 import { Editor, type EditorHandle } from './editor/Editor'
 import { FilePicker } from './FilePicker'
 import type { Layout } from './Mail'
-import { AccountDot, AttachmentChip, LinksNote, useShareGate, WhenDialog } from './parts'
+import { AttachmentChip, FromField, LinksNote, useShareGate, WhenDialog } from './parts'
 import { Recipients } from './Recipients'
 import { cameFrom, goBack } from '../../lib/router'
 import type { Item } from '../files/fapi'
@@ -41,6 +42,8 @@ const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ defaul
 import './composer.css'
 
 const AUTOSAVE_MS = 3000
+// Typed without a pause, it is saved this often all the same.
+const AUTOSAVE_MOST_MS = 10_000
 const SAVE_TEXT = { '': '', saving: 'Saving', saved: 'Draft saved', failed: 'Draft not saved' }
 
 /** Where the composer sits: the corner, all of Mail, or a browser window of its own. */
@@ -67,7 +70,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   const fileInput = useRef<HTMLInputElement>(null)
   // Something was changed since the last save; closed, sent or discarded:
   // nothing is left to save when the window goes.
-  const unsaved = useRef(false)
+  const unsaved = useRef(!!draft.unsaved)
   const settled = useRef(false)
   const typed = useRef<Record<string, string>>({})
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -86,18 +89,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   // and must be there to try again or take out.
   const chips = draft.attachments.filter((a) => !a.cid || a.state === 'error')
 
-  // From: every identity of every account, grouped when there are several.
-  const groups = new Map<string, { label: string, options: { value: string, label: string }[] }>()
-  const senders = allIdentities()
-  for (const { acct, identity } of senders) {
-    const g = groups.get(acct) ?? { label: account(acct)?.username ?? acct, options: [] }
-    g.options.push({ value: `${acct}|${identity.id}`, label: identity.name ? `${identity.name} <${identity.email}>` : identity.email })
-    groups.set(acct, g)
-  }
-  const fromCount = senders.length
-  const fromValue = `${draft.account}|${identityFor(draft.account, draft.identityId)?.id ?? ''}`
-  const setFrom = (value: string) => {
-    const [acct, identityId] = value.split('|')
+  const setFrom = (acct: string, identityId: string) => {
     draft.account = acct
     draft.identityId = identityId
     // No reminder from a group mailbox (it is not offered there).
@@ -117,16 +109,49 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
 
   // Autosave: a few seconds after the last change, once there is something
   // (core/composer.ts draftSaver).
-  const saver = useRef(draftSaver(draft, () => bringPictures(draft.attachments, draft.html, draft.account), (now) => {
-    unsaved.current = now === 'failed'
+  // A change made while a save is on its way is not in it: it stays
+  // unsaved when that save is done.
+  const saver = useRef(draftSaver(draft, () => {
+    flush()
+    return bringPictures(draft.attachments, draft.html, draft.account)
+  }, (now) => {
+    if (now !== 'saved') unsaved.current = now === 'failed'
     setSaveState(now)
   })).current
-  const persist = () => { flush(); return saver.save() }
-  // Another message took this one's place before it was closed: what was
-  // written since the last save goes to Drafts. (A layout effect: the
+  const persist = () => {
+    // A draft opened and not changed stays as it is: another mail
+    // program's may hold what this editor does not.
+    if (draft.savedId && !unsaved.current) return saver.settled()
+    flush()
+    return saver.save()
+  }
+  // True once all that was written is in Drafts, or needs no saving.
+  const keep = async () => {
+    flush()
+    await saver.settled()
+    return settled.current || !unsaved.current || saver.save()
+  }
+  // Before another message takes this one's place, it is saved
+  // (core/composer.ts open). Mail left with it open: saved too, and what
+  // could not be is known when Mail is opened again. (A layout effect: the
   // editor is still there to be read.)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => () => { if (unsaved.current && !settled.current) void persist() }, [])
+  useLayoutEffect(() => {
+    const over = keepsOpen(keep)
+    return () => {
+      over()
+      if (settled.current) return
+      draft.unsaved = unsaved.current
+      void keep().then((ok) => { draft.unsaved = !ok })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // The page closed or loaded again with words not in Drafts yet: the
+  // browser asks first.
+  useEffect(() => holdPage(() => {
+    if (settled.current || !unsaved.current) return false
+    flush()
+    return !isEmpty(draft)
+  }, true), []) // eslint-disable-line react-hooks/exhaustive-deps
   // Leave the screen, unless another message has it by now.
   const leave = () => {
     settled.current = true
@@ -139,11 +164,17 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   }
   // Everything a save writes, but the text, which `edits` counts.
   const fields = JSON.stringify([draft.to, draft.cc, draft.bcc, draft.subject, draft.account, draft.identityId, draft.attachments.map((a) => a.state + a.mode), edits])
-  const opened = useRef(fields)
+  const seen = useRef(fields)
+  const since = useRef(0)
   useEffect(() => {
-    if (fields !== opened.current) unsaved.current = true
+    if (fields !== seen.current) unsaved.current = true
+    since.current ||= Date.now()
+    seen.current = fields
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => void persist(), AUTOSAVE_MS)
+    timer.current = setTimeout(() => {
+      since.current = 0
+      void persist()
+    }, Math.max(0, Math.min(AUTOSAVE_MS, since.current + AUTOSAVE_MOST_MS - Date.now())))
     return () => clearTimeout(timer.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fields])
@@ -155,10 +186,13 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
       showError('The draft could not be saved, so it stays here.')
       return
     }
+    const left = draft.attachments.filter((a) => a.state === 'error' || a.state === 'tooBig').map((a) => a.name)
+    if (left.length) showError(`Not in the saved draft: ${left.join(', ')}`)
     leaveUnsent()
   }
   const discard = async () => {
     clearTimeout(timer.current)
+    settled.current = true
     await saver.settled()
     try { await discardDraft(draft) } catch (e) { showError(errorText(e)) }
     leaveUnsent()
@@ -172,9 +206,10 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
       flush()
       if (draft.attachments.some((a) => a.state === 'tooBig')) await linkTooBig(draft.attachments, draft.account)
       await bringPictures(draft.attachments, draft.html, draft.account)
-      if (draft.attachments.some((a) => a.state === 'error')) return false
-      await persist()
-      return true
+      // Closed or discarded meanwhile: not saved again, and not sent.
+      if (settled.current || draft.attachments.some((a) => a.state === 'error')) return false
+      await saver.save()
+      return !settled.current
     } catch (e) {
       showError(errorText(e))
       return false
@@ -195,7 +230,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   // the tab meanwhile leaves it in Drafts rather than losing it.
   const send = async (at?: Date) => {
     if (canSend && takeTyped()) await offerShares(async () => {
-      if (!(await prepare())) return
+      if (settled.current || !(await prepare())) return
       settled.current = true
       if (at) await sendLater(draft, answering, at)
       else sendWithUndo(draft, answering)
@@ -260,33 +295,24 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
           {!phone && <IconButton icon="x" label="Close" onClick={() => void close()} />}
         </header>
         <div className="mail-compose-fields">
-          {fromCount > 1 && (
-            <label className="mail-from"><span>From</span>
-              {/* Which mailbox it leaves from, in that mailbox's colour. */}
-              {groups.size > 1 && account(draft.account) && <AccountDot colour={account(draft.account)!.colour} />}
-              <select aria-label="From" value={fromValue} onChange={(e) => setFrom(e.target.value)}>
-                {[...groups.values()].map((g) => {
-                  const options = g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)
-                  return groups.size > 1 ? <optgroup key={g.label} label={g.label}>{options}</optgroup> : options
-                })}
-              </select>
-            </label>
-          )}
+          <FromField acct={draft.account} identityId={draft.identityId} onChange={setFrom} />
           <div className="mail-to-line">
             <Recipients label="To" value={draft.to} typed={typed} onChange={(v) => { draft.to = v }} autoFocus={draft.to.length === 0} />
             {!showCc && <button type="button" className="mail-link" onClick={() => setShowCc(true)}>Cc Bcc</button>}
           </div>
           {showCc && <Recipients label="Cc" value={draft.cc} typed={typed} onChange={(v) => { draft.cc = v }} />}
           {showCc && <Recipients label="Bcc" value={draft.bcc} typed={typed} onChange={(v) => { draft.bcc = v }} />}
-          <input className="mail-subject" aria-label="Subject" placeholder="Subject" autoComplete="off" value={draft.subject} onChange={(e) => { draft.subject = e.target.value }} />
+          <input className="mail-subject" aria-label="Subject" placeholder="Subject" autoComplete="off" value={draft.subject} onChange={(e) => { draft.subject = e.target.value }}
+            // Past the toolbar, into the message.
+            onKeyDown={(e) => { if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); editor.current?.focus() } }} />
         </div>
         <Editor ref={editor} initial={draft.html} defaults={defaults} label="Message" focusStart={draft.to.length > 0}
-          onChange={() => setEdits((n) => n + 1)}
+          onChange={() => { unsaved.current = true; setEdits((n) => n + 1) }}
           onPicture={async (source) => addPicture(draft.attachments, source, draft.account)}
           tools={(ed) => <DictateButton target={{ current: ed.view.dom as HTMLElement }} makeTarget={() => new EditorTarget(ed)} />} />
         {chips.length > 0 && (
           <ul className="mail-chips">
-            {chips.map((a) => <AttachmentChip key={a.key} a={a} onSwitch={() => switchMode(a, draft.account, draft.attachments)} onRetry={() => retry(a, draft.account)} onRemove={() => remove(a.key)} />)}
+            {chips.map((a) => <AttachmentChip key={a.key} a={a} fits={limitBroken(a.size, draft.attachments.filter((o) => o !== a), limits) === null} onSwitch={() => switchMode(a, draft.account, draft.attachments)} onRetry={() => retry(a, draft.account)} onRemove={() => remove(a.key)} />)}
           </ul>
         )}
         <LinksNote list={chips} cap={cap} />

@@ -41,7 +41,7 @@
 .reader.theme-sepia { --reader-bg: var(--reader-sepia-bg); --reader-fg: var(--reader-sepia-fg); --reader-muted: #7a6a55; --reader-link: #7a4a12; }
 .reader.theme-dark { --reader-bg: var(--reader-dark-bg); --reader-fg: var(--reader-dark-fg); --reader-muted: #9a9a9a; --reader-link: #6fb8e6; }
 .reader-page.epub {
-  max-width: 40em; margin: 0 auto; padding: 32px var(--reader-margin, 24px) 24px;
+  max-width: var(--reader-measure, 40em); margin: 0 auto; padding: 32px var(--reader-margin, 24px) 24px;
   font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
   font-size: var(--reader-size); line-height: var(--reader-leading, 1.65); overflow-wrap: break-word; hyphens: auto;
 }
@@ -52,16 +52,19 @@
    swipes and keys. */
 .reader.flow-pages .reader-scroll.epub-pages { overflow: hidden; touch-action: pan-y pinch-zoom; }
 .reader.flow-pages .reader-page.epub {
-  max-width: none; height: 100%; margin: 0; padding: 24px var(--reader-margin, 24px);
-  column-width: calc(var(--page-w) - 2 * var(--reader-margin, 24px)); column-gap: calc(2 * var(--reader-margin, 24px)); column-fill: auto;
+  /* A page is as wide as the screen (turning moves by it), its lines as
+     wide as Width says. */
+  --page-margin: max(var(--reader-margin, 24px), (var(--page-w) - var(--reader-measure, 40em)) / 2);
+  max-width: none; height: 100%; margin: 0; padding: 24px var(--page-margin);
+  column-width: calc(var(--page-w) - 2 * var(--page-margin)); column-gap: calc(2 * var(--page-margin)); column-fill: auto;
 }
 .reader.flow-pages .reader-page.epub img { max-height: calc(var(--page-h) - 64px); }
 .reader-turns { position: absolute; inset: 0; display: flex; pointer-events: none; }
 .reader-turn { pointer-events: auto; width: 22%; min-width: 44px; height: 100%; border: 0; background: transparent; cursor: pointer; }
 .reader-turn.next { margin-left: auto; }
 .reader-pageno { position: absolute; right: 12px; bottom: 8px; font-size: var(--font-size-200); color: var(--reader-muted); pointer-events: none; }
-.reader.width-narrow .reader-page.epub { max-width: 32em; }
-.reader.width-wide .reader-page.epub { max-width: 52em; }
+.reader.width-narrow { --reader-measure: 32em; }
+.reader.width-wide { --reader-measure: 52em; }
 .reader-page.epub :is(h1, h2, h3, h4, h5, h6) { line-height: 1.3; margin: 1.4em 0 .6em; font-weight: 600; }
 .reader-page.epub h1 { font-size: 1.6em; }
 .reader-page.epub h2 { font-size: 1.35em; }
@@ -120,6 +123,9 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 .rpdf-layers .rpdf-keep { inset: auto; display: none; }
 .reader.theme-dark .rpdf-layers .rpdf-keep { display: block; }
 .rpdf-layers, .rpdf-layers canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* A page that could not be drawn. */
+.rpdf-broken { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 12px; text-align: center; }
+.rpdf-broken p { margin: 0; }
 /* A page's detail at a high zoom: the part on screen drawn sharp over the
    page, placed by the view in fractions of the page. */
 .rpdf-layers canvas.rpdf-detail { right: auto; bottom: auto; }
@@ -313,7 +319,7 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 
 /* The highlights hub (Highlights.tsx). */
 .reader-hub-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
-.reader-hub-filters input, .library-search input { flex: 1 1 220px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.library-search input { flex: 1 1 220px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 .reader-hub-all { min-height: 32px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 .reader-hub-all.on { outline: 2px solid var(--text); }
 .reader-hub { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }

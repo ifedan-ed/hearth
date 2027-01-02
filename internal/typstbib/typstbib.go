@@ -212,9 +212,10 @@ func (s *Service) RefreshFolder(ctx context.Context, u files.User, a references.
 		sum := sha256.Sum256(data)
 		if !bytes.Equal(sum[:], r.Written) && len(data) <= MaxBib {
 			if _, _, err := s.files.Write(ctx, u, k.Path, bytes.NewReader(data), int64(len(data)), files.WriteOptions{}); err != nil {
-				// A folder this person may read but not write: the file
-				// stays as it was, the keys are still right for citing.
-				if !errors.Is(err, files.ErrForbidden) {
+				// A folder this person may read but not write, a file
+				// somebody has locked, or no space left: the file stays as
+				// it was, the keys are still right for citing.
+				if !errors.Is(err, files.ErrForbidden) && !errors.Is(err, files.ErrLocked) && !errors.Is(err, files.ErrQuota) {
 					return nil, err
 				}
 			} else if err := s.q.SetTypstBibWritten(ctx, store.SetTypstBibWrittenParams{ID: r.ID, Written: sum[:]}); err != nil {

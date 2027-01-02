@@ -200,12 +200,20 @@ func (s *Service) sendPlain(ctx context.Context, sender int64, system bool, pl P
 	}
 	s.delivered(ctx, nil, h, body, row)
 	if !system {
-		s.copilotAsked(ctx, h, pl.Payload, row.Seq)
-		if s.watch != nil && h.Kind == KindMessage && sender > 0 {
-			s.watch.MemberWrote(ctx, Written{Room: h.Room, Seq: row.Seq, Sender: sender, Ref: h.Ref})
-		}
+		s.answerers(ctx, h, pl.Payload, row.Seq)
 	}
 	return Sent{Seq: row.Seq, At: row.CreatedAt}, nil
+}
+
+// answerers gives a member's message in a Standard room to those who answer it:
+// the Copilot, if it is asked, and the room's bots. The message is kept by
+// now, so a sender whose connection ends at once stops nothing.
+func (s *Service) answerers(ctx context.Context, h Head, payload []byte, seq int64) {
+	ctx = context.WithoutCancel(ctx)
+	s.copilotAsked(ctx, h, payload, seq)
+	if s.watch != nil && h.Kind == KindMessage && h.Sender > 0 {
+		s.watch.MemberWrote(ctx, Written{Room: h.Room, Seq: seq, Sender: h.Sender, Ref: h.Ref})
+	}
 }
 
 // checkAny checks a message of either kind (a sealed one, or a Standard
@@ -299,7 +307,7 @@ func (s *Service) tellMessage(room int64, row store.TalkSendRow) {
 	if len(row.Notified) == 0 {
 		return
 	}
-	m := push.ChatMessage{Room: room, From: row.SenderName, Between: row.Between}
+	m := push.ChatMessage{Room: room, Seq: row.Seq, From: row.SenderName, Between: row.Between}
 	if row.RoomKind != "direct" {
 		m.Name = row.RoomName
 	}
@@ -505,7 +513,7 @@ func (s *Service) MarkRead(ctx context.Context, p Person, room, seq int64) (int6
 	s.publish(ctx, members, event{T: "read", Room: room, User: p.ID, Seq: got.ReadSeq, N: got.ReadMsgs})
 	// Read here, so the chat's notifications on the person's phones go.
 	if s.d.Phones != nil {
-		s.d.Phones.ChatRead(p.ID, room)
+		s.d.Phones.ChatRead(p.ID, room, got.ReadSeq)
 	}
 	s.heard(ctx, p, room)
 	if got.Far && got.ReadSeq > 0 {

@@ -91,7 +91,8 @@ func TestPubMedMEDLINE(t *testing.T) {
 	want(t, "issue", g.Item.Issue, "Database issue")
 	want(t, "pages", g.Item.Page, "D36-42")
 	checkNEJM(t, &n.Item, 30)
-	want(t, "group author", n.Item.Author[0].Literal, "C4591001 Clinical Trial Group")
+	want(t, "first author", n.Item.Author[0].Family, "Polack")
+	want(t, "group author", n.Item.Author[29].Literal, "C4591001 Clinical Trial Group")
 	if !slices.Contains(n.Tags, "COVID-19 Vaccines") && !slices.ContainsFunc(n.Tags, func(s string) bool { return strings.HasPrefix(s, "COVID-19 Vaccines") }) {
 		t.Errorf("MeSH tags missing: %v", n.Tags)
 	}

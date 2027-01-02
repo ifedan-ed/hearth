@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,7 +46,7 @@ type Upload interface {
 func (s *Service) Import(ctx context.Context, u files.User, kind, name string, r Upload, size int64) (NotesImported, error) {
 	name, err := cleanName(name)
 	if err != nil {
-		name = "NotesImported"
+		name = "Imported"
 	}
 	im := &importing{ctx: ctx, s: s, u: u, books: map[string]string{}, sections: map[string]string{}}
 	switch kind {
@@ -77,11 +78,8 @@ func (s *Service) Import(ctx context.Context, u files.User, kind, name string, r
 			// The file itself could not be read: the person's mistake.
 			return im.result(), fault.Invalid("bad_export", "That file could not be read: "+err.Error())
 		}
-		im.linked()
-		return im.result(), err
 	}
-	im.linked()
-	return im.result(), nil
+	return im.done(err)
 }
 
 // ImportFolder reads a folder of u's Files holding Markdown notes (a
@@ -99,9 +97,7 @@ func (s *Service) ImportFolder(ctx context.Context, u files.User, folder, name s
 		name = n.Name
 	}
 	im := &importing{ctx: ctx, s: s, u: u, books: map[string]string{}, sections: map[string]string{}}
-	err = importer.Markdown(&filesTree{ctx: ctx, s: s, u: u, root: n.Path}, name, im.page)
-	im.linked()
-	return im.result(), err
+	return im.done(importer.Markdown(&filesTree{ctx: ctx, s: s, u: u, root: n.Path}, name, im.page))
 }
 
 // importing writes imported pages as they come.
@@ -127,6 +123,18 @@ func (im *importing) linked() {
 			im.s.log.WarnContext(im.ctx, "notes: imported page's links not written by name", "page", id, "err", err)
 		}
 	}
+}
+
+// done ends an import. One that stopped part of the way says so with what
+// it made: an error alone would hide the pages that are in.
+func (im *importing) done(err error) (NotesImported, error) {
+	im.linked()
+	if err != nil && im.pages > 0 {
+		im.s.log.WarnContext(im.ctx, "notes: an import stopped part of the way", "pages", im.pages, "err", err)
+		im.skipped = append([]string{"Everything after the first " + strconv.Itoa(im.pages) + " pages: " + err.Error()}, im.skipped...)
+		err = nil
+	}
+	return im.result(), err
 }
 
 // maxSkipped bounds the skipped list sent back (a damaged notebook can
@@ -155,7 +163,7 @@ func (im *importing) notebook(ctx context.Context, name string) (string, error) 
 	}
 	clean, err := cleanName(name)
 	if err != nil || clean == resourceDir {
-		clean = "NotesImported"
+		clean = "Imported"
 	}
 	if _, err := im.s.files.Mkdir(ctx, im.u, "/"+Root); err != nil && !errors.Is(err, files.ErrExists) {
 		return "", err
@@ -224,6 +232,10 @@ func (im *importing) page(p importer.Page) error {
 	if im.pages >= importer.MaxPages {
 		return fmt.Errorf("more than %d pages", importer.MaxPages)
 	}
+	if p.Doc == nil {
+		im.skipped = append(im.skipped, p.Skipped...)
+		return nil
+	}
 	nb, err := im.notebook(ctx, p.Notebook)
 	if err != nil {
 		return err
@@ -232,14 +244,19 @@ func (im *importing) page(p importer.Page) error {
 	if err != nil {
 		return err
 	}
-	d, meta, err := im.s.importedDoc(ctx, im.u, nb, p)
+	d, meta, err := im.s.importedDoc(ctx, im.u, nb, &p)
 	if err != nil {
 		return err
 	}
 	if p.Order > 0 {
 		meta.Order = rankKey(p.Order)
 	}
+	im.skipped = append(im.skipped, p.Skipped...)
 	id, _, err := im.s.writeNewPage(ctx, im.u, sec, p.Title, meta, d, time.Time{})
+	if errors.Is(err, ErrTooLarge) {
+		im.skipped = append(im.skipped, p.Title+": too large for a page (over 8 MB)")
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -259,21 +276,31 @@ func sectionName(name string) string {
 
 // importedDoc stores an imported page's files in its notebook's
 // _resources, points the page at them, and makes its front matter.
-func (s *Service) importedDoc(ctx context.Context, u files.User, notebook string, p importer.Page) (*doc.Node, doc.Meta, error) {
+func (s *Service) importedDoc(ctx context.Context, u files.User, notebook string, p *importer.Page) (*doc.Node, doc.Meta, error) {
 	stored := map[string]string{}
 	for key, f := range p.Files {
-		r, err := s.storeBytes(ctx, u, notebook, f.Name, f.Data)
+		data := f.Data
+		if f.Load != nil {
+			var err error
+			if data, err = f.Load(); err != nil {
+				// Not to be read, or too large: its link stays as it was.
+				p.Skipped = append(p.Skipped, p.Title+": "+f.Name+" could not be read")
+				continue
+			}
+		}
+		r, err := s.storeBytes(ctx, u, notebook, f.Name, data)
 		if err != nil {
 			return nil, doc.Meta{}, err
 		}
 		stored[key] = r.Src
 	}
-	doc.Walk(p.Doc, func(n *doc.Node) {
-		if src, ok := n.Attrs["src"].(string); ok {
-			if v, ok := stored[src]; ok {
-				n.Attrs["src"] = v
-			}
+	doc.MapSrc(p.Doc, func(src string) string {
+		if v, ok := stored[src]; ok {
+			return v
 		}
+		return src
+	})
+	doc.Walk(p.Doc, func(n *doc.Node) {
 		for i, m := range n.Marks {
 			if href, ok := m.Attrs["href"].(string); ok && m.Type == "link" {
 				if v, ok := stored[href]; ok {
@@ -289,7 +316,10 @@ func (s *Service) importedDoc(ctx context.Context, u files.User, notebook string
 	if created.IsZero() {
 		created = time.Now()
 	}
-	return d, doc.Meta{ID: p.ID, Created: created.UTC().Truncate(time.Second), Extra: append(sourceLine(p.Source), p.Extra...)}, nil
+	meta := doc.Meta{ID: p.ID, Created: created.UTC().Truncate(time.Second), Extra: append(sourceLine(p.Source), p.Extra...)}
+	// Read back too, for the tags among the extra lines.
+	meta, _ = doc.SplitMeta(doc.Render(meta, doc.Empty()))
+	return d, meta, nil
 }
 
 // filesTree is a folder of u's Files as an importer.Tree.
@@ -331,7 +361,11 @@ func (t *filesTree) Read(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
-	return io.ReadAll(io.LimitReader(r, importer.MaxFile))
+	b, err := io.ReadAll(io.LimitReader(r, importer.MaxFile+1))
+	if err == nil && len(b) > importer.MaxFile {
+		return nil, fmt.Errorf("%s is too large", name)
+	}
+	return b, err
 }
 
 func (t *filesTree) Modified(name string) time.Time {

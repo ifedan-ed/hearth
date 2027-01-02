@@ -34,10 +34,6 @@ WHERE kind = 'personal' AND user_id = $1 AND revoked_at IS NULL;
 UPDATE signing_certs SET revoked_at = coalesce(revoked_at, now()), key_sealed = ''::bytea, cert_der = ''::bytea, email = ''
 WHERE user_id = $1;
 
--- name: DropSigningKey :exec
--- A one-time signer certificate's key, once its one signature is made.
-UPDATE signing_certs SET key_sealed = ''::bytea WHERE id = $1;
-
 -- name: RevokedSigningCerts :many
 SELECT serial, revoked_at FROM signing_certs WHERE revoked_at IS NOT NULL ORDER BY id;
 
@@ -295,13 +291,13 @@ UPDATE sign_signers SET verified_at = $2, verify_detail = $3 WHERE id = $1 AND v
 
 -- name: UnfinishedSignRequests :many
 -- Requests whose closing work is not all done (signing.finish): a closed
--- one with no sealed record, a completed one whose copies were never
--- saved, and an active one every signer has signed (the completion
--- itself stopped part-way).
-SELECT r.id, r.status, r.name, r.record_sha256 = '' AS no_record, r.result_path = '' AS no_copies
+-- one with no sealed record, a completed one whose copies are not all
+-- saved (the certificate's is the last), and an active one every signer
+-- has signed (the completion itself stopped part-way).
+SELECT r.id, r.status, r.name, r.record_sha256 = '' AS no_record, r.certificate_path = '' AS no_copies
 FROM sign_requests r
 WHERE (r.status IN ('completed', 'declined', 'cancelled', 'expired') AND r.record_sha256 = '')
-   OR (r.status = 'completed' AND r.result_path = '')
+   OR (r.status = 'completed' AND r.certificate_path = '')
    OR (r.status = 'active'
        AND EXISTS (SELECT 1 FROM sign_signers s WHERE s.request_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM sign_signers s WHERE s.request_id = r.id AND s.status <> 'signed'))

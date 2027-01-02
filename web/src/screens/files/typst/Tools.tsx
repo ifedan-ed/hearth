@@ -14,7 +14,11 @@ type Menu = { at: { x: number; y: number }; actions: MenuAction[] }
 
 const picture = /\.(png|jpe?g|gif|svg|webp)$/i
 
-export default function Tools({ handle, folder }: { handle: React.RefObject<EditorHandle | null>; folder: string }) {
+export default function Tools({ handle, folder, onAdded }: {
+  handle: React.RefObject<EditorHandle | null>; folder: string
+  // onAdded: a file is in the folder now, for the preview to read it.
+  onAdded: (name: string) => void
+}) {
   const [menu, setMenu] = useState<Menu | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const at = (e: React.MouseEvent) => {
@@ -44,6 +48,7 @@ export default function Tools({ handle, folder }: { handle: React.RefObject<Edit
       try {
         const saved = await filesApi.create(`${folder.replace(/\/$/, '')}/${f.name}`, f)
         handle.current?.insert(picture.test(saved.name) ? `#image(${JSON.stringify(saved.name)})\n` : JSON.stringify(saved.name))
+        onAdded(saved.name)
       } catch (err) {
         toast(err instanceof Error ? err.message : `${f.name} could not be added`)
       }

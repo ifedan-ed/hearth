@@ -122,6 +122,25 @@ func (c *Client) get(ctx context.Context, k call) ([]byte, error) {
 	return nil, ErrBusy
 }
 
+// read sends the call and reads its answer with parse. Only an answer that
+// could be read is kept; "not there" and "not open" are answers too.
+func read[T any](ctx context.Context, c *Client, k call, parse func(body []byte) (T, error)) (T, error) {
+	var out T
+	var said error
+	k.decode = func(body []byte) error {
+		out, said = parse(body)
+		if errors.Is(said, ErrNotFound) || errors.Is(said, ErrNotOpen) {
+			return nil
+		}
+		return said
+	}
+	if _, err := c.get(ctx, k); err != nil {
+		var none T
+		return none, err
+	}
+	return out, said
+}
+
 // once sends one request. A non-zero wait means "slow down and try again"
 // (negative: no time was given).
 func (c *Client) once(ctx context.Context, k call) ([]byte, time.Duration, error) {

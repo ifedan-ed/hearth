@@ -67,6 +67,19 @@ func TestConferenceFailureTold(t *testing.T) {
 		t.Fatalf("uncertain create not told: %q", got)
 	}
 
+	// Teams can be asked again for the same meeting: nothing is told while
+	// a try is still to come.
+	again := insert(t, w.deps.Pool, w.connect(t, api.Teams), true)
+	work(t, w.s, 1)
+	state(t, w.s, again, conferences.Uncertain)
+	if got := told.take(); len(got) != 0 {
+		t.Fatalf("a retry still due was told: %q", got)
+	}
+	w.p.reply = nil
+	w.due(t, again)
+	work(t, w.s, 1)
+	state(t, w.s, again, conferences.Ready)
+
 	// Removing the meetings retires them; their cleanup is silent.
 	w.p.reply = nil
 	w.exec(t, "DELETE FROM talk_meetings WHERE id=$1", refused.MeetingID)

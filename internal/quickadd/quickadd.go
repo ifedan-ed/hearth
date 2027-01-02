@@ -119,6 +119,7 @@ type state struct {
 	now      time.Time
 	date     *time.Time // a day (midnight in now's zone)
 	clock    *clockTime // a time of day
+	guess    bool       // clock is a word's ("tonight"): one written out takes its place
 	moment   *time.Time // a full moment ("in 3 hours")
 	rule     *repeat
 	priority int
@@ -205,7 +206,7 @@ func (st *state) read(ws []word, i int, names Names) (match, bool) {
 			return match{n: lead + n, kind: KindDate, apply: func(st *state) {
 				st.date = &d
 				if c != nil && st.clock == nil {
-					st.clock = c
+					st.clock, st.guess = c, true
 				}
 			}}, true
 		}
@@ -213,9 +214,18 @@ func (st *state) read(ws []word, i int, names Names) (match, bool) {
 			return match{n: n, kind: KindDate, apply: func(st *state) { st.moment = &t }}, true
 		}
 	}
-	if st.clock == nil && st.moment == nil {
+	if (st.clock == nil || st.guess) && st.moment == nil {
 		if c, n := readClock(ws, i+lead); n > 0 && (lead == 0 || ws[i].key == "at" || ws[i].key == "by") {
-			return match{n: lead + n, kind: KindDate, apply: func(st *state) { st.clock = &c }}, true
+			guess := partOfDay(key(ws, i+lead))
+			if st.clock != nil {
+				if guess {
+					return match{}, false
+				}
+				if st.clock.h > 12 && c.h < 12 && !strings.HasSuffix(ws[i+lead+n-1].key, "am") {
+					c.h += 12 // "tonight at 8"
+				}
+			}
+			return match{n: lead + n, kind: KindDate, apply: func(st *state) { st.clock, st.guess = &c, guess }}, true
 		}
 	}
 	return match{}, false

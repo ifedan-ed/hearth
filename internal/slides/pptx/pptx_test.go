@@ -242,3 +242,26 @@ func TestNoTransitionsOrAnimations(t *testing.T) {
 		}
 	}
 }
+
+// Where a word is broken and the text written line by line, the space
+// between a bold lead and what follows, and a source's link, are kept.
+func TestABrokenWordKeepsSpacesAndLinks(t *testing.T) {
+	address := "https://example.org/" + strings.Repeat("a-very-long/address/", 12)
+	deck := spec.Deck{Title: "Leaves", Theme: spec.DefaultTheme, Sources: []spec.Source{{Number: 1, Title: address, Link: "https://example.org/paper"}},
+		Slides: []spec.Slide{{Kind: spec.KindBullets, Title: "Links", Bullets: []string{"**Guidance:** " + address, "Short"}, Cites: []int{1}}}}
+	scenes, problems := layout.Layout(deck, layout.Look{})
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	last, ok := layout.Sources(deck, layout.Look{})
+	if !ok {
+		t.Fatal("no sources slide")
+	}
+	all := parts(t, write(t, deck.Title, append(scenes[:1:1], last)))
+	if xml := all["ppt/slides/slide1.xml"]; !strings.Contains(xml, "<a:br>") || !strings.Contains(xml, "Guidance: <") {
+		t.Errorf("the lead's space is gone: %s", xml)
+	}
+	if xml := all["ppt/slides/slide2.xml"]; !strings.Contains(xml, "hlinkClick") {
+		t.Errorf("the source's link is gone: %s", xml)
+	}
+}

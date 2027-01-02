@@ -119,7 +119,7 @@ func (s *Server) registerELinks() {
 		})
 
 	register(s, huma.Operation{OperationID: "elink-create", Method: http.MethodPost, Path: "/crypt/links", Tags: tags,
-		Summary: "Make an end-to-end link (sealed on the device; the key stays in the address's fragment)"}, Browser,
+		Summary: "Make an end-to-end link (sealed on the device; the key stays in the address's fragment)", MaxBodyBytes: sealedBody}, Browser,
 		func(ctx context.Context, in *elinkCreateInput) (*elinkOutput, error) {
 			b := in.Body
 			l, err := s.elinks.Create(ctx, fuser(principal(ctx)), elinks.CreateRequest{Path: b.Path, Token: b.Token, Gen: b.Gen, Salt: b.Salt,
@@ -141,7 +141,7 @@ func (s *Server) registerELinks() {
 		})
 
 	register(s, huma.Operation{OperationID: "elink-manifest", Method: http.MethodPut, Path: "/crypt/links/{id}/manifest", Tags: tags,
-		Summary: "Store an end-to-end link's manifest, sealed again after the folder changed"}, Browser,
+		Summary: "Store an end-to-end link's manifest, sealed again after the folder changed", MaxBodyBytes: sealedBody}, Browser,
 		func(ctx context.Context, in *elinkManifestInput) (*struct{}, error) {
 			return nil, s.elinks.SetManifest(ctx, fuser(principal(ctx)), in.Body.Path, in.ID, in.Body.Manifest)
 		})

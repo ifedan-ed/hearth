@@ -3,8 +3,10 @@ package archive
 import (
 	"archive/tar"
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"hash/crc32"
 	"io"
@@ -18,6 +20,7 @@ import (
 
 	kgzip "github.com/klauspost/compress/gzip"
 	"github.com/ulikunitz/xz"
+	"github.com/ulikunitz/xz/lzma"
 )
 
 // The fixtures' contents (testdata/make.sh) and password.
@@ -270,6 +273,116 @@ func TestDamagedAES(t *testing.T) {
 	}
 }
 
+// TestDamagedAESCompressed: so does one in a compressed entry, where the
+// decompressor stops before the MAC. The bytes are noise, which deflate
+// stores as they are: only the MAC can tell.
+func TestDamagedAESCompressed(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf, WriteOptions{Password: password})
+	if _, err := w.File("noise.bin", time.Now(), io.LimitReader(&noise{}, 50<<10)); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	b := buf.Bytes()
+	if _, _, err := readAll(KindZip, source(b), Options{Password: password}); err != nil {
+		t.Fatalf("undamaged: %v", err)
+	}
+	zr, _ := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	off, _ := zr.File[0].DataOffset()
+	b[off+20<<10] ^= 1
+	if _, _, err := readAll(KindZip, source(b), Options{Password: password}); !errors.Is(err, ErrDamaged) {
+		t.Fatalf("damaged: %v", err)
+	}
+}
+
+// TestDamagedCompressedTar: the last checksum of a gzip or xz stream lies
+// past the tar's own end, and is compared all the same. What somebody put
+// after a whole gzip stream is no damage.
+func TestDamagedCompressedTar(t *testing.T) {
+	var tb bytes.Buffer
+	tw := tar.NewWriter(&tb)
+	tw.WriteHeader(&tar.Header{Name: "noise.bin", Size: 50 << 10, Mode: 0o644, Typeflag: tar.TypeReg})
+	io.Copy(tw, io.LimitReader(&noise{}, 50<<10))
+	tw.Close()
+	var gb, xb bytes.Buffer
+	gz := kgzip.NewWriter(&gb)
+	gz.Write(tb.Bytes())
+	gz.Close()
+	xw, err := xz.NewWriter(&xb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	xw.Write(tb.Bytes())
+	xw.Close()
+	for kind, b := range map[Kind][]byte{KindTarGz: gb.Bytes(), KindTarXz: xb.Bytes()} {
+		if _, _, err := readAll(kind, source(b), Options{}); err != nil {
+			t.Errorf("%s undamaged: %v", kind, err)
+		}
+		bad := bytes.Clone(b)
+		bad[len(bad)/2] ^= 1
+		if _, _, err := readAll(kind, source(bad), Options{}); !errors.Is(err, ErrDamaged) {
+			t.Errorf("%s damaged: %v", kind, err)
+		}
+	}
+	more := append(bytes.Clone(gb.Bytes()), "something after the archive"...)
+	if _, _, err := readAll(KindTarGz, source(more), Options{}); err != nil {
+		t.Errorf("with something after it: %v", err)
+	}
+}
+
+// TestZip64EndRecord: a zip64 end record beside an ordinary one that
+// names the real directory does not hide how much that one holds, and
+// neither may name more records than are allowed.
+func TestZip64EndRecord(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf, WriteOptions{})
+	for i := 0; i < 20; i++ {
+		w.File(string(rune('a'+i))+".txt", time.Now(), strings.NewReader("x"))
+	}
+	w.Close()
+	b := buf.Bytes()
+	front, end := b[:len(b)-22], b[len(b)-22:]
+	with := func(records uint64) []byte {
+		rec := make([]byte, 56)
+		binary.LittleEndian.PutUint32(rec, 0x06064b50)
+		binary.LittleEndian.PutUint64(rec[4:], 44)
+		binary.LittleEndian.PutUint64(rec[32:], records)
+		loc := make([]byte, 20)
+		binary.LittleEndian.PutUint32(loc, 0x07064b50)
+		binary.LittleEndian.PutUint64(loc[8:], uint64(len(front)))
+		binary.LittleEndian.PutUint32(loc[16:], 1)
+		return bytes.Join([][]byte{front, rec, loc, end}, nil)
+	}
+	if _, err := Open(KindZip, source(with(0)), Options{MaxEntries: 10}); !errors.Is(err, ErrTooManyEntries) {
+		t.Errorf("twenty entries behind an empty zip64 record: %v", err)
+	}
+	if _, err := Open(KindZip, source(with(0)), Options{MaxEntries: 20}); err != nil {
+		t.Errorf("twenty allowed: %v", err)
+	}
+	if _, err := Open(KindZip, source(with(1<<20)), Options{MaxEntries: 20}); !errors.Is(err, ErrTooManyEntries) {
+		t.Errorf("a million named: %v", err)
+	}
+}
+
+// TestOldZipNames: a name without the UTF-8 flag is read in DOS letters;
+// a tar's that is not UTF-8 is not a name Files can use.
+func TestOldZipNames(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.CreateHeader(&zip.FileHeader{Name: "caf\x82.txt", NonUTF8: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(w, hello)
+	zw.Close()
+	if got, _, err := readAll(KindZip, source(buf.Bytes()), Options{}); err != nil || got["café.txt"] != hello {
+		t.Errorf("zip: %q %v", got, err)
+	}
+	if p, ok := Clean("caf\xe9.txt"); ok {
+		t.Errorf("a name that is not UTF-8 became %q", p)
+	}
+}
+
 // zipCryptoZip writes ZipCrypto entries with the test's encrypt (Hearth
 // never writes them), with and without data descriptors.
 func zipCryptoZip(t *testing.T, files map[string]string) []byte {
@@ -349,14 +462,14 @@ func TestSevenZipOpensOurs(t *testing.T) {
 // TestClean: every way a name can climb out is refused, never mended.
 func TestClean(t *testing.T) {
 	good := map[string]string{"a.txt": "a.txt", "dir/": "dir", "a/b/c.txt": "a/b/c.txt", `win\path\f.txt`: "win/path/f.txt",
-		"ẹ́kọ́/résumé.pdf": "ẹ́kọ́/résumé.pdf", "10:30 notes.txt": "10:30 notes.txt", "a/..b/c": "a/..b/c"}
+		"ẹ́kọ́/résumé.pdf": "ẹ́kọ́/résumé.pdf", "10:30 notes.txt": "10:30 notes.txt", "a/..b/c": "a/..b/c", "./a": "a", "./a/b/": "a/b"}
 	for in, want := range good {
 		if got, ok := Clean(in); !ok || got != want {
 			t.Errorf("Clean(%q) = %q, %v", in, got, ok)
 		}
 	}
 	for _, bad := range []string{"", "/", "../evil", "a/../../evil", "/etc/passwd", `\\server\share`, `..\evil`, "C:/Windows/x", "c:evil",
-		"a//b", "./a", "a/./b", "a/..", "a\x00b", "line\nbreak", " ", "a/ /b"} {
+		"a//b", "./", ".", "./../a", ".//a", "././a", "a/./b", "a/..", "a\x00b", "line\nbreak", " ", "a/ /b"} {
 		if got, ok := Clean(bad); ok {
 			t.Errorf("Clean(%q) = %q, allowed", bad, got)
 		}
@@ -563,6 +676,75 @@ func TestXZ(t *testing.T) {
 	}
 }
 
+// TestCheckEndsNext: a file stepped over is unpacked inside one Next, and
+// Check ends it there; so it does in an xz whose blocks hold nothing.
+// Before, Next went on to the end of the file.
+func TestCheckEndsNext(t *testing.T) {
+	var tb bytes.Buffer
+	gz := kgzip.NewWriter(&tb)
+	tw := tar.NewWriter(gz)
+	tw.WriteHeader(&tar.Header{Name: "zeros.bin", Size: 100 << 20, Mode: 0o644, Typeflag: tar.TypeReg})
+	z := zeros(100 << 20)
+	io.Copy(tw, &z)
+	tw.WriteHeader(&tar.Header{Name: "after.txt", Mode: 0o644, Typeflag: tar.TypeReg})
+	tw.Close()
+	gz.Close()
+	stop, asked := errors.New("stop"), 0
+	r, err := Open(KindTarGz, source(tb.Bytes()), Options{Check: func() error {
+		if asked++; asked > 20 {
+			return stop
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err := r.Next(); err != nil || e.Path != "zeros.bin" {
+		t.Fatalf("the first entry: %+v %v", e, err)
+	}
+	if e, err := r.Next(); err == nil || errors.Is(err, io.EOF) {
+		t.Fatalf("went on to %+v after Check said stop", e)
+	}
+	if asked > 22 {
+		t.Fatalf("asked %d times", asked)
+	}
+
+	x := emptyBlocks(0, 1000)
+	asked = 0
+	if _, _, err := readAll(KindTarXz, source(x), Options{Check: func() error {
+		if asked++; asked > 20 {
+			return stop
+		}
+		return nil
+	}}); err == nil || asked > 22 {
+		t.Fatalf("empty blocks: %v, asked %d times", err, asked)
+	}
+}
+
+// emptyBlocks is an xz stream of n blocks that hold nothing, each naming
+// the dictionary size of code, without its index.
+func emptyBlocks(code byte, n int) []byte {
+	sum := func(b []byte) []byte { return binary.LittleEndian.AppendUint32(nil, crc32.ChecksumIEEE(b)) }
+	out := append(bytes.Clone(xzMagic), 0, 0)
+	out = append(out, sum(out[6:8])...)
+	head := []byte{2, 0, 0x21, 1, code, 0, 0, 0}
+	block := append(append(head, sum(head)...), 0, 0, 0, 0) // the end mark, padded
+	return append(out, bytes.Repeat(block, n)...)
+}
+
+// TestXZDictionariesTogether: blocks that unpack to nothing may not go on
+// asking for dictionaries.
+func TestXZDictionariesTogether(t *testing.T) {
+	x, err := newXZReader(bufio.NewReader(bytes.NewReader(emptyBlocks(0, 100))), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.dicts = dictsFree - 10*lzma.MinDictCap // ten more blocks
+	if _, err := x.Read(make([]byte, 10)); !errors.Is(err, ErrDictionary) {
+		t.Fatalf("a hundred dictionaries for nothing: %v", err)
+	}
+}
+
 // TestLargeStreamed writes and reads back a large AES zip through a file
 // and StreamAt while watching the heap: nothing is held whole.
 func TestLargeStreamed(t *testing.T) {
@@ -683,5 +865,29 @@ func TestKindOf(t *testing.T) {
 	}
 	if Base("Photos.tar.gz") != "Photos" || Base("a.zip") != "a" {
 		t.Error("Base")
+	}
+}
+
+// TestTarOfThisFolder: a folder packed as "." (tar -C folder -czf x.tgz .)
+// has "./" before every name, and comes out whole.
+func TestTarOfThisFolder(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, n := range []string{"./", "./a.txt", "./sub/", "./sub/b.txt"} {
+		h := &tar.Header{Name: n, Mode: 0o644, Typeflag: tar.TypeReg, Size: 1}
+		if strings.HasSuffix(n, "/") {
+			h.Typeflag, h.Size = tar.TypeDir, 0
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Size > 0 {
+			tw.Write([]byte("x"))
+		}
+	}
+	tw.Close()
+	got, seen, err := readAll(KindTar, source(buf.Bytes()), Options{})
+	if err != nil || len(seen) != 3 || got["a.txt"] != "x" || got["sub/b.txt"] != "x" {
+		t.Fatalf("extracted %v of %+v: %v", got, seen, err)
 	}
 }

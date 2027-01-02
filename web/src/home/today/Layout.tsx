@@ -10,7 +10,7 @@ import { mdiTune } from '../glyphs'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import type { LayoutProps } from '../load'
-import { daysOff, dueDate, FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, isGuest, longDate, setHomeZone, Slot, useUpload } from '../parts'
+import { daysOff, dueDate, FileMenus, FirstSteps, firstName, fresh, Glyph, greeting, isGuest, longDate, setHomeZone, Slot, startOf, useUpload } from '../parts'
 import './today.css'
 
 // The question "Summarise my day" puts to the Copilot.
@@ -19,7 +19,7 @@ const ASK = 'Summarise my day: my events today, what is due and my unread mail.'
 // counted is the line under the greeting: today's events, what is due
 // today or overdue (tasks and cards), unread mail.
 export function counted(data: LayoutProps['data'], unread: number, now = new Date()): string {
-  const today = (data.events ?? []).filter((e) => daysOff(new Date(e.start), now) <= 0).length
+  const today = (data.events ?? []).filter((e) => daysOff(startOf(e), now) <= 0).length
   const due = [...(data.tasks ?? []).map((t) => dueDate(t.due)), ...(data.cards ?? []).map((c) => new Date(c.dueAt))].filter((d) => d && daysOff(d, now) <= 0).length
   return [today ? `${today} ${today === 1 ? 'event' : 'events'} today` : 'Nothing planned today', ...(due ? [`${due} due`] : []), ...(unread ? [`${unread} unread`] : [])].join(' · ')
 }
@@ -44,6 +44,7 @@ export default function TodayLayout({ boot, data, sections, steps, reload, custo
           <button type="button" className="hm-icon-btn hmc-tune" aria-label="Customize" onClick={customize}><Glyph d={mdiTune} /></button>
         </header>
         {upload.field}
+        {upload.failed && <p className="hm-failed" role="alert">{upload.failed}</p>}
         {upload.overlay}
         <div className="hmc-grid">
           <div className="hmc-col">{fresh(boot, steps, data) && <div className="hmc-card" data-surface="card"><FirstSteps steps={steps} data={data} title="Start here" pick={upload.pick} /></div>}{slot('lead')}</div>

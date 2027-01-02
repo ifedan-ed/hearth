@@ -5,6 +5,7 @@
 import { appendFileSync } from 'node:fs'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { step } from './audit'
+import { fillSignIn } from '../e2e/helpers'
 
 const user = process.env.QA_USER ?? 'quinn'
 const pw = process.env.QA_PASSWORD ?? 'a long test password'
@@ -53,9 +54,7 @@ async function outside(page: Page, info: TestInfo, what: string, el: Locator) {
 
 async function signIn(page: Page) {
   await page.goto('/')
-  await page.getByLabel('Username or email').fill(user)
-  await page.getByLabel('Password', { exact: true }).fill(pw)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(page, user, pw)
   await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible()
 }
 
@@ -754,9 +753,7 @@ test('mail without a mailbox', async ({ page }, info) => {
 test('admin', async ({ page }, info) => {
   test.skip(!want('admin') || !process.env.QA_ADMIN_PASSWORD)
   await page.goto('/')
-  await page.getByLabel('Username or email').fill(process.env.QA_ADMIN_USER ?? 'admin')
-  await page.getByLabel('Password', { exact: true }).fill(process.env.QA_ADMIN_PASSWORD!)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(page, process.env.QA_ADMIN_USER ?? 'admin', process.env.QA_ADMIN_PASSWORD!)
   await page.waitForTimeout(1500)
   for (const id of ['users', 'groups', 'team-folders', 'storage', 'theming', 'encryption', 'dictate', 'jobs', 'audit']) {
     await part(page, info, `admin ${id}`, async () => {
@@ -786,9 +783,7 @@ test('signed out', async ({ page }, info) => {
   test.skip(!want('public'))
   await page.goto('/')
   await step(page, info, 'signin')
-  await page.getByLabel('Username or email').fill('nobody')
-  await page.getByLabel('Password', { exact: true }).fill('wrong password')
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(page, 'nobody', 'wrong password')
   await page.waitForTimeout(800)
   await step(page, info, 'signin-error')
   await page.goto('/s/doesnotexist')

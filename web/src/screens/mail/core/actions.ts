@@ -3,6 +3,7 @@
  * toolbar and keyboard shortcuts. A conversation is named by its thread
  * reference, which carries its account.
  */
+import { ask } from '../../../ui/ui'
 import { observable } from './reactive'
 import * as nc from './api'
 import { showAction } from './toast'
@@ -89,13 +90,16 @@ export async function archive(...threadRefs: string[]) {
   await moveToRole(threadRefs, 'archive', 'Archive')
 }
 
-/** Move to Trash, or delete for good when already in Trash. */
-export function trash(...threadRefs: string[]) {
+/** Move to Trash, or delete for good, once agreed to, when already in Trash. False: not agreed to. */
+export async function trash(...threadRefs: string[]) {
   if (currentRole() === 'trash') {
+    const n = threadRefs.length
+    if (!n || !(await ask(`Delete ${n === 1 ? 'this conversation' : `${n} conversations`} for good?`, 'Delete'))) return false
     for (const group of byAccount(threadRefs).values()) void destroyThreads(group)
-    return
+    return true
   }
   void moveToRole(threadRefs, 'trash', 'Trash')
+  return true
 }
 
 export function markJunk(...threadRefs: string[]) {

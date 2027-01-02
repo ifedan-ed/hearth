@@ -88,6 +88,14 @@ UPDATE ai_settings SET image_model = $1, updated_at = now() WHERE id;
 -- name: GetUserCopilot :one
 SELECT * FROM user_copilot WHERE user_id = $1;
 
+-- A person's row to change, made with the defaults when they have none
+-- and locked until the change is written: another change waits, rather
+-- than be written over.
+-- name: LockUserCopilot :one
+INSERT INTO user_copilot (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO UPDATE SET user_id = excluded.user_id
+RETURNING *;
+
 -- name: PutUserCopilot :exec
 -- A person's whole settings (the service reads them, applies a change
 -- and writes them back).

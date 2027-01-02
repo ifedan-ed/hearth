@@ -21,6 +21,7 @@ import { AppSidebar } from '../../ui/layout'
 import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { can, filesApi, P, urls, type Item } from './fapi'
 import { FileIcon } from './FileIcon'
+import { noTrash } from './itemWork'
 import { VirusMark } from './parts'
 import { kindOf, parent, size } from './paths'
 import './details.css'
@@ -101,7 +102,8 @@ export function Details({ item, section, opener, onClose, onChanged }: {
 // and documents the server draws one for) and the facts.
 function Summary({ item, opener, onChanged }: { item: Item; opener?: OpenAction; onChanged: () => void }) {
   const me = currentBoot()?.user
-  const owner = item.owner || me?.displayName || me?.username
+  // A space's, a team's and external storage's files are nobody's own.
+  const owner = item.owner || (!item.foreign && (me?.displayName || me?.username))
   return (
     <div className="dp-summary">
       {item.preview && !item.isDir && <Preview item={item} />}
@@ -145,8 +147,17 @@ function Section({ def, item, open, focus, onToggle, onChanged }: {
   // Opened at this section: bring it into view and give it the focus.
   useEffect(() => {
     if (!focus) return
-    head.current?.scrollIntoView({ block: 'start' })
+    // The panel alone scrolls, never the page beside it; and once more when
+    // what loads under this section has made room.
+    const show = () => {
+      const pane = head.current?.closest('.app-sidebar-slot')
+      if (pane) pane.scrollTop += head.current!.getBoundingClientRect().top - pane.getBoundingClientRect().top - 48
+      else head.current?.scrollIntoView({ block: 'start' })
+    }
+    show()
     head.current?.focus({ preventScroll: true })
+    const again = setTimeout(show, 600)
+    return () => clearTimeout(again)
   }, [focus])
   const count = def.count?.(item) ?? 0
   const Body = def.component
@@ -172,7 +183,7 @@ function Section({ def, item, open, focus, onToggle, onChanged }: {
 function VirusFound({ item, onChanged }: { item: Item; onChanged: () => void }) {
   const del = useAction(async () => {
     await filesApi.deleteFinding(item.path, item.virus!.findingId)
-    toast(`${item.name} moved to the trash`)
+    toast(`${item.name} ${noTrash(item) ? 'deleted' : 'moved to the trash'}`)
     onChanged()
   })
   return (

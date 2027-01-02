@@ -288,10 +288,14 @@ func (b *trackBuilder) session(id string, events []traceEventJSON) {
 		if cur == nil {
 			return
 		}
-		if t == nil && len(cur.refused)+len(cur.named) > 0 {
+		if t == nil && (cur.wrong != "" || len(cur.refused)+len(cur.named) > 0) {
 			n++
 			t = &track{MailTrack: MailTrack{ID: id + "-" + strconv.Itoa(n), At: cur.at, From: cur.from, Recipients: []TrackRecipient{}, Steps: []TrackStep{}}}
 			b.out = append(b.out, t)
+			if len(cur.refused)+len(cur.named) == 0 {
+				// Turned away before it named a recipient.
+				t.Steps = append(t.Steps, TrackStep{At: cur.wrongAt, What: "refused", Answer: cur.wrong})
+			}
 			for _, a := range cur.named {
 				if cur.wrong != "" {
 					t.end(cur.wrongAt, a, "refused", "", cur.wrong)
@@ -319,7 +323,7 @@ func (b *trackBuilder) session(id string, events []traceEventJSON) {
 		case cur == nil:
 			// Turned away at MAIL FROM: no recipient was named yet.
 			if why := refusals[e.Event]; why != "" && e.first("from") != "" {
-				cur = &one{at: e.At, from: e.first("from"), wrong: why, wrongAt: e.At}
+				cur = &one{at: e.At, from: strings.Trim(e.first("from"), "<>"), wrong: why, wrongAt: e.At}
 			}
 		case e.Event == "smtp.rcpt-to":
 			cur.named = append(cur.named, e.all("to")...)

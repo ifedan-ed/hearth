@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -79,6 +80,33 @@ func TestOnTimeOnceAcrossInstances(t *testing.T) {
 		t.Errorf("a job ran %v late", worst)
 	}
 	t.Logf("30 jobs on 3 instances, each once, latest %v after its time", worst)
+}
+
+// An error worth one try fails its job at that try, whatever the kind
+// allows, and is the error its OnFail hears.
+func TestAtMost(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	boom := errors.New("the page cannot be read")
+	heard := make(chan error, 1)
+	var tries atomic.Int32
+	r := jobs.New(pool, slog.Default(), 1)
+	r.Register(jobs.Kind{Name: "test.once", MaxAttempts: jobs.MailAttempts,
+		Handler: func(context.Context, json.RawMessage) error { tries.Add(1); return jobs.AtMost(1, boom) },
+		OnFail:  func(_ context.Context, _ json.RawMessage, err error) { heard <- err }})
+	go r.Run(ctx)
+	if _, err := r.Enqueue(ctx, "test.once", "", nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-heard:
+		if !errors.Is(err, boom) || err.Error() != boom.Error() || tries.Load() != 1 {
+			t.Errorf("%v after %d tries", err, tries.Load())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatalf("not failed after %d tries", tries.Load())
+	}
 }
 
 func TestRetriesThenFails(t *testing.T) {
@@ -293,5 +321,111 @@ func TestEnqueuedWhileRunning(t *testing.T) {
 		} else if late := time.Unix(0, second.Load()).Sub(at); late < -10*time.Millisecond {
 			t.Errorf("%s: ran again %v before its time", k.name, -late)
 		}
+	}
+}
+
+// A job's error is recorded whatever it holds: a server's answer in
+// another encoding, a NUL, a letter cut in two at the longest kept. Postgres
+// refuses such a text, and the job then ran again every minute for ever.
+func TestErrorTextPostgresRefuses(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := jobs.New(pool, slog.Default(), 2)
+	for kind, text := range map[string]string{
+		"test.latin": "550 Bo\xeete inconnue", "test.nul": "no\x00thing", "test.cut": "x" + strings.Repeat("é", 1500),
+	} {
+		r.Register(jobs.Kind{Name: kind, Handler: func(context.Context, json.RawMessage) error { return jobs.Permanent(errors.New(text)) }})
+		if _, err := r.Enqueue(ctx, kind, "", nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	go r.Run(ctx)
+	waitFor(t, "all three to be recorded as failed", 10*time.Second, func() bool {
+		l, err := r.List(ctx, "failed", "", 0, 10)
+		return err == nil && l.Total == 3
+	})
+	if l, err := r.List(ctx, "failed", "550 Bote inconnue", 0, 10); err != nil || l.Total != 1 {
+		t.Errorf("the words that could be kept: %+v %v", l, err)
+	}
+}
+
+// Retry of a recurring job that failed runs its waiting next run now: both
+// have one key, so the failed row cannot wait beside it.
+func TestRetryOfARecurringJob(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx := context.Background()
+	r := jobs.New(pool, slog.Default(), 1)
+	var failed int64
+	if err := pool.QueryRow(ctx, `INSERT INTO jobs (kind, key, run_at, max_attempts, state, finished_at)
+		VALUES ('test.daily', $1, now() - interval '1 hour', 1, 'failed', now()) RETURNING id`, jobs.RecurringKey).Scan(&failed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO jobs (kind, key, run_at, max_attempts) VALUES ('test.daily', $1, now() + interval '1 day', 1)`, jobs.RecurringKey); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.Retry(ctx, failed); err != nil || !ok {
+		t.Fatalf("retry: %v %v", ok, err)
+	}
+	var due bool
+	if err := pool.QueryRow(ctx, "SELECT run_at <= now() FROM jobs WHERE kind = 'test.daily' AND state = 'pending'").Scan(&due); err != nil || !due {
+		t.Fatalf("the next run does not run now: %v", err)
+	}
+}
+
+// A recurring job whose waiting run is gone (removed in Administration, or
+// never written) is given one again without a restart.
+func TestRecurringComesBack(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := jobs.New(pool, slog.Default(), 1)
+	r.SetEnsureForTest(0)
+	r.Register(jobs.Kind{Name: "test.daily", Every: 24 * time.Hour, Handler: func(context.Context, json.RawMessage) error { return nil }})
+	r.Register(jobs.Kind{Name: "test.other", Handler: func(context.Context, json.RawMessage) error { return nil }})
+	go r.Run(ctx)
+	waiting := func() bool {
+		l, err := r.List(ctx, "pending", "test.daily", 0, 10)
+		return err == nil && l.Total == 1
+	}
+	waitFor(t, "the first run to wait", 5*time.Second, waiting)
+	if _, err := pool.Exec(ctx, "DELETE FROM jobs WHERE kind = 'test.daily'"); err != nil {
+		t.Fatal(err)
+	}
+	// Any wake-up looks (at the latest the one each minute).
+	if _, err := r.Enqueue(ctx, "test.other", "", nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "a run to wait again", 5*time.Second, waiting)
+}
+
+// TestJobThatEndsTheServer: a job taken over from one dead server after
+// another fails in the end instead of ending the next one too.
+func TestJobThatEndsTheServer(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for kind, attempts := range map[string]int{"test.deadly": 5, "test.unlucky": 4} {
+		if _, err := pool.Exec(ctx, `INSERT INTO jobs (kind, run_at, state, locked_by, locked_until, attempts, max_attempts)
+			VALUES ($1, now(), 'running', 'dead', now() - interval '1 minute', $2, 1)`, kind, attempts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var deadly, unlucky atomic.Int32
+	r := jobs.New(pool, slog.Default(), 1)
+	r.Register(jobs.Kind{Name: "test.deadly", MaxAttempts: 1, Handler: func(context.Context, json.RawMessage) error { deadly.Add(1); return nil }})
+	r.Register(jobs.Kind{Name: "test.unlucky", MaxAttempts: 1, Handler: func(context.Context, json.RawMessage) error { unlucky.Add(1); return nil }})
+	go r.Run(ctx)
+	var states string
+	for end := time.Now().Add(10 * time.Second); states != "test.deadly failed, test.unlucky done"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("states: %s", states)
+		}
+		if err := pool.QueryRow(ctx, `SELECT string_agg(kind || ' ' || state, ', ' ORDER BY kind) FROM jobs`).Scan(&states); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if deadly.Load() != 0 || unlucky.Load() != 1 {
+		t.Errorf("ran %d and %d times", deadly.Load(), unlucky.Load())
 	}
 }

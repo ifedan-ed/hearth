@@ -132,13 +132,13 @@ func (m module) search() *tool.Tool {
 
 func (m module) read() *tool.Tool {
 	return &tool.Tool{
-		Name:        "read_mail",
-		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
-		Title:       "Read a message",
+		Name:  "read_mail",
+		Areas: tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
+		Title: "Read a message",
 		Description: "Read one message of the person's mail, by the account and id a search gave. " +
 			"attachment: the name of a file it carries, to read that file's text instead.",
-		Params:      `{"type":"object","properties":{"account":{"type":"integer"},"id":{"type":"string"},"attachment":{"type":"string","description":"An attached file's name"}},"required":["account","id"]}`,
-		Access:      access, Cites: []string{"mail"}, Parallel: true, Needs: m.on,
+		Params: `{"type":"object","properties":{"account":{"type":"integer"},"id":{"type":"string"},"attachment":{"type":"string","description":"An attached file's name"}},"required":["account","id"]}`,
+		Access: access, Cites: []string{"mail"}, Parallel: true, Needs: m.on,
 		Timeout: 30 * time.Second, MaxResult: readSize + 2000,
 		Label: func(tool.Args) string { return "Reading a message" },
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {

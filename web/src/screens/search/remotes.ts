@@ -62,7 +62,7 @@ export async function deck(term: string, ask: PageAsk): Promise<SearchPage> {
 export async function directory(term: string, user: User, ask: PageAsk): Promise<SearchPage> {
   const r = await api<Schemas['SearchOutputBody']>('GET', `/search?q=${q(term)}${pageQuery(ask)}`)
   const teams: SearchResult[] = (r.teams ?? []).map((t) => ({ href: `/teams/${t.id}`, title: t.name, sub: 'Team', icon: 'users' }))
-  const people: SearchResult[] = user.kind === 'guest' ? [] : (r.people ?? []).map((p) => ({ href: '/teams', title: p.displayName || p.username, sub: p.username, icon: 'user' }))
+  const people: SearchResult[] = user.kind === 'guest' ? [] : (r.people ?? []).map((p) => ({ href: '/teams', title: p.displayName || p.username, sub: p.username, icon: 'user', key: `person ${p.id}` }))
   return { items: [...teams, ...people], next: r.next }
 }
 

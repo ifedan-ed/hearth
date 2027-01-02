@@ -4,6 +4,7 @@
 // now, delete). Its own chunk with later.ts; nothing here draws with the
 // chat.
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { ApiError } from '../../api/client'
 import { AppSidebar } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
@@ -11,6 +12,7 @@ import { addDays, dayOf, instantOf, wallAt, weekday } from '../calendar/tz'
 import { edit, list, remove, schedule, sendNow, zone, type Later } from './later'
 import { aboveButton } from './menuat'
 import type { Room } from './store'
+import { drafts, type Quote } from './Talk'
 import { MessageText } from './text'
 import './later.css'
 
@@ -51,18 +53,25 @@ export function presets(now: number, tz: string): Array<{ label: string; at: Dat
   return out
 }
 
-// clearField empties the composer after its text was scheduled, as a
-// send does.
-function clearField(el: HTMLTextAreaElement | null) {
-  if (!el) return
-  el.value = ''
+// clearField takes a text that was scheduled out of the composer, as a
+// send does; words written since stay. left: the draft kept of a chat that
+// was left meanwhile.
+function clearField(el: HTMLTextAreaElement | null, text: string, left: string) {
+  if (!el) {
+    if (drafts.get(left) === text) drafts.delete(left)
+    return
+  }
+  if (!el.value.startsWith(text)) return
+  el.value = el.value.slice(text.length)
   el.style.height = 'auto'
   el.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
 // SendLater is the send button's menu for the text written in field.
-export function SendLater({ anchor, room, text, thread = 0, field, onClose, onList }: {
+export function SendLater({ anchor, room, text, thread = 0, field, quote, onQuoteDone, onClose, onList }: {
   anchor: DOMRect; room: Room; text: string; thread?: number; field: RefObject<HTMLTextAreaElement | null>; onClose: () => void; onList: () => void
+  // quote: the message the text replies to, as the composer shows it.
+  quote?: Quote | null; onQuoteDone?: () => void
 }) {
   const tz = useZone()
   const [custom, setCustom] = useState(false)
@@ -71,8 +80,9 @@ export function SendLater({ anchor, room, text, thread = 0, field, onClose, onLi
   const choosing = useRef(false)
   const go = async (when: Date) => {
     try {
-      await schedule(room.id, text, when, thread)
-      clearField(field.current)
+      await schedule(room.id, text, when, thread, quote ?? undefined)
+      clearField(field.current, text, `${room.id}/${thread}`)
+      onQuoteDone?.()
       toast(`Scheduled for ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(when)}`)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Not scheduled')
@@ -111,7 +121,7 @@ function CustomTime({ tz, title, action, initial, onClose, onPick }: {
   const [value, setValue] = useState(() => localValue(start, tz))
   const act = useAction(async () => {
     const when = fromLocal(value, tz)
-    if (!(when.getTime() > Date.now())) throw new Error('Choose a time to come')
+    if (!(when.getTime() > Date.now())) throw new ApiError(422, 'past', 'Choose a time to come')
     await onPick(when)
   })
   return (
@@ -144,7 +154,7 @@ export function ScheduledPanel({ room, onClose }: { room: Room; onClose: () => v
   // another device) and after each change made here.
   useEffect(() => {
     let live = true
-    void list(room.id).then((x) => live && setItems(x)).catch((e) => live && setError(e))
+    void list(room.id).then((x) => live && (setItems(x), setError(null))).catch((e) => live && setError(e))
     return () => {
       live = false
     }
@@ -212,7 +222,7 @@ function TimeField({ tz, initial, onCancel, onSave }: { tz: string; initial: num
   const [value, setValue] = useState(() => localValue(initial, tz))
   const act = useAction(async () => {
     const when = fromLocal(value, tz)
-    if (!(when.getTime() > Date.now())) throw new Error('Choose a time to come')
+    if (!(when.getTime() > Date.now())) throw new ApiError(422, 'past', 'Choose a time to come')
     await onSave(when)
   })
   return (

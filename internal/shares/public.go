@@ -268,10 +268,14 @@ func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token, password str
 
 // CountDownload counts one full download of a link, refusing once its
 // limit is reached; a link without a limit counts too (shown to the owner).
+// The last one allowed ends the link, for a document open through it too.
 func (s *Service) CountDownload(ctx context.Context, l *Link) error {
-	_, err := store.New(s.pool).CountDownload(ctx, l.Share.ID)
+	n, err := store.New(s.pool).CountDownload(ctx, l.Share.ID)
 	if db.NotFound(err) {
 		return ErrLinkUsedUp
+	}
+	if err == nil && l.Share.DownloadLimit != nil && n >= *l.Share.DownloadLimit {
+		s.ended(l.Share)
 	}
 	return err
 }

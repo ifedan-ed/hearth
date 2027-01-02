@@ -4,17 +4,22 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/oidc"
 	"hearth/internal/oidc/oidctest"
+	"hearth/internal/saml"
 	"hearth/internal/users"
 )
 
@@ -564,6 +569,137 @@ func TestSSOLogoutAndConfirm(t *testing.T) {
 	}
 	must(t, ssoMe(t, c), 401)
 	must(t, app.do("GET", "/api/v1/auth/me", nil), 200)
+
+	// The same when the provider names only its session.
+	d := e.client()
+	ssoTrip(t, d, "/api/v1/auth/sso/start")
+	must(t, ssoMe(t, d), 200)
+	if st := post(p.Sign(jwt.MapClaims{"iss": p.Issuer(), "aud": p.Client, "sid": "sid-sub-gil", "iat": time.Now().Unix(),
+		"events": map[string]any{oidc.LogoutEvent: map[string]any{}}})); st != 204 {
+		t.Fatalf("logout by session: %d", st)
+	}
+	must(t, ssoMe(t, d), 401)
+	must(t, app.do("GET", "/api/v1/auth/me", nil), 200)
+}
+
+// TestSSOSaveTakesLargeMetadata: a SAML metadata file as large as is
+// allowed is judged, not refused for the size of its request.
+func TestSSOSaveTakesLargeMetadata(t *testing.T) {
+	e := newEnv(t)
+	e.user("boss", true, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	r := admin.do("PUT", "/api/v1/admin/sso", map[string]any{"enabled": true, "provider": "saml", "name": "Hospital", "accounts": "invite",
+		"claimUsername": "uid", "claimEmail": "mail", "claimName": "displayName", "claimGroups": "", "scopes": []string{}, "groups": []any{},
+		"trustMfa": false, "signoutProvider": false, "metadata": strings.Repeat("\n", saml.MaxMetadata)})
+	if r.status == 413 || r.status >= 500 {
+		t.Fatalf("status %d: %s", r.status, r.raw)
+	}
+}
+
+// TestSSOCheckRetries: a disabling that failed part of the way is tried
+// again at the next check, and one person's failure never stops the
+// others' of the same round.
+func TestSSOCheckRetries(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.user("boss", true, "")
+	p := oidctest.New(t)
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	must(t, ssoSetup(t, admin, p, nil), 200)
+	names := []string{"ann", "ben", "cai", "dee", "eli", "fay"} // more than are asked at once
+	for _, n := range names {
+		p.Add(oidctest.Person{Username: n, Email: n + "@hospital.org", EmailVerified: true})
+		p.SignInAs("sub-" + n)
+		b := e.client()
+		ssoTrip(t, b, "/api/v1/auth/sso/start")
+		must(t, ssoMe(t, b), 200)
+		p.Set("sub-"+n, func(x *oidctest.Person) { x.Disabled = true })
+	}
+	due := func() {
+		t.Helper()
+		if _, err := e.app.Pool.Exec(ctx, "UPDATE identity_links SET checked_at = now() - interval '1 hour'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var down atomic.Bool
+	var followed atomic.Int32
+	e.app.Users.OnDisable(func(context.Context, int64, bool) error {
+		if down.Load() {
+			return errors.New("not answering")
+		}
+		followed.Add(1)
+		return nil
+	})
+	down.Store(true)
+	due()
+	if n, err := e.app.SSO.Check(ctx); err == nil || n.Asked != len(names) || n.Silent != 0 {
+		t.Fatalf("the failing round: %+v %v", n, err)
+	}
+	for _, n := range names {
+		if !mustUser(t, e, n).Disabled {
+			t.Fatalf("%s is still on after another's failure", n)
+		}
+	}
+	down.Store(false)
+	due()
+	if n, err := e.app.SSO.Check(ctx); err != nil || n.Asked != len(names) || int(followed.Load()) != len(names) {
+		t.Fatalf("the round after: %+v, %d followed, %v", n, followed.Load(), err)
+	}
+	// Done: not asked again.
+	due()
+	if n, err := e.app.SSO.Check(ctx); err != nil || n.Asked != 0 {
+		t.Fatalf("asked again: %+v %v", n, err)
+	}
+}
+
+// TestSSODirectoryAccount: an account the directory made (SCIM) has no
+// password, and the provider is its way in: the first sign-in with its
+// verified address opens that account. An address the provider does not
+// vouch for, an admin's account and one the directory does not keep stay
+// closed.
+func TestSSODirectoryAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.user("boss", true, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	p := oidctest.New(t)
+	must(t, ssoSetup(t, admin, p, map[string]any{"accounts": "invite"}), 200)
+	must(t, admin.do("PUT", "/api/v1/admin/scim", map[string]any{"enabled": true}), 204)
+	dir := scimClient{e: e, token: must(t, admin.do("POST", "/api/v1/admin/scim/token", nil), 200).body["token"].(string)}
+	for _, n := range []string{"ada", "ben", "cai"} {
+		must(t, dir.do(t, "POST", "/Users", map[string]any{"userName": n, "emails": []any{map[string]any{"value": n + "@hospital.org"}}}), 201)
+	}
+	if err := e.app.Users.SetAdmin(ctx, audit.Actor{Name: "test"}, mustUser(t, e, "ben").ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool.Exec(ctx, "DELETE FROM scim_users WHERE user_id = $1", mustUser(t, e, "cai").ID); err != nil {
+		t.Fatal(err)
+	}
+	p.Add(oidctest.Person{Username: "ada", Email: "ada@hospital.org"})
+	for _, n := range []string{"ben", "cai"} {
+		p.Add(oidctest.Person{Username: n, Email: n + "@hospital.org", EmailVerified: true})
+	}
+	for _, n := range []string{"ada", "ben", "cai"} {
+		p.SignInAs("sub-" + n)
+		if loc := ssoTrip(t, e.client(), "/api/v1/auth/sso/start"); loc.RawQuery != "sso=no_account" {
+			t.Fatalf("%s: %s", n, loc)
+		}
+	}
+	p.Set("sub-ada", func(x *oidctest.Person) { x.EmailVerified = true })
+	p.SignInAs("sub-ada")
+	for range 2 { // linked at the first, by the link at the second
+		b := e.client()
+		ssoTrip(t, b, "/api/v1/auth/sso/start")
+		if u, _ := must(t, ssoMe(t, b), 200).body["user"].(map[string]any); u == nil || u["username"] != "ada" {
+			t.Fatalf("signed in as %v", u)
+		}
+	}
+	if n := e.dbCount(`SELECT count(*) FROM audit_log WHERE action = $1 AND details->>'how' = 'directory'`, audit.IdentityLinked); n != 1 {
+		t.Fatalf("%d links in the audit log", n)
+	}
 }
 
 func randomVerifier() string {

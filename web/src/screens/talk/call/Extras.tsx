@@ -12,7 +12,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { LineIcon as Icon, lines } from '../../../ui/lineIcons'
-import { IconButton } from '../../../ui/ui'
+import { IconButton, toast } from '../../../ui/ui'
 import * as board from './board'
 import * as bo from './breakouts'
 import * as held from './held'
@@ -54,6 +54,17 @@ export default function Extras() {
   const off = useSyncExternalStore(held.subscribe, held.getHeld)
   // panel: the host's panel that is open, one at a time.
   const [panel, setPanel] = useState<'rooms' | 'people' | null>(null)
+  // One thing beside the call at a time: a meeting's chat (meet/Meeting.tsx)
+  // closes as a panel opens, and the other way round.
+  useEffect(() => {
+    const shut = () => setPanel(null)
+    addEventListener('hearth:call-side', shut)
+    return () => removeEventListener('hearth:call-side', shut)
+  }, [])
+  const choose = (p: 'rooms' | 'people') => {
+    dispatchEvent(new Event('hearth:call-side'))
+    setPanel(panel === p ? null : p)
+  }
   const at = useRef<HTMLSpanElement>(null)
   const [parts, setParts] = useState<Record<'top' | 'full' | 'bar', Element | null>>({ top: null, full: null, bar: null })
   useLayoutEffect(() => {
@@ -83,14 +94,14 @@ export default function Extras() {
       <span ref={at} hidden />
       <Ctl big icon="sketch" label={view === 'off' ? 'Whiteboard' : 'Hide the whiteboard'} active={view !== 'off'} onClick={openBoard} />
       <Reactions full={parts.full} />
-      {hosting && <Ctl big icon="users" label="People" active={panel === 'people'} onClick={() => setPanel(panel === 'people' ? null : 'people')} />}
-      {splittable && host && <Ctl big icon="people" label="Breakout rooms" active={panel === 'rooms'} onClick={() => setPanel(panel === 'rooms' ? null : 'rooms')} />}
+      {hosting && <Ctl big icon="users" label="People" active={panel === 'people'} onClick={() => choose('people')} />}
+      {splittable && host && <Ctl big icon="people" label="Breakout rooms" active={panel === 'rooms'} onClick={() => choose('rooms')} />}
       {parts.bar && off && createPortal(<div className="call-held" role="status"><Icon name="lock" size={16} />{off}</div>, parts.bar)}
       <Suspense fallback={null}><Recording top={parts.top} /></Suspense>
       {parts.top && l && (live.lkRoom()?.remoteParticipants.size ?? 0) > 0 && createPortal(<Clock at={l.since} />, parts.top)}
       {parts.top && p && (p.open || part !== 0) && createPortal(<RoomLine part={part} endsAt={p.open ? p.endsAt : undefined} />, parts.top)}
       {parts.top && hosting && createPortal(
-        <button type="button" className="btn call-end-all" onClick={() => void bo.endForAll()}>End for everyone</button>, parts.top)}
+        <button type="button" className="btn call-end-all" onClick={() => void bo.endForAll().catch((e: Error) => toast(e.message))}>End for everyone</button>, parts.top)}
       {parts.full && plan.said.length > 0 && createPortal(<Said said={plan.said} />, parts.full)}
       {parts.full && view !== 'off' && createPortal(
         <div className={`call-board ${view}`} data-surface="card">

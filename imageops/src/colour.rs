@@ -29,6 +29,12 @@ pub enum Outcome {
     NotRgb,
 }
 
+/// not_rgb says a profile is for grey or CMYK pixels: it does not describe
+/// the RGB ones a picture has once decoded, and is not written with them.
+pub fn not_rgb(icc: &[u8]) -> bool {
+    ColorProfile::new_from_slice(icc).is_ok_and(|p| p.color_space != DataColorSpace::Rgb)
+}
+
 /// to_srgb converts img from the profile icc to sRGB in place.
 pub fn to_srgb(img: &mut Rgba, icc: Option<&[u8]>) -> Result<Outcome> {
     let Some(icc) = icc else { return Ok(Outcome::AlreadySrgb) };
@@ -107,6 +113,14 @@ mod tests {
         to_srgb(&mut grey, Some(&p3)).unwrap();
         let g = &grey.px[..3];
         assert!((g[0] as i32 - g[1] as i32).abs() <= 1 && (g[1] as i32 - g[2] as i32).abs() <= 1, "{g:?}");
+    }
+
+    #[test]
+    fn only_a_profile_for_other_pixels_is_not_rgb() {
+        let grey = ColorProfile::new_gray_with_gamma(2.2).encode().unwrap();
+        assert!(not_rgb(&grey));
+        assert!(!not_rgb(&ColorProfile::new_display_p3().encode().unwrap()));
+        assert!(!not_rgb(b"not a profile"));
     }
 
     #[test]

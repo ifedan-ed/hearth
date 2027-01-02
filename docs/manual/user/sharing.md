@@ -165,10 +165,12 @@ Each link has its own settings:
 - Password: click Add, type the password and click Set. Change replaces
   it and Remove takes it off.
 - More options for the link (the button beside Delete link):
-  - Hide download: visitors can view but not download, and a PDF has no
-    Print button.
+  - Hide download: visitors can view but not download or print. A PDF has
+    no Print button, and an Office document opens without download, export
+    and print.
   - Download limit: how many full downloads are allowed (viewing in the
-    page does not count).
+    page does not count). After the last one the link stops working, and a
+    document somebody has open through it is saved and closed for them.
   - Label: a name for the link, so you can tell several apart.
   - Send link by mail: mails the link's address to someone. It is the
     same link, so its password, end date and limit hold for them too, and

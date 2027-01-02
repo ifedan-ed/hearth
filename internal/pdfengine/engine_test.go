@@ -182,4 +182,3 @@ func TestTimeoutKillsTheJob(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
-

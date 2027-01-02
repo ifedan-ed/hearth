@@ -147,6 +147,12 @@ func (s *Service) AdminDelete(ctx context.Context, actor audit.Actor, spaceID in
 			}
 			return ErrSpaceHeld
 		}
+		if err := s.librariesDeletable(ctx, q, spaceID, actor.ID); err != nil {
+			return err
+		}
+		if err := q.DeleteSpacePublicLinks(ctx, spaceID); err != nil {
+			return err
+		}
 		if err := q.DeleteSpace(ctx, spaceID); err != nil {
 			return err
 		}
@@ -155,6 +161,7 @@ func (s *Service) AdminDelete(ctx context.Context, actor audit.Actor, spaceID in
 	if err == nil {
 		s.files.Invalidate()
 		s.sweepSoon(ctx)
+		s.changed(ctx, Change{SpaceID: spaceID, Gone: true})
 	}
 	return err
 }

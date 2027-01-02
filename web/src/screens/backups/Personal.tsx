@@ -53,17 +53,19 @@ function Card({ b, kinds, onEdit, reload }: { b: Backup; kinds: Kind[]; onEdit: 
   const r = (b.lastReport ?? {}) as Report
   const running = !!b.lastStarted && (!b.lastFinished || b.lastStarted > b.lastFinished)
   // Asked for, not yet finished: the run is queued and may start a moment
-  // later, so the card looks again until a newer finish shows.
+  // later, so the card looks again until another finish shows than the
+  // one there when it was asked for.
   const [askedAt, setAskedAt] = useState<string | null>(null)
-  const waiting = askedAt !== null && !(b.lastFinished && b.lastFinished > askedAt)
+  const waiting = askedAt !== null && askedAt === (b.lastFinished ?? '')
   useEffect(() => {
     if (!running && !waiting) return
     const t = setInterval(() => void reload(), 2000)
     return () => clearInterval(t)
   }, [running, waiting, reload])
   const run = useAction(async () => {
-    setAskedAt(new Date().toISOString())
+    const before = b.lastFinished ?? ''
     await api('POST', `/me/backups/${b.id}/run`)
+    setAskedAt(before)
     toast('Backup started')
     await reload()
   })
@@ -101,8 +103,10 @@ function Card({ b, kinds, onEdit, reload }: { b: Backup; kinds: Kind[]; onEdit: 
   )
 }
 
-function BackupDialog({ backup, kinds, onClose, onSaved }: { backup: Backup | 'new' | null; kinds: Kind[]; onClose: () => void; onSaved: () => void }) {
-  const existing = backup && backup !== 'new' ? backup : null
+export function BackupDialog({ backup, kinds, onClose, onSaved }: { backup: Backup | 'new' | null; kinds: Kind[]; onClose: () => void; onSaved: () => void }) {
+  // made: a new one that is saved and could not be connected yet.
+  const [made, setMade] = useState<Backup | null>(null)
+  const existing = backup && backup !== 'new' ? backup : made
   const [name, setName] = useState('')
   const [kind, setKind] = useState('')
   const [values, setValues] = useState<Record<string, string>>({})
@@ -111,26 +115,36 @@ function BackupDialog({ backup, kinds, onClose, onSaved }: { backup: Backup | 'n
   const [recipient, setRecipient] = useState('')
   const [mirror, setMirror] = useState(false)
   const [enabled, setEnabled] = useState(true)
+  // Filled when it opens: the list is read again while a backup runs, and
+  // what is being typed stays.
   useEffect(() => {
-    setName(existing?.name ?? '')
-    setKind(existing?.kind ?? kinds[0]?.name ?? '')
-    setValues(existing?.params ?? {})
-    setFolders(existing?.folders ?? [])
-    setRecipient(existing?.ageRecipient ?? '')
-    setMirror(existing?.mirror ?? false)
-    setEnabled(existing?.enabled ?? true)
+    const from = backup && backup !== 'new' ? backup : null
+    setMade(null)
+    setName(from?.name ?? '')
+    setKind(from?.kind ?? kinds[0]?.name ?? '')
+    setValues(from?.params ?? {})
+    setFolders(from?.folders ?? [])
+    setRecipient(from?.ageRecipient ?? '')
+    setMirror(from?.mirror ?? false)
+    setEnabled(from?.enabled ?? true)
     setFolder('')
-  }, [backup, kinds]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [backup]) // eslint-disable-line react-hooks/exhaustive-deps
   const k = kinds.find((x) => x.name === kind)
+  // The folders with the one still in the field.
+  const withTyped = () => {
+    const f = '/' + folder.trim().replace(/^\/+|\/+$/g, '')
+    return f === '/' || folders.includes(f) ? folders : [...folders, f]
+  }
   const save = useAction(async (connect: boolean) => {
     // The one warning: a lost private key is a backup nobody can open.
     if (recipient.trim() && recipient.trim() !== (existing?.ageRecipient ?? '')
       && !(await ask('Only your private key opens these copies. Without it they cannot be read, by you or anyone.', 'Encrypt', false))) return
-    const body = { name, kind, ...splitValues(k, values), folders, ageRecipient: recipient.trim(), mirror, enabled }
+    const body = { name, kind, ...splitValues(k, values), folders: withTyped(), ageRecipient: recipient.trim(), mirror, enabled }
     const b = existing
       ? await api<Backup>('PUT', `/me/backups/${existing.id}`, body)
       : await api<Backup>('POST', '/me/backups', body)
     if (connect) {
+      if (!existing) setMade(b)
       const r = await api<{ url: string }>('POST', `/me/backups/${b.id}/connect`)
       location.assign(r.url)
       return
@@ -144,12 +158,11 @@ function BackupDialog({ backup, kinds, onClose, onSaved }: { backup: Backup | 'n
     onSaved()
   })
   const addFolder = () => {
-    const f = '/' + folder.trim().replace(/^\/+|\/+$/g, '')
-    if (f !== '/' && !folders.includes(f)) setFolders([...folders, f])
+    setFolders(withTyped())
     setFolder('')
   }
   return (
-    <Dialog open={backup !== null} title={existing ? existing.name : 'Add backup'} onClose={onClose} wide>
+    <Dialog open={backup !== null} title={existing ? existing.name : 'Add backup'} onClose={made ? onSaved : onClose} wide>
       <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(false) }}>
         <Field label="Name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
         <div className="field">

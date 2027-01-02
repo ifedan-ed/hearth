@@ -3,6 +3,7 @@ package talk
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -317,7 +318,7 @@ func (s *Service) tellExpired(ctx context.Context, room int64, seqs []int64, fol
 			return err
 		}
 		if m.Read && s.d.Phones != nil {
-			s.d.Phones.ChatRead(m.UserID, room)
+			s.d.Phones.ChatRead(m.UserID, room, math.MaxInt64)
 		}
 	}
 	if len(same) > 0 {

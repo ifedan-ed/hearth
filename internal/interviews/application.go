@@ -126,6 +126,7 @@ func (s *Service) putFile(ctx context.Context, owner, id, person int64, file *in
 // forgotten puts in the organiser's trash the applications nobody has any
 // more. Somebody who went to another day of a season has theirs still.
 func (s *Service) forgotten(ctx context.Context, owner int64, before, after []store.InterviewPerson) {
+	ctx = context.WithoutCancel(ctx) // the change is stored
 	still := map[int64]bool{}
 	for _, p := range after {
 		if p.FileID != nil {

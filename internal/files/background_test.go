@@ -4,11 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -494,6 +496,27 @@ func TestRescanUnderNewSignatures(t *testing.T) {
 	due, err := e.svc.RescanDue(e.ctx, 100)
 	if err != nil || len(due) != 1 {
 		t.Fatalf("due after the update: %d %v", len(due), err)
+	}
+	// Storage that cannot be read for a moment is no verdict: the content
+	// stays among those to check again. (A folder in the file's place is
+	// an error that is not "not found".)
+	for _, p := range []string{"Shared/a.txt", "b.txt"} {
+		full := filepath.Join(e.root, home(e.dan, p))
+		if err := errors.Join(os.Rename(full, full+".away"), os.Mkdir(full, 0o755)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.svc.Rescan(e.ctx, due[0]); err == nil {
+		t.Error("a rescan that read nothing answered well")
+	}
+	if _, err := e.q.Verdict(e.ctx, due[0]); err != nil {
+		t.Errorf("the verdict after a rescan that read nothing: %v", err)
+	}
+	for _, p := range []string{"Shared/a.txt", "b.txt"} {
+		full := filepath.Join(e.root, home(e.dan, p))
+		if err := errors.Join(os.Remove(full), os.Rename(full+".away", full)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if found, err := e.svc.Rescan(e.ctx, due[0]); err != nil || !found {
 		t.Fatalf("rescan: %v %v", found, err)

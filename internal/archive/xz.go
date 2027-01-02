@@ -34,6 +34,14 @@ var (
 	errXZDone = errors.New("xz: end")
 )
 
+// How much memory an archive's blocks may ask for, one after the other:
+// dictsFree, and dictsPerByte for every byte unpacked (8 KB blocks with
+// xz's usual 8 MB dictionary).
+const (
+	dictsFree    = 64 << 30
+	dictsPerByte = 1024
+)
+
 // counting is the reader under the decoder: it counts bytes (blocks and
 // the index are padded to four from where they start) and, while sum is
 // set, hashes them (the index's CRC).
@@ -90,6 +98,9 @@ func (c *counting) varint() (uint64, error) {
 type xzReader struct {
 	c       *counting
 	maxDict int64
+	watch   func() error // Options.Check
+	out     int64        // bytes unpacked so far
+	dicts   int64        // the blocks' dictionaries so far, together
 	streams int
 	flags   [2]byte // the stream's flags: its check kind in the second
 	block   io.Reader
@@ -97,8 +108,8 @@ type xzReader struct {
 	check   hash.Hash
 }
 
-func newXZReader(br *bufio.Reader, maxDict int64) (*xzReader, error) {
-	x := &xzReader{c: &counting{br: br}, maxDict: maxDict}
+func newXZReader(br *bufio.Reader, opt Options) (*xzReader, error) {
+	x := &xzReader{c: &counting{br: br}, maxDict: opt.maxDictionary(), watch: opt.Check}
 	if err := x.streamHeader(); err != nil {
 		if errors.Is(err, errXZDone) {
 			return nil, ErrDamaged
@@ -113,6 +124,7 @@ func (x *xzReader) Read(p []byte) (int, error) {
 		if x.block != nil {
 			n, err := x.block.Read(p)
 			x.check.Write(p[:n])
+			x.out += int64(n)
 			if errors.Is(err, io.EOF) {
 				x.block = nil
 				if err := x.endBlock(); err != nil {
@@ -127,6 +139,11 @@ func (x *xzReader) Read(p []byte) (int, error) {
 				return n, damaged(err)
 			}
 			return n, nil
+		}
+		if x.watch != nil { // blocks that hold nothing never leave this loop
+			if err := x.watch(); err != nil {
+				return 0, err
+			}
 		}
 		b, err := x.c.ReadByte()
 		if err != nil {
@@ -251,6 +268,12 @@ func (x *xzReader) startBlock(first byte) error {
 		return ErrDictionary
 	}
 	dict = max(dict, lzma.MinDictCap)
+	// Every block gets a dictionary of its own, made and cleared: 16 bytes
+	// of archive can ask for 256 MB, again and again. What real tools
+	// write, however small their blocks, unpacks to more than this.
+	if x.dicts += dict; x.dicts > dictsFree+dictsPerByte*x.out {
+		return ErrDictionary
+	}
 	dec, err := lzma.Reader2Config{DictCap: int(dict)}.NewReader2(x.c)
 	if err != nil {
 		return ErrDamaged

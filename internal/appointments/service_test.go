@@ -484,6 +484,11 @@ func TestBusyCalendarsAndBuffers(t *testing.T) {
 	if !has(e.offered(p, 30), lagos(t, "2026-11-30 11:30")) {
 		t.Fatal("a deleted calendar still holds time")
 	}
+	// And the page can still be changed, or switched off.
+	in.Active = false
+	if p, err = e.s.UpdatePage(e.ctx, ada, p.ID, in); err != nil || p.Active || len(p.Rules.BusyCalendars) != 1 || p.Rules.BusyCalendars[0] != cal.ID {
+		t.Fatalf("a page whose calendar is gone: %+v, %v", p, err)
+	}
 }
 
 func TestMaxPerDay(t *testing.T) {

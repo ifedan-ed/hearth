@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +94,13 @@ func (g *guesser) add(c sheets.Cell, decimalComma bool) {
 	}
 }
 
+// tooLong says whether a number written out has more than 15 digits
+// before its point: an account, a card, a tracking number, which a number
+// column would round (as one with a leading zero, it is text).
+func tooLong(f float64, s string) bool {
+	return math.Abs(f) >= 1e15 && !strings.ContainsAny(s, "eE")
+}
+
 // text weighs a text cell against each kind.
 func (g *guesser) text(s string, decimalComma bool) {
 	if len([]rune(s)) > 255 || strings.ContainsAny(s, "\n\r") {
@@ -102,7 +110,7 @@ func (g *guesser) text(s string, decimalComma bool) {
 		g.notBool = true
 	}
 	if !g.notNum {
-		if _, cur, ok := parseNumber(s, decimalComma); !ok {
+		if f, cur, ok := parseNumber(s, decimalComma); !ok || tooLong(f, s) {
 			g.notNum = true
 		} else if g.currency == "" {
 			g.currency = cur
@@ -187,7 +195,7 @@ type readOpts struct {
 	decimalComma bool
 	monthFirst   bool
 	loc          *time.Location // the zone of a time with none of its own
-	choices      []string
+	choices      []string       // the column's own, for a choice written in another case
 }
 
 // read is a cell as the value a column of kind takes (what
@@ -259,12 +267,29 @@ func read(c sheets.Cell, kind string, o readOpts) (any, bool) {
 		var out []any
 		for _, p := range strings.Split(s, ",") {
 			if p = strings.TrimSpace(p); p != "" {
-				out = append(out, p)
+				out = append(out, asChoice(p, o.choices))
 			}
 		}
 		return out, true
+	case "choice":
+		return asChoice(s, o.choices), true
 	}
 	return s, true
+}
+
+// asChoice is a value as the column spells it, when only the case of its
+// letters differs ("open" beside "Open"); otherwise the value itself.
+func asChoice(s string, choices []string) string {
+	if slices.Contains(choices, s) {
+		return s
+	}
+	low := strings.ToLower(s)
+	for _, c := range choices {
+		if strings.ToLower(c) == low {
+			return c
+		}
+	}
+	return s
 }
 
 // cellString is a cell as text: numbers as written, yes/no, ISO dates,

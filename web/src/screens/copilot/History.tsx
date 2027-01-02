@@ -19,11 +19,13 @@ import { useSteps } from '../../ui/pager'
 import { Button, Empty, ErrorText, IconButton, Loading } from '../../ui/ui'
 import { capi, deleting, type ChatFolder, type ChatInfo, type ListQuery } from './capi'
 import { byTime } from './groups'
+import { later } from './keys'
 
 // The menus and what they open (naming, moving, sharing, a project):
 // their own chunk, fetched when one is first opened, so the history's
 // own chunk does not carry them. One loader for all, so it is there once.
 const dialogs = () => import('./HistoryDialogs')
+const FolderChats = lazy(() => later().then((m) => ({ default: m.FolderChats })))
 const NewFolder = lazy(() => dialogs().then((m) => ({ default: m.NewFolder })))
 const ChatMenu = lazy(() => dialogs().then((m) => ({ default: m.ChatMenu })))
 const FolderMenu = lazy(() => dialogs().then((m) => ({ default: m.FolderMenu })))
@@ -154,14 +156,14 @@ export function History({ active, href, onPick, onNew, version, onChanged, onGon
 }
 
 // useChats is a list of chats, a page at a time; read again as version changes.
-function useChats(q: ListQuery, version: number) {
+export function useChats(q: ListQuery, version: number) {
   return useSteps<ChatInfo>(`chats:${JSON.stringify(q)}`, async (before) => {
     const r = await capi.chats({ ...q, before: before || undefined })
     return { rows: r.chats, next: r.next }
   }, { own: true, version })
 }
 
-type FolderProps = { folder: ChatFolder; row: (c: ChatInfo) => ReactNode; version: number }
+export type FolderProps = { folder: ChatFolder; row: (c: ChatInfo) => ReactNode; version: number }
 
 // FolderRow is a folder: its chats when open, its menu.
 function FolderRow({ open, toggle, onChange, ...of }: FolderProps & { open: boolean; toggle: () => void; onChange: () => void }) {
@@ -172,21 +174,8 @@ function FolderRow({ open, toggle, onChange, ...of }: FolderProps & { open: bool
     <div>
       <NavItem name={folder.name} title={folder.name} lead={<Icon name={open ? 'chevronDown' : 'chevron'} size={16} />} stay expanded={open} onClick={toggle} onContextMenu={at}
         actions={<IconButton icon="more" label={`Actions for ${folder.name}`} onClick={at} />} />
-      {open && <FolderChats {...of} />}
+      {open && <Suspense fallback={<Loading />}><FolderChats {...of} /></Suspense>}
       <Overlay>{menu && <FolderMenu folder={folder} at={menu} onClose={() => setMenu(null)} onChange={onChange} />}</Overlay>
-    </div>
-  )
-}
-
-function FolderChats({ folder, row, version }: FolderProps) {
-  const { rows: chats, error, pager } = useChats({ folder: folder.id }, version)
-  return (
-    <div className="cp-folder-chats" role="group" aria-label={folder.name}>
-      <ErrorText error={error} />
-      {!chats && !error && <Loading />}
-      {chats?.length === 0 && <p className="muted">Empty</p>}
-      {chats?.map(row)}
-      {pager}
     </div>
   )
 }

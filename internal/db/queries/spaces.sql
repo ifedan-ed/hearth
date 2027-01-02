@@ -170,17 +170,22 @@ WHERE p.kind = 'news' AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL
   AND COALESCE(p.scope_id, s.scope_id) = ANY(sqlc.arg(scopes)::bigint[])
 ORDER BY p.published_at DESC LIMIT sqlc.arg(lim);
 
--- Wiki pages whose text names a title as a [[link]].
+-- Wiki pages whose text names a title as a [[link]]; a template is its
+-- editors' alone (is_template, for the caller).
 -- name: WikiBacklinks :many
-SELECT id, slug, title, icon, scope_id FROM space_pages
+SELECT id, slug, title, icon, scope_id, is_template FROM space_pages
 WHERE space_id = $1 AND kind = 'wiki' AND id <> $2 AND deleted_at IS NULL AND position(lower('[[' || sqlc.arg(title)::text || ']]') in lower(draft_text)) > 0
 ORDER BY lower(title);
 
+-- The newest matches among the pages whose scope is one of scopes; a
+-- template only for editors.
 -- name: SearchPages :many
 SELECT id, kind, slug, title, pub_title, scope_id, (pub_content IS NOT NULL)::boolean AS has_published,
        left(CASE WHEN sqlc.arg(editor)::boolean THEN draft_text ELSE pub_text END, 200)::text AS snippet
 FROM space_pages
-WHERE space_id = sqlc.arg(space_id)::bigint AND deleted_at IS NULL AND (
+WHERE space_id = sqlc.arg(space_id)::bigint AND deleted_at IS NULL
+  AND COALESCE(scope_id, sqlc.arg(space_scope)::bigint) = ANY(sqlc.arg(scopes)::bigint[])
+  AND (sqlc.arg(editor)::boolean OR (pub_content IS NOT NULL AND NOT is_template)) AND (
     CASE WHEN sqlc.arg(editor)::boolean THEN lower(title) || ' ' || lower(draft_text)
          ELSE lower(COALESCE(pub_title, '')) || ' ' || lower(pub_text) END) LIKE '%' || sqlc.arg(q)::text || '%'
 ORDER BY modified_at DESC LIMIT 30;
@@ -211,9 +216,9 @@ WHERE p.id = o.id AND p.space_id = sqlc.arg(space_id);
 -- name: TrashPageTree :many
 WITH RECURSIVE t AS (
     SELECT p.id FROM space_pages p WHERE p.id = sqlc.arg(id) AND p.space_id = sqlc.arg(space_id) AND p.deleted_at IS NULL
-    UNION ALL
+    UNION
     SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id WHERE c.deleted_at IS NULL)
-UPDATE space_pages p SET deleted_at = now(), deleted_by = sqlc.arg(by) FROM t WHERE p.id = t.id RETURNING p.id;
+UPDATE space_pages p SET deleted_at = now(), deleted_by = sqlc.arg(by) FROM t WHERE p.id = t.id RETURNING p.id, p.scope_id;
 
 -- The trash: each deletion once, by the page that was deleted (pages
 -- that went with it are counted, not listed).
@@ -235,7 +240,7 @@ SELECT * FROM space_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NOT 
 -- name: RestorePageTree :many
 WITH RECURSIVE r AS (
     SELECT p.id, p.deleted_at FROM space_pages p WHERE p.id = sqlc.arg(id) AND p.space_id = sqlc.arg(space_id) AND p.deleted_at IS NOT NULL
-    UNION ALL
+    UNION
     SELECT c.id, c.deleted_at FROM space_pages c JOIN r ON c.parent_id = r.id WHERE c.deleted_at = r.deleted_at)
 UPDATE space_pages p SET deleted_at = NULL, deleted_by = NULL FROM r WHERE p.id = r.id RETURNING p.id;
 
@@ -247,9 +252,9 @@ WHERE p.id = $1 AND EXISTS (SELECT 1 FROM space_pages par WHERE par.id = p.paren
 -- name: PurgePageTree :many
 WITH RECURSIVE t AS (
     SELECT p.id FROM space_pages p WHERE p.id = sqlc.arg(id) AND p.space_id = sqlc.arg(space_id) AND p.deleted_at IS NOT NULL
-    UNION ALL
+    UNION
     SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id)
-DELETE FROM space_pages p USING t WHERE p.id = t.id RETURNING p.id;
+DELETE FROM space_pages p USING t WHERE p.id = t.id RETURNING p.id, p.scope_id;
 
 -- Deletions older than the trash keeps (by their first page).
 -- name: ExpiredPageTrash :many
@@ -305,10 +310,10 @@ WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND id <> sqlc.arg(id) AND deleted_at IS
   AND position(lower('[[' || sqlc.arg(title)::text || ']]') in lower(pub_text)) > 0;
 
 -- A space's public links (its own, its wiki's and its pages'), newest
--- first, with their makers' names and the pages' titles.
+-- first, with their makers' names and the pages' titles and scopes.
 -- name: SpacePublicLinks :many
 SELECT l.id, l.token, l.kind, l.target_id, (l.password_hash IS NOT NULL)::boolean AS has_password, l.expires_at, l.created_at,
-       l.created_by, l.shows, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
+       l.created_by, l.shows, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title, p.scope_id AS page_scope
 FROM public_links l
 LEFT JOIN space_pages p ON l.kind = 'page' AND p.id = l.target_id
 LEFT JOIN users u ON u.id = l.created_by
@@ -464,8 +469,12 @@ RETURNING *;
 -- name: SetDocValues :exec
 UPDATE space_doc_meta SET data = $2 WHERE file_id = $1;
 
--- name: CheckOutDoc :exec
-UPDATE space_doc_meta SET checked_out_by = $2, checked_out_at = now(), checkout_etag = $3 WHERE file_id = $1;
+-- name: CheckOutDoc :execrows
+UPDATE space_doc_meta SET checked_out_by = $2, checked_out_at = now(), checkout_etag = $3
+WHERE file_id = $1 AND (checked_out_by IS NULL OR checked_out_by = $2);
+
+-- name: HandCheckOut :exec
+UPDATE space_doc_meta SET checked_out_by = $2 WHERE file_id = $1 AND checked_out_by IS NOT NULL;
 
 -- name: CheckInDoc :exec
 UPDATE space_doc_meta SET checked_out_by = NULL, checked_out_at = NULL, checkout_etag = NULL, checkin_comment = $2 WHERE file_id = $1;
@@ -518,11 +527,11 @@ DELETE FROM space_approved_files WHERE file_id = ANY(sqlc.arg(ids)::bigint[]);
 UPDATE space_doc_meta SET hold = $2 WHERE file_id = $1;
 
 -- Holds and check-outs on anything at or below a path, for a folder's
--- delete or move.
+-- delete or move; '' is the whole library, for its own or its space's.
 -- name: DocMetaUnder :many
 SELECT m.file_id, m.hold, m.checked_out_by, m.added_at FROM space_doc_meta m JOIN fs_entries e ON e.id = m.file_id
 WHERE e.storage_key = sqlc.arg(storage_key)::text
-  AND (e.path = sqlc.arg(path)::text OR starts_with(e.path, sqlc.arg(path)::text || '/'));
+  AND (sqlc.arg(path)::text = '' OR e.path = sqlc.arg(path)::text OR starts_with(e.path, sqlc.arg(path)::text || '/'));
 
 -- name: SearchLibraryFiles :many
 SELECT e.id, e.storage_key, e.path, e.name, e.is_dir, e.mtime, e.etag FROM fs_entries e
@@ -730,6 +739,17 @@ UPDATE space_approvals SET status = 'cancelled', decided_at = now()
 WHERE target = 'file' AND target_id = sqlc.arg(file_id)::bigint AND status = 'pending'
     AND (purpose = 'content' OR (purpose = 'signoff' AND file_etag IS DISTINCT FROM sqlc.arg(etag)::text));
 
+-- A rename, a move or a restore gives a file a new etag for the same
+-- content: what names that revision by its etag goes along, the requests
+-- waiting for a decision on it and the content a check-out began with.
+-- name: CarryFileRevision :exec
+WITH asked AS (
+    UPDATE space_approvals SET file_etag = sqlc.arg(etag)::text
+    WHERE target = 'file' AND target_id = sqlc.arg(file_id)::bigint AND status = 'pending' AND file_etag = sqlc.arg(was)::text
+)
+UPDATE space_doc_meta SET checkout_etag = sqlc.arg(etag)::text
+WHERE file_id = sqlc.arg(file_id)::bigint AND checkout_etag = sqlc.arg(was)::text;
+
 -- name: CancelApprovalsFor :exec
 UPDATE space_approvals SET status = 'cancelled', decided_at = now()
 WHERE target = $1 AND target_id = $2 AND status = 'pending';
@@ -759,7 +779,7 @@ SELECT * FROM space_alerts WHERE list_id IS NOT DISTINCT FROM $1 AND library_id 
 UPDATE space_alerts SET pending = (pending || sqlc.arg(line)::text)[greatest(1, cardinality(pending) - 98):] WHERE id = $1;
 
 -- name: DueDigests :many
-SELECT * FROM space_alerts WHERE frequency = 'daily' AND cardinality(pending) > 0;
+SELECT id FROM space_alerts WHERE frequency = 'daily' AND cardinality(pending) > 0 ORDER BY id;
 
 -- name: ClearAlert :exec
 UPDATE space_alerts SET pending = '{}' WHERE id = $1;
@@ -775,8 +795,10 @@ SELECT id, COALESCE(NULLIF(display_name, ''), username)::text AS name FROM users
 -- name: DropDocValue :exec
 UPDATE space_doc_meta SET data = data - sqlc.arg(key)::text WHERE library_id = $1;
 
--- name: GetAlert :one
-SELECT * FROM space_alerts WHERE id = $1;
+-- An alert to send, locked: a change queueing a line meanwhile is either
+-- in its lines or queued after they are cleared.
+-- name: LockAlert :one
+SELECT * FROM space_alerts WHERE id = $1 FOR UPDATE;
 
 -- ---------------------------------------------------- the content index --
 

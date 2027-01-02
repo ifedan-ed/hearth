@@ -161,10 +161,7 @@ func setStamp(c *ical.Component, t time.Time) {
 
 func text(c *ical.Component, name string) string {
 	if p := c.Props.Get(name); p != nil {
-		if v, err := p.Text(); err == nil {
-			return v
-		}
-		return p.Value
+		return pim.TextOf(p)
 	}
 	return ""
 }
@@ -296,17 +293,34 @@ func stripAlarms(c *ical.Component) {
 }
 
 // request is the REQUEST for one attendee: the components they are
-// invited to, without alarms or scheduling parameters.
+// invited to, without alarms or scheduling parameters. An occurrence they
+// were taken out of is an exception in their series (EXDATE): just left
+// out, it would stay in their calendar as the series has it.
 func request(src *ical.Calendar, who string) *ical.Calendar {
 	cp := clone(src)
 	out := newCalendar(cp, MethodRequest)
+	var series *ical.Component
+	var without []ical.Prop
 	for _, c := range items(cp) {
+		rid := c.Props.Get(ical.PropRecurrenceID)
 		if _, ok := attendeesOf(c)[who]; !ok {
+			if rid != nil && rid.Params.Get(ical.ParamRange) == "" {
+				without = append(without, *rid)
+			}
 			continue
+		}
+		if rid == nil {
+			series = c
 		}
 		stripAlarms(c)
 		stripScheduling(c)
 		out.Children = append(out.Children, c)
+	}
+	if series != nil {
+		for _, p := range without {
+			p.Name = ical.PropExceptionDates
+			series.Props.Add(&p)
+		}
 	}
 	return out
 }
@@ -387,24 +401,39 @@ func setAnswer(c *ical.Component, who, answer string) bool {
 	return false
 }
 
-// override finds the component for a RECURRENCE-ID, making one from the
-// master when the object has none yet (an attendee answering for one
-// occurrence of a series).
-func override(cal *ical.Calendar, rid *ical.Prop) *ical.Component {
-	key := ""
+// override finds cal's component for the occurrence a message names by
+// rid, making one from the master when the object has none yet (an attendee
+// answering for one occurrence of a series). The moment counts, not how it
+// is written: a guest's program may name it in UTC or a zone of its own.
+// nil when the series has no such occurrence. zone is that of times with
+// none (nil: UTC).
+func override(cal, msg *ical.Calendar, rid *ical.Prop, zone *time.Location) *ical.Component {
+	if zone == nil {
+		zone = time.UTC
+	}
+	var at pim.When
 	if rid != nil {
-		key = rid.Value
+		var err error
+		if at, err = pim.At(msg, rid, zone); err != nil {
+			return nil
+		}
 	}
 	var master *ical.Component
 	for _, c := range items(cal) {
-		if ridKey(c) == key {
-			return c
-		}
-		if ridKey(c) == "" {
+		own := c.Props.Get(ical.PropRecurrenceID)
+		if own == nil {
 			master = c
+		} else if rid != nil {
+			if w, err := pim.At(cal, own, zone); err == nil && w.AllDay == at.AllDay && w.Time.Equal(at.Time) {
+				return c
+			}
 		}
 	}
 	if master == nil || rid == nil {
+		return master
+	}
+	occ, ok := occurrenceAt(cal, at, zone)
+	if !ok {
 		return nil
 	}
 	n := ical.NewComponent(master.Name)
@@ -425,31 +454,47 @@ func override(cal *ical.Calendar, rid *ical.Prop) *ical.Component {
 			}
 		}
 	}
-	r := *rid
-	n.Props.Set(&r)
-	start := *rid
-	start.Name = ical.PropDateTimeStart
-	n.Props.Set(&start)
-	// The occurrence keeps the series' length.
-	if ds, de := master.Props.Get(ical.PropDateTimeStart), master.Props.Get(ical.PropDateTimeEnd); ds != nil && de != nil {
-		if s, err1 := ds.DateTime(time.UTC); err1 == nil {
-			if e, err2 := de.DateTime(time.UTC); err2 == nil {
-				if rs, err3 := rid.DateTime(time.UTC); err3 == nil {
-					end := *rid
-					end.Name = ical.PropDateTimeEnd
-					t := rs.Add(e.Sub(s))
-					if len(rid.Value) == 8 {
-						end.Value = t.Format("20060102")
-					} else if strings.HasSuffix(rid.Value, "Z") {
-						end.Value = t.UTC().Format("20060102T150405Z")
-					} else {
-						end.Value = t.Format("20060102T150405")
-					}
-					n.Props.Set(&end)
-				}
-			}
+	// Written as the series writes its own times, whose zones the object has.
+	write := func(name string, t time.Time, as *ical.Prop) {
+		w, err := pim.At(cal, as, zone)
+		if err != nil {
+			return
 		}
+		p := ical.NewProp(name)
+		for k, v := range as.Params {
+			p.Params[k] = append([]string(nil), v...)
+		}
+		switch t = t.In(w.Time.Location()); {
+		case w.AllDay:
+			// Where midnight is skipped it reads as an hour before.
+			p.Value = t.Add(time.Hour).Format("20060102")
+		case strings.HasSuffix(as.Value, "Z"):
+			p.Value = t.UTC().Format("20060102T150405Z")
+		default:
+			p.Value = t.Format("20060102T150405")
+		}
+		n.Props.Set(p)
+	}
+	start := master.Props.Get(ical.PropDateTimeStart)
+	write(ical.PropRecurrenceID, occ.RecurrenceID, start)
+	write(ical.PropDateTimeStart, occ.Start, start)
+	if end := master.Props.Get(ical.PropDateTimeEnd); end != nil {
+		write(ical.PropDateTimeEnd, occ.End, end)
 	}
 	cal.Children = append(cal.Children, n)
 	return n
+}
+
+// occurrenceAt is the occurrence of cal's series whose place is at.
+func occurrenceAt(cal *ical.Calendar, at pim.When, zone *time.Location) (pim.Occurrence, bool) {
+	occs, err := pim.OccurrencesIn(cal, zone, at.Time, at.Time.Add(time.Second), 0)
+	if err != nil {
+		return pim.Occurrence{}, false
+	}
+	for _, o := range occs {
+		if o.Recurring && o.DaySlot == at.AllDay && o.RecurrenceID.Equal(at.Time) {
+			return o, true
+		}
+	}
+	return pim.Occurrence{}, false
 }

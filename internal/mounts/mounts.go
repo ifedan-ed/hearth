@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/valkey-io/valkey-go"
 	"golang.org/x/oauth2"
@@ -136,17 +137,40 @@ func (s *Service) open(ctx context.Context, m files.ExternalMount, owned bool) (
 	}
 	opts := external.Options{LocalRoots: s.localRoots, SaveSecret: func(name, value string) error {
 		// A provider rotated a token: keep the new one, sealed.
+		was := sec[name]
 		sec[name] = value
-		sealed, err := s.seal(m.ID, sec)
-		if err != nil {
-			return err
-		}
-		return store.New(s.pool).SetExternalSecret(context.WithoutCancel(ctx), store.SetExternalSecretParams{ID: m.ID, SecretEnc: sealed})
+		return s.keepRotated(context.WithoutCancel(ctx), m.ID, name, was, value)
 	}}
 	if owned {
 		opts.Dialer = s.ownDialer
 	}
 	return external.Open(ctx, cfg, opts)
+}
+
+// keepRotated stores the value a provider put in place of was, among the
+// mount's secrets as they are stored now: they may have been changed since
+// this backend was opened. When was itself has been replaced (the mount
+// was connected anew), the stored one stays.
+func (s *Service) keepRotated(ctx context.Context, id int64, name, was, value string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var old []byte
+		if err := tx.QueryRow(ctx, "SELECT secret_enc FROM external_mounts WHERE id = $1 FOR UPDATE", id).Scan(&old); err != nil {
+			return err
+		}
+		stored, err := s.secrets(id, old)
+		if err != nil {
+			return err
+		}
+		if stored[name] != was {
+			return nil
+		}
+		stored[name] = value
+		sealed, err := s.seal(id, stored)
+		if err != nil {
+			return err
+		}
+		return store.New(tx).SetExternalSecret(ctx, store.SetExternalSecretParams{ID: id, SecretEnc: sealed})
+	})
 }
 
 // Kinds lists the kinds one may mount (server folders: admins only).
@@ -345,6 +369,7 @@ func (s *Service) Check(ctx context.Context, owner *int64, id int64) (string, er
 	b, err := s.open(ctx, files.ExternalMount{ID: row.ID, Kind: row.Kind, Params: params, Secret: row.SecretEnc, ReadOnly: row.ReadOnly}, row.OwnerID != nil)
 	if err == nil {
 		_, err = b.List(ctx, "")
+		_ = storage.Close(b)
 	}
 	if err != nil {
 		return external.CheckFailure(err), nil

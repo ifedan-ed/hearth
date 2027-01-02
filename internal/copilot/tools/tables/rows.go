@@ -197,7 +197,7 @@ func (m module) makeTable() *tool.Tool {
 			}
 			open := m.Tables.Open(a, t.ID)
 			if err := m.addColumns(ctx, open, cs); err != nil {
-				return tool.Result{}, fmt.Errorf("table %d made, its columns not all: %w", t.ID, err)
+				return tool.Result{}, tool.Partly(fmt.Sprintf("table %d is made, but not all its columns", t.ID), err)
 			}
 			return tool.Result{Text: fmt.Sprintf("Done: made table %d, %s, with %s.", t.ID, t.Title, tool.Count(len(cs), "column")), Note: "made " + t.Title, Link: tableLink(t.ID)}, nil
 		},

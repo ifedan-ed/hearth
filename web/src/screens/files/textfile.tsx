@@ -6,7 +6,8 @@ import { ApiError } from '../../api/client'
 import { ask, Button, ErrorText, toast } from '../../ui/ui'
 import { filesApi, type Item } from './fapi'
 import { encodeText } from './markdown/refs'
-import { join, parent, TEXT_MAX, uniqueName } from './paths'
+import { join, parent, TEXT_MAX } from './paths'
+import { uniqueName } from './names'
 import { fresher } from './ownSaves'
 import { savedOwn } from './savedOwn'
 import { TextReadAlert, downloadText, textUnavailable, useTextKeys, useTextRead, type TextSource } from './textRead'
@@ -80,12 +81,21 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
     setSaving(true)
     setError(null)
     try {
-      const name = uniqueName(item.name, items.map((i) => i.name).concat(item.name))
+      const taken = items.map((i) => i.name).concat(item.name)
       const content = new Blob([encodeText(text.current, file) as BlobPart], { type: mime })
-      const copy = await (source ? source.create(name, content) : filesApi.create(join(parent(item.path), name), content))
-      toast(`Saved as ${name}`)
-      setEditing(false)
-      onOpen(copy)
+      // A name taken since the folder was read: the next number.
+      for (;;) {
+        const name = uniqueName(item.name, taken)
+        try {
+          const copy = await (source ? source.create(name, content) : filesApi.create(join(parent(item.path), name), content))
+          toast(`Saved as ${name}`)
+          setEditing(false)
+          return onOpen(copy)
+        } catch (e) {
+          if (!(e instanceof ApiError && e.code === 'exists')) throw e
+          taken.push(name)
+        }
+      }
     } catch (e) {
       setError(e)
     } finally {
@@ -134,9 +144,12 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
   const downloadFile = file && conflict !== 'moved' ? () => (source ? source.download() : downloadText(item, file.etag)) : undefined
+  // While an answer to a conflict is carried out nothing is typed: Keep
+  // both opens the copy, and what came after it was taken would be lost.
+  const settling = saving && conflict !== null
   // The file as it is on the screen, with a save made here.
   const shown = file ? { ...item, etag: file.etag, size: file.size } : item
-  return { file, shown, unreadable: !!file?.unreadable, error, reload, editing, setEditing, draft, setDraft, saving, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing, download: downloadFile }
+  return { file, shown, unreadable: !!file?.unreadable, error, reload, editing, setEditing, draft, setDraft, saving, settling, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing, download: downloadFile }
 }
 
 export type TextFile = ReturnType<typeof useTextFile>

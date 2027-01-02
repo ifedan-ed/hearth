@@ -159,13 +159,20 @@ func (zeros) Read(p []byte) (int, error) {
 // /Far: a folder on disk (far), which keeps no trash and no versions.
 func farEnv(t *testing.T) (e *env, dan files.User, far string) {
 	t.Helper()
+	return farEnvOn(t, func(b storage.Backend) storage.Backend { return b })
+}
+
+// farEnvOn is farEnv with the external storage as wrap makes it.
+func farEnvOn(t *testing.T, wrap func(storage.Backend) storage.Backend) (e *env, dan files.User, far string) {
+	t.Helper()
 	plain := newEnv(t, nil)
 	kv := testenv.Valkey(t)
 	far = t.TempDir()
-	farDisk, err := local.New(far)
+	disk, err := local.New(far)
 	if err != nil {
 		t.Fatal(err)
 	}
+	farDisk := wrap(disk)
 	primary, err := local.New(plain.root)
 	if err != nil {
 		t.Fatal(err)

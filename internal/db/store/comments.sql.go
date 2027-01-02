@@ -305,18 +305,24 @@ func (q *Queries) ResolveThread(ctx context.Context, arg ResolveThreadParams) er
 }
 
 const threadCommentsOf = `-- name: ThreadCommentsOf :many
+WITH latest AS (
+    SELECT l.id, l.parent_id FROM comments l
+    WHERE l.kind = $3 AND l.target_id = $4
+      AND (NOT l.held OR l.author_id = $1::bigint OR $2::boolean)
+    ORDER BY l.id DESC LIMIT 1000
+)
 SELECT c.id, c.kind, c.target_id, c.parent_id, c.author_id, c.body, c.mentions, c.resolved_by, c.resolved_at, c.created_at, c.edited_at, c.held, c.scores, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author_name
 FROM comments c LEFT JOIN users u ON u.id = c.author_id
-WHERE c.kind = $1 AND c.target_id = $2
-  AND (NOT c.held OR c.author_id = $3::bigint OR $4::boolean)
-ORDER BY c.id LIMIT 1000
+WHERE c.id IN (SELECT id FROM latest UNION SELECT parent_id FROM latest)
+  AND (NOT c.held OR c.author_id = $1::bigint OR $2::boolean)
+ORDER BY c.id DESC
 `
 
 type ThreadCommentsOfParams struct {
-	Kind     string
-	TargetID int64
 	Me       int64
 	Reviewer bool
+	Kind     string
+	TargetID int64
 }
 
 type ThreadCommentsOfRow struct {
@@ -336,14 +342,16 @@ type ThreadCommentsOfRow struct {
 	AuthorName string
 }
 
-// A thing's comments, oldest first, with their authors' names. A held
-// comment is listed for its author and for those who review (managers).
+// A thing's latest comments, newest first, with their authors' names, and the
+// first comment of each thread they answer, however old: a reply is shown
+// under it. A held comment is listed for its author and for those who review
+// (managers).
 func (q *Queries) ThreadCommentsOf(ctx context.Context, arg ThreadCommentsOfParams) ([]ThreadCommentsOfRow, error) {
 	rows, err := q.db.Query(ctx, threadCommentsOf,
-		arg.Kind,
-		arg.TargetID,
 		arg.Me,
 		arg.Reviewer,
+		arg.Kind,
+		arg.TargetID,
 	)
 	if err != nil {
 		return nil, err

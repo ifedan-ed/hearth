@@ -43,6 +43,12 @@ encrypted at rest, how many folders are end to end, and how many are
 being converted now. Turning encryption at rest on or off for a folder
 converts the files already there in the background.
 
+When an account is deleted, its key goes too, so that its files cannot be
+opened from an old backup either. Hearth first looks through every stored
+file for any that left the account's encrypted folders and still needs the
+key, and converts it. This runs in the background (`files.crypt_keys` in
+Administration > Jobs); until it is done, the key stays.
+
 Under Speed on this device, select Measure to time end-to-end encryption
 in your browser, which tells you whether people's computers will notice
 it. You can open other pages of Hearth meanwhile: the result is there
@@ -99,7 +105,9 @@ mailbox and backup target passwords, vault keys, signing keys, single
 sign-on secrets and Talk's sealed copies. What it cannot move is short
 lived and made again by itself: links to set up a calendar and contacts
 profile, archive jobs waiting with a password, and sync cursors (the
-apps read the folder again). Signed-in sessions and passwords are not
+apps read the folder again). In mails sent after the change about
+bookings made before it, the link to change or cancel does not open; the
+link in the mail from before still does. Signed-in sessions and passwords are not
 touched.
 
 1. Make a new key file next to the old one, for Hearth's user:

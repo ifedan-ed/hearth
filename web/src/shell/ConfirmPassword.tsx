@@ -1,7 +1,7 @@
 // The dialog security changes ask for: Shell.tsx mounts it, as its own
 // chunk, only while a confirmation is asked, so no first page carries it.
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, type Boot } from '../api/client'
+import { api, type Boot } from '../api/client'
 import { Button, Dialog, ErrorText, Field } from '../ui/ui'
 
 // ConfirmPassword is asked before security changes when the last
@@ -38,7 +38,8 @@ export default function ConfirmPassword({ open, done, sso, kerberos, noPassword 
       done(true, await confirm())
       setPassword('')
     } catch (err) {
-      setError(err instanceof ApiError ? err : null)
+      // A passkey's prompt put away by the person is not a failure.
+      setError(err instanceof DOMException ? null : err)
       if (renew) setPasskey(await prompt())
     } finally {
       setBusy(false)

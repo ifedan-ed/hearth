@@ -3,12 +3,12 @@ package files_test
 import (
 	"bytes"
 	"context"
-	"log/slog"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"

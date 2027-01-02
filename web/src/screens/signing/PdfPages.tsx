@@ -116,7 +116,7 @@ export function PdfPages({ url, placed, onPlace, placing, ghost }: {
         out.push({ w: vp.width, h: vp.height })
       }
       if (!gone) setSizes(out)
-    }, () => !gone && setFailed(true))
+    }).catch(() => !gone && setFailed(true))
     return () => {
       gone = true
       closing = opened.catch(() => null).then(() => task?.destroy()).catch(() => {})
@@ -142,7 +142,8 @@ export function PdfPages({ url, placed, onPlace, placing, ghost }: {
         drawn.set(n, width)
         void draw(doc.current, n, e.target as HTMLCanvasElement, width)
       }
-    }, { root, rootMargin: '600px' })
+      // Near the window: the box holds all the pages and does not scroll.
+    }, { rootMargin: '600px' })
     root.querySelectorAll('canvas').forEach((c) => io.observe(c))
     return () => io.disconnect()
   }, [sizes, width])

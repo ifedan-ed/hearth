@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -112,8 +113,107 @@ func TestDelimited(t *testing.T) {
 	d.Next()
 	d.Next()
 	var le *LineError
-	if _, err := d.Next(); err != nil && !errors.As(err, &le) && err != io.EOF {
+	if _, err := d.Next(); !errors.As(err, &le) || le.Line != 3 {
 		t.Errorf("an open quote: %v", err)
+	}
+}
+
+// A stray quote that would take the rows after it into its cell is said
+// with its line; one that stays on its line is read as it is.
+func TestDelimitedStrayQuote(t *testing.T) {
+	for _, src := range []string{"item,size\npipe,\"5\" wide\ntap,3\nrod,4", "item,size\npipe,\"5\" wide\ntap,\"3\",x\n"} {
+		d, err := NewDelimited(strings.NewReader(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var le *LineError
+		if _, err := d.Next(); err != nil {
+			t.Fatal(err)
+		}
+		if row, err := d.Next(); !errors.As(err, &le) || le.Line != 2 {
+			t.Errorf("%q: %+v, %v", src, row, err)
+		}
+	}
+	d, err := NewDelimited(strings.NewReader("pipe,5\" wide\r\n\r\n\"a \"\"b\"\"\r\nc\",2\r\nlast,\"1\"\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range readAll(t, d) {
+		got = append(got, texts(r))
+	}
+	if strings.Join(got, "/") != "pipe|5\" wide/a \"b\"\nc|2/last|1" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A length of time over a day is read whole, and a day before March 1900 is
+// written as its date in words, which reads back.
+func TestWorkbookLengthsAndOldDays(t *testing.T) {
+	w := &Workbook{}
+	for v, want := range map[string]string{"1.25": "30:00:00", "0.5": "12:00:00", "1.6666666666666667": "40:00:00"} {
+		w.d = decoder(strings.NewReader("<c><v>" + v + "</v></c>"))
+		if _, err := w.d.Token(); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := w.cell("", elapsedStyle); err != nil || c.Text != want {
+			t.Errorf("%s: %+v, %v", v, c, err)
+		}
+	}
+	var buf bytes.Buffer
+	x, err := NewXLSX(&buf, "Old", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(y int, m time.Month, d int) Cell {
+		return Cell{Kind: Date, Time: time.Date(y, m, d, 0, 0, 0, 0, time.UTC)}
+	}
+	x.Row([]Cell{day(1885, 7, 6), day(1900, 2, 28), day(1900, 3, 1), {Kind: DateTime, Time: time.Date(1885, 7, 6, 9, 30, 0, 0, time.UTC)}})
+	if err := x.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wb, err := OpenWorkbook(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wb.Close()
+	c := readAll(t, wb)[0].Cells
+	if c[0].Text != "1885-07-06" || c[1].Text != "1900-02-28" || c[2].Kind != Date || c[2].Time.Format(time.DateOnly) != "1900-03-01" || c[3].Text != "1885-07-06 09:30:00" {
+		t.Errorf("%+v", c)
+	}
+}
+
+// commas is a file of one endless row.
+type commas struct{ read int }
+
+func (c *commas) Read(p []byte) (int, error) {
+	if c.read >= 64<<20 {
+		return 0, io.EOF
+	}
+	for i := range p {
+		p[i] = ','
+	}
+	c.read += len(p)
+	return len(p), nil
+}
+
+// A row that never ends is refused long before it is all in memory; many
+// rows that come to more than one may are read.
+func TestDelimitedEndlessRow(t *testing.T) {
+	in := &commas{}
+	d, err := NewDelimited(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Next(); !errors.Is(err, ErrTooBig) || in.read > 2*maxRecord {
+		t.Errorf("%v after %d MB", err, in.read>>20)
+	}
+	d, err = NewDelimited(strings.NewReader(strings.Repeat(strings.Repeat("a", 1000)+",b\n", 3*maxRecord/1000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := readAll(t, d); len(rows) != 3*maxRecord/1000 {
+		t.Errorf("%d rows", len(rows))
 	}
 }
 
@@ -226,7 +326,7 @@ func TestWorkbookOtherWriters(t *testing.T) {
 	}
 
 	for code, want := range map[string]style{"General": plain, "0.00%": plain, "yyyy-mm-dd": dateStyle, "mmm d": dateStyle,
-		"h:mm": timeStyle, "[h]:mm:ss": timeStyle, "d/m/yy h:mm": dateTimeStyle, `"Due "dd`: dateStyle, `#,##0 "hrs"`: plain,
+		"h:mm": timeStyle, "[h]:mm:ss": elapsedStyle, "[mm]:ss": elapsedStyle, "[Magenta]0.00": plain, "[Magenta]h:mm": timeStyle, "d/m/yy h:mm": dateTimeStyle, `"Due "dd`: dateStyle, `#,##0 "hrs"`: plain,
 		"[Red]0.00": plain, `yyyy\-mm\-dd\ hh:mm`: dateTimeStyle} {
 		if got := formatStyle(code); got != want {
 			t.Errorf("formatStyle(%q) = %d, want %d", code, got, want)
@@ -234,5 +334,79 @@ func TestWorkbookOtherWriters(t *testing.T) {
 	}
 	if _, err := OpenWorkbook(bytes.NewReader([]byte("PK\x03\x04 not really")), 16); !errors.Is(err, ErrNotSheet) {
 		t.Errorf("a broken zip: %v", err)
+	}
+}
+
+// A workbook that packs to little and unpacks to much is refused before
+// it is gathered in memory: one endless text, one endless attribute,
+// elements without end inside each other.
+func TestWorkbookBombs(t *testing.T) {
+	const size = 64 << 20
+	for name, c := range map[string]struct{ before, fill, after string }{
+		"text":      {`<worksheet><sheetData><row r="1"><c r="A1" t="str"><v>`, strings.Repeat("a", 64<<10), `</v></c></row></sheetData></worksheet>`},
+		"attribute": {`<worksheet><sheetData><row r="1"><c r="`, strings.Repeat("a", 64<<10), `"><v>1</v></c></row></sheetData></worksheet>`},
+		"outside":   {`<worksheet>`, strings.Repeat("a", 64<<10), `<sheetData/></worksheet>`},
+		"nested":    {`<worksheet><sheetData><row r="1">`, strings.Repeat("<a>", 20<<10), ``},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			z := zip.NewWriter(&buf)
+			w, _ := z.Create("xl/workbook.xml")
+			io.WriteString(w, `<workbook/>`)
+			w, _ = z.Create("xl/worksheets/sheet1.xml")
+			io.WriteString(w, c.before)
+			for n := 0; n < size; n += len(c.fill) {
+				io.WriteString(w, c.fill)
+			}
+			io.WriteString(w, c.after)
+			z.Close()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			wb, err := OpenWorkbook(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer wb.Close()
+			_, err = wb.Next()
+			runtime.ReadMemStats(&after)
+			if !errors.Is(err, ErrTooBig) {
+				t.Errorf("read: %v", err)
+			}
+			if used := after.TotalAlloc - before.TotalAlloc; used > 16<<20 {
+				t.Errorf("%d MB taken to refuse it", used>>20)
+			}
+		})
+	}
+}
+
+// The encoding is judged on a file's start: a Windows-1252 letter far
+// below is still read as one.
+func TestDelimitedLateLetter(t *testing.T) {
+	d, err := NewDelimited(strings.NewReader("name,city\n" + strings.Repeat("Ann,Rome\n", 10_000) + "Ren\xe9,Paris\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := readAll(t, d)
+	if got := texts(rows[len(rows)-1]); got != "René|Paris" {
+		t.Errorf("the last row: %q", got)
+	}
+}
+
+// A cell at the longest text Excel holds is read, every character written
+// as an entity.
+func TestWorkbookLongestCell(t *testing.T) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	w, _ := z.Create("xl/workbook.xml")
+	io.WriteString(w, `<workbook/>`)
+	w, _ = z.Create("xl/worksheets/sheet1.xml")
+	io.WriteString(w, `<worksheet><sheetData><row r="1"><c r="A1" t="str"><v>`+strings.Repeat("&#x1F600;", MaxCell)+`</v></c></row></sheetData></worksheet>`)
+	z.Close()
+	wb, err := OpenWorkbook(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := readAll(t, wb); len(rows) != 1 || rows[0].Cells[0].Text != strings.Repeat("😀", MaxCell) {
+		t.Errorf("%d rows, or the text is not whole", len(rows))
 	}
 }

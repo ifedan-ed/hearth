@@ -2,6 +2,7 @@ package bibfmt
 
 import (
 	"encoding/json"
+	"strings"
 
 	"hearth/internal/csl"
 )
@@ -103,10 +104,19 @@ func setText(it *csl.Item, v, val string) {
 	setExtra(it, v, string(b))
 }
 
+// hasText says whether text variable v is set, without decoding a long
+// value to find out.
+func hasText(it *csl.Item, v string) bool {
+	if raw := it.Extra[v]; len(raw) > 2 && raw[0] == '"' {
+		return true
+	}
+	return getText(it, v) != ""
+}
+
 // setTextOnce sets v only when it is still empty, so the first of two
 // tags naming the same variable wins (as Zotero's translators do).
 func setTextOnce(it *csl.Item, v, val string) {
-	if val != "" && getText(it, v) == "" {
+	if val != "" && !hasText(it, v) {
 		setText(it, v, val)
 	}
 }
@@ -133,19 +143,37 @@ func getNames(it *csl.Item, v string) []csl.Name {
 	return ns
 }
 
-// addName appends n to name variable v.
-func addName(it *csl.Item, v string, n csl.Name) {
+// addName appends n to name variable v. The variables kept as JSON are
+// written once the record is whole (settle): writing the list again for
+// each name made a record with very many of them take hours.
+func addName(e *Entry, v string, n csl.Name) {
 	switch v {
 	case "author":
-		it.Author = append(it.Author, n)
+		e.Item.Author = append(e.Item.Author, n)
 		return
 	case "editor":
-		it.Editor = append(it.Editor, n)
+		e.Item.Editor = append(e.Item.Editor, n)
 		return
 	}
-	ns := append(getNames(it, v), n)
-	b, _ := json.Marshal(ns) // csl.Name always encodes
-	setExtra(it, v, string(b))
+	if e.names == nil {
+		e.names = map[string][]csl.Name{}
+	}
+	e.names[v] = append(e.names[v], n)
+}
+
+// settle writes what addName and keep gathered.
+func (e *Entry) settle() {
+	for v, ns := range e.names {
+		b, _ := json.Marshal(ns) // csl.Name always encodes
+		setExtra(&e.Item, v, string(b))
+	}
+	for k, vals := range e.kept {
+		if e.Extra == nil {
+			e.Extra = map[string]string{}
+		}
+		e.Extra[k] = strings.Join(vals, "\n")
+	}
+	e.names, e.kept = nil, nil
 }
 
 // getDate is date variable v, nil when unset.

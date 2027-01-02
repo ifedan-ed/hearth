@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"hearth/internal/app"
 	"hearth/internal/backup"
 	"hearth/internal/backup/restic"
+	"hearth/internal/config"
 	"hearth/internal/db"
 	"hearth/internal/files"
 	"hearth/internal/testenv"
@@ -156,6 +158,113 @@ func TestPlacesOneBroken(t *testing.T) {
 	}
 }
 
+// TestPlaceMoved: a place given another address while a backup goes to it,
+// or after, does not show that backup as its own.
+func TestPlaceMoved(t *testing.T) {
+	w := newWorld(t)
+	id := w.places()[0].ID
+	move := func(name string) {
+		t.Helper()
+		if err := w.a.Backup.SavePlace(w.ctx, id, folder("Main", filepath.Join(filepath.Dir(w.repo), name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	during := func() { move("second") }
+	w.a.Backup.Add(backup.Part{Name: "moves", Title: "Moves", Dump: func(_ context.Context, out io.Writer) (any, error) {
+		during()
+		_, err := out.Write([]byte("x"))
+		return nil, err
+	}})
+	run := func() {
+		t.Helper()
+		if _, err := w.a.Backup.Run(w.ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	if last := w.places()[0].Last; last != nil {
+		t.Errorf("moved during the backup: last %+v", last)
+	}
+	during = func() {}
+	run()
+	if w.places()[0].Last == nil {
+		t.Error("the backup at the new address is not shown")
+	}
+	move("third")
+	if last := w.places()[0].Last; last != nil {
+		t.Errorf("moved after the backup: last %+v", last)
+	}
+}
+
+// TestTestDatabaseInUse: BACKUP_TEST_DATABASE_URL's database is refused and
+// left alone when it holds somebody's tables, and used when it is empty or
+// holds what a killed test left.
+func TestTestDatabaseInUse(t *testing.T) {
+	pool, addr := testenv.FreshDatabase(t)
+	w := newWorld(t, func(c *config.Config) { c.Backup.TestDatabaseURL = addr })
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(w.ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE precious AS SELECT 1 AS n`)
+	if _, err := w.a.Backup.Run(w.ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.a.Backup.Test(w.ctx, nil); err == nil || !strings.Contains(err.Error(), "not empty") {
+		t.Fatalf("a database in use: %v", err)
+	}
+	exec(`SELECT n FROM precious`)
+	exec(`DROP TABLE precious`)
+	if _, err := w.a.Backup.Test(w.ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	exec(`CREATE TABLE half_restored (n int)`)
+	exec(`COMMENT ON SCHEMA public IS 'Hearth restore test'`)
+	if _, err := w.a.Backup.Test(w.ctx, nil); err != nil {
+		t.Fatalf("after a killed test: %v", err)
+	}
+}
+
+// TestToldBeforeTheMail: the admins' notifications are written before the
+// mail server is asked anything: it may never answer.
+func TestToldBeforeTheMail(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	w := newWorld(t, func(c *config.Config) {
+		c.Mail = config.Mail{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, TLS: "none", From: "hearth@example.org"}
+	})
+	if _, err := w.a.Pool.Exec(w.ctx, `UPDATE users SET email = 'alice@example.org' WHERE id = $1`, w.alice.ID); err != nil {
+		t.Fatal(err)
+	}
+	told := make(chan int, 1)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		var n int
+		_ = w.a.Pool.QueryRow(w.ctx, `SELECT count(*) FROM notifications WHERE user_id = $1`, w.alice.ID).Scan(&n)
+		told <- n
+		c.Close()
+	}()
+	if _, err := w.a.Backup.Test(w.ctx, nil); err == nil {
+		t.Fatal("tested without a backup")
+	}
+	select {
+	case n := <-told:
+		if n != 1 {
+			t.Errorf("%d notifications when the mail went out, want 1", n)
+		}
+	default:
+		t.Error("no mail was tried")
+	}
+}
+
 // TestRestoreFromTheSecondAlone: with the first place gone, a server, one
 // person's files and the master key come back from the second.
 func TestRestoreFromTheSecondAlone(t *testing.T) {
@@ -206,6 +315,14 @@ func TestRestoreFromTheSecondAlone(t *testing.T) {
 	root := t.TempDir()
 	dirs := map[string]string{"files": filepath.Join(root, "store"), "vaultwarden": filepath.Join(root, "vaultwarden")}
 	want := tree(t, w.cfg.Storage.Dir, files.BackupExclude)
+	// A folder that cannot take its part is said before the database is in.
+	mustWrite(t, filepath.Join(dirs["vaultwarden"], "old"), []byte("x"))
+	if _, err := restorer.RestoreServer(w.ctx, attic, "", backup.Destination{Pool: pool, Dirs: dirs}, nil, func(string) {}); err == nil {
+		t.Fatal("restored over a folder in use")
+	}
+	if err := os.RemoveAll(dirs["vaultwarden"]); err != nil {
+		t.Fatal(err)
+	}
 	back, err := restorer.RestoreServer(w.ctx, attic, "", backup.Destination{Pool: pool, Dirs: dirs}, nil, func(string) {})
 	if err != nil || back.Run != rep.Run {
 		t.Fatalf("restored %q: %v", back.Run, err)

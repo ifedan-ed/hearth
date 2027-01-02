@@ -81,6 +81,10 @@ address, a disabled account, or an account whose security policy allows
 only your identity provider. The sign-in page answers the same in every
 case.
 
+"The mail could not be sent" on that page means that Hearth cannot reach
+or sign in to its outgoing mail server, whoever asks. A single mail that
+the server refuses is only in Hearth's log ("sign-in code not sent").
+
 ### Forgotten passwords
 
 Forgot password on the sign-in page sends a link to the account's email
@@ -384,6 +388,11 @@ person is asked for their Hearth password once, on a "Link and sign in"
 page. A person who set up an authenticator app or a passkey in Hearth is
 also asked for a code: one from the app, or a backup code. From then on
 the provider's sign-in opens that account.
+
+An account your directory made with SCIM has no Hearth password. It is
+linked at the person's first sign-in through the provider, when the
+provider vouches for the same address. An admin's account, and one that
+set up an authenticator app or a passkey, is not linked this way.
 
 ### Mapping groups from the provider
 

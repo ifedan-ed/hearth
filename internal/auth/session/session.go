@@ -296,7 +296,8 @@ func NewStore(c valkey.Client, idle, max, appIdle time.Duration) *Store {
 // forgets a session that is still alive.
 func (s *Store) indexTTL() time.Duration { return max(s.max, s.appIdle) }
 
-func key(id string) string     { return kv.Prefix + "sess:" + id }
+func key(id string) string { return kv.Prefix + "sess:" + id }
+
 // ActiveKey is the sorted set of accounts by their sessions' last use (a
 // Unix time), written with each session; internal/sysinfo counts and
 // trims it.
@@ -699,20 +700,22 @@ func (s *Store) Find(ctx context.Context, userID int64, id string) (*Session, er
 }
 
 // EndAll ends every session of a person except the one with ID except
-// ("" for none) and returns the IDs it ended. When except is a web
-// view's session, its app session is kept too: "sign out everywhere
-// else" from the app's web screen means every other device, and the
-// web view would end with its app.
+// ("" for none) and returns the IDs it ended. When except was opened from
+// an app's session (a web view's, a handed-off app's), that one is kept
+// too, and the one it came from: "sign out everywhere else" means every
+// other device, and except would end with any of them.
 func (s *Store) EndAll(ctx context.Context, userID int64, except string) ([]string, error) {
 	all, err := s.List(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	keep := map[string]bool{except: except != ""}
+	parent := make(map[string]string, len(all))
 	for _, sess := range all {
-		if sess.ID == except && sess.Parent != "" {
-			keep[sess.Parent] = true
-		}
+		parent[sess.ID] = sess.Parent
+	}
+	for id := parent[except]; id != "" && !keep[id]; id = parent[id] {
+		keep[id] = true
 	}
 	var ended []string
 	for _, sess := range all {

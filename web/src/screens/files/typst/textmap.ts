@@ -4,7 +4,7 @@
 // the worker writes that SVG as a string, never into a page, and this
 // reads from it only the runs' boxes and their text. The preview itself
 // stays pictures. Pure functions, so they are tested on their own.
-import type { Run } from './protocol'
+import type { Mark, Page, Run } from './protocol'
 
 // A 2D affine matrix [a, b, c, d, e, f], as SVG's.
 type M = [number, number, number, number, number, number]
@@ -95,6 +95,28 @@ export function runAt(runs: Run[], x: number, y: number): Run | null {
 // code taken away, so it can be found among the runs.
 export function plain(line: string): string {
   return line.replace(/^\s*(=+|[-+]|\d+\.|\/)\s+/, '').replace(/#[a-z][\w.-]*(\([^)]*\))?/g, ' ').replace(/[*_`$\[\]]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+// scrollToMark brings a mark into the preview's view (el, its box).
+export function scrollToMark(el: HTMLElement, mark: Mark, pages: Page[]) {
+  const c = el.querySelectorAll<HTMLElement>('.ty-page')[mark.page]
+  if (!c) return
+  const top = c.offsetTop + mark.run.y * c.clientWidth / (pages[mark.page]?.w || 1)
+  if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 40) el.scrollTo({ top: top - el.clientHeight / 3, behavior: 'smooth' })
+}
+
+// pick is a click on a page's runs: what stands there is found and shown
+// in the editor, which found opens when it is not (a click while viewing).
+type Shower = { current: { reveal: (text: string) => void } | null }
+export function pick(runs: Run[] | undefined, x: number, y: number, editor: Shower, found: (run: Run) => void) {
+  const run = runAt(runs ?? [], x, y)
+  if (!run) return
+  found(run)
+  const reveal = (tries: number) => {
+    if (editor.current) editor.current.reveal(run.text)
+    else if (tries > 0) setTimeout(() => reveal(tries - 1), 100)
+  }
+  reveal(50)
 }
 
 // runFor finds the run that best matches a line of source (the longest

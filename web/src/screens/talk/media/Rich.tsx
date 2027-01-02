@@ -5,13 +5,13 @@
 // chunk, loaded by the first message that carries any, so a chat of words
 // fetches none of it. Every box is sized from the message before its
 // picture comes, so nothing in the chat moves when it arrives.
-import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { navigate } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
 import { IconButton, toast } from '../../../ui/ui'
 import { call } from '../crypt'
 import { useOpenCard } from '../openctx'
-import { state, subscribe } from '../store'
+import { state, subscribe, type Msg } from '../store'
 import { box } from './box'
 import { gone } from './gone'
 import { inSight } from './insight'
@@ -39,10 +39,11 @@ const cannotOpen = () => toast('Not available')
 const GIPHY = /^https:\/\/(media\d*|i)\.giphy\.com\//
 
 
-// Opened pictures, by attachment: a blob address each, kept while the
-// chat is there (its pictures come back when it is opened again) and let
-// go when it is deleted (gone.ts).
-const opened = new Map<number, { room: number; url: Promise<string> }>()
+// Opened pictures, by chat and attachment (a chat kept by another server
+// numbers its own, so two chats can have the same number): a blob address
+// each, kept while the chat is there (its pictures come back when it is
+// opened again) and let go when it is deleted (gone.ts).
+const opened = new Map<string, { room: number; url: Promise<string> }>()
 
 let rooms = state.rooms
 subscribe(() => {
@@ -60,14 +61,15 @@ subscribe(() => {
 // <img>, <video> or <audio>: of the type it really is, and never of one
 // that would open as a page (kind.ts, safeType; an SVG as data:).
 export function openSealed(room: number, p: { id: number; key: string; mime: string; name?: string }): Promise<string> {
-  let u = opened.get(p.id)?.url
+  const key = `${room}/${p.id}`
+  let u = opened.get(key)?.url
   if (!u) {
     u = call('openFile', { room, id: p.id, key: p.key }).then((bytes) => {
       const b = new Blob([bytes as BlobPart], { type: safeType(typeOf(p.name ?? '', p.mime, bytes.subarray(0, HEAD))) })
       return /xml/.test(b.type) ? import('../../../crypt/picture').then((m) => m.pictureURL(b)) : URL.createObjectURL(b)
     })
-    u.catch(() => opened.delete(p.id))
-    opened.set(p.id, { room, url: u })
+    u.catch(() => opened.delete(key))
+    opened.set(key, { room, url: u })
   }
   return u
 }
@@ -239,7 +241,35 @@ function LinkCardView({ room, v }: { room: number; v: LinkPreview }) {
   )
 }
 
-export default memo(function Rich({ room, rich }: { room: number; rich: RichT }) {
+// Grid draws pictures sent one after another together. Each has its own
+// actions, over itself: on the way to them the mouse crosses no other.
+// onPress is told which was pressed or took the focus (the row's hold and
+// swipe are for that one); active: the one whose actions a touch opened.
+export type GridProps = { pics: Msg[]; active: number; onPress: (m: Msg) => void; actions: (m: Msg) => ReactNode }
+
+export function Grid({ room, pics, active, ...on }: GridProps & { room: number }) {
+  return (
+    <span className={`talk-grid n${Math.min(pics.length, 4)}`}>
+      {pics.map((m) => <GridPicture key={m.client || m.seq} room={room} m={m} active={active === m.seq} {...on} />)}
+    </span>
+  )
+}
+
+function GridPicture({ room, m, active, onPress, actions }: {
+  room: number; m: Msg; active: boolean; onPress: (m: Msg) => void; actions: (m: Msg) => ReactNode
+}) {
+  const [hot, setHot] = useState(false)
+  return (
+    <span className="talk-grid-cell" data-seq={m.seq} onPointerDownCapture={() => onPress(m)}
+      onPointerOver={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
+      onFocus={() => (setHot(true), onPress(m))} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
+      <Rich room={room} rich={m.rich!} />
+      {(hot || active) && actions(m)}
+    </span>
+  )
+}
+
+const Rich = memo(function Rich({ room, rich }: { room: number; rich: RichT }) {
   if (rich.fwdBy) return <span className="talk-fwd">Forwarded from {rich.fwdBy}</span>
   if (rich.preview) return <LinkCardView room={room} v={rich.preview} />
   if (rich.gif) return <GifView g={rich.gif} />
@@ -263,3 +293,4 @@ export default memo(function Rich({ room, rich }: { room: number; rich: RichT })
   if (typeof rich.sticker === 'object') return <PackSticker s={rich.sticker} p={p} />
   return <SealedPicture room={room} p={p} alt={p.name} max={rich.sticker ? [160, 160] : undefined} sticker={rich.sticker} opens={!rich.sticker} />
 })
+export default Rich

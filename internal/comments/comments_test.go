@@ -72,6 +72,32 @@ func TestThreads(t *testing.T) {
 	if told(ben) != 1 {
 		t.Fatal("an edit told an already mentioned person again")
 	}
+	// Somebody mentioned who has since lost the row stops no edit; a new
+	// mention of them is still refused, and a release tells them nothing.
+	readers[ben] = false
+	if _, err := s.Edit(ctx, q, ada, "Ada", target(false), first.ID, "please check again, @ben", []int64{ben}, none); err != nil {
+		t.Fatalf("an edit with a mention of somebody who left: %v", err)
+	}
+	if _, err := s.Edit(ctx, q, ada, "Ada", target(false), deeper.ID, "thanks @ben", []int64{ben}, none); err == nil {
+		t.Fatal("a person who cannot read the row was mentioned in an edit")
+	}
+	readers[ben] = true
+	waiting, _, err := s.Add(ctx, q, ada, "Ada", target(false), 0, "and this, @ben", []int64{ben}, moderation.Verdict{Action: moderation.Hold})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readers[ben] = false
+	if after, err = s.Release(ctx, q, target(true), waiting.ID); err != nil {
+		t.Fatal(err)
+	}
+	after()
+	if told(ben) != 1 {
+		t.Fatal("a release told somebody who can no longer read the row")
+	}
+	readers[ben] = true
+	if err := s.Delete(ctx, q, ada, target(false), waiting.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Resolve(ctx, q, ben, target(false), first.ID, true); err != fault.Forbidden {
 		t.Fatalf("resolved by someone not its starter nor an editor: %v", err)
 	}
@@ -93,6 +119,24 @@ func TestThreads(t *testing.T) {
 	}
 	if list, _ := s.List(ctx, q, ada, target(false)); len(list) != 0 {
 		t.Fatalf("replies outlived their thread: %+v", list)
+	}
+	// Past the thousand a list holds, the latest are the ones shown.
+	if _, err := pool.Exec(ctx, `INSERT INTO comments (kind, target_id, author_id, body) SELECT $1::text, 42, $2::bigint, n::text FROM generate_series(1, 1001) n`, comments.KindRow, ada); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.List(ctx, q, ada, target(false)); err != nil || len(list) != 1000 || list[0].Body != "2" || list[999].Body != "1001" {
+		t.Fatalf("of 1001 comments: %d, %v", len(list), err)
+	}
+	// A new reply to a thread older than those brings the thread along.
+	var oldest int64
+	if err := pool.QueryRow(ctx, "SELECT min(id) FROM comments WHERE kind = $1 AND target_id = 42", comments.KindRow).Scan(&oldest); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Add(ctx, q, ben, "Ben", target(false), oldest, "late", nil, none); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.List(ctx, q, ada, target(false)); err != nil || len(list) != 1001 || list[0].ID != oldest || list[1000].ParentID != oldest {
+		t.Fatalf("a late reply's thread: %d, %v", len(list), err)
 	}
 }
 

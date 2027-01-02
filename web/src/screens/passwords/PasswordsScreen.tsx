@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
+import { Waiting } from '../../ui/waiting'
 import { Button, ErrorText, Field, Loading, Switch, useAction } from '../../ui/ui'
 import { loadState, MIN_PASSWORD, setup, touch, unlockWithPassword, unlockWithSignin, useSession, lockedByPerson } from './session'
 import { VaultView } from './VaultView'
@@ -33,8 +34,8 @@ export default function PasswordsScreen({ path }: ScreenProps) {
   })
 
   let body
-  if (!state) body = <AppFrame className="pw-gate-frame"><div className="pw-gate">{load.error ? <ErrorText error={load.error} /> : <Loading />}</div></AppFrame>
-  else if (!state.hasVault) body = <Setup />
+  if (!state) body = <AppFrame className="pw-gate-frame"><div className="pw-gate"><Waiting error={load.error} retry={load.run} /></div></AppFrame>
+  else if (!state.hasVault) body = <Setup deleted={state.vaultDeleted} />
   else if (!vault) body = <Locked />
   else body = <VaultView vault={vault} path={path} />
   return <div ref={root} className="pw-root">{body}</div>
@@ -55,7 +56,8 @@ function Gate({ title, children }: { title: string; children: React.ReactNode })
   )
 }
 
-function Setup() {
+// deleted: the person's vault was deleted in a Bitwarden app.
+function Setup({ deleted }: { deleted: boolean }) {
   const [pw, setPw] = useState('')
   const [again, setAgain] = useState('')
   const [signin, setSignin] = useState(true)
@@ -64,6 +66,7 @@ function Setup() {
   const act = useAction(() => setup(pw, signin))
   return (
     <Gate title="Set up Passwords">
+      {deleted && <p className="pw-note" role="status">Your old vault was deleted in a Bitwarden app.</p>}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!short && !differ && pw) void act.run() }}>
         <Field label="Vault password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus
           error={short ? `At least ${MIN_PASSWORD} characters` : undefined} />

@@ -610,6 +610,17 @@ func (t *Tool) Validate() error {
 // can correct them.
 func Refuse(msg string) error { return fault.Invalid("bad_arguments", msg) }
 
+// Partly is err of a tool that had done something before it failed: a
+// refusal keeps saying what was done (done: "the form is made, but its
+// questions are not saved"), since Refusal gives only the refusal's own
+// words.
+func Partly(done string, err error) error {
+	if f, ok := errors.AsType[*fault.Error](err); ok {
+		return Refuse(done + ": " + f.Message)
+	}
+	return fmt.Errorf("%s: %w", done, err)
+}
+
 // Refusal is the text the model reads for a call that could not be done
 // for a reason it can explain (no permission, not found, encrypted),
 // never an internal error's detail; ok is false for any other error.

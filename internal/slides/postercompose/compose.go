@@ -22,10 +22,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"hearth/internal/figures"
 	"hearth/internal/llm"
@@ -117,6 +119,11 @@ type run struct {
 func Run(ctx context.Context, model Model, job Job, state State, save func(State) error) (State, error) {
 	job.Width = max(job.Width, 1)
 	job.Sections = min(max(job.Sections, poster.MinSections), poster.MaxSections)
+	if !state.Outlined {
+		// Stopped while its outline was written: the outline is asked for
+		// again whole, so what came of it, and its sections, go.
+		state.Head, state.Outline, state.Sections = Head{}, nil, nil
+	}
 	r := &run{job: job, model: model, start: time.Now(), save: save, state: state}
 	system := r.system()
 	slots := make(chan struct{}, job.Width)
@@ -378,11 +385,18 @@ func (r *run) write(ctx context.Context, system string, n int, problem string) {
 			plain.Points = append(plain.Points, p)
 		}
 	}
+	if len(plain.Points) == 0 {
+		plain.Points = []string{clip(l.Heading, poster.MaxPoint)}
+	}
 	r.done(n, &plain)
 }
 
-// sectionAt is the section a layout problem names ("sections[2]...").
-var sectionAt = regexp.MustCompile(`sections\[(\d+)\]`)
+// sectionAt is the section a layout problem names ("sections[2]..."),
+// numberAt the key number.
+var (
+	sectionAt = regexp.MustCompile(`sections\[(\d+)\]`)
+	numberAt  = regexp.MustCompile(`^key_numbers\[(\d+)\]`)
+)
 
 // lay assembles and lays the poster out: a refusal naming a section sends
 // that section back (twice at most), then the tallest section's last
@@ -417,8 +431,10 @@ func (r *run) lay(ctx context.Context, system string) error {
 	}
 }
 
-// cut makes the poster fit by leaving out the least: the figure of the
-// section the layout names when it says the figure is the trouble, else
+// cut makes the poster fit by leaving out the least: the line (subtitle,
+// takeaway, sources) or the key number the layout names, the figure of the
+// section it names when it says the
+// figure is the trouble, else
 // that section's last point (or the fullest section's); the key numbers
 // and the takeaway go last. It counts what went.
 func (r *run) cut(p poster.Poster, first *poster.Refusal) error {
@@ -439,7 +455,20 @@ func (r *run) cut(p poster.Poster, first *poster.Refusal) error {
 		if m := sectionAt.FindStringSubmatch(first.Problems[0]); m != nil {
 			named, _ = strconv.Atoi(m[1])
 		}
+		number := -1
+		if m := numberAt.FindStringSubmatch(first.Problems[0]); m != nil {
+			number, _ = strconv.Atoi(m[1])
+		}
+		line, _, _ := strings.Cut(first.Problems[0], ":")
 		switch {
+		case line == "subtitle" && p.Subtitle != "":
+			p.Subtitle = ""
+		case line == "takeaway" && p.Takeaway != "":
+			p.Takeaway = ""
+		case line == "sources" && p.Sources != "":
+			p.Sources = ""
+		case number >= 0 && number < len(p.Numbers):
+			p.Numbers = slices.Delete(slices.Clone(p.Numbers), number, number+1)
 		case named >= 0 && named < len(p.Sections) && len(p.Sections[named].Figure) > 0 && strings.Contains(first.Problems[0], "figure"):
 			p.Sections[named].Figure = nil
 		case at >= 0 && len(p.Sections[at].Points) > 1:
@@ -483,13 +512,17 @@ func (r *run) assemble() (poster.Poster, error) {
 	}
 	var kept []poster.KeyNumber
 	for _, k := range p.Numbers {
-		if strings.ContainsAny(k.Value, "0123456789") && len([]rune(k.Value)) <= poster.MaxNumberValue {
-			k.Label = clip(k.Label, poster.MaxNumberLabel)
+		k.Value, k.Label = plainWords(k.Value), clip(k.Label, poster.MaxNumberLabel)
+		if strings.ContainsAny(k.Value, "0123456789") && len([]rune(k.Value)) <= poster.MaxNumberValue && k.Label != "" {
 			kept = append(kept, k)
 		}
 	}
 	p.Numbers = kept
-	return poster.Check(p)
+	checked, err := poster.Check(p)
+	if err != nil {
+		return p, err // for cut, which leaves parts of it out
+	}
+	return checked, nil
 }
 
 // sources is the poster's sources line: the material's titles.
@@ -552,9 +585,23 @@ func jsonObject(raw string) string {
 	return raw[i : j+1]
 }
 
-// clip is text folded and cut at a word to limit characters.
+// mdLink is a Markdown link; marks are what else poster.Check refuses as
+// markup.
+var (
+	mdLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	marks  = strings.NewReplacer("**", "", "](", " ", "</", " ")
+)
+
+// plainWords is a text without the markup a model wrote though asked not
+// to, on one line. The head's texts are not written again for it.
+func plainWords(s string) string {
+	s = marks.Replace(mdLink.ReplaceAllString(s, "$1"))
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+}
+
+// clip is text in plain words, cut at a word to limit characters.
 func clip(s string, limit int) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = plainWords(s)
 	if len([]rune(s)) <= limit {
 		return s
 	}

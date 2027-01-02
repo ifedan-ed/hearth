@@ -376,8 +376,15 @@ func Record(ctx context.Context, q *store.Queries, actor Actor, action string, t
 	}
 	return q.InsertAudit(ctx, store.InsertAuditParams{
 		ActorID: actorID, ActorName: actor.Name, Action: action, TargetType: target.Type, TargetID: targetID,
-		TargetName: target.Name, Ip: o.IP, UserAgent: ua, Details: raw,
+		TargetName: storable(target.Name), Ip: o.IP, UserAgent: storable(ua), Details: raw,
 	})
+}
+
+// storable is text the client chose (a name typed, its browser's name for
+// itself) without the bytes Postgres refuses in text: an entry is never
+// lost for them. A cut may have left half a character at the end.
+func storable(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 }
 
 // Entry is one entry as the admin screen shows it.

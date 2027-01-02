@@ -65,6 +65,9 @@ type Service struct {
 	// made is told of each new team inside the transaction that makes it
 	// (Spaces makes the team's space); nil: nothing more is made.
 	made MadeHook
+	// deletable refuses to delete a team, inside the transaction that would
+	// (Spaces keeps files on hold, under retention or checked out).
+	deletable func(ctx context.Context, q *store.Queries, teamID, user int64) error
 	// changed is told who a committed change concerns (none: everyone),
 	// so Files rebuilds their trees at once: a team's space's library is
 	// in every member's files (internal/app gives files.Invalidate).
@@ -77,6 +80,11 @@ type MadeHook func(ctx context.Context, q *store.Queries, teamID int64, name, de
 
 // OnMade sets the hook for new teams (internal/app, at start-up).
 func (s *Service) OnMade(h MadeHook) { s.made = h }
+
+// OnDelete sets what may refuse a team's deletion (internal/app, at start-up).
+func (s *Service) OnDelete(h func(ctx context.Context, q *store.Queries, teamID, user int64) error) {
+	s.deletable = h
+}
 
 // OnChanged sets what is told of a committed change of a team or its
 // members (internal/app, at start-up).
@@ -217,6 +225,11 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
 			}
 			return errSpaceHeld
 		}
+		if s.deletable != nil {
+			if err := s.deletable(ctx, q, id, actor.ID); err != nil {
+				return err
+			}
+		}
 		rows, err := q.ListTeamMembers(ctx, id)
 		if err != nil {
 			return err
@@ -290,8 +303,12 @@ func (s *Service) SetMember(ctx context.Context, actor Actor, id, userID int64, 
 	return s.tell(err, userID)
 }
 
-// lastOwner refuses to take away the team's only owner.
+// lastOwner refuses to take away the team's only owner. It holds the team
+// until the transaction ends, so two owners cannot leave at once.
 func lastOwner(ctx context.Context, q *store.Queries, team int64) error {
+	if err := q.LockTeam(ctx, team); err != nil {
+		return err
+	}
 	n, err := q.CountTeamOwners(ctx, team)
 	if err != nil {
 		return err

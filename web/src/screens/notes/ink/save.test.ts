@@ -43,6 +43,12 @@ it('keeps the previous drawing after an interrupted refresh', async () => {
   expect(await readInk('/Sketch.ink.svg', mine)).toBe(mine)
 })
 
+it('does not show a drawing that could not be read as an empty one', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response('', { status: 503 })))
+  expect(await readInk('/Sketch.ink.svg')).toBeNull()
+  expect(await readInk('/Sketch.ink.svg')).toBeNull()
+})
+
 const failures: [string, () => Response][] = [
   ['missing', () => new Response('', { status: 404 })],
   ['unavailable', () => new Response('', { status: 503 })],

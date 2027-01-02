@@ -41,6 +41,8 @@ export default function SignLink({ token }: { token: string }) {
 
   const sign = useAction(async () => {
     const v = await sapi.signAs(token, { signature: base64Of(draft.mark!.png), source: draft.mark!.source, initials: draft.initials || undefined, values: draft.values, hideDetails: nameDate ? undefined : true, today: new Date().toLocaleDateString('sv') })
+      // It may be signed all the same, the answer lost on the way.
+      .catch((e) => sapi.view(token).then((v) => { if (v.step === 'sign') throw e; return v }, () => { throw e }))
     setView(v)
     setVersion((n) => n + 1)
   })
@@ -64,7 +66,7 @@ export default function SignLink({ token }: { token: string }) {
     <Shell bar={signing}>
       <div className="sign-link-head">
         <h1>{view.request}</h1>
-        <p className="muted">From {view.from}{view.expiresAt ? ` · open until ${new Date(view.expiresAt).toLocaleDateString()}` : ''}</p>
+        <p className="muted">From {view.from}{view.expiresAt && view.status === 'active' ? ` · open until ${new Date(view.expiresAt).toLocaleDateString([], { dateStyle: 'medium' })}` : ''}</p>
         <div className="row wrap">
           <Badge tone={view.status === 'completed' ? 'ok' : view.status === 'active' ? 'accent' : 'warn'}>{statusWords[view.status]}</Badge>
         </div>

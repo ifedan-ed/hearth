@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/db/store"
@@ -92,15 +94,25 @@ func (s *Service) PushUpdate(ctx context.Context, u files.User, session, id stri
 	if len(data) == 0 || len(data) > maxUpdate {
 		return 0, fault.Invalid("bad_update", "Empty or too large")
 	}
-	q := s.q()
-	seq, err := q.NextNoteSeq(ctx, id)
+	// The number and its update together or not at all: every tab waits for
+	// a number that is missing.
+	var seq int64
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		var err error
+		if seq, err = q.NextNoteSeq(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotReady
+		} else if err != nil {
+			return err
+		}
+		return q.AddNoteUpdate(ctx, store.AddNoteUpdateParams{PageID: id, Seq: seq, Data: data})
+	})
 	if err != nil {
-		return 0, ErrNotReady
-	}
-	if err := q.AddNoteUpdate(ctx, store.AddNoteUpdateParams{PageID: id, Seq: seq, Data: data}); err != nil {
 		return 0, err
 	}
-	s.tellViewers(ctx, id, session, "notes.update", map[string]any{"page": id, "seq": seq, "data": data})
+	// The sender's session too: every tab of a browser has the same one. A
+	// Yjs update taken in twice changes nothing.
+	s.tellViewers(ctx, id, "notes.update", map[string]any{"page": id, "seq": seq, "data": data})
 	return seq, nil
 }
 
@@ -153,7 +165,7 @@ func (s *Service) Join(ctx context.Context, u files.User, name, session, id stri
 		}
 	}
 	all := s.viewers(ctx, id)
-	s.tellViewers(ctx, id, "", "notes.presence", map[string]any{"page": id, "viewers": publicViewers(all)})
+	s.tellViewers(ctx, id, "notes.presence", map[string]any{"page": id, "viewers": publicViewers(all)})
 	return publicViewers(all), nil
 }
 
@@ -166,7 +178,10 @@ func (s *Service) Leave(ctx context.Context, u files.User, session, id string) e
 		return err
 	}
 	all := s.viewers(ctx, id)
-	s.tellViewers(ctx, id, "", "notes.presence", map[string]any{"page": id, "viewers": publicViewers(all)})
+	s.tellViewers(ctx, id, "notes.presence", map[string]any{"page": id, "viewers": publicViewers(all)})
+	// Another tab of the same browser may still have the page open, under
+	// the session just taken off: it joins again.
+	s.tell(ctx, id, []int64{u.ID}, []string{session}, "notes.presence", map[string]any{"page": id, "viewers": publicViewers(all), "left": true})
 	return nil
 }
 
@@ -203,9 +218,8 @@ func (s *Service) viewers(ctx context.Context, id string) []NoteViewer {
 	return out
 }
 
-// tellViewers sends an event to every tab with the page open but one
-// (except: the sender's session, which has the change already).
-func (s *Service) tellViewers(ctx context.Context, id, except, typ string, data any) {
+// tellViewers sends an event to every tab with the page open.
+func (s *Service) tellViewers(ctx context.Context, id, typ string, data any) {
 	if s.hub == nil || s.kv == nil {
 		return
 	}
@@ -214,20 +228,24 @@ func (s *Service) tellViewers(ctx context.Context, id, except, typ string, data 
 	var uids []int64
 	var sessions []string
 	for _, v := range vs {
-		if v.Session == except {
-			continue
-		}
 		sessions = append(sessions, v.Session)
 		if !users[v.UserID] {
 			users[v.UserID] = true
 			uids = append(uids, v.UserID)
 		}
 	}
-	if len(sessions) == 0 {
+	if len(sessions) > 0 {
+		s.tell(ctx, id, uids, sessions, typ, data)
+	}
+}
+
+// tell sends an event about a page to the sessions named.
+func (s *Service) tell(ctx context.Context, id string, uids []int64, sessions []string, typ string, data any) {
+	if s.hub == nil {
 		return
 	}
 	if err := s.hub.Publish(context.WithoutCancel(ctx), uids, sessions, typ, data); err != nil {
-		s.log.WarnContext(ctx, "notes: event not sent", "type", typ, "err", err)
+		s.log.WarnContext(ctx, "notes: event not sent", "type", typ, "page", id, "err", err)
 	}
 }
 

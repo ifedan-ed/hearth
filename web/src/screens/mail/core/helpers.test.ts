@@ -18,6 +18,10 @@ describe('addresses', () => {
     ])
     expect(rest).toBe('not an address')
   })
+  it('takes a pasted column', () => {
+    expect(parseAddressList('ann@x.org\r\nBob <bob@y.org>\ncarl@z.org\n')).toEqual({ rest: '', addresses: [
+      { name: null, email: 'ann@x.org' }, { name: 'Bob', email: 'bob@y.org' }, { name: null, email: 'carl@z.org' }] })
+  })
   it('keeps commas inside quoted names', () => {
     expect(parseAddressList('"Smith, Ann" <ann@x.org>').addresses).toEqual([{ name: 'Smith, Ann', email: 'ann@x.org' }])
   })
@@ -135,6 +139,11 @@ describe('folders on servers without the Snoozed and Scheduled roles', () => {
   it('a top-level folder of that name takes the role, in the app only', () => {
     const out = withLocalRoles([box('a', 'Inbox', 'inbox'), box('b', 'Snoozed'), box('c', 'Scheduled', null, 'x')])
     expect(out.map((m) => m.role)).toEqual(['inbox', 'snoozed', null])
+  })
+  it('one under the Inbox takes it where there is none at the top', () => {
+    const inbox = box('a', 'Inbox', 'inbox')
+    expect(withLocalRoles([inbox, box('b', 'Snoozed', null, 'a')]).map((m) => m.role)).toEqual(['inbox', 'snoozed'])
+    expect(withLocalRoles([inbox, box('b', 'Snoozed', null, 'a'), box('c', 'Snoozed')]).map((m) => m.role)).toEqual(['inbox', null, 'snoozed'])
   })
   it('a real role is never overridden', () => {
     expect(withLocalRoles([box('a', 'Snoozed'), box('b', 'Later', 'snoozed')]).map((m) => m.role)).toEqual([null, 'snoozed'])

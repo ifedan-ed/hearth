@@ -94,12 +94,6 @@ func (s *Service) MeetingForEdit(ctx context.Context, u User, coll Collection, u
 		// component as GetEvent to preserve its existing properties.
 		master = obj.overrides[0]
 	}
-	if !coll.Owned {
-		switch strings.ToUpper(text(master, ical.PropClass)) {
-		case "PRIVATE", "CONFIDENTIAL":
-			return MeetingEdit{}, ErrForbidden
-		}
-	}
 	title, err := s.bookingTitle(ctx, coll, stored)
 	if err != nil {
 		return MeetingEdit{}, err

@@ -189,11 +189,13 @@ func listValue(lines []string) []string {
 		return nil
 	}
 	_, v, _ := strings.Cut(lines[0], ":")
+	// A flow list may run over several lines.
+	all := strings.TrimSpace(v + " " + strings.Join(lines[1:], " "))
 	v = strings.TrimSpace(v)
 	var out []string
 	switch {
-	case strings.HasPrefix(v, "["):
-		inner := strings.TrimSuffix(strings.TrimPrefix(v, "["), "]")
+	case strings.HasPrefix(all, "["):
+		inner := strings.TrimSuffix(strings.TrimPrefix(all, "["), "]")
 		for _, part := range splitFlow(inner) {
 			if s := scalar(part); s != "" {
 				out = append(out, s)
@@ -238,6 +240,43 @@ func splitFlow(s string) []string {
 	return append(out, s[start:])
 }
 
+// createdLayouts are the times of creation other programs write: Obsidian's,
+// Joplin's, a plain date.
+var createdLayouts = []string{time.RFC3339, "2006-01-02 15:04:05Z07:00", "2006-01-02 15:04:05", "2006-01-02T15:04:05",
+	"2006-01-02 15:04", "2006-01-02T15:04", time.DateOnly}
+
+// readCreated reads a created key's value (UTC where it names no zone).
+func readCreated(v string) (time.Time, bool) {
+	for _, layout := range createdLayouts {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// HasCreated: the file says when the page was made, in Hearth's words or
+// in others that Hearth does not read.
+func (m Meta) HasCreated() bool {
+	_, _, ok := keyBlock(m.Extra, KeyCreated)
+	return ok || !m.Created.IsZero()
+}
+
+// WithoutKeys is front matter lines without those of some keys.
+func WithoutKeys(lines []string, keys ...string) []string {
+	out := slices.Clone(lines)
+	for _, k := range keys {
+		for {
+			from, to, ok := keyBlock(out, k)
+			if !ok {
+				break
+			}
+			out = slices.Delete(out, from, to)
+		}
+	}
+	return out
+}
+
 // parseMeta reads Hearth's view of the front matter lines.
 func parseMeta(lines []string) Meta {
 	var m Meta
@@ -255,7 +294,7 @@ func parseMeta(lines []string) Meta {
 		case KeyID:
 			m.ID = scalar(v)
 		case KeyCreated:
-			if t, err := time.Parse(time.RFC3339, scalar(v)); err == nil {
+			if t, ok := readCreated(scalar(v)); ok {
 				m.Created = t
 			} else {
 				// Not a time Hearth reads: somebody else's line, kept.
@@ -464,6 +503,9 @@ func tagLines(block, tags []string) []string {
 	}
 	return []string{KeyTags + ": [" + strings.Join(quoted, ", ") + "]"}
 }
+
+// TagLines are the front matter lines of a new page with these tags.
+func TagLines(tags []string) []string { return tagLines(nil, tags) }
 
 // plainTagRe is a tag YAML reads as itself without quotes; the words it
 // would read as true, false or nothing are the exceptions.

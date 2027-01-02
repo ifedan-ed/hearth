@@ -9,6 +9,7 @@ import (
 
 	"hearth/internal/llm/llmtest"
 
+	"hearth/internal/slides/layout"
 	"hearth/internal/slides/prompt"
 	"hearth/internal/slides/spec"
 )
@@ -84,6 +85,20 @@ func TestChanges(t *testing.T) {
 		t.Fatal("the picture is not placed")
 	}
 
+	// Bullets that fill the whole width have no room beside a picture: the
+	// change is refused, never made with the text left out.
+	full := removed
+	full.Slides = append([]Slide(nil), removed.Slides...)
+	long := strings.TrimSpace(strings.Repeat("leaves turn light into sugar ", 6))
+	full.Slides[1] = Slide{Spec: &spec.Slide{Kind: spec.KindBullets, Title: "Leaves", Bullets: []string{long, long, long, long}}}
+	deck := full.Deck(j)
+	if _, fit := layout.Slide(deck, 1, j.Look); len(fit) > 0 {
+		t.Fatalf("the bullets do not fit as they are: %v", fit)
+	}
+	if _, err := Revise(context.Background(), s.client, j, full, Change{Action: ChangePicture, Slide: 2, Request: "a leaf", Picture: &prompt.Wish{Prompt: "a leaf"}}); err == nil {
+		t.Error("a picture put where the bullets no longer fit")
+	}
+
 	if _, err := Revise(context.Background(), s.client, j, st, Change{Action: ChangeRedo, Slide: 40, Request: "x"}); !errors.Is(err, ErrNoSuchSlide) {
 		t.Errorf("slide 40: %v", err)
 	}
@@ -142,5 +157,34 @@ func TestARedoneSlideKeepsToItsOwnFacts(t *testing.T) {
 	}
 	if specJSON(redone.Slides[3]) != specJSON(st.Slides[3]) {
 		t.Error("slide 4 changed")
+	}
+}
+
+// The title slide stays one when it is written again, and the presentation
+// takes its new name.
+func TestTheTitleSlideStaysOne(t *testing.T) {
+	s := newStandin(t)
+	j := job("leaves", 4)
+	st := made(t, s, j)
+	var asked string
+	s.server.Script = func(r llmtest.Request) llmtest.Reply {
+		if !strings.Contains(r.Messages[1].Text(), "The person asks to change it") {
+			return llmtest.Copilot(r)
+		}
+		asked = r.Messages[1].Text()
+		if len(r.Messages) == 2 {
+			return llmtest.Reply{Text: `{"kind":"section","title":"Leaves"}`}
+		}
+		return llmtest.Reply{Text: `{"kind":"title","title":"Leaves","subtitle":"In short"}`}
+	}
+	got, err := Revise(context.Background(), s.client, j, st, Change{Action: ChangeRedo, Slide: 1, Request: "make the title shorter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(asked, "Its kind stays title") {
+		t.Errorf("asked: %s", asked)
+	}
+	if got.Slides[0].Spec.Kind != spec.KindTitle || got.Outline[0].Kind != spec.KindTitle || got.Title != "Leaves" || got.Subtitle != "In short" {
+		t.Errorf("%q, %q, slide 1 %+v", got.Title, got.Subtitle, got.Slides[0].Spec)
 	}
 }

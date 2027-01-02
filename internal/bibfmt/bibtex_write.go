@@ -153,7 +153,11 @@ func writeBibEntry(w *bufio.Writer, e *Entry, latex bool, keys map[string]int) {
 	for _, k := range sortedKeys(e.Extra, "bibtex:") {
 		name := k[len("bibtex:"):]
 		if !strings.HasPrefix(name, "@") && validBibName(name) {
-			o.raw(name, e.Extra[k])
+			if v := e.Extra[k]; balanced(v) {
+				o.raw(name, v)
+			} else {
+				o.text(name, v) // it would end the record early, or never
+			}
 		}
 	}
 
@@ -166,6 +170,27 @@ func writeBibEntry(w *bufio.Writer, e *Entry, latex bool, keys map[string]int) {
 		fmt.Fprintf(w, ",\n  %s = %s", f.tag, val)
 	}
 	w.WriteString("\n}\n")
+}
+
+// balanced says whether every brace of a field's source is closed inside
+// it, as the reader counts them.
+func balanced(s string) bool {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			if i++; i == len(s) {
+				return false
+			}
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0
 }
 
 // bibPages writes a page range with BibTeX's "--" between its ends.
@@ -243,7 +268,9 @@ func writeBibDate(o *bibOut, it *csl.Item, latex bool) {
 		return
 	}
 	o.raw("year", fmt.Sprintf("%d", from.y))
-	if from.m > 0 {
+	// A CSL date may hold a season (13 to 24) where the month goes, which
+	// BibTeX has no macro for.
+	if from.m > 0 && from.m <= 12 {
 		o.raw("month", monthFull(from.m)[:3])
 		if from.d > 0 {
 			o.raw("day", fmt.Sprintf("%d", from.d))

@@ -131,6 +131,9 @@ func (h *csvHeader) entry(b *builder, rec int, row []string, tags []tagVal) (Ent
 		name := h.names[i]
 		cell = b.text(rec, name, cell)
 		c := h.cols[i]
+		if strings.HasPrefix(c.tag, privateTag) && !b.repeat(len(name)) {
+			continue // kept under its column's name, in every row
+		}
 		switch c.kind {
 		case csvField:
 			tags = append(tags, tagVal{c.tag, cell})

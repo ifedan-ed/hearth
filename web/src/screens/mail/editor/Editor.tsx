@@ -130,16 +130,19 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
           paste: (view, e) => {
             const dt = e.clipboardData
             if (!dt) return false
-            const files = pictures(Array.from(dt.files))
+            const html = dt.getData('text/html')
+            const clean = html ? cleanPastedHtml(html) : null
+            // A spreadsheet puts a picture of the cells beside them: the
+            // words are what was copied.
+            const files = clean?.textContent?.trim() ? [] : pictures(Array.from(dt.files))
             if (files.length) {
               e.preventDefault()
               files.forEach((file) => void insertPicture(view, { file }))
               return true
             }
-            const html = dt.getData('text/html')
-            if (!html) return false
+            if (!clean) return false
             e.preventDefault()
-            const slice: Slice = PMDOMParser.fromSchema(view.state.schema).parseSlice(cleanPastedHtml(html), { preserveWhitespace: false })
+            const slice: Slice = PMDOMParser.fromSchema(view.state.schema).parseSlice(clean, { preserveWhitespace: false })
             view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true))
             return true
           },

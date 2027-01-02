@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,8 +76,54 @@ func TestUpstreamAndKept(t *testing.T) {
 	}
 }
 
+// TestSlowProxyHoldsNobody: while LiteLLM takes long over /model/info,
+// all who ask share the one request, one who leaves waits no longer, and
+// what reads the kept list goes on.
+func TestSlowProxyHoldsNobody(t *testing.T) {
+	var calls atomic.Int32
+	answer := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 1 {
+			<-answer
+		}
+		_, _ = io.WriteString(w, `{"data":[{"model_name":"a","model_info":{"mode":"chat"}}]}`)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "k")
+	ctx := context.Background()
+	if _, err := c.Models(ctx, ModeChat); err != nil {
+		t.Fatal(err)
+	}
+	c.fetched = time.Now().Add(-modelsFor - time.Second)
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if m, err := c.Models(ctx, ModeChat); err != nil || len(m) != 1 {
+				t.Errorf("waited: %v, %v", m, err)
+			}
+		})
+	}
+	for calls.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	gone, leave := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer leave()
+	if _, err := c.Infos(gone, ModeChat); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("one who left: %v", err)
+	}
+	if _, ok, err := c.Kept(ctx, "a"); !ok || err != nil {
+		t.Errorf("kept: %v, %v", ok, err)
+	}
+	close(answer)
+	wg.Wait()
+	if n := calls.Load(); n > 3 {
+		t.Errorf("asked %d times", n)
+	}
+}
+
 func TestReason(t *testing.T) {
 	cases := map[string]string{
+		`{"error":{"message":"a` + strings.Repeat("é", 150) + `"}}`:                                                 "a" + strings.Repeat("é", 99) + "...",
 		`{"error":{"message":"litellm.BadRequestError: OpenAIException - bad language\n\nLiteLLM: model group x"}}`: "bad language",
 		`not json at all`: "not json at all",
 		`{"error":{"message":"` + strings.Repeat("a", 300) + `"}}`:                                                       strings.Repeat("a", 200) + "...",

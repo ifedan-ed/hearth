@@ -88,7 +88,7 @@ func (s *Service) connFor(ctx context.Context, a MailAccount) (jmap.Conn, error)
 // An OAuth grant is read anew at each renewal, so its changes are no
 // reason to connect again.
 func staleConn(then, now MailAccount) bool {
-	return then.Username != now.Username || (now.Auth != AuthOAuth && !bytes.Equal(then.sealed, now.sealed))
+	return then.Username != now.Username || then.Auth != now.Auth || (now.Auth != AuthOAuth && !bytes.Equal(then.sealed, now.sealed))
 }
 
 // dropConn closes an account's connection (renewed, removed, signed out).
@@ -127,6 +127,22 @@ func (s *Service) checked(ctx context.Context, a MailAccount, fn func(jmap.Conn)
 		return ErrNeedsSignIn
 	}
 	return err
+}
+
+// SignedIn signs in to a person's mailbox once more with what Hearth keeps
+// of it, and says ErrNeedsSignIn when that is refused now.
+func (s *Service) SignedIn(ctx context.Context, u User, id int64) error {
+	a, err := s.Account(ctx, u, id)
+	if err != nil {
+		return err
+	}
+	return s.checked(ctx, a, func(c jmap.Conn) error {
+		if r, ok := c.(refresher); ok {
+			r.Refresh()
+		}
+		_, err := c.Session(ctx)
+		return err
+	})
 }
 
 // looksUnreachable tells a server that cannot be reached from one that

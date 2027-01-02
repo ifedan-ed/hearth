@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"hearth/internal/db"
+	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/jobs"
 	"hearth/internal/publink"
@@ -251,14 +253,26 @@ func (s *Service) remind(ctx context.Context, p Person, room int64, c Command, r
 
 // RemindJob says a reminder that is due (the job's handler): into the
 // room while the person who set it is still in it, or under their bell.
+// A disabled account's is dropped.
 func (s *Service) RemindJob(ctx context.Context, raw json.RawMessage) error {
 	var r reminder
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return jobs.Permanent(err)
 	}
 	if _, err := s.d.Talk.Authorize(ctx, r.User, r.Room); err != nil {
-		// They left the room, or it is gone: the reminder goes with it.
+		if _, ok := fault.As(err); ok {
+			// They left the room, or it is gone: the reminder goes with it.
+			return nil
+		}
+		return err
+	}
+	// Disabling an account leaves its memberships in place.
+	u, err := store.New(s.d.Pool).GetUser(ctx, r.User)
+	if db.NotFound(err) || err == nil && u.DisabledAt != nil {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if !r.Here {
 		subject := "Reminder: " + r.Text
@@ -272,7 +286,7 @@ func (s *Service) RemindJob(ctx context.Context, raw json.RawMessage) error {
 		announce()
 		return nil
 	}
-	_, err := s.d.Talk.Post(ctx, r.Room, talk.Poster{Bot: "command", Name: "Reminder"}, talk.KindMessage, r.Thread, map[string]any{"text": r.Text, "by": r.User})
+	_, err = s.d.Talk.Post(ctx, r.Room, talk.Poster{Bot: "command", Name: "Reminder"}, talk.KindMessage, r.Thread, map[string]any{"text": r.Text, "by": r.User})
 	if _, ok := fault.As(err); ok {
 		return jobs.Permanent(err)
 	}

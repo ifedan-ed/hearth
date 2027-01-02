@@ -68,6 +68,10 @@ func TestStaleConn(t *testing.T) {
 	if staleConn(was, now) {
 		t.Error("each renewed token connects again")
 	}
+	if was.Auth = AuthPassword; !staleConn(was, now) {
+		t.Error("the password is used on after an OAuth sign-in")
+	}
+	was.Auth = AuthOAuth
 	now.Username = "anna@example.org"
 	if !staleConn(was, now) {
 		t.Error("the old address is used on")

@@ -25,6 +25,7 @@ func talkPerson(p *Principal) talk.Person {
 	out := talk.Person{ID: p.User.ID, Username: p.User.Username}
 	if p.Session != nil {
 		out.SecondFactor = p.Session.SecondFactor()
+		out.SSO = p.Session.ViaSSO()
 		out.Session = p.Session.ID
 	}
 	return out
@@ -116,6 +117,16 @@ type talkAboutInput struct {
 		Description string `json:"description" maxLength:"8000"`
 	}
 }
+
+// Request bodies that carry room keys wrapped for people, each 1.6 KB in
+// base64: a new generation is one wrap for every member (5,000 at most),
+// and adding somebody, or giving a member their keys, one for every
+// generation the room has had, for each person added. Huma's own 1 MB is
+// reached by ten people added to a room of sixty generations.
+const (
+	generationBody = 12 << 20
+	wrapsBody      = 32 << 20
+)
 
 type talkAddInput struct {
 	Room int64 `path:"room"`
@@ -326,7 +337,7 @@ func (s *Server) registerTalk() {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-add-members", Method: http.MethodPost, Path: "/talk/rooms/{room}/members", Tags: tags,
-		Summary: "Add people to a group, with every room key generation wrapped for each"}, TalkRoomMember,
+		Summary: "Add people to a group, with every room key generation wrapped for each", MaxBodyBytes: wrapsBody}, TalkRoomMember,
 		func(ctx context.Context, in *talkAddInput) (*empty, error) {
 			return nil, s.talk.AddMembers(ctx, talkPerson(principal(ctx)), in.Room, in.Body.Joiners)
 		})
@@ -361,7 +372,7 @@ func (s *Server) registerTalk() {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-answer-keys", Method: http.MethodPost, Path: "/talk/rooms/{room}/keys/{user}", Tags: tags,
-		Summary: "Give a pending member every room key generation, wrapped for them"}, TalkRoom,
+		Summary: "Give a pending member every room key generation, wrapped for them", MaxBodyBytes: wrapsBody}, TalkRoom,
 		func(ctx context.Context, in *talkAnswerInput) (*empty, error) {
 			return nil, s.talk.AnswerRequest(ctx, talkPerson(principal(ctx)), in.Room, in.User, in.Body.Wraps)
 		})
@@ -378,7 +389,7 @@ func (s *Server) registerTalk() {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-send", Method: http.MethodPost, Path: "/talk/rooms/{room}/messages", Tags: tags,
-		Summary: "Send a sealed message (a resend with the same client id is stored once)"}, TalkRoom,
+		Summary: "Send a sealed message (a resend with the same client id is stored once)", MaxBodyBytes: generationBody}, TalkRoom,
 		func(ctx context.Context, in *talkSendInput) (*talkSentOutput, error) {
 			p := talkPerson(principal(ctx))
 			var sent talk.Sent

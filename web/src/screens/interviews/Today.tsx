@@ -56,7 +56,11 @@ export default function Today(edit: Edit) {
   const people = [...data.rooms.flatMap((r) => (r.on && r.applicant ? [r.applicant] : [])), ...data.between]
   const here = (list: Whereabouts[]) => `${list.filter((p) => p.state === 'call' || p.state === 'here').length} of ${list.length}`
   const end = async (r: RoomNow) => {
-    if (await ask(`End the interview with ${r.applicant?.name ?? 'nobody'} in ${r.name}?`, 'End interview', false)) await act.run(() => iapi.endRoom(day.id, r.room))
+    if (!(await ask(`End the interview with ${r.applicant?.name ?? 'nobody'} in ${r.name}?`, 'End interview', false))) return
+    // The server ends whatever goes on in the room: not the next one, if
+    // the round was over before the answer.
+    if (Date.now() + ahead >= Date.parse(r.end)) return toast('That round is over')
+    await act.run(() => iapi.endRoom(day.id, r.room))
   }
   const move = (p: Whereabouts, r: RoomNow) => act.run(async () => {
     const d = await iapi.move(day.id, r.room, p.id)
@@ -156,9 +160,12 @@ const State = ({ p }: { p: Whereabouts }) => <Badge tone={STATES[p.state][1]}>{S
 
 // RoomBadge says how a room stands in a word or two.
 function RoomBadge({ r, now, clock }: { r: RoomNow; now: number; clock: (t: string) => string }) {
+  // Without them since the start, or since they were last in the call.
+  const last = useRef(0)
+  if (r.applicant?.state === 'call') last.current = now
   if (!r.item) return <Badge>Done</Badge>
   if (!r.on) return <Badge>Next at {clock(r.start)}</Badge>
-  if (r.applicant?.state !== 'call') return <Badge tone="warn">{`${Math.max(1, Math.ceil((now - Date.parse(r.start)) / 60_000))} min without applicant`}</Badge>
+  if (r.applicant?.state !== 'call') return <Badge tone="warn">{`${Math.max(1, Math.ceil((now - Math.max(Date.parse(r.start), last.current)) / 60_000))} min without applicant`}</Badge>
   if (!r.interviewers.some((p) => p.state === 'call')) return <Badge tone="warn">No interviewer</Badge>
   return <Badge tone="ok">{`${span(Date.parse(r.end) - now)} left`}</Badge>
 }

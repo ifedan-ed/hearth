@@ -34,7 +34,7 @@ other line is kept exactly as it was, comments and all.
 | Key | Meaning |
 | --- | --- |
 | `hearth-id` | the page's lasting id. A page without one gets one in Hearth's index (made from its file), written into the file with the page's first real change |
-| `created` | when the page was made, RFC 3339 |
+| `created` | when the page was made, RFC 3339; `2026-01-02 15:04:05`, `2026-01-02 15:04` and `2026-01-02` are read too, and a value already there is never rewritten |
 | `order` | the page's place among its siblings: a key compared as text (below) |
 | `also-in` | other sections that list the page: `["Notebook/Section", ...]`, paths from /Notebooks, in the page owner's notebooks |
 
@@ -94,7 +94,7 @@ plus:
 | Callout | `> [!note] Title` and the other types; `[!tip]-` folded | a quote, its marker a source chip |
 | Checkbox | `- [ ] text`, `- [x] done` | a to-do |
 | Task fields | `[due:: 2026-12-01]`, `(key:: value)` (Dataview) | source chips |
-| Picture, ink, sketch | `![alt](../_resources/x.png)`; `*.ink.svg`; `*.excalidraw.png` | picture, ink, sketch blocks |
+| Picture, ink, sketch | `![alt](../_resources/x.png)`; `*.ink.svg`; `*.excalidraw.png` | picture, ink, sketch blocks; in a heading or a table's cell, which hold no blocks, a source chip |
 | File | `[name](../_resources/x.pdf)` alone in a paragraph | an attachment |
 | Recording | `![Recording ...](../_resources/x.webm)` | a picture block (its player comes with step N12) |
 | Underline, highlight | `<u>…</u>`, `<mark>…</mark>` | marks |
@@ -253,7 +253,7 @@ What Markdown becomes (the node and mark names of internal/notes/doc):
 | `1. a`, `1) a` | `orderedList` (`start`) of `listItem` |
 | Items indented under an item | a list inside the `listItem` |
 | `- [ ] a`, `- [x] a` | `taskList` of `taskItem` (`checked`) |
-| `![alt](src)` | `image` (`src`, `alt`), a block |
+| `![alt](src)` | `image` (`src`, `alt`), a block; in a heading or a cell `markdownInline` |
 | A pipe table | `table` of `tableRow`; the first row `tableHeader` cells, the others `tableCell`, each one `paragraph` |
 | In a cell: marks, `<br>`, `\|` | marks, `hardBreak`, the character `|` |
 | `---`, `***`, `___` | `horizontalRule` |

@@ -35,6 +35,18 @@ const (
 	// maxPart is the most a workbook's shared strings or styles may unpack
 	// to (they are held in memory while the sheet is read).
 	maxPart = 64 << 20
+	// maxSheet is the most the sheet itself may unpack to, maxToken the
+	// most XML between one tag and the next (a cell's longest text, every
+	// character written as an entity, fits several times), and maxDepth
+	// how deep its elements may stand in each other: the decoder gathers
+	// a whole text, and every element still open, in memory.
+	maxSheet = 1 << 30
+	maxToken = 1 << 20
+	maxDepth = 100
+	// maxRecord is the most text of a CSV between two records: the reader
+	// takes a record apart whole, at forty bytes of memory for each comma,
+	// before its columns can be counted.
+	maxRecord = 4 << 20
 	// sniffSize is how much of a text file is looked at for its encoding
 	// and separator.
 	sniffSize = 64 << 10
@@ -79,7 +91,11 @@ func IsWorkbook(head []byte) bool { return bytes.HasPrefix(head, []byte("PK\x03\
 // Delimited reads comma-, semicolon-, tab- or bar-separated text as it
 // streams in.
 type Delimited struct {
-	r    *csv.Reader
+	r  *csv.Reader
+	in *bounded
+	// raw is the text read since off, the end of the last record.
+	raw  bytes.Buffer
+	off  int64
 	rows int
 	// Sep is the separator found: the one that splits the first lines most
 	// evenly (Excel in much of Europe writes semicolons).
@@ -114,9 +130,10 @@ func NewDelimited(r io.Reader) (*Delimited, error) {
 		}
 		src = transform.NewReader(br, charmap.Windows1252.NewDecoder())
 	}
-	d := &Delimited{Sep: separator(head)}
+	in := &bounded{r: src, left: math.MaxInt64, most: maxRecord}
+	d := &Delimited{Sep: separator(head), in: in}
 	d.DecimalComma = d.Sep == ';'
-	d.r = csv.NewReader(src)
+	d.r = csv.NewReader(io.TeeReader(in, &d.raw))
 	d.r.Comma = d.Sep
 	d.r.FieldsPerRecord = -1
 	d.r.LazyQuotes = true
@@ -142,6 +159,7 @@ func validUTF8Prefix(b []byte) bool {
 // spreadsheet (or Tables' own export) puts before = + - @ to keep a text
 // from being read as a formula is taken off again (Unguard).
 func (d *Delimited) Next() (Row, error) {
+	d.in.token = 0
 	rec, err := d.r.Read()
 	if err != nil {
 		var pe *csv.ParseError
@@ -151,11 +169,30 @@ func (d *Delimited) Next() (Row, error) {
 		return Row{}, err
 	}
 	line, _ := d.r.FieldPos(0)
+	end := d.r.InputOffset()
+	text := bytes.Trim(d.raw.Next(int(end-d.off)), "\r\n")
+	if d.off = end; bytes.IndexByte(text, '\n') >= 0 {
+		// Over several lines: a cell with line breaks, or a stray quote
+		// (5" pipe) that took the rows after it into its cell, which only
+		// a strict reading tells apart.
+		strict := csv.NewReader(bytes.NewReader(text))
+		strict.Comma, strict.FieldsPerRecord = d.Sep, -1
+		if _, err := strict.Read(); errors.Is(err, csv.ErrQuote) {
+			return Row{}, &LineError{Line: line, Err: csv.ErrQuote}
+		}
+	}
 	if d.rows++; d.rows > MaxRows+1 || len(rec) > MaxColumns {
 		return Row{}, ErrTooBig
 	}
 	cells := make([]Cell, len(rec))
 	for i, v := range rec {
+		if !utf8.ValidString(v) {
+			// Plain English as far as the encoding was judged on, and
+			// Windows-1252 after all.
+			if v, err = charmap.Windows1252.NewDecoder().String(v); err != nil {
+				return Row{}, ErrNotSheet
+			}
+		}
 		if len(v) > MaxCell*utf8.UTFMax {
 			return Row{}, ErrTooBig
 		}
@@ -221,7 +258,7 @@ type Workbook struct {
 }
 
 // style is what a cell format's number format shows: a plain number, a
-// date, a date and time, or a time of day alone.
+// date, a date and time, a time of day alone, or a length of time.
 type style uint8
 
 const (
@@ -229,6 +266,8 @@ const (
 	dateStyle
 	dateTimeStyle
 	timeStyle
+	// elapsedStyle is a length of time, which goes past 24 hours.
+	elapsedStyle
 )
 
 // OpenWorkbook opens a workbook (an .xlsx) from r, size bytes long.
@@ -311,9 +350,67 @@ func OpenWorkbook(r io.ReaderAt, size int64) (*Workbook, error) {
 	if w.sheet, err = f.Open(); err != nil {
 		return nil, ErrNotSheet
 	}
-	w.d = xml.NewDecoder(bufio.NewReaderSize(w.sheet, 64<<10))
-	w.d.Strict = false
+	w.d = decoder(w.sheet)
 	return w, nil
+}
+
+// decoder reads XML from r within maxSheet, maxToken and maxDepth, and
+// answers ErrTooBig past them.
+func decoder(r io.Reader) *xml.Decoder {
+	in := &bounded{r: r, left: maxSheet, most: maxToken}
+	raw := xml.NewDecoder(bufio.NewReaderSize(in, 64<<10))
+	raw.Strict = false
+	d := xml.NewTokenDecoder(&tokens{raw: raw, in: in})
+	d.Strict = false
+	return d
+}
+
+// bounded is a part as it unpacks: left is what may still come in all,
+// token what has come since the last token.
+type bounded struct {
+	r     io.Reader
+	left  int64
+	token int
+	most  int
+}
+
+func (b *bounded) Read(p []byte) (int, error) {
+	if b.left <= 0 || b.token > b.most {
+		return 0, ErrTooBig
+	}
+	n, err := b.r.Read(p)
+	b.left -= int64(n)
+	b.token += n
+	return n, err
+}
+
+// tokens hands a part's tokens on, counting how deep they stand.
+type tokens struct {
+	raw   *xml.Decoder
+	in    *bounded
+	depth int
+}
+
+func (t *tokens) Token() (xml.Token, error) {
+	t.in.token = 0
+	tok, err := t.raw.RawToken()
+	switch tok.(type) {
+	case xml.StartElement:
+		if t.depth++; t.depth > maxDepth {
+			return nil, ErrTooBig
+		}
+	case xml.EndElement:
+		t.depth--
+	}
+	return tok, err
+}
+
+// unread is why a part could not be read on: past the limits, or not XML.
+func unread(err error) error {
+	if errors.Is(err, ErrTooBig) {
+		return ErrTooBig
+	}
+	return ErrNotSheet
 }
 
 // Close lets go of the sheet's entry.
@@ -328,7 +425,7 @@ func (w *Workbook) Next() (Row, error) {
 			return Row{}, io.EOF
 		}
 		if err != nil {
-			return Row{}, ErrNotSheet
+			return Row{}, unread(err)
 		}
 		e, ok := tok.(xml.StartElement)
 		if !ok || e.Name.Local != "row" {
@@ -357,7 +454,7 @@ func (w *Workbook) row() ([]Cell, error) {
 	for {
 		tok, err := w.d.Token()
 		if err != nil {
-			return nil, ErrNotSheet
+			return nil, unread(err)
 		}
 		switch e := tok.(type) {
 		case xml.EndElement:
@@ -367,7 +464,7 @@ func (w *Workbook) row() ([]Cell, error) {
 		case xml.StartElement:
 			if e.Name.Local != "c" {
 				if err := w.d.Skip(); err != nil {
-					return nil, ErrNotSheet
+					return nil, unread(err)
 				}
 				continue
 			}
@@ -402,7 +499,7 @@ func (w *Workbook) cell(kind string, st style) (Cell, error) {
 	for depth := 1; depth > 0; {
 		tok, err := w.d.Token()
 		if err != nil {
-			return Cell{}, ErrNotSheet
+			return Cell{}, unread(err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -446,12 +543,19 @@ func (w *Workbook) cell(kind string, st style) (Cell, error) {
 	if err != nil {
 		return Cell{Text: v}, nil
 	}
-	if st == plain || f < 0 || f >= 2958466 { // dates run to 9999-12-31
+	from := 0.0
+	if w.d1904 {
+		from = 1462 // the 1904 system counts from 1 January 1904
+	}
+	if st == plain || f < 0 || f+from >= 2958466 { // dates run to 9999-12-31
 		return Cell{Kind: Number, Num: f}, nil
 	}
-	if w.d1904 {
-		f += 1462 // the 1904 system counts from 1 January 1904
+	if st == elapsedStyle {
+		// Tables has no kind for it either. Hours are not cut at a day.
+		n := int64(math.Round(f * 24 * 3600))
+		return Cell{Text: fmt.Sprintf("%02d:%02d:%02d", n/3600, n/60%60, n%60)}, nil
 	}
+	f += from
 	switch {
 	case st == timeStyle:
 		// A time of day alone: Tables has no kind for it, so its text.
@@ -478,15 +582,14 @@ var errStop = errors.New("stop")
 // each calls fn for every start element of an XML part, until fn
 // answers errStop or an error.
 func each(data []byte, fn func(d *xml.Decoder, e xml.StartElement) error) error {
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
+	d := decoder(bytes.NewReader(data))
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
 			return nil
 		}
 		if err != nil {
-			return ErrNotSheet
+			return unread(err)
 		}
 		if e, ok := tok.(xml.StartElement); ok {
 			if err := fn(d, e); err == errStop {
@@ -518,7 +621,7 @@ func text(d *xml.Decoder) (string, error) {
 	for depth > 0 {
 		tok, err := d.Token()
 		if err != nil {
-			return "", ErrNotSheet
+			return "", unread(err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -555,7 +658,7 @@ func text1(d *xml.Decoder) (string, error) {
 	for depth := 1; depth > 0; {
 		tok, err := d.Token()
 		if err != nil {
-			return "", ErrNotSheet
+			return "", unread(err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -591,7 +694,7 @@ func sharedStrings(data []byte) ([]string, error) {
 // builtinFormats are the number formats a workbook may name by id alone
 // that show a date, a time or both (ECMA-376 18.8.30).
 var builtinFormats = map[int]style{14: dateStyle, 15: dateStyle, 16: dateStyle, 17: dateStyle, 22: dateTimeStyle,
-	18: timeStyle, 19: timeStyle, 20: timeStyle, 21: timeStyle, 45: timeStyle, 46: timeStyle, 47: timeStyle,
+	18: timeStyle, 19: timeStyle, 20: timeStyle, 21: timeStyle, 45: timeStyle, 46: elapsedStyle, 47: timeStyle,
 	27: dateStyle, 30: dateStyle, 36: dateStyle, 50: dateStyle, 57: dateStyle}
 
 // cellStyles says, for each cell format (a cell's s), what its number
@@ -600,8 +703,7 @@ func cellStyles(data []byte) []style {
 	custom := map[int]style{}
 	var out []style
 	inXfs := false
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
+	d := decoder(bytes.NewReader(data))
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -634,12 +736,13 @@ func cellStyles(data []byte) []style {
 }
 
 // formatStyle reads a custom format code, outside its quoted text,
-// escapes and brackets: a d or y shows a date, an h or s (or [h], [mm],
-// [ss], elapsed time) a time of day; an m is months beside no h or s and
-// minutes beside one.
+// escapes and brackets: a d or y shows a date, an h or s a time of day;
+// an m is months beside no h or s and minutes beside one. A bracket of
+// nothing but h, m or s ([h], [mm]) is a length of time; others are a
+// colour or a language ([Magenta]).
 func formatStyle(code string) style {
 	var b strings.Builder
-	quoted, bracket, clock := false, false, false
+	quoted, bracket, elapsed := false, false, false
 	for i := 0; i < len(code); i++ {
 		c := code[i]
 		switch {
@@ -650,9 +753,8 @@ func formatStyle(code string) style {
 			i++
 		case c == '[':
 			bracket = true
-			if i+1 < len(code) && strings.IndexByte("hHmMsS", code[i+1]) >= 0 {
-				clock = true
-			}
+			in, _, _ := strings.Cut(code[i+1:], "]")
+			elapsed = elapsed || in != "" && strings.Trim(in, "hHmMsS") == ""
 		case c == ']':
 			bracket = false
 		case bracket:
@@ -661,13 +763,15 @@ func formatStyle(code string) style {
 		}
 	}
 	s := b.String()
-	clock = clock || strings.ContainsAny(s, "hHsS")
+	clock := elapsed || strings.ContainsAny(s, "hHsS")
 	date := strings.ContainsAny(s, "dDyY") || (!clock && strings.ContainsAny(s, "mM"))
 	switch {
 	case date && clock:
 		return dateTimeStyle
 	case date:
 		return dateStyle
+	case elapsed:
+		return elapsedStyle
 	case clock:
 		return timeStyle
 	}

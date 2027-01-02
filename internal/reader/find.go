@@ -61,7 +61,13 @@ type Search struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+var errLongBook = fault.New(413, "too_large", "This book is too long to search inside")
+
 var errNoSearch = fault.New(503, "search_off", "Searching inside PDFs needs the content index, which is not set up on this server")
+
+// searching is the searches inside books at one time: each holds a long
+// chapter's text over again while it looks through it.
+var searching = make(chan struct{}, 4)
 
 // Find searches a file the person can read for text.
 func (s *Service) Find(ctx context.Context, u files.User, id int64, text string) (Search, error) {
@@ -94,7 +100,16 @@ func (s *Service) Find(ctx context.Context, u files.User, id int64, text string)
 	if err != nil {
 		return Search{}, err
 	}
-	return b.find(text)
+	select {
+	case searching <- struct{}{}:
+		defer func() { <-searching }()
+	case <-ctx.Done():
+		return Search{}, ctx.Err()
+	}
+	out, err := b.find(text)
+	// The text stays with the book: it counts in the cache from now on.
+	s.books.grow(bookKey{id: n.ID, etag: n.ETag}, b)
+	return out, err
 }
 
 // pageMark is how the index's text of a PDF starts each page
@@ -122,7 +137,9 @@ func bookPlace(id string, p index.Passage) Found {
 type bookText struct {
 	once  sync.Once
 	texts []chapterWords
-	err   error
+	// size is what texts hold in memory, in bytes (at most maxText).
+	size int64
+	err  error
 }
 
 // chapterWords is one chapter's text, and where its blocks (paragraphs,
@@ -138,13 +155,24 @@ type chapterWords struct {
 func (b *Book) find(text string) (Search, error) {
 	b.text.once.Do(func() {
 		b.text.texts = make([]chapterWords, len(b.Chapters))
+		var unpacked int64
 		for i := range b.Chapters {
-			h, err := b.Chapter(i, func(string) string { return "" })
-			if err != nil {
-				b.text.err = err
+			if unpacked += b.Chapters[i].Weight; unpacked > maxUnpacked {
+				b.text.texts, b.text.size, b.text.err = nil, 0, errLongBook
 				return
 			}
-			b.text.texts[i] = chapterText(h)
+			h, err := b.Chapter(i, func(string) string { return "" })
+			if err != nil {
+				continue // it cannot be unpacked: the others are searched
+			}
+			cw := chapterText(h)
+			b.text.texts[i] = cw
+			b.text.size += int64(2*cap(cw.t) + 8*cap(cw.breaks))
+			// A small book may unpack to a great many chapters (epub.go).
+			if b.text.size > maxText {
+				b.text.texts, b.text.size, b.text.err = nil, 0, errLongBook
+				return
+			}
 		}
 	})
 	if b.text.err != nil {
@@ -167,7 +195,7 @@ func (b *Book) find(text string) (Search, error) {
 				out.More = true
 				return out, nil
 			}
-			start, end := at[i], at[i+len(want)-1]+1
+			start, end := int(at[i]), int(at[i+len(want)-1])+1
 			out.Found = append(out.Found, around(cw, ch, start, end))
 			from = i + len(want)
 		}
@@ -209,16 +237,16 @@ var blocks = map[string]bool{"p": true, "div": true, "h1": true, "h2": true, "h3
 
 // fold lowers text and joins each run of white space into one space,
 // with where each folded unit came from in t.
-func fold(t []uint16) ([]uint16, []int) {
+func fold(t []uint16) ([]uint16, []int32) {
 	out := make([]uint16, 0, len(t))
-	at := make([]int, 0, len(t))
+	at := make([]int32, 0, len(t))
 	space := false
 	for i, c := range t {
 		r := rune(c)
 		if unicode.IsSpace(r) {
 			if !space && len(out) > 0 {
 				out = append(out, ' ')
-				at = append(at, i)
+				at = append(at, int32(i))
 			}
 			space = true
 			continue
@@ -231,7 +259,7 @@ func fold(t []uint16) ([]uint16, []int) {
 			}
 		}
 		out = append(out, uint16(r))
-		at = append(at, i)
+		at = append(at, int32(i))
 	}
 	if len(out) > 0 && out[len(out)-1] == ' ' {
 		out, at = out[:len(out)-1], at[:len(at)-1]

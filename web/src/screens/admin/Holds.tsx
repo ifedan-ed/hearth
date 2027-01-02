@@ -39,10 +39,10 @@ export function Holds() {
     await api('DELETE', `/admin/holds/spaces/${h.spaceId}`)
     await reload()
   })
-  const pickSpace = async () => {
+  const pickSpace = useAction(async () => {
     const r = await api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces')
     setSpaces(r.spaces ?? [])
-  }
+  })
   const release = useAction(async (h: Schemas['Hold']) => {
     if (!(await ask(`Release the hold on ${h.displayName || h.username}?`, 'Release'))) return
     await api('DELETE', `/admin/holds/${h.userId}`)
@@ -80,7 +80,7 @@ export function Holds() {
       {pages.pager}
       <h2 className="section-title">Spaces</h2>
       {spacePages.find}
-      <ErrorText error={releaseSpace.error} />
+      <ErrorText error={releaseSpace.error || pickSpace.error} />
       {spaceHolds.length > 0 && (
         <ul className="list" aria-label="Held spaces">
           {spacePages.rows.map((h) => (
@@ -100,7 +100,7 @@ export function Holds() {
       )}
       {spacePages.pager}
       {spaces === null ? (
-        <div className="actions"><Button onClick={() => void pickSpace()}>Hold a space</Button></div>
+        <div className="actions"><Button busy={pickSpace.busy} onClick={() => void pickSpace.run()}>Hold a space</Button></div>
       ) : (
         <div className="field">
           <label htmlFor="hold-space">Hold a space</label>
@@ -113,7 +113,7 @@ export function Holds() {
           </select>
         </div>
       )}
-      <Dialog open={picked !== null || space !== null} title="Legal hold" onClose={() => { setPicked(null); setSpace(null) }}>
+      <Dialog open={picked !== null || space !== null} title="Legal hold" onClose={() => { setPicked(null); setSpace(null); setReason('') }}>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); void put.run() }}>
           <p className="field-value">{space ? space.title : picked?.label}</p>
           <Field label="Reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />

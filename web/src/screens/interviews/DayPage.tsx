@@ -188,12 +188,17 @@ function Way({ icon, name, line, onClick }: { icon: IconName; name: string; line
 function Times({ day, change, open, error }: Edit) {
   const [form, setForm] = useState(() => ({ title: day.title, day: day.day, zone: day.zone, starts: wall(day.starts), length: String(day.length), gap: String(day.gap), each: day.each ? String(day.each) : '' }))
   const set = (p: Partial<typeof form>) => setForm({ ...form, ...p })
+  const [wrong, setWrong] = useState('')
   const now = useRef({ form, day, change })
   now.current = { form, day, change }
   const save = () => {
     const { form, day, change } = now.current
     const next = { ...settingsOf(day), title: form.title.trim(), day: form.day, zone: form.zone, starts: minutesOf(form.starts), length: Number(form.length), gap: Number(form.gap), each: Number(form.each) }
-    const whole = next.title && next.day && Number.isInteger(next.starts) && next.length >= 5 && form.gap !== ''
+    const off = (n: number, from: number, to: number) => !Number.isInteger(n) || n < from || n > to
+    const wrong = off(next.length, 5, 240) ? 'An interview takes 5 to 240 minutes' : off(next.gap, 0, 120) ? 'Between interviews: 0 to 120 minutes'
+      : form.each && off(next.each, 1, 30) ? 'Interviews each: 1 to 30' : ''
+    setWrong(wrong)
+    const whole = !wrong && next.title && next.day && Number.isInteger(next.starts) && form.gap !== ''
     if (!whole || JSON.stringify(next) === JSON.stringify(settingsOf(day))) return
     void change(() => iapi.save(day.id, next))
   }
@@ -216,7 +221,7 @@ function Times({ day, change, open, error }: Edit) {
           {[...new Set([form.zone, ...allZones()])].map((z) => <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>)}
         </select>
       </div>
-      <ErrorText error={error} />
+      {wrong ? <p className="error-text" role="alert">{wrong}</p> : <ErrorText error={error} />}
       <div>
         <Head name="Together"><Button kind="ghost" icon="plus" onClick={() => open({ what: 'event', id: 0 })}>Add</Button></Head>
         <ul className="iv-list iv-events">

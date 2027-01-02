@@ -93,13 +93,19 @@ func (s *Service) versionsKept(ctx context.Context, fileID int64, drop []int64) 
 	r, err := s.retentionOf(ctx, e.StorageKey)
 	if err == nil && (strings.HasPrefix(e.StorageKey, "lib:") || strings.HasPrefix(e.StorageKey, "tf:")) {
 		// Keep one copy of the exact approved content through successive
-		// draft uploads, even in a library with no retention period.
-		var keep int64
-		err = s.pool.QueryRow(ctx, `SELECT coalesce(max(v.version_id), 0)
-			FROM file_versions v JOIN space_approved_files a ON a.file_id = v.file_id
-			WHERE v.file_id = $1 AND v.content_hash = a.content_hash`, fileID).Scan(&keep)
-		if err == nil && keep != 0 {
-			drop = slices.DeleteFunc(drop, func(id int64) bool { return id == keep })
+		// draft uploads, even in a library with no retention period; and
+		// the content a check-out began with (the first set aside since),
+		// for discarding it.
+		var approved, checkedOut int64
+		err = s.pool.QueryRow(ctx, `SELECT
+			(SELECT coalesce(max(v.version_id), 0)
+				FROM file_versions v JOIN space_approved_files a ON a.file_id = v.file_id
+				WHERE v.file_id = $1 AND v.content_hash = a.content_hash),
+			(SELECT coalesce(min(v.version_id), 0)
+				FROM file_versions v JOIN space_doc_meta m ON m.file_id = v.file_id
+				WHERE v.file_id = $1 AND v.version_id >= extract(epoch FROM m.checked_out_at) * 1000000)`, fileID).Scan(&approved, &checkedOut)
+		if err == nil {
+			drop = slices.DeleteFunc(drop, func(id int64) bool { return id == approved || id == checkedOut })
 		}
 	}
 	if err != nil || (!r.held && r.days == 0) {

@@ -535,20 +535,13 @@ func (s *Server) registerMail() {
 			if !json.Valid(in.RawBody) {
 				return nil, fault.New(400, "bad_json", "Not a JMAP request")
 			}
-			// While reads are audited, a request the audit could read
-			// otherwise than the mail server (a repeated key, "methodCalls"
-			// in other letter case) is not passed on: it could keep reads
-			// out of the audit. No client sends one.
-			if s.reads.On() && readaudit.Ambiguous(in.RawBody) {
-				return nil, mailapp.ErrAmbiguousRequest
-			}
 			raw, err := s.mail.API(ctx, muser(principal(ctx)), in.ID, in.RawBody)
 			if err == nil && s.reads.On() {
-				// The messages opened (their bodies fetched) are reads of
+				// The messages opened (their bodies answered) are reads of
 				// the organisation's audit (O6); parsed only while it is on.
 				// A message of a group mailbox is named with the group's
 				// account: message ids are only unique within one.
-				for _, m := range readaudit.OpenedMessages(in.RawBody) {
+				for _, m := range readaudit.OpenedMessages(raw) {
 					ref := strconv.FormatInt(in.ID, 10) + "/"
 					if s.mail.InGroupMailbox(ctx, muser(principal(ctx)), in.ID, m.Account) {
 						ref += m.Account + "/"
@@ -560,8 +553,14 @@ func (s *Server) registerMail() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-upload", Method: http.MethodPost, Path: "/mail/accounts/{id}/upload/{accountId}",
-		Summary: "Upload a blob to a mailbox (an attachment)", MaxBodyBytes: 200 << 20}), Member,
+		Summary: "Upload a blob to a mailbox (an attachment)"}), Member,
 		func(ctx context.Context, in *mailUploadInput) (*mailBlobOutput, error) {
+			// A longer body that does not say so is refused as it is read
+			// (jmap.HTTPConn.Upload, imapjmap.Conn.Upload): a streamed body
+			// has no limit from the operation's MaxBodyBytes.
+			if in.size > jmap.MaxUpload {
+				return nil, jmap.ErrUploadSize
+			}
 			b, err := s.mail.Upload(ctx, muser(principal(ctx)), in.ID, in.AccountID, in.ContentType, in.body)
 			return &mailBlobOutput{Body: b}, err
 		})
@@ -601,7 +600,11 @@ func (s *Server) registerMail() {
 				hctx.SetHeader("Cache-Control", "private, max-age=3600")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				hctx.SetStatus(http.StatusOK)
-				_, _ = io.Copy(hctx.BodyWriter(), rc)
+				// The length is not known, so only a broken connection tells
+				// the browser that a part is missing.
+				if _, err := io.Copy(hctx.BodyWriter(), rc); err != nil {
+					panic(http.ErrAbortHandler)
+				}
 			}}, nil
 		})
 
@@ -651,7 +654,7 @@ func (s *Server) registerMail() {
 		if out.Body.Available && prefs.Semantic {
 			st, err := s.mail.Index().Status(ctx, u.ID)
 			if err != nil {
-				out.Body.Error = err.Error()
+				out.Body.Error = toAPI(ctx, s.log, err).Error()
 			} else {
 				out.Body.Status = &st
 			}

@@ -12,6 +12,8 @@ import (
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
+
+	"hearth/internal/mdtable"
 )
 
 // A published page's Markdown as HTML, on the server: the same syntax the
@@ -127,7 +129,8 @@ func (a addresses) Transform(doc *ast.Document, _ text.Reader, _ parser.Context)
 // leave with no Referer by the page's policy.
 func toHTML(md string, resolve func(title string) string, link func(string) (string, bool)) (string, error) {
 	g := goldmark.New(
-		goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList, extension.Linkify),
+		goldmark.WithParser(mdtable.NewParser()),
+		goldmark.WithExtensions(mdtable.Table, extension.Strikethrough, extension.TaskList, extension.Linkify),
 		goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(wikiParser{}, 50)),
 			parser.WithASTTransformers(util.Prioritized(addresses{link}, 100))),
 		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(wikiRenderer{resolve}, 50))),

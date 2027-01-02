@@ -142,6 +142,35 @@ func TestIdleGuests(t *testing.T) {
 	if u, _ := e.us.Get(e.ctx, sh.WithID); u.Disabled {
 		t.Fatal("ada was not switched back on")
 	}
+
+	// Switched off by an admin, also after the round did, or deleted and
+	// kept for a while: sharing is refused and opens nothing.
+	boss := audit.Actor{Name: "boss"}
+	refused := func(what string) {
+		t.Helper()
+		_, err := e.sh.Create(e.ctx, dan, shares.Request{Path: "/More", Type: shares.TypeGuest, WithText: "ada@uni.example.ac.uk"})
+		if f, ok := fault.As(err); !ok || f.Code != "recipient_unknown" {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if u, _ := e.us.Get(e.ctx, sh.WithID); !u.Disabled {
+			t.Fatalf("%s: switched back on by a member", what)
+		}
+	}
+	backdate(t, e, sh.WithID, 200*24*time.Hour)
+	if n, err := e.us.SwitchOffIdleGuests(e.ctx, 180*24*time.Hour); err != nil || n != 1 {
+		t.Fatalf("switched off %d: %v", n, err)
+	}
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET deleted_at = now() WHERE id = $1", sh.WithID); err != nil {
+		t.Fatal(err)
+	}
+	refused("waiting to be deleted")
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET deleted_at = NULL WHERE id = $1", sh.WithID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.us.SetDisabled(e.ctx, boss, sh.WithID, true); err != nil {
+		t.Fatal(err)
+	}
+	refused("switched off by an admin")
 }
 
 // backdate sets an account's last sign-in (and making) that long ago.

@@ -108,7 +108,7 @@ func (s *Service) SetHeader(ctx context.Context, actor Actor, id int64, r io.Rea
 	if err := q.SetFormHeader(ctx, store.SetFormHeaderParams{ID: id, HeaderFileID: &node.ID}); err != nil {
 		return Form{}, err
 	}
-	s.dropHeader(ctx, u, f.Form.HeaderFileID)
+	s.dropHeader(ctx, u, f.Form)
 	return s.Get(ctx, actor, id)
 }
 
@@ -124,23 +124,27 @@ func (s *Service) RemoveHeader(ctx context.Context, actor Actor, id int64) (Form
 		return Form{}, err
 	}
 	if u, err := s.ownerFiles(ctx, entry{f: f.Form, owner: f.OwnerID}); err == nil {
-		s.dropHeader(ctx, u, f.Form.HeaderFileID)
+		s.dropHeader(ctx, u, f.Form)
 	}
 	return s.Get(ctx, actor, id)
 }
 
 // dropHeader deletes a header picture the form no longer shows (gone
 // already, or moved where the owner keeps it: left as it is).
-func (s *Service) dropHeader(ctx context.Context, u files.User, id *int64) {
-	if id == nil {
+func (s *Service) dropHeader(ctx context.Context, u files.User, was store.Form) {
+	if was.HeaderFileID == nil || was.FolderID == nil {
 		return
 	}
-	p, _, err := s.d.Files.PathOfID(ctx, u, *id)
+	dir, _, err := s.d.Files.PathOfID(ctx, u, *was.FolderID)
 	if err != nil {
 		return
 	}
+	p, _, err := s.d.Files.PathOfID(ctx, u, *was.HeaderFileID)
+	if err != nil || path.Dir(p) != dir {
+		return
+	}
 	if err := s.d.Files.Delete(context.WithoutCancel(ctx), u, p, nil); err != nil && !errors.Is(err, files.ErrNotFound) {
-		s.d.Log.WarnContext(ctx, "forms: an old header picture left", "file", *id, "err", err)
+		s.d.Log.WarnContext(ctx, "forms: an old header picture left", "file", *was.HeaderFileID, "err", err)
 	}
 }
 

@@ -142,14 +142,13 @@ func (s *Service) addArea(ctx context.Context, u files.User, a area, existing []
 	if s.files.InEndToEnd(ctx, a.key, a.inner) {
 		return store.PhotoSource{}, nil
 	}
+	var inside []int64
 	for _, e := range existing {
 		if e.StorageKey == a.key && e.Kind == "folder" && innerWithin(e.Root, a.inner) {
-			if _, err := s.pool.Exec(ctx, "DELETE FROM photo_sources WHERE id = $1", e.ID); err != nil {
-				return store.PhotoSource{}, err
-			}
+			inside = append(inside, e.ID)
 		}
 	}
-	r, err := store.New(s.pool).AddPhotoSource(ctx, store.AddPhotoSourceParams{UserID: u.ID, Path: a.point, Kind: "folder", StorageKey: a.key, Root: a.inner})
+	r, err := s.placeSource(ctx, store.AddPhotoSourceParams{UserID: u.ID, Path: a.point, Kind: "folder", StorageKey: a.key, Root: a.inner}, inside)
 	if err != nil {
 		return store.PhotoSource{}, err
 	}

@@ -70,6 +70,10 @@ const (
 	part      = 10 << 20
 )
 
+// answerWait is how long a pre-authorised address may take to begin its
+// answer. The file itself takes the time it takes.
+var answerWait = time.Minute
+
 // New returns the backend.
 func New(ctx context.Context, cfg Config) (*treefs.Backend, error) {
 	if cfg.Endpoints.Graph == "" {
@@ -87,15 +91,19 @@ func New(ctx context.Context, cfg Config) (*treefs.Backend, error) {
 	if cfg.DriveID != "" {
 		drive = cfg.Endpoints.Graph + "/drives/" + url.PathEscape(cfg.DriveID)
 	}
-	o := &ops{drive: drive, root: strings.Trim(cfg.Root, "/"),
-		http: oauth2.NewClient(context.WithoutCancel(ctx), ts), plain: &http.Client{Timeout: time.Minute}}
+	content := http.DefaultTransport.(*http.Transport).Clone()
+	content.ResponseHeaderTimeout = answerWait
+	o := &ops{drive: drive, driveID: cfg.DriveID, root: strings.Trim(cfg.Root, "/"),
+		http: oauth2.NewClient(context.WithoutCancel(ctx), ts), plain: &http.Client{Transport: content}}
 	return treefs.New(o, storage.Caps{NativeRename: true, RangeReads: true}), nil
 }
 
 type ops struct {
 	drive string
-	root  string
-	http  *http.Client
+	// driveID is Config's: "" for the signed-in person's own drive.
+	driveID string
+	root    string
+	http    *http.Client
 	// plain carries requests to pre-authorised URLs (upload sessions,
 	// download links, copy monitors), which must not get the bearer token.
 	plain *http.Client
@@ -120,17 +128,28 @@ func (o *ops) item(p string) string {
 // {drive}/root:/a/b:/children).
 func (o *ops) children(p string) string { return o.item(p) + "/children" }
 
-// parentRef is p's folder as a Graph parentReference path.
-func (o *ops) parentRef(p string) string {
+// parentRef is p's folder as a Graph parentReference: by its path in the
+// person's own drive, and in a drive that was picked by the drive's id and
+// the folder's, for a path names no drive.
+func (o *ops) parentRef(ctx context.Context, p string) (map[string]any, error) {
+	if o.driveID != "" {
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := o.json(ctx, http.MethodGet, o.item(storage.Parent(p)), nil, &d); err != nil {
+			return nil, err
+		}
+		return map[string]any{"driveId": o.driveID, "id": d.ID}, nil
+	}
 	full := strings.Trim(o.root+"/"+storage.Parent(p), "/")
 	if full == "" {
-		return "/drive/root:"
+		return map[string]any{"path": "/drive/root:"}, nil
 	}
 	segs := strings.Split(full, "/")
 	for i, s := range segs {
 		segs[i] = names.Encode(s)
 	}
-	return "/drive/root:/" + strings.Join(segs, "/")
+	return map[string]any{"path": "/drive/root:/" + strings.Join(segs, "/")}, nil
 }
 
 type graphError struct {
@@ -377,19 +396,27 @@ func (o *ops) RemoveDir(ctx context.Context, p string) error { return o.RemoveFi
 func (o *ops) RemoveAll(ctx context.Context, p string) error { return o.RemoveFile(ctx, p) }
 
 func (o *ops) Rename(ctx context.Context, from, to string, replace bool) error {
+	parent, err := o.parentRef(ctx, to)
+	if err != nil {
+		return err
+	}
 	behaviour := "fail"
 	if replace {
 		behaviour = "replace"
 	}
 	return o.json(ctx, http.MethodPatch, o.item(from)+"?@microsoft.graph.conflictBehavior="+behaviour, map[string]any{
-		"name": names.Encode(storage.Name(to)), "parentReference": map[string]any{"path": o.parentRef(to)}}, nil)
+		"name": names.Encode(storage.Name(to)), "parentReference": parent}, nil)
 }
 
 // CopyNative starts a copy on Microsoft's side and waits for its monitor
 // to say it is done (copies of big folders can take a while).
 func (o *ops) CopyNative(ctx context.Context, from, to string) error {
+	parent, err := o.parentRef(ctx, to)
+	if err != nil {
+		return err
+	}
 	resp, err := o.call(ctx, o.http, http.MethodPost, o.item(from)+"/copy?@microsoft.graph.conflictBehavior=fail", map[string]any{
-		"name": names.Encode(storage.Name(to)), "parentReference": map[string]any{"path": o.parentRef(to)}}, nil)
+		"name": names.Encode(storage.Name(to)), "parentReference": parent}, nil)
 	if err != nil {
 		return err
 	}

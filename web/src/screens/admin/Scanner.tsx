@@ -11,8 +11,8 @@ import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
-import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
-import { NotNow, NotSetUp } from '../../ui/waiting'
+import { Button, ErrorText, toast, useAction } from '../../ui/ui'
+import { NotSetUp, Waiting } from '../../ui/waiting'
 import { size } from '../files/paths'
 import '../settings/settings.css'
 import './scanner.css'
@@ -39,8 +39,8 @@ export function Scanner() {
     const t = setInterval(() => void reload(), 5000)
     return () => clearInterval(t)
   }, [moving, reload])
-  if (error) return <NotNow error={error} retry={reload} />
-  if (!data) return <Loading />
+  // One look that failed leaves what is on the page, typed changes too.
+  if (!data) return <Waiting error={error} retry={reload} />
   return (
     <div className="stack scanner">
       <Status data={data} />

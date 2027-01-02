@@ -339,6 +339,24 @@ func TestLargeUploadUsesASession(t *testing.T) {
 	}
 }
 
+// TestShortUploadKeepsTheOldFile: a large upload whose body ends before
+// its size leaves the file that was there.
+func TestShortUploadKeepsTheOldFile(t *testing.T) {
+	f, srv := newFake()
+	defer srv.Close()
+	ctx := context.Background()
+	b, _ := New(ctx, Config{Endpoints: endpoints(srv.URL), OAuth: oauthConfig(f)})
+	if _, err := b.Write(ctx, "big", strings.NewReader("the old one"), 11); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write(ctx, "big", strings.NewReader("short"), singleMax+1); err == nil {
+		t.Error("a short body was taken as the whole file")
+	}
+	if in, err := b.Stat(ctx, "big"); err != nil || in.Size != 11 {
+		t.Errorf("the old file: %+v %v", in, err)
+	}
+}
+
 func TestNotConnected(t *testing.T) {
 	if _, err := New(context.Background(), Config{}); err == nil {
 		t.Fatal("a mount without a refresh token was made")

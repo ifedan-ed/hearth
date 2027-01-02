@@ -10,9 +10,9 @@
 import { focusViewerClose } from './viewerFocus'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
-import { Button, IconButton, Loading } from '../../ui/ui'
+import { Button, ErrorText, IconButton, Loading } from '../../ui/ui'
 import { useBackCloses } from '../../lib/viewport'
-import { download, urls, type Item } from './fapi'
+import { download, fileText, urls, type Item } from './fapi'
 import { ItemAction } from './ItemAction'
 import { iconOf, isArchive, kindOf, PLAIN_TEXT_MAX, size, TEXT_MAX } from './paths'
 import { isOfficeFile } from '../../modules/office'
@@ -122,13 +122,14 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
 
 function TextView({ item }: { item: Item }) {
   const [text, setText] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   useEffect(() => {
     const ctl = new AbortController()
-    fetch(urls.content(item.path), { signal: ctl.signal, credentials: 'same-origin' })
-      .then((r) => r.text())
-      .then(setText, () => {})
+    setError(null)
+    fileText(item.path, ctl.signal).then(setText, (e) => { if (!ctl.signal.aborted) setError(e) })
     return () => ctl.abort()
   }, [item.path, item.etag])
+  if (error) return <ErrorText error={error} />
   if (text === null) return <Loading />
   return <pre className="viewer-text">{text}</pre>
 }

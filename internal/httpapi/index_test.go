@@ -155,8 +155,13 @@ func TestIndexFindsAndNeverLeaks(t *testing.T) {
 		t.Fatal("a score left the index")
 	}
 	// A Notes page is a note, its front matter not words.
-	if p := hitPaths(search(t, al, "quokkas", "kind=note")); len(p) != 1 || p[0] != "/Notebooks/Work/Ideas/Plan.md" {
+	r = search(t, al, "quokkas", "kind=note")
+	if p := hitPaths(r); len(p) != 1 || p[0] != "/Notebooks/Work/Ideas/Plan.md" {
 		t.Fatalf("note: %v", p)
+	}
+	// It opens in Notes, as what Notes finds does.
+	if h := r.body["hits"].([]any)[0].(map[string]any); !strings.HasPrefix(fmt.Sprint(h["link"]), "/notes/p/") {
+		t.Fatalf("a note's link: %v", h["link"])
 	}
 	if p := hitPaths(search(t, al, "abcdefgh12", "match=words")); len(p) != 0 {
 		t.Fatalf("front matter found: %v", p)
@@ -351,8 +356,6 @@ func TestIndexFolderMovedThenEncrypted(t *testing.T) {
 	must(t, c.putBytes("/Vault/c.txt", []byte("The vaultphrase.")), 200)
 	settle(t, e)
 	must(t, c.do("DELETE", "/api/v1/files?path="+url.QueryEscape("/Back"), nil), 204)
-	// The index reads what left a storage with the next entry changed there.
-	must(t, c.putBytes("/other.txt", []byte("Something else.")), 200)
 	settle(t, e)
 	var back int
 	if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM index_docs WHERE path LIKE 'Back/%'`).Scan(&back); err != nil || back != 0 {

@@ -80,7 +80,7 @@ test('accept, decline and leave what another server offers', async ({ page, base
   await expect(page.locator('.frow', { hasText: 'Budget 2027.txt' })).toBeVisible()
   await page.getByRole('button', { name: 'Actions for Field trip' }).click()
   await page.getByRole('menuitem', { name: 'Leave share' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave share', exact: true }).click()
   await expect(page.locator('.frow', { hasText: 'Field trip' })).toHaveCount(0)
   await page.goto('/files/shared')
   await expect(withYou(page, 'Budget 2027.txt')).toBeVisible()

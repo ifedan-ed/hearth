@@ -75,6 +75,12 @@ func (s *Service) SearchPage(ctx context.Context, u files.User, query string, li
 		}
 		return s.q().SearchNotePages(ctx, store.SearchNotePagesParams{Keys: keys, Query: tq, Pattern: pattern, Off: int32(off), Lim: int32(n)})
 	}
+	return s.seenPages(ctx, u, query, limit, at, read)
+}
+
+// seenPages is one page, from place at, of the rows read answers that u can
+// see; the snippets start at query's words.
+func (s *Service) seenPages(ctx context.Context, u files.User, query string, limit, at int, read searchpage.Read[store.SearchNotePagesRow]) ([]NotePageRef, int, bool, error) {
 	refs := map[int64]NotePageRef{}
 	keep := func(batch []store.SearchNotePagesRow) ([]bool, error) {
 		ids := make([]int64, len(batch))
@@ -134,22 +140,13 @@ func (s *Service) Recent(ctx context.Context, u files.User, limit int) ([]NotePa
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q().RecentNotePages(ctx, store.RecentNotePagesParams{Keys: keys, Lim: int32(limit * 3)})
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]int64, 0, len(rows))
-	by := map[int64]NotePageRef{}
-	for _, r := range rows {
-		ids = append(ids, r.FileID)
-		by[r.FileID] = NotePageRef{ID: r.ID, Title: r.Title, Snippet: snippet(r.Snippet, "")}
-	}
-	out, err := s.refs(ctx, u, ids, by)
-	if err != nil {
-		return nil, err
-	}
-	if len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
+	out, _, _, err := s.seenPages(ctx, u, "", limit, 0, func(off, n int) ([]store.SearchNotePagesRow, error) {
+		rows, err := s.q().RecentNotePages(ctx, store.RecentNotePagesParams{Keys: keys, Off: int32(off), Lim: int32(n)})
+		out := make([]store.SearchNotePagesRow, len(rows))
+		for i, r := range rows {
+			out[i] = store.SearchNotePagesRow(r)
+		}
+		return out, err
+	})
+	return out, err
 }

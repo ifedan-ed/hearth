@@ -482,6 +482,7 @@ func (s *Service) Offered(ctx context.Context, from ocm.Request) error {
 		return s.invited(ctx, u.ID, far, room, o)
 	}
 	fresh, both, joined := false, false, int64(0)
+	var kept int64 // the chat the two had, offered back
 	sealed := o.Protocol.Talk.Encrypted
 	mineFirst := strings.ToLower(s.addressHere(u.Username)) < strings.ToLower(owner.User)+"@"+serverName(owner.Server)
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
@@ -498,18 +499,33 @@ func (s *Service) Offered(ctx context.Context, from ocm.Request) error {
 		if err != nil {
 			return err
 		}
-		if c.State == "accepted" {
+		if c.State == "accepted" && own.Host == "" {
 			joined, err = joinKnown(ctx, q, u.ID, far, own, room, sealed, mineFirst)
 			return err
 		}
 		// Both asked at once: that is a yes from both, and of two chats of
 		// one kind one stays, that of the address that sorts first. The
 		// other server comes to the same end.
-		if c.State == "asked" && own.ID != 0 && mineFirst {
+		if c.State == "asked" && own.ID != 0 && own.Host == "" && mineFirst {
 			return nil
 		}
-		both = c.State == "asked" || c.State == "refused" || c.State == "known"
-		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: u.ID, FarID: far.ID, State: c.State, Room: room, Sealed: sealed, Told: true})
+		if own.ID != 0 && own.Host == "" && (c.State == "asked" || c.State == "refused") {
+			// Their server lost a chat the two had (it was put back from
+			// an old backup, say): what they wrote is here alone, so that
+			// chat stays and theirs, a new one, goes.
+			wrote, err := q.TalkWroteIn(ctx, store.TalkWroteInParams{RoomID: own.ID, SenderID: far.ID})
+			if err != nil {
+				return err
+			}
+			if wrote {
+				kept = own.ID
+				return nil
+			}
+		}
+		// Accepted, with a copy of a chat of theirs: their server does not
+		// know that this one has it, or it lost the chat and made another.
+		both = c.State == "asked" || c.State == "refused" || c.State == "known" || c.State == "accepted"
+		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: u.ID, FarID: far.ID, State: c.State, Room: room, Sealed: sealed, Told: c.State != "accepted"})
 	})
 	switch {
 	case err != nil:
@@ -521,6 +537,16 @@ func (s *Service) Offered(ctx context.Context, from ocm.Request) error {
 				return err
 			}
 			return s.learnRoom(ctx, joined)
+		})
+		return nil
+	case kept != 0:
+		// The no first: of two chats that both stand, their server may keep
+		// its own.
+		s.background(ctx, "a chat the two had", func(ctx context.Context) error {
+			if _, _, err := s.answerOffer(ctx, u.ID, far.ID, room, "SHARE_DECLINED"); err != nil {
+				return err
+			}
+			return s.offerChat(ctx, u.ID, owner, kept, "Chat", 0, sealed)
 		})
 		return nil
 	case both:
@@ -569,7 +595,9 @@ func (s *Service) AcceptFar(ctx context.Context, p Person, far int64) (int64, er
 // joinFar makes this server's copy of a chat offered, and tells the other
 // server that it is accepted; when that one is away, it hears later
 // (FarSweep). A chat the person had asked for themselves goes, and what
-// they wrote in it is sent in this one.
+// they wrote in it is sent in this one, as last edited and with its files:
+// a thread's replies as messages of their own. The copy of a chat that
+// server has lost stays to be read.
 func (s *Service) joinFar(ctx context.Context, user, far int64) (int64, error) {
 	var room int64
 	var later []store.TalkScheduleRow
@@ -586,12 +614,17 @@ func (s *Service) joinFar(ctx context.Context, user, far int64) (int64, error) {
 		if err != nil {
 			return err
 		}
-		if c.State == "accepted" && old.ID != 0 {
+		lost := old.Host != "" && c.Room != 0 && old.HostRoom != c.Room
+		if c.State == "accepted" && old.ID != 0 && !lost {
 			room = old.ID
 			return nil
 		}
 		if c.Room == 0 {
 			return ErrNoRoom
+		}
+		if old.Host != "" && !lost {
+			room = old.ID // the copy is here already
+			return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: user, FarID: far, State: "accepted", Room: c.Room, Sealed: c.Sealed, Told: false})
 		}
 		them, err := q.TalkFarPersonByID(ctx, far)
 		if err != nil {
@@ -600,22 +633,38 @@ func (s *Service) joinFar(ctx context.Context, user, far int64) (int64, error) {
 		var written []store.TalkOwnWrittenRow
 		if old.ID != 0 {
 			// Nothing is written in an Encrypted one before the answer.
-			if written, err = q.TalkOwnWritten(ctx, store.TalkOwnWrittenParams{RoomID: old.ID, SenderID: user}); err != nil {
-				return err
+			if !lost {
+				if written, err = q.TalkOwnWritten(ctx, store.TalkOwnWrittenParams{RoomID: old.ID, SenderID: user}); err != nil {
+					return err
+				}
 			}
-			if err := q.TalkDropDirect(ctx, old.ID); err != nil {
+			if err := q.TalkGiveUpDirect(ctx, old.ID); err != nil {
 				return err
 			}
 		}
 		if room, err = makeFarDirect(ctx, q, user, far, c.Sealed, them.Server, c.Room); err != nil {
 			return err
 		}
+		if old.ID != 0 && (!lost || old.LastSeq == 0) {
+			if err := q.TalkMoveAttachments(ctx, store.TalkMoveAttachmentsParams{ToRoom: room, FromRoom: old.ID}); err != nil {
+				return err
+			}
+			if err := q.TalkDropDirect(ctx, old.ID); err != nil {
+				return err
+			}
+		}
 		for _, w := range written {
 			pl, ok := ParsePlain(w.Body)
 			if !ok {
 				continue
 			}
-			pl.Head.Room = room
+			if e, ok := ParsePlain(w.Edited); ok {
+				// An edit is new words; the rest stays.
+				top := object(pl.Payload)
+				top["text"] = raw(ReadBody(e.Payload).Text)
+				pl.Payload = raw(top)
+			}
+			pl.Head.Room, pl.Head.Ref = room, 0
 			l, err := q.TalkSchedule(ctx, store.TalkScheduleParams{RoomID: room, SenderID: user, ClientID: w.ClientID,
 				Body: PlainMessage(pl.Head, pl.Payload), SendAt: time.Now()})
 			if err != nil {
@@ -652,12 +701,11 @@ func (s *Service) tellAccepted(ctx context.Context, user, far int64) error {
 	if err != nil || c.Told || c.State != "accepted" {
 		return err
 	}
-	status, err := s.answerOffer(ctx, user, far, c.Room, "SHARE_ACCEPTED")
+	status, data, err := s.answerOffer(ctx, user, far, c.Room, "SHARE_ACCEPTED")
 	if err != nil {
 		return err
 	}
-	if status >= 400 && status < 500 && status != http.StatusUnauthorized && status != http.StatusTooManyRequests {
-		// The chat is there no more.
+	if noChat(status, data) {
 		return q.TalkSetContact(ctx, store.TalkSetContactParams{UserID: user, FarID: far, State: "refused", Room: c.Room, Sealed: c.Sealed, Told: true})
 	}
 	if status >= 300 {
@@ -684,15 +732,15 @@ func (s *Service) tellAccepted(ctx context.Context, user, far int64) error {
 }
 
 // answerOffer sends a notification about a chat offered.
-func (s *Service) answerOffer(ctx context.Context, user, far, room int64, kind string) (int, error) {
+func (s *Service) answerOffer(ctx context.Context, user, far, room int64, kind string) (int, []byte, error) {
 	q := store.New(s.d.Pool)
 	u, err := q.GetUser(ctx, user)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	them, err := q.TalkFarPersonByID(ctx, far)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	a := answer{NotificationType: kind, ResourceType: OfferType, ProviderID: itoa(room)}
 	n := &a.Notification
@@ -700,11 +748,11 @@ func (s *Service) answerOffer(ctx context.Context, user, far, room int64, kind s
 	if kind == "SHARE_ACCEPTED" {
 		n.DisplayName, n.Account = displayName(u.DisplayName, u.Username), account(u)
 	}
-	status, _, err := s.d.Servers.Post(ctx, ocm.CloudID{Server: them.Server}.BaseURL(), "/notifications", a)
+	status, data, err := s.d.Servers.Post(ctx, ocm.CloudID{Server: them.Server}.BaseURL(), "/notifications", a)
 	if err != nil {
-		return 0, ErrAway
+		return 0, nil, ErrAway
 	}
-	return status, nil
+	return status, data, nil
 }
 
 // DeclineFar declines the chat somebody of another server asked for: they
@@ -728,7 +776,7 @@ func (s *Service) DeclineFar(ctx context.Context, p Person, far int64) error {
 	}
 	s.publish(ctx, []int64{p.ID}, event{T: "room"})
 	s.background(ctx, "a declined chat", func(ctx context.Context) error {
-		_, err := s.answerOffer(ctx, p.ID, far, room, "SHARE_DECLINED")
+		_, _, err := s.answerOffer(ctx, p.ID, far, room, "SHARE_DECLINED")
 		return err
 	})
 	return nil

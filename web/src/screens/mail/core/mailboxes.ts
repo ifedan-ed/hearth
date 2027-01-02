@@ -64,7 +64,10 @@ export function withLocalRoles(list: Mailbox[]): Mailbox[] {
   let out = list
   for (const [role, name] of Object.entries(OWN_FOLDERS)) {
     if (out.some((m) => m.role === role)) continue
-    const i = out.findIndex((m) => !m.role && !m.parentId && m.name.toLowerCase() === name.toLowerCase())
+    // At the top, or else under the Inbox, where some servers keep them all.
+    const at = (parent?: string | null) => out.findIndex((m) => !m.role && (m.parentId || null) === parent && m.name.toLowerCase() === name.toLowerCase())
+    const top = at(null)
+    const i = top === -1 ? at(byRole(list, 'inbox')?.id) : top
     if (i !== -1) out = out.map((m, j) => (j === i ? { ...m, role } : m))
   }
   return out

@@ -232,6 +232,8 @@ type Export struct {
 	Data []byte
 	Name string
 	Mime string
+	// Of is the document's own name.
+	Of string
 }
 
 // ErrFormat refuses a format typst does not make.
@@ -269,7 +271,7 @@ func (s *Service) Export(ctx context.Context, u files.User, id int64, format str
 	}
 	base := strings.TrimSuffix(n.Name, path.Ext(n.Name))
 	if len(res.Files) == 1 {
-		return Export{Data: res.Files[0].Data, Name: base + "." + format, Mime: mime}, nil
+		return Export{Data: res.Files[0].Data, Name: base + "." + format, Mime: mime, Of: n.Name}, nil
 	}
 	// Several pages: one .zip of them, named base-01.png and so on.
 	var b bytes.Buffer
@@ -286,7 +288,7 @@ func (s *Service) Export(ctx context.Context, u files.User, id int64, format str
 	if err := zw.Close(); err != nil {
 		return Export{}, err
 	}
-	return Export{Data: b.Bytes(), Name: base + "-" + format + ".zip", Mime: "application/zip"}, nil
+	return Export{Data: b.Bytes(), Name: base + "-" + format + ".zip", Mime: "application/zip", Of: n.Name}, nil
 }
 
 // Fonts names the person's own fonts for the document (typst.FontLister):

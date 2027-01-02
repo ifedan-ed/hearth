@@ -11,8 +11,8 @@
 //
 // Usage: node compare.mjs <suite folder> <known.json>
 // Writes <suite>/report.json and prints a summary; exits 1 when a case
-// outside known.json does not compile or match, or a known case is fixed
-// (so the list never keeps a stale entry).
+// outside known.json does not compile or match, a known case no
+// longer compiles or has other pages, or a known case is fixed (so the list never keeps a stale entry).
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -65,8 +65,12 @@ for (const c of cases) {
   const agreement = existsSync(pdf('server')) ? same(pdf('server'), pdf('browser')) : (existsSync(pdf('browser')) ? 'only the browser compiled' : '')
   const k = known[c.id]
   const differs = !!(parity || agreement)
+  // A known difference is one of looks or of the browser's or the server's
+  // fonts: the case still compiles, with as many pages, unless its reason
+  // is a feature that is off here.
+  const broken = [parity, agreement].some((d) => /compile|pages|failed/.test(d)) && !/experimental/.test(k ?? '')
   let verdict = 'same'
-  if (differs && k) verdict = 'known'
+  if (differs && k && !broken) verdict = 'known'
   else if (differs) { verdict = 'NEW'; bad++ }
   else if (k) { verdict = 'FIXED (remove from known.json)'; bad++ }
   report.push({ ...c, parity, agreement, verdict, reason: k ?? '' })

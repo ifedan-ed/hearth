@@ -301,12 +301,73 @@ func TestSaveServerErrors(t *testing.T) {
 		t.Fatalf("%d requests", n)
 	}
 	// A name with no address is not tried again.
-	before := fs.requests.Load()
+	d := &dns{answers: map[string][]netip.Addr{"files.test": addrs("127.0.0.1")}}
+	f = NewWith(judge, d.lookup, time.Second)
 	if _, err := save(t, f, "http://nowhere.test/f.bin", saveFile(t), nil, testOptions()); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("no such host: %v", err)
 	}
-	if fs.requests.Load() != before {
-		t.Fatal("requests made")
+	if n := d.calls.Load(); n != 1 {
+		t.Fatalf("a name with no address looked up %d times", n)
+	}
+	// A name server that fails for a moment is asked again.
+	fs.mu.Lock()
+	fs.fail = 0
+	fs.mu.Unlock()
+	d.failing = 2
+	out = saveFile(t)
+	if _, err := save(t, f, url, out, nil, testOptions()); err != nil {
+		t.Fatal(err)
+	}
+	sameFile(t, out, fs.data)
+}
+
+// A link that leads to an address good for a while only: when that one
+// ends on the way, the parts still to ask for go through the link again and
+// the bytes already here are kept. When the link itself gives no new one,
+// the download ends with the refusal.
+func TestSaveFollowsTheLinkAgain(t *testing.T) {
+	fs := &fileServer{data: randomBytes(4<<20, 21), etag: `"v1"`}
+	var (
+		mu         sync.Mutex
+		sig, whole int
+		gone       bool
+	)
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		now, ended := strconv.Itoa(sig), gone
+		if r.URL.Path == "/f.bin" && r.URL.Query().Get("sig") == now && r.Header.Get("Range") == "" {
+			// Whoever has this address has had it for long enough.
+			sig, whole = sig+1, whole+1
+		}
+		mu.Unlock()
+		switch {
+		case r.URL.Path == "/get" && ended && r.Header.Get("Range") != "":
+			w.WriteHeader(http.StatusGone)
+		case r.URL.Path == "/get":
+			http.Redirect(w, r, "/f.bin?sig="+now, http.StatusFound)
+		case r.URL.Query().Get("sig") != now:
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			fs.ServeHTTP(w, r)
+		}
+	})
+	d := &dns{answers: map[string][]netip.Addr{"files.test": addrs("127.0.0.1")}}
+	f := NewWith(judge, d.lookup, time.Second)
+	link := "http://files.test:" + port + "/get"
+	out := saveFile(t)
+	st, err := save(t, f, link, out, nil, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameFile(t, out, fs.data)
+	mu.Lock()
+	if whole != 1 || !strings.HasSuffix(st.URL, "?sig=1") {
+		t.Fatalf("begun %d times, kept address %s", whole, st.URL)
+	}
+	gone = true
+	mu.Unlock()
+	if _, err := save(t, f, link, saveFile(t), nil, testOptions()); err == nil || !strings.Contains(err.Error(), "410") {
+		t.Fatalf("a link that ended: %v", err)
 	}
 }
 

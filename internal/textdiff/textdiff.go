@@ -24,9 +24,9 @@ import (
 	"strings"
 )
 
-// maxCells bounds the pairing table (lines removed times lines added):
+// MaxCells bounds the pairing table (lines removed times lines added):
 // 4 million cells is about 16 MB and a few milliseconds.
-const maxCells = 4_000_000
+const MaxCells = 4_000_000
 
 // Op is one item of the difference: Kind ' ' (in both), '-' (only in
 // the first) or '+' (only in the second).
@@ -68,7 +68,7 @@ func lines(s string) []string {
 
 // Diff pairs the items of x and y in order: the common start and end as
 // they are, the middle by its longest common subsequence (or, past
-// maxCells pairs, removed whole and added whole). Removals come before
+// MaxCells pairs, removed whole and added whole). Removals come before
 // the additions they sit beside.
 func Diff(x, y []string) []Op {
 	pre := 0
@@ -94,7 +94,7 @@ func Diff(x, y []string) []Op {
 // subsequence when small enough, else removed whole and added whole.
 func middle(x, y []string) []Op {
 	var out []Op
-	if len(x)*len(y) > maxCells {
+	if len(x)*len(y) > MaxCells {
 		for _, l := range x {
 			out = append(out, Op{'-', l})
 		}

@@ -41,3 +41,12 @@ func TestMarkdownIsSafe(t *testing.T) {
 
 // keep leaves every address as it is (links_test.go tests the rewriting).
 func keep(u string) (string, bool) { return u, true }
+
+// A block of nothing but quotes inside each other is drawn at once, with its
+// words.
+func TestMarkdownNestedWithoutEnd(t *testing.T) {
+	h, err := toHTML(strings.Repeat(">", 99_000)+" last", func(string) string { return "" }, keep)
+	if err != nil || !strings.Contains(h, "last") || strings.Count(h, "<blockquote>") > 100 {
+		t.Errorf("%d quotes, %v", strings.Count(h, "<blockquote>"), err)
+	}
+}

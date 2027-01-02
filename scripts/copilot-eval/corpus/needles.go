@@ -226,7 +226,9 @@ func (b *build) meaning() {
 // multi: fifteen questions answered only by putting documents together.
 func (b *build) multi() {
 	const trap = "needs every one of its documents"
-	x := func(question, query string, ds []*Doc, fs ...string) { b.q("multi", question, query, trap, ids(ds...), fs...) }
+	x := func(question, query string, ds []*Doc, fs ...string) {
+		b.q("multi", question, query, trap, ids(ds...), fs...)
+	}
 	inv := func(id, num string, date time.Time, sub int) *Doc {
 		return b.nfile(id, Ada, "/Archive/Invoices 2025/Daventry Haulage/Daventry Haulage invoice "+date.Format("January 2006")+".pdf", "pdf", date,
 			F.Heading("Invoice "+num), F.Para("Invoice number: "+num+". Date: "+longDate(date)+". Customer: Larkfield Instruments Ltd."),

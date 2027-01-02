@@ -216,7 +216,7 @@ func TestTalkStandardGuests(t *testing.T) {
 	}
 	token := link(group, "new")
 	sealedToken := link(sealed, "new")
-	a.say(t, group, "Welcome, everyone")
+	welcome := a.say(t, group, "Welcome, everyone")
 	anon := e.client()
 	// An Encrypted room's link lets no guest in.
 	must(t, anon.do("GET", "/api/v1/talk/guest/"+sealedToken, nil), 404)
@@ -242,6 +242,28 @@ func TestTalkStandardGuests(t *testing.T) {
 	}
 	if st, raw := send("Hello from outside"); st != 200 {
 		t.Fatalf("guest send: %d %s", st, raw)
+	}
+	// What is said in a thread is kept from guests, its later words too.
+	reply := seqOf(must(t, a.post(group, plainBody(group, a.p.User, 1, welcome, text("Among us"))), 200))
+	must(t, a.post(group, plainBody(group, a.p.User, 2, reply, text("Among us only"))), 200)
+	must(t, a.post(group, plainBody(group, a.p.User, 2, welcome, text("Welcome, all"))), 200)
+	for _, q := range []string{"", "?after=0"} {
+		res, raw := anon.raw("GET", "/api/v1/talk/guest/messages"+q, nil, hdr)
+		var page struct {
+			Messages []struct {
+				Body []byte `json:"body"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(raw, &page); res.StatusCode != 200 || err != nil {
+			t.Fatalf("guest's history: %d %v", res.StatusCode, err)
+		}
+		all := ""
+		for _, m := range page.Messages {
+			all += string(m.Body)
+		}
+		if strings.Contains(all, "Among us") || !strings.Contains(all, "Welcome, all") {
+			t.Fatalf("a guest reads (%q): %q", q, all)
+		}
 	}
 	got := payloads(t, b.client, roomPath(group, "/messages"), nil)
 	var guestMsg map[string]any
@@ -702,6 +724,7 @@ func TestTalkStandardCopilot(t *testing.T) {
 		t.Fatal("the Copilot answered in a room it is not in")
 	}
 	must(t, a.do("PUT", roomPath(group, "/copilot"), map[string]any{"on": true}), 204)
+	must(t, b.do("PUT", "/api/v1/me/timezone", map[string]string{"timeZone": "Asia/Tokyo"}), 200)
 	q = b.say(t, group, "@Copilot when do we meet?")
 	var answer map[string]any
 	for deadline := time.Now().Add(15 * time.Second); answer == nil && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
@@ -719,6 +742,13 @@ func TestTalkStandardCopilot(t *testing.T) {
 	mu.Unlock()
 	if !strings.Contains(material, "alice: Lunch at one?") || !strings.Contains(material, "when do we meet?") {
 		t.Fatalf("what the Copilot read: %s", material)
+	}
+	// The lines' times are on the asker's clock.
+	_, line, _ := strings.Cut(material, "<chat>\n[")
+	said, _, _ := strings.Cut(line, "]")
+	tokyo := time.FixedZone("", 9*3600)
+	if at, err := time.ParseInLocation("2006-01-02 15:04", said, tokyo); err != nil || time.Since(at).Abs() > 10*time.Minute {
+		t.Errorf("the first line's time for an asker in Tokyo: %q", said)
 	}
 	// A draft reply, to the asker alone; refused in an Encrypted room.
 	tr := b.stream(roomPath(group, "/copilot/draft"), map[string]any{"seq": 1})

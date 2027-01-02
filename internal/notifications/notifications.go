@@ -8,6 +8,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -172,6 +173,9 @@ func (s *Service) Notify(ctx context.Context, q *store.Queries, userID int64, ki
 	if q == nil {
 		q = store.New(s.pool)
 	}
+	// A subject can quote another server's answer: what Postgres refuses in
+	// a text is left out, so the person is told all the same.
+	subject = strings.ReplaceAll(strings.ToValidUTF8(subject, ""), "\x00", "")
 	row, err := q.CreateNotification(ctx, store.CreateNotificationParams{UserID: userID, Kind: kind, Subject: subject, Link: link})
 	if err != nil {
 		return nil, err

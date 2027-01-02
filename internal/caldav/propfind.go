@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"hearth/internal/fault"
 	"hearth/internal/pim"
 )
 
@@ -20,11 +21,50 @@ type propRequest struct {
 	addrData *node
 }
 
-func readProps(n *node) propRequest {
+// What one request may name. Every property asked for is answered for
+// every resource, by its name when there is none, so a list without an
+// end would make an answer without one. Clients ask for some tens, in
+// well under 2 KB. The same bound as internal/webdav's.
+const (
+	maxProps     = 200
+	maxPropNames = 16 << 10 // bytes of names and namespaces
+)
+
+var errManyProps = fault.New(400, "too_many_properties", "Too many properties in one request")
+
+// boundProps refuses more property names than one request may hold.
+func boundProps(names []name) error {
+	size := 0
+	for _, n := range names {
+		size += len(n.ns) + len(n.local)
+	}
+	if len(names) > maxProps || size > maxPropNames {
+		return errManyProps
+	}
+	return nil
+}
+
+// maxTests bounds what one search may test: the elements of its filter, or
+// its words. Each is tried on every stored item (every person), and address
+// books and calendars ask with some tens.
+const maxTests = 200
+
+var errManyTests = fault.New(400, "too_many_tests", "Too many conditions in one search")
+
+// boundTests refuses more tests than one search may hold.
+func boundTests(n int) error {
+	if n > maxTests {
+		return errManyTests
+	}
+	return nil
+}
+
+// readProps reads what is asked for; a property named again counts once.
+func readProps(n *node) (propRequest, error) {
 	var pr propRequest
 	if n == nil {
 		pr.all = true
-		return pr
+		return pr, nil
 	}
 	if n.child(nsDAV, "allprop") != nil {
 		pr.all = true
@@ -33,7 +73,12 @@ func readProps(n *node) propRequest {
 		pr.names = true
 	}
 	if p := n.child(nsDAV, "prop"); p != nil {
+		asked := map[name]bool{}
 		for _, c := range p.children {
+			if asked[c.name] {
+				continue
+			}
+			asked[c.name] = true
 			pr.props = append(pr.props, c.name)
 			switch c.name {
 			case pCalData:
@@ -46,7 +91,7 @@ func readProps(n *node) propRequest {
 	if !pr.all && !pr.names && len(pr.props) == 0 {
 		pr.all = true
 	}
-	return pr
+	return pr, boundProps(pr.props)
 }
 
 // wanted is the list of names for one target.
@@ -69,7 +114,10 @@ func (h *Handler) propfind(req *request) error {
 	if body != nil && body.name != (name{nsDAV, "propfind"}) {
 		return errBadXML
 	}
-	pr := readProps(body)
+	pr, err := readProps(body)
+	if err != nil {
+		return err
+	}
 	depth := req.r.Header.Get("Depth")
 	if depth == "" {
 		depth = "infinity"

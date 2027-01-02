@@ -125,6 +125,30 @@ func TestRetentionPolicy(t *testing.T) {
 	}
 }
 
+// TestRetentionUndoneDuringTheRound: a deletion an admin undoes while the
+// round removes the accounts before it is not finished.
+func TestRetentionUndoneDuringTheRound(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	first, second := e.user("first", false, "user"), e.user("second", false, "user")
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE users SET disabled_at = now(), deleted_at = now() - interval '31 days' WHERE id = ANY($1)`,
+		[]int64{first.ID, second.ID}); err != nil {
+		t.Fatal(err)
+	}
+	e.app.Users.OnDelete(func(ctx context.Context, id int64) error {
+		if id == first.ID {
+			return e.app.Users.SetDisabled(ctx, audit.Actor{Name: "test"}, second.ID, false)
+		}
+		return nil
+	})
+	if n, err := e.app.Users.FinishDeletions(ctx); err != nil || n != 1 {
+		t.Fatalf("finished %d deletions (%v), want 1", n, err)
+	}
+	if u, err := e.app.Users.Get(ctx, second.ID); err != nil || u.Disabled {
+		t.Fatalf("the account whose deletion was undone: %+v %v", u, err)
+	}
+}
+
 // TestRetentionKeepsDeletedAccount: deleting someone whose deleted files a
 // policy keeps disables the account and keeps everything until the kept
 // days pass (docs/todo.md: the deletion emptied the trash at once);

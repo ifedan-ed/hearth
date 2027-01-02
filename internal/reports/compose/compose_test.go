@@ -180,3 +180,36 @@ func TestAStoppedRunCarriesOn(t *testing.T) {
 		t.Errorf("%d calls to carry on", got)
 	}
 }
+
+// A figure the model answers with null, or with no object, is a problem
+// sent back to it like any other.
+func TestAFigureThatIsNoObjectIsRefused(t *testing.T) {
+	r := &run{job: Job{Art: &fakeArt{}}}
+	for _, raw := range []string{"null", " null ", `"bar"`, "[]"} {
+		if _, err := r.figure(context.Background(), 1, []byte(raw), "Honey by year"); err == nil || !strings.Contains(err.Error(), "must be an object") {
+			t.Errorf("figure %s: %v", raw, err)
+		}
+	}
+	_, problems := r.judge(context.Background(), `{"heading":"Honey","blocks":[{"kind":"figure","caption":"Honey by year","figure":null}]}`, 1, prompt.Line{Figure: "bar"})
+	if len(problems) == 0 {
+		t.Error("a section whose figure is null passed")
+	}
+}
+
+// A run stopped while its outline was being written asks for the whole
+// outline again; the lines it had do not stand beside the new ones.
+func TestAStoppedOutlineStartsAgain(t *testing.T) {
+	_, client := standin(t)
+	first, err := Run(context.Background(), client, job("bees", 3), State{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := State{Status: StatusOutline, Title: first.Title, Outline: first.Outline[:1], Sections: first.Sections[:1]}
+	st, err := Run(context.Background(), client, job("bees", 3), stopped, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Outline) != len(first.Outline) || len(st.Sections) != len(first.Sections) {
+		t.Errorf("%d sections after the stop, want %d", len(st.Sections), len(first.Sections))
+	}
+}

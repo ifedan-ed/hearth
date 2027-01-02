@@ -237,6 +237,14 @@ reopen() { check reopen; }
 back() { # Going back to the previous version, on the database as it is
   cd /srv/hearth; sed -i "s/^HEARTH_TAG=.*/HEARTH_TAG=$TAG/" .env; docker compose up -d --wait hearth; ready
 }
+back_dump() { # upgrades.md, with the dump the update made: the newer version's tables are gone
+  cd /srv/hearth; docker compose stop hearth
+  local dump b; dump=$(ls -t hearth-*.dump | head -1)
+  b=$(block upgrades.md "Going back to the previous version" 0 | sed "s/hearth-<date>.dump/$dump/"); echo "$b"; limited "$b"
+  docker compose up -d --wait hearth; ready
+  does upgrades.md "Going back to the previous version" 1
+  cp "$here/minutes-first" "$here/minutes" # the later documents came after the dump
+}
 mail() {
   cd /srv/hearth
   does mail-server.md "Making the private channel" 0
@@ -463,6 +471,10 @@ if [ -n "$NEXT" ]; then
   part "After going back" after
   part "The first document after going back" reopen
   part "Calls after going back" calls_use
+  part "Back to $TAG with the dump" back_dump
+  part "After going back with the dump" after
+  part "The update to $NEXT again" update
+  part "After the second update" after
 else
   case ${PARTS:-all} in all | recording)
     part "Recording, installed" recorder

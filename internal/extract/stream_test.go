@@ -35,7 +35,7 @@ func (f *pagedFake) PageAlone(context.Context, Source, int) ([]byte, int, error)
 type nowhere struct{}
 
 func (nowhere) Open(context.Context) (io.ReadSeekCloser, error) { return nil, errors.New("not opened") }
-func (nowhere) Size() int64                                    { return 0 }
+func (nowhere) Size() int64                                     { return 0 }
 
 // TestReadPDF: pages come as Read gives them (a page line before each
 // page with words, none for a one-page file); a long read is cut into

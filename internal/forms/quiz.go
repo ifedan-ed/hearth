@@ -66,7 +66,7 @@ func (kept *Question) checkKey(correct []string, points int, name string) error 
 				return bad("form_key", name+": a right answer is at most 1,000 characters")
 			}
 		case KindNumber:
-			if _, err := strconv.ParseFloat(c, 64); err != nil || len(out) > 0 {
+			if _, err := readNum(c); err != nil || len(out) > 0 {
 				return bad("form_key", name+": the right answer is one number")
 			}
 		}
@@ -112,7 +112,7 @@ func (q *Question) right(v Value) bool {
 			}
 		}
 	case KindNumber:
-		want, err := strconv.ParseFloat(q.Correct[0], 64)
+		want, err := readNum(q.Correct[0])
 		return err == nil && v.Num != nil && *v.Num == want
 	}
 	return false
@@ -268,8 +268,7 @@ func quizSummary(ctx context.Context, q *store.Queries, table int64, body Body, 
 		if err := json.Unmarshal(r.Data, &data); err != nil {
 			continue
 		}
-		ans, _ := body.fromRow(data, keys)
-		sc := body.Score(ans)
+		sc := body.Score(withFiles(body.fromRow(data, keys)))
 		for id, ok := range sc.Right {
 			if ok {
 				right[id]++
@@ -346,7 +345,6 @@ func (s *Service) scoreOf(ctx context.Context, e entry, receipt string) (sc *Sco
 	if err != nil {
 		return nil, false, err
 	}
-	ans, _ := e.body.fromRow(data, keysOf(have))
-	score := e.body.Score(ans)
+	score := e.body.Score(withFiles(e.body.fromRow(data, keysOf(have))))
 	return &score, false, nil
 }

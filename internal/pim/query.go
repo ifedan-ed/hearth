@@ -60,6 +60,33 @@ func OccurrencesOf(data string, zone *time.Location, from, to time.Time) ([]Occu
 	return o.Occurrences(from, to, 0), nil
 }
 
+// OverridesIn are the changed occurrences of cal, its own components,
+// that matter in [from, to) (RFC 4791 9.6.6): the ones that take place in
+// it, and the ones whose original time is in it (moved away from there,
+// or cancelled).
+func OverridesIn(cal *ical.Calendar, zone *time.Location, from, to time.Time) (map[*ical.Component]bool, error) {
+	o, err := readObject(cal, zone)
+	if err != nil {
+		return nil, err
+	}
+	in := map[*ical.Component]bool{}
+	for _, oc := range o.Occurrences(from, to, 0) {
+		in[oc.Component] = true
+	}
+	var length time.Duration
+	if o.master != nil {
+		if s, e, ok, err := o.z.span(o.master); err == nil && ok {
+			length = e.Time.Sub(s.Time)
+		}
+	}
+	for _, c := range o.overrides {
+		if at, ok := o.slot(c); ok && at.Time.Before(to) && (!at.Time.Before(from) || at.Time.Add(length).After(from)) {
+			in[c] = true
+		}
+	}
+	return in, nil
+}
+
 // Busy is one busy period for free/busy.
 type Busy struct {
 	Start time.Time `json:"start"`
@@ -77,10 +104,14 @@ func (s *Service) FreeBusy(ctx context.Context, owner User, from, to time.Time) 
 	if err != nil {
 		return nil, err
 	}
+	zone, err := s.zoneOf(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
 	var colls []Collection
 	for _, r := range own {
 		if r.Kind == KindCalendar {
-			colls = append(colls, s.view(r, owner.Username, AccessOwner))
+			colls = append(colls, s.view(r, owner.Username, AccessOwner, zone))
 		}
 	}
 	return s.busyIn(ctx, owner, colls, from, to, "")

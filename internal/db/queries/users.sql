@@ -114,6 +114,13 @@ UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1;
 UPDATE users SET disabled_at = CASE WHEN sqlc.arg(disabled)::boolean THEN now() END, disabled_by = NULL,
     deleted_at = CASE WHEN sqlc.arg(disabled)::boolean THEN deleted_at END, updated_at = now() WHERE id = $1;
 
+-- name: SwitchedOffIdle :one
+-- Whether Hearth itself disabled the account last (the daily round of idle
+-- guests, recorded under no name), not an admin.
+SELECT coalesce((SELECT actor_id IS NULL AND actor_name = '' FROM audit_log
+    WHERE action = 'admin.user_disabled' AND target_type = 'user' AND target_id = sqlc.arg(id)::bigint::text
+    ORDER BY at DESC, id DESC LIMIT 1), false)::boolean;
+
 -- name: MarkUserDeleted :one
 -- An account deleted under a retention policy (users.Delete): disabled by
 -- the admin's word and marked, the first deletion's time kept.

@@ -67,11 +67,13 @@ import (
 // the editor's co-editing state is not older than the file (one), and
 // writes tags and anchors (one statement, with their replacing); listing
 // reads the pages other sections file here by their also-in (one).
+// Since 2026-12-25 Files also asks for the virus scan's findings with a
+// look-up by id (FindingsOf): one more to open and to search, two to save.
 const (
-	openStatements   = 9
-	saveStatements   = 37
+	openStatements   = 10
+	saveStatements   = 39
 	listStatements   = 10
-	searchStatements = 3
+	searchStatements = 4
 )
 
 // The known misses of 2026-11-25 (load 45 to 100 on the build server),
@@ -310,7 +312,7 @@ func TestNotesBudgets(t *testing.T) {
 		got, want int64
 	}{{"opening a page", stOpen, openStatements}, {"saving a page", stSave, saveStatements}, {"listing a section", stList, listStatements}, {"searching", stSearch, searchStatements}} {
 		if c.got > c.want {
-			t.Errorf("%s runs %d statements, more than the %d of 2026-11-25 (a decision for docs/performance.md, not a drift)", c.what, c.got, c.want)
+			t.Errorf("%s runs %d statements, more than the %d of 2027-01-02 (a decision for docs/performance.md, not a drift)", c.what, c.got, c.want)
 		}
 	}
 

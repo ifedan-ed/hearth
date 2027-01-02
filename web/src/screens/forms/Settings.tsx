@@ -12,7 +12,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
 import { PermissionsDialog } from '../../ui/perms'
 import { Icon } from '../../ui/icons'
-import { ask, Button, Copy, ErrorText, Field, Switch, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Button, ErrorText, Field, Switch, useAction } from '../../ui/ui'
 import { fapi, type Settings } from './fapi'
 import { noConnection, passing } from './useDraft'
 import type { FormProps } from './Forms'
@@ -22,12 +23,13 @@ const qrHref = (id: number, format: 'svg' | 'png', download = false) =>
   `/api/v1/forms/${id}/qr?format=${format}${download ? '&download=true' : ''}`
 
 // local is an instant as a datetime-local field shows it, in the
-// browser's zone; iso is the other way.
-function local(iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+// browser's zone; iso is the other way. The year always has four digits:
+// one being typed passes through 0002, which the field shows only so.
+const local = (v?: string) => {
+  if (!v) return ''
+  const d = new Date(v)
+  const p = (n: number, to = 2) => String(n).padStart(to, '0')
+  return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 const iso = (v: string) => (v ? new Date(v).toISOString() : undefined)
 
@@ -203,7 +205,7 @@ export default function FormSettings({ form, onStatus, putSettings, flusher, wai
       )}
       <PermissionsDialog open={people} onClose={() => setPeople(false)} title={form.title} roles={{ read: 'Can answer' }}
         load={async () => ({ inherits: false, grants: await fapi.people(form.id) })}
-        save={async (_, grants) => ({ inherits: false, grants: await fapi.setPeople(form.id, grants) })} />
+        save={async (_, grants, before) => ({ inherits: false, grants: await fapi.setPeople(form.id, grants, before) })} />
     </div>
   )
 }

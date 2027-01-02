@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -182,9 +183,67 @@ func TestCut(t *testing.T) {
 	if !r.Cut || r.Removed != maxShown+50 {
 		t.Fatalf("cut %v removed %d", r.Cut, r.Removed)
 	}
+	// One run longer than what is shown: its first lines are there.
+	if len(r.Hunks) != 1 || len(r.Hunks[0].Lines) != maxShown || r.Hunks[0].Lines[0].Text != "old 0" {
+		t.Fatalf("%d hunks shown", len(r.Hunks))
+	}
+}
+
+// TestLongLine: words are not marked in a very long line (data on one
+// line); it shows removed and added, whole.
+func TestLongLine(t *testing.T) {
+	a := strings.Repeat(`{"n":1},`, maxWordLine/8+1)
+	r := compare(t, "data.json", []byte(a+"1"), []byte(a+"2"))
+	if r.Added != 1 || r.Removed != 1 || r.Changed != 0 || r.Hunks[0].Lines[1].Text != a+"2" {
+		t.Fatalf("added %d removed %d changed %d", r.Added, r.Removed, r.Changed)
+	}
+}
+
+// TestWordRoom: each pair of lines marked uses up the comparison's room,
+// and with none left a pair is not marked.
+func TestWordRoom(t *testing.T) {
+	room := 10
+	parts, ok := words("one two three", "one two four", &room)
+	if !ok || len(parts) != 3 || parts[0] != (DiffPart{Kind: "same", Text: "one two "}) || parts[2].Text != "four" {
+		t.Fatalf("parts %+v", parts)
+	}
+	if _, ok := words("one two three", "one two four", &room); ok || room > 0 {
+		t.Fatalf("marked with no room left (%d)", room)
+	}
+}
+
+// TestStopsWithTheRequest: a comparison nobody waits for any more ends.
+func TestStopsWithTheRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := New(extract.New(nil)).Compare(ctx, "a.txt", "", []byte("one\n"), []byte("two\n")); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
 }
 
 // TestUnsupported: a picture has nothing to compare.
+// A file of very many short lines is refused on either side, however small
+// it is in bytes; one at the limit is compared.
+func TestTooManyLines(t *testing.T) {
+	c := New(extract.New(nil))
+	for _, end := range []string{"\n", "\r\n", "\r"} {
+		full := []byte(strings.Repeat(end, maxLines))
+		over := append(bytes.Clone(full), end...)
+		for _, sides := range [][2][]byte{{over, []byte("a")}, {[]byte("a"), over}} {
+			if _, err := c.Compare(context.Background(), "a.txt", "text/plain", sides[0], sides[1]); !errors.Is(err, ErrTooLarge) {
+				t.Errorf("%q: %v, want too large", end, err)
+			}
+		}
+		if _, err := c.Compare(context.Background(), "a.txt", "text/plain", full, full); err != nil {
+			t.Errorf("%q at the limit: %v", end, err)
+		}
+	}
+	over := docx(t, slices.Repeat([]string{"a"}, maxLines+1)...)
+	if _, err := c.Compare(context.Background(), "a.docx", "", over, docx(t, "a")); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a document: %v, want too large", err)
+	}
+}
+
 func TestUnsupported(t *testing.T) {
 	if _, err := New(extract.New(nil)).Compare(context.Background(), "a.png", "image/png", nil, nil); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("err %v", err)

@@ -185,6 +185,11 @@ func (s *Source) feedPage(ctx context.Context, key string) (more bool, err error
 		}
 		return index.Later
 	}
+	// Read before the page: every change up to it is in the page's reach.
+	head, err := s.q.GetHead(ctx, key)
+	if err != nil && !db.NotFound(err) {
+		return false, err
+	}
 	rows, err := s.q.IndexFeedEntries(ctx, store.IndexFeedEntriesParams{StorageKey: key, Seq: cur.Seq, LastID: cur.LastID, Lim: feedPage})
 	if err != nil {
 		return false, err
@@ -215,12 +220,17 @@ func (s *Source) feedPage(ctx context.Context, key string) (more bool, err error
 			return false, err
 		}
 	}
+	more = len(rows) == feedPage
+	if !more && head.Seq > seq {
+		// The last changes left no entry here: something was trashed,
+		// deleted or moved away.
+		seq, last = head.Seq, 0
+	}
 	if seq > cur.Seq {
 		if err := s.departed(ctx, key, max(cur.Seq, 0), seq); err != nil {
 			return false, err
 		}
 	}
-	more = len(rows) == feedPage
 	return more, s.q.SetIndexFeed(ctx, store.SetIndexFeedParams{StorageKey: key, Seq: seq, LastID: last, CaughtUp: !more})
 }
 
@@ -403,7 +413,10 @@ func (s *Source) Load(ctx context.Context, _, ref string) (index.Loaded, error) 
 	if len(chain) > 1 {
 		dirs = chain[1:]
 	}
-	owner, ownerID := s.owner(ctx, e.StorageKey)
+	owner, ownerID, err := s.owner(ctx, e.StorageKey)
+	if err != nil {
+		return index.Loaded{}, err
+	}
 	if ownerID != 0 {
 		out, err := s.q.IndexIsExcluded(ctx, store.IndexIsExcludedParams{UserID: ownerID, Chain: chain})
 		if err != nil {
@@ -437,20 +450,17 @@ func (s *Source) Load(ctx context.Context, _, ref string) (index.Loaded, error) 
 
 // owner is whose a storage is, for the person filter: a home's owner by
 // user name (and id); nobody for team folders and libraries.
-func (s *Source) owner(ctx context.Context, key string) (string, int64) {
+func (s *Source) owner(ctx context.Context, key string) (string, int64, error) {
 	rest, ok := strings.CutPrefix(key, "home:")
 	if !ok {
-		return "", 0
+		return "", 0, nil
 	}
 	id, err := strconv.ParseInt(rest, 10, 64)
 	if err != nil {
-		return "", 0
+		return "", 0, err
 	}
 	u, err := s.q.GetUser(ctx, id)
-	if err != nil {
-		return "", 0
-	}
-	return u.Username, id
+	return u.Username, id, err
 }
 
 // Areas implements index.Source: the person's mounts, as files sees them
@@ -500,10 +510,12 @@ func (s *Source) Within(ctx context.Context, v index.Viewer, folder string) (ind
 }
 
 // Check implements index.Source: files.ByIDs as the person (their mount
-// table now), keeping only files they may open now.
+// table now), keeping only files they may open now. A Notes page opens in
+// Notes, as what Notes itself finds does.
 func (s *Source) Check(ctx context.Context, v index.Viewer, docs []index.Candidate) (map[int64]index.Shown, error) {
 	ids := make([]int64, 0, len(docs))
 	byEntry := map[int64]int64{}
+	notes := []int64{}
 	for _, d := range docs {
 		id, err := strconv.ParseInt(d.Ref, 10, 64)
 		if err != nil {
@@ -511,17 +523,34 @@ func (s *Source) Check(ctx context.Context, v index.Viewer, docs []index.Candida
 		}
 		ids = append(ids, id)
 		byEntry[id] = d.ID
+		if d.Kind == KindNote {
+			notes = append(notes, id)
+		}
 	}
 	nodes, err := s.files.ByIDs(ctx, v.Files, ids)
 	if err != nil {
 		return nil, err
+	}
+	links := map[int64]string{}
+	if len(notes) > 0 {
+		pages, err := s.q.NotePagesByFiles(ctx, notes)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range pages {
+			links[p.FileID] = "/notes/p/" + p.ID
+		}
 	}
 	out := make(map[int64]index.Shown, len(nodes))
 	for _, n := range nodes {
 		if n.IsDir {
 			continue
 		}
-		out[byEntry[n.ID]] = index.Shown{Title: n.Name, Path: n.Path, Link: files.WebLink(n.Path), Owner: n.Owner, Date: n.MTime,
+		link := links[n.ID]
+		if link == "" {
+			link = files.WebLink(n.Path)
+		}
+		out[byEntry[n.ID]] = index.Shown{Title: n.Name, Path: n.Path, Link: link, Owner: n.Owner, Date: n.MTime,
 			Size: n.Size, Mime: n.Mime, Shared: n.NotInMyFiles}
 	}
 	return out, nil

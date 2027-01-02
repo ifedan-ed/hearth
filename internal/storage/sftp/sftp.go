@@ -51,7 +51,8 @@ type Config struct {
 	// Root is the folder on the server that the mount shows; relative to
 	// the login folder unless it starts with "/".
 	Root string
-	// Timeout for dialling (10 s when 0).
+	// Timeout for dialling (10 s when 0); signing in may take three times
+	// as long, and a server silent for some minutes more is let go (alive).
 	Timeout time.Duration
 	// Dialer, when set, makes the connection (a person's own mount or
 	// backup target: external.OwnDialer, the open internet only).
@@ -158,6 +159,11 @@ func (o *ops) client(ctx context.Context) (*sftp.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sftp: %w", err)
 	}
+	// Everyone who uses this storage waits for this connection: signing in
+	// ends after a time, and with the request that asked.
+	_ = conn.SetDeadline(time.Now().Add(3 * o.cfg.Timeout))
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 	sc, chans, reqs, err := ssh.NewClientConn(conn, addr, cc)
 	if err != nil {
 		conn.Close()
@@ -169,10 +175,29 @@ func (o *ops) client(ctx context.Context) (*sftp.Client, error) {
 	o.c, err = sftp.NewClient(o.ssh, sftp.UseConcurrentReads(true), sftp.UseConcurrentWrites(true))
 	if err != nil {
 		o.ssh.Close()
-		o.ssh = nil
+		o.c, o.ssh = nil, nil
 		return nil, fmt.Errorf("sftp: %w", err)
 	}
+	_ = conn.SetDeadline(time.Time{})
+	go alive(o.ssh, o.cfg.Timeout)
 	return o.c, nil
+}
+
+// alive asks the server now and then whether it is there, and closes the
+// connection when no answer comes: what waits on it ends, and the next
+// request dials again. The connection is shared, so a request that ends
+// does not close it. The wait is long, for the question stands in line
+// behind an upload on a slow line.
+func alive(c *ssh.Client, unit time.Duration) {
+	for {
+		time.Sleep(3 * unit)
+		t := time.AfterFunc(12*unit, func() { c.Close() })
+		_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
+		t.Stop()
+		if err != nil {
+			return
+		}
+	}
 }
 
 func (o *ops) close() error {
@@ -301,6 +326,20 @@ func (o *ops) Mkdir(ctx context.Context, p string) error {
 
 func (o *ops) RemoveFile(ctx context.Context, p string) error {
 	return o.do(ctx, func(c *sftp.Client) error { return c.Remove(o.remote(p)) })
+}
+
+// RemoveLink: Stat follows links, so a link to a folder looks like one.
+func (o *ops) RemoveLink(ctx context.Context, p string) (bool, error) {
+	link := false
+	err := o.do(ctx, func(c *sftp.Client) error {
+		fi, err := c.Lstat(o.remote(p))
+		link = err == nil && fi.Mode()&fs.ModeSymlink != 0
+		return err
+	})
+	if err != nil || !link {
+		return false, err
+	}
+	return true, o.RemoveFile(ctx, p)
 }
 
 func (o *ops) RemoveDir(ctx context.Context, p string) error {

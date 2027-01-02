@@ -832,9 +832,9 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 
 // pageNumbers are the pages from to to.
 func pageNumbers(from, to int) []int {
-	out := make([]int, 0, max(to-from+1, 0))
-	for p := from; p <= to; p++ {
-		out = append(out, p)
+	out := make([]int, max(to-from+1, 0))
+	for i := range out {
+		out[i] = from + i
 	}
 	return out
 }
@@ -903,7 +903,7 @@ func (m module) indexPages(ctx context.Context, c *tool.Call, b book, from, to i
 }
 
 // readSection reads an EPUB a chapter at a time: one contents entry (from
-// its anchor to the next entry's), or one section (a file of the book),
+// its anchor to the next entry's, through as many files as that is), or one section (a file of the book),
 // in parts of pageChars when long.
 func (m module) readSection(ctx context.Context, c *tool.Call, b book) (tool.Result, error) {
 	ep, err := m.epub(ctx, c, b)
@@ -923,11 +923,11 @@ func (m module) readSection(ctx context.Context, c *tool.Call, b book) (tool.Res
 			return tool.Result{}, tool.Refuse(fmt.Sprintf("give entry, from 1 to %d (book_contents lists them)", len(ep.es)))
 		}
 		e := ep.es[en-1]
-		st, err := ep.text(ctx, c, e.Section)
+		whole, err := ep.chapter(ctx, c, e)
 		if err != nil {
 			return tool.Result{}, err
 		}
-		text, where, note = []rune(span(ep.es, st, e)), e.Title, "entry "+strconv.Itoa(en)
+		text, where, note = []rune(whole), e.Title, "entry "+strconv.Itoa(en)
 		cite = func() (int, error) { return m.entrySource(ctx, c, b, e) }
 	case sectionNo >= 1 && sectionNo <= len(ep.o.Chapters):
 		st, err := ep.text(ctx, c, sectionNo-1)

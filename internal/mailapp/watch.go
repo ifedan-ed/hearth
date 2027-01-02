@@ -566,10 +566,13 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		case err != nil:
 			return err
 		default:
+			var n, u struct{ List []jmap.Email }
+			// Not read: the place stays, and the next check reads them.
+			if err := r.Get("n", &n); err != nil {
+				return err
+			}
 			st.more = ch.HasMoreChanges && ch.NewState != st.mark.state
 			st.mark.state = ch.NewState
-			var n, u struct{ List []jmap.Email }
-			_ = r.Get("n", &n)
 			created = n.List
 			// A server that cannot answer this leaves Other contacts to
 			// the mail created in Sent; nothing else depends on it.

@@ -48,6 +48,21 @@ func roundTripSet() []Entry {
 	}
 }
 
+// TestSeasonDate: some tools write a season as a month of 13 to 24. Every
+// format still writes such a record, and BibTeX gives its year.
+func TestSeasonDate(t *testing.T) {
+	res, err := Read(CSLJSON, strings.NewReader(`[{"id":"a","type":"book","title":"T","issued":{"date-parts":[[2019,21]]}}]`), Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range writable {
+		var b bytes.Buffer
+		if err := Write(f, &b, res.Entries); err != nil || !strings.Contains(b.String(), "2019") || f != CSLJSON && strings.Contains(b.String(), "2019-21") {
+			t.Errorf("%s: %v\n%s", f, err, b.String())
+		}
+	}
+}
+
 // lossyTypes are the CSL types each format writes as its generic type.
 var lossyTypes = map[Format]map[string]bool{
 	RIS:        {"article": true},

@@ -278,6 +278,195 @@ func TestCopilotPIMActions(t *testing.T) {
 	}
 }
 
+// TestCopilotDraftsSwitchedOff: a reply waiting to be drafted when the
+// Copilot is switched off is let go, not tried again as a failure.
+func TestCopilotDraftsSwitchedOff(t *testing.T) {
+	e := newCopilotEnv(t)
+	ctx := context.Background()
+	_, id := e.person("alice")
+	on := true
+	if _, err := e.app.Copilot.SetPersonal(ctx, id, copilot.CopilotChange{DraftReplies: &on}); err != nil {
+		t.Fatal(err)
+	}
+	job, _ := json.Marshal(map[string]any{"user": id, "account": 1, "email": "m1"})
+	if err := e.app.Copilot.DraftReply(ctx, job); err == nil {
+		t.Fatal("a reply drafted to mail that is not there")
+	}
+	if err := e.app.Copilot.SetAppOn(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Copilot.DraftReply(ctx, job); err != nil {
+		t.Fatalf("with the Copilot off: %v", err)
+	}
+}
+
+// TestCopilotMeetingsByMailbox: a person who organizes and is invited by
+// their own mailbox's address, not their account's, changes, cancels and
+// answers as themselves. A meeting cancelled on a calendar shared with
+// another person is its owner's: the card says who is told.
+func TestCopilotMeetingsByMailbox(t *testing.T) {
+	e := newCopilotEnv(t)
+	ctx := context.Background()
+	al, alID := e.person("alice")
+	_, boID := e.person("bob")
+	ca, caID := e.person("carol")
+	for id, mail := range map[int64]string{alID: "alice@example.test", boID: "bob@example.test", caID: "carol@example.test"} {
+		if _, err := e.app.Users.UpdateProfile(ctx, id, "", mail); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.app.Pool.Exec(ctx, `INSERT INTO mail_accounts (user_id, kind, auth, server, username, secret, native)
+		VALUES ($1, 'jmap', 'password', 'https://mail.test', 'alice@box.test', '\x00', true)`, alID); err != nil {
+		t.Fatal(err)
+	}
+	must(t, al.do("PUT", "/api/v1/me/timezone", map[string]string{"timeZone": "America/New_York"}), 200)
+	apu, _ := e.app.PIM.UserByID(ctx, alID)
+	bpu, _ := e.app.PIM.UserByID(ctx, boID)
+	cal, err := e.app.PIM.DefaultCalendar(ctx, apu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bcal, err := e.app.PIM.DefaultCalendar(ctx, bpu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02")
+	meeting := func(u pim.User, c pim.Collection, title, guest string) pim.Event {
+		t.Helper()
+		ev, err := e.app.PIM.CreateEvent(ctx, u, c, pim.Event{Title: title, Start: day + "T15:00:00", End: day + "T16:00:00", TimeZone: "UTC",
+			Attendees: []pim.Attendee{{Email: guest}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	}
+	ev := meeting(apu, cal, "Budget", "bob@example.test")
+	if ev.Organizer == nil || ev.Organizer.Email != "alice@box.test" {
+		t.Fatalf("organized as %+v", ev.Organizer)
+	}
+	ids := map[string]any{"calendar": cal.ID, "uri": ev.URI}
+	chat := al.ask(0, call("load_tools", map[string]any{"groups": []string{"pim_actions"}})).chat()
+	mv := proposal(t, al.ask(chat, call("change_event", map[string]any{"calendar": cal.ID, "uri": ev.URI, "title": "Budget, final"})))
+	if got := decided(t, al.decide(chat, mv, true)); got.State != "done" {
+		t.Fatalf("her own meeting not changed: %+v", got)
+	}
+	in := proposal(t, al.ask(chat, call("invite_people", map[string]any{"calendar": cal.ID, "uri": ev.URI, "people": []string{"alice@box.test", "carol@example.test"}})))
+	if field(in, "Organizer") != "you (alice@box.test)" || strings.Contains(field(in, "Invited now"), "alice") {
+		t.Fatalf("invite proposal %+v", in.Fields)
+	}
+	cn := proposal(t, al.ask(chat, call("cancel_event", ids)))
+	if !strings.Contains(field(cn, "Told it is cancelled"), "bob@example.test: in Hearth") || field(cn, "Your invitation") != "" {
+		t.Fatalf("cancel proposal %+v", cn.Fields)
+	}
+
+	// Invited by the mailbox's address, she answers.
+	meeting(bpu, bcal, "Review", "alice@box.test")
+	var copyOf pim.View
+	eventually(t, "the invitation in alice's calendar", 10*time.Second, func() bool {
+		vs, _ := e.app.PIM.Views(ctx, apu, []pim.Collection{cal}, time.Now(), time.Now().AddDate(0, 0, 4))
+		for _, v := range vs {
+			if v.Title == "Review" {
+				copyOf = v
+				return true
+			}
+		}
+		return false
+	})
+	ans := proposal(t, al.ask(chat, call("answer_invitation", map[string]any{"calendar": copyOf.CalendarID, "uri": copyOf.URI, "answer": "accepted"})))
+	if got := decided(t, al.decide(chat, ans, true)); got.State != "done" {
+		t.Fatalf("not answered: %+v", got)
+	}
+
+	// Carol may write in Alice's calendar: what she cancels there is
+	// Alice's meeting, for all its guests.
+	if _, err := e.app.PIM.ShareWith(ctx, apu, cal.ID, "user", caID, true); err != nil {
+		t.Fatal(err)
+	}
+	cchat := ca.ask(0, call("load_tools", map[string]any{"groups": []string{"pim_actions"}})).chat()
+	cn = proposal(t, ca.ask(cchat, call("cancel_event", ids)))
+	if !strings.Contains(field(cn, "Told it is cancelled"), "bob@example.test: in Hearth") || field(cn, "Your invitation") != "" {
+		t.Fatalf("carol's cancel proposal %+v", cn.Fields)
+	}
+
+	// A task's due time is told in the person's zone.
+	lists, _ := e.app.PIM.TaskLists(ctx, apu)
+	title, due := "File the return", "2027-03-02T03:00:00Z"
+	if _, err := e.app.PIM.CreateTask(ctx, apu, lists[0], pim.TaskEdit{Summary: &title, Due: &due}); err != nil {
+		t.Fatal(err)
+	}
+	al.ask(chat, call("list_tasks", map[string]any{}))
+	if got := e.toolResults(chat); !strings.Contains(got, "due Mon 1 Mar 2027, 22:00") {
+		t.Fatalf("the task's due time: %s", got)
+	}
+}
+
+// TestCopilotAllDayEvents: an event added for a day or for several is
+// saved as all-day once confirmed, its last day included; one with a time
+// is saved at that time; an all-day event moved keeps all its days, also
+// where the clocks change in them.
+func TestCopilotAllDayEvents(t *testing.T) {
+	e := newCopilotEnv(t)
+	ctx := context.Background()
+	al, alID := e.person("alice")
+	must(t, al.do("PUT", "/api/v1/me/timezone", map[string]string{"timeZone": "America/New_York"}), 200)
+	apu, _ := e.app.PIM.UserByID(ctx, alID)
+	cal, err := e.app.PIM.DefaultCalendar(ctx, apu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// named is the calendar's event of this title, wherever in the year
+	// it is.
+	named := func(title string) pim.Event {
+		t.Helper()
+		vs, err := e.app.PIM.Views(ctx, apu, []pim.Collection{cal}, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range vs {
+			if v.Title != title {
+				continue
+			}
+			got, err := e.app.PIM.GetEvent(ctx, apu, cal, v.URI, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		t.Fatalf("no event %q", title)
+		return pim.Event{}
+	}
+	chat := al.ask(0, "hello").chat()
+	for _, c := range []struct {
+		title, start, end  string
+		wantStart, wantEnd string
+		allDay             bool
+	}{
+		{"Holiday", "2027-11-30", "", "2027-11-30", "2027-12-01", true},
+		{"Conference", "2027-10-04", "2027-10-06", "2027-10-04", "2027-10-07", true},
+		{"Dentist", "2027-11-30T14:00", "", "2027-11-30T14:00:00", "2027-11-30T15:00:00", false},
+	} {
+		args := map[string]any{"title": c.title, "start": c.start}
+		if c.end != "" {
+			args["end"] = c.end
+		}
+		if got := decided(t, al.decide(chat, proposal(t, al.ask(chat, call("create_event", args))), true)); got.State != "done" {
+			t.Fatalf("%s: %+v", c.title, got)
+		}
+		if g := named(c.title); g.AllDay != c.allDay || g.Start != c.wantStart || g.End != c.wantEnd {
+			t.Errorf("%s saved as %+v", c.title, g)
+		}
+	}
+
+	// The clocks go back on 7 November 2027, inside the days moved to.
+	mv := proposal(t, al.ask(chat, call("change_event", map[string]any{"calendar": cal.ID, "uri": named("Conference").URI, "start": "2027-11-06"})))
+	if got := decided(t, al.decide(chat, mv, true)); got.State != "done" {
+		t.Fatalf("move: %+v", got)
+	}
+	if g := named("Conference"); !g.AllDay || g.Start != "2027-11-06" || g.End != "2027-11-09" {
+		t.Errorf("moved to %+v", g)
+	}
+}
+
 // TestCopilotNotesActions: a new page in a notebook's section and text
 // added to a page, each after the yes (the card shows the text as it is
 // written; an addition over a change made meanwhile refused); a page

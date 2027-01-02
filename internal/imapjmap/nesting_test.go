@@ -21,10 +21,7 @@ func nestedMail(levels int) []byte {
 // level costs memory, and a small message had thousands.
 func TestNestedParts(t *testing.T) {
 	depth := func(levels int) int {
-		m, err := parseMessage(nestedMail(levels))
-		if err != nil {
-			t.Fatal(err)
-		}
+		m := parseMessage(nestedMail(levels))
 		n := 0
 		for p := m.root; len(p.sub) > 0; p = p.sub[0] {
 			n++

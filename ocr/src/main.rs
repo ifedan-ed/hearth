@@ -318,7 +318,27 @@ fn decode(path: &Path) -> Result<image::RgbImage> {
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_DECODE_BYTES);
     reader.limits(limits);
-    Ok(reader.decode().context("the picture cannot be read")?.into_rgb8())
+    Ok(on_ground(reader.decode().context("the picture cannot be read")?))
+}
+
+/// The picture without its transparency, laid over white, or over black
+/// when what is drawn is light: clear pixels are mostly stored as black, and
+/// dark words on them would be black on black.
+fn on_ground(img: image::DynamicImage) -> image::RgbImage {
+    if !img.color().has_alpha() {
+        return img.into_rgb8();
+    }
+    let rgba = img.into_rgba8();
+    // The brightness of what is drawn, each pixel counted as far as it shows.
+    let (light, shown) = rgba.pixels().fold((0u64, 0u64), |(light, shown), p| {
+        let [r, g, b, a] = p.0.map(u64::from);
+        (light + (r + g + b) * a, shown + a)
+    });
+    let ground: u32 = if light > shown * 3 * 128 { 0 } else { 255 };
+    image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let [r, g, b, a] = rgba.get_pixel(x, y).0.map(u32::from);
+        image::Rgb([r, g, b].map(|c| ((c * a + ground * (255 - a)) / 255) as u8))
+    })
 }
 
 /// The process's peak memory so far (its maximum resident set, from
@@ -347,4 +367,24 @@ fn dict(yml: &Path) -> Result<Vec<String>> {
             other => bail!("a character that is not text: {other:?}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Words on a clear ground stay apart from it, dark ones and light ones,
+    /// and a picture without transparency is left as it is.
+    #[test]
+    fn transparency_becomes_a_ground_the_words_stand_out_from() {
+        let drawn = |ink: u8| {
+            let mut img = image::RgbaImage::new(4, 1); // clear, stored as black
+            img.put_pixel(1, 0, image::Rgba([ink, ink, ink, 255]));
+            on_ground(img.into()).pixels().map(|p| p.0[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(drawn(0), [255, 0, 255, 255]);
+        assert_eq!(drawn(255), [0, 255, 0, 0]);
+        let plain = image::RgbImage::from_pixel(2, 1, image::Rgb([9, 8, 7]));
+        assert_eq!(on_ground(plain.clone().into()), plain);
+    }
 }

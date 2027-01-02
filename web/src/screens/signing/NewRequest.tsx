@@ -39,8 +39,13 @@ import { blankSigner, fieldSize, PickedField, placeAt, signerBody, signerComplet
 export default function NewRequest({ file, draft }: { file: number; draft: number }) {
   // The draft the screen opened with; the id the first save puts in the
   // address later is the screen's own and opens nothing again.
-  const [opened] = useState(draft)
-  if (opened) return <OpenDraft id={opened} />
+  // "Request signatures" in the navigation leaves it for a new one, and
+  // Back from there opens it again.
+  const [opened, setOpened] = useState(draft)
+  const [at, setAt] = useState(file)
+  if (at !== file) setAt(file)
+  if (opened !== draft && (!file || at !== file)) setOpened(draft)
+  else if (opened) return <OpenDraft id={opened} />
   if (!file) {
     return (
       <Page title="Request signatures">

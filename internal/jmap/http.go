@@ -10,11 +10,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"hearth/internal/fault"
+	"hearth/internal/scratch"
 	"hearth/internal/telemetry"
 )
 
@@ -259,7 +262,17 @@ func (c *HTTPConn) Do(ctx context.Context, request []byte) ([]byte, error) {
 	return body, nil
 }
 
-// Upload posts bytes to the upload URL.
+// MaxUpload bounds one upload to a mail server. The server has a limit of
+// its own, mostly smaller; this one is for what Hearth takes in first.
+const MaxUpload = 200 << 20
+
+// ErrUploadSize refuses an upload over MaxUpload.
+var ErrUploadSize = fault.New(http.StatusRequestEntityTooLarge, "too_large", "A file added to a mail is at most 200 MB")
+
+// Upload posts bytes to the upload URL. The body comes once and a retry
+// after 401 needs it again, so one that is not in memory already is put in
+// a temporary file first: never in memory, where a few large ones at once
+// would take all there is.
 func (c *HTTPConn) Upload(ctx context.Context, accountID, contentType string, r io.Reader) (Blob, error) {
 	s, err := c.Session(ctx)
 	if err != nil {
@@ -272,24 +285,37 @@ func (c *HTTPConn) Upload(ctx context.Context, accountID, contentType string, r 
 		contentType = "application/octet-stream"
 	}
 	target := c.resolve(strings.ReplaceAll(s.UploadURL, "{accountId}", url.PathEscape(accountID)))
-	// The body is read once; a retry after 401 needs it again, so small
-	// uploads are buffered and large ones are not retried.
-	var buf []byte
+	var body io.ReaderAt
+	var size int64
 	if br, ok := r.(*bytes.Reader); ok {
-		buf = make([]byte, br.Len())
-		_, _ = br.Read(buf)
+		body, size = br, br.Size()
 	} else {
-		buf, err = io.ReadAll(r)
+		tmp, err := os.CreateTemp("", scratch.Prefix+"mail-upload-*")
 		if err != nil {
 			return Blob{}, err
 		}
+		defer func() { tmp.Close(); os.Remove(tmp.Name()) }()
+		if size, err = io.Copy(tmp, io.LimitReader(r, MaxUpload+1)); err != nil {
+			return Blob{}, err
+		}
+		if size > MaxUpload {
+			return Blob{}, ErrUploadSize
+		}
+		body = tmp
 	}
 	resp, err := c.send(ctx, c.stream, func() (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(buf))
-		if err == nil {
-			req.Header.Set("Content-Type", contentType)
+		// A reader of its own for each try: the refused one may still be
+		// reading.
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, io.NewSectionReader(body, 0, size))
+		if err != nil {
+			return nil, err
 		}
-		return req, err
+		if req.ContentLength = size; size == 0 {
+			req.Body = http.NoBody // Else 0 would say the length is not known.
+		}
+		req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(io.NewSectionReader(body, 0, size)), nil }
+		req.Header.Set("Content-Type", contentType)
+		return req, nil
 	})
 	if err != nil {
 		return Blob{}, err

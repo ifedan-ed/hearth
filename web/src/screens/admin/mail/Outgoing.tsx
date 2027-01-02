@@ -10,7 +10,8 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
-import { Badge, Button, ErrorText, Field, Loading, PasswordField, toast, useAction } from '../../../ui/ui'
+import { Badge, Button, ErrorText, Field, Loading, toast, useAction } from '../../../ui/ui'
+import { PasswordField } from '../../../ui/rarer'
 import { NotNow } from '../../../ui/waiting'
 
 type Outgoing = Schemas['MailOutgoing']

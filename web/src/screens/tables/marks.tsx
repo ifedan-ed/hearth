@@ -9,6 +9,7 @@ export function RowMarks({ row }: { row: Row }) {
   return (
     <>
       {row.approval === 'pending' && <Badge tone="warn">Pending</Badge>}
+      {row.approval === 'draft' && <Badge>Not submitted</Badge>}
       {row.approval === 'rejected' && <Badge>Rejected</Badge>}
       {row.unique && <span className="tv-lock" title="Own permissions"><Icon name="lock" size={14} label="Own permissions" /></span>}
     </>

@@ -308,3 +308,73 @@ test('the wiki tree stays still from page to page', async ({ page, baseURL }, in
   await shot(page, info, 'spaces-wiki-03-steady')
   expect(policy).toEqual([])
 })
+
+// What is written in a wiki page is not lost by a link of the tree, and
+// not put over what someone else saved meanwhile without a word.
+test('a wiki page being written is kept', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'wkk')
+  await makeUser(baseURL!, owner, { displayName: 'Wanda Writer' })
+  const o = await api(baseURL!, owner, password)
+  const team = (await o.call('POST', '/teams', { name: `Notes ${owner}` })).team
+  const space = await o.call('GET', `/space-of-team/${team.id}`)
+  const make = (title: string) => o.call('POST', `/spaces/${space.id}/pages`, { kind: 'wiki', title, parentId: 0, content: wiki('First words.') }) as Promise<{ id: number }>
+  const plan = await make('Plan')
+  await make('Other')
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await page.goto(`/spaces/${space.slug}/wiki/${plan.id}`)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const text = page.getByRole('textbox', { name: 'Text' })
+  await text.fill('My new words.')
+  const other = page.getByRole('navigation', { name: 'Wiki pages' }).getByRole('link', { name: 'Other' })
+  const question = page.getByRole('dialog', { name: 'Discard' })
+  await other.click()
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await expect(text).toHaveValue('My new words.')
+  await page.evaluate(() => history.back())
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await expect(text).toHaveValue('My new words.')
+
+  // Someone else saves it meanwhile.
+  await o.call('PUT', `/spaces/${space.id}/pages/${plan.id}`, { title: 'Plan', content: wiki('Words of another.') })
+  const words = async () => JSON.stringify((await o.call('GET', `/spaces/${space.id}/pages/${plan.id}`)).content)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  const changed = page.getByRole('alert').filter({ hasText: 'The page changed meanwhile' })
+  await expect(changed).toBeVisible()
+  await expect(text).toHaveValue('My new words.')
+  expect(await words()).toContain('Words of another.')
+  await changed.getByRole('button', { name: 'Replace' }).click()
+  await expect(page.locator('.wiki-page')).toContainText('My new words.')
+  expect(await words()).toContain('My new words.')
+
+  // Saved, the computer's Back does not open the editor again.
+  for (const from of ['Other', '']) {
+    if (from) {
+      await other.click()
+      await expect(page.locator('.wiki-head h3')).toHaveText('Other')
+      await page.getByRole('navigation', { name: 'Wiki pages' }).getByRole('link', { name: 'Plan' }).click()
+    } else {
+      await page.goto('/spaces')
+      await page.goto(`/spaces/${space.slug}/wiki/${plan.id}`)
+    }
+    await expect(page.locator('.wiki-head h3')).toHaveText('Plan')
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await text.fill(`My new words. ${from}`)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.locator('.wiki-head h3')).toHaveText('Plan')
+    await page.evaluate(() => history.back())
+    await expect.poll(() => new URL(page.url()).pathname).not.toContain(`/wiki/${plan.id}`)
+    await expect(text).toHaveCount(0)
+    if (from) await page.goForward()
+    else await page.goto(`/spaces/${space.slug}/wiki/${plan.id}`)
+  }
+
+  // Discarded: the page whose link was pressed.
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await text.fill('Not kept.')
+  await other.click()
+  await question.getByRole('button', { name: 'Discard' }).click()
+  await expect(page.locator('.wiki-head h3')).toHaveText('Other')
+  expect(await words()).toContain('My new words.')
+  await o.dispose()
+})

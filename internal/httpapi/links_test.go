@@ -623,3 +623,31 @@ func (s slowWriter) Write(p []byte) (int, error) {
 	time.Sleep(s.pause)
 	return n, err
 }
+
+// TestLinkUploadLeftBehindEnds: an upload whose end was never written and
+// whose job is over ends with the daily sweep; one whose job still waits
+// stays.
+func TestLinkUploadLeftBehindEnds(t *testing.T) {
+	e := linksEnv(t)
+	srv, _ := linkServer(t)
+	e.user("ada", false, "user")
+	ada := e.client()
+	must(t, ada.signin("ada", pw), 200)
+	waiting := int64(must(t, ada.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/"}), 201).body["id"].(float64))
+	ctx := context.Background()
+	if _, err := e.app.Pool.Exec(ctx, `INSERT INTO link_uploads (user_id, url, state) SELECT id, 'https://example.org/lost', 'running' FROM users WHERE username = 'ada'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE link_uploads SET created_at = now() - interval '2 days'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Links.SweepJob().Handler(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.dbCount(`SELECT count(*) FROM link_uploads WHERE url = $1 AND state = 'failed' AND finished_at IS NOT NULL`, "https://example.org/lost"); n != 1 {
+		t.Fatal("the lost upload still counts as downloading")
+	}
+	if n := e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND state = 'queued'`, waiting); n != 1 {
+		t.Fatal("an upload still waiting was ended")
+	}
+}

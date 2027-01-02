@@ -93,13 +93,14 @@ type Service struct {
 // New makes the Service; notes nil sends no notifications (tests).
 func New(notes *notifications.Service) *Service { return &Service{notes: notes} }
 
-// List is a thing's comments, oldest first, with their reactions: held
+// List is a thing's latest comments, oldest first, with their reactions: held
 // ones only for their authors and the managers.
 func (s *Service) List(ctx context.Context, q *store.Queries, me int64, t Target) ([]Comment, error) {
 	rows, err := q.ThreadCommentsOf(ctx, store.ThreadCommentsOfParams{Kind: t.Kind, TargetID: t.ID, Me: me, Reviewer: t.CanManage})
 	if err != nil {
 		return nil, err
 	}
+	slices.Reverse(rows)
 	reacts, err := q.ReactionsOf(ctx, store.ReactionsOfParams{Kind: t.Kind, TargetID: t.ID, Me: me})
 	if err != nil {
 		return nil, err
@@ -183,21 +184,24 @@ func clean(body string) (string, error) {
 }
 
 // mentionable keeps the mentioned people who may read the thing, once
-// each; anyone else is refused, so a mention never shares the thing.
-func mentionable(ctx context.Context, t Target, ids []int64) ([]int64, error) {
-	ids = append([]int64{}, ids...) // never nil: the column is NOT NULL
+// each; anyone else is refused, so a mention never shares the thing. Who
+// was mentioned before and may no longer read it is left out instead.
+func mentionable(ctx context.Context, t Target, ids, before []int64) ([]int64, error) {
+	ids = slices.Clone(ids)
 	slices.Sort(ids)
-	ids = slices.Compact(ids)
-	for _, id := range ids {
+	out := []int64{} // never nil: the column is NOT NULL
+	for _, id := range slices.Compact(ids) {
 		ok, err := t.MayRead(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if ok {
+			out = append(out, id)
+		} else if !slices.Contains(before, id) {
 			return nil, fault.Invalid("comment_mention", "Someone mentioned cannot see this")
 		}
 	}
-	return ids, nil
+	return out, nil
 }
 
 // Add writes a comment (or a reply to a thread) as moderation decided (v:
@@ -230,7 +234,7 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, me int64, myName st
 		}
 		parentID = &parent
 	}
-	if mentions, err = mentionable(ctx, t, mentions); err != nil {
+	if mentions, err = mentionable(ctx, t, mentions, nil); err != nil {
 		return Comment{}, nil, err
 	}
 	r, err := q.CreateThreadComment(ctx, store.CreateThreadCommentParams{Kind: t.Kind, TargetID: t.ID, ParentID: parentID, AuthorID: &me,
@@ -249,7 +253,8 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, me int64, myName st
 }
 
 // Release approves a held comment (a manager): every reader sees it from
-// now on and the people it mentions are told, as by its author.
+// now on and the people it mentions, who may still read the thing, are
+// told, as by its author.
 func (s *Service) Release(ctx context.Context, q *store.Queries, t Target, id int64) (func(), error) {
 	if !t.CanManage {
 		return nil, fault.Forbidden
@@ -279,7 +284,11 @@ func (s *Service) Release(ctx context.Context, q *store.Queries, t Target, id in
 			}
 		}
 	}
-	return s.tell(ctx, q, author, name, t, r.Mentions, nil)
+	mentions, err := mentionable(ctx, t, r.Mentions, r.Mentions)
+	if err != nil {
+		return nil, err
+	}
+	return s.tell(ctx, q, author, name, t, mentions, nil)
 }
 
 // React gives (on) or takes back one of the Reactions on a comment one
@@ -352,7 +361,7 @@ func (s *Service) Edit(ctx context.Context, q *store.Queries, me int64, myName s
 	if err != nil {
 		return nil, err
 	}
-	if mentions, err = mentionable(ctx, t, mentions); err != nil {
+	if mentions, err = mentionable(ctx, t, mentions, c.Mentions); err != nil {
 		return nil, err
 	}
 	if _, err := q.EditThreadComment(ctx, store.EditThreadCommentParams{ID: id, Body: body, Mentions: mentions, Held: hold, Scores: scores}); err != nil {

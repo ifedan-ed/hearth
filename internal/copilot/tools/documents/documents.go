@@ -254,7 +254,11 @@ var headingLine = regexp.MustCompile(`(?m)^#{1,3}\s+(.+?)\s*#*\s*$`)
 // heading, else "Copilot answer" and the day.
 func Title(md, name string) string {
 	if name = strings.TrimSpace(name); name != "" {
-		return strings.TrimSuffix(name, path.Ext(name))
+		// Only a format's own ending: "Dr. Smith referral" has none.
+		if ext := path.Ext(name); ext != "" && formatNames[strings.ToLower(ext[1:])] != "" {
+			name = strings.TrimSuffix(name, ext)
+		}
+		return name
 	}
 	if m := headingLine.FindStringSubmatch(md); m != nil {
 		return tool.OneLine(strings.Trim(m[1], "*_`"), 80)

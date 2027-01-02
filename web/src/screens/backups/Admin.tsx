@@ -11,6 +11,7 @@ import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { Badge, Button, Dialog, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { NotNow } from '../../ui/waiting'
+import { allUsers } from '../admin/allUsers'
 import { size } from '../files/paths'
 import { MailForm } from './Mail'
 import { Places } from './Places'
@@ -39,8 +40,8 @@ export function AdminBackups() {
     return () => clearInterval(t)
   }, [running, waiting, reload])
   const asked = () => setAskedAfter(data?.history[0]?.id ?? 0)
-  if (error) return <NotNow error={error} retry={reload} />
-  if (!data) return <Loading />
+  // One look that failed leaves what is on the page, and the next one is made.
+  if (!data) return error ? <NotNow error={error} retry={reload} /> : <Loading />
   return (
     <div className="stack backups">
       {!data.enabled && <p className="error-text">Backups are off on this server (BACKUP_RESTIC).</p>}
@@ -64,8 +65,8 @@ function Summary({ data, reload, asked }: { data: Overview; reload: () => Promis
   const runningNow = data.history.find((r) => r.state === 'running')
   const [restoring, setRestoring] = useState(false)
   const now = useAction(async (what: 'run' | 'test') => {
-    asked()
     await api('POST', `/admin/backups/${what}`)
+    asked()
     toast(what === 'run' ? 'Backup started' : 'Restore test started')
     await reload()
   })
@@ -261,18 +262,19 @@ type SnapEntry = Schemas['SnapshotEntry']
 // which folder, and whose files receive the "Restored" folder; for a
 // person, their calendars and contacts instead, which come back as new
 // calendars and address books beside the receiver's own.
-function RestoreDialog({ open, places, onClose, onQueued }: { open: boolean; places: Overview['places']; onClose: () => void; onQueued: () => void }) {
+export function RestoreDialog({ open, places, onClose, onQueued }: { open: boolean; places: Overview['places']; onClose: () => void; onQueued: () => void }) {
   const [chosen, setPlace] = useState(0)
   // At first one the last backup reached.
   const place = (places.find((p) => p.id === chosen) ?? places.find((p) => p.last && !p.last.error) ?? places[0])?.id ?? 0
   const runs = useData(async () => (open ? api<Schemas['BackupRunsOutputBody']>('GET', `/admin/backups/runs?place=${place}`) : null), [open, place])
-  const people = useData(async () => (open ? api<Schemas['UsersListOutputBody']>('GET', '/admin/users?limit=200') : null), [open])
+  const people = useData(async () => (open ? allUsers() : null), [open])
   const [run, setRun] = useState('')
   const [source, setSource] = useState('')
   const [path, setPath] = useState('')
   const [what, setWhat] = useState<'files' | 'pim'>('files')
   const [into, setInto] = useState<number>(0)
-  useEffect(() => { if (runs.data?.runs[0] && !run) setRun(runs.data.runs[0].run) }, [runs.data, run])
+  // The newest, and again when another place does not have the one chosen.
+  useEffect(() => { if (runs.data && !runs.data.runs.some((r) => r.run === run)) setRun(runs.data.runs[0]?.run ?? '') }, [runs.data, run])
   const info = useData(async () => (open && run ? api<Detail>('GET', `/admin/backups/runs/${encodeURIComponent(run)}?place=${place}`) : null), [open, run, place])
   const sources = useMemo(() => [
     ...(info.data?.homes ?? []).map((h) => ({ key: `home:${h.id}`, label: h.displayName ? `${h.displayName} (${h.username})` : h.username, user: h.username })),
@@ -280,10 +282,10 @@ function RestoreDialog({ open, places, onClose, onQueued }: { open: boolean; pla
   ], [info.data])
   useEffect(() => { setPath(''); if (!source.startsWith('home:')) setWhat('files') }, [source])
   useEffect(() => {
-    // The person whose files they were, when they are still here.
+    // The person whose files they were, when they are still here; else
+    // nobody, never the one of the source chosen before.
     const s = sources.find((x) => x.key === source)
-    const match = people.data?.users.find((u) => u.username === s?.user)
-    if (match) setInto(match.id)
+    setInto(people.data?.find((u) => u.username === s?.user)?.id ?? 0)
   }, [source, sources, people.data])
   const list = useData(async () => (open && run && source && what === 'files'
     ? api<{ entries: SnapEntry[] }>('GET', `/admin/backups/runs/${encodeURIComponent(run)}/browse?place=${place}&storage=${encodeURIComponent(source)}&path=${encodeURIComponent(path)}`)
@@ -356,7 +358,7 @@ function RestoreDialog({ open, places, onClose, onQueued }: { open: boolean; pla
           <label htmlFor="rs-into">{what === 'pim' ? 'Into the calendars and contacts of' : 'Into the files of'}</label>
           <select id="rs-into" value={into} onChange={(e) => setInto(Number(e.target.value))}>
             <option value={0} disabled>Choose…</option>
-            {(people.data?.users ?? []).map((u) => <option key={u.id} value={u.id}>{u.displayName ? `${u.displayName} (${u.username})` : u.username}</option>)}
+            {(people.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.displayName ? `${u.displayName} (${u.username})` : u.username}</option>)}
           </select>
         </div>
         <ErrorText error={runs.error || info.error || people.error || go.error} />

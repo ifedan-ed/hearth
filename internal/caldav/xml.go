@@ -63,6 +63,7 @@ type node struct {
 	attrs    map[string]string
 	children []*node
 	text     string
+	typed    strings.Builder // text while it is read: it can come in many pieces
 }
 
 // child is the first child of that name, or nil.
@@ -90,6 +91,18 @@ func (n *node) all(ns, local string) []*node {
 		}
 	}
 	return out
+}
+
+// size counts the elements under n.
+func (n *node) size() int {
+	if n == nil {
+		return 0
+	}
+	sum := len(n.children)
+	for _, c := range n.children {
+		sum += c.size()
+	}
+	return sum
 }
 
 func (n *node) attr(local string) string {
@@ -158,12 +171,14 @@ func parse(r io.Reader) (*node, error) {
 			stack = append(stack, n)
 		case xml.CharData:
 			if len(stack) > 0 {
-				stack[len(stack)-1].text += string(t)
+				stack[len(stack)-1].typed.Write(t)
 			}
 		case xml.EndElement:
 			if len(stack) == 0 {
 				return nil, errBadXML
 			}
+			n := stack[len(stack)-1]
+			n.text = n.typed.String()
 			stack = stack[:len(stack)-1]
 		}
 	}

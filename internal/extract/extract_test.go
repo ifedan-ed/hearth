@@ -53,9 +53,11 @@ func TestText(t *testing.T) {
 		"ppt/slides/slide2.xml":                 `<p:sld><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:sld>`,
 		"ppt/slides/slide10.xml":                `<p:sld><a:p><a:r><a:t>Tenth</a:t></a:r></a:p></p:sld>`,
 		"ppt/slides/slide1.xml":                 `<p:sld><a:p><a:r><a:t>Title</a:t></a:r></a:p><a:p><a:r><a:t>Point</a:t></a:r></a:p></p:sld>`,
-		"ppt/notesSlides/notesSlide1.xml":       `<p:notes><a:p><a:r><a:t>Say hello</a:t></a:r></a:p></p:notes>`,
-		"ppt/notesSlides/notesSlide2.xml":       `<p:notes><a:p><a:r><a:t>2</a:t></a:r></a:p></p:notes>`,
-		"ppt/slides/_rels/slide1.xml.rels":      `<x/>`,
+		"ppt/notesSlides/notesSlide1.xml":       `<p:notes><a:p><a:r><a:t>Say goodbye</a:t></a:r></a:p></p:notes>`,
+		"ppt/notesSlides/notesSlide2.xml":       `<p:notes><a:p><a:r><a:t>1</a:t></a:r></a:p></p:notes>`,
+		"ppt/slides/_rels/slide1.xml.rels":      `<Relationships><Relationship Id="rId2" Target="../notesSlides/notesSlide2.xml"/></Relationships>`,
+		"ppt/slides/_rels/slide2.xml.rels":      `<Relationships><Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`,
+		"ppt/slides/_rels/slide10.xml.rels":     `<Relationships><Relationship Id="rId2" Target="/ppt/notesSlides/notesSlide1.xml"/></Relationships>`,
 		"ppt/slideLayouts/slideLayout1.xml":     `<p:sldLayout><a:t>Layout words</a:t></p:sldLayout>`,
 		"ppt/slideMasters/slideMaster1.xml":     `<x/>`,
 		"ppt/presentation.xml":                  `<x/>`,
@@ -76,12 +78,13 @@ func TestText(t *testing.T) {
 	}{
 		{"a.docx", "", docx, []string{"Budget\t 2027", "Travel\t3,400 EUR\n", "Line\nbreak", "--- comments ---\nCheck this"}},
 		{"a.xlsx", "", xlsx, []string{"--- Costs ---\nItem\t12\nTravel\t3400", "--- Notes ---\nhello"}},
-		{"a.pptx", "", pptx, []string{"--- Slide 1 ---\nTitle\nPoint\nNotes: Say hello", "--- Slide 2 ---\nSecond\n\n--- Slide 3 ---\nTenth"}},
+		{"a.pptx", "", pptx, []string{"--- Slide 1 ---\nTitle\nPoint\n\n--- Slide 2 ---\nSecond\n\n--- Slide 3 ---\nTenth\nNotes: Say goodbye"}},
 		{"a.odt", "", odt, []string{"Heading\nOne   two\tthree span", "a\tb"}},
 		{"a.md", "text/markdown", []byte("\xef\xbb\xbf# Title\n\n\n\n\ntext   \n"), []string{"# Title\n\ntext"}},
 		{"a.txt", "", []byte("caf\xe9 ok"), []string{"caf ok"}},
 		{"page.html", "text/html", []byte(`<html><head><title>x</title><style>p{}</style></head><body><p>Hello</p><script>evil()</script><table><tr><td>a</td><td>b</td></tr></table></body></html>`),
 			[]string{"Hello", "a\tb"}},
+		{"short.html", "text/html", []byte(`<html><head><title>x</title><body>No head end`), []string{"No head end"}},
 		{"scan.pdf", "application/pdf", []byte("%PDF"), []string{"--- Page 1 ---\npage one\n\n--- Page 3 ---\npage three"}},
 		{"notes", "text/plain", []byte("by type"), []string{"by type"}},
 	}
@@ -162,5 +165,26 @@ func TestEPUB(t *testing.T) {
 	d, err := x.Read(context.Background(), "a.epub", "application/epub+zip", []byte("dark"))
 	if err != nil || !strings.Contains(d.Text, "--- Chapter 1 ---") || !strings.Contains(d.Text, "It was dark.") {
 		t.Errorf("read: %q %v", d.Text, err)
+	}
+}
+
+// laidPages is a PDF of so many pages.
+type laidPages int
+
+func (n laidPages) PDFLaidText(_ context.Context, _ []byte, maxPages int) ([]string, error) {
+	pages := make([]string, min(int(n), maxPages))
+	for i := range pages {
+		pages[i] = "words"
+	}
+	return pages, nil
+}
+
+// A model reading a PDF longer than is read is told where reading stopped.
+func TestLongPDFSaysWhereItStops(t *testing.T) {
+	for pages, want := range map[int]bool{199: false, 350: true} {
+		text, err := New(fakePDF{}).WithLayout(laidPages(pages)).Text(context.Background(), "a.pdf", "application/pdf", []byte("%PDF-"))
+		if err != nil || strings.Contains(text, "Reading stopped after page 200") != want {
+			t.Errorf("%d pages: %v, %.60q", pages, err, text[max(0, len(text)-60):])
+		}
 	}
 }

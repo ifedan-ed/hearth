@@ -140,3 +140,17 @@ func TestNoFrontMatter(t *testing.T) {
 		t.Fatal("empty page should be an empty file")
 	}
 }
+
+// TestEmbedInCell: an embed's size is set off by "\\|" in a table's cell;
+// the page is linked, and followed when it moves.
+func TestEmbedInCell(t *testing.T) {
+	f := Read([]byte("| a |\n| --- |\n| ![[Dose chart\\|300]] |\n\n![[Other#Top|200]]\n"))
+	if got := PageLinks(f.Doc); len(got) != 2 || got[0].Target != "Dose chart" || got[1].Target != "Other" || got[1].Anchor != "Top" {
+		t.Fatalf("links %+v", got)
+	}
+	d, changed := MapTargets(f.Doc, func(l PageLink) string { return "New/" + l.Target })
+	s := f.Save(d, SaveOptions{})
+	if want := "| a |\n| --- |\n| ![[New/Dose chart\\|300]] |\n\n![[New/Other#Top|200]]\n"; !changed || s.Refused != nil || string(s.Bytes) != want {
+		t.Fatalf("%v %v\n%s", changed, s.Refused, s.Bytes)
+	}
+}

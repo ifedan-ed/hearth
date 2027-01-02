@@ -17,7 +17,9 @@ package pim
 import (
 	"bytes"
 	"context"
+	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,6 +116,25 @@ func todoOf(cal *ical.Calendar) *ical.Component {
 	return first
 }
 
+// followed says whether a task repeats by its rule: one that cannot be
+// walked (unwalkable) is not followed. z is nil for a new task.
+func followed(c *ical.Component, rule string, z *zones) bool {
+	p := c.Props.Get(ical.PropDateTimeStart)
+	if p == nil {
+		p = c.Props.Get(ical.PropDue)
+	}
+	if z == nil {
+		z = newZones(ical.NewCalendar(), time.UTC)
+	}
+	w, err := z.at(p)
+	if err != nil {
+		return true
+	}
+	_, err = ruleOptions(rule, w)
+	var no unwalkable
+	return !errors.As(err, &no)
+}
+
 // taskOf reads a stored task.
 func taskOf(o Object, list int64, zone *time.Location) (Task, bool) {
 	cal, err := ParseICS([]byte(o.Data))
@@ -126,15 +147,7 @@ func taskOf(o Object, list int64, zone *time.Location) (Task, bool) {
 	}
 	z := newZones(cal, zone)
 	t := Task{List: list, URI: o.URI, ETag: o.ETag, UID: o.UID, Categories: []string{}, Status: TaskNeedsAction}
-	text := func(n string) string {
-		if p := c.Props.Get(n); p != nil {
-			if v, err := p.Text(); err == nil {
-				return v
-			}
-			return p.Value
-		}
-		return ""
-	}
+	text := func(n string) string { return text(c, n) }
 	t.Summary, t.Description = text(ical.PropSummary), text(ical.PropDescription)
 	t.Start = whenString(z, c.Props.Get(ical.PropDateTimeStart))
 	t.Due = whenString(z, c.Props.Get(ical.PropDue))
@@ -172,7 +185,7 @@ func taskOf(o Object, list int64, zone *time.Location) (Task, bool) {
 			t.Order = &n
 		}
 	}
-	if p := c.Props.Get(ical.PropRecurrenceRule); p != nil {
+	if p := c.Props.Get(ical.PropRecurrenceRule); p != nil && followed(c, p.Value, z) {
 		t.RRule = p.Value
 	}
 	t.Section = strings.TrimSpace(text(PropSection))
@@ -297,6 +310,10 @@ func applyTask(c *ical.Component, e TaskEdit, now time.Time, z *zones) error {
 			c.Props.Del(ical.PropDateTimeStart)
 		}
 	}
+	if (e.Start != nil || e.Due != nil) && undated(c) {
+		// A repeat counts from a date: with the last date gone it goes too.
+		c.Props.Del(ical.PropRecurrenceRule)
+	}
 	if e.Priority != nil {
 		if *e.Priority == 0 {
 			c.Props.Del(ical.PropPriority)
@@ -366,14 +383,22 @@ func applyTask(c *ical.Component, e TaskEdit, now time.Time, z *zones) error {
 			if _, err := rrule.StrToROption(r); err != nil {
 				return fault.Invalid("rrule", "Not a repeat rule this app understands")
 			}
-			if c.Props.Get(ical.PropDateTimeStart) == nil && c.Props.Get(ical.PropDue) == nil {
+			if undated(c) {
 				return fault.Invalid("rrule", "A repeating task needs a start or due date")
+			}
+			if !followed(c, r, z) {
+				return errUnfollowed
 			}
 			c.Props.Set(&ical.Prop{Name: ical.PropRecurrenceRule, Params: ical.Params{}, Value: r})
 		}
 	}
 	stamp(c, now)
 	return nil
+}
+
+// undated says whether a task has neither a start nor a due date.
+func undated(c *ical.Component) bool {
+	return c.Props.Get(ical.PropDateTimeStart) == nil && c.Props.Get(ical.PropDue) == nil
 }
 
 func clamp(v, lo, hi int) int { return max(lo, min(hi, v)) }
@@ -413,10 +438,10 @@ func setStatus(c *ical.Component, status string, now time.Time) {
 // form (TZID, UTC or floating) and their wall-clock time across summer
 // time; a reminder set at a moment moves by as much as the task. It
 // reports false when the rule has no next occurrence (the series is then
-// done).
+// done), as a rule without any date has none.
 func advance(c *ical.Component, z *zones, now time.Time) (bool, error) {
 	rp := c.Props.Get(ical.PropRecurrenceRule)
-	if rp == nil {
+	if rp == nil || undated(c) {
 		return false, nil
 	}
 	anchorName := ical.PropDateTimeStart
@@ -428,6 +453,10 @@ func advance(c *ical.Component, z *zones, now time.Time) (bool, error) {
 		return false, err
 	}
 	opt, err := ruleOptions(rp.Value, anchor)
+	var no unwalkable
+	if errors.As(err, &no) {
+		return false, nil // it does not repeat
+	}
 	if err != nil {
 		return false, err
 	}
@@ -587,8 +616,53 @@ func (s *Service) TaskLists(ctx context.Context, u User) ([]Collection, error) {
 }
 
 // Tasks lists the tasks of the lists given, ordered for showing: manual
-// order where set, then due date, then creation.
+// order where set, then due date, then creation. Tasks stored as each
+// other's parents, in a circle, are top-level ones here: under each other
+// no list would show them.
 func (s *Service) Tasks(ctx context.Context, u User, lists []Collection) ([]Task, error) {
+	out, err := s.storedTasks(ctx, u, lists)
+	if err != nil {
+		return nil, err
+	}
+	openCircles(out)
+	return out, nil
+}
+
+// openCircles takes the parent from each task that is, over others or
+// directly, its own.
+func openCircles(ts []Task) {
+	type key struct {
+		list int64
+		uid  string
+	}
+	at := map[key]int{}
+	for i, t := range ts {
+		at[key{t.List, t.UID}] = i
+	}
+	above := func(i int) (int, bool) {
+		if ts[i].Parent == "" {
+			return 0, false
+		}
+		j, ok := at[key{ts[i].List, ts[i].Parent}]
+		return j, ok
+	}
+	met := make([]int, len(ts)) // on the way up from which task, from 1
+	for i := range ts {
+		j, ok := i, true
+		for ok && met[j] == 0 {
+			met[j] = i + 1
+			j, ok = above(j)
+		}
+		for ok && met[j] == i+1 && ts[j].Parent != "" {
+			up, _ := above(j)
+			ts[j].Parent = ""
+			j = up
+		}
+	}
+}
+
+// storedTasks are Tasks with the parents as they are stored.
+func (s *Service) storedTasks(ctx context.Context, u User, lists []Collection) ([]Task, error) {
 	out := []Task{}
 	for _, l := range lists {
 		if !l.Has(CompTodo) {
@@ -786,7 +860,7 @@ func (s *Service) UpdateTask(ctx context.Context, u User, list Collection, uri, 
 // checkParent refuses a parent that would make a loop (a task under its
 // own subtask).
 func (s *Service) checkParent(ctx context.Context, u User, list Collection, uri, parent string) error {
-	all, err := s.Tasks(ctx, u, []Collection{list})
+	all, err := s.storedTasks(ctx, u, []Collection{list})
 	if err != nil {
 		return err
 	}
@@ -805,6 +879,28 @@ func (s *Service) checkParent(ctx context.Context, u User, list Collection, uri,
 		p = byUID[p].Parent
 	}
 	return nil
+}
+
+// subtasksOf is every task under root, of any depth, a parent before its
+// subtasks. Each comes once and root never, whatever all holds.
+func subtasksOf(all []Task, root Task) []Task {
+	kids := map[string][]Task{}
+	for _, t := range all {
+		if t.Parent != "" {
+			kids[t.Parent] = append(kids[t.Parent], t)
+		}
+	}
+	seen := map[string]bool{root.UID: true}
+	queue := []Task{root}
+	for i := 0; i < len(queue); i++ {
+		for _, k := range kids[queue[i].UID] {
+			if !seen[k.UID] {
+				seen[k.UID] = true
+				queue = append(queue, k)
+			}
+		}
+	}
+	return queue[1:]
 }
 
 // CompleteTask marks a task done or open again. A repeating task being
@@ -844,31 +940,19 @@ func (s *Service) CompleteTask(ctx context.Context, u User, list Collection, uri
 	if err != nil {
 		return changed, err
 	}
-	kids := map[string][]Task{}
-	for _, x := range all {
-		if x.Parent != "" {
-			kids[x.Parent] = append(kids[x.Parent], x)
+	for _, k := range subtasksOf(all, t) {
+		if k.Status == TaskCompleted || k.Status == TaskCancelled {
+			continue
 		}
-	}
-	queue := []string{t.UID}
-	for len(queue) > 0 && len(changed) < 10000 {
-		p := queue[0]
-		queue = queue[1:]
-		for _, k := range kids[p] {
-			queue = append(queue, k.UID)
-			if k.Status == TaskCompleted || k.Status == TaskCancelled {
-				continue
-			}
-			ct, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, _ *zones) error {
-				setStatus(c, TaskCompleted, s.now())
-				stamp(c, s.now())
-				return nil
-			})
-			if err != nil {
-				return changed, err
-			}
-			changed = append(changed, ct)
+		ct, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, _ *zones) error {
+			setStatus(c, TaskCompleted, s.now())
+			stamp(c, s.now())
+			return nil
+		})
+		if err != nil {
+			return changed, err
 		}
+		changed = append(changed, ct)
 	}
 	return changed, nil
 }
@@ -880,25 +964,37 @@ func (s *Service) DeleteTask(ctx context.Context, u User, list Collection, uri, 
 	if err != nil {
 		return err
 	}
+	// Before its subtasks are touched: a task changed meanwhile keeps them.
+	if !matchesETag(&Object{ETag: t.ETag}, etag) {
+		return ErrPrecondition
+	}
 	all, err := s.Tasks(ctx, u, []Collection{list})
 	if err != nil {
 		return err
 	}
-	for _, k := range all {
-		if k.Parent != t.UID {
-			continue
-		}
-		if children {
-			if err := s.DeleteTask(ctx, u, list, k.URI, "", true); err != nil {
+	below := subtasksOf(all, t)
+	if children {
+		// The deepest first: one that fails leaves no subtask without
+		// its parent.
+		for _, k := range slices.Backward(below) {
+			if err := s.DeleteObject(ctx, u, list, k.URI, Put{Origin: "web"}); err != nil {
 				return err
 			}
-			continue
 		}
-		up := t.Parent
-		if _, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, z *zones) error {
-			return applyTask(c, TaskEdit{Parent: &up}, s.now(), z)
-		}); err != nil {
-			return err
+	} else {
+		up := ""
+		if i := slices.IndexFunc(all, func(k Task) bool { return k.UID == t.UID }); i >= 0 {
+			up = all[i].Parent // none in a circle
+		}
+		for _, k := range below {
+			if k.Parent != t.UID {
+				continue
+			}
+			if _, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, z *zones) error {
+				return applyTask(c, TaskEdit{Parent: &up}, s.now(), z)
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return s.DeleteObject(ctx, u, list, uri, Put{IfMatch: etag, Origin: "web"})
@@ -922,22 +1018,15 @@ func (s *Service) MoveTask(ctx context.Context, u User, from Collection, uri str
 	if err != nil {
 		return Task{}, err
 	}
-	for _, k := range all {
-		if k.Parent == t.UID {
-			if _, err := s.MoveTask(ctx, u, from, k.URI, to); err != nil {
-				return Task{}, err
-			}
+	stays := t.Parent != "" && t.Parent != t.UID && slices.ContainsFunc(all, func(k Task) bool { return k.UID == t.Parent })
+	for _, k := range subtasksOf(all, t) {
+		if _, err := s.MoveObject(ctx, u, from, k.URI, to, k.URI); err != nil {
+			return Task{}, err
 		}
 	}
-	if t.Parent != "" {
-		stays := false
-		for _, k := range all {
-			stays = stays || k.UID == t.Parent
-		}
-		if stays {
-			none := ""
-			return s.UpdateTask(ctx, u, to, moved.URI, "", TaskEdit{Parent: &none})
-		}
+	if stays {
+		none := ""
+		return s.UpdateTask(ctx, u, to, moved.URI, "", TaskEdit{Parent: &none})
 	}
 	return s.Task(ctx, u, to, moved.URI)
 }

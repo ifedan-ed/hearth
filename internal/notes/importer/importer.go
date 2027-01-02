@@ -20,10 +20,13 @@ import (
 	"hearth/internal/notes/doc"
 )
 
-// File is a picture or attachment a page shows.
+// File is a picture or attachment a page shows: its bytes, or how to read
+// them (Load). A folder's or a zip's files are read one at a time, as each
+// is stored: a page can name more of them than memory holds.
 type File struct {
 	Name string
 	Data []byte
+	Load func() ([]byte, error)
 }
 
 // Page is one imported page.
@@ -41,6 +44,9 @@ type Page struct {
 	// Files are what the document's src and href values name: the
 	// importer's own keys, replaced by the stored files' paths.
 	Files map[string]File
+	// Skipped is what of the page could not come along, in words; a page
+	// that could not itself has no Doc.
+	Skipped []string
 	// Extra are front matter lines kept with the page ("key: value").
 	Extra []string
 	// Order is the page's place in its section, from 1, for sources that
@@ -63,7 +69,17 @@ const General = "General"
 const (
 	MaxPages = 20000
 	MaxFile  = 200 << 20
+	// MaxPage bounds a page's text: one Notes can open again. Read into a
+	// document, a page takes hundreds of times the memory of its text.
+	MaxPage = 8 << 20
 )
+
+// tooLarge is the page without its document, when its text is over
+// MaxPage.
+func (p Page) tooLarge() Page {
+	p.Skipped = append(p.Skipped, p.Title+": too large for a page (over 8 MB)")
+	return p
+}
 
 // newID is a page id.
 func newID() string { return uuid.NewString() }
@@ -80,12 +96,13 @@ func cleanTitle(t, fallback string) string {
 // rewrite points a document's src and href values at new addresses
 // (map from old to new); values not in the map stay.
 func rewrite(d *doc.Node, to func(string) (string, bool)) {
-	doc.Walk(d, func(n *doc.Node) {
-		if src, ok := n.Attrs["src"].(string); ok {
-			if v, ok := to(src); ok {
-				n.Attrs["src"] = v
-			}
+	doc.MapSrc(d, func(src string) string {
+		if v, ok := to(src); ok {
+			return v
 		}
+		return src
+	})
+	doc.Walk(d, func(n *doc.Node) {
 		for i, m := range n.Marks {
 			if m.Type != "link" {
 				continue

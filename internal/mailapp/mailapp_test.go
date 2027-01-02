@@ -177,6 +177,10 @@ func TestSmallHelpers(t *testing.T) {
 	if r["inbox"] != "a" || r["snoozed"] != "b" || r["scheduled"] != "d" {
 		t.Fatalf("%v", r)
 	}
+	r = roleIDs([]jmap.Mailbox{{ID: "a", Role: "inbox"}, {ID: "b", Name: "Snoozed", ParentID: "a"}, {ID: "c", Name: "Scheduled", ParentID: "x"}})
+	if _, ok := r["scheduled"]; ok || r["snoozed"] != "b" {
+		t.Fatalf("under the Inbox: %v", r)
+	}
 	if u := safeURI("a b/é@x.ics"); u != "a_b__@x.ics" {
 		t.Fatalf("%q", u)
 	}

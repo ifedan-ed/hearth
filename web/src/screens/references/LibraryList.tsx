@@ -13,8 +13,9 @@
 // what is shown, the whole library, or collections chosen (the scope
 // beside the search box, shown while searching).
 import { useEffect, useMemo, useState, type DragEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { useMedia } from '../../lib/media'
-import { navigate } from '../../lib/router'
+import { goBack, navigate } from '../../lib/router'
 import { useKept } from '../../lib/kept'
 import { useSeen } from '../../lib/seen'
 import { lazyScreen } from '../../shell/modules'
@@ -23,8 +24,8 @@ import { NavToggle } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { useRows } from '../../ui/find'
-import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
-import { closePanel } from '../../ui/leave'
+import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { closePanel, useLeaveGuard, useLinksAsk } from '../../ui/leave'
 import { DRAG_RECORDS } from './CollectionTree'
 import { CollectionPicker, ScopeDialog } from './dialogs'
 import { placePath, type Place, type SearchScope } from './ReferencesScreen'
@@ -120,19 +121,36 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
     pages.go(1, true)
     try { localStorage.setItem('hearth.references.sort', s) } catch { /* not kept */ }
   }
-  const open = (id: number) => navigate(placePath({ ...place, record: id }), place.record > 0)
-  const close = () => closePanel(placePath({ ...place, record: 0 }))
+  // An edit or a note of the open record not saved yet is asked about
+  // before the record is left, also by Back and the navigation's links.
+  const [unsaved, setUnsaved] = useState(false)
+  const question = 'Discard your unsaved changes to this reference?'
+  const list = placePath({ ...place, record: 0 })
+  useLeaveGuard(unsaved, list, question, {
+    busy: false,
+    back: () => {
+      // The page no longer asks about itself as it is left.
+      flushSync(() => setUnsaved(false))
+      goBack(list, true)
+    },
+  })
+  const leave = async (go: () => void) => { if (!unsaved || (await ask(question, 'Discard'))) go() }
+  useLinksAsk(unsaved, (_, press) => void leave(press))
+  const open = (id: number) => { if (id !== place.record) void leave(() => navigate(placePath({ ...place, record: id }), place.record > 0)) }
+  const close = () => void leave(() => closePanel(list))
   const source = useMemo(() => arraySource(all, (r) => r.id), [all])
   const sel = useSelection({ source, version: all, reset: `${library.id}/${place.coll}/${trash}`, paged: pages.paged, open: (i) => open(all[i].id) })
   const foot = useBarAtFoot()
   const ids = sel.selected()
   const { toggle, extendTo } = sel
 
+  // What the bar's actions and Empty trash do, a refusal shown above the list.
+  const act = useAction((f: () => Promise<void>) => f())
   const toTrash = async () => {
     if (!(await ask(`Move ${ids.length === 1 ? 'this reference' : ids.length + ' references'} to the trash?`, 'Move to trash'))) return
     await rapi.trash(library.id, ids)
     sel.clear()
-    toast(`${ids.length === 1 ? 'Reference' : ids.length + ' references'} moved to the trash`, { label: 'Undo', run: async () => { await rapi.restore(library.id, ids); onChanged() } })
+    toast(`${ids.length === 1 ? 'Reference' : ids.length + ' references'} moved to the trash`, { label: 'Undo', run: () => void rapi.restore(library.id, ids).then(onChanged, (e) => toast((e as Error).message)) })
     onChanged()
   }
   const restore = async () => {
@@ -159,12 +177,12 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
   }
 
   const actions: BarAction[] = trash
-    ? [{ label: 'Restore', icon: 'restore', hidden: !canEdit, run: () => void restore() }]
+    ? [{ label: 'Restore', icon: 'restore', hidden: !canEdit, run: () => void act.run(restore) }]
     : [
       { label: 'Add to collection', icon: 'folder', hidden: !canEdit, run: () => setMoving(true) },
-      { label: 'Remove from collection', icon: 'x', hidden: !canEdit || !place.coll, run: () => void removeFromCollection() },
+      { label: 'Remove from collection', icon: 'x', hidden: !canEdit || !place.coll, run: () => void act.run(removeFromCollection) },
       { label: 'Export', icon: 'download', run: () => onExport(ids) },
-      { label: 'Move to trash', icon: 'trash', danger: true, hidden: !canDelete, run: () => void toTrash() },
+      { label: 'Move to trash', icon: 'trash', danger: true, hidden: !canDelete, run: () => void act.run(toTrash) },
     ]
   const bar = <SelectionBar sel={sel} actions={actions} label="Selected references" />
 
@@ -211,12 +229,12 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
             setViewMenu({ x: r.left, y: r.bottom })
           }} />}
-          {trash && canDelete && (rows?.length ?? 0) > 0 && <Button kind="ghost" icon="trash" onClick={() => void empty()}>Empty trash</Button>}
+          {trash && canDelete && (rows?.length ?? 0) > 0 && <Button kind="ghost" icon="trash" onClick={() => void act.run(empty)}>Empty trash</Button>}
         </div>
         {bar}</>}
-        <ErrorText error={error} />
-        <div className="ref-list" role="grid" aria-label="References" aria-busy={rows === null} {...sel.listProps}>
-          {rows === null ? <Loading /> : all.length === 0 ? (
+        <ErrorText error={act.error ?? error} />
+        <div className="ref-list" role="grid" aria-label="References" aria-busy={rows === null && !error} {...sel.listProps}>
+          {rows === null ? error ? <Button onClick={onChanged}>Try again</Button> : <Loading /> : all.length === 0 ? (
             query ? <Empty icon="search" text="No references match" />
               : trash ? <Empty icon="trash" text="The trash is empty" />
                 : unfiled ? <Empty icon="inbox" text="Every reference is in a collection" />
@@ -248,7 +266,7 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
         {rows !== null && <div className="ref-foot muted">{all.length.toLocaleString()} {all.length === 1 ? 'reference' : 'references'}</div>}
       </div>
       {place.record > 0 && (
-        <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}
+        <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash} unsaved={unsaved} onDirty={setUnsaved}
           onClose={close} onChanged={onChanged} />
       )}
       {moving && <CollectionPicker title="Add to collection" collections={collections} onClose={() => setMoving(false)} onPick={async (c) => {

@@ -39,17 +39,6 @@ export function markAsked() {
   write(KEY_ASKED, '1')
 }
 
-/** Ask the browser and subscribe this browser (must run from a click). */
-export async function askPermission(): Promise<NotificationPermission> {
-  markAsked()
-  if (!supported) return 'denied'
-  try {
-    return await (await import('./webPush')).subscribe()
-  } catch {
-    return Notification.permission
-  }
-}
-
 // live is whether this browser gets notifications now.
 const live = () => supported && enabled() && Notification.permission === 'granted'
 

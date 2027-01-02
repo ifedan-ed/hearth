@@ -2,6 +2,7 @@
 // at, in focus or (on a touch screen) tapped or held. Its own chunk,
 // fetched when the first message shows them: nothing of it is needed to
 // draw a chat.
+import type { RefObject } from 'react'
 import { IconButton, toast } from '../../ui/ui'
 import type { Msg } from './store'
 import { warm } from './Talk'
@@ -28,11 +29,15 @@ async function copyText(text: string) {
 // them; pinned: undefined where nothing is pinned (no Pin).
 export default function Actions({ m, me, room, pinned, setActive, onMore, onQuote, onThread, onDraft }: {
   m: Msg; me: number; room: number; pinned?: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
-  onQuote?: () => void; onThread?: (root: number) => void; onDraft?: (seq: number) => void
+  onQuote?: () => void; onThread?: (root: number) => void; onDraft?: RefObject<HTMLTextAreaElement | null>
 }) {
   // One that did not open can only be deleted.
   const human = m.ok && m.bot !== 'copilot'
   const done = () => setActive(0)
+  // The Copilot's draft of a reply, into the composer (bot.ts).
+  const draft = (field: HTMLTextAreaElement | null) => {
+    if (field) void import('./bot').then((b) => b.draftReply(room, m.seq, field)).catch((e: Error) => toast(e.message || 'No draft'))
+  }
   return (
     <span className="talk-msg-actions" role="toolbar" aria-label="Message actions">
       {m.ok && <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)}
@@ -40,7 +45,7 @@ export default function Actions({ m, me, room, pinned, setActive, onMore, onQuot
       {onQuote && human && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn" onClick={() => (done(), onQuote())} />}
       {onThread && human && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
         onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => (done(), onThread(m.seq))} />}
-      {onDraft && m.ok && m.text && human && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn" onClick={() => (done(), onDraft(m.seq))} />}
+      {onDraft && m.ok && m.text && human && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn" onClick={() => (done(), draft(onDraft.current))} />}
       {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (done(), void copyText(m.text))} />}
       {pinned !== undefined && m.ok && m.seq > 0 && m.kind === 1 && <IconButton icon={pinned ? 'unpin' : 'pinned'} label={pinned ? 'Unpin' : 'Pin'} className="icon-btn talk-react-btn"
         onClick={() => (done(), void import('./pins').then((p) => p.setPin(room, m.seq, !pinned)))} />}

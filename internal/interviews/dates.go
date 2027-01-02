@@ -105,7 +105,8 @@ func (h *held) settle(ctx context.Context, q *store.Queries) error {
 		}
 		if from.ID != to.ID && (h.byThem == a.ID || placed[a.ID]) {
 			for day, came := range map[int64]bool{from.ID: false, to.ID: true} {
-				if !h.timed[day] {
+				// A day being deleted has no timetable to say it of.
+				if _, there := h.day(day); !there || !h.timed[day] {
 					continue
 				}
 				if err := q.InterviewChangeAdd(ctx, store.InterviewChangeAddParams{DayID: day, Name: a.Name, Came: came, At: now}); err != nil {
@@ -355,7 +356,8 @@ func (s *Service) Decline(ctx context.Context, token string) (Dates, error) {
 }
 
 // Invite mails applicants their link to choose a date: everybody who has
-// neither a date nor the mail, or one applicant again.
+// neither a date nor the mail, or one applicant again. Nobody who does not
+// come is asked.
 func (s *Service) Invite(ctx context.Context, owner, id, applicant int64) (InviteSent, error) {
 	out := InviteSent{Limited: []string{}, NoAddress: []string{}}
 	if !s.mailOn() {
@@ -370,7 +372,7 @@ func (s *Service) Invite(ctx context.Context, owner, id, applicant int64) (Invit
 		for i := range h.listed {
 			l := &h.listed[i]
 			a := l.InterviewApplicant
-			if applicant != 0 && a.ID != applicant || applicant == 0 && !h.toInvite(*l) {
+			if applicant != 0 && (a.ID != applicant || a.Declined) || applicant == 0 && !h.toInvite(*l) {
 				continue
 			}
 			found = true

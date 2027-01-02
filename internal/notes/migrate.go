@@ -356,7 +356,8 @@ func (s *Service) migrateSection(ctx context.Context, u files.User, sec files.No
 		var what []string
 		if anyPos {
 			k := rankKey(i + 1)
-			if p.row.OrderKey != k {
+			// An order set since, by hand, stays (as for the sections).
+			if p.row.OrderKey == "" {
 				mc.Order = &k
 				what = append(what, "order "+k)
 				rep.Orders++
@@ -469,13 +470,17 @@ func (s *Service) labelPrevious(ctx context.Context, u files.User, p, etagBefore
 	return &id
 }
 
-// migrateMove moves a subpage under its page, with its ledger row.
+// migrateMove moves a subpage under its page, with the files it shows and
+// its ledger row.
 func (s *Service) migrateMove(ctx context.Context, u files.User, id, to, run string) error {
 	_, n, err := s.pageAt(ctx, u, id)
 	if err != nil {
 		return err
 	}
 	if _, err := s.files.Mkdir(ctx, u, path.Dir(to)); err != nil && !errors.Is(err, files.ErrExists) {
+		return err
+	}
+	if err := s.takePageResources(ctx, u, n, path.Dir(to)); err != nil {
 		return err
 	}
 	moved, _, err := s.files.Move(ctx, u, n.Path, to, false, nil)

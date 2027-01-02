@@ -145,6 +145,8 @@ func (s *Service) RestoreTrash(ctx context.Context, u User, id int64) (Node, err
 		}
 	}
 	l := loc{m: m, inner: target, user: userPathOf(m, target)}
+	// Its folder's encryption may have been turned on or off meanwhile.
+	s.afterTransfer(ctx, l, l)
 	s.activity(ctx, u, l, "restored", &e, nil)
 	return node(m, e), nil
 }

@@ -15,7 +15,8 @@ import { on, onCatchUp } from '../../lib/events'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
 import { NoAccess } from '../../shell/noaccess'
-import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
+import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
+import { PhoneNote } from '../../ui/rarer'
 import { download, filesApi, urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { SendFile } from '../files/SendFile'
@@ -110,7 +111,7 @@ export type PanelProps = {
   apply: (fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>) => Promise<boolean>
   // edit sends changes (pdfops PDFOp) as one step the toolbar's Undo
   // takes back: the marks, crops and document changes of the panels.
-  edit: (ops: PDFOp[]) => Promise<boolean>
+  edit: (ops: PDFOp[], signal?: AbortSignal) => Promise<boolean>
   reload: () => void
   // saved writes what the screen holds and has not saved before a tool
   // makes new files of the PDF, so they have it too; it answers the
@@ -217,6 +218,14 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
   const setDrag = (d: typeof drag) => { dragNow.current = d; setDragState(d) }
   const [comment, setComment] = useState<{ page: number; point: [number, number] } | null>(null)
   const [engine, setEngine] = useState<Engine | null>(null)
+  // Its worker holds the file's bytes: ended with the screen, also when it
+  // starts only after that.
+  const engineNow = useRef<Engine | null>(null)
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => { gone.current = true; engineNow.current?.close(); engineNow.current = null }
+  }, [])
   // A block is open in the text layer (on a touch screen its bar is on
   // the keyboard), and whether it has changes to save.
   const [textOpen, setTextOpen] = useState(false)
@@ -541,22 +550,24 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
   const [recognising, setRecognising] = useState(false)
   const [ocrNote, setOcrNote] = useState('')
   useEffect(() => {
+    // The new version is drawn as a change's is (apply: in the queue of
+    // changes, at the zoom and scroll it was left at), and what is not
+    // saved yet is carried over to it. The current apply: these handlers
+    // outlive the render that made them.
+    const drawNew = () => void applyNow.current(async () => {
+      const d = await pdfApi.open(id)
+      const from = docNow.current
+      return dirtyNow.current && from && d.etag !== docETag.current ? carry(id, from, d) : d
+    }, undefined, {}, true)
     const off = on('notification', (n: { kind?: string; link?: string; subject?: string }) => {
       if (n.link !== `/pdf/${id}`) return
       setRecognising(false)
       setOcrNote(n.subject ?? '')
-      // The new version is drawn as a change's is (apply: in the queue
-      // of changes, at the zoom and scroll it was left at). The current
-      // apply: this handler outlives the render that made it.
-      void applyNow.current(async () => {
-        const d = await pdfApi.open(id)
-        const from = docNow.current
-        return dirtyNow.current && from && d.etag !== docETag.current ? carry(id, from, d) : d
-      }, undefined, {}, true)
+      drawNew()
     })
-    const offCatch = onCatchUp(() => { if (recognisingNow.current) void load() })
+    const offCatch = onCatchUp(() => { if (recognisingNow.current) drawNew() })
     return () => { off(); offCatch() }
-  }, [id, load])
+  }, [id])
   const recognisingNow = useRef(false)
   recognisingNow.current = recognising
   const applyNow = useRef<(fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>, refuse?: (e: ApiError) => boolean, agreed?: Agreed, fresh?: boolean) => Promise<boolean>>(async () => false)
@@ -599,7 +610,8 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
     }
     if (mode === 'edit' && m !== 'edit') {
       if (finishText.current && !(await finishText.current())) return false
-      if (!(await editMode.commitText())) return false
+      // Twice: a second text may be typed while the first is being saved.
+      if (!(await editMode.commitText()) || !(await editMode.commitText())) return false
       setPanel((p) => (p === 'edit' ? null : p))
     }
     if (m === 'fill' || m === 'marks') {
@@ -609,7 +621,11 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
     }
     modeNow.current = m
     setModeState(m)
-    if (m === 'edit' && !engine) void loadEngine().then(setEngine)
+    if (m === 'edit' && !engine) void loadEngine().then((e) => {
+      if (gone.current || engineNow.current) return e.close()
+      engineNow.current = e
+      setEngine(e)
+    })
     setDrawn(null)
     if (!surface) return true
     const editor = editorOf[m] ?? EditorType.NONE
@@ -672,6 +688,10 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
     setUndos(() => [])
     setRedos(() => [])
   }
+  // agrees puts the server's question and waits for the answer.
+  const agrees = (e: ApiError) => new Promise<boolean>((resolve) => setQuestion({
+    ...questions[e.code], message: e.message, answer: (y) => { setQuestion(null); resolve(y) },
+  }))
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const changes = useRef(0)
   //
@@ -705,6 +725,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
         await target()
         const d = await fn(latest.current, agreed)
         latest.current = d.etag
+        setError(null)
         const n = ++changes.current
         keepView()
         setInfo((cur) => (cur ? { ...cur, ...d } : cur))
@@ -712,6 +733,8 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
         void pdfApi.open(file.current).then((fresh) => { if (n === changes.current) setInfo(fresh) }, () => {})
         return true
       } catch (e) {
+        // Stopped by the person (a tool's Cancel, which says so itself).
+        if ((e as Error).name === 'AbortError') return false
         if (e instanceof ApiError && refuse?.(e)) return false
         const more = e instanceof ApiError ? questions[e.code] : undefined
         if (!more) {
@@ -719,10 +742,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
           return false
         }
         setBusy(false)
-        const yes = await new Promise<boolean>((resolve) => setQuestion({
-          ...more, message: (e as ApiError).message, answer: (y) => { setQuestion(null); resolve(y) },
-        }))
-        return yes ? run({ ...agreed, ...more.agree }) : false
+        return (await agrees(e as ApiError)) ? run({ ...agreed, ...more.agree }) : false
       } finally {
         setBusy(false)
       }
@@ -745,10 +765,10 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
   // had to write in full ends what can be undone (an undo writes back
   // the bytes before an edit, which would drop it). redo: the step is
   // being done again, so what can be redone stays. refuse is apply's.
-  const change = async (ops: PDFOp[], o: { redo?: boolean; agreed?: Agreed; refuse?: (e: ApiError) => boolean } = {}): Promise<boolean> => {
+  const change = async (ops: PDFOp[], o: { redo?: boolean; agreed?: Agreed; refuse?: (e: ApiError) => boolean; signal?: AbortSignal } = {}): Promise<boolean> => {
     let made: { d: PDFDoc; agreed: Agreed; before: string } | null = null
     const ok = await apply(async (etag, agreed) => {
-      const d = await pdfApi.edit(file.current, etag, ops, agreed)
+      const d = await pdfApi.edit(file.current, etag, ops, agreed, o.signal)
       made = { d, agreed, before: etag }
       return d
     }, o.refuse, o.agreed)
@@ -763,7 +783,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
     }
     return ok
   }
-  const edit = (ops: PDFOp[]) => change(ops)
+  const edit = (ops: PDFOp[], signal?: AbortSignal) => change(ops, { signal })
 
   // saveBlock saves a block from the in-place editor as one undo step.
   // A rewrite the server refused because it would move other text
@@ -780,9 +800,19 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
   // byte for byte. A value typed into the form, which pdf.js cannot take
   // back, is saved first as a step and that step undone, so Redo brings
   // it again.
+  // One at a time: a second press of the keys asked for the same step again.
+  const undoing = useRef(false)
   const undo = async () => {
+    if (undoing.current) return
+    undoing.current = true
+    try { await undoOne() } finally { undoing.current = false }
+  }
+  const undoOne = async () => {
     // New text not yet added is what an undo takes back first.
     if (editMode.newText) { editMode.setNewText(null); return }
+    // An open block is finished first: in the version the undo makes it
+    // could not be saved any more. Its change is then the newest step.
+    if (modeNow.current === 'edit' && finishText.current && !(await finishText.current())) return
     if (marksNow.current.undo) { surface?.bus.dispatch('editingaction', { source: null, name: 'undo' }); return }
     if (dirtyNow.current && !(await save({ quiet: true, ask: false }))) return
     const s = undosNow.current[undosNow.current.length - 1]
@@ -894,8 +924,14 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
       const at = docETag.current ?? info.etag
       const original = await doc.getData()
       const tail = appended(original, data)
-      const d = tail ? await pdfApi.save(file.current, at, tail, original.length, letters) : await pdfApi.save(file.current, at, data, 0, letters)
+      const send = (check: boolean) => pdfApi.save(file.current, at, tail ?? data, tail ? original.length : 0, letters, check)
+      // A signed PDF: asked first when this makes a signature invalid.
+      const d = await send(!!info.signed).catch(async (e) => {
+        if (breaks(e) && (await agrees(e))) return send(false)
+        throw e
+      })
       latest.current = d.etag
+      changes.current++ // a description asked for before this is old (apply)
       // What the editors held is in the file now (and its step is the
       // server's to undo).
       forgetMarks()
@@ -917,7 +953,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
       // Not saved: the tool chosen is on again.
       const editor = editorOf[modeNow.current]
       if (editor !== undefined && surface) surface.viewer.annotationEditorMode = { mode: editor }
-      setError(e)
+      if (!breaks(e)) setError(e)
       return false
     } finally {
       setSaving(false)
@@ -1072,7 +1108,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
     let stop: (() => void) | null = null
     let gone = false
     void import('./pinch').then(({ attachPinch }) => {
-      if (!gone) stop = attachPinch(surface.viewer, sc, () => modeNow.current !== 'redact' && modeNow.current !== 'field')
+      if (!gone) stop = attachPinch(surface.viewer, sc, () => !boxModes.includes(modeNow.current))
     })
     return () => {
       gone = true
@@ -1244,8 +1280,10 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
   // and undone, as a typed edit does in any editor (a redo replayed onto
   // other pages would change the wrong picture or text).
   const panelApply = async (fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>) => {
+    const before = latest.current
     const ok = await apply(fn)
-    if (ok) { setUndos(() => []); setRedos(() => []) }
+    // (The same version back: nothing changed, as in change.)
+    if (ok && latest.current !== before) { setUndos(() => []); setRedos(() => []) }
     return ok
   }
   const panelProps = info && doc && surface
@@ -1349,7 +1387,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
   ]
 
   // Never opened: a link to a file that is not theirs, or not there.
-  if (error && !info) return <main className="app-frame no-nav"><div className="app-content"><NoAccess what="file" error={error} /></div></main>
+  if (error && !info) return <main className="app-frame no-nav"><div className="app-content"><NoAccess what="file" error={plain(error, false, false)}><Button icon="back" onClick={back}>Back</Button></NoAccess></div></main>
 
   return (
     <main className={`app-frame no-nav pdf-ws mode-${mode}${phone ? ' own-pinch' : ''}${panel ? ' with-panel' : ''}${textOpen ? ' te-open' : ''}${editMode.hovering ? ' on-picture' : ''}`}>
@@ -1441,7 +1479,7 @@ export default function Workspace({ path, moved }: ScreenProps & { moved: (to: s
           {ruleNote && <p className="pdf-rule-note" role="alert"><Icon name="alert" size={16} /><span>{ruleNote.name}: {ruleNote.message}</span></p>}
         </div>
         <div className="pdf-stage" ref={stage}>
-          <div ref={box} className="pdf-scroll" tabIndex={0} aria-label="Pages" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onClick={(e) => void onClick(e)}>
+          <div ref={box} className="pdf-scroll" tabIndex={0} aria-label="Pages" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setDrag(null)} onClick={(e) => void onClick(e)}>
             <div className="pdfViewer" />
             <Overlay viewer={surface?.viewer ?? null} shapes={all} tick={tick} />
             {mode === 'edit' && engine && surface && info && doc && box.current && (
@@ -1577,6 +1615,7 @@ type Question = { title: string; message: string; yes: string; no: string; agree
 // plain says why the PDF on screen could not be saved when it is no longer
 // this person's to change, or is another's version by now.
 function plain(e: unknown, pending: boolean, copy: boolean): unknown {
+  if ((e as { name?: string } | null)?.name === 'InvalidPDFException') return new ApiError(422, 'pdf_failed', 'This file is damaged, or not a PDF')
   if (!(e instanceof ApiError)) return e
   const why = e.status === 403 ? e.message.replace(/\.?$/, '.') : { not_found: 'You no longer have access to this PDF.',
     precondition: 'This PDF was changed since you opened it.', file_changed: 'This PDF was changed since you opened it.' }[e.code]
@@ -1592,6 +1631,8 @@ const questions: Record<string, Omit<Question, 'message' | 'answer'>> = {
   missing_glyphs: { title: 'Letters not in this font', yes: 'Use a similar font for them', no: 'Change the text', agree: { substitute: true } },
   block_moved: { title: 'Text changed', yes: 'Open again', no: 'Cancel', agree: {} },
 }
+
+const breaks = (e: unknown): e is ApiError => e instanceof ApiError && e.code === 'breaks_signatures'
 
 // SearchPanel finds words with pdf.js's own search, highlighting matches.
 function SearchPanel({ surface, onClose }: { surface: Surface; onClose: () => void }) {

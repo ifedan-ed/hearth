@@ -19,8 +19,10 @@ export type Selected = { anchor: EpubAnchor | PdfAnchor; quote: string; rect: DO
 // (the same piece has the same key however it was reached, so a tap on a
 // sentence already fetched plays it at once), and the ranges on the page
 // it covers (made when needed: the page may have been drawn again; a
-// sentence across two columns of a PDF is two).
-export type Segment = { text: string; key: string; ranges: () => Range[] }
+// sentence across two columns of a PDF is two; none while its chapter is
+// not the one drawn). show brings its chapter or page on screen as reading
+// comes to it: the pieces are asked for well before they are read.
+export type Segment = { text: string; key: string; ranges: () => Range[]; show: () => Promise<void> }
 
 // ReadSource hands read aloud its pieces, a chapter or page at a time,
 // from where the person is; null when the file ends.

@@ -176,6 +176,32 @@ func (s *Service) assign(ctx context.Context, actor audit.Actor, remoteID string
 	}
 	moved := have && *row.UserID != userID
 	if !have || moved {
+		// Shut while its last owner was disabled (access.go): open to the
+		// one who gets it, and shut to a disabled one until they are enabled.
+		p, err := q.GetUser(ctx, userID)
+		if err != nil {
+			return Assignment{}, err
+		}
+		open := p.DisabledAt == nil
+		hearth := false
+		if !open {
+			if hearth, err = s.hearthChecked(ctx, address); err != nil {
+				return Assignment{}, s.unavailable(ctx, err)
+			}
+		}
+		if !hearth {
+			err := c.SetSignIn(ctx, a.ID, open)
+			var se *SetError
+			switch {
+			case err == nil:
+			case !open && (errors.As(err, &se) || errors.Is(err, ErrUnknownMethod)):
+				s.d.Log.WarnContext(ctx, "mailprov: a mailbox assigned to a disabled person could not be shut", "address", address, "err", err)
+			case errors.As(err, &se):
+				return Assignment{}, s.refusedByKey(ctx, address, se)
+			default:
+				return Assignment{}, s.unavailable(ctx, err)
+			}
+		}
 		// Once the directory records the new owner, finish the transfer
 		// even if the administrator closes the tab. A later assignment
 		// to the same person cannot identify the former owner.

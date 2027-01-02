@@ -202,7 +202,7 @@ func (e *cryptEnv) trashed(u files.User, p string) int64 {
 		e.t.Fatal(err)
 	}
 	for _, it := range items {
-		if it.Name == storage.Name(p) {
+		if storage.Name(it.OriginalPath) == storage.Name(p) {
 			return it.ID
 		}
 	}

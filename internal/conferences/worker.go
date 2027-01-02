@@ -108,8 +108,9 @@ func (s *Service) handle(ctx context.Context, job store.ConferenceOccurrence) er
 		// The lease was taken over; its new holder reports.
 		return localErr
 	}
-	if err == nil {
-		// Only the worker whose lease wrote the state tells the
+	if err == nil && out.DelaySeconds < 0 {
+		// No retry is due (a Teams create with an unknown outcome is
+		// tried again while it reads uncertain). Only the worker whose lease wrote the state tells the
 		// organiser, after the write and outside any provider request,
 		// and only of the state the row now holds: an edit made during
 		// the request leaves it pending for the newer revision.
@@ -203,8 +204,13 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 	}
 	if update {
 		// Meet has no scheduled title or times. Zoom's PATCH returns
-		// no URL. Authenticate the old link before reusing either.
-		if b.Provider == api.GoogleMeet || b.Provider == api.Zoom {
+		// no URL. Neither Zoom nor Webex moves a meeting that has begun
+		// (a title or an end changed in a calendar app), and its link goes
+		// on working: nothing is sent then. Authenticate the old link
+		// before reusing any of these.
+		begun := (b.Provider == api.Zoom || b.Provider == api.Webex) &&
+			!row.StartsAt.Truncate(time.Second).After(time.Now())
+		if b.Provider == api.GoogleMeet || b.Provider == api.Zoom || begun {
 			old := ref
 			old.Revision = job.AppliedRevision
 			link, ok := s.open(old, job.RemoteID, job.GuestSealed)
@@ -213,7 +219,7 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 			}
 			m = api.Meeting{ID: job.RemoteID, JoinURL: link}
 		}
-		if b.Provider != api.GoogleMeet {
+		if b.Provider != api.GoogleMeet && !begun {
 			changed, err := s.auth.Update(ctx, b, out.RemoteID, schedule)
 			if err != nil {
 				providerFailure(job, out, f, err, false)

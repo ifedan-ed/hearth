@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -496,6 +497,83 @@ func TestOfficeSaveAsAndRename(t *testing.T) {
 	wantStatus(t, "Rename taken", o.wopi(t, "POST", id, "", token, map[string]string{"X-WOPI-Override": "RENAME_FILE", "X-WOPI-Lock": "R", "X-WOPI-RequestedName": "notes (2)"}, nil), 200)
 	wantStatus(t, "Rename to an existing name", o.wopi(t, "POST", id, "", token, map[string]string{"X-WOPI-Override": "RENAME_FILE", "X-WOPI-Lock": "R", "X-WOPI-RequestedName": "Café"}, nil), 400)
 	wantStatus(t, "Rename bad", o.wopi(t, "POST", id, "", token, map[string]string{"X-WOPI-Override": "RENAME_FILE", "X-WOPI-Lock": "R", "X-WOPI-RequestedName": "a/b"}, nil), 400)
+}
+
+// TestOfficeHideDownload: a link that hides the download gives the editor
+// no download, export or print, and no watermark; another link to the same
+// file, and the people with rights of their own on it, keep them.
+func TestOfficeHideDownload(t *testing.T) {
+	o := newOfficeEnv(t, false)
+	o.user("alice", false, "user")
+	al, visitor := o.client(), o.client()
+	must(t, al.signin("alice", pw), 200)
+	id := upload(t, al, "/memo.docx", "memo")
+	check := func(what string, sess map[string]any, hidden bool) {
+		t.Helper()
+		f := sess["fields"].(map[string]any)
+		cfg := f["docs_api_config"].(string)
+		if sess["secure"] != false || strings.Contains(cfg, `"watermark"`) {
+			t.Errorf("%s: secure view: %v %s", what, sess["secure"], cfg)
+		}
+		if strings.Contains(cfg, `"download":false`) != hidden || strings.Contains(cfg, `"print":false`) != hidden {
+			t.Errorf("%s: permissions: %s", what, cfg)
+		}
+		info := wantStatus(t, what, o.wopi(t, "GET", id, "", f["access_token"].(string), nil, nil), 200).json()
+		for _, k := range []string{"DisablePrint", "HidePrintOption", "DisableExport", "HideExportOption"} {
+			if (info[k] == true) != hidden {
+				t.Errorf("%s: %s is %v", what, k, info[k])
+			}
+		}
+		if info["DisableCopy"] != nil {
+			t.Errorf("%s: copying is off", what)
+		}
+	}
+	for _, hide := range []bool{true, false} {
+		for perm, mode := range map[int]string{1: "view", 3: "edit"} {
+			l := must(t, al.do("POST", "/api/v1/shares", map[string]any{"path": "/memo.docx", "type": "link", "permissions": perm, "hideDownload": hide}), 201)
+			s := must(t, visitor.do("POST", "/api/v1/public/"+l.body["token"].(string)+"/office/open", map[string]any{"mode": mode, "path": "/", "visitor": "visitor-123456", "name": "Ann"}), 200)
+			check(fmt.Sprintf("a link to %s, hidden %v", mode, hide), s.body, hide)
+		}
+	}
+	_, sess := o.open(t, al, id, "edit")
+	check("the owner", sess, false)
+}
+
+// meanwhile is a body during whose reading something else happens, once.
+type meanwhile struct {
+	io.Reader
+	do func()
+}
+
+func (m *meanwhile) Read(p []byte) (int, error) {
+	if m.do != nil {
+		m.do()
+		m.do = nil
+	}
+	return m.Reader.Read(p)
+}
+
+// TestOfficeCopiesAtOnce: a copy never takes the place of a file made under
+// its name while it was being saved.
+func TestOfficeCopiesAtOnce(t *testing.T) {
+	o := newOfficeEnv(t, false)
+	o.user("alice", false, "user")
+	al := o.client()
+	must(t, al.signin("alice", pw), 200)
+	id := upload(t, al, "/notes.docx", "notes")
+	token, _ := o.open(t, al, id, "edit")
+	a, err := o.app.Office.Authorize(t.Context(), office.Request{FileID: id, Token: token, IP: netip.MustParseAddr("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := o.app.Office.PutRelative(t.Context(), a, office.RelativeRequest{Suggested: "notes.pdf", Size: 6,
+		Body: &meanwhile{strings.NewReader("second"), func() { upload(t, al, "/notes.pdf", "first") }}})
+	if err != nil || r.Status != 409 {
+		t.Fatalf("the second copy: %d, %v", r.Status, err)
+	}
+	if _, b := al.raw("GET", "/api/v1/files/content?path="+q("/notes.pdf"), nil, nil); string(b) != "first" {
+		t.Fatalf("the first copy is now %q", b)
+	}
 }
 
 // TestOfficePublicLinks: a link opens its document read only or editable

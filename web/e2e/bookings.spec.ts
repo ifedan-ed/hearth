@@ -199,6 +199,14 @@ test('past and cancelled bookings keep who, when and their links, without their 
   await expect(page).toHaveURL(/\/past\?booking=\d+$/)
   await expect(sam).toHaveAttribute('aria-current', 'true')
 
+  // One to come is shown once: words typed after that stay in this list.
+  await page.goto(`/appointments/bookings?booking=${of('Kim Lee').id}`)
+  await expect(kim).toHaveAttribute('aria-current', 'true')
+  await page.getByLabel('Search bookings').fill('Nobody')
+  await expect(page.locator('.appt-booking')).toHaveCount(0)
+  await page.waitForTimeout(500)
+  await expect(page).toHaveURL(/\/bookings\?booking=\d+/)
+
   // Its calendar event says the same.
   await page.goto('/calendar/day/' + day)
   await page.getByRole('button', { name: /^Consultation: Sam Okafor,/ }).click()

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"hearth/internal/storage"
 	"hearth/internal/storage/fakecloud"
@@ -73,10 +74,17 @@ func reply(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// split parses /me/drive/root[:/a/b:][/action] into the item path and
-// the action.
+// pickedDrive is the drive a mount with a drive ID shows (the same tree
+// here).
+const pickedDrive = "b!picked"
+
+// split parses /me/drive/root[:/a/b:][/action], or the same under
+// /drives/{pickedDrive}, into the item path and the action.
 func split(escaped string) (string, string, bool) {
 	rest, ok := strings.CutPrefix(escaped, "/me/drive/root")
+	if !ok {
+		rest, ok = strings.CutPrefix(escaped, "/drives/"+url.PathEscape(pickedDrive)+"/root")
+	}
 	if !ok {
 		return "", "", false
 	}
@@ -223,7 +231,9 @@ func (f *fakeGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Name   string `json:"name"`
 			Parent struct {
-				Path string `json:"path"`
+				Path    string `json:"path"`
+				DriveID string `json:"driveId"`
+				ID      string `json:"id"`
 			} `json:"parentReference"`
 		}
 		json.NewDecoder(r.Body).Decode(&body)
@@ -232,6 +242,13 @@ func (f *fakeGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		dest := t.Lookup(strings.TrimPrefix(strings.TrimPrefix(body.Parent.Path, "/drive/root:"), "/"))
+		if strings.HasPrefix(r.URL.Path, "/drives/") {
+			// A path names no drive: here only the two ids do.
+			dest = nil
+			if body.Parent.DriveID == pickedDrive {
+				dest = t.Get(body.Parent.ID)
+			}
+		}
 		if dest == nil {
 			f.fail(w, 404, "itemNotFound")
 			return
@@ -384,5 +401,93 @@ func TestLargeAndUnknownSizeUseSessions(t *testing.T) {
 		if err != nil || in.Size != int64(len(data)) {
 			t.Fatalf("%+v %v", in, err)
 		}
+	}
+}
+
+// TestPickedDrive: a mount of a drive picked by its ID moves and copies
+// within that drive.
+func TestPickedDrive(t *testing.T) {
+	f := newFake()
+	defer f.srv.Close()
+	ctx := context.Background()
+	b, err := New(ctx, Config{DriveID: pickedDrive, Endpoints: f.endpoints(),
+		OAuth: oauthtoken.Config{ClientID: "id", ClientSecret: "s", RefreshToken: f.oauth.Refresh()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.MakeDir(ctx, "d"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write(ctx, "a.txt", strings.NewReader("x"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Rename(ctx, "a.txt", "d/b.txt"); err != nil {
+		t.Errorf("move: %v", err)
+	}
+	if err := b.Copy(ctx, "d/b.txt", "c.txt"); err != nil {
+		t.Errorf("copy: %v", err)
+	}
+	for _, p := range []string{"d/b.txt", "c.txt"} {
+		if _, err := b.Stat(ctx, p); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+}
+
+// TestSlowDownloadIsNotCutOff: only the wait for an answer to begin has a
+// limit, not the download.
+func TestSlowDownloadIsNotCutOff(t *testing.T) {
+	was := answerWait
+	answerWait = 300 * time.Millisecond
+	defer func() { answerWait = was }()
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/silent" {
+			<-r.Context().Done()
+			return
+		}
+		for range 10 {
+			_, _ = io.WriteString(w, "x")
+			w.(http.Flusher).Flush()
+			time.Sleep(100 * time.Millisecond)
+		}
+	}))
+	defer slow.Close()
+	f := newFake()
+	defer f.srv.Close()
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/content") && r.Method == http.MethodGet {
+			to := "/slow"
+			if strings.Contains(r.URL.Path, "silent") {
+				to = "/silent"
+			}
+			http.Redirect(w, r, slow.URL+to, http.StatusFound)
+			return
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer front.Close()
+	ctx := context.Background()
+	b, err := New(ctx, Config{Endpoints: Endpoints{Graph: front.URL, AuthURL: front.URL + "/authorize", TokenURL: front.URL + "/token"},
+		OAuth: oauthtoken.Config{ClientID: "id", ClientSecret: "s", RefreshToken: f.oauth.Refresh()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"a.txt", "silent.txt"} {
+		if _, err := b.Write(ctx, p, strings.NewReader("0123456789"), 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := b.Read(ctx, "a.txt", 0, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	r.Close()
+	if err != nil || len(got) != 10 {
+		t.Errorf("%d bytes of a slow download: %v", len(got), err)
+	}
+	if r, err := b.Read(ctx, "silent.txt", 0, -1); err == nil {
+		r.Close()
+		t.Error("an address that never answers was waited for")
 	}
 }

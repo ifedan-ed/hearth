@@ -46,4 +46,11 @@ describe('hasMarks', () => {
       expect(hasMarks(t), t).toBe(true)
     }
   })
+  it('is quick in the longest message of line breaks or "<"', () => {
+    for (const t of [`a${'\n'.repeat(60_000)}b`, '<'.repeat(60_000), `a${' '.repeat(60_000)}b`]) {
+      const from = performance.now()
+      expect(hasMarks(t)).toBe(false)
+      expect(performance.now() - from).toBeLessThan(200)
+    }
+  })
 })

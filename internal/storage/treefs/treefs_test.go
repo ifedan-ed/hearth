@@ -180,3 +180,59 @@ func TestListedNamesAreOneEntry(t *testing.T) {
 		t.Fatalf("removing a folder removed a file outside it: %v", err)
 	}
 }
+
+// linkOps is a file system with links to folders that Stat follows, as an
+// SFTP server's does.
+type linkOps struct {
+	*memOps
+	links map[string]string
+}
+
+func (o linkOps) at(p string) string {
+	for from, to := range o.links {
+		if p == from || strings.HasPrefix(p, from+"/") {
+			return to + p[len(from):]
+		}
+	}
+	return p
+}
+
+func (o linkOps) Stat(ctx context.Context, p string) (storage.Info, error) {
+	return o.memOps.Stat(ctx, o.at(p))
+}
+
+func (o linkOps) List(ctx context.Context, p string) ([]storage.Info, error) {
+	return o.memOps.List(ctx, o.at(p))
+}
+
+func (o linkOps) RemoveFile(ctx context.Context, p string) error {
+	return o.memOps.RemoveFile(ctx, o.at(p))
+}
+
+func (o linkOps) RemoveLink(_ context.Context, p string) (bool, error) {
+	_, ok := o.links[p]
+	delete(o.links, p)
+	return ok, nil
+}
+
+// TestRemoveLink: removing a link to a folder leaves the folder as it was.
+func TestRemoveLink(t *testing.T) {
+	ctx := context.Background()
+	o := linkOps{memOps: newMem(), links: map[string]string{"photos": "real"}}
+	b := New(o, storage.Caps{})
+	if err := b.MakeDir(ctx, "real"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write(ctx, "real/kept.txt", strings.NewReader("x"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Remove(ctx, "photos"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Stat(ctx, "real/kept.txt"); err != nil {
+		t.Fatalf("removing the link emptied its folder: %v", err)
+	}
+	if _, err := b.Stat(ctx, "photos"); err == nil {
+		t.Fatal("the link is still there")
+	}
+}

@@ -112,7 +112,7 @@ func (e *Export) CSV(ctx context.Context, out io.Writer, loc *time.Location) err
 	w := csv.NewWriter(bw)
 	head := make([]string, len(e.shown))
 	for i, c := range e.shown {
-		head[i] = c.title
+		head[i] = cellText(sheets.Cell{Text: c.title})
 	}
 	if err := w.Write(head); err != nil {
 		return err
@@ -227,14 +227,14 @@ func valueCell(col cols.Column, kind string, v any, p *RowsPage, loc *time.Locat
 			return sheets.Cell{Text: strings.Join(parts, ", ")}
 		}
 	case "person":
-		ids := cols.IDsOf(v)
+		ids := cols.JSONIDs(v)
 		names := make([]string, 0, len(ids))
 		for _, id := range ids {
 			names = append(names, p.People[strconv.FormatInt(id, 10)])
 		}
 		return sheets.Cell{Text: strings.Join(names, ", ")}
 	case "lookup":
-		ids := cols.IDsOf(v)
+		ids := cols.JSONIDs(v)
 		titles := make([]string, 0, len(ids))
 		for _, id := range ids {
 			titles = append(titles, p.Lookups[col.Key][strconv.FormatInt(id, 10)])

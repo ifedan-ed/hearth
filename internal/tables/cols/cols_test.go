@@ -15,8 +15,11 @@ func TestFormulas(t *testing.T) {
 		{Key: "due", Title: "Due", Kind: "date"},
 		{Key: "done", Title: "Done", Kind: "boolean"},
 		{Key: "tags", Title: "Tags", Kind: "multichoice"},
+		{Key: "odd", Title: "Odd", Kind: "text"},
+		{Key: "huge", Title: "Huge", Kind: "text"},
 	}
-	data := map[string]any{"price": 2.5, "qty": float64(4), "first": "Ada", "due": "2000-01-01", "done": true, "tags": []any{"a", "b"}}
+	data := map[string]any{"price": 2.5, "qty": float64(4), "first": "Ada", "due": "2000-01-01", "done": true, "tags": []any{"a", "b"},
+		"odd": "nan", "huge": "1e999"}
 	cases := []struct {
 		formula, kind string
 		want          any
@@ -36,6 +39,17 @@ func TestFormulas(t *testing.T) {
 		{`"say ""hi"""`, "text", `say "hi"`},
 		{`[Quantity] >= 4`, "boolean", true},
 		{`[First name] <> "ada"`, "boolean", false},
+		// What JSON cannot hold is never a value.
+		{"[Odd] * 5", "number", nil},
+		// Arithmetic with a text or a date has no answer.
+		{"[Due] + 7", "date", nil},
+		{"[First name] * 2", "number", nil},
+		{"ABS([Due])", "number", nil},
+		{"[Missing] + 7", "number", 7.0},
+		{"[Odd]", "number", 0.0},
+		{"[Huge] + 1", "number", nil},
+		{"ROUND([Price], 999)", "number", nil},
+		{"1" + strings.Repeat("0", 200) + " * 1" + strings.Repeat("0", 200), "number", nil},
 	}
 	for _, c := range cases {
 		node, _, err := parseFormula(c.formula)
@@ -63,6 +77,23 @@ func TestFormulas(t *testing.T) {
 	}
 }
 
+// A formula's text is never longer than a note, however often it names a
+// long one, and is cut between letters.
+func TestFormulaTextIsBounded(t *testing.T) {
+	note := strings.Repeat("é", 9999)
+	for _, src := range []string{strings.TrimSuffix(strings.Repeat("[a]&", 200), "&"), "CONCAT([a]" + strings.Repeat(",[a]", 200) + ")"} {
+		node, _, err := parseFormula(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := map[string]any{"a": note}
+		Calculate([]Column{{Key: "a", Kind: "note"}, {Key: "x", Kind: "calculated", formula: node}}, data, nil)
+		if data["x"] != note+"é" {
+			t.Errorf("%.10s: %d letters", src, len([]rune(data["x"].(string))))
+		}
+	}
+}
+
 func TestCheckValue(t *testing.T) {
 	two := 2
 	min, max := 0.0, 10.0
@@ -84,6 +115,7 @@ func TestCheckValue(t *testing.T) {
 		{Column{Kind: "number"}, "42", 42.0, true},
 		{Column{Kind: "number"}, "x", nil, false},
 		{Column{Kind: "currency", Settings: ColumnSettings{Currency: "EUR"}}, 9.999, 10.0, true},
+		{Column{Kind: "currency", Settings: ColumnSettings{Currency: "EUR"}}, 1e308, nil, false},
 		{Column{Kind: "rating"}, 5.0, 5.0, true},
 		{Column{Kind: "rating"}, 6.0, nil, false},
 		{Column{Kind: "rating"}, 2.5, nil, false},

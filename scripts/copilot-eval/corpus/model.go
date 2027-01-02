@@ -72,10 +72,10 @@ type Doc struct {
 	Fields map[string]string `json:"fields,omitempty"`
 
 	// What the file is made from (not written to the manifest).
-	Blocks []formats.Block `json:"-"`
-	Sheets []formats.Sheet `json:"-"`
-	Mail   *formats.Mail   `json:"-"`
-	Event  *formats.Event  `json:"-"`
+	Blocks []formats.Block  `json:"-"`
+	Sheets []formats.Sheet  `json:"-"`
+	Mail   *formats.Mail    `json:"-"`
+	Event  *formats.Event   `json:"-"`
 	Card   *formats.Contact `json:"-"`
 }
 

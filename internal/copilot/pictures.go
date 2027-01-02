@@ -14,9 +14,9 @@ import (
 	"hearth/internal/copilot/tool"
 	"hearth/internal/copilot/tools/pictures"
 	"hearth/internal/db/store"
+	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/imageops"
-	"hearth/internal/fault"
 )
 
 // Pictures the Copilot makes in a chat (figures, and pictures from the

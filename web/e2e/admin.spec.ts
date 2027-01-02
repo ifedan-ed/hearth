@@ -2,6 +2,32 @@
 import { expect, test } from '@playwright/test'
 import { adminPassword, api, makeUser, nav, openUserMenu, password, shot, signIn, signedIn, unique } from './helpers'
 
+// Each tick sends the whole list of groups: a second made before the first
+// was saved took that one away again.
+test('two groups ticked quickly are both kept', async ({ page, baseURL }, info) => {
+  const a = await api(baseURL!, 'admin', adminPassword())
+  const groups = [unique(info, 'Quick one '), unique(info, 'Quick two ')]
+  for (const name of groups) await a.call('POST', '/admin/groups', { name })
+  const name = unique(info, 'quick')
+  await makeUser(baseURL!, name)
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await page.goto('/admin/users')
+  await page.route('**/api/v1/admin/users/*', async (route) => {
+    if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 700))
+    await route.continue()
+  })
+  await page.getByLabel('Search users').fill(name)
+  await page.getByRole('button', { name: new RegExp(name) }).click()
+  const dialog = page.getByRole('dialog')
+  for (const g of groups) await dialog.getByLabel(g).click()
+  for (const g of groups) await expect(dialog.getByLabel(g)).toBeChecked()
+  await page.reload()
+  await page.getByLabel('Search users').fill(name)
+  await page.getByRole('button', { name: new RegExp(name) }).click()
+  for (const g of groups) await expect(dialog.getByLabel(g)).toBeChecked()
+})
+
 test('admin manages users and groups', async ({ page, baseURL }, info) => {
   const group = unique(info, 'Family ')
   const name = unique(info, 'nu')

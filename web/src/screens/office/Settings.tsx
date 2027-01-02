@@ -71,6 +71,9 @@ export function Personal() {
   )
 }
 
+// list reads what is typed in a field of several. The field keeps the text
+// itself until it is saved (defaultValue): written back from the list, a
+// comma would go as it is typed.
 const list = (v: string) => v.split(',').map((s) => s.trim()).filter(Boolean)
 
 /** Admin is the admins' Office settings. */
@@ -112,7 +115,7 @@ export function Admin() {
         <Field label="Hearth Office: address for Hearth's server" value={ho.internalUrl} placeholder="http://hearth-office"
           onChange={(e) => set({ hearthOffice: { ...ho, internalUrl: e.target.value } })} />
         <Field label="Hearth's address for the engine" value={draft.wopiUrl} placeholder="http://hearth:8080" onChange={(e) => set({ wopiUrl: e.target.value })} />
-        <Field label="Allowed engine networks" value={draft.wopiAllow.join(', ')} placeholder="172.18.0.0/16"
+        <Field label="Allowed engine networks" key={'n' + view.data.settings.wopiAllow} defaultValue={view.data.settings.wopiAllow.join(', ')} placeholder="172.18.0.0/16"
           onChange={(e) => set({ wopiAllow: list(e.target.value) })} />
       </div>
       <Row label="Format of new documents">
@@ -122,7 +125,7 @@ export function Admin() {
         </select>
       </Row>
       <Row label="File types" block>
-        <input aria-label="File types" value={draft.extensions.join(', ')} onChange={(e) => set({ extensions: list(e.target.value) })} />
+        <input aria-label="File types" key={'t' + view.data.settings.extensions} defaultValue={view.data.settings.extensions.join(', ')} onChange={(e) => set({ extensions: list(e.target.value) })} />
       </Row>
       <div className="setting setting-block">
         <span className="setting-label"><strong>Who may use Office</strong></span>

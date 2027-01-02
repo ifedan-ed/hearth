@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -374,6 +375,65 @@ func TestSharesAndTeamFolders(t *testing.T) {
 	acts, _ := e.svc.Activities(e.ctx, eve, 0, 0, 50)
 	if len(acts) == 0 {
 		t.Fatal("no activity for the team folder's member")
+	}
+}
+
+// The feed names an item by the reader's own path: the folders above a
+// shared file are its owner's, and so is where it was moved from.
+func TestActivityKeepsFoldersPrivate(t *testing.T) {
+	e := newEnv(t, nil)
+	dan, eve := e.user("dan"), e.user("eve")
+	for _, p := range []string{"/Secret", "/Secret/Plans"} {
+		if _, err := e.svc.Mkdir(e.ctx, dan, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.write(dan, "/Secret/letter.txt", "one")
+	n, _ := e.svc.Stat(e.ctx, dan, "/Secret/letter.txt")
+	if _, err := e.q.CreateShareRow(e.ctx, store.CreateShareRowParams{AutoPlace: true, OwnerID: dan.ID, FileID: n.ID, ShareType: "user", WithUserID: &eve.ID, Permissions: int32(files.PermRead)}); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Invalidate()
+	if _, err := e.svc.Mkdir(e.ctx, eve, "/Mine"); err != nil {
+		t.Fatal(err)
+	}
+	e.write(dan, "/Secret/letter.txt", "two")
+	if _, _, err := e.svc.Move(e.ctx, dan, "/Secret/letter.txt", "/Secret/Plans/letter.txt", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.Move(e.ctx, eve, "/letter.txt", "/Mine/letter.txt", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AddComment(e.ctx, eve, "/Mine/letter.txt", "read"); err != nil {
+		t.Fatal(err)
+	}
+	// of is the feed's paths by action, and all it says as text.
+	of := func(u files.User) (map[string]string, string) {
+		acts, err := e.svc.Activities(e.ctx, u, 0, n.ID, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths := map[string]string{}
+		for _, a := range acts {
+			paths[a.Actor+" "+a.Action] = a.Path
+		}
+		raw, _ := json.Marshal(acts)
+		return paths, string(raw)
+	}
+	hers, raw := of(eve)
+	if hers["dan changed"] != "/Mine/letter.txt" || hers["dan moved"] != "/Mine/letter.txt" || strings.Contains(raw, "Secret") {
+		t.Fatalf("eve reads %s", raw)
+	}
+	his, raw := of(dan)
+	if his["dan moved"] != "/Secret/Plans/letter.txt" || his["eve commented"] != "/Secret/Plans/letter.txt" || strings.Contains(raw, "Mine") {
+		t.Fatalf("dan reads %s", raw)
+	}
+	// Gone from her tree: the name alone.
+	if err := e.svc.Delete(e.ctx, eve, "/Mine/letter.txt", nil); err != nil {
+		t.Fatal(err)
+	}
+	if hers, _ = of(eve); hers["dan moved"] != "letter.txt" {
+		t.Fatalf("without the share eve reads %q", hers["dan moved"])
 	}
 }
 

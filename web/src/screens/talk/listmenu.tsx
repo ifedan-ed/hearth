@@ -9,12 +9,16 @@ import type { MenuAction } from '../../ui/rowmenu'
 import { toast } from '../../ui/ui'
 import { deleteChat, deleteForEveryone, leaveChat } from './deletechat'
 import { hide, setFavourite, setMuted } from './panels'
-import { refresh, type Room } from './store'
+import { refresh } from './store'
+import type { RowMenuAt } from './Talk'
 
 // saved runs a small change and says when it was refused.
 const saved = (work: () => Promise<unknown>) => void work().then(refresh).catch((e: Error) => toast(e.message || 'Not saved'))
 
-export default function ListMenu({ room, at, me, open, close }: { room: Room; at: { x: number; y: number }; me: number; open: boolean; close: () => void }) {
+// at: where it was asked for; without one (the keyboard, the … button) the
+// end of the row, from.
+export default function ListMenu({ room, at, from, me, open, close }: RowMenuAt & { me: number; open: boolean; close: () => void }) {
+  const row = from.getBoundingClientRect()
   const id = room.id
   const self = room.kind === 'self'
   const unread = room.unread > 0 || !!room.unreadMark
@@ -35,5 +39,5 @@ export default function ListMenu({ room, at, me, open, close }: { room: Room; at
     { label: 'Delete chat', icon: 'trash', danger: true, run: () => void deleteChat(room, open) },
     { label: 'Delete for everyone', icon: 'trash', danger: true, hidden: room.kind !== 'group' || room.role !== 'owner', run: () => void deleteForEveryone(room, open) },
   ]
-  return <HeldMenu at={at} actions={actions} close={close} />
+  return <HeldMenu at={at ?? { x: row.right - 48, y: row.bottom - 16 }} actions={actions} close={close} />
 }

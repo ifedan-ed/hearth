@@ -766,6 +766,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}, Links: pubLinks, Moderation: a.Moderation,
 		Joins: publink.NewLimiterOf(a.KV, "spacejoin", spaces.JoinsPerDay, 24*time.Hour)})
 	a.teams.OnMade(a.Spaces.TeamCreated)
+	a.teams.OnDelete(a.Spaces.TeamDeletable)
 	// Who reaches a space's library, for the access list of its files.
 	a.Shares.SetStorageAccess(a.Spaces)
 	// Notes: pages are Markdown files in Files; the service hooks into
@@ -843,6 +844,9 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	// The same management API for an admin's day-to-day mail
 	// administration (domains, mailboxes, groups, lists), read and written
 	// live on the server.
+	if cfg.MailConsole.OnHearthsHost {
+		a.Log.Warn("the mail server's console is off: MAIL_CONSOLE_URL is on Hearth's own host name, and another port is not enough; give the console a host name of its own there, or remove the MAIL_CONSOLE_* settings")
+	}
 	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, Console: cfg.MailConsole.On(), Log: a.Log, Prov: a.MailProv,
 		MembersChanged: a.Mail.MembersChanged, MailboxRemoved: a.Mail.MailboxRemoved, LinkThreshold: cfg.Mailboxes.LinkThreshold,
 		Notes: a.notes, Mailer: mailer, Origin: cfg.Origin()})
@@ -861,6 +865,9 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	// An app password revoked, or the person disabled, deleted or signed
 	// out everywhere: Hearth Mail checks their mail programs again at once.
 	a.Auth.OnMailSigninsEnd(a.MailProv.EndSignins)
+	// Disabled, nobody signs in to their mailboxes on the mail server
+	// either; enabled, they open again and web Mail connects again.
+	a.Users.OnDisable(a.MailProv.AccessChanged)
 	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, FontsDir: cfg.PDF.FontsDir,
 		ServerFontsDir: cfg.PDF.ServerFontsDir, Workers: cfg.PDF.Workers, Timeout: cfg.PDF.Timeout, MemoryMB: cfg.PDF.MemoryMB, Limiter: cfg.PDF.Limiter, TSA: cfg.PDF.TSA}); err != nil {
 		return a, err
@@ -1020,6 +1027,15 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 	a.Shares.OnEnded(a.Office.AccessEnded)
 	a.teams.OnChanged(func(ids ...int64) { a.Files.Invalidate(ids...); a.Office.AccessEnded(0) })
 	a.Users.OnLeftGroups(func(_ context.Context, ids []int64) { a.Files.Invalidate(ids...); a.Office.AccessEnded(0) })
+	// So is somebody whose account is disabled, and those who had a
+	// document open through what they shared.
+	a.Users.OnDisable(func(_ context.Context, _ int64, disabled bool) error {
+		if disabled {
+			a.Files.Invalidate() // what they shared on ends
+			a.Office.AccessEnded(0)
+		}
+		return nil
+	})
 	a.Watermarks = watermark.New(a.PDF, a.Images)
 	// The sharing policy's watermark opens documents in secure view (O5).
 	a.Office.SetPolicy(a.PolicyCache)
@@ -1171,6 +1187,7 @@ func open(ctx context.Context, cfg *config.Config, making bool) (*App, error) {
 		// on a private network.
 		// A guest who became a member has a new address for other servers.
 		a.Users.OnRenamed(a.Talk.Renamed)
+		a.Users.OnDisable(a.Talk.AccountDisabled)
 		a.TalkBots = talkbots.New(talkbots.Deps{Pool: a.Pool, KV: a.KV, Box: box, Talk: a.Talk, Jobs: a.Jobs, Notify: a.notes,
 			Fetch: linkfetch.New(cfg.Files.LinkAllowPrivate), Private: linkfetch.New(true), Log: a.Log})
 		a.registerTalkJobs()
@@ -1744,7 +1761,8 @@ func (a *App) registerJobs() {
 	// instance from the state it kept (copilot/presentations.go).
 	a.Jobs.AddLane(jobs.Lane{Name: copilot.SlidesLane, Width: copilot.SlidesLaneWidth})
 	a.Jobs.Register(jobs.Kind{Name: copilot.PresentationKind, Lane: copilot.SlidesLane, Timeout: copilot.PresentationTimeout, MaxAttempts: 3,
-		Handler: func(ctx context.Context, raw json.RawMessage) error { return a.Copilot.MakePresentation(ctx, raw) }})
+		Handler: func(ctx context.Context, raw json.RawMessage) error { return a.Copilot.MakePresentation(ctx, raw) },
+		OnFail:  func(ctx context.Context, raw json.RawMessage, err error) { a.Copilot.PresentationFailed(ctx, raw, err) }})
 	// Replies the Copilot drafts as mail arrives, for those who asked it
 	// to (copilot/drafts.go): the watcher tells, a lane of one drafts.
 	a.Jobs.AddLane(jobs.Lane{Name: copilot.DraftsLane, Width: copilot.DraftsLaneWidth})
@@ -1813,6 +1831,20 @@ func (a *App) registerJobs() {
 	}})
 	a.Files.SetCryptJobs(func(ctx context.Context, j files.ConvertJob) error {
 		_, err := a.Jobs.Enqueue(ctx, "files.crypt_convert", j.Key+":"+j.Path, j, time.Now())
+		return err
+	})
+	// What was moved out of a storage and is still sealed under its key:
+	// looked for everywhere before a deleted account's keys go, and once
+	// after the update that queued it (migration 00316).
+	a.Jobs.Register(jobs.Kind{Name: "files.crypt_keys", Timeout: 6 * time.Hour, MaxAttempts: 50, Handler: func(ctx context.Context, raw json.RawMessage) error {
+		var j files.KeyJob
+		if err := json.Unmarshal(raw, &j); err != nil {
+			return jobs.Permanent(err)
+		}
+		return a.Files.SettleKeys(ctx, j)
+	}})
+	a.Files.SetKeyJobs(func(ctx context.Context, j files.KeyJob) error {
+		_, err := a.Jobs.Enqueue(ctx, "files.crypt_keys", "owner:"+j.Owner, j, time.Now())
 		return err
 	})
 	a.Jobs.Register(jobs.Kind{Name: "files.scan", Every: a.Config.Files.ScanEvery, Timeout: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {

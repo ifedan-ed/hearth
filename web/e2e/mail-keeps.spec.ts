@@ -3,7 +3,7 @@
 // again, the address still being typed when Send is pressed, text that
 // follows an attachment.
 import { expect, test } from '@playwright/test'
-import { isPhone, makeUser, nav, password, signIn, signedIn, unique } from './helpers'
+import { isPhone, makeUser, nav, openApp, password, signIn, signedIn, unique } from './helpers'
 import { boxes, connect, deliver, jmap, jmapSession, message, openMail, putFile, releaseMail, roles, row, type Box } from './mail'
 
 test.afterEach(async ({ baseURL }, info) => { await releaseMail(baseURL!, info.testId) })
@@ -35,7 +35,14 @@ test('deleting for good from Trash leaves the reply in the Inbox', async ({ page
   if (isPhone(info)) await nav(page, 'Folders')
   await page.getByRole('button', { name: 'Trash' }).click()
   await row(page, subject).click()
-  await page.getByRole('region', { name: 'Conversation' }).getByRole('button', { name: 'Delete' }).click()
+  const gone = page.getByRole('region', { name: 'Conversation' }).getByRole('button', { name: 'Delete' })
+  const asked = page.getByRole('dialog').filter({ hasText: 'Delete this conversation for good?' })
+  // Asked first: Cancel keeps it.
+  await gone.click()
+  await asked.getByRole('button', { name: 'Cancel' }).click()
+  expect(await found(one, subject)).toHaveLength(2)
+  await gone.click()
+  await asked.getByRole('button', { name: 'Delete' }).click()
   await expect(row(page, subject)).toHaveCount(0)
   const { inbox } = await roles(one)
   await expect.poll(async () => (await found(one, subject)).map((e) => !!e.mailboxIds[inbox]), { timeout: 10_000 }).toEqual([true])
@@ -119,4 +126,109 @@ test('text after an attachment is shown', async ({ page, baseURL }, info) => {
   const body = page.frameLocator('iframe[title="Message"]')
   await expect(body.getByText('Before the plan.')).toBeVisible()
   await expect(body.getByText('After the plan: come at nine.')).toBeVisible()
+})
+
+test('Mail left for another app and opened again shows what came, and what comes', async ({ page, baseURL }, info) => {
+  const [one, two] = boxes()
+  const who = unique(info, 'keep')
+  const away = `Away ${unique(info, 's')}`
+  const back = `Back ${unique(info, 's')}`
+  await makeUser(baseURL!, who, { displayName: 'Kay Keeps' })
+  await connect(baseURL!, who, password, [one])
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openMail(page)
+  await openApp(page, 'Files')
+  await expect(page).toHaveURL(/\/files/)
+  await deliver(one, message({ from: two.login, to: one.login, subject: away, text: 'Meanwhile.' }))
+  await openApp(page, 'Mail')
+  await expect(row(page, away)).toBeVisible({ timeout: 20_000 })
+  await deliver(one, message({ from: two.login, to: one.login, subject: back, text: 'And now.' }))
+  await expect(row(page, back)).toBeVisible({ timeout: 20_000 })
+})
+
+test('a message with a file on its way, or one that cannot be saved, stays when another is begun', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info), 'on a phone the composer is the whole screen')
+  const [one] = boxes()
+  const who = unique(info, 'keep')
+  const subject = `Held ${unique(info, 's')}`
+  await makeUser(baseURL!, who, { displayName: 'Kay Keeps' })
+  await connect(baseURL!, who, password, [one])
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openMail(page)
+  let arrive = () => {}
+  const held = new Promise<void>((ok) => { arrive = ok })
+  await page.route(/\/upload\//, async (r) => { await held; await r.continue() })
+  const begin = page.locator('.mail-compose-btn')
+  await begin.click()
+  const compose = page.getByRole('dialog', { name: 'New message' })
+  await compose.getByLabel('Subject').fill(subject)
+  await compose.locator('.mail-compose-foot input[type="file"]').setInputFiles({ name: 'rota.txt', mimeType: 'text/plain', buffer: Buffer.from('Monday: Ann.') })
+  await compose.getByRole('textbox', { name: 'Message' }).pressSequentially('Please look at the rota.')
+  await begin.click()
+  await expect(page.locator('.mail-toast').getByText('still has a file on its way')).toBeVisible()
+  await expect(compose.getByLabel('Subject')).toHaveValue(subject)
+  arrive()
+  await expect(compose.locator('.mail-attach.ready')).toHaveCount(1)
+  await page.route(/\/jmap/, (r) => r.abort())
+  await compose.getByRole('textbox', { name: 'Message' }).pressSequentially(' Today.')
+  await begin.click()
+  await expect(page.locator('.mail-toast').getByText('could not be saved').first()).toBeVisible()
+  await expect(compose.getByRole('textbox', { name: 'Message' })).toContainText('the rota. Today.')
+  await page.unroute(/\/jmap/)
+  await begin.click()
+  await expect(compose.getByLabel('Subject')).toHaveValue('')
+  await expect.poll(async () => (await found(one, subject)).map((e) => e.attachments.map((a) => a.name)), { timeout: 10_000 }).toEqual([['rota.txt']])
+})
+
+test('a draft of another mail program, opened and closed unchanged, stays as it was', async ({ page, baseURL }, info) => {
+  const [one] = boxes()
+  const who = unique(info, 'keep')
+  const subject = `Theirs ${unique(info, 's')}`
+  await makeUser(baseURL!, who, { displayName: 'Kay Keeps' })
+  await connect(baseURL!, who, password, [one])
+  const accountId = await jmapSession(one)
+  const { drafts } = await roles(one)
+  const made = await jmap(one, [['Email/set', { accountId, create: { d: { mailboxIds: { [drafts]: true }, keywords: { $draft: true }, from: [{ email: one.login }], subject,
+    textBody: [{ partId: 't', type: 'text/plain' }], bodyValues: { t: { value: 'Dear Bob,\nsee <ann@example.org>.' } } } } }, 's']])
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openMail(page)
+  if (isPhone(info)) await nav(page, 'Folders')
+  await page.getByRole('button', { name: 'Drafts' }).click()
+  await row(page, subject).click()
+  const compose = page.getByRole('dialog', { name: 'New message' })
+  await expect(compose.getByRole('textbox', { name: 'Message' })).toContainText('see <ann@example.org>.')
+  // Longer than an autosave waits.
+  await page.waitForTimeout(4000)
+  await compose.getByRole('button', { name: 'Close' }).click()
+  await expect(compose).toHaveCount(0)
+  expect((await found(one, subject)).map((e) => e.id)).toEqual([made.s.created.d.id])
+})
+
+test('a message typed without a pause is in Drafts, and closing the page asks while it is not', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info), 'one composer for both')
+  const [one] = boxes()
+  const who = unique(info, 'keep')
+  const subject = `Steady ${unique(info, 's')}`
+  await makeUser(baseURL!, who, { displayName: 'Kay Keeps' })
+  await connect(baseURL!, who, password, [one])
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openMail(page)
+  await page.getByRole('button', { name: 'New message' }).click()
+  const compose = page.getByRole('dialog', { name: 'New message' })
+  await compose.getByLabel('Subject').fill(subject)
+  const text = compose.getByRole('textbox', { name: 'Message' })
+  // Longer than the longest wait for a save, never pausing for one.
+  await text.pressSequentially('word '.repeat(26), { delay: 110 })
+  expect(await found(one, subject)).toHaveLength(1)
+  await text.pressSequentially('more')
+  const asked = page.waitForEvent('dialog')
+  void page.close({ runBeforeUnload: true })
+  const d = await asked
+  expect(d.type()).toBe('beforeunload')
+  await d.dismiss()
+  await expect(text).toContainText('more')
 })

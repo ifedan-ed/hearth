@@ -370,6 +370,10 @@ func parse(q string) []term {
 	return out
 }
 
+// maxJoined is the longest phrase, in words, also looked for with two of
+// its words run together.
+const maxJoined = 12
+
 // makeTerm folds a word or phrase into its forms: as written (hyphens
 // joined), with its hyphens as spaces, and for a single long word ending
 // in a plural's s, without it ("requirements" finds "requirement").
@@ -391,10 +395,13 @@ func makeTerm(label, text string, word bool) (term, bool) {
 	add(spaced)
 	// Two words run together at one place: a page's "iron-fortified"
 	// (or "iron-" ending a line) is folded to "ironfortified", which
-	// "iron fortified" finds this way.
-	for i := 0; i < len(spaced); i++ {
-		if spaced[i] == ' ' {
-			add(spaced[:i] + spaced[i+1:])
+	// "iron fortified" finds this way. A long quotation is searched as it
+	// is: each form is a copy of it and a search of the whole book.
+	if strings.Count(spaced, " ") < maxJoined {
+		for i := 0; i < len(spaced); i++ {
+			if spaced[i] == ' ' {
+				add(spaced[:i] + spaced[i+1:])
+			}
 		}
 	}
 	if word {

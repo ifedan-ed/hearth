@@ -704,7 +704,7 @@ func TestAppSigninOfAGuest(t *testing.T) {
 	e.setProfile("ada", "Ada", "ada@uni.example.ac.uk")
 	trip := askSignin(t, e, "talk", "ios")
 	b := e.client()
-	must(t, b.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200)
+	askCode(t, e, b, "ada@uni.example.ac.uk")
 	must(t, b.do("POST", "/api/v1/auth/signin/guest-code/verify", map[string]string{"address": "ada@uni.example.ac.uk", "code": mail.last(t)}), 200)
 	app := e.appClient()
 	r := must(t, trip.exchange(app, trip.allowed(t, e, b)), 200)

@@ -2,7 +2,9 @@ package conferences_test
 
 import (
 	"bytes"
+	"context"
 	"testing"
+	"time"
 
 	api "hearth/internal/conferenceapi"
 	"hearth/internal/conferences"
@@ -328,5 +330,39 @@ func TestConferenceGuestKeyRotation(t *testing.T) {
 	state(t, w.s, a, conferences.Failed)
 	if _, err := conferences.New(w.deps.Pool, w.auth, nil); err == nil {
 		t.Fatal("accepted missing master key")
+	}
+}
+
+// A calendar app can change a meeting that has begun (a new title, a later
+// end). Zoom and Webex refuse to move it, but its link still works: guests
+// keep getting in, and nothing is sent. Moved into the future again, the
+// meeting is moved at the provider as usual.
+func TestConferenceChangedWhileItRuns(t *testing.T) {
+	for _, p := range []api.Provider{api.Zoom, api.Webex} {
+		t.Run(string(p), func(t *testing.T) {
+			w := setup(t)
+			// As the real client, which never sends a start in the past.
+			w.p.reply = func(_ context.Context, c command) (api.Meeting, error) {
+				if c.method != "delete" && !api.ZoomWindow(c.schedule.StartsAt, c.schedule.EndsAt, time.Now()) {
+					return api.Meeting{}, api.ErrInvalid
+				}
+				return meeting(c.kind), nil
+			}
+			ref := insert(t, w.deps.Pool, w.connect(t, p), true)
+			work(t, w.s, 1)
+			state(t, w.s, ref, conferences.Ready)
+			begun := w.edit(t, ref, `title='Runs over',starts_at=now()-interval '10 minutes',ends_at=now()+interval '1 hour'`)
+			work(t, w.s, 1)
+			state(t, w.s, begun, conferences.Ready)
+			if got := w.p.calls(); len(got) != 1 {
+				t.Fatalf("%d provider requests, want only the create", len(got))
+			}
+			later := w.edit(t, begun, `starts_at=now()+interval '2 hours',ends_at=now()+interval '3 hours'`)
+			work(t, w.s, 1)
+			state(t, w.s, later, conferences.Ready)
+			if got := w.p.calls(); len(got) != 2 || got[1].method != "update" || got[1].schedule.Title != "Runs over" {
+				t.Fatal("the later move was not sent to the provider")
+			}
+		})
 	}
 }

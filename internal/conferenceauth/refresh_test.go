@@ -123,6 +123,28 @@ func TestChangedTenantAndUnknownRotationRequireFreshConsent(t *testing.T) {
 	}
 }
 
+// A refresh that never reached the provider cannot have replaced the
+// token: the account stays connected and the next try uses it.
+func TestRefreshNeverSentKeepsTheAccount(t *testing.T) {
+	w := setup(t)
+	ctx := t.Context()
+	b := w.connect(t, api.Zoom, "first")
+	w.expire(t, b)
+	w.p.onRefresh = func(string) (api.Tokens, error) { return api.Tokens{}, api.ErrNotDispatched }
+	if _, err := w.s.Create(ctx, b, api.Schedule{}); !errors.Is(err, api.ErrNotDispatched) || errors.Is(err, conferenceauth.ErrReconnect) {
+		t.Fatalf("a refresh that was not sent: %v", err)
+	}
+	w.p.onRefresh = func(old string) (api.Tokens, error) {
+		if old != "refresh-first" {
+			t.Error("the kept token was not used")
+		}
+		return pair("second"), nil
+	}
+	if _, err := w.s.Create(ctx, b, api.Schedule{}); err != nil || w.p.dispatches.Load() != 1 || w.p.access.Load() != "access-second" {
+		t.Fatalf("the account did not recover by itself: %v", err)
+	}
+}
+
 func TestLateRefreshCannotOverwriteNewConsentOrResurrectDisconnect(t *testing.T) {
 	w := setup(t)
 	ctx := t.Context()

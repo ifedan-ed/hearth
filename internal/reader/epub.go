@@ -9,7 +9,11 @@ import (
 	"io"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/net/html/charset"
 )
 
 // Limits on what an EPUB may make the server do. A book is a zip of
@@ -270,6 +274,10 @@ func (b *Book) target(base, href string) (int, string, bool) {
 	return i, frag, ok
 }
 
+// tocLevels is how many levels below the first a book's contents keep:
+// more is no book's, and each costs whoever draws or indents the list.
+const tocLevels = 6
+
 // ncx is the EPUB 2 table of contents.
 type ncxPoint struct {
 	Label   string `xml:"navLabel>text"`
@@ -296,7 +304,7 @@ func (b *Book) readNCX(at string) []TOCEntry {
 		for _, p := range ps {
 			ch, frag, ok := b.target(at, p.Content.Src)
 			kids := []TOCEntry(nil)
-			if depth < 6 {
+			if depth < tocLevels {
 				kids = walk(p.Children, depth+1)
 			}
 			if !ok {
@@ -311,7 +319,8 @@ func (b *Book) readNCX(at string) []TOCEntry {
 }
 
 // readNav reads the EPUB 3 navigation document's table of contents (the
-// nav with epub:type="toc", or the first nav): nested ol/li/a.
+// nav with epub:type="toc", or the first nav): nested ol/li/a. A list
+// below the last level kept (tocLevels) adds its entries to that level.
 func (b *Book) readNav(at string) []TOCEntry {
 	data, err := b.read(at, maxPart)
 	if err != nil {
@@ -326,10 +335,15 @@ func (b *Book) readNav(at string) []TOCEntry {
 		inNav, done bool
 		navDepth    int
 		stack       []*frame
-		inA         bool
-		aText       strings.Builder
-		aHref       string
-		result      []TOCEntry
+		// below counts the lists open under the last level kept.
+		below int
+		// entry is the element whose text is the entry being read ("":
+		// none): the <a>, or the <span> of a heading without a link. A
+		// <span> inside an <a> is part of its words.
+		entry  string
+		aText  strings.Builder
+		aHref  string
+		result []TOCEntry
 	)
 	for !done {
 		tok, err := d.Token()
@@ -349,25 +363,29 @@ func (b *Book) readNav(at string) []TOCEntry {
 			case "nav":
 				navDepth++
 			case "ol":
+				if len(stack) > tocLevels {
+					below++
+					continue
+				}
 				stack = append(stack, &frame{})
 			case "a", "span":
-				if len(stack) > 0 {
-					inA, aHref = true, attr(t, "href")
+				if len(stack) > 0 && (name == "a" || entry == "") {
+					entry, aHref = name, attr(t, "href")
 					aText.Reset()
 				}
 			}
 		case xml.CharData:
-			if inA {
+			if entry != "" {
 				aText.Write(t)
 			}
 		case xml.EndElement:
 			if !inNav {
 				continue
 			}
-			switch strings.ToLower(t.Name.Local) {
+			switch name := strings.ToLower(t.Name.Local); name {
 			case "a", "span":
-				if inA && len(stack) > 0 {
-					inA = false
+				if entry == name && len(stack) > 0 {
+					entry = ""
 					top := stack[len(stack)-1]
 					e := TOCEntry{Title: clean(aText.String()), Chapter: -1}
 					if ch, frag, ok := b.target(at, aHref); ok && aHref != "" {
@@ -377,6 +395,10 @@ func (b *Book) readNav(at string) []TOCEntry {
 					top.cur = &top.entries[len(top.entries)-1]
 				}
 			case "ol":
+				if below > 0 {
+					below--
+					continue
+				}
 				if len(stack) == 0 {
 					continue
 				}
@@ -473,8 +495,8 @@ func resolve(dir, ref string) (string, bool) {
 	return p[1:], true
 }
 
-// newDecoder reads a book's XHTML leniently: books often carry HTML
-// entities (&nbsp;) and the odd unclosed <br>.
+// newDecoder reads the navigation document (XHTML) leniently: it may
+// carry HTML entities (&nbsp;) and the odd unclosed <br>.
 func newDecoder(data []byte) *xml.Decoder {
 	d := xmlDecoder(data)
 	d.AutoClose = xml.HTMLAutoClose
@@ -485,13 +507,38 @@ func newDecoder(data []byte) *xml.Decoder {
 // <meta> and <link> have content and must not be closed early, but still
 // with HTML entities allowed.
 func xmlDecoder(data []byte) *xml.Decoder {
-	d := xml.NewDecoder(bytes.NewReader(data))
+	d := xml.NewDecoder(bytes.NewReader(toUTF8(data)))
 	d.Strict = false
 	d.Entity = xml.HTMLEntity
-	// Every charset is read as UTF-8 (EPUB requires UTF-8 or UTF-16; an
-	// odd one shows a few wrong letters rather than no chapter).
+	// It is UTF-8 by now, whatever it declares.
 	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
 	return d
+}
+
+// declared is the charset an XML declaration names.
+var declared = regexp.MustCompile(`^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"'>]+)`)
+
+// toUTF8 is a document of the book in UTF-8: most are; an older one is
+// converted from what its first bytes, its XML declaration or its <meta>
+// say, and a byte that is no letter in it shows as a replacement mark.
+// No text holds a NUL: bytes that do are not a document (a protected
+// book's chapters), and give nothing.
+func toUTF8(data []byte) []byte {
+	if !utf8.Valid(data) {
+		kind := "text/html"
+		if m := declared.FindSubmatch(data); m != nil {
+			kind += "; charset=" + string(m[1])
+		}
+		e, _, _ := charset.DetermineEncoding(data, kind)
+		if out, err := e.NewDecoder().Bytes(data); err == nil {
+			data = out
+		}
+		data = bytes.ToValidUTF8(data, []byte("\uFFFD"))
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return nil
+	}
+	return data
 }
 
 func decodeXML(data []byte, v any) error { return xmlDecoder(data).Decode(v) }

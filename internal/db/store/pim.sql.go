@@ -2065,7 +2065,7 @@ func (q *Queries) UpsertPrefs(ctx context.Context, arg UpsertPrefsParams) error 
 }
 
 const userByEmail = `-- name: UserByEmail :one
-SELECT id, username, display_name, email FROM users WHERE lower(email) = lower($1) AND disabled_at IS NULL LIMIT 1
+SELECT id, username, display_name, email FROM users WHERE lower(email) = lower($1) AND kind = 'user' AND disabled_at IS NULL LIMIT 1
 `
 
 type UserByEmailRow struct {
@@ -2076,6 +2076,7 @@ type UserByEmailRow struct {
 }
 
 // A local person by their address, for scheduling (organizer, attendee).
+// Not a guest: they have no calendar here, and are invited by mail.
 func (q *Queries) UserByEmail(ctx context.Context, lower string) (UserByEmailRow, error) {
 	row := q.db.QueryRow(ctx, userByEmail, lower)
 	var i UserByEmailRow

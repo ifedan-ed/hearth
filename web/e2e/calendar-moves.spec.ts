@@ -167,6 +167,34 @@ test('Enter never invites an attendee from a previous query or a longer matching
   expect(policy).toEqual([])
 })
 
+test('a typed attendee is invited without Enter', async ({ page, baseURL }, info) => {
+  const { owner, src, calendar, path, ed, save, policy } = await openEvent(page, info, baseURL!)
+  await calendar.selectOption(String(src))
+  await ed.getByLabel('Attendees').fill('ana@outside.example')
+  await save.click()
+  await expect(ed).toBeHidden()
+  expect((await owner.call('GET', path(src))).attendees).toMatchObject([{ email: 'ana@outside.example' }])
+  await owner.dispose()
+  expect(policy).toEqual([])
+})
+
+test('a new event opened by a link waits for the calendars and can be saved', async ({ page, baseURL }, info) => {
+  const user = unique(info, 'link')
+  await makeUser(baseURL!, user, { email: `${user}@example.org` })
+  await signIn(page, user, password)
+  await signedIn(page)
+  await page.route((url) => url.pathname === '/api/v1/pim/collections', async (route) => {
+    await new Promise((r) => setTimeout(r, 2000))
+    await route.continue()
+  })
+  await page.goto('/calendar/new?attendee=ana@outside.example')
+  const ed = page.getByRole('dialog', { name: 'New event' })
+  await ed.getByLabel('Title').fill('With Ana')
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(ed).toBeHidden()
+  await expect(page.getByText('Event created')).toBeVisible()
+})
+
 test.describe('Auckland clock changes', () => {
   test.use({ timezoneId: 'Pacific/Auckland' })
 

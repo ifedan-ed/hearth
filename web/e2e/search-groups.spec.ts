@@ -87,6 +87,14 @@ test('a group of results, page by page', async ({ page, baseURL }, info) => {
   await page.getByRole('searchbox', { name: 'Search' }).fill('peony bed 2')
   await expect(page).toHaveURL(/q=peony%20bed%202&group=files$/)
   await expect(rows.nth(6)).toContainText('peony bed 2')
+  // With a time, the whole search has brought more than a page of the kind
+  // already: its pages turn all the same.
+  await page.goto('/search?q=peony&when=year')
+  await expect(page.getByRole('status').filter({ hasText: /^\d+ results$/ })).toBeVisible()
+  await tabs.getByRole('link', { name: /^Files/ }).click()
+  await expect(rows).toHaveCount(20)
+  await more.click()
+  await expect(rows).toHaveCount(7)
   // The phone's dark look.
   await page.emulateMedia({ colorScheme: 'dark' })
   await picture(page, info.project.name, '5-dark')

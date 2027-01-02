@@ -770,7 +770,7 @@ func hostAway(p *play) error {
 		var worst time.Duration
 		var slowest string
 		var err error
-		for err == nil && len(done) == 0 || time.Since(at) < 2*time.Second {
+		for err == nil && (len(done) == 0 || time.Since(at) < 2*time.Second) {
 			for _, path := range []string{"/talk/rooms", "/files/list?path=%2F", "/talk/rooms/" + itoa(p.chatAna) + "/messages"} {
 				one := time.Now()
 				if _, err = p.ana.call(200, "GET", path, nil); err != nil {

@@ -29,7 +29,11 @@ func (r *run) uploads(m map[string]any) {
 	if !r.check("9.4", "a folder for the uploads", a.status == 201, a) {
 		return
 	}
-	defer r.dav("DELETE", "/"+dirName+"-moved", nil, nil)
+	// By both names: a check that fails ends this before the move.
+	defer func() {
+		r.dav("DELETE", "/"+dirName, nil, nil)
+		r.dav("DELETE", "/"+dirName+"-moved", nil, nil)
+	}()
 	dirID := str(dir, "id")
 	a = r.do(req{method: "POST", path: sync + "/folders", body: map[string]any{"parent": dirID, "name": "inbox"}})
 	inbox := entryOf(a)
@@ -136,11 +140,13 @@ func (r *run) uploads(m map[string]any) {
 	r.check("12", "a trashed content is not found (R20)", len(have()) == 0)
 }
 
-// finish asks a session's finish until it is no longer 202.
+// finish asks a session's finish until it is no longer 202, ten minutes at
+// most.
 func (r *run) finish(path string) answer {
+	end := time.Now().Add(10 * time.Minute)
 	for {
 		a := r.do(req{method: "POST", path: path})
-		if a.status != 202 {
+		if a.status != 202 || time.Now().After(end) {
 			return a
 		}
 		wait, _ := strconv.Atoi(a.header.Get("Retry-After"))

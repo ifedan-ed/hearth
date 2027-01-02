@@ -38,6 +38,9 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 // Node is one node of the editor's document, in ProseMirror's JSON shape.
@@ -145,7 +148,13 @@ func PlainText(d *Node) string {
 		case "attachment":
 			b.WriteString(n.attr("name"))
 		case "markdownInline":
-			b.WriteString(n.attr("source"))
+			if ps := pictures(n.attr("source")); len(ps) > 0 {
+				for _, p := range ps {
+					b.WriteString(p.alt)
+				}
+			} else {
+				b.WriteString(n.attr("source"))
+			}
 		}
 		for _, c := range n.Content {
 			walk(c)
@@ -201,8 +210,7 @@ func PageLinks(d *Node) []PageLink {
 	}
 	Walk(d, func(n *Node) {
 		if n.Type == "markdownInline" {
-			if src := n.attr("source"); strings.HasPrefix(src, "![[") && strings.HasSuffix(src, "]]") {
-				raw, _, _ := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(src, "![["), "]]"), "|")
+			if raw, _, ok := embed(n.attr("source")); ok {
 				t, a := Target(raw)
 				add(PageLink{Target: t, Anchor: a, Embed: true})
 			}
@@ -249,21 +257,34 @@ func MapTargets(d *Node, f func(PageLink) string) (*Node, bool) {
 		if n.Type != "markdownInline" {
 			return
 		}
-		src := n.attr("source")
-		if !strings.HasPrefix(src, "![[") || !strings.HasSuffix(src, "]]") {
+		r, rest, ok := embed(n.attr("source"))
+		if !ok {
 			return
 		}
-		r, shown, has := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(src, "![["), "]]"), "|")
 		if to := raw(r, true); to != r {
-			if has {
-				to += "|" + shown
-			}
 			// The copy shares its attributes with the document it is of.
 			n.Attrs = maps.Clone(n.Attrs)
-			n.Attrs["source"] = "![[" + to + "]]"
+			n.Attrs["source"] = "![[" + to + rest + "]]"
 		}
 	})
 	return out, changed
+}
+
+// embed is what a source chip shows of another page or file: the target
+// as written, and what follows it ("|300"; in a table's cell "\|300").
+func embed(source string) (raw, rest string, ok bool) {
+	raw, ok = strings.CutPrefix(source, "![[")
+	if !ok || !strings.HasSuffix(raw, "]]") {
+		return "", "", false
+	}
+	raw = strings.TrimSuffix(raw, "]]")
+	if i := strings.IndexByte(raw, '|'); i >= 0 {
+		if i > 0 && raw[i-1] == '\\' {
+			i--
+		}
+		raw, rest = raw[:i], raw[i:]
+	}
+	return raw, rest, true
 }
 
 // anchorAt is where a raw target's '#' is (its length: none).
@@ -429,6 +450,10 @@ func Resources(d *Node) []string {
 		switch n.Type {
 		case "image", "ink", "sketch", "attachment":
 			add(n.attr("src"))
+		case "markdownInline":
+			for _, p := range pictures(n.attr("source")) {
+				add(p.src)
+			}
 		}
 		for _, m := range n.Marks {
 			if m.Type == "link" {
@@ -440,6 +465,43 @@ func Resources(d *Node) []string {
 		}
 	})
 	return out
+}
+
+// picture is one picture a source chip shows (pictures).
+type picture struct{ alt, src string }
+
+// pictures are the pictures a source chip holds: one in a heading, a
+// table's cell or a link. None for a chip of another kind (an embed, a
+// picture by reference).
+func pictures(source string) []picture {
+	if !strings.Contains(source, "![") || !strings.Contains(source, "](") {
+		return nil
+	}
+	var out []picture
+	src := []byte(source)
+	_ = ast.Walk(md.Parser().Parse(text.NewReader(src)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if i, ok := n.(*ast.Image); ok && entering {
+			out = append(out, picture{alt: plain(i, src), src: string(i.Destination)})
+		}
+		return ast.WalkContinue, nil
+	})
+	return out
+}
+
+// MapSrc maps the address of every picture and file d shows, in place.
+func MapSrc(d *Node, f func(src string) string) {
+	Walk(d, func(n *Node) {
+		if src, ok := n.Attrs["src"].(string); ok {
+			n.Attrs["src"] = f(src)
+		} else if n.Type == "markdownInline" {
+			source := n.attr("source")
+			for _, p := range pictures(source) {
+				from, to := "]("+dest(p.src), "]("+dest(f(p.src))
+				source = strings.NewReplacer(from+")", to+")", from+" ", to+" ").Replace(source)
+			}
+			n.Attrs["source"] = source
+		}
+	})
 }
 
 // IsLocal reports whether a link or image source is a path beside the

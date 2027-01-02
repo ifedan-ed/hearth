@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '../../../ui/icons'
 import { Pager } from '../../../ui/pager'
-import { Button, Dialog, Empty, Loading } from '../../../ui/ui'
+import { Button, Dialog, Empty, ErrorText, Loading } from '../../../ui/ui'
 import { mediaPage, type Entry, type Kind } from './pages'
 import { CardView, FileView, SealedPicture } from './Rich'
 import VoicePlayer from './Voice'
@@ -16,18 +16,24 @@ import VoicePlayer from './Voice'
 // What was opened here is not remembered past the section (no useSteps).
 function useMedia(room: number, kind: Kind, size: number) {
   const [shown, setShown] = useState<{ page: number; items: Entry[]; more: boolean } | null>(null)
+  const [error, setError] = useState<unknown>(null)
   // Where each page met so far begins.
   const starts = useRef([0])
   const load = useCallback(async (page: number) => {
     const got = await mediaPage(room, kind, starts.current[page - 1], size)
     starts.current[page] = got.before
     setShown({ page, items: got.items, more: got.more })
+    setError(null)
   }, [room, kind, size])
   useEffect(() => {
     starts.current = [0]
-    void load(1).catch(() => setShown({ page: 1, items: [], more: false }))
+    void load(1).catch(setError)
   }, [load])
-  return { items: shown?.items ?? null, more: shown?.more, pager: shown && <Pager uneven page={shown.page} more={shown.more} onPage={(p) => void load(p)} /> }
+  return {
+    items: shown?.items ?? null, more: shown?.more,
+    wait: error ? <ErrorText error={error} /> : <Loading />,
+    pager: shown && <><ErrorText error={error} /><Pager uneven page={shown.page} more={shown.more} onPage={(p) => void load(p).catch(setError)} /></>,
+  }
 }
 
 // Tile is one picture or video in a grid.
@@ -38,9 +44,9 @@ function Tile({ room, e }: { room: number; e: Entry }) {
 }
 
 function MediaGrid({ room, size, all }: { room: number; size: number; all?: boolean }) {
-  const { items, more, pager } = useMedia(room, 'media', size)
+  const { items, more, pager, wait } = useMedia(room, 'media', size)
   const [showAll, setShowAll] = useState(false)
-  if (items === null) return <Loading />
+  if (items === null) return wait
   if (!items.length) return <Empty icon="image" text="No media" />
   return (
     <>
@@ -58,8 +64,8 @@ function MediaGrid({ room, size, all }: { room: number; size: number; all?: bool
 }
 
 function FileList({ room }: { room: number }) {
-  const { items, pager } = useMedia(room, 'file', 30)
-  if (items === null) return <Loading />
+  const { items, pager, wait } = useMedia(room, 'file', 30)
+  if (items === null) return wait
   if (!items.length) return <Empty icon="file" text="No files" />
   return (
     <>
@@ -72,8 +78,8 @@ function FileList({ room }: { room: number }) {
 }
 
 function VoiceList({ room }: { room: number }) {
-  const { items, pager } = useMedia(room, 'voice', 30)
-  if (items === null) return <Loading />
+  const { items, pager, wait } = useMedia(room, 'voice', 30)
+  if (items === null) return wait
   if (!items.length) return <Empty icon="mic" text="No voice messages" />
   const when = (iso: string) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
   return (

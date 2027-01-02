@@ -604,7 +604,8 @@ func (m module) save() *tool.Tool {
 					problems = append(problems, "arXiv "+id+": "+err.Error())
 					continue
 				}
-				if _, err := m.References.Create(ctx, a, g, references.NewRecord{CSL: p.CSL(), Collection: to.coll.ID}); err != nil {
+				rec, err := m.References.Create(ctx, a, g, references.NewRecord{CSL: p.CSL(), Collection: to.coll.ID})
+				if err != nil {
 					msg, ok := tool.Refusal(err)
 					if !ok {
 						return tool.Result{}, err
@@ -612,7 +613,11 @@ func (m module) save() *tool.Tool {
 					problems = append(problems, "arXiv "+id+": "+msg)
 					continue
 				}
-				added++
+				if rec.Existing {
+					dup++
+				} else {
+					added++
+				}
 			}
 			text := fmt.Sprintf("Done: %d added to %s, %d already there.", added, to.name(), dup)
 			if to.coll.ID != 0 && dup > 0 {

@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/draw"
+	"image/jpeg"
 	"io"
 	"math"
 	"net/http"
@@ -44,9 +47,42 @@ func (v *Vision) Choose() (ocrengine.Model, string) { return ModelVision, "" }
 // Placed: Vision boxes every word.
 func (v *Vision) Placed() bool { return true }
 
-// Read sends each picture in a request of its own (a request's JSON may
-// be at most 10 MB, a scan page's drawing a few) and makes its words
-// into the helper's lines.
+// maxPicture is the largest picture sent as it is: a request's JSON may be
+// at most 10 MB, and carries it a third larger.
+const maxPicture = 7 << 20
+
+// errPicture is Vision's refusal of one picture: the others are still read.
+type errPicture struct{ error }
+
+// fitting is a picture's bytes as they are sent: a large one (a colour
+// page with its paper's grain) as a JPEG of the same size on white.
+func fitting(p ocrengine.Picture) ([]byte, error) {
+	if len(p.Data) <= maxPicture {
+		return p.Data, nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(p.Data))
+	if err != nil {
+		return nil, fmt.Errorf("ocrcloud: the picture: %w", err)
+	}
+	b := img.Bounds()
+	flat := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(flat, flat.Bounds(), img, b.Min, draw.Over)
+	var out bytes.Buffer
+	for _, quality := range []int{85, 60} {
+		out.Reset()
+		if err := jpeg.Encode(&out, flat, &jpeg.Options{Quality: quality}); err != nil {
+			return nil, err
+		}
+		if out.Len() <= maxPicture {
+			break
+		}
+	}
+	return out.Bytes(), nil
+}
+
+// Read sends each picture in a request of its own and makes its words into
+// the helper's lines. A picture Vision refuses is that page's failure.
 func (v *Vision) Read(ctx context.Context, _ ocrengine.Model, pics []ocrengine.Picture) ([]ocrengine.Page, error) {
 	out := make([]ocrengine.Page, 0, len(pics))
 	for _, p := range pics {
@@ -55,9 +91,16 @@ func (v *Vision) Read(ctx context.Context, _ ocrengine.Model, pics []ocrengine.P
 			out = append(out, ocrengine.Page{Model: ModelVision, Err: err})
 			continue
 		}
-		page, err := v.read(ctx, p, w, h)
+		page := ocrengine.Page{Model: ModelVision}
+		data, err := fitting(p)
 		if err != nil {
-			return nil, err
+			page.Err = err
+		} else if page, err = v.read(ctx, data, w, h); err != nil {
+			var refused errPicture
+			if !errors.As(err, &refused) {
+				return nil, err
+			}
+			page = ocrengine.Page{Model: ModelVision, Err: refused.error}
 		}
 		out = append(out, page)
 	}
@@ -105,9 +148,9 @@ type visionWord struct {
 // maxWords bounds one page (a dense page has a few thousand).
 const maxWords = 50000
 
-func (v *Vision) read(ctx context.Context, p ocrengine.Picture, w, h int) (ocrengine.Page, error) {
+func (v *Vision) read(ctx context.Context, picture []byte, w, h int) (ocrengine.Page, error) {
 	body, err := json.Marshal(map[string]any{"requests": []any{map[string]any{
-		"image":    map[string]string{"content": base64.StdEncoding.EncodeToString(p.Data)},
+		"image":    map[string]string{"content": base64.StdEncoding.EncodeToString(picture)},
 		"features": []map[string]string{{"type": "DOCUMENT_TEXT_DETECTION"}},
 	}}})
 	if err != nil {
@@ -134,7 +177,12 @@ func (v *Vision) read(ctx context.Context, p ocrengine.Picture, w, h int) (ocren
 		return ocrengine.Page{}, fmt.Errorf("ocrcloud: google-vision: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return ocrengine.Page{}, fault.New(502, "ocr_provider", fmt.Sprintf("Google Vision answered %d: %s", res.StatusCode, excerpt(raw)))
+		err := fault.New(502, "ocr_provider", fmt.Sprintf("Google Vision answered %d: %s", res.StatusCode, excerpt(raw)))
+		// A wrong key is a 400 too, and no fault of the picture.
+		if res.StatusCode == http.StatusBadRequest && !bytes.Contains(raw, []byte("API key")) && !bytes.Contains(raw, []byte("API_KEY")) {
+			return ocrengine.Page{}, errPicture{err}
+		}
+		return ocrengine.Page{}, err
 	}
 	var a visionAnswer
 	if err := json.Unmarshal(raw, &a); err != nil || len(a.Responses) != 1 {
@@ -142,7 +190,11 @@ func (v *Vision) read(ctx context.Context, p ocrengine.Picture, w, h int) (ocren
 	}
 	r := a.Responses[0]
 	if r.Error != nil {
-		return ocrengine.Page{}, fault.New(502, "ocr_provider", fmt.Sprintf("Google Vision refused the picture (%d): %s", r.Error.Code, r.Error.Message))
+		err := fault.New(502, "ocr_provider", fmt.Sprintf("Google Vision refused the picture (%d): %s", r.Error.Code, r.Error.Message))
+		if r.Error.Code == 3 { // INVALID_ARGUMENT; others are about the account
+			return ocrengine.Page{}, errPicture{err}
+		}
+		return ocrengine.Page{}, err
 	}
 	page := ocrengine.Page{Model: ModelVision, Width: w, Height: h}
 	if r.FullTextAnnotation == nil {

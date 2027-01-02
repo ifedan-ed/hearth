@@ -1,8 +1,8 @@
 // Small pieces the mail screens share: a mailbox's colour dot and mark, a
 // sender's avatar, the toasts with Undo, a menu that closes on an
 // outside click, the time picker for snooze and send later, the
-// shortcuts list, and the composer's file chips, share prompt and links
-// line (here rather than in the composer's own chunk, which is held to
+// shortcuts list, and the composer's From, file chips, share prompt and
+// links line (here rather than in the composer's own chunk, which is held to
 // its size).
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useDismiss } from '../../lib/dismiss'
@@ -13,7 +13,8 @@ import { linkAccess, linkShare, type LinkedFile } from './core/api'
 import type { ComposeAttachment, Draft } from './core/compose'
 import { fileSize } from './core/format'
 import { linkedIds } from './core/linked'
-import { errorText, state } from './core/state'
+import { allIdentities, identityFor } from './core/outgoing'
+import { account, errorText, state } from './core/state'
 import { colourVar } from './core/colours'
 import { dismiss, showError, toasts } from './core/toast'
 import type { EmailAddress } from './core/types'
@@ -228,11 +229,36 @@ export function useShareGate(flush: () => void, draftOf: () => Draft): [ReactNod
   return [prompt, gate]
 }
 
+/** The composer's From: every identity of every account, grouped when there are several. Nothing with one address. */
+export function FromField({ acct: from, identityId, onChange }: { acct: string, identityId: string | null, onChange: (acct: string, identityId: string) => void }) {
+  const groups = new Map<string, { label: string, options: ReactNode[] }>()
+  const senders = allIdentities()
+  for (const { acct, identity } of senders) {
+    const g = groups.get(acct) ?? { label: account(acct)?.username ?? acct, options: [] }
+    g.options.push(<option key={identity.id} value={`${acct}|${identity.id}`}>{identity.name ? `${identity.name} <${identity.email}>` : identity.email}</option>)
+    groups.set(acct, g)
+  }
+  if (senders.length < 2) return null
+  const mailbox = account(from)
+  return (
+    <label className="mail-from"><span>From</span>
+      {/* Which mailbox it leaves from, in that mailbox's colour. */}
+      {groups.size > 1 && mailbox && <AccountDot colour={mailbox.colour} />}
+      <select aria-label="From" value={`${from}|${identityFor(from, identityId)?.id ?? ''}`} onChange={(e) => {
+        const [acct, id] = e.target.value.split('|')
+        onChange(acct, id)
+      }}>
+        {groups.size > 1 ? [...groups].map(([acct, g]) => <optgroup key={acct} label={g.label}>{g.options}</optgroup>) : [...groups.values()][0].options}
+      </select>
+    </label>
+  )
+}
+
 /**
  * One file of a message in the composer: attached or a link, uploading,
  * too big, failed. What its buttons do is the composer's (attachments.ts).
  */
-export function AttachmentChip({ a, onSwitch, onRetry, onRemove }: { a: ComposeAttachment, onSwitch: () => void, onRetry: () => void, onRemove: () => void }) {
+export function AttachmentChip({ a, fits, onSwitch, onRetry, onRemove }: { a: ComposeAttachment, fits: boolean, onSwitch: () => void, onRetry: () => void, onRemove: () => void }) {
   return (
     <li className={`mail-attach ${a.state}`}>
       <Icon name={a.mode === 'link' ? 'link' : 'paperclip'} size={16} />
@@ -240,7 +266,7 @@ export function AttachmentChip({ a, onSwitch, onRetry, onRemove }: { a: ComposeA
       <span className="muted">{a.state === 'uploading' ? (a.progress !== undefined ? `${Math.round(a.progress * 100)}%` : '…') : fileSize(a.size)}</span>
       {a.state === 'tooBig' && <button type="button" className="mail-link" onClick={onSwitch}>Too big · send as link</button>}
       {a.state === 'error' && <button type="button" className="mail-link" title={a.error} onClick={onRetry}>Failed · retry</button>}
-      {a.state === 'ready' && <button type="button" className="mail-link" onClick={onSwitch}>{a.mode === 'link' ? 'Attach instead' : 'Send as link'}</button>}
+      {a.state === 'ready' && (a.mode === 'attach' || fits) && <button type="button" className="mail-link" onClick={onSwitch}>{a.mode === 'link' ? 'Attach instead' : 'Send as link'}</button>}
       <button type="button" className="icon-btn" aria-label={`Remove ${a.name}`} onClick={onRemove}><Icon name="x" size={15} /></button>
     </li>
   )

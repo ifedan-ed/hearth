@@ -84,6 +84,10 @@ var nameRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // ValidToken says whether s has a token's shape.
 func ValidToken(s string) bool { return tokenRE.MatchString(s) }
 
+// link is a link's row without its sealed manifest, which may have 16 MiB:
+// Unlock alone reads that.
+type link store.E2EELinkByTokenRow
+
 // ELink is an end-to-end link as the folder's members see it (never its
 // verifier; its manifest and keep travel only where they are needed).
 type ELink struct {
@@ -101,7 +105,7 @@ type ELink struct {
 	Mine bool `json:"mine"`
 }
 
-func linkOut(r store.E2eeLink, asker int64) ELink {
+func linkOut(r link, asker int64) ELink {
 	return ELink{ID: r.ID, Token: r.Token, Entry: r.EntryID, Folder: r.FolderID, Gen: r.Gen, Dir: r.IsDir, HasPassword: r.Salt != nil,
 		Download: r.Download, ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, Mine: r.CreatedBy == asker}
 }
@@ -211,9 +215,23 @@ func (s *Service) Create(ctx context.Context, u files.User, r CreateRequest) (EL
 	if err != nil {
 		return ELink{}, err
 	}
-	row, err := store.New(s.pool).CreateE2EELink(ctx, store.CreateE2EELinkParams{Token: r.Token, FolderID: f.ID, EntryID: n.ID, Gen: gen,
-		IsDir: n.IsDir, Salt: r.Salt, Verifier: r.Verifier, Manifest: r.Manifest, Keep: r.Keep, Download: r.Download, ExpiresAt: end,
-		CreatedBy: u.ID})
+	var row link
+	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		// The generation once more, with the folder's metadata held: a new
+		// one stored since it was read above ends the older one's links.
+		env, err := q.LockCryptMetadata(ctx, f.ID)
+		if db.NotFound(err) || err == nil && e2ee.EnvelopeGen(env) != gen {
+			return ErrStale
+		}
+		if err != nil {
+			return err
+		}
+		made, err := q.CreateE2EELink(ctx, store.CreateE2EELinkParams{Token: r.Token, FolderID: f.ID, EntryID: n.ID, Gen: gen,
+			IsDir: n.IsDir, Salt: r.Salt, Verifier: r.Verifier, Manifest: r.Manifest, Keep: r.Keep, Download: r.Download, ExpiresAt: end,
+			CreatedBy: u.ID})
+		row = link(made)
+		return err
+	})
 	if isUnique(err) {
 		return ELink{}, ErrTokenTaken
 	}
@@ -243,15 +261,16 @@ func (s *Service) Of(ctx context.Context, u files.User, p string) ([]ELink, erro
 	}
 	out := make([]ELink, len(rows))
 	for i, r := range rows {
-		out[i] = linkOut(r, u.ID)
+		out[i] = linkOut(link(r), u.ID)
 	}
 	return out, nil
 }
 
 // manage finds a link that u may change: its maker, or someone who may
 // share the end-to-end folder it is in (its owner).
-func (s *Service) manage(ctx context.Context, u files.User, id int64) (store.E2eeLink, error) {
-	r, err := store.New(s.pool).E2EELink(ctx, id)
+func (s *Service) manage(ctx context.Context, u files.User, id int64) (link, error) {
+	row, err := store.New(s.pool).E2EELink(ctx, id)
+	r := link(row)
 	if db.NotFound(err) {
 		return r, fault.NotFound
 	}
@@ -288,7 +307,7 @@ func (s *Service) SetOptions(ctx context.Context, u files.User, id int64, downlo
 		return ELink{}, err
 	}
 	row, err := store.New(s.pool).SetE2EELinkOptions(ctx, store.SetE2EELinkOptionsParams{ID: id, Download: download, ExpiresAt: end})
-	return linkOut(row, u.ID), err
+	return linkOut(link(row), u.ID), err
 }
 
 // Revoke deletes a link: its address stops working at once.
@@ -326,12 +345,13 @@ func (s *Service) SetManifest(ctx context.Context, u files.User, p string, id in
 
 // live is a link a visitor may use now: it exists, has not ended, its
 // maker's policy allows it, and its maker is still an account.
-func (s *Service) live(ctx context.Context, token string) (store.E2eeLink, files.User, error) {
+func (s *Service) live(ctx context.Context, token string) (link, files.User, error) {
 	if !ValidToken(token) {
-		return store.E2eeLink{}, files.User{}, ErrGone
+		return link{}, files.User{}, ErrGone
 	}
 	q := store.New(s.pool)
-	r, err := q.E2EELinkByToken(ctx, token)
+	row, err := q.E2EELinkByToken(ctx, token)
+	r := link(row)
 	if db.NotFound(err) {
 		return r, files.User{}, ErrGone
 	}
@@ -359,7 +379,7 @@ func (s *Service) live(ctx context.Context, token string) (store.E2eeLink, files
 // reach it and may still share it on (a share taken away or lowered, a
 // folder moved out of reach): otherwise the link is gone, as any other
 // link is (files.Standing).
-func (s *Service) lent(ctx context.Context, maker files.User, r store.E2eeLink) (string, error) {
+func (s *Service) lent(ctx context.Context, maker files.User, r link) (string, error) {
 	perm, err := s.files.RightsOf(ctx, maker, r.EntryID)
 	if err != nil || !perm.Has(files.PermShare) {
 		return "", ErrGone
@@ -394,7 +414,7 @@ func CookieName(token string) string { return "hearth_elink_" + token }
 // cookieValue proves an unlock of this link as it is now: a link made
 // again under the same token (impossible by its uniqueness) or with a
 // new verifier makes old cookies worthless.
-func (s *Service) cookieValue(r store.E2eeLink) string {
+func (s *Service) cookieValue(r link) string {
 	m := hmac.New(sha256.New, s.cookieKey)
 	m.Write([]byte(r.Token))
 	m.Write([]byte{0})
@@ -430,8 +450,15 @@ func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token string, proof
 	if _, err := s.lent(ctx, maker, r); err != nil {
 		return Opened{}, err
 	}
+	manifest, err := store.New(s.pool).E2EELinkManifest(ctx, r.ID)
+	if db.NotFound(err) {
+		return Opened{}, ErrGone
+	}
+	if err != nil {
+		return Opened{}, err
+	}
 	return Opened{Info: LinkInfo{Token: r.Token, Dir: r.IsDir, HasPassword: r.Salt != nil, Salt: r.Salt, Download: r.Download, ExpiresAt: r.ExpiresAt},
-		Manifest: r.Manifest, Cookie: s.cookieValue(r)}, nil
+		Manifest: manifest, Cookie: s.cookieValue(r)}, nil
 }
 
 // Item is one sealed file a link serves, opened for reading.

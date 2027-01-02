@@ -29,7 +29,7 @@ func shapeCalendarData(data string, sel *node, zone *time.Location) (string, err
 		}
 	} else if lr := sel.child(nsCal, "limit-recurrence-set"); lr != nil {
 		if from, to, ok := rangeOf(lr); ok {
-			cal = limitOverrides(cal, data, zone, from, to)
+			cal = limitOverrides(cal, zone, from, to)
 		}
 	}
 	if c := sel.child(nsCal, "comp"); c != nil {
@@ -62,11 +62,16 @@ func parseUTC(s string) (time.Time, bool) {
 	return t, err == nil
 }
 
+// maxExpanded bounds the text of one object's instances.
+const maxExpanded = 4 * pim.MaxObjectSize
+
 // expand turns a recurring object into its instances in a range, in UTC,
-// without rules, each with RECURRENCE-ID (RFC 4791 9.6.5).
+// without rules, each with RECURRENCE-ID (RFC 4791 9.6.5). Every instance
+// carries the event's whole text: a large event with so many instances
+// that they pass maxExpanded is answered with its rule, as it is stored.
 func expand(cal *ical.Calendar, data string, zone *time.Location, from, to time.Time) *ical.Calendar {
 	occ, err := pim.OccurrencesOf(data, zone, from, to)
-	if err != nil {
+	if err != nil || len(occ)*len(data) > maxExpanded {
 		return cal
 	}
 	out := &ical.Calendar{Component: &ical.Component{Name: ical.CompCalendar, Props: cal.Props}}
@@ -93,15 +98,11 @@ func expand(cal *ical.Calendar, data string, zone *time.Location, from, to time.
 }
 
 // limitOverrides keeps the master and only the overrides that touch the
-// range (RFC 4791 9.6.6).
-func limitOverrides(cal *ical.Calendar, data string, zone *time.Location, from, to time.Time) *ical.Calendar {
-	occ, err := pim.OccurrencesOf(data, zone, from, to)
+// range or replace an occurrence that did (RFC 4791 9.6.6).
+func limitOverrides(cal *ical.Calendar, zone *time.Location, from, to time.Time) *ical.Calendar {
+	keep, err := pim.OverridesIn(cal, zone, from, to)
 	if err != nil {
 		return cal
-	}
-	keep := map[*ical.Component]bool{}
-	for _, o := range occ {
-		keep[o.Component] = true
 	}
 	out := &ical.Calendar{Component: &ical.Component{Name: ical.CompCalendar, Props: cal.Props}}
 	for _, c := range cal.Children {
@@ -247,6 +248,9 @@ func line(b *strings.Builder, s string) {
 		cut := limit
 		for cut > 0 && s[cut]&0xC0 == 0x80 {
 			cut--
+		}
+		if cut == 0 { // not UTF-8: no character starts here
+			cut = limit
 		}
 		b.WriteString(s[:cut] + "\r\n ")
 		s = s[cut:]

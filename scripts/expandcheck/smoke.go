@@ -252,8 +252,8 @@ func parameterlessGets(file string) ([]string, error) {
 const jobsWait = 2 * time.Minute
 
 // runTimedJobs makes every waiting timed job (not a lane's) due now,
-// wakes the runners, waits until each has run once, and returns each
-// kind's outcome.
+// wakes the runners, waits until each has run once to its end, and
+// returns each kind's outcome.
 func runTimedJobs(ctx context.Context, dbURL string) (map[string]string, error) {
 	conn, err := pgx.Connect(ctx, dbURL)
 	if err != nil {
@@ -271,7 +271,7 @@ func runTimedJobs(ctx context.Context, dbURL string) (map[string]string, error) 
 	if len(ids) == 0 {
 		// A server that never started schedules nothing: a difference the
 		// comparison reports, not an error of the smoke's.
-		return map[string]string{"(any)": "no timed job was waiting"}, nil
+		return map[string]string{"(any)": noJobs}, nil
 	}
 	if _, err := conn.Exec(ctx, "SELECT pg_notify('hearth_jobs', '')"); err != nil {
 		return nil, err
@@ -279,7 +279,7 @@ func runTimedJobs(ctx context.Context, dbURL string) (map[string]string, error) 
 	deadline := time.Now().Add(jobsWait)
 	for {
 		var left int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE id = ANY($1) AND state IN ('pending', 'running') AND attempts = 0`, ids).Scan(&left); err != nil {
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE id = ANY($1) AND (state = 'running' OR (state = 'pending' AND attempts = 0))`, ids).Scan(&left); err != nil {
 			return nil, err
 		}
 		if left == 0 || time.Now().After(deadline) {
@@ -298,16 +298,22 @@ func runTimedJobs(ctx context.Context, dbURL string) (map[string]string, error) 
 		if err := rows.Scan(&kind, &state, &attempts, &lastErr); err != nil {
 			return nil, err
 		}
-		switch {
-		case lastErr != "":
-			out[kind] = "error: " + blankNumbers(lastErr)
-		case state == "done" || attempts > 0:
-			out[kind] = "done"
-		default:
-			out[kind] = "did not run within " + jobsWait.String()
-		}
+		out[kind] = jobOutcome(state, attempts, lastErr)
 	}
 	return out, rows.Err()
+}
+
+// jobOutcome says how a timed job's run ended. The attempt is counted when
+// a run starts, so one still running says nothing yet.
+func jobOutcome(state string, attempts int, lastErr string) string {
+	switch {
+	case lastErr != "":
+		return "error: " + blankNumbers(lastErr)
+	case state == "done" || state != "running" && attempts > 0:
+		return "done"
+	default:
+		return notRun
+	}
 }
 
 var (
@@ -354,10 +360,18 @@ func logErrors(file string) ([]string, error) {
 	return out, sc.Err()
 }
 
+// The two outcomes of a run that say nothing of a timed job: none was
+// tried, or not to its end.
+const (
+	noJobs = "no timed job was waiting"
+	notRun = "did not finish in time" // jobsWait
+)
+
 // compareSmoke reports what the run on the new schema did worse than the
 // baseline. A step that failed in the baseline means the smoke itself no
-// longer fits the previous release: that is reported too, so it is fixed
-// rather than silently testing less.
+// longer fits the previous release, and so does a timed job that did not
+// run there: both are reported, so the smoke is fixed rather than
+// silently testing less.
 func compareSmoke(base, cand smokeResult) []string {
 	var out []string
 	for _, name := range sortedKeys(base.Steps) {
@@ -372,6 +386,11 @@ func compareSmoke(base, cand smokeResult) []string {
 		b, c := base.Gets[name], cand.Gets[name]
 		if b != c && (c == 0 || c >= 500 || (b < 400 && c >= 400)) {
 			out = append(out, fmt.Sprintf("GET %s: %d on the previous release's schema, %d on the new one", name, b, c))
+		}
+	}
+	for _, kind := range sortedKeys(base.Jobs) {
+		if r := base.Jobs[kind]; r == noJobs || r == notRun {
+			out = append(out, fmt.Sprintf("job %s on the previous release's own schema: %s: the smoke needs fixing", kind, r))
 		}
 	}
 	for _, kind := range sortedKeys(cand.Jobs) {

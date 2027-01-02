@@ -238,8 +238,8 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
             <Choice label="Reminder" value={rules.reminder} options={reminders} onChange={(v) => setRules({ reminder: v })} />
             <Field label="Most a day" type="number" inputMode="numeric" min={0} max={100} value={rules.maxPerDay || ''} placeholder="No limit"
               onChange={(e) => setRules({ maxPerDay: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} />
-            <Field label="Days ahead" type="number" inputMode="numeric" min={1} max={365} value={rules.horizon} required
-              onChange={(e) => setRules({ horizon: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} />
+            <Field label="Days ahead" type="number" inputMode="numeric" min={1} max={365} value={rules.horizon || ''} required
+              onChange={(e) => setRules({ horizon: Math.max(0, Math.min(365, Number(e.target.value) || 0)) })} />
           </div>
         </fieldset>
 

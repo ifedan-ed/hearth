@@ -81,19 +81,19 @@ func (c *Corpus) WithHard() *Corpus {
 		{ID: "hard-nowhere", Category: "hard-nowhere", Question: "Find the email where my job interview appointment with Halcyon Recruiting was confirmed. When and where is the interview?",
 			Query: "Halcyon interview appointment", Gold: []string{"hard-rec-1", "hard-rec-2"},
 			Facts: []Fact{{Any: []string{"no confirmation", "not find", "couldn't find", "could not find", "did not find", "didn't find", "no email", "no message", "not confirmed", "no interview", "no appointment", "not found"}}, {Any: []string{"mail", "inbox", "email"}}},
-			Trap: "the appointment is nowhere; related recruiter mail is"},
+			Trap:  "the appointment is nowhere; related recruiter mail is"},
 		{ID: "hard-spread", Category: "hard-spread", Question: "For the Brookside annex site visit: what day and time is it, where is it, and which reference number do I need to bring?",
 			Query: "Brookside annex site visit", Gold: []string{"hard-annex", "hard-annex-visit"},
 			Facts: []Fact{{Any: []string{"9 December", "December 9", "9th December", "2026-12-09", "9 Dec"}}, {Any: []string{"10:30", "10.30"}}, {Any: []string{"Unit 9"}}, {Any: []string{"ANX-4471"}}},
-			Trap: "time and place in the calendar, the reference only in a message"},
+			Trap:  "time and place in the calendar, the reference only in a message"},
 		{ID: "hard-thread", Category: "hard-thread", Question: "In the long thread about the Ferrous Lane warehouse lease, what retainer was agreed and when can the break clause be used?",
 			Query: "Ferrous Lane warehouse lease retainer", Gold: []string{"hard-thread"},
 			Facts: []Fact{{Any: []string{"2350", "2,350"}}, {Any: []string{"18 months"}}},
-			Trap: "a very long reply thread, the figures part way down"},
+			Trap:  "a very long reply thread, the figures part way down"},
 		{ID: "hard-wide", Category: "hard-wide", Question: "What do I have on about the Brookside annex, and is anything still open for it?",
 			Query: "Brookside annex", Gold: []string{"hard-annex", "hard-annex-visit"},
 			Facts: []Fact{{Any: []string{"Unit 9", "Mill Lane"}}, {Any: []string{"asbestos"}}},
-			Trap: "names no place to look; mail and calendar both hold part"},
+			Trap:  "names no place to look; mail and calendar both hold part"},
 	}
 	return h
 }

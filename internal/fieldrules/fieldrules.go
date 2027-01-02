@@ -152,6 +152,10 @@ func (r FieldRules) Normal() (FieldRules, error) {
 // look-around and back references themselves (Go does not compile them).
 var patternFlavour = regexp.MustCompile(`\(\?[^:]|\\[pPAzQ]|\[:`)
 
+// escapedPair is a character taken as itself, or an escape both read
+// alike: `\(?` is a bracket that may be missing, not the start of a flag.
+var escapedPair = regexp.MustCompile(`\\[^pPAzQ]`)
+
 // checkPattern refuses a pattern that is empty, too long, does not
 // compile in Go, or would be read otherwise by JavaScript.
 // CheckPattern refuses a pattern that is empty, too long, written in
@@ -167,7 +171,7 @@ func checkPattern(p string) error {
 	if utf8.RuneCountInString(p) > maxPatternLen {
 		return ruleBad("The pattern is too long")
 	}
-	if patternFlavour.MatchString(p) {
+	if patternFlavour.MatchString(escapedPair.ReplaceAllString(p, "x")) {
 		return ruleBad("The pattern uses syntax not every reader understands (flags, named groups, \\p, \\A, \\z or [:class:])")
 	}
 	if _, err := regexp.Compile(`^(?:` + p + `)$`); err != nil {

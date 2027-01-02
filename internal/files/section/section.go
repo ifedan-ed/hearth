@@ -56,6 +56,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -289,8 +290,18 @@ func locks(set Set) []wanted {
 	return out
 }
 
+// How long a hold waits for its places with its room and connection in
+// hand, at first and each time it asks again. Another hold may have a
+// place for as long as a slow server on the other side of a copy takes: a
+// few requests for places there would otherwise take all the room there
+// is, and everybody else's changes would wait with them.
+const (
+	placeWaitFirst = 2 * time.Second
+	placeWaitAgain = 50 * time.Millisecond
+)
+
 // hold is holdOnce, again after a pause for as long as the fence is
-// taken. A hold that wants the fence asks for it without waiting and,
+// taken, or a place after its wait ran out. A hold that wants the fence asks for it without waiting and,
 // when new epochs hold it or wait for it, lets go of its queues, its
 // place under the ceiling and its connection before it pauses: so holds
 // waiting for new epochs never take the room that readers and the other
@@ -298,8 +309,9 @@ func locks(set Set) []wanted {
 func (s *Sections) hold(ctx context.Context, set Set, wait bool, fn func(h *Hold) error) error {
 	pause := fenceWaitFirst
 	deadlocks := 0
+	patience := placeWaitFirst
 	for {
-		err := s.holdOnce(ctx, set, wait, fn)
+		err := s.holdOnce(ctx, set, wait, patience, fn)
 		var dl *fenceDeadlock
 		if errors.As(err, &dl) {
 			// A deadlock's victim gave the fence back with its places: it
@@ -310,7 +322,9 @@ func (s *Sections) hold(ctx context.Context, set Set, wait bool, fn func(h *Hold
 			}
 			continue
 		}
-		if !errors.Is(err, errFenceBusy) {
+		if errors.Is(err, errPlaceBusy) {
+			patience = placeWaitAgain
+		} else if !errors.Is(err, errFenceBusy) {
 			return err
 		}
 		if !wait {
@@ -328,8 +342,9 @@ func (s *Sections) hold(ctx context.Context, set Set, wait bool, fn func(h *Hold
 }
 
 // holdOnce takes set's queues, a place under the ceiling, a connection,
-// the fence when asked for, then the places, and runs fn.
-func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *Hold) error) error {
+// the fence when asked for, then the places (waiting for them no longer
+// than patience), and runs fn.
+func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, patience time.Duration, fn func(h *Hold) error) error {
 	want := locks(set)
 	if s.unlocked {
 		want = nil
@@ -407,7 +422,7 @@ func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *
 		ids[i], excl[i] = w.id, w.excl
 	}
 	for attempt := 0; ; attempt++ {
-		got, err := take(ctx, conn, ids, excl, wait)
+		got, err := take(ctx, conn, ids, excl, wait, patience)
 		if err == nil && got {
 			break
 		}
@@ -423,6 +438,8 @@ func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *
 		switch {
 		case err == nil:
 			return ErrBusy
+		case isLockTimeout(err):
+			return errPlaceBusy
 		case isDeadlock(err) && attempt < deadlockRetries:
 			if set.Fence && !s.unlocked {
 				// unlockAll gave the fence back too: start again from it.
@@ -439,11 +456,13 @@ func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *
 // take asks for every lock in one statement. Postgres evaluates the
 // volatile functions of a select list after the ORDER BY sort (since
 // 9.6, so that they run in the order asked for), so the locks are taken
-// ascending by key.
-func take(ctx context.Context, conn *pgxpool.Conn, ids []int32, excl []bool, wait bool) (bool, error) {
+// ascending by key. The wait's bound is set below the sort, so before the
+// first lock, for this statement alone.
+func take(ctx context.Context, conn *pgxpool.Conn, ids []int32, excl []bool, wait bool, patience time.Duration) (bool, error) {
 	if wait {
 		_, err := conn.Exec(ctx, `SELECT CASE WHEN x THEN pg_advisory_lock($1::int, k) ELSE pg_advisory_lock_shared($1::int, k) END
-			FROM unnest($2::int[], $3::bool[]) AS t(k, x) ORDER BY k`, lockClass, ids, excl)
+			FROM (SELECT set_config('lock_timeout', $4::text, true) AS bound OFFSET 0) AS b, unnest($2::int[], $3::bool[]) AS t(k, x)
+			WHERE b.bound <> '' ORDER BY k`, lockClass, ids, excl, strconv.FormatInt(patience.Milliseconds(), 10))
 		return err == nil, err
 	}
 	var all bool
@@ -465,6 +484,10 @@ func tryFence(ctx context.Context, conn *pgxpool.Conn) (bool, error) {
 // errFenceBusy: the fence was not had; the hold let go of everything and
 // asks again (hold).
 var errFenceBusy = errors.New("section: the fence is taken")
+
+// errPlaceBusy: a place was not had in time; the hold let go of
+// everything and asks again (hold).
+var errPlaceBusy = errors.New("section: a place is taken for long")
 
 // fenceDeadlock: a fenced hold was a deadlock's victim; err is
 // Postgres's. hold starts it again from the fence, a bounded number of
@@ -512,6 +535,11 @@ func (s *Sections) release(ctx context.Context, conn *pgxpool.Conn) {
 		cancel()
 	}
 	conn.Release()
+}
+
+func isLockTimeout(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "55P03"
 }
 
 func isDeadlock(err error) bool {

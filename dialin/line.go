@@ -170,12 +170,18 @@ func (l *line) Bridge(ctx context.Context, j Join) (<-chan struct{}, error) {
 			close(over)
 		})
 	}
+	// Made first: voices already in the call can arrive before the connect
+	// returns, and mirror takes back those that find no map.
+	l.mu.Lock()
+	l.mirrors = map[string]*lksdk.LocalTrackPublication{}
+	l.mu.Unlock()
 	call, err := lksdk.ConnectToRoomWithToken(l.cfg.LiveKitURL, j.Token, cb, lksdk.WithAutoSubscribe(false))
 	if err != nil {
+		l.unbridge()
 		return nil, err
 	}
 	l.mu.Lock()
-	l.call, l.mirrors = call, map[string]*lksdk.LocalTrackPublication{}
+	l.call = call
 	l.mu.Unlock()
 	l.Speak()
 	// Voices in the call before this one came: subscribed now.

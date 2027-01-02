@@ -119,7 +119,8 @@ SELECT EXISTS (SELECT 1 FROM tbl_columns WHERE table_id = $1 AND key = sqlc.arg(
 
 -- A deleted column's values leave every row.
 -- name: DropRowValue :exec
-UPDATE tbl_rows SET data = data - sqlc.arg(key)::text WHERE table_id = $1 AND data ? sqlc.arg(key)::text;
+UPDATE tbl_rows SET data = data - sqlc.arg(key)::text, approved_values = approved_values - sqlc.arg(key)::text
+WHERE table_id = $1 AND (data ? sqlc.arg(key)::text OR approved_values ? sqlc.arg(key)::text);
 
 -- ------------------------------------------------------------------ views --
 
@@ -176,8 +177,27 @@ UPDATE tbl_rows SET data = $3, version = version + 1, approval = $4, approved_va
        modified_by = $6, modified_at = now()
 WHERE id = $1 AND table_id = $2 RETURNING *;
 
+-- A decision on a row's waiting values. Rejected, readers keep the ones
+-- last approved.
 -- name: SetRowApproval :exec
-UPDATE tbl_rows SET approval = $3, approved_values = NULL WHERE id = $1 AND table_id = $2;
+UPDATE tbl_rows SET approval = $3, approved_values = CASE WHEN $3 = 'approved' THEN NULL ELSE approved_values END
+WHERE id = $1 AND table_id = $2;
+
+-- Content approval switched on or off: what people see now stays what
+-- they see, and nothing waits for a decision (as for a library).
+-- name: ForgetRowApprovals :exec
+UPDATE tbl_rows SET approval = NULL, approved_values = NULL WHERE table_id = $1 AND approval <> 'approved';
+
+-- name: CancelRowApprovals :exec
+UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+WHERE target = 'item' AND purpose = 'content' AND status = 'pending' AND container_id = $1;
+
+-- Which of these rows an owner is asked to approve now: a waiting one
+-- that is not among them had its request withdrawn.
+-- name: RowsAsked :many
+SELECT target_id FROM space_approvals
+WHERE target = 'item' AND purpose = 'content' AND status = 'pending'
+  AND container_id = sqlc.arg(table_id)::bigint AND target_id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: SetRowScope :exec
 UPDATE tbl_rows SET scope_id = $3 WHERE id = $1 AND table_id = $2;
@@ -194,10 +214,13 @@ FROM tbl_row_versions v LEFT JOIN users u ON u.id = v.modified_by
 WHERE v.row_id = $1 ORDER BY v.version DESC;
 
 -- The values of one column of some rows of a table: a lookup column's
--- titles.
+-- titles. They are shown to everyone who reads the other table, so a
+-- change that waits for approval is not in them.
 -- name: RowTitles :many
-SELECT id, COALESCE(data ->> sqlc.arg(key)::text, '')::text AS title FROM tbl_rows
-WHERE table_id = sqlc.arg(table_id)::bigint AND id = ANY(sqlc.arg(ids)::bigint[]);
+SELECT r.id, COALESCE(CASE WHEN t.content_approval AND r.approval <> 'approved' AND r.approved_values IS NOT NULL
+                          THEN r.approved_values ELSE r.data END ->> sqlc.arg(key)::text, '')::text AS title
+FROM tbl_rows r JOIN tbl_tables t ON t.id = r.table_id
+WHERE r.table_id = sqlc.arg(table_id)::bigint AND r.id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: TableHasRowInScopes :one
 SELECT EXISTS (SELECT 1 FROM tbl_rows WHERE table_id = $1 AND scope_id = ANY(sqlc.arg(scopes)::bigint[]));

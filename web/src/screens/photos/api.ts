@@ -2,7 +2,7 @@
 // uses it, and its data: the spine of a folder and its subfolders (or of
 // all of Files) and its windows, fetched as the person scrolls and kept
 // in a bounded cache.
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import type { Shown, Source } from './source'
 
 export type Spine = Schemas['TimelineSpine']
@@ -117,9 +117,23 @@ export class Library implements Source {
     const out: number[] = []
     for (const i of [...indices].sort((a, b) => a - b)) {
       const w = this.window(i) ?? (await this.load(i))
-      if (w) out.push(w.ids[i - w.from])
+      // Never a part of them without a word.
+      if (!w) throw new ApiError(409, 'stale', 'The photos changed meanwhile. Select them again')
+      out.push(w.ids[i - w.from])
     }
     return out
+  }
+
+  // find looks for a photo in the windows around these places, and gives
+  // its own place there (-1: not near them).
+  async find(id: number, near: number[]): Promise<number> {
+    for (const i of near) {
+      if (i < 0 || i >= this.count) continue
+      await this.load(i).catch(() => null)
+      const at = this.indexOf(id)
+      if (at >= 0) return at
+    }
+    return -1
   }
 
   // indexOf finds a photo's place among the windows here.

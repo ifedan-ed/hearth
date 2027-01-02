@@ -168,7 +168,7 @@ func sealedRestored(p *play) error {
 	made := map[string][]byte{}
 	dan, ana := &device{person: p.dan, made: made}, &device{person: p.ana, made: made}
 	a, err := p.dan.do("POST", "/talk/far", map[string]any{"address": p.ana.at(), "encrypted": true})
-	if err == nil && a.code() == "talk_not_encrypted_there" {
+	if err == nil && a.code() == "talk_not_encrypted_there" && p.cedar.bin != p.harbor.bin {
 		p.note("the other server is of before Encrypted chats between servers")
 		return nil
 	}

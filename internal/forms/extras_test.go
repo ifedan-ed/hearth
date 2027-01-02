@@ -165,3 +165,87 @@ func TestQuizKeyAndScore(t *testing.T) {
 		t.Errorf("score %+v", sc)
 	}
 }
+
+// TestNumbersWithAComma: a number is read with a comma as with a point, in
+// an answer, an answer key and a rule; one that may set thousands apart is
+// not read.
+func TestNumbersWithAComma(t *testing.T) {
+	b := Body{Sections: []Section{{ID: "s1", Questions: []Question{
+		{ID: "n", Kind: KindNumber, Title: "Weight", Correct: []string{"3,5"}},
+		{ID: "why", Kind: KindShort, Title: "Why", ShowIf: &Rule{Match: "all", Conditions: []Condition{{Question: "n", Op: "gt", Value: "3,25"}}}},
+	}}}}
+	if err := b.Check(); err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]*float64{"3,5": num(3.5), " 3.5 ": num(3.5), "0,125": num(0.125), "-2,5": num(-2.5), "1,500": nil, "1,2,3": nil, "x": nil} {
+		r := httptest.NewRequest("POST", "/p/f/x", strings.NewReader(url.Values{"q.n": {text}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		ans, _, _, err := readSent(r, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ans["n"].Num
+		if (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("%q is read as %v", text, got)
+		}
+		if text == "3,5" && (b.Score(ans).Got != 1 || !b.Shown(ans)["why"]) {
+			t.Errorf("%q: the key or the rule does not hold", text)
+		}
+	}
+}
+
+// TestScoreAfterAFile: a keyed question asked once a file was sent counts
+// in the score read back from the answer's row.
+func TestScoreAfterAFile(t *testing.T) {
+	b := Body{Sections: []Section{{ID: "s1", Questions: []Question{
+		{ID: "f", Kind: KindFile, Title: "Paper", MaxMB: 1, Columns: []int64{1}},
+		{ID: "a", Kind: KindShort, Title: "Topic", Correct: []string{"Malaria"}, Columns: []int64{2},
+			ShowIf: &Rule{Match: "all", Conditions: []Condition{{Question: "f", Op: "answered"}}}},
+	}}}}
+	if err := b.Check(); err != nil {
+		t.Fatal(err)
+	}
+	sc := b.Score(withFiles(b.fromRow(map[string]any{"f": "/files/id/9", "a": "malaria"}, map[int64]string{1: "f", 2: "a"})))
+	if sc.Got != 1 || sc.Of != 1 {
+		t.Errorf("score %+v", sc)
+	}
+}
+
+// A form changed while somebody fills it in: each answer stays with the
+// row or item it was given to, and one no longer there is left out.
+func TestReadSentAfterChange(t *testing.T) {
+	grid := &Question{ID: "g", Kind: KindGrid, Title: "Day", Rows: []string{"Ada", "Ben", "Cle"}, Columns: []int64{11, 12, 13}, Choices: []string{"Mon", "Tue", "Wed"}}
+	rank := &Question{ID: "r", Kind: KindRanking, Title: "Order", Choices: []string{"Apple", "Pear", "Plum"}}
+	sent := url.Values{"q.g.as": {drawnAs(grid)}, "q.g.0": {"Mon"}, "q.g.1": {"Tue"}, "q.g.2": {"Wed"},
+		"q.r.as": {drawnAs(rank)}, "q.r.0": {"3"}, "q.r.1": {"1"}, "q.r.2": {"2"}}
+	b := Body{Sections: []Section{{ID: "s1", Questions: []Question{
+		{ID: "g", Kind: KindGrid, Title: "Day", Rows: []string{"Cleo", "Ada", "Dan"}, Columns: []int64{13, 11, 14}, Choices: grid.Choices},
+		{ID: "r", Kind: KindRanking, Title: "Order", Choices: []string{"Pear", "Plum", "Fig"}},
+	}}}}
+	for range 20 { // the fields of a sent form come in any order
+		r := httptest.NewRequest("POST", "/p/f/x", strings.NewReader(sent.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		ans, _, _, err := readSent(r, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ans["g"].Rows
+		if len(got) != 2 || !slices.Equal(got["Cleo"], []string{"Wed"}) || !slices.Equal(got["Ada"], []string{"Mon"}) {
+			t.Fatalf("rows: %v", got)
+		}
+		if !slices.Equal(ans["r"].List, []string{"Pear", "Plum"}) {
+			t.Fatalf("items: %v", ans["r"].List)
+		}
+		// Asked again with the order given, the new item last.
+		var asked []string
+		for i, it := range rankItems(&b.Sections[0].Questions[1], ans["r"].List) {
+			if it.Place != i+1 {
+				t.Fatalf("%s has place %d", it.Label, it.Place)
+			}
+			asked = append(asked, it.Label)
+		}
+		if !slices.Equal(asked, []string{"Pear", "Plum", "Fig"}) {
+			t.Fatalf("asked again: %v", asked)
+		}
+	}
+}

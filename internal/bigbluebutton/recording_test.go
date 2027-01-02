@@ -104,6 +104,15 @@ func TestBigBlueButtonRecording(t *testing.T) {
 	if job(k); len(k.saved) != 1 || len(deleted) != 1 {
 		t.Fatal("a saved recording was fetched again")
 	}
+	// Many newer rooms do not keep an older one from being asked about.
+	for i := range 60 {
+		receipt(fmt.Sprintf("%032d", i), true)
+	}
+	asked = nil
+	job(k)
+	if len(asked) != 2 || !strings.Contains(strings.Join(asked, ","), roomID) || strings.Count(asked[0], ",") != 49 {
+		t.Fatalf("asked about 61 rooms as %v", asked)
+	}
 }
 
 // TestBigBlueButtonRecordingPolicy makes a room that can be recorded only

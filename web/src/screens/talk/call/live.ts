@@ -417,7 +417,10 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
     settleLeaves(j.call.id)
     if (j.call.endedAt || by.hasCallEnded?.(j.call.id)) return end('Call ended', false)
     receiveCall(j.call)
-    if (by.restore && by.restore.call !== j.call.id) return end('The call ended')
+    // A chat's call that ended meanwhile is not rung anew. A meeting or an
+    // interview is its link: reloaded by who was alone in it, it goes on
+    // in a call with another number.
+    if (by.restore && by.restore.call !== j.call.id && by.resume.startsWith('chat:')) return end('The call ended')
     setLayer({ inCall: j.call.id })
     if (by.elsewhere) {
       const { reach } = await import('./elsewhere')

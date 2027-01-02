@@ -176,11 +176,15 @@ export default defineConfig({
             // With them, taking dropped files (lib/filedrop.ts, the hook
             // without its overlay): Home draws with it, and a chunk of its
             // own was a request more before Home was usable (speed.spec).
-            { name: 'common', test: /src[\\/]lib[\\/](data|format|filedrop)\.ts$/ },
+            // And trying again once the network is back, which Talk does too.
+            { name: 'common', test: /src[\\/]lib[\\/](data|format|filedrop|online)\.ts$/ },
             // Small parts many screens have, but not Talk's or Copilot's: what
             // stands where a load failed, leaving with changes not saved, an
-            // action on an open file.
-            { name: 'leave', test: /src[\\/](ui[\\/](leave\.ts|waiting\.tsx)|screens[\\/]files[\\/]ItemAction\.tsx)$/ },
+            // action on an open file, a secret with its copy button.
+            { name: 'leave', test: /src[\\/](ui[\\/](leave\.ts|(waiting|copy)\.tsx)|screens[\\/]files[\\/]ItemAction\.tsx)$/ },
+            // What only some screens ask of files' names and of fields (a
+            // password's), kept off the first page.
+            { name: 'rarer', test: /src[\\/](ui[\\/]rarer\.tsx|screens[\\/]files[\\/]names\.ts)$/ },
             // Each chunk's name is on the first page, so small pieces that
             // are used together share one: a long list's window and the
             // place it was left at.

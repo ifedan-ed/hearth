@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/extract"
 	"hearth/internal/officerepair"
@@ -504,6 +505,69 @@ func BenchmarkPptx(b *testing.B) {
 	for b.Loop() {
 		if _, err := Make("pptx", "Habits", md); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// A table of more cells than a document may have (internal/mdtable) is
+// written as the text it was, in every format.
+func TestTooManyCells(t *testing.T) {
+	md := strings.Repeat("a|", 2000) + "\n" + strings.Repeat("-|", 2000) + "\n" + strings.Repeat("row\n", 2000)
+	data, err := Make("docx", "Wide", []byte(md))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := parts(t, data)["word/document.xml"]; strings.Contains(doc, "<w:tbl>") || !strings.Contains(doc, "row") {
+		t.Errorf("a table of four million cells was made, or its words are gone")
+	}
+	if _, err := Make("xlsx", "Wide", []byte(md)); !errors.Is(err, ErrNoTable) {
+		t.Errorf("xlsx: %v", err)
+	}
+}
+
+// A table with more columns than a slide has room for is still made, and
+// ends.
+func TestPptxManyColumns(t *testing.T) {
+	for _, cols := range []int{54, 55, 200} {
+		md := "# Wide\n\n" + strings.Repeat("| word ", cols) + "|\n" + strings.Repeat("| --- ", cols) + "|\n" + strings.Repeat("| text ", cols) + "|\n"
+		done := make(chan error, 1)
+		go func() {
+			_, err := Make("pptx", "Wide", []byte(md))
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("%d columns: %v", cols, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%d columns: not ended", cols)
+		}
+	}
+}
+
+// A numbered list begins at the number it was written with, at the level it
+// stands at.
+func TestDocxListStarts(t *testing.T) {
+	data, err := Make("docx", "Steps", []byte("1. First\n\nWords.\n\n2. Second\n\n- a\n\n  4. inner\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := parts(t, data)["word/numbering.xml"]
+	for i, want := range []string{`w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/>`, `w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="2"/>`,
+		`w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/>`, `w:val="1"/><w:lvlOverride w:ilvl="1"><w:startOverride w:val="4"/>`} {
+		if want = fmt.Sprintf(`<w:num w:numId="%d"><w:abstractNumId `, i+1) + want; !strings.Contains(n, want) {
+			t.Errorf("numbering lacks %s: %s", want, n)
+		}
+	}
+}
+
+// "Note:" is a remark on the slide; "Notes:" and "Speaker notes:" are the
+// speaker's.
+func TestPptxNoteIsNoSpeakerNote(t *testing.T) {
+	for lead, notes := range map[string]bool{"Note": false, "Notes": true, "Speaker notes": true, "Speaker note": true} {
+		if notesLead.MatchString(lead+": the figures are estimates.") != notes {
+			t.Errorf("%s: want a speaker's %v", lead, notes)
 		}
 	}
 }

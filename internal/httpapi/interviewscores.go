@@ -40,8 +40,12 @@ func scoresFile(ctx context.Context, of func(ctx context.Context, owner, id int6
 		hctx.SetHeader("Content-Disposition", contentDisposition("attachment", "Scores.xlsx"))
 		hctx.SetHeader("Cache-Control", "no-store")
 		hctx.SetStatus(http.StatusOK)
-		if err := write(hctx.BodyWriter()); err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "interview scores cut short", "id", id, "err", err)
+		if err := write(hctx.BodyWriter()); err != nil {
+			if ctx.Err() == nil {
+				slog.ErrorContext(ctx, "interview scores cut short", "id", id, "err", err)
+			}
+			// An answer that ends in order would pass for the whole file.
+			panic(http.ErrAbortHandler)
 		}
 	}}, nil
 }

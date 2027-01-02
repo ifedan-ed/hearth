@@ -12,9 +12,9 @@ import (
 )
 
 // What a signed-out stranger may begin: an app's sign-in on the web page
-// (appsignin.go) and a passkey sign-in's prompt (passkeys.go). Each keeps a
-// record until it is answered or its minutes are over, so without a bound a
-// script fills Valkey.
+// (appsignin.go), a passkey sign-in's prompt (passkeys.go), a device's
+// connection (syncgrant.go) and a sync app's login flow (internal/ocs). Each keeps a record until it is answered or
+// its minutes are over, so without a bound a script fills Valkey.
 //
 // The bound is on how many begin in a minute, never on how many are open:
 // at most the records' life times the rate can then be kept, nothing that
@@ -52,4 +52,17 @@ func (g *startGate) begin(ctx context.Context, c Client) error {
 		}
 	}
 	return nil
+}
+
+// How many login flows may begin in a minute: at some six hundred bytes
+// each, kept twenty minutes, about 12 MB of Valkey at the very most.
+const (
+	flowStartsPerNetwork = 60
+	flowStartsOverall    = 1000
+)
+
+// BeginLoginFlow counts a login flow begun by c (internal/ocs, which keeps
+// it), refusing past the bounds.
+func (s *Service) BeginLoginFlow(ctx context.Context, c Client) error {
+	return s.flowStarts.begin(ctx, c)
 }

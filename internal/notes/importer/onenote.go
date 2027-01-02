@@ -76,6 +76,9 @@ func OneNote(r io.Reader, notebook, section string, sink Sink) error {
 	if page == nil {
 		return fmt.Errorf("the file has no page")
 	}
+	if len(page) > MaxPage {
+		return fmt.Errorf("the page is too large (over 8 MB)")
+	}
 	if pageType != "" && !strings.EqualFold(pageType, "utf-8") {
 		// OneNote writes UTF-8; anything else is read as its meta tag
 		// says by the HTML parser, or as Latin-1 at worst.

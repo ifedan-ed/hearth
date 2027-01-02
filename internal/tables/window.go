@@ -73,10 +73,13 @@ func conditions(args *sqlArgs, t store.TblTable, a Access, byKey map[string]cols
 	if t.ItemRead == "own" && a.Level < acl.Full {
 		where = append(where, "created_by = "+args.add(a.Actor.ID))
 	}
-	if t.ContentApproval && a.Level < acl.Edit {
+	if t.ContentApproval {
 		// Readers see approved rows, earlier approved values of changed
 		// ones, and their own.
-		where = append(where, "(approval IS NULL OR approval = 'approved' OR approved_values IS NOT NULL OR created_by = "+args.add(a.Actor.ID)+")")
+		if readers := readersRows(args, a); readers != "" {
+			where = append(where, "(approval IS NULL OR approval = 'approved' OR approved_values IS NOT NULL OR created_by = "+args.add(a.Actor.ID)+
+				" OR NOT "+readers+")")
+		}
 	}
 	cond, err := whereSQL(args, sp.where, byKey, a.Actor.ID)
 	if err != nil {
@@ -90,6 +93,47 @@ func conditions(args *sqlArgs, t store.TblTable, a Access, byKey map[string]cols
 		where = append(where, "search_text LIKE '%' || "+args.add(strings.ToLower(likeEscape(q)))+" || '%'")
 	}
 	return where, true, nil
+}
+
+// readersRows are the rows one may read and not edit, as a condition: ""
+// for none of them, "true" for all. A row's own scope may say otherwise
+// than the table (Access.row).
+func readersRows(args *sqlArgs, a Access) string {
+	edits := []int64{}
+	for _, sc := range a.RowScopes {
+		if a.row(&sc) >= acl.Edit {
+			edits = append(edits, sc)
+		}
+	}
+	switch {
+	case a.Level >= acl.Edit && len(edits) == len(a.RowScopes):
+		return ""
+	case a.Level < acl.Edit && len(edits) == 0:
+		return "true"
+	}
+	return "(CASE WHEN scope_id IS NULL THEN " + strconv.FormatBool(a.Level < acl.Edit) + " ELSE scope_id <> ALL(" + args.add(edits) + "::bigint[]) END)"
+}
+
+// rowsFrom is what a view reads from: the rows, or, for someone who sees
+// the approved values of a row whose change waits (showsApprovedValues),
+// the rows with those values in their place. So the order, the filters,
+// the search, the sums and a window's Next say nothing of a change the
+// rows themselves do not show. Only then: the values' indexes serve
+// everyone else.
+func rowsFrom(args *sqlArgs, t store.TblTable, a Access) string {
+	if !t.ContentApproval {
+		return "tbl_rows"
+	}
+	readers := readersRows(args, a)
+	if readers == "" {
+		return "tbl_rows"
+	}
+	waits := "approval <> 'approved' AND approved_values IS NOT NULL AND created_by IS DISTINCT FROM " + args.add(a.Actor.ID) + " AND " + readers
+	return "(SELECT id, table_id, CASE WHEN " + waits + " THEN approved_values ELSE data END AS data, scope_id, version, approval, " +
+		"approved_values, created_by, created_at, modified_by, modified_at, " +
+		// As the stored column is made (migration 00078).
+		"CASE WHEN " + waits + " THEN lower(jsonb_path_query_array(approved_values, 'strict $.*')::text) ELSE search_text END AS search_text " +
+		"FROM tbl_rows) tbl_rows"
 }
 
 // whereSQL is a Where as one condition ("" when it has no filters).
@@ -151,9 +195,10 @@ func (s *Service) queryRows(ctx context.Context, t store.TblTable, a Access, hav
 	if !ok {
 		return window{rows: []store.TblRow{}, counted: true}, nil
 	}
+	from := rowsFrom(&args, t, a)
 	// The count needs only the conditions so far.
 	countArgs := append(sqlArgs{}, args...)
-	countSQL := "SELECT count(*) FROM tbl_rows WHERE " + strings.Join(where, " AND ")
+	countSQL := "SELECT count(*) FROM " + from + " WHERE " + strings.Join(where, " AND ")
 
 	var keys []sortKey
 	for _, so := range sp.sorts {
@@ -176,7 +221,7 @@ func (s *Service) queryRows(ctx context.Context, t store.TblTable, a Access, hav
 		pick[i] = "(" + k.expr + ")::text"
 	}
 	sql := "SELECT id, table_id, data, scope_id, version, approval, approved_values, created_by, created_at, modified_by, modified_at, " +
-		"ARRAY[" + strings.Join(pick, ", ") + "] FROM tbl_rows WHERE " + strings.Join(where, " AND ") +
+		"ARRAY[" + strings.Join(pick, ", ") + "] FROM " + from + " WHERE " + strings.Join(where, " AND ") +
 		// LIMIT and OFFSET are written as numbers, never parameters: with
 		// a parameter, pgx's prepared statement turns into a generic
 		// plan after five runs, which cannot know the window is small
@@ -392,7 +437,7 @@ func filterSQL(args *sqlArgs, f cols.Filter, byKey map[string]cols.Column, me in
 	case "contains":
 		return "lower(" + expr + "::text) LIKE '%' || " + args.add(strings.ToLower(likeEscape(val))) + " || '%'", nil
 	}
-	ops := map[string]string{"eq": "=", "ne": "<>", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
+	ops := map[string]string{"eq": "=", "ne": "IS DISTINCT FROM", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
 	op, ok := ops[f.Op]
 	if !ok {
 		return "", fault.Invalid("view_filter", "Unknown operator")
@@ -403,7 +448,8 @@ func filterSQL(args *sqlArgs, f cols.Filter, byKey map[string]cols.Column, me in
 		if err != nil {
 			return "", fault.Invalid("view_filter", "Not a number: "+val)
 		}
-		if f.Op == "eq" {
+		// A row's number is its own column, not one of its values.
+		if f.Op == "eq" && f.Column != "id" {
 			return holds(args, f.Column, n), nil
 		}
 		return expr + " " + op + " " + args.add(val) + "::numeric", nil
@@ -439,14 +485,34 @@ func filterSQL(args *sqlArgs, f cols.Filter, byKey map[string]cols.Column, me in
 		}
 		return "", fault.Invalid("view_filter", "Use equals or not equals here")
 	case "datetime":
+		// A day is the whole of it: from its start to the next one's. A
+		// column's values are texts that sort as their times do.
+		at := func(t time.Time) string {
+			if strings.HasPrefix(expr, "(data->>") {
+				return args.add(t.Format(time.DateOnly))
+			}
+			return args.add(t)
+		}
+		if day, err := time.Parse(time.DateOnly, val); err == nil {
+			next := day.AddDate(0, 0, 1)
+			switch f.Op {
+			case "eq":
+				return "(" + expr + " >= " + at(day) + " AND " + expr + " < " + at(next) + ")", nil
+			case "ne":
+				return "(" + expr + " IS NULL OR " + expr + " < " + at(day) + " OR " + expr + " >= " + at(next) + ")", nil
+			case "le":
+				return expr + " < " + at(next), nil
+			case "gt":
+				return expr + " >= " + at(next), nil
+			}
+			return expr + " " + op + " " + at(day), nil
+		}
 		if strings.HasPrefix(expr, "(data->>") {
 			return expr + " " + op + " " + args.add(val), nil
 		}
-		t, err := time.Parse("2006-01-02", val)
+		t, err := time.Parse(time.RFC3339, val)
 		if err != nil {
-			if t, err = time.Parse(time.RFC3339, val); err != nil {
-				return "", fault.Invalid("view_filter", "Not a date")
-			}
+			return "", fault.Invalid("view_filter", "Not a date")
 		}
 		return expr + " " + op + " " + args.add(t), nil
 	}

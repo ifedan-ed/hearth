@@ -28,6 +28,7 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hearth/internal/fault"
 )
@@ -130,6 +131,32 @@ type Options struct {
 	// MaxEntries, when set, refuses a zip whose directory holds more
 	// records (ErrTooManyEntries) before it is read into memory.
 	MaxEntries int
+	// Check, when set, is asked again and again while the archive is
+	// read, unpacked or stepped over; its error ends the work. A few
+	// bytes of an archive can unpack to terabytes inside one Next, so a
+	// caller who only looks at the clock between entries never does.
+	Check func() error
+}
+
+// checked is r, asking check before every read.
+type checked struct {
+	r     io.Reader
+	check func() error
+}
+
+func (c checked) Read(p []byte) (int, error) {
+	if err := c.check(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+// watched is r under the options' Check.
+func (o Options) watched(r io.Reader) io.Reader {
+	if o.Check == nil {
+		return r
+	}
+	return checked{r, o.Check}
 }
 
 // DefaultMaxDictionary allows every dictionary 7-Zip, xz -9 and RAR's
@@ -169,7 +196,9 @@ func Open(kind Kind, src Source, opt Options) (Reader, error) {
 	case KindTar, KindTarGz, KindTarBz2, KindTarXz:
 		return openTar(kind, io.NewSectionReader(src, 0, src.Size()), opt)
 	case KindRar:
-		return openRar(io.NewSectionReader(src, 0, src.Size()), opt)
+		// The bytes read are enough to watch: the decoder reads on after
+		// every few hundred MB it unpacks, however well they are packed.
+		return openRar(opt.watched(io.NewSectionReader(src, 0, src.Size())), opt)
 	}
 	return nil, ErrUnsupported
 }
@@ -177,13 +206,16 @@ func Open(kind Kind, src Source, opt Options) (Reader, error) {
 // Clean makes a stored name a safe path inside the folder it is
 // extracted to: parts separated by "/" (a backslash counts as one, as
 // Windows tools write them), no empty, "." or ".." part, no drive letter
-// or leading slash, no NUL or other control character. ok is false when
+// or leading slash, no NUL or other control character, UTF-8 throughout.
+// A "./" in front, which tar writes before every name of a folder packed
+// as ".", is taken off.
+// ok is false when
 // no such path is the name's (the entry is Unsafe), never "fixed" into
 // some other place.
 func Clean(name string) (string, bool) {
 	n := strings.ReplaceAll(name, `\`, "/")
-	n = strings.TrimSuffix(n, "/")
-	if n == "" || strings.HasPrefix(n, "/") {
+	n = strings.TrimSuffix(strings.TrimPrefix(n, "./"), "/")
+	if n == "" || strings.HasPrefix(n, "/") || !utf8.ValidString(n) {
 		return "", false
 	}
 	// A drive ("C:", "C:/Windows") is a place outside the folder.

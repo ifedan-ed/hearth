@@ -41,6 +41,8 @@
   }
 }
 /* Keep the editor's hit area. Its delete icon is Hearth's own SVG. */
+/* pdf.js names a picture for a comment that Hearth does not have: the balloon is enough. */
+.pdf-ws .textAnnotation img[src$='noicon.svg'] { display: none; }
 .pdf-ws .pdf-scroll .editToolbar .buttons .basic.deleteButton:has(svg) { display: grid; place-items: center; color: var(--editor-toolbar-fg-color); }
 .pdf-ws .pdf-scroll .editToolbar .buttons .basic.deleteButton:has(svg)::before { content: none; }
 .pdf-ws .pdf-scroll .editToolbar .buttons .basic.deleteButton:hover { color: var(--editor-toolbar-hover-fg-color); }
@@ -52,12 +54,12 @@
 .pdf-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 /* A PDF page in the workspace: a shadow instead of pdf.js's border. */
 .pdf-ws .pdfViewer .page { box-shadow: var(--shadow-4); border: 0; margin: 12px auto; }
-.mode-redact .pdf-scroll, .mode-field .pdf-scroll { cursor: crosshair; touch-action: none; }
+.mode-redact .pdf-scroll, .mode-field .pdf-scroll, .mode-crop .pdf-scroll { cursor: crosshair; touch-action: none; }
 /* On a touch screen the pages zoom themselves by pinch (pinch.ts): the
    browser's own pinch, which zooms the whole screen and never below its
-   scale, is off over them; one finger still pans. Not in the two modes
+   scale, is off over them; one finger still pans. Not in the three modes
    that draw boxes with a finger, which take every touch (above). */
-.pdf-ws.own-pinch:not(.mode-redact):not(.mode-field) .pdf-scroll { touch-action: pan-x pan-y; }
+.pdf-ws.own-pinch:not(.mode-redact):not(.mode-field):not(.mode-crop) .pdf-scroll { touch-action: pan-x pan-y; }
 .mode-comment .pdf-scroll { cursor: copy; }
 /* The Edit mode: text is edited where it is, an empty spot takes new
    text (the text cursor everywhere), a picture is moved. */
@@ -107,7 +109,7 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-newtext { display: block; width: 100%; min-height: 1.2em; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; line-height: 1.2; white-space: pre-wrap; overflow-wrap: break-word; }
 .pdf-newtext-sheet { width: 100%; font-size: var(--font-size-400); line-height: 1.4; resize: vertical; }
 
-.pdf-panel { flex: none; width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); overflow: auto; }
+.pdf-panel { flex: none; width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); overflow: auto; max-height: var(--frame-h); }
 .pdf-panel-body { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
 .pdf-panel-body h3 { margin: 10px 0 0; font-size: var(--font-size-300); line-height: var(--line-height-300); font-weight: 600; }
 .pdf-panel-body section { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
@@ -231,7 +233,7 @@ dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--
 /* Contents (ContentsPanel.tsx): the tree fills the panel and scrolls on
    its own, so its rows can be windowed; on a phone the sheet keeps its
    height while the filter narrows the rows. */
-.pdf-panel:has(.pdf-contents) { overflow: hidden; max-height: var(--frame-h); }
+.pdf-panel:has(.pdf-contents) { overflow: hidden; }
 .pdf-contents { flex: 1; min-height: 0; padding-bottom: 8px; }
 .pdf-outline, .pdf-outline ul { list-style: none; margin: 0; padding: 0; align-self: stretch; }
 .pdf-outline ul { padding-left: 16px; }
@@ -248,6 +250,8 @@ dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--
   .pdf-acc, .pdf-outline-title { min-height: 44px; }
   .pdf-bar .btn span, .pdf-link span, .pdf-verify span { display: none; }
   .pdf-bar { padding-right: 16px; }
+  /* What lies on a page (a chosen text box's buttons) stays under the menus. */
+  .pdf-scroll { isolation: isolate; }
   /* Send's menu, over the phone's tools (41). */
   body > .menu-scrim { z-index: 41; }
   body > .rowmenu { z-index: 42; }
@@ -379,3 +383,6 @@ dialog.dialog { padding: 0; border-color: var(--border-dark); background: var(--
 /* (pdf.js already edges a required field in red: a wrong value also
    takes a tinted fill, so the two never look alike.) */
 .annotationLayer .pdf-invalid { outline: 2px solid var(--danger); outline-offset: 0; background: var(--danger-soft) !important; }
+
+/* A form's drop-down is as tall as its place on the page. */
+.annotationLayer select { min-height: 0; padding: 0; }

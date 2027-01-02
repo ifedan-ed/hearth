@@ -21,11 +21,13 @@
 //   files, and the folder on screen is read again at most once a second.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
+import { holdPage } from '../../lib/stale'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, IconButton, toast } from '../../ui/ui'
 import type { Captured, DirHandle } from './dropcapture'
 import { filesApi, type Item } from './fapi'
-import { join, parent, size, uniqueName } from './paths'
+import { join, parent, size } from './paths'
+import { uniqueName } from './names'
 import { uploadFile } from './upload'
 import { clearLinks, linkActive, linkName, useLinkUploads, type LinkUpload } from './links'
 import { Bar, stateWords, StopQuestion } from './linkrow'
@@ -44,6 +46,8 @@ export type Job = {
   sent: number
   state: 'waiting' | 'sending' | 'done' | 'failed' | 'cancelled'
   error?: string
+  // lost: it failed without a network, and goes on once there is one.
+  lost?: boolean
   ctl: AbortController
   batch?: number
 }
@@ -54,6 +58,9 @@ export type Batch = {
   name: string
   // walking: the dropped folder is still being read (more files may come).
   walking: boolean
+  // unread: files and folders of it that could not be read or made, so
+  // were never queued.
+  unread: number
   ctl: AbortController
 }
 
@@ -93,7 +100,25 @@ export function useUploads(onDone: () => void) {
   const jobs = useRef(new Map<number, Job>())
   const batches = useRef(new Map<number, Batch>())
   const [version, setVersion] = useState(0)
-  const redraw = useMemo(() => throttled(() => setVersion((v) => v + 1), REDRAW_MS), [])
+  // shown: the screen with the panel is open. Its uploads go on when it is
+  // left: the page is held until they are done (the browser asks before it
+  // is closed, and a newer build waits), and what failed is then said.
+  const shown = useRef(true)
+  useEffect(() => { shown.current = true; return () => { shown.current = false } }, [])
+  const release = useRef<(() => void) | null>(null)
+  const redraw = useMemo(() => {
+    const busy = () => [...jobs.current.values()].some(active) || [...batches.current.values()].some((b) => b.walking)
+    return throttled(() => {
+      setVersion((v) => v + 1)
+      if (busy()) release.current ??= holdPage(busy, true)
+      else if (release.current) {
+        release.current()
+        release.current = null
+        const failed = [...jobs.current.values()].filter((j) => j.state === 'failed').length + [...batches.current.values()].reduce((n, b) => n + b.unread, 0)
+        if (!shown.current && failed) toast(failed === 1 ? '1 file was not uploaded' : `${failed.toLocaleString()} files were not uploaded`)
+      }
+    }, REDRAW_MS)
+  }, [])
   const running = useRef(0)
   const queue = useRef<Job[]>([])
   const made = useRef(new Map<string, Promise<void>>())
@@ -140,7 +165,7 @@ export function useUploads(onDone: () => void) {
           landed()
         } catch (e) {
           if (ctl.signal.aborted) mine({ state: 'cancelled' })
-          else mine({ state: 'failed', error: e instanceof ApiError ? e.message : 'Failed' })
+          else mine({ state: 'failed', error: e instanceof ApiError ? e.message : 'Failed', lost: !navigator.onLine })
         } finally {
           running.current--
           pump()
@@ -154,6 +179,8 @@ export function useUploads(onDone: () => void) {
     if ([...jobs.current.values()].some(active) || [...batches.current.values()].some((b) => b.walking)) return
     jobs.current.clear()
     batches.current.clear()
+    // A folder made then may be deleted or moved since.
+    made.current.clear()
   }
 
   // add queues files: each with the folder it goes to and its name there.
@@ -173,7 +200,7 @@ export function useUploads(onDone: () => void) {
   /** A new batch's id. */
   const startBatch = useCallback((name: string) => {
     tidy()
-    const b: Batch = { id: ++seq.current, name, walking: true, ctl: new AbortController() }
+    const b: Batch = { id: ++seq.current, name, walking: true, unread: 0, ctl: new AbortController() }
     batches.current.set(b.id, b)
     redraw()
     return b
@@ -202,6 +229,12 @@ export function useUploads(onDone: () => void) {
     redraw()
     pump()
   }
+
+  useEffect(() => {
+    const on = () => { for (const j of jobs.current.values()) if (j.state === 'failed' && j.lost) retry(j) }
+    addEventListener('online', on)
+    return () => removeEventListener('online', on)
+  })
 
   // retryBatch sends a batch's failed files again (each resumes).
   const retryBatch = (b: Batch) => {
@@ -234,11 +267,13 @@ export type Uploads = ReturnType<typeof useUploads>
 /**
  * What one upload brings: the names at its top (what may clash with the
  * folder it goes into, known at once) and a walk that hands over its
- * folders and files a slice at a time (empty folders too).
+ * folders and files a slice at a time (empty folders too). What cannot be
+ * read is counted (unread) and the walk goes on.
  */
+type Take = (files: Picked[], dirs: string[], unread?: number) => void
 export type Source = {
   tops: { name: string; dir: boolean }[]
-  walk: (take: (files: Picked[], dirs: string[]) => void, signal: AbortSignal) => Promise<void>
+  walk: (take: Take, signal: AbortSignal) => Promise<void>
 }
 
 /** A file input's choice (webkitdirectory gives each file's path in the folder). */
@@ -278,7 +313,11 @@ export function fromDrop(captured: Captured[]): Source {
       for (const c of captured) {
         if (c.entry?.isDirectory) continue
         if (c.file) loose.push({ file: c.file, rel: c.file.name })
-        else if (c.entry) loose.push({ file: await fileOf(c.entry as FileSystemFileEntry), rel: c.entry.name })
+        else if (c.entry) {
+          const file = await fileOf(c.entry as FileSystemFileEntry)
+          if (file) loose.push({ file, rel: c.entry.name })
+          else take([], [], 1)
+        }
       }
       if (loose.length) take(loose, [])
       for (const c of captured) {
@@ -294,40 +333,47 @@ export function fromHandle(h: DirHandle): Source {
 }
 
 // walkHandle is walkDir for a folder handle.
-async function walkHandle(dir: DirHandle, rel: string, take: (files: Picked[], dirs: string[]) => void, signal: AbortSignal) {
+async function walkHandle(dir: DirHandle, rel: string, take: Take, signal: AbortSignal) {
   take([], [rel])
   const subs: DirHandle[] = []
   let files: Picked[] = []
-  for await (const e of dir.values()) {
-    if (signal.aborted) return
-    if (e.kind === 'directory') subs.push(e)
-    else {
-      files.push({ file: await e.getFile(), rel: rel + '/' + e.name })
+  try {
+    for await (const e of dir.values()) {
+      if (signal.aborted) return
+      if (e.kind === 'directory') { subs.push(e); continue }
+      const file = await e.getFile().catch(() => null)
+      if (!file) { take([], [], 1); continue }
+      files.push({ file, rel: rel + '/' + e.name })
       if (files.length >= SLICE) { take(files, []); files = [] }
     }
+  } catch {
+    take([], [], 1)
   }
   if (files.length) take(files, [])
   for (const s of subs) await walkHandle(s, rel + '/' + s.name, take, signal)
 }
 
-const fileOf = (e: FileSystemFileEntry) => new Promise<File>((res, rej) => e.file(res, rej))
+// fileOf is a dropped entry's file; null when it cannot be read.
+const fileOf = (e: FileSystemFileEntry) => new Promise<File | null>((res) => e.file(res, () => res(null)))
 
 // walkDir reads one folder (readEntries answers in batches until it
 // answers none), hands over its files in slices and the folder itself
 // (so an empty one is made too), then its sub-folders, one at a time.
-async function walkDir(dir: FileSystemDirectoryEntry, rel: string, take: (files: Picked[], dirs: string[]) => void, signal: AbortSignal) {
+async function walkDir(dir: FileSystemDirectoryEntry, rel: string, take: Take, signal: AbortSignal) {
   if (signal.aborted) return
   const reader = dir.createReader()
   const subs: FileSystemDirectoryEntry[] = []
   let files: Picked[] = []
   take([], [rel])
   for (;;) {
-    const batch = await new Promise<FileSystemEntry[]>((res, rej) => reader.readEntries(res, rej))
+    const batch = await new Promise<FileSystemEntry[]>((res) => reader.readEntries(res, () => { take([], [], 1); res([]) }))
     if (!batch.length || signal.aborted) break
     for (const e of batch) {
       if (e.isDirectory) subs.push(e as FileSystemDirectoryEntry)
       else {
-        files.push({ file: await fileOf(e as FileSystemFileEntry), rel: rel + '/' + e.name })
+        const file = await fileOf(e as FileSystemFileEntry)
+        if (!file) { take([], [], 1); continue }
+        files.push({ file, rel: rel + '/' + e.name })
         if (files.length >= SLICE) { take(files, []); files = [] }
       }
     }
@@ -401,11 +447,17 @@ export function useUploader(onDone: () => void) {
     if (!batch) uploads.tidy()
     const signal = batch?.ctl.signal ?? new AbortController().signal
     const dirs: Promise<void>[] = []
+    const lost = (n: number) => {
+      if (batch) batch.unread += n
+      else if (n) toast('A file could not be read')
+    }
     try {
-      await src.walk((files, folders) => {
+      await src.walk((files, folders, unread = 0) => {
+        if (signal.aborted) return
+        lost(unread)
         for (const d of folders) {
           const parts = place(d)
-          if (parts) dirs.push(uploads.ensureDir(parts.reduce((p, n) => join(p, n), into)).catch(() => {}))
+          if (parts) dirs.push(uploads.ensureDir(parts.reduce((p, n) => join(p, n), into)).catch(() => lost(1)))
         }
         const jobs = []
         for (const f of files) {
@@ -463,7 +515,7 @@ export function UploadPanel({ version, jobs, batches, cancel, cancelBatch, retry
     const out: Row[] = []
     const agg = new Map<number, Extract<Row, { kind: 'batch' }>>()
     for (const b of batches.current.values()) {
-      const r = { kind: 'batch' as const, batch: b, files: 0, done: 0, failed: 0, sent: 0, bytes: 0, live: b.walking }
+      const r = { kind: 'batch' as const, batch: b, files: b.unread, done: 0, failed: b.unread, sent: 0, bytes: 0, live: b.walking }
       agg.set(b.id, r)
       out.push(r)
     }
@@ -513,7 +565,7 @@ export function UploadPanel({ version, jobs, batches, cancel, cancelBatch, retry
                 ? `${r.done.toLocaleString()} of ${r.files.toLocaleString()}${r.batch.walking ? '+' : ''} · ${size(r.sent)} of ${size(r.bytes)}`
                 : r.failed ? `${r.failed.toLocaleString()} not uploaded` : r.done === r.files ? <><Icon name="check" size={16} />{r.files.toLocaleString()} files</> : 'Cancelled'}
               {r.live && <IconButton icon="x" label={`Cancel ${r.batch.name}`} onClick={() => cancelBatch(r.batch)} />}
-              {!r.live && r.failed + (r.files - r.done) > 0 && <IconButton icon="restore" label={`Retry ${r.batch.name}`} onClick={() => retryBatch(r.batch)} />}
+              {!r.live && r.files - r.done > r.batch.unread && <IconButton icon="restore" label={`Retry ${r.batch.name}`} onClick={() => retryBatch(r.batch)} />}
             </span>
             <span className="ubar"><span style={{ width: `${r.bytes ? Math.round((r.sent / r.bytes) * 100) : r.live ? 0 : 100}%` }} /></span>
           </li>

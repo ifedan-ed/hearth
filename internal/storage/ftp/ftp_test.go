@@ -4,10 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
+	"net"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/storage"
 	"hearth/internal/storage/storagetest"
@@ -62,5 +65,49 @@ func TestWrongPassword(t *testing.T) {
 	b, _ := New(cfg)
 	if err := b.Check(context.Background()); err == nil {
 		t.Fatal("wrong password accepted")
+	}
+}
+
+// TestServerThatSaysNothing: a server that takes the connection and then
+// says nothing, at once or after its greeting, holds a request up for a
+// time, not for ever; a request that ends sooner does not wait for that.
+func TestServerThatSaysNothing(t *testing.T) {
+	for _, c := range []struct {
+		greeting string
+		timeout  time.Duration
+	}{{"", 100 * time.Millisecond}, {"220 hello\r\n", 100 * time.Millisecond}, {"", time.Hour}} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			for {
+				conn, err := l.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = io.WriteString(conn, c.greeting)
+			}
+		}()
+		b, err := New(Config{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, Username: "u", Password: "p", Timeout: c.timeout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.Background(), context.CancelFunc(func() {})
+		if c.timeout == time.Hour {
+			ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+		}
+		done := make(chan error, 1)
+		go func() { done <- b.Check(ctx) }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Error("a silent server passed the check")
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("greeting %q: still waiting", c.greeting)
+		}
+		cancel()
 	}
 }

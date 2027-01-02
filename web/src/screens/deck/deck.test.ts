@@ -1,8 +1,9 @@
 // Deck's board rules in the web app: live changes merged by version,
 // moves placed between neighbours, checklists counted and ticked.
-import { describe, expect, it } from 'vitest'
-import { afterFor, cardsIn, dueSpan, merge, moveCard, NOBODY, noFilter, passes, placeBetween } from './board'
-import { checklist, dueState, spanText, toggleItem, type BoardView, type Card } from './dapi'
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../../api/client'
+import { afterFor, cardsIn, dueSpan, hold, merge, moveCard, NOBODY, noFilter, passes, placeBetween, type Pending } from './board'
+import { checklist, describe as describeCard, dueState, spanText, tickItem, type BoardView, type Card } from './dapi'
 import { groupOf } from './Upcoming'
 
 const card = (id: number, stackId: number, position: number, extra: Partial<Card> = {}): Card => ({
@@ -20,6 +21,13 @@ describe('board', () => {
     expect(merge(v, { board: 1, by: 2, cards: [card(1, 10, 1, { version: 2, title: 'old' })], removed: {} }).cards[0].title).toBe('new')
     expect(merge(v, { board: 1, by: 2, cards: [card(1, 10, 1, { version: 4, title: 'newer' })], removed: {} }).cards[0].title).toBe('newer')
     expect(merge(v, { board: 1, by: 2, cards: [card(1, 10, 1, { version: 9, title: 'x' })], removed: {} }, new Set([1])).cards[0].title).toBe('new')
+  })
+  it("keeps somebody else's newer card for when our own answer is in", () => {
+    const pending: Pending = new Map([[1, undefined]])
+    hold(pending, { board: 1, by: 2, cards: [card(1, 10, 1, { version: 5, title: 'theirs' }), card(2, 10, 2)], removed: {} })
+    expect([...pending.keys()]).toEqual([1])
+    const v = view([card(1, 10, 1, { version: 3 })])
+    expect(merge(v, { board: 1, by: 1, cards: [card(1, 10, 1, { version: 4, title: 'ours' }), pending.get(1)!], removed: {} }).cards[0].title).toBe('theirs')
   })
   it('drops cards archived or moved to another board, and removed stacks with their cards', () => {
     const v = view([card(1, 10, 1), card(2, 11, 1)])
@@ -44,8 +52,34 @@ describe('cards', () => {
   it('counts and ticks checklist items', () => {
     const d = 'Buy\n\n- [ ] tomatoes\n- [x] basil\n* [ ] beans'
     expect(checklist(d)).toEqual({ done: 1, total: 3 })
-    expect(toggleItem(d, 2)).toBe('Buy\n\n- [ ] tomatoes\n- [x] basil\n* [x] beans')
-    expect(toggleItem(d, 1)).toBe('Buy\n\n- [ ] tomatoes\n- [ ] basil\n* [ ] beans')
+    expect(tickItem(d, 2)(d)).toBe('Buy\n\n- [ ] tomatoes\n- [x] basil\n* [x] beans')
+    expect(tickItem(d, 1)(d)).toBe('Buy\n\n- [ ] tomatoes\n- [ ] basil\n* [ ] beans')
+  })
+  it('ticks only its item in a text others changed meanwhile', () => {
+    const tick = tickItem('- [ ] one\n- [ ] two\n- [ ] two', 2)
+    expect(tick('New\n- [x] one\n- [ ] two\n- [ ] zero\n- [ ] two')).toBe('New\n- [x] one\n- [ ] two\n- [ ] zero\n- [x] two')
+    // Ticked by someone else already: it stays ticked.
+    expect(tickItem('- [ ] one', 0)('- [x] one')).toBe('- [x] one')
+    expect(tickItem('- [ ] one', 0)('- [ ] other')).toBe(null)
+  })
+  it('describes a card on the text as it is now, never over an unseen one', async () => {
+    let now = card(1, 10, 1, { description: '- [ ] one\nmore', version: 5 })
+    const to = {
+      card: vi.fn(async () => now),
+      updateCard: vi.fn(async (_: number, e: { description?: string; version?: number }) => {
+        if (e.version !== now.version) throw new ApiError(409, 'changed', 'The description was changed meanwhile')
+        return (now = { ...now, description: e.description!, version: now.version + 1 })
+      }),
+    }
+    const shown = card(1, 10, 1, { description: '- [ ] one', version: 3 })
+    expect((await describeCard(shown, tickItem(shown.description, 0), to)).description).toBe('- [x] one\nmore')
+    // A written text: only over the text it was written from.
+    const mine = (t: string) => (t === '- [ ] one' ? 'mine' : null)
+    await expect(describeCard(shown, mine, to)).rejects.toMatchObject({ code: 'changed' })
+    expect(now.description).toBe('- [x] one\nmore')
+    // Another part of the card changed (a label): the text is taken.
+    now = { ...now, description: '- [ ] one', version: 9 }
+    expect((await describeCard(shown, mine, to)).description).toBe('mine')
   })
   it('says how a due date stands', () => {
     const now = Date.parse('2026-11-24T12:00:00Z')

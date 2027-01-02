@@ -53,7 +53,7 @@ func (s *Service) TakeMailedReply(ctx context.Context, org pim.User, msg *ical.C
 			if a == "" {
 				continue
 			}
-			c := override(cal, rc.Props.Get(ical.PropRecurrenceID))
+			c := override(cal, msg, rc.Props.Get(ical.PropRecurrenceID), org.Zone)
 			if c == nil || sequence(rc) < sequence(c) || partstat(c, who) == a {
 				continue
 			}

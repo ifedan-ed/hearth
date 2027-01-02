@@ -395,3 +395,19 @@ test('a box signed by hand is taken, in Fill & Sign and Sign a PDF', async ({ pa
   await expect(layer.locator('.sign-box.mine')).toHaveCount(0)
   await page.screenshot({ path: `screenshots/signing-field/${info.project.name}-5-sign-taken.png` })
 })
+
+// A long document: its pages are drawn as they come near the window, not
+// all at once (a canvas of its own size is a drawn one).
+test('the pages of a long document are drawn as they come near', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'slong')
+  const { id } = await s.json('POST', '/pdf/new', { folder: '/', name: 'Long.pdf', from: 'blank', pages: 30 }) as { id: number }
+  await page.goto(`/pdf/signing/new?file=${id}`)
+  const pages = page.locator('.sign-pages canvas')
+  const drawn = () => pages.evaluateAll((all) => all.filter((c) => (c as HTMLCanvasElement).width !== 300).length)
+  await expect(pages).toHaveCount(30)
+  await expect.poll(drawn).toBeGreaterThan(0)
+  await page.waitForTimeout(1500)
+  expect(await drawn()).toBeLessThan(12)
+  await pages.last().scrollIntoViewIfNeeded()
+  await expect.poll(() => pages.last().evaluate((c) => (c as HTMLCanvasElement).width !== 300)).toBe(true)
+})

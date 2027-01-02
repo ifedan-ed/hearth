@@ -127,7 +127,7 @@ func TestHealthyHasNoAttention(t *testing.T) {
 	exec(t, pool, `INSERT INTO jobs (kind, run_at, state, finished_at, last_error) VALUES ('mail.send', now(), 'failed', $1, 'old')`, since.Add(-time.Hour))
 	// A virus found before the week, and a few errors logged in it.
 	exec(t, pool, `INSERT INTO audit_log (at, action, actor_name, details) VALUES ($1, 'security.virus_found', 'ada', '{"virus":"Eicar"}')`, since.Add(-time.Hour))
-	exec(t, pool, `INSERT INTO stats_errors (day, msg, n) VALUES ($1, 'job failed', $2)`, stats.Day(until), ErrorLines-1)
+	exec(t, pool, `INSERT INTO stats_errors (day, msg, n) VALUES ($1, 'job failed', $2)`, stats.Day(since), ErrorLines-1)
 
 	s := healthy(t, pool, until)
 	items, notes, err := s.attention(ctx, since, until)
@@ -252,7 +252,7 @@ func TestFigures(t *testing.T) {
 	exec(t, pool, `INSERT INTO stats_instances (worker, release, started_at, seen_at) VALUES ('a', 'abc', $1, now()), ('old', 'old', $1, now() - interval '1 hour')`, until.Add(-50*time.Hour))
 	b := make([]int64, len(tally.Buckets)+1)
 	b[5], b[8] = 90, 10 // 90 within 250 ms, 10 within 2.5 s: the 95th percentile is in 2.5 s
-	exec(t, pool, `INSERT INTO stats_routes (day, route, method, n, total_ms, buckets) VALUES ($1, '/slow', 'GET', 100, 30000, $2), ($1, '/rare', 'GET', 3, 90000, $3)`, stats.Day(in), b, []int64{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3})
+	exec(t, pool, `INSERT INTO stats_routes (day, route, method, n, total_ms, buckets) VALUES ($1, '/slow', 'GET', 100, 30000, $2), ($1, '/rare', 'GET', 3, 90000, $3)`, stats.Day(since), b, []int64{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3})
 
 	s := healthy(t, pool, until)
 	f, err := s.figures(ctx, since, until)
@@ -628,11 +628,11 @@ func TestVirusQuotaDiskErrors(t *testing.T) {
 
 	// Errors: below the threshold nothing; at it, the most frequent.
 	exec(t, pool, `INSERT INTO stats_errors (day, msg, n) VALUES ($1, 'job failed', 10), ($1, 'mail: not sent', 8), ($2, 'way back', 100)`,
-		stats.Day(in), stats.Day(since.Add(-48*time.Hour)))
+		stats.Day(since), stats.Day(since.Add(-48*time.Hour)))
 	if items, err = s.checkErrors(ctx, since, until); err != nil || len(items) != 0 {
 		t.Fatalf("errors below threshold: %+v %v", items, err)
 	}
-	exec(t, pool, `INSERT INTO stats_errors (day, msg, n) VALUES ($1, 'a', 4), ($1, 'b', 3)`, stats.Day(until))
+	exec(t, pool, `INSERT INTO stats_errors (day, msg, n) VALUES ($1, 'a', 4), ($1, 'b', 3), ($2, 'the next report', 90)`, stats.Day(until.AddDate(0, 0, -1)), stats.Day(until))
 	items, err = s.checkErrors(ctx, since, until)
 	if err != nil || len(items) != 1 || items[0].Title != "25 errors were logged this week" ||
 		items[0].Detail != `Most often: "job failed" 10 times, "mail: not sent" 8 times, "a" 4 times.` {
@@ -815,7 +815,7 @@ func TestStatsFlush(t *testing.T) {
 	if err := rec.Flush(ctx); err != nil { // carries the put-back request
 		t.Fatal(err)
 	}
-	rows, err := store.New(pool).StatsRoutes(ctx, store.StatsRoutesParams{Since: stats.Day(time.Now()), Until: stats.Day(time.Now())})
+	rows, err := store.New(pool).StatsRoutes(ctx, store.StatsRoutesParams{Since: stats.Day(time.Now()), Until: stats.Day(time.Now().AddDate(0, 0, 1))})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("rows %+v %v", rows, err)
 	}
@@ -826,7 +826,7 @@ func TestStatsFlush(t *testing.T) {
 	if p := p95(r.Buckets, r.N); !math.IsInf(p, 1) {
 		t.Fatalf("p95 %v", p)
 	}
-	errs, _ := store.New(pool).StatsErrors(ctx, store.StatsErrorsParams{Since: stats.Day(time.Now()), Until: stats.Day(time.Now())})
+	errs, _ := store.New(pool).StatsErrors(ctx, store.StatsErrorsParams{Since: stats.Day(time.Now()), Until: stats.Day(time.Now().AddDate(0, 0, 1))})
 	if len(errs) != 1 || errs[0].Msg != "boom" || errs[0].N != 1 {
 		t.Fatalf("errors %+v", errs)
 	}

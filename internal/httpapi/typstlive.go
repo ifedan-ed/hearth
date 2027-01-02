@@ -93,7 +93,7 @@ func (s *Server) registerTypstLive() {
 			return &liveSessionOut{Body: sess}, err
 		})
 	register(s, huma.Operation{OperationID: "typst-live-push", Method: http.MethodPost, Path: "/typst/live/{file}/push", Tags: tags,
-		Summary: "Send changes made against a version (409 live_behind: fetch, rebase, send again)"}, Browser,
+		Summary: "Send changes made against a version (409 live_behind: fetch, rebase, send again)", MaxBodyBytes: typstlive.MaxText}, Browser,
 		func(ctx context.Context, in *livePushIn) (*livePushOut, error) {
 			p := principal(ctx)
 			v, err := s.typstlive.Push(ctx, fuser(p), sessionOf(p), in.Body.ClientID, in.File, in.Body.Epoch, in.Body.Version, in.Body.Changes)
@@ -113,7 +113,8 @@ func (s *Server) registerTypstLive() {
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "typst-live-rejoin", Method: http.MethodPost, Path: "/typst/live/{file}/rejoin", Tags: tags,
-		Summary: "Merge the text of an editor whose session ended into the document, and open the session again"}, Browser,
+		// Two texts, with room for JSON's escapes.
+		Summary: "Merge the text of an editor whose session ended into the document, and open the session again", MaxBodyBytes: 3 * typstlive.MaxText}, Browser,
 		func(ctx context.Context, in *liveRejoinIn) (*liveSessionOut, error) {
 			p := principal(ctx)
 			sess, err := s.typstlive.Rejoin(ctx, fuser(p), name(p), sessionOf(p), in.Body.ClientID, in.File, in.Body.Base, in.Body.Text)

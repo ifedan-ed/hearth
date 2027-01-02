@@ -7,6 +7,7 @@ import { Avatar, Button } from '../../../ui/ui'
 import type { Call, Msg, Room } from '../store'
 import { roomName, useNames } from '../Talk'
 import { getState, subscribe } from './index'
+import './lines.css'
 
 // warm starts fetching a chunk the person is about to open (the pointer
 // over its button, or the focus on it) as a hint only. A fetch cut off

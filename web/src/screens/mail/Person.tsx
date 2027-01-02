@@ -115,7 +115,7 @@ function Card({ a, at, brief, onClose }: { a: EmailAddress, at: DOMRect, brief?:
         {name !== a.email && <span className="mail-person-addr">{a.email}</span>}
         <div className="mail-person-actions">
           {act('copy', 'Copy address', copy)}
-          {!brief && act('mail', 'New message', () => { onClose(); compose([{ name: a.name ?? null, email: a.email }]) })}
+          {!brief && act('mail', 'New message', () => { onClose(); void compose([{ name: a.name ?? null, email: a.email }]) })}
           {!brief && (contact
             ? act('contacts', 'Open contact', () => { onClose(); navigate(contact.contact!) })
             : act('userPlus', 'Add to contacts', () => void add(), contact === undefined))}

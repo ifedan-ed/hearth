@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -36,12 +37,21 @@ var (
 // validComponents are what a calendar may be made to hold.
 var validComponents = map[string]bool{CompEvent: true, CompTodo: true, CompJournal: true}
 
-func (s *Service) view(r store.PimCollection, owner string, access Access) Collection {
+// view is a row as somebody sees it; zone is theirs (zoneOf).
+func (s *Service) view(r store.PimCollection, owner string, access Access, zone *time.Location) Collection {
 	c := Collection{ID: r.ID, OwnerID: r.OwnerID, OwnerName: owner, Kind: r.Kind, URI: r.Uri, Name: r.Name, Description: r.Description,
 		Color: r.Color, Order: r.SortOrder, TimeZone: r.Timezone, Components: r.Components, SyncToken: r.SyncToken, Access: access,
-		Writable: access >= AccessWrite && r.Kind != KindSubscription, Owned: access == AccessOwner, SourceURL: r.SourceUrl,
-		Refresh: r.RefreshSeconds, RefreshedAt: r.RefreshedAt, RefreshErr: r.RefreshError, UpdatedAt: r.UpdatedAt,
-		OwnName: r.Name, OwnColor: r.Color}
+		Writable: access >= AccessWrite && r.Kind != KindSubscription, Owned: access == AccessOwner,
+		Refresh: r.RefreshSeconds, RefreshedAt: r.RefreshedAt, UpdatedAt: r.UpdatedAt,
+		OwnName: r.Name, OwnColor: r.Color, seenIn: zone}
+	// A subscription's address is often its key (a private feed), and goes
+	// on working after a share ends: its owner's alone. Why a refresh failed
+	// may quote it.
+	if c.Owned {
+		c.SourceURL, c.RefreshErr = r.SourceUrl, r.RefreshError
+	} else if r.RefreshError != "" {
+		c.RefreshErr = "The calendar could not be refreshed"
+	}
 	if r.PublishToken != nil {
 		c.Published, c.PublishTok = true, *r.PublishToken
 	}
@@ -152,6 +162,10 @@ func (s *Service) Collections(ctx context.Context, u User, kind string) ([]Colle
 	if err != nil {
 		return nil, err
 	}
+	zone, err := s.zoneOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
 	pm := map[int64]store.PimPref{}
 	for _, p := range prefs {
 		pm[p.CollectionID] = p
@@ -161,7 +175,7 @@ func (s *Service) Collections(ctx context.Context, u User, kind string) ([]Colle
 		if kind != "" && r.Kind != kind {
 			continue
 		}
-		c := s.view(r, u.Username, AccessOwner)
+		c := s.view(r, u.Username, AccessOwner, zone)
 		if p, ok := pm[r.ID]; ok {
 			applyPrefs(&c, p)
 		}
@@ -178,7 +192,7 @@ func (s *Service) Collections(ctx context.Context, u User, kind string) ([]Colle
 		c := s.view(store.PimCollection{ID: r.ID, OwnerID: r.OwnerID, Kind: r.Kind, Uri: r.Uri, Name: r.Name, Description: r.Description,
 			Color: r.Color, SortOrder: r.SortOrder, Timezone: r.Timezone, Components: r.Components, SyncToken: r.SyncToken,
 			SourceUrl: r.SourceUrl, RefreshSeconds: r.RefreshSeconds, RefreshedAt: r.RefreshedAt, RefreshError: r.RefreshError,
-			PublishToken: r.PublishToken, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, r.OwnerName, a)
+			PublishToken: r.PublishToken, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TaskSections: r.TaskSections}, r.OwnerName, a, zone)
 		if p, ok := pm[r.ID]; ok {
 			applyPrefs(&c, p)
 		}
@@ -254,7 +268,11 @@ func (s *Service) seen(ctx context.Context, u User, r store.PimCollection) (Coll
 		}
 		owner = ou.Username
 	}
-	c := s.view(r, owner, a)
+	zone, err := s.zoneOf(ctx, u)
+	if err != nil {
+		return Collection{}, err
+	}
+	c := s.view(r, owner, a, zone)
 	prefs, err := s.q.GetPrefs(ctx, u.ID)
 	if err != nil {
 		return Collection{}, err
@@ -287,7 +305,7 @@ func (s *Service) Published(ctx context.Context, token string) (Collection, erro
 	if ou.DisabledAt != nil {
 		return Collection{}, ErrNotFound
 	}
-	return s.view(r, ou.Username, AccessRead), nil
+	return s.view(r, ou.Username, AccessRead, UserOf(ou).Zone), nil
 }
 
 // NewCollection is what making or changing a collection takes.
@@ -426,7 +444,11 @@ func (s *Service) CreateCollection(ctx context.Context, u User, n NewCollection)
 		if err != nil {
 			return Collection{}, err
 		}
-		c := s.view(r, u.Username, AccessOwner)
+		zone, err := s.zoneOf(ctx, u)
+		if err != nil {
+			return Collection{}, err
+		}
+		c := s.view(r, u.Username, AccessOwner, zone)
 		s.collectionEvent(ctx, c, "pim.collection")
 		return c, nil
 	}
@@ -444,6 +466,11 @@ func (s *Service) UpdateCollection(ctx context.Context, u User, id int64, n NewC
 	n.Kind = c.Kind
 	if c.Kind == KindSubscription && n.SourceURL == "" {
 		n.SourceURL = c.SourceURL
+	}
+	if c.Access != AccessOwner && c.Kind == KindSubscription {
+		// They change how they see it, never the feed, whose address they
+		// are not told: it is checked as a plain calendar.
+		n.Kind = KindCalendar
 	}
 	if err := n.check(); err != nil {
 		return Collection{}, err

@@ -28,7 +28,10 @@ export default function RedactPanel({ info, openNext, saved, setMode, drawn, set
 
   useEffect(() => { setMode('redact') }, [])
   useEffect(() => { if (drawn) setMarks((m) => [...m, drawn]) }, [drawn])
-  useEffect(() => setFound(null), [words, pats])
+  // A word typed and not added counts as added.
+  const typed = word.trim()
+  const all = typed && !words.includes(typed) ? [...words, typed] : words
+  useEffect(() => setFound(null), [words, pats, typed])
   // The marks, and the words' matches once looked at, drawn on the pages.
   useEffect(() => {
     const s: Shape[] = marks.map((m, i) => ({ key: 'm' + i, page: m.page, box: m.box, kind: 'mark' }))
@@ -38,8 +41,8 @@ export default function RedactPanel({ info, openNext, saved, setMode, drawn, set
   }, [marks, found])
   useEffect(() => () => setShapes([]), [])
 
-  const body = () => ({ marks: marks.map((m) => ({ page: m.page, rect: m.box })), find: words, patterns: pats, sanitize })
-  const any = marks.length + words.length + pats.length > 0
+  const body = () => ({ marks: marks.map((m) => ({ page: m.page, rect: m.box })), find: all, patterns: pats, sanitize })
+  const any = marks.length + all.length + pats.length > 0
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
     setError(null)
@@ -87,8 +90,8 @@ export default function RedactPanel({ info, openNext, saved, setMode, drawn, set
           <label key={id}><input type="checkbox" checked={pats.includes(id)} onChange={(e) => setPats(e.target.checked ? [...pats, id] : pats.filter((p) => p !== id))} /> {label}</label>
         ))}
       </div>
-      {(words.length > 0 || pats.length > 0) && (
-        <Button busy={busy} onClick={() => void run(async () => { if (await saved()) setFound((await pdfApi.preview(info.id, { find: words, patterns: pats })).found) })}>Show matches</Button>
+      {(all.length > 0 || pats.length > 0) && (
+        <Button busy={busy} onClick={() => void run(async () => { if (await saved()) setFound((await pdfApi.preview(info.id, { find: all, patterns: pats })).found) })}>Show matches</Button>
       )}
       {found && (
         <ul className="pdf-list">

@@ -93,10 +93,11 @@ export default function MyDay({ token }: { token: string }) {
   const next = items.find((it) => Date.parse(it.start) > now && it !== current)
   // Led: out of a call that is over or that something later has taken the
   // place of, then into the one that is on, unless they left it themselves.
+  // Past its end it stays open a while, for who presses Join.
   const here = !!day?.here
   useEffect(() => {
     if (call.on && call.on !== (current && keyOf(current)) && (here || !open.some((it) => keyOf(it) === call.on))) call.move()
-    else if (here && current && !inCall && !call.joining && call.left !== keyOf(current)) void call.join(current, ready.current)
+    else if (here && current && now < Date.parse(current.end) && !inCall && !call.joining && call.left !== keyOf(current)) void call.join(current, ready.current)
   })
   const arrive = () => api<MyPage>('POST', `${base}/here`).then(setDay)
   const arriving = useAction(arrive)

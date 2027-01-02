@@ -39,9 +39,6 @@ func (c *Client) DataCiteDOI(ctx context.Context, doi string) (csl.Item, error) 
 		return csl.Item{}, ErrNotFound
 	}
 	u := c.cfg.DataCiteURL + "/dois/application/vnd.citationstyles.csl+json/" + url.PathEscape(d)
-	body, err := c.get(ctx, call{service: "DataCite", url: u, limiter: c.dcLimit, cacheFor: recordFor})
-	if err != nil {
-		return csl.Item{}, err
-	}
-	return registryCSL("DataCite", body)
+	return read(ctx, c, call{service: "DataCite", url: u, limiter: c.dcLimit, cacheFor: recordFor},
+		func(body []byte) (csl.Item, error) { return registryCSL("DataCite", body) })
 }

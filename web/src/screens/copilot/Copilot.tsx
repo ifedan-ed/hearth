@@ -19,13 +19,14 @@ import { Conversation, Welcome } from './Conversation'
 import { History } from './History'
 import { touchScreen, useChatKeys } from './keys'
 import { useChatStore, useStore, type ChatStore } from './store'
-import { copyText, ThreadView } from './Thread'
+import { copyText } from './Thread'
 import { shownRun } from './thread'
 import './copilot.css'
 
 // The shortcuts dialog with the chat's list (Shortcuts.tsx), fetched
 // when first asked for.
 const ShortcutsDialog = lazy(() => import('./Shortcuts'))
+const Shared = lazy(() => import('./SharedChat'))
 
 export default function Copilot({ boot, path }: { boot: Boot; path: string }) {
   const shared = match('/copilot/shared/:token', path)
@@ -36,7 +37,7 @@ export default function Copilot({ boot, path }: { boot: Boot; path: string }) {
 
 // useOpened is the chat on the screen and why it could not be opened; the
 // tab carries its title (name while it has none).
-function useOpened(store: ChatStore, boot: Boot, name: string) {
+export function useOpened(store: ChatStore, boot: Boot, name: string) {
   const info = useStore(store, (s) => s.thread.info)
   const loading = useStore(store, (s) => s.loading)
   const failed = useStore(store, (s) => s.failed)
@@ -130,25 +131,6 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
         </div>
       </Conversation>}
       {help && <Suspense fallback={null}><ShortcutsDialog onClose={() => setHelp(false)} /></Suspense>}
-    </AppFrame>
-  )
-}
-
-/** Shared is a chat shared by link: read only, with whose it is. */
-function Shared({ token, boot }: { token: string; boot: Boot }) {
-  const store = useChatStore()
-  useLayoutEffect(() => { void store.openShared(token) }, [store, token])
-  const [info, failed] = useOpened(store, boot, 'Shared chat')
-  const owner = useStore(store, (s) => s.thread.owner)
-  return (
-    <AppFrame className="cp-frame">
-      <div className="cp-main cp-main-read">
-        <div className="cp-head">
-          <h1>{info?.title ?? 'Shared chat'}</h1>
-          {owner && <span className="muted cp-owner">{owner}</span>}
-        </div>
-        {failed ? <NoAccess what="copilotChat" error={store.why} /> : <ThreadView store={store} readOnly />}
-      </div>
     </AppFrame>
   )
 }

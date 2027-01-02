@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path"
 	"time"
 
 	"hearth/internal/db/store"
@@ -47,6 +48,8 @@ type CopyOptions struct {
 	// ToParent, when not 0: the folder copied into must be this entry.
 	ToParent   int64
 	LockTokens []string
+	// quiet: the caller tells of the change itself.
+	quiet bool
 }
 
 // Copy copies a file, or a folder with everything in it. The bool answers
@@ -90,6 +93,9 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 	if !src.m.perm.Has(PermRead) {
 		return Done{}, noPerm("read")
 	}
+	if err := samePlace(src, dst, opt.Overwrite); err != nil {
+		return Done{}, err
+	}
 	if opt.SamePrimary && !(src.m.versioned && dst.m.versioned) {
 		return Done{}, ErrCrossStorage
 	}
@@ -131,10 +137,25 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 		if err != nil {
 			return Done{}, err
 		}
+		if occupant == nil && !dst.m.versioned {
+			// Perhaps not seen yet: there it would be lost for good.
+			have, err := s.ensure(ctx, dst.m.key, dst.m.backend, dst.inner)
+			if err == nil {
+				occupant = &have
+			} else if !errors.Is(err, ErrNotFound) {
+				return Done{}, err
+			}
+		}
 		if err := s.read().checkQuota(ctx, dst.m, se.Size-sizeOf(occupant)); err != nil {
 			return Done{}, err
 		}
-		over = !dst.m.versioned && !se.IsDir && occupant != nil && !occupant.IsDir
+		if !dst.m.versioned && occupant != nil {
+			if !se.IsDir && !occupant.IsDir {
+				over = true
+			} else {
+				return s.copyInstead(ctx, u, src, dst, opt)
+			}
+		}
 	}
 	var done Done
 	if se.IsDir {
@@ -158,6 +179,39 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 	}
 	done.Created = !replaced
 	s.afterTransfer(ctx, src, dst)
+	if !opt.quiet {
+		s.activity(ctx, u, dst, "copied", &done.Row, map[string]any{"from": src.user})
+	}
+	return done, nil
+}
+
+// copyInstead is an overwriting copy where a folder is on either side and
+// there is no trash: the copy is made under a name beside the target and
+// then moved over it, so one that fails leaves what was there.
+func (s *Service) copyInstead(ctx context.Context, u User, src, dst loc, opt CopyOptions) (Done, error) {
+	if !dst.m.perm.Has(PermDelete) {
+		return Done{}, noPerm("delete")
+	}
+	// Asked again by the move; here so that no copy is made for nothing.
+	if out, err := leavesOut(ctx, dst); err != nil {
+		return Done{}, err
+	} else if out {
+		return Done{}, ErrLeavesOut
+	}
+	inner := besideName(dst.inner)
+	tmp := path.Join(path.Dir(dst.user), storage.Name(inner))
+	free := opt
+	free.Overwrite, free.quiet = false, true
+	if _, err := s.CopyEntry(ctx, u, src.user, tmp, free); err != nil {
+		return Done{}, err
+	}
+	done, err := s.MoveEntry(ctx, u, tmp, dst.user, MoveOptions{Overwrite: true, ToParent: opt.ToParent, LockTokens: opt.LockTokens, quiet: true})
+	if err != nil {
+		if _, derr := s.DeleteEntry(context.WithoutCancel(ctx), u, tmp, DeleteOptions{LockTokens: opt.LockTokens}); derr != nil {
+			s.log.ErrorContext(ctx, "files: a copy that could not take its place was not removed", "storage", dst.m.key, "path", inner, "err", derr)
+		}
+		return Done{}, err
+	}
 	s.activity(ctx, u, dst, "copied", &done.Row, map[string]any{"from": src.user})
 	return done, nil
 }
@@ -269,6 +323,7 @@ func (s *Service) copyFolder(ctx context.Context, u User, src, dst loc, se store
 			err = copyTree(ctx, src.m.backend, src.inner, dst.m.backend, dst.inner)
 		}
 		if err != nil {
+			s.dropPart(ctx, dst, err)
 			return mapStorageErr(err)
 		}
 		if e, err = h.adopt(ctx, dst.m.key, dst.m.backend, dst.inner); err != nil {
@@ -289,6 +344,18 @@ func (s *Service) copyFolder(ctx context.Context, u User, src, dst loc, se store
 	}
 	s.carryScans(ctx, dst, known)
 	return Done{Node: node(dst.m, e), Row: e}, nil
+}
+
+// dropPart removes what a copy to dst that failed with cause left there,
+// under the copy's own hold: half a folder would be taken for a whole
+// one. The name was free before, unless cause says it was taken.
+func (s *Service) dropPart(ctx context.Context, dst loc, cause error) {
+	if errors.Is(cause, storage.ErrExists) {
+		return
+	}
+	if err := dst.m.backend.Remove(context.WithoutCancel(ctx), dst.inner); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		s.log.ErrorContext(ctx, "files: part of a failed copy was not removed", "storage", dst.m.key, "path", dst.inner, "err", err)
+	}
 }
 
 // copyTree copies between two storages by streaming, folders recursively.

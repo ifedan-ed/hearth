@@ -36,6 +36,7 @@ type HoldChange struct {
 func (s *Service) OnHold(f func(ctx context.Context, c HoldChange)) { s.held = append(s.held, f) }
 
 func (s *Service) tellHold(ctx context.Context, c HoldChange) {
+	ctx = context.WithoutCancel(ctx) // it happened, whoever is still waiting
 	for _, f := range s.held {
 		f(ctx, c)
 	}

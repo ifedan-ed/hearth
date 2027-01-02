@@ -164,6 +164,7 @@ func (s *Service) RegisterJobs(r *jobs.Runner) {
 		return s.SweepDevicePasswords(ctx)
 	}})
 	r.Register(jobs.Kind{Name: kindEndSignins, MaxAttempts: 8, Timeout: endSigninsTimeout, Handler: s.retrySignout})
+	s.registerAccess(r)
 	s.registerHoldJobs(r)
 	s.registerReconcile(r)
 	s.registerPasswordImport(r)
@@ -353,7 +354,50 @@ func (s *Service) withLock(ctx context.Context, f func() error) error {
 // is left as they are. It waits for a reconcile that is running
 // (withLock), then sees what that run made.
 func (s *Service) Provision(ctx context.Context, userID int64) error {
-	return s.withLock(ctx, func() error { return s.provision(ctx, userID) })
+	return s.withLock(ctx, func() error {
+		// A mailbox that was there before, at their email: theirs to be
+		// linked by the reconcile, which makes one where it cannot.
+		if there, err := s.awaitsLink(ctx, userID); err != nil {
+			return err
+		} else if there {
+			s.Changed(ctx)
+			return nil
+		}
+		return s.provision(ctx, userID)
+	})
+}
+
+// awaitsLink says whether the reconcile is on and a mailbox no Hearth
+// account has is on the mail server at a person's email, who has none yet.
+func (s *Service) awaitsLink(ctx context.Context, userID int64) (bool, error) {
+	row, ok, err := s.settings(ctx)
+	if err != nil || !ok || !on(row) || s.d.Client == nil {
+		return false, err
+	}
+	u, err := s.d.Person(ctx, userID)
+	if errors.Is(err, fault.NotFound) || (err == nil && u.Guest) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	local, domain, _ := strings.Cut(strings.ToLower(u.Email), "@")
+	if local == "" || !strings.EqualFold(domain, row.Domain) {
+		return false, nil
+	}
+	q := store.New(s.d.Pool)
+	if _, err := q.OwnProvisionedOf(ctx, &userID); !db.NotFound(err) {
+		return false, err
+	}
+	id, err := s.d.Client.AccountByAddress(ctx, local, domain)
+	if err != nil || id == "" {
+		return false, err
+	}
+	_, err = q.ProvisionedByRemoteID(ctx, id)
+	if db.NotFound(err) {
+		return true, nil
+	}
+	return false, err
 }
 
 // provision is Provision with the lock already held (the reconcile's
@@ -402,8 +446,11 @@ func (s *Service) provision(ctx context.Context, userID int64) error {
 	q := store.New(s.d.Pool)
 	prev, err := q.OwnProvisionedOf(ctx, &userID)
 	if err == nil {
-		// Made in an earlier run that failed before it connected.
-		if err := s.d.Client.SetPassword(ctx, prev.RemoteID, pw); err != nil {
+		// Made in an earlier run that failed before it connected; or linked,
+		// with a password its person uses, which stays (webaccess.go).
+		if prev.PasswordImport != "" {
+			pw = ""
+		} else if err := s.d.Client.SetPassword(ctx, prev.RemoteID, pw); err != nil {
 			return err
 		}
 	} else if !db.NotFound(err) {

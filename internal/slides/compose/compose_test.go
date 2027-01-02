@@ -222,6 +222,29 @@ func TestAStoppedRunCarriesOn(t *testing.T) {
 	}
 }
 
+// A run stopped while its outline was still coming asks for the outline
+// again: what had come of it is not kept beside the new one.
+func TestARunStoppedInItsOutlineStartsItAgain(t *testing.T) {
+	m := newStandin(t)
+	whole, err := Run(context.Background(), m.client, job("photosynthesis", 6), State{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := State{Status: StatusOutline, Title: "Half a title", Outline: whole.Outline[:3], Slides: []Slide{whole.Slides[0], {}, {}}}
+	st, err := Run(context.Background(), m.client, job("photosynthesis", 6), stopped, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Title != whole.Title || len(st.Outline) != len(whole.Outline) || len(st.Slides) != len(whole.Slides) {
+		t.Fatalf("%q, %d lines, %d slides; want %q, %d, %d", st.Title, len(st.Outline), len(st.Slides), whole.Title, len(whole.Outline), len(whole.Slides))
+	}
+	for i := range whole.Outline {
+		if st.Outline[i].Title != whole.Outline[i].Title {
+			t.Errorf("slide %d is %q, want %q", i+1, st.Outline[i].Title, whole.Outline[i].Title)
+		}
+	}
+}
+
 // The prompt's start is what the stand-in recognises (llmtest cannot
 // import prompt).
 func TestTheStandinKnowsThePrompt(t *testing.T) {
@@ -367,5 +390,23 @@ func TestRepeatsLeftAtTheEndAreSentBack(t *testing.T) {
 	// answers it the same); it keeps the point.
 	if s := st.Slides[1]; s.Spec.Bullets[0] != point {
 		t.Errorf("slide 2, which owns the point, changed: %+v", s)
+	}
+}
+
+// A run stopped while its outline was being written asks for the whole
+// outline again; the lines it had do not stand beside the new ones.
+func TestAStoppedOutlineStartsAgain(t *testing.T) {
+	m := newStandin(t)
+	first, err := Run(context.Background(), m.client, job("photosynthesis", 6), State{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := State{Status: StatusOutline, Title: first.Title, Outline: first.Outline[:2], Slides: first.Slides[:2]}
+	st, err := Run(context.Background(), m.client, job("photosynthesis", 6), stopped, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Outline) != len(first.Outline) || len(st.Slides) != len(first.Slides) {
+		t.Errorf("%d slides after the stop, want %d", len(st.Slides), len(first.Slides))
 	}
 }

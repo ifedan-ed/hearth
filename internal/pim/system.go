@@ -30,7 +30,7 @@ func (s *Service) Owner(ctx context.Context, collectionID int64) (User, Collecti
 	if err != nil {
 		return User{}, Collection{}, err
 	}
-	return u, s.view(r, u.Username, AccessOwner), nil
+	return u, s.view(r, u.Username, AccessOwner, u.Zone), nil
 }
 
 // UserByID loads a person as the store sees them, with their own
@@ -83,9 +83,13 @@ func (s *Service) DefaultCalendar(ctx context.Context, u User) (Collection, erro
 	if err != nil {
 		return Collection{}, err
 	}
+	zone, err := s.zoneOf(ctx, u)
+	if err != nil {
+		return Collection{}, err
+	}
 	var first *Collection
 	for _, r := range own {
-		c := s.view(r, u.Username, AccessOwner)
+		c := s.view(r, u.Username, AccessOwner, zone)
 		if c.Kind != KindCalendar || !c.Has(CompEvent) {
 			continue
 		}
@@ -122,7 +126,7 @@ func (s *Service) DueSubscriptions(ctx context.Context, limit int) ([]Collection
 	}
 	out := make([]Collection, len(rows))
 	for i, r := range rows {
-		out[i] = s.view(r, "", AccessOwner)
+		out[i] = s.view(r, "", AccessOwner, nil)
 	}
 	return out, nil
 }

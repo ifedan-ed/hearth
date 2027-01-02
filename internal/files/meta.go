@@ -313,11 +313,15 @@ const NotesRoot = "Notebooks"
 // lists its own recent pages, and Home's Recent and the apps' would
 // otherwise fill with them.
 func (s *Service) Recent(ctx context.Context, u User, limit int32) ([]Node, error) {
-	keys, err := s.keysOf(ctx, u)
+	ms, err := s.mountsOf(ctx, u)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.New(s.pool).RecentFiles(ctx, store.RecentFilesParams{Keys: keys, Lim: limit * 3, NotesRoot: NotesRoot})
+	p := store.RecentFilesParams{Keys: make([]string, len(ms)), Roots: make([]string, len(ms)), Lim: limit * 3, NotesRoot: NotesRoot}
+	for i, m := range ms {
+		p.Keys[i], p.Roots[i] = m.key, m.root
+	}
+	rows, err := store.New(s.pool).RecentFiles(ctx, p)
 	if err != nil {
 		return nil, err
 	}

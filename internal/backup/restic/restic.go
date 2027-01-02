@@ -237,14 +237,20 @@ func (r Repo) Exists(ctx context.Context) (bool, error) {
 // after it would wait as long.
 var OpenWait = 45 * time.Second
 
+// initWait bounds the making of a repository: its 256 data folders are
+// made one after another, some minutes' work on a storage far away.
+const initWait = 15 * time.Minute
+
 // Init makes the repository unless it is there already.
 func (r Repo) Init(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, OpenWait)
+	look, cancel := context.WithTimeout(ctx, OpenWait)
 	defer cancel()
-	ok, err := r.Exists(ctx)
+	ok, err := r.Exists(look)
 	if err != nil || ok {
 		return err
 	}
+	ctx, cancel = context.WithTimeout(ctx, initWait)
+	defer cancel()
 	return r.Run(ctx, r.args("init"), nil, nil)
 }
 
@@ -344,12 +350,15 @@ func (r Repo) Dump(ctx context.Context, snapshot, file string, w io.Writer) erro
 	return r.Run(ctx, r.args("dump", "--quiet", snapshot, file), nil, w)
 }
 
-// Restore puts a snapshot's files under target, only those under the
-// includes when given (restic's --include patterns).
+// literal is a path as the restic pattern that matches it alone.
+var literal = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
+
+// Restore puts a snapshot's files under target, only those at or under
+// the paths in includes when given.
 func (r Repo) Restore(ctx context.Context, snapshot, target string, includes []string) error {
 	extra := []string{snapshot, "--target", target}
 	for _, i := range includes {
-		extra = append(extra, "--include", i)
+		extra = append(extra, "--include", literal.Replace(i))
 	}
 	return r.Run(ctx, r.args("restore", extra...), nil, nil)
 }

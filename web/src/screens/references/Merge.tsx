@@ -26,17 +26,19 @@ export function MergeDialog({ lib, ids, onClose, onDone }: { lib: number; ids: n
   const [keep, setKeep] = useState(0)
   const [picks, setPicks] = useState<Record<string, number>>({})
   const [error, setError] = useState<unknown>(null)
+  const [tries, setTries] = useState(0)
   // The plan again for another record kept: its picks depend on it.
   useEffect(() => {
     let live = true
     rapi.mergePlan(lib, ids, asked || undefined).then((p) => {
       if (!live) return
+      setError(null)
       setPlan(p)
       setKeep(p.keep)
       setPicks(Object.fromEntries(p.fields.map((f) => [f.field, f.pick])))
     }, (e) => { if (live) setError(e) })
     return () => { live = false }
-  }, [lib, ids, asked])
+  }, [lib, ids, asked, tries])
   const merge = useAction(async () => onDone((await rapi.merge(lib, ids, keep, picks)).id))
 
   const records = plan?.records ?? []
@@ -45,7 +47,7 @@ export function MergeDialog({ lib, ids, onClose, onDone }: { lib: number; ids: n
     <Dialog open wide page="back" title="Merge references" onClose={onClose}
       action={<Button kind="primary" icon="merge" busy={merge.busy} disabled={!plan} onClick={() => void merge.run()}>Merge</Button>}>
       <ErrorText error={error ?? merge.error} />
-      {!plan ? <Loading /> : (
+      {!plan ? error ? <Button onClick={() => setTries(tries + 1)}>Try again</Button> : <Loading /> : (
         <div className="ref-merge stack">
           <fieldset className="ref-merge-field">
             <legend>Keep</legend>

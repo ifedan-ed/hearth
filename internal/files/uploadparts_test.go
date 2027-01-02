@@ -2,6 +2,7 @@ package files_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"os"
 	"path/filepath"
@@ -362,4 +363,51 @@ func TestUploadInPlaceSealed(t *testing.T) {
 	if left := stagedFiles(t, e.root); len(left) != 0 {
 		t.Fatalf("left staged: %v", left)
 	}
+}
+
+// guardFunc is a storage's guard made of a function.
+type guardFunc func()
+
+func (g guardFunc) CheckChange(context.Context, files.User, string, string, int64, files.Op) error {
+	g()
+	return nil
+}
+
+// TestUploadAbortedInItsFinish: an upload cancelled from elsewhere while
+// its finish is under way makes no file and keeps the one there; the name
+// stays usable. The guard is asked inside the finish's hold, after the
+// bytes were read.
+func TestUploadAbortedInItsFinish(t *testing.T) {
+	e := newEnv(t, nil)
+	dan := e.user("dan")
+	e.write(dan, "/old.bin", "old bytes!")
+	abort := false
+	e.svc.SetHooks("home", guardFunc(func() {
+		if abort {
+			if err := e.svc.AbortUpload(e.ctx, dan, "up-x"); err != nil {
+				t.Errorf("abort: %v", err)
+			}
+		}
+	}), nil, nil)
+	for _, p := range []string{"/new.bin", "/old.bin"} {
+		if _, err := e.svc.StartUploadInPlace(e.ctx, dan, "up-x", p, 10); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.PutPart(e.ctx, dan, "up-x", 1, 0, strings.NewReader("new bytes!"), 10); err != nil {
+			t.Fatal(err)
+		}
+		abort = true
+		_, _, err := e.svc.FinishUpload(e.ctx, dan, "up-x", "", 10, files.WriteOptions{})
+		abort = false
+		if !is(err, files.ErrNotFound) {
+			t.Errorf("%s: the finish of a cancelled upload: %v", p, err)
+		}
+	}
+	if _, err := e.svc.Stat(e.ctx, dan, "/new.bin"); !is(err, files.ErrNotFound) {
+		t.Errorf("the new name: %v", err)
+	}
+	if got := e.read(dan, "/old.bin"); got != "old bytes!" {
+		t.Errorf("the file there: %q", got)
+	}
+	e.write(dan, "/new.bin", "usable")
 }

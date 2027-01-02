@@ -53,3 +53,7 @@ export type Response =
 // Run is a run of text set on a page: its box in points from the page's
 // top left, and its text.
 export type Run = { x: number; y: number; w: number; h: number; text: string }
+
+// Mark is a run of text shown on a page (the source line the caret is
+// on, textmap.ts).
+export type Mark = { page: number; run: Run }

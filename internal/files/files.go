@@ -120,7 +120,7 @@ var (
 	ErrExists    = fault.Conflict("exists", "Something with this name is already there")
 	ErrForbidden = fault.New(403, "no_permission", "You may not do that here")
 	ErrQuota     = fault.New(507, "quota", "Not enough storage space")
-	ErrLocked    = fault.New(423, "locked", "The file is locked")
+	ErrLocked    = fault.New(423, "locked", "The file is locked: it is open in Office or in another program. Try again when it is closed.")
 	ErrInvalid   = fault.Invalid("invalid_path", "Not a valid name or path")
 	ErrIsDir     = fault.Conflict("is_folder", "That is a folder")
 	ErrNotDir    = fault.Conflict("not_folder", "That is not a folder")
@@ -188,18 +188,22 @@ type Service struct {
 	check    func(ctx context.Context, fileID, size int64)
 	detected func(ctx context.Context, d Detection)
 	// keyring holds the at-rest owner keys (encryption.go); cryptJobs
-	// queues conversions. Both nil when the primary store is not wrapped.
+	// queues conversions, keyJobs looks for what a key still seals
+	// elsewhere. All nil when the primary store is not wrapped.
 	keyring   *atrest.Keyring
 	cryptJobs func(ctx context.Context, j ConvertJob) error
+	keyJobs   func(ctx context.Context, j KeyJob) error
 
 	// mounts caches each person's mount table for a moment: it is read on
 	// every request and changes rarely (share, team, mount changes call
 	// Invalidate).
 	mu     sync.Mutex
 	mounts map[int64]cachedMounts
-	// extBackends keeps opened external backends (connections) per mount.
+	// extBackends keeps opened external backends (connections) per mount,
+	// extRows the settings each was opened with.
 	extMu       sync.Mutex
 	extBackends map[int64]storage.Backend
+	extRows     map[int64]extRow
 	// looks are the shares of other servers being looked at for the first
 	// time, by storage key (firstlook.go).
 	lookMu sync.Mutex
@@ -328,7 +332,7 @@ func New(d Deps) *Service {
 	}
 	parts, _ := d.Primary.(storage.PartStager)
 	return &Service{parts: parts, pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote, leaveRemote: d.LeaveRemote,
-		locks: d.Locks, lookBack: d.LookBack, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
+		locks: d.Locks, lookBack: d.LookBack, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{}, extRows: map[int64]extRow{},
 		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, remoteHolds, d.Log), sessions: newSessions(), cuts: newCuts()}
 }
 

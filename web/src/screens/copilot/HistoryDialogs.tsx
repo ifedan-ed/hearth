@@ -7,6 +7,7 @@ import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
+import { copyText } from '../../ui/copy'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { PickFiles } from '../files/pick'
 import { capi, deleting, type ChatFolder, type ChatInfo } from './capi'
@@ -163,12 +164,17 @@ export function ChatMenu({ chat: c, folders, at, onClose, onChange, onGone, setG
   const remove = () => {
     setGone((g) => new Set(g).add(c.id))
     onGone?.(c.id)
-    deleting.set(c.id, window.setTimeout(() => void deleteNow(c.id).then(reload, reload), UNDO_MS))
+    const back = () => setGone((g) => { const n = new Set(g); n.delete(c.id); return n })
+    deleting.set(c.id, window.setTimeout(() => void deleteNow(c.id).then(reload, () => {
+      back()
+      toast('The chat could not be deleted')
+      reload()
+    }), UNDO_MS))
     toast('Chat deleted', {
       label: 'Undo', run: () => {
         clearTimeout(deleting.get(c.id))
         deleting.delete(c.id)
-        setGone((g) => { const n = new Set(g); n.delete(c.id); return n })
+        back()
       },
     })
   }
@@ -225,7 +231,7 @@ export function FolderMenu({ folder, at, onClose, onChange }: { folder: ChatFold
 // the chat as it is now.
 async function shareLink(c: ChatInfo): Promise<ChatInfo> {
   const s = c.share ? c : await capi.share(c.id, true)
-  void navigator.clipboard?.writeText(`${location.origin}/copilot/shared/${s.share}`)
-  toast('Link copied')
+  // Safari may refuse after the wait for the server; Copy link then does it.
+  if (await copyText(`${location.origin}/copilot/shared/${s.share}`)) toast('Link copied')
   return s
 }

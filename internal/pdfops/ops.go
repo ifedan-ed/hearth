@@ -188,14 +188,16 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (PDFInfo, er
 // an undoable step like an Edit's: its Undo is that prefix.
 //
 // letters says that what was typed has letters past Western European
-// ones, which pdf.js stores without drawing them (saveTyped).
-func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, appendAt int64, letters bool, body io.Reader) (PDFDoc, error) {
+// ones, which pdf.js stores without drawing them (saveTyped). check
+// refuses a save that makes a signature invalid (brokenRefusal), as the
+// other changes do until the person agrees.
+func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, appendAt int64, letters, check bool, body io.Reader) (PDFDoc, error) {
 	n, err := s.editable(ctx, u, id, etag)
 	if err != nil {
 		return PDFDoc{}, err
 	}
-	if letters {
-		return s.saveTyped(ctx, u, n, appendAt, body)
+	if letters || check {
+		return s.saveTyped(ctx, u, n, appendAt, letters, check, body)
 	}
 	if appendAt != 0 {
 		return s.saveAppended(ctx, u, n, appendAt, body)
@@ -252,8 +254,9 @@ func (s *Service) saveAppended(ctx context.Context, u files.User, n files.Node, 
 // (日本, Привет, a tick mark, Yoruba): pdf.js writes such a text box or
 // field without an appearance and leaves drawing it to each program, most
 // of which lose those letters. The engine draws them, with its fonts
-// embedded, before the one new version is written.
-func (s *Service) saveTyped(ctx context.Context, u files.User, n files.Node, appendAt int64, body io.Reader) (PDFDoc, error) {
+// embedded, before the one new version is written. Without letters nothing
+// is drawn; check: Save.
+func (s *Service) saveTyped(ctx context.Context, u files.User, n files.Node, appendAt int64, letters, check bool, body io.Reader) (PDFDoc, error) {
 	if appendAt != 0 && appendAt != n.Size {
 		return PDFDoc{}, ErrAppendAt
 	}
@@ -270,20 +273,32 @@ func (s *Service) saveTyped(ctx context.Context, u files.User, n files.Node, app
 	// form had it.
 	flagNew := false
 	if appendAt != 0 {
-		added, err := io.ReadAll(atMost(body, MaxInput))
+		// Kept in the job's folder, not in memory: it may be MaxInput.
+		if err := j.Put("added", body, MaxInput); err != nil {
+			return PDFDoc{}, err
+		}
+		added, err := j.Open("added")
 		if err != nil {
 			return PDFDoc{}, err
 		}
-		if len(added) == 0 {
+		defer added.Close()
+		if info, err := added.Stat(); err != nil {
+			return PDFDoc{}, err
+		} else if info.Size() == 0 {
 			return PDFDoc{}, ErrNoChange
 		}
-		flagNew = bytes.Contains(added, []byte("/NeedAppearances true"))
+		if flagNew, err = contains(added, "/NeedAppearances true"); err != nil {
+			return PDFDoc{}, err
+		}
+		if _, err := added.Seek(0, io.SeekStart); err != nil {
+			return PDFDoc{}, err
+		}
 		in, err := j.Open("in.pdf")
 		if err != nil {
 			return PDFDoc{}, err
 		}
 		defer in.Close()
-		body = io.MultiReader(in, bytes.NewReader(added))
+		body = io.MultiReader(in, added)
 	}
 	// Only a PDF replaces a PDF: the first bytes say so.
 	head := make([]byte, 5)
@@ -298,11 +313,14 @@ func (s *Service) saveTyped(ctx context.Context, u files.User, n files.Node, app
 		Drawn   int    `json:"drawn"`
 		Missing string `json:"missing"`
 	}
-	rep, err := run(ctx, j, step("doc_open", map[string]any{"path": "typed.pdf"}), step("doc_draw_typed", map[string]any{"doc": 1, "flag_new": flagNew}), saveStep("out.pdf"))
-	if err == nil {
-		err = rep.First(1, &drawn)
-	}
 	out := "out.pdf"
+	if letters {
+		var rep *pdfengine.Report
+		rep, err = run(ctx, j, step("doc_open", map[string]any{"path": "typed.pdf"}), step("doc_draw_typed", map[string]any{"doc": 1, "flag_new": flagNew}), saveStep("out.pdf"))
+		if err == nil {
+			err = rep.First(1, &drawn)
+		}
+	}
 	if ctx.Err() != nil {
 		return PDFDoc{}, ctx.Err()
 	}
@@ -313,9 +331,40 @@ func (s *Service) saveTyped(ctx context.Context, u files.User, n files.Node, app
 	if err != nil || drawn.Drawn == 0 {
 		out = "typed.pdf"
 	}
+	if check {
+		steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1})}
+		rep, err := run(ctx, j, append(steps, afterListing(steps, out)...)...)
+		if err != nil {
+			return PDFDoc{}, err
+		}
+		if err := brokenRefusal(rep, 1, 3); err != nil {
+			return PDFDoc{}, err
+		}
+	}
 	d, err := s.keepStep(ctx, u, j, n, out)
 	d.MissingLetters = drawn.Missing
 	return d, err
+}
+
+// contains says whether words stand anywhere in r, read a piece at a time;
+// the end of each piece is kept for words that go on in the next.
+func contains(r io.Reader, words string) (bool, error) {
+	buf := make([]byte, 64<<10)
+	kept := 0
+	for {
+		n, err := r.Read(buf[kept:])
+		have := buf[:kept+n]
+		if bytes.Contains(have, []byte(words)) {
+			return true, nil
+		}
+		if err == io.EOF {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		kept = copy(buf, have[max(0, len(have)-len(words)+1):])
+	}
 }
 
 // atMost reads r, failing with ErrTooLarge once more than limit bytes
@@ -508,11 +557,12 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
 		return PDFDoc{}, err
 	}
+	total := n.Size
 	steps, checks, err := editSteps(ops, u.Username, func(i int, op PDFOp, kind stageKind) (string, error) {
 		if len(op.PNG) > 0 {
 			return stagePNG(j, i, op.PNG)
 		}
-		return s.stageOther(ctx, u, j, i, op.File, kind)
+		return s.stageOther(ctx, u, j, i, op.File, kind, &total)
 	})
 	if err != nil {
 		return PDFDoc{}, err
@@ -998,24 +1048,24 @@ func saveStep(name string) pdfengine.Step {
 }
 
 // stageOther copies the file id (a PDF, a picture or any file) that
-// change i names into the job, as u, and returns its name there.
-func (s *Service) stageOther(ctx context.Context, u files.User, j *pdfengine.Job, i int, id int64, kind stageKind) (string, error) {
+// change i names into the job, as u, and returns its name there. total is
+// the size of what the job holds already: past maxStaged it is refused.
+func (s *Service) stageOther(ctx context.Context, u files.User, j *pdfengine.Job, i int, id int64, kind stageKind, total *int64) (string, error) {
+	on, err := s.node(ctx, u, id, kind != asPDF)
+	if err != nil {
+		return "", err
+	}
+	if *total += on.Size; *total > maxStaged {
+		return "", ErrTooMuch
+	}
 	name := "file" + strconv.Itoa(i)
 	switch kind {
 	case asPicture:
 		return s.stagePicture(ctx, u, j, id, name)
-	case asAny:
-		on, err := s.node(ctx, u, id, true)
-		if err != nil {
-			return "", err
-		}
-		return name, s.stage(ctx, u, j, on, name)
+	case asPDF:
+		name += ".pdf"
 	}
-	on, err := s.node(ctx, u, id, false)
-	if err != nil {
-		return "", err
-	}
-	return name + ".pdf", s.stage(ctx, u, j, on, name+".pdf")
+	return name, s.stage(ctx, u, j, on, name)
 }
 
 // opStep turns one Op into its engine step.
@@ -1360,7 +1410,17 @@ func (s *Service) Extract(ctx context.Context, u files.User, id int64, pages []i
 	}
 	return s.makeFrom(ctx, u, n, func(j *pdfengine.Job) ([]string, error) {
 		return partsJob(ctx, j, [][]int{pages})
-	}, func(int) string { return base(n.Name) + " (pages " + pageList(pages) + ").pdf" })
+	}, func(int) string { return extractName(n.Name, pages) })
+}
+
+// extractName names the PDF made of pages of the one called name: by the
+// pages, or by how many they are when a file's name cannot hold them all
+// (files.ValidName: 250 bytes, some kept for a number after it).
+func extractName(name string, pages []int) string {
+	if full := base(name) + " (pages " + pageList(pages) + ").pdf"; len(full) <= 240 {
+		return full
+	}
+	return fmt.Sprintf("%s (%d pages).pdf", base(name), len(pages))
 }
 
 // partsJob writes each part (pages of in.pdf, 1-based) as part1.pdf,
@@ -1411,7 +1471,7 @@ func otherPages(n int, keep []int) ([]int, error) {
 	kept := map[int]bool{}
 	for _, p := range keep {
 		if p < 1 || p > n {
-			return nil, fault.Invalid("bad_page", fmt.Sprintf("The PDF has no page %d", p))
+			return nil, noPage(p)
 		}
 		kept[p] = true
 	}
@@ -1422,6 +1482,11 @@ func otherPages(n int, keep []int) ([]int, error) {
 		}
 	}
 	return drop, nil
+}
+
+// noPage refuses a page the PDF does not have.
+func noPage(p int) error {
+	return fault.Invalid("bad_page", fmt.Sprintf("The PDF has no page %d", p))
 }
 
 // Split is how a PDF is cut: Every N pages, Before the given pages, or
@@ -1457,21 +1522,38 @@ func splitJob(ctx context.Context, j *pdfengine.Job, how PDFSplit) ([]string, er
 }
 
 // splitParts are the pages of each part of a document of n pages: the
-// given ranges, every N pages, or before the given pages.
+// given ranges, every N pages, or before the given pages. What was asked
+// for is held to the document before any list of pages is made.
 func splitParts(n int, how PDFSplit) ([][]int, error) {
 	var parts [][]int
+	fits := func(count int) error {
+		if count > maxParts {
+			return fault.Invalid("too_many_parts", fmt.Sprintf("Split into at most %d files", maxParts))
+		}
+		if count*n > maxPartPages {
+			return fault.Invalid("too_many_parts", fmt.Sprintf("A PDF of %d pages splits into at most %d files at a time", n, max(1, maxPartPages/n)))
+		}
+		return nil
+	}
 	switch {
 	case len(how.Ranges) > 0:
+		if err := fits(len(how.Ranges)); err != nil {
+			return nil, err
+		}
 		for _, r := range how.Ranges {
 			if r[0] < 1 || r[1] < r[0] {
 				return nil, fault.Invalid("bad_range", "A range runs from a page to a later one")
+			}
+			if r[1] > n {
+				return nil, noPage(r[1])
 			}
 			parts = append(parts, pageRange(r[0], r[1]))
 		}
 	case how.Every > 0 || len(how.Before) > 0:
 		cuts := []int{1}
-		if how.Every > 0 {
-			for p := 1 + how.Every; p <= n; p += how.Every {
+		// As many pages as the document has, or more, is one part.
+		if every := min(how.Every, n); every > 0 {
+			for p := 1 + every; p <= n; p += every {
 				cuts = append(cuts, p)
 			}
 		} else {
@@ -1480,6 +1562,9 @@ func splitParts(n int, how PDFSplit) ([][]int, error) {
 					cuts = append(cuts, p)
 				}
 			}
+		}
+		if err := fits(len(cuts)); err != nil {
+			return nil, err
 		}
 		for i, c := range cuts {
 			last := n
@@ -1491,14 +1576,16 @@ func splitParts(n int, how PDFSplit) ([][]int, error) {
 	default:
 		return nil, ErrNoChange
 	}
-	if len(parts) > maxParts {
-		return nil, fault.Invalid("too_many_parts", fmt.Sprintf("Split into at most %d files", maxParts))
-	}
 	return parts, nil
 }
 
 // maxParts bounds one split: every part is a file written.
 const maxParts = 1000
+
+// maxPartPages bounds a split's parts times the document's pages: each
+// part names every page it keeps or drops (partSteps), all in memory at
+// once.
+const maxPartPages = 20_000_000
 
 // pageRange is the pages first to last.
 func pageRange(first, last int) []int {
@@ -1587,7 +1674,8 @@ func (s *Service) Merge(ctx context.Context, u files.User, ids []int64, folder, 
 }
 
 // maxStaged bounds what one job copies into its folder when it takes many
-// files (a merge, a PDF of pictures): each may be MaxInput, and a hundred
+// files (a merge, a PDF of pictures, an edit that brings in other files):
+// each may be MaxInput, and a hundred
 // of those would fill the server's disk for everyone.
 const maxStaged = 2 << 30
 

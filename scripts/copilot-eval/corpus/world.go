@@ -27,7 +27,7 @@ func newGen() *gen {
 
 func (g *gen) n(k int) int            { return g.r.IntN(k) }
 func (g *gen) between(lo, hi int) int { return lo + g.r.IntN(hi-lo+1) }
-func pick[T any](g *gen, xs []T) T   { return xs[g.r.IntN(len(xs))] }
+func pick[T any](g *gen, xs []T) T    { return xs[g.r.IntN(len(xs))] }
 
 // unique draws from f until it gives a value not drawn before.
 func (g *gen) unique(f func() string) string {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"slices"
 	"strings"
 
 	"hearth/internal/archive"
@@ -53,6 +54,13 @@ func (s *Service) Extract(ctx context.Context, u files.User, req ExtractRequest)
 	return s.queue(ctx, u, "extract", o.node.Name, o.node.Size, pw, func(p *payload) { p.Extract = &req })
 }
 
+// skipped says whether an entry is left out of an extraction: a link, an
+// unsafe name, or one that Files gives no file (".htaccess", a name too
+// long).
+func skipped(e archive.Entry) bool {
+	return e.Skipped() || slices.ContainsFunc(strings.Split(e.Path, "/"), func(n string) bool { return !files.ValidName(n) })
+}
+
 // writableHere refuses a folder the person cannot add to, or an
 // end-to-end one.
 func (s *Service) writableHere(ctx context.Context, u files.User, dir string) error {
@@ -92,7 +100,14 @@ func (r *runner) extract(ctx context.Context, req ExtractRequest) (string, error
 		return "", err
 	}
 	r.total = o.node.Size
-	ar, err := archive.Open(o.kind, o.src, archive.Options{Password: r.password, MaxEntries: set.MaxFiles})
+	// Asked as the archive is read, so Cancel and the job's time end it
+	// inside an entry too, one that is stepped over included.
+	check := func() error {
+		r.done = o.read.n
+		r.progress(ctx, false)
+		return ctx.Err()
+	}
+	ar, err := archive.Open(o.kind, o.src, archive.Options{Password: r.password, MaxEntries: set.MaxFiles, Check: check})
 	if err != nil {
 		return "", err
 	}
@@ -117,12 +132,21 @@ func (r *runner) extract(ctx context.Context, req ExtractRequest) (string, error
 		if err != nil {
 			return "", err
 		}
-		r.done = o.read.n
-		r.progress(ctx, false)
-		if err := ctx.Err(); err != nil {
+		if err := check(); err != nil {
 			return "", err
 		}
-		if e.Skipped() || !x.wanted(e.Path) {
+		if skipped(e) || !x.wanted(e.Path) {
+			if o.kind != archive.KindZip && o.kind != archive.KindRar {
+				// A tar has to be unpacked to be stepped over: under the
+				// ratio too, or a bomb nobody chose holds the lane.
+				body, err := ar.Open()
+				if err == nil {
+					_, err = io.Copy(io.Discard, guard.Dropped(body))
+				}
+				if err != nil {
+					return "", err
+				}
+			}
 			continue
 		}
 		if err := guard.Entry(); err != nil {
@@ -169,7 +193,7 @@ func (r *runner) room(ctx context.Context, o *opened, set ArchiveSettings, dir s
 		if err != nil {
 			return err
 		}
-		if e.Size > 0 && !e.Skipped() {
+		if e.Size > 0 && !skipped(e) {
 			need += e.Size
 		}
 		if o.kind == archive.KindRar {

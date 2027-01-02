@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"hearth/internal/copilot/tool"
+	"hearth/internal/fault"
 	filesvc "hearth/internal/files"
 )
 
@@ -57,6 +58,17 @@ const argNotIn = "not_in"
 // ErrNotDelivered says the person keeps the Copilot out of their files:
 // the result stays in the chat. Callers say so; it is not a failure.
 var ErrNotDelivered = errors.New("the Copilot is kept out of their files")
+
+// NotSaved is what the model is told when Files refused a result the chat
+// holds (the person's quota is full): the result is shown all the same.
+// ok is false for the server's own failure.
+func NotSaved(err error) (text string, ok bool) {
+	f, ok := fault.As(err)
+	if !ok {
+		return "", false
+	}
+	return "It is in this chat only: it could not be saved to their files (" + f.Message + "). Tell them so.", true
+}
 
 // Delivered is a file Deliver wrote, and Where, the sentence the tool's
 // result tells the model where it went: "Saved as <path>.", or, when the

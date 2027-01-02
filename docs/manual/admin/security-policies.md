@@ -290,7 +290,7 @@ People share by address, `name@server`, both ways. No invitation is needed.
   when one of the two switches above is on.
 
 The mark is drawn into the file by Hearth's PDF and picture engines, in
-previews and zips too.
+previews, in Photos and in zips too.
 
 > Note: Some files are never marked: end-to-end encrypted files (the
 > server cannot read them), other kinds of file than PDFs, pictures and

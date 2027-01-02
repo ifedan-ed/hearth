@@ -40,7 +40,7 @@ export const fapi = {
   settings: (id: number, s: Settings, leaving = false) => put(`/forms/${id}/settings`, s, leaving),
   remove: (id: number) => api('DELETE', `/forms/${id}`),
   people: async (id: number) => (await api<Schemas['FormPeople']>('GET', `/forms/${id}/people`)).grants ?? [],
-  setPeople: async (id: number, grants: Grant[]) => (await api<Schemas['FormPeople']>('PUT', `/forms/${id}/people`, { grants })).grants ?? [],
+  setPeople: async (id: number, grants: Grant[], before: Grant[]) => (await api<Schemas['FormPeople']>('PUT', `/forms/${id}/people`, { grants, before })).grants ?? [],
   summary: (id: number) => api<Summary>('GET', `/forms/${id}/summary`),
   /** A quiz's scores shown to those who answered (or hidden again). */
   release: (id: number, released: boolean) => api<Form>('PUT', `/forms/${id}/scores`, { released }),

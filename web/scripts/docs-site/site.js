@@ -72,15 +72,20 @@
   }
 
   // snip is up to 200 characters of a section around the first word
-  // found, the words marked (placeholders first, so marking one word
-  // never breaks another's markup).
+  // found, the words marked. They are found in the text itself, whatever
+  // its capitals, and each piece is escaped after.
   function snip(t, w) {
     var l = t.toLowerCase(), at = t.length
     w.forEach(function (x) { var i = l.indexOf(x); if (i >= 0 && i < at) at = i })
     if (at === t.length) at = 0
-    var st = Math.max(0, at - 60), h = esc(t.slice(st, st + 200))
-    w.forEach(function (x) { if (x.length > 1) h = h.split(esc(x)).join('\u0000' + esc(x) + '\u0001') })
-    h = h.replace(/\u0000/g, '<mark>').replace(/\u0001/g, '</mark>')
+    var st = Math.max(0, at - 60), part = t.slice(st, st + 200), low = part.toLowerCase(), on = [], h = ''
+    w.forEach(function (x) {
+      for (var i = low.indexOf(x); x.length > 1 && i >= 0; i = low.indexOf(x, i + x.length)) for (var k = 0; k < x.length; k++) on[i + k] = true
+    })
+    for (var a = 0, b = 0; a < part.length; a = b) {
+      while (b < part.length && !on[b] === !on[a]) b++
+      h += on[a] ? '<mark>' + esc(part.slice(a, b)) + '</mark>' : esc(part.slice(a, b))
+    }
     return (st ? '... ' : '') + h + (st + 200 < t.length ? ' ...' : '')
   }
 

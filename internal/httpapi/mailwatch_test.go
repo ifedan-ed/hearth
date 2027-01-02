@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,7 @@ type pushJMAP struct {
 	refuse int              // the next n watcher checks are refused
 	primed bool             // the watcher took its starting state
 	pushes []chan string    // the open push streams
+	unread bool             // the next reading of new messages fails on its own
 	forget bool             // no state is known any more: Email/changes cannot answer
 }
 
@@ -60,6 +62,13 @@ func (f *pushJMAP) serve(w http.ResponseWriter, r *http.Request) {
 		f.stream(w, r)
 	case "/api":
 		f.api(w, r)
+	case "/upload/A":
+		n, _ := io.Copy(io.Discard, r.Body)
+		_ = json.NewEncoder(w).Encode(map[string]any{"accountId": "A", "blobId": "b", "type": r.Header.Get("Content-Type"), "size": n})
+	case "/download/A/cut/blob":
+		// A connection that breaks: less than was announced.
+		w.Header().Set("Content-Length", "100000")
+		_, _ = w.Write(make([]byte, 50000))
 	default:
 		http.NotFound(w, r)
 	}
@@ -151,6 +160,9 @@ func (f *pushJMAP) api(w http.ResponseWriter, r *http.Request) {
 			}
 			out = append(out, []any{name, map[string]any{"accountId": "A", "oldState": args["sinceState"], "newState": state,
 				"hasMoreChanges": false, "created": created, "updated": []any{}, "destroyed": []any{}}, id})
+		case id == "n" && f.unread:
+			f.unread = false
+			out = append(out, []any{"error", map[string]any{"type": "serverFail"}, id})
 		case name == "Email/get" && args["#ids"] != nil:
 			// The back-reference to Email/changes' created ids.
 			var list []any
@@ -261,6 +273,47 @@ func TestMailWatcherRetriesARefusedCheck(t *testing.T) {
 		t.Fatalf("the refusals were not met: %d left", n)
 	}
 	t.Logf("new mail announced %v after its push, past two refused checks", time.Since(started).Round(time.Millisecond))
+}
+
+// TestMailWatcherReadsNewMailAgain: when the server tells that mail came
+// but fails to hand it over, the watcher keeps its place and the mail is
+// announced by the next check.
+func TestMailWatcherReadsNewMailAgain(t *testing.T) {
+	f := newPushJMAP(t)
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go e.app.Mail.Run(ctx)
+	pat := e.user("pat", false, "user")
+	c := e.client()
+	must(t, c.signin("pat", pw), 200)
+	must(t, c.do("POST", "/api/v1/mail/accounts", map[string]string{"address": f.srv.URL, "username": "pat@example.org", "secret": "secret", "auth": "password"}), 201)
+	eventually(t, "the watcher following the mailbox", 10*time.Second, f.ready)
+	sub := e.app.Hub.Subscribe(pat.ID, "")
+	defer e.app.Hub.Unsubscribe(sub)
+	f.mu.Lock()
+	f.unread = true
+	f.mu.Unlock()
+	f.arrive("Not lost", 0)
+	eventually(t, "mail.new after a failed reading", 15*time.Second, func() bool {
+		for {
+			select {
+			case ev := <-sub.C:
+				if ev.Type == "mail.new" && strings.Contains(string(ev.Data), "Not lost") {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.unread {
+		t.Fatal("the failure was not met")
+	}
 }
 
 // TestMailWatcherCatchesUp: mail that arrives while nobody watches the

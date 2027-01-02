@@ -241,7 +241,8 @@ SELECT * FROM pim_alarms WHERE object_id = $1;
 
 -- name: UserByEmail :one
 -- A local person by their address, for scheduling (organizer, attendee).
-SELECT id, username, display_name, email FROM users WHERE lower(email) = lower($1) AND disabled_at IS NULL LIMIT 1;
+-- Not a guest: they have no calendar here, and are invited by mail.
+SELECT id, username, display_name, email FROM users WHERE lower(email) = lower($1) AND kind = 'user' AND disabled_at IS NULL LIMIT 1;
 
 -- name: UsersByNativeMailbox :many
 -- The people whose own (native) Hearth Mail mailbox has this address,

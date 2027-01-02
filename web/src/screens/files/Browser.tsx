@@ -22,12 +22,13 @@ import { Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui
 import { Details } from './Details'
 import { extractable, opensHere, useItemWork } from './itemWork'
 import { askFolder, forget, keep, rest, seen, unchanged } from './listings'
-import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
+import { can, downloadItems, filesApi, P, type Item, type Quota } from './fapi'
 import { seedLinks, wantLinks } from './links'
 import { RowMenu } from '../../ui/rowmenu'
 import { FileIcon } from './FileIcon'
 import { NameDialog, ShareMark, VirusMark } from './parts'
-import { basename, crumbs, folderWords, join, kindOf, parent, pathOf, routeOf, size, uniqueName } from './paths'
+import { basename, crumbs, join, kindOf, parent, pathOf, routeOf, size } from './paths'
+import { folderWords, uniqueName } from './names'
 import { carriesFiles } from '../../lib/filedrop'
 import { useTitle } from '../../lib/title'
 import { DropOverlay } from '../../ui/dropzone'
@@ -247,7 +248,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     await answered.current
     const by = new Map(shown.current?.map((x) => [x.id, x]))
     const found = remembered.current ? [] : chosen.flatMap((it) => by.get(it.id) ?? [])
-    if (!found.length) throw new Error(remembered.current ? UNREAD : GONE)
+    if (!found.length) throw new ApiError(404, 'not_found', remembered.current ? UNREAD : GONE)
     return found
   }
   const load = useCallback(async (d: string) => {
@@ -332,10 +333,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         setDir(parent(d))
         return
       }
-      // Drawn from memory, and gone or no longer allowed: that, at once.
+      // Gone or no longer allowed: that, at once, in place of its rows. A
+      // file open over them stays, with what is typed in it.
       if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
         forget(d)
-        if (remembered.current) listedDir.current = null
+        if (remembered.current || !viewingNow.current) listedDir.current = null
       }
       setError(e)
       if (listedDir.current !== d) setItems([])
@@ -377,6 +379,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   useEffect(() => setPathText(false), [dir])
   const viewingNow = useRef(viewing)
   viewingNow.current = viewing
+  const allNow = useRef(() => {})
   const phoneNow = useRef(phone)
   phoneNow.current = phone
   // Ctrl+L (Cmd+L on a Mac) while Files has the focus, as in a file
@@ -384,8 +387,17 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // the key, and so does an item open over the list.
   useEffect(() => {
     const k = (e: globalThis.KeyboardEvent) => {
-      if (phoneNow.current || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'l') return
+      const key = e.key.toLowerCase()
+      if (phoneNow.current || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (key !== 'l' && key !== 'a')) return
       const a = document.activeElement
+      // Ctrl+A with the focus nowhere yet (a folder just opened); in the
+      // list its own keys have it.
+      if (key === 'a') {
+        if (a !== document.body || viewingNow.current || !main.current) return
+        e.preventDefault()
+        main.current.focus({ preventScroll: true })
+        return allNow.current()
+      }
       const here = !viewingNow.current && (a === document.body || (!!a && !!main.current?.contains(a)))
       if (!here || (a instanceof HTMLElement && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)))) return
       e.preventDefault()
@@ -557,6 +569,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       return true
     },
   })
+  allNow.current = () => { if (pages.found.length) sel.selectAll() }
   const selected = useMemo(() => pages.found.filter((i) => sel.keys.has(i.id)), [pages.found, sel.keys])
 
   // The folder's place (place.ts): coming back to it (Back, a viewer's
@@ -698,14 +711,14 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const more = registry.selectionActions(selected)
   const barActions: BarAction[] = [
     { label: 'Share', icon: 'userPlus', hidden: guest || selected.length !== 1, run: () => pane(selected[0], 'sharing') },
-    { label: 'Download', icon: 'download', run: () => download(selected.length === 1 && !selected[0].isDir ? urls.content(selected[0].path, true) : urls.zip(selected.map((s) => s.path), basename(dir) || 'files')) },
+    { label: 'Download', icon: 'download', run: () => { if (!downloadItems(selected, basename(dir) || 'files')) toast('A download holds 1,000 items at most') } },
     // Pictures' and the modules' actions (Edit pictures) next: a phone shows the first
     // four and puts the rest in More, where the danger item goes last
     // (docs/design-system.md, "Menus").
     ...[...editPictures(selected), ...more.filter((a) => a.order < 70)].map(starts(selected)),
     { label: 'Move', icon: 'move', hidden: !deletable, run: () => work.send('move', selected) },
     { label: 'Copy', icon: 'copy', run: () => work.send('copy', selected) },
-    { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => work.archive('compress', selected) },
+    { label: 'Compress', icon: 'archive', hidden: !writable || selected.some((s) => s.crypt), run: () => work.archive('compress', selected) },
     { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => work.archive('extract', selected) },
     ...[...makeOfPictures(selected), ...more.filter((a) => a.order >= 70)].map(starts(selected)),
     { label: 'Request signatures', icon: 'signature', hidden: selected.length !== 1 || !mayRequest(selected[0]), run: () => navigate(requestHref(selected[0].id)) },
@@ -743,10 +756,6 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     </nav>
   )
 
-  if (folder?.crypt?.mode === 'e2ee' && items !== null) {
-    return <Suspense fallback={null}><E2EEBrowser dir={dir} folder={folder} items={items} reload={() => void reload()} /></Suspense>
-  }
-
   if (lost === dir) {
     return (
       <div className="files-main">
@@ -762,6 +771,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
           : <Empty icon="folder" text="Cannot open this folder"><Button onClick={() => void reload()}>Try again</Button><Link href="/files">Files</Link></Empty>}
       </div>
     )
+  }
+
+  // After the failures: until a new folder is listed, folder is still the
+  // last one.
+  if (folder?.crypt?.mode === 'e2ee' && items !== null) {
+    return <Suspense fallback={null}><E2EEBrowser dir={dir} folder={folder} items={items} reload={() => void reload()} /></Suspense>
   }
 
   return (

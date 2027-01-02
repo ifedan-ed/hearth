@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"runtime"
 	"testing"
 )
 
@@ -38,5 +39,28 @@ func TestTotalCountsEveryEntry(t *testing.T) {
 	}
 	if _, err := salvage(bytes.NewReader(pictures), int64(len(pictures)), DefaultLimits); err != nil {
 		t.Errorf("within the limits: %v", err)
+	}
+}
+
+// A size the file states and does not have takes no memory.
+func TestStatedSizeTakesNoMemory(t *testing.T) {
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for i := range 20 {
+		f, err := w.CreateRaw(&zip.FileHeader{Name: fmt.Sprintf("x%d.xml", i), Method: zip.Store, CompressedSize64: 4, UncompressedSize64: uint64(DefaultLimits.MaxPart)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.Write([]byte("<a/>"))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := salvage(bytes.NewReader(b.Bytes()), int64(b.Len()), DefaultLimits)
+	runtime.ReadMemStats(&after)
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 64 {
+		t.Errorf("%d MB for a file of %d bytes (%v)", used, b.Len(), err)
 	}
 }

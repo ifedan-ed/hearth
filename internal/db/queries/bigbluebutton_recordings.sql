@@ -21,4 +21,4 @@ ON CONFLICT DO NOTHING;
 -- name: BigBlueButtonRecordingRooms :many
 SELECT room_id FROM bigbluebutton_cleanup
 WHERE connection_id = $1 AND recording AND (completed_at IS NULL OR completed_at > now() - interval '2 days')
-ORDER BY verify_after DESC LIMIT 50;
+ORDER BY verify_after DESC;

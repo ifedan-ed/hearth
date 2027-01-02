@@ -78,6 +78,11 @@ type Entry struct {
 	// Extra keeps source fields with no CSL home, keyed
 	// "<format>:<field>" ("ris:AD", "bibtex:langidopts").
 	Extra map[string]string
+
+	// names and kept gather the values of repeated fields while a record
+	// is read (addName, keep); settle puts them into Item and Extra.
+	names map[string][]csl.Name
+	kept  map[string][]string
 }
 
 // File is one attachment an export names.

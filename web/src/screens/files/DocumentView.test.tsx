@@ -14,6 +14,7 @@ vi.mock('../../modules/pdf', () => ({ isPDF: vi.fn() }))
 vi.mock('../../ui/ui', () => ({
   Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Loading: () => <span>Loading</span>,
+  IconButton: ({ label }: { label: string }) => <button aria-label={label} />,
 }))
 
 let host: HTMLElement
@@ -119,6 +120,14 @@ test('a failed page is reported, and a late load cannot replace a newer document
   await show({ data: new Uint8Array([3]) })
   await act(async () => { finish() })
   expect(host.querySelector('canvas')?.dataset.drawn).toBe('current')
+})
+
+test('one page that cannot be drawn leaves the others', async () => {
+  const whole = documentOf('fine')
+  getDocument.mockReturnValueOnce({ promise: Promise.resolve({ numPages: 2, getPage: async (n: number) => { if (n === 1) throw new Error('Bad page'); return whole.getPage() } }), destroy: vi.fn() })
+  await show({ data: new Uint8Array([1]) })
+  expect(host.querySelector('[role=status]')).toBeNull()
+  expect(host.querySelectorAll('canvas')[1]?.dataset.drawn).toBe('fine')
 })
 
 async function showText(url: string, textBytes: number) {

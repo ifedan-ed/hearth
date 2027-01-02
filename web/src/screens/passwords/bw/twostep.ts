@@ -69,15 +69,16 @@ export async function getSecret(hash: string): Promise<Secret> {
 // turnOn switches the method on with a code the app made from the secret
 // (so a secret typed wrong into the app is caught before it can lock
 // anyone out), and returns the recovery code: the way in when the app is
-// lost, shown once.
+// lost, shown once. '' when the method is on and the code could not be
+// read (recoveryCode asks again).
 export async function turnOn(hash: string, s: Secret, code: string): Promise<string> {
   await vw('PUT', '/api/two-factor/authenticator', { key: s.key, token: code.replace(/\s/g, ''), userVerificationToken: s.token })
-  return recoveryCode(hash)
+  return recoveryCode(hash).catch(() => '')
 }
 
 // recoveryCode is the account's one recovery code, whichever method made
 // it (Vaultwarden makes it with the first method and keeps it).
-async function recoveryCode(hash: string): Promise<string> {
+export async function recoveryCode(hash: string): Promise<string> {
   const r = await vw<{ code: string }>('POST', '/api/two-factor/get-recover', { masterPasswordHash: hash })
   return groupCode(r.code)
 }
@@ -124,10 +125,11 @@ export async function startKey(hash: string): Promise<KeyRequest> {
 }
 
 // addKey hands Vaultwarden the browser's answer (from Hearth's key page)
-// under the person's name for the key, and returns the recovery code.
+// under the person's name for the key, and returns the recovery code ('':
+// as turnOn's).
 export async function addKey(hash: string, req: KeyRequest, name: string, answer: unknown): Promise<string> {
   await vw('PUT', '/api/two-factor/webauthn', { id: req.id, name, deviceResponse: answer, userVerificationToken: req.token })
-  return recoveryCode(hash)
+  return recoveryCode(hash).catch(() => '')
 }
 
 // keysOff removes every security key of the account.

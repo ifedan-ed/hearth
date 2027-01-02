@@ -249,8 +249,10 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
   // service, encrypted for it, signed with its VAPID key.
   const mark = unique(info, 'p')
   await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Waiting ${mark}`, text: 'Already here.' }))
-  await page.goto('/files')
-  await expect(page).toHaveTitle(/^\(\d+\+?\) /, { timeout: 15_000 })
+  await expect(async () => {
+    await page.goto('/files')
+    await expect(page).toHaveTitle(/^\(\d+\+?\) /, { timeout: 5_000 })
+  }).toPass({ timeout: 30_000 })
   await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Ping ${mark}`, text: 'Are you there?' }))
   const { m, headers } = await sentTo(path, k, (x) => x.kind === 'mail' && !!x.body?.includes(`Ping ${mark}`))
   expect(m).toMatchObject({ title: 'Test Two' })

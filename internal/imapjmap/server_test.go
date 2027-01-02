@@ -281,10 +281,7 @@ Content-Type: text/plain
 Sent from my iPhone
 --b--
 `, "\n", "\r\n")
-	p, err := parseMessage([]byte(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := parseMessage([]byte(raw))
 	text, _, attachments := bodies(p.root)
 	if len(attachments) != 1 || attachments[0].name != "IMG_1.jpeg" {
 		t.Fatalf("attachments %v (text parts %d): the photo is nowhere a reader looks", attachments, len(text))

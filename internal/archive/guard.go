@@ -38,6 +38,8 @@ type Guard struct {
 	// Files is the entries counted; Out the bytes read out so far.
 	Files int
 	Out   int64
+	// dropped is the bytes unpacked only to be stepped over (Dropped).
+	dropped int64
 }
 
 // NewGuard watches one extraction from an archive of size bytes.
@@ -66,6 +68,31 @@ func (g *Guard) Room(size int64) error {
 // whatever the archive declared.
 func (g *Guard) Reader(r io.Reader, e Entry) io.Reader { return &guarded{g: g, r: r, packed: e.Packed} }
 
+// Dropped is the bytes of an entry of a tar that is not extracted but has
+// to be unpacked to reach the next: they count against the archive's
+// ratio, and not as bytes made.
+func (g *Guard) Dropped(r io.Reader) io.Reader { return dropped{g, r} }
+
+type dropped struct {
+	g *Guard
+	r io.Reader
+}
+
+func (d dropped) Read(p []byte) (int, error) {
+	n, err := d.r.Read(p)
+	d.g.dropped += int64(n)
+	if d.g.bomb() {
+		return n, ErrBomb
+	}
+	return n, err
+}
+
+// bomb says the whole archive unpacked to more than the ratio allows.
+func (g *Guard) bomb() bool {
+	out := g.Out + g.dropped
+	return g.lim.MaxRatio > 0 && out > ratioFloor && out > g.size*g.lim.MaxRatio
+}
+
 type guarded struct {
 	g      *Guard
 	r      io.Reader
@@ -85,9 +112,9 @@ func (x *guarded) Read(p []byte) (int, error) {
 		if x.packed >= 0 && x.out > ratioFloor && x.out > x.packed*g.lim.MaxRatio {
 			return n, ErrBomb
 		}
-		if g.Out > ratioFloor && g.Out > g.size*g.lim.MaxRatio {
-			return n, ErrBomb
-		}
+	}
+	if g.bomb() {
+		return n, ErrBomb
 	}
 	return n, err
 }

@@ -107,6 +107,41 @@ func TestThroughTheBridge(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(target, src, "a", "f.txt")); err != nil || string(b) != "hello" {
 		t.Fatalf("restored: %q %v", b, err)
 	}
+	// Names that read as patterns are restored as the names they are.
+	odd := []string{"Invoices [2024]", "what*", "why?", `back\slash`, "open[", "**"}
+	src = t.TempDir()
+	for _, n := range append(odd, "Invoices 2", "whatever") {
+		if err := os.MkdirAll(filepath.Join(src, n), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, n, "scan[1].pdf"), []byte(n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum, err = r.Backup(ctx, []string{"run=1", "part=odd"}, "", nil, []string{src}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, n := range odd {
+		want = append(want, filepath.Join(src, n, "scan[1].pdf"))
+	}
+	target = t.TempDir()
+	if err := r.Restore(ctx, sum.SnapshotID, target, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadDir(filepath.Join(target, src))
+	if err != nil || len(got) != len(odd) {
+		t.Fatalf("restored %v, want %v: %v", got, odd, err)
+	}
+	for _, p := range want {
+		if _, err := os.ReadFile(filepath.Join(target, p)); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := r.Forget(ctx, []string{sum.SnapshotID}); err != nil {
+		t.Fatal(err)
+	}
 	// Plain restic opens the same folder as its own local repository.
 	plain := restic.Repo{Bin: r.Bin, URL: repoDir, Password: "pw", Cache: t.TempDir()}
 	if got, err := plain.Snapshots(ctx); err != nil || len(got) != 2 {
@@ -167,5 +202,27 @@ func TestReadsWaitingForALock(t *testing.T) {
 	}
 	if !waited {
 		t.Fatal("no dump waited: nothing was tried")
+	}
+}
+
+// TestInitTakesItsTime: the wait for a first answer does not end the
+// making of a repository on a slow storage. A stand-in for restic finds
+// none and takes longer than that wait to make one.
+func TestInitTakesItsTime(t *testing.T) {
+	wait := restic.OpenWait
+	restic.OpenWait = time.Second
+	defer func() { restic.OpenWait = wait }()
+	dir := t.TempDir()
+	prog, made := filepath.Join(dir, "restic"), filepath.Join(dir, "made")
+	script := "#!/bin/sh\nfor a in \"$@\"; do\n  case $a in\n  cat) exit 10 ;;\n  init) sleep 2; echo yes > '" + made + "'; exit 0 ;;\n  esac\ndone\n"
+	if err := os.WriteFile(prog, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := restic.Repo{Bin: prog, URL: "rest:http://127.0.0.1:1/", Password: "pw", Cache: filepath.Join(dir, "cache")}
+	if err := r.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(made); err != nil {
+		t.Fatal(err)
 	}
 }

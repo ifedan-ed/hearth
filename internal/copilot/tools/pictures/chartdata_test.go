@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -103,6 +104,36 @@ func TestTableForms(t *testing.T) {
 	}
 }
 
+// TestShortRowsUnderAWideHeader: rows shorter than the header take no more
+// memory than they hold, and their missing cells are empty.
+func TestShortRowsUnderAWideHeader(t *testing.T) {
+	wide := "a" + strings.Repeat(",", 20_000) + "z\n"
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	tb, err := readTable([]byte(wide+strings.Repeat("1\n", 500)), ".csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid := [][]string{strings.Split(strings.TrimSpace(wide), ",")}
+	for range 500 {
+		grid = append(grid, []string{"1"})
+	}
+	if _, ok := gridTable(grid); !ok {
+		t.Fatal("no table in the grid")
+	}
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 40<<20 {
+		t.Errorf("%d MB for a table of %d KB", used>>20, (len(wide)+1000)>>10)
+	}
+	ch, err := tb.chart("bar_chart", "a", nil, "count", 0)
+	if err != nil || !equalJSON(ch.spec["series"].([]map[string]any)[0]["values"], []float64{500}) {
+		t.Errorf("counted: %v %v", ch.spec, err)
+	}
+	if _, err := tb.chart("line_chart", "a", []string{"z"}, "", 0); err == nil || !strings.Contains(err.Error(), "z holds no numbers") {
+		t.Errorf("a column the rows do not reach: %v", err)
+	}
+}
+
 // TestLongSeriesThinned: a long series keeps its ends and maxPoints.
 func TestLongSeriesThinned(t *testing.T) {
 	var b strings.Builder
@@ -139,8 +170,8 @@ func workbook(t *testing.T, sheet string) []byte {
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)
 	for name, body := range map[string]string{
-		"xl/workbook.xml":      `<workbook><sheets><sheet name="Notes"/><sheet name="Sales"/></sheets></workbook>`,
-		"xl/sharedStrings.xml": `<sst><si><t>Region</t></si><si><t>Sales</t></si><si><t>North</t></si><si><t>South</t></si><si><t>Units</t></si></sst>`,
+		"xl/workbook.xml":          `<workbook><sheets><sheet name="Notes"/><sheet name="Sales"/></sheets></workbook>`,
+		"xl/sharedStrings.xml":     `<sst><si><t>Region</t></si><si><t>Sales</t></si><si><t>North</t></si><si><t>South</t></si><si><t>Units</t></si></sst>`,
 		"xl/worksheets/sheet1.xml": `<worksheet><sheetData></sheetData></worksheet>`,
 		"xl/worksheets/sheet2.xml": sheet,
 	} {
@@ -186,5 +217,89 @@ func TestChartFromWorkbook(t *testing.T) {
 	}
 	if _, err := tableOf("s.xlsx", ".xlsx", "Notes", book); err == nil {
 		t.Fatal("an empty sheet read as a table")
+	}
+}
+
+// TestDecimalCommaThreeDigits: in a table with decimal commas 3,250 is
+// 3.25, as the 3,2 beside it is 3.2; in any other it is 3250.
+func TestDecimalCommaThreeDigits(t *testing.T) {
+	for _, c := range []struct {
+		comma bool
+		cell  string
+		want  float64
+	}{{true, "3,2", 3.2}, {true, "3,250", 3.25}, {true, "1,234,567", 1234567}, {false, "3,250", 3250}} {
+		if got, ok := (table{comma: c.comma}).number(c.cell); !ok || got != c.want {
+			t.Errorf("%q (decimal comma %v): %v", c.cell, c.comma, got)
+		}
+	}
+}
+
+// TestPointThousands: with decimal commas, points between groups of three
+// digits separate thousands, unless the table writes decimal points too.
+func TestPointThousands(t *testing.T) {
+	for _, c := range []struct {
+		table string
+		want  []float64
+	}{
+		{"x;y\na;1.250\nb;2.300,5\nc;1.250.000\nd;12,5\n", []float64{1250, 2300.5, 1250000, 12.5}},
+		{"x;y\na;1.250\nb;0.980\n", []float64{1.25, 0.98}},
+		{"x,y\na,1.250\n", []float64{1.25}},
+	} {
+		tb, err := readTable([]byte(c.table), ".csv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, r := range tb.rows {
+			if got, ok := tb.number(r[1]); !ok || got != c.want[i] {
+				t.Errorf("%q: %v, want %v", r[1], got, c.want[i])
+			}
+		}
+	}
+}
+
+// TestLargeNumbersStayWhole: dates written as numbers and totals keep all
+// their digits, in the chart and in what is told of it.
+func TestLargeNumbersStayWhole(t *testing.T) {
+	tb, err := readTable([]byte("day,total\n20240115,1234567.89\n20240116,333.33333333\n"), ".csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := tb.chart("line_chart", "day", []string{"total"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ch.spec["series"].([]map[string]any)[0]["points"]; !equalJSON(got, [][]float64{{20240115, 1234567.89}, {20240116, 333.333}}) {
+		t.Errorf("points %v", got)
+	}
+	if !strings.Contains(ch.summary, "from 20240115 to 20240116: total from 333.333 to 1234567.89") {
+		t.Errorf("summary %q", ch.summary)
+	}
+	if got := num(1.5e-7); got != "1.5e-07" {
+		t.Errorf("a very small number: %s", got)
+	}
+}
+
+// TestPeakOfALongSeriesIsTold: the range told of a thinned series is the
+// whole series', with a peak that is not among the points drawn.
+func TestPeakOfALongSeriesIsTold(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("t,v\n")
+	for i := range 5000 {
+		v := 1
+		if i == 2501 {
+			v = 77777
+		}
+		b.WriteString(itoa(i) + "," + itoa(v) + "\n")
+	}
+	tb, err := readTable([]byte(b.String()), ".csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := tb.chart("line_chart", "t", []string{"v"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ch.summary, "v from 1 to 77777") {
+		t.Errorf("summary %q", ch.summary)
 	}
 }

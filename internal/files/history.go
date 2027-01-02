@@ -3,6 +3,8 @@ package files
 import (
 	"context"
 	"encoding/json"
+	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,11 +44,12 @@ func versionID() int64 {
 
 // Version is one kept content of a file.
 type Version struct {
-	ID     int64     `json:"id"`
-	Size   int64     `json:"size"`
-	MTime  time.Time `json:"mtime"`
-	Author string    `json:"author"`
-	Label  string    `json:"label"`
+	ID         int64     `json:"id"`
+	Size       int64     `json:"size"`
+	MTime      time.Time `json:"mtime"`
+	Author     string    `json:"author"`
+	AuthorName string    `json:"authorName"`
+	Label      string    `json:"label"`
 }
 
 // Versions lists a file's kept contents, newest first.
@@ -61,7 +64,7 @@ func (s *Service) Versions(ctx context.Context, u User, p string) ([]Version, er
 	}
 	out := make([]Version, len(rows))
 	for i, r := range rows {
-		out[i] = Version{ID: r.VersionID, Size: r.Size, MTime: r.Mtime, Author: r.Author, Label: r.Label}
+		out[i] = Version{ID: r.VersionID, Size: r.Size, MTime: r.Mtime, Author: r.Author, AuthorName: r.AuthorName, Label: r.Label}
 	}
 	return out, nil
 }
@@ -264,6 +267,13 @@ func (s *Service) Trash(ctx context.Context, u User) ([]TrashItem, error) {
 		out[i] = TrashItem{ID: r.ID, Name: r.Name, OriginalPath: userPathOf(ms[r.OwnerKey], r.OriginalPath), IsDir: r.IsDir,
 			Size: r.Size, DeletedAt: r.DeletedAt, Mime: mimeOf(r.Name, r.IsDir)}
 		tkeys[i] = trashKey(r.ID)
+		// Out of an end-to-end folder: its server name says nothing.
+		if e2eeName.MatchString(r.Name) && s.InEndToEnd(ctx, r.OwnerKey, r.OriginalPath) {
+			out[i].Name = "Encrypted file"
+			if r.IsDir {
+				out[i].Name = "Encrypted folder"
+			}
+		}
 	}
 	// The virus scan's mark, in one query for the whole list.
 	marked, err := store.New(s.pool).TrashFindings(ctx, tkeys)
@@ -368,12 +378,20 @@ func (s *Service) ExpireTrash(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	n := 0
+	var first error
 	for _, it := range rows {
 		if err := s.purge(ctx, it); err != nil {
-			return 0, err
+			// One that cannot go does not keep the others.
+			s.log.ErrorContext(ctx, "files: an old item in the trash was not removed", "item", it.ID, "err", err)
+			if first == nil {
+				first = err
+			}
+			continue
 		}
+		n++
 	}
-	return len(rows), nil
+	return n, first
 }
 
 // ---------------------------------------------------------------- quota --
@@ -618,21 +636,42 @@ func (s *Service) activity(ctx context.Context, u User, l loc, action string, e 
 	}
 }
 
+// ShareChanged has the people a share was for see it as it is now: changed
+// ("shared") or ended ("unshared"). After its end they are no longer among
+// those activity tells.
+func (s *Service) ShareChanged(ctx context.Context, action string, fileID int64, who []int64) {
+	if len(who) == 0 {
+		return
+	}
+	s.Invalidate(who...)
+	if s.hub == nil {
+		return
+	}
+	if err := s.hub.Publish(context.WithoutCancel(ctx), who, nil, events.Files, FileEvent{Action: action, FileID: fileID}); err != nil {
+		s.log.WarnContext(ctx, "file event not sent", "err", err)
+	}
+}
+
 // Activity is one entry of the feed.
 type Activity struct {
-	ID        int64          `json:"id"`
-	At        time.Time      `json:"at"`
-	Actor     string         `json:"actor"`
-	ActorName string         `json:"actorName"`
-	Action    string         `json:"action"`
-	FileID    int64          `json:"fileId,omitempty"`
-	Name      string         `json:"name"`
-	Path      string         `json:"path"`
-	Details   map[string]any `json:"details,omitempty"`
+	ID        int64     `json:"id"`
+	At        time.Time `json:"at"`
+	Actor     string    `json:"actor"`
+	ActorName string    `json:"actorName"`
+	Action    string    `json:"action"`
+	FileID    int64     `json:"fileId,omitempty"`
+	Name      string    `json:"name"`
+	// Path is where the reader finds the item now; for the reader's own
+	// changes, where it was then; else the name alone.
+	Path    string         `json:"path"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 // Activities is one's feed, newest first (before: an id to page from;
-// fileID 0: everything).
+// fileID 0: everything). An entry is recorded once for everyone it
+// concerns, with the actor's path: what somebody else did is given with
+// the reader's own path, as folders above a shared item are not theirs to
+// know.
 func (s *Service) Activities(ctx context.Context, u User, before, fileID int64, limit int32) ([]Activity, error) {
 	var fid *int64
 	if fileID != 0 {
@@ -642,6 +681,28 @@ func (s *Service) Activities(ctx context.Context, u User, before, fileID int64, 
 	if err != nil {
 		return nil, err
 	}
+	var ids []int64
+	for _, r := range rows {
+		if (r.ActorID == nil || *r.ActorID != u.ID) && r.FileID != nil && !slices.Contains(ids, *r.FileID) {
+			ids = append(ids, *r.FileID)
+		}
+	}
+	nodes, err := s.ByIDs(ctx, u, ids)
+	if err != nil {
+		return nil, err
+	}
+	at := make(map[int64]string, len(nodes))
+	for _, n := range nodes {
+		at[n.ID] = n.Path
+		if _, _, ok := SpacePlace(n.Path); ok {
+			m, p, inner, err := s.mountAt(ctx, u, n.Path)
+			if err != nil {
+				delete(at, n.ID)
+				continue
+			}
+			at[n.ID] = loc{m: m, inner: inner, user: p}.shown()
+		}
+	}
 	out := make([]Activity, len(rows))
 	for i, r := range rows {
 		a := Activity{ID: r.ID, At: r.At, Actor: r.Actor, ActorName: r.ActorName, Action: r.Action, Name: r.Name, Path: r.Path}
@@ -649,6 +710,17 @@ func (s *Service) Activities(ctx context.Context, u User, before, fileID int64, 
 			a.FileID = *r.FileID
 		}
 		_ = json.Unmarshal(r.Details, &a.Details)
+		// Within its folder a move is a new name.
+		if from, ok := a.Details["from"].(string); ok && a.Action == "moved" && path.Dir(from) == path.Dir(a.Path) {
+			a.Action = "renamed"
+		}
+		if r.ActorID == nil || *r.ActorID != u.ID {
+			if a.Path = at[a.FileID]; a.Path == "" {
+				a.Path = r.Name
+			}
+			// Where it was moved or copied from, in the actor's tree.
+			delete(a.Details, "from")
+		}
 		out[i] = a
 	}
 	return out, nil

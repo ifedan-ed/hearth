@@ -424,6 +424,32 @@ func TestMailProvisionBesideReconcile(t *testing.T) {
 	}
 }
 
+// A new member whose email is a mailbox already on the domain is linked to
+// it, and no second one is made for them.
+func TestMailProvisionFindsTheirMailbox(t *testing.T) {
+	e, admin, remote, _, dom, domID := reconcileEnv(t)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", reconcileOn(map[string]any{"enabled": true, "domain": dom, "pattern": "first.last", "quotaMb": 100, "retentionDays": 30})), 200)
+	must(t, admin.do("POST", "/api/v1/admin/mail/domains/"+domID+"/mailboxes", map[string]any{"name": "kim", "fullName": "K", "password": "kim-own-password-1", "quotaMb": 0}), 201)
+	kim := newPerson(e, "kim", "Kim Ash", "kim@"+dom)
+	reconcileQueued(t, e)
+	if err := e.app.MailProv.Provision(context.Background(), kim.ID); err != nil {
+		t.Fatal(err)
+	}
+	if dir := directoryOf(t, remote, domID); len(dir) != 1 {
+		t.Fatalf("a second mailbox was made: %v", dir)
+	}
+	if n := reconcileQueued(t, e); n != 1 {
+		t.Fatalf("%d reconciles asked for", n)
+	}
+	// The one made is the administrator's.
+	if rep := runReconcile(t, e); rep.Linked != 1 || rep.Made != 1 {
+		t.Fatalf("the reconcile: %+v", rep)
+	}
+	if a := directoryOf(t, remote, domID)["kim@"+dom]; extOf(a) != markFor(t, e, kim.ID) {
+		t.Fatalf("kim's mailbox: %+v", a)
+	}
+}
+
 // TestMailRenameAudited (review SHOULD 10): a rename the mail server
 // made is in the audit log even when Hearth's records then fail to
 // follow it.

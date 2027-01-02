@@ -280,7 +280,7 @@ func (m module) create() *tool.Tool {
 				}
 				if allDay {
 					// A day is due at its end in the person's zone.
-					t = t.Add(23*time.Hour + 59*time.Minute)
+					t = tool.DayEnd(t)
 				}
 				c.Args["due"] = t.UTC().Format(time.RFC3339)
 				fields = append(fields, tool.ActionField{Label: "Due", Value: t.Format("Mon 2 Jan 2006, 15:04")})

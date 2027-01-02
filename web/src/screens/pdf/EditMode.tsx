@@ -87,7 +87,7 @@ export function useEditMode({ id, etag, on, viewer, phone, change, blocksOf, set
 
   // clear lets go of everything (the mode ends, an undo).
   const clear = useCallback(() => { setSelected(null); setHover(null); setNewText(null); adding.current = null }, [])
-  useEffect(() => { if (!on) clear() }, [on])
+  useEffect(() => { if (!on) { moveNow(); clear() } }, [on])
 
   // A new version: the selected picture is read again from it (the same
   // number: moving, turning, cropping or replacing keep a picture's place
@@ -154,7 +154,7 @@ export function useEditMode({ id, etag, on, viewer, phone, change, blocksOf, set
       void run({ action: 'crop', rect: sel.crop }, { box: sel.crop })
     },
     removeCrop: () => run({ action: 'remove_crop' }),
-    deselect: () => setSelected(null),
+    deselect: () => { moveNow(); setSelected(null) },
     // addPicture places a file's picture on page, in its own shape,
     // centred (the server sizes it), and selects it once it is there.
     addPicture: async (page: number, file: number) => {
@@ -204,11 +204,12 @@ export function useEditMode({ id, etag, on, viewer, phone, change, blocksOf, set
     const sel = selRef.current
     if (p && etag) {
       if (sel?.saving) return
+      moveNow()
       setSelected({ page: at.page, pic: p, at: etag, box: shownBox(p), crop: null, saving: false })
       setHover(null)
       return
     }
-    if (sel) { if (!sel.saving) setSelected(null); return }
+    if (sel) { if (!sel.saving) { moveNow(); setSelected(null) } return }
     const blocks = (await blocksOf.current?.(at.page).catch(() => [] as TextBlock[])) ?? []
     const style = styleNear(blocks, at.p)
     const { w } = sizeOf(at.page)
@@ -221,6 +222,7 @@ export function useEditMode({ id, etag, on, viewer, phone, change, blocksOf, set
   const editing = (open: boolean) => {
     if (!open) return
     void commitText()
+    moveNow()
     setSelected(null)
     setHover(null)
   }
@@ -228,10 +230,18 @@ export function useEditMode({ id, etag, on, viewer, phone, change, blocksOf, set
   // Keys on the selected picture: arrows move it a point (ten with
   // Shift), saved once the keys rest; Delete removes it; Escape lets go.
   const nudge = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // moveNow saves a move by keys that still waits, for a picture let go.
+  const moveNow = () => {
+    const sel = selRef.current
+    if (!nudge.current || !sel || sel.saving) return
+    clearTimeout(nudge.current)
+    nudge.current = null
+    if (!same(sel.box, shownBox(sel.pic))) void change([{ op: 'image', page: sel.page, image: sel.pic.image, action: 'move', rect: placement(sel.pic.rect, shownBox(sel.pic), sel.box) } as PDFOp])
+  }
   const onKey = (e: KeyboardEvent) => {
     const sel = selected
     if (!sel || sel.saving) return
-    if (e.key === 'Escape') { e.preventDefault(); if (sel.crop) actions.cancelCrop(); else setSelected(null); return }
+    if (e.key === 'Escape') { e.preventDefault(); if (sel.crop) actions.cancelCrop(); else { moveNow(); setSelected(null) } return }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !sel.crop) { e.preventDefault(); void actions.remove(); return }
     const step = e.shiftKey ? 10 : 1
     const d = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, number[]>)[e.key]

@@ -31,7 +31,8 @@ import (
 //     waiting for approval, a template or a page in the trash;
 //   - only pages that use the space's permissions: a page with its own
 //     (a private page) is left out with everything under it, unless it
-//     is the page the link was made for;
+//     is the page the link was made for; under that one, nothing its
+//     maker could not publish with the space's permissions;
 //   - text, pictures, quick links and dividers of those pages; and what
 //     a whole space's link includes as its manager chose (include.go):
 //     news (posts and news blocks), one folder of a library (library
@@ -118,7 +119,9 @@ func (s *Service) linkTarget(ctx context.Context, q *store.Queries, a access, ki
 }
 
 // PublicLinks lists a space's public links (pageID 0) for one who may
-// publish the space, or one page's links for one who may publish it.
+// publish the space, or one page's links for one who may publish it. The
+// link opens the page to whoever holds it, so those of pages with
+// permissions of their own are only for who may publish these.
 func (s *Service) PublicLinks(ctx context.Context, actor Actor, spaceID, pageID int64) ([]PublicLink, error) {
 	q := store.New(s.pool)
 	a, err := s.open(ctx, q, actor, spaceID)
@@ -145,7 +148,7 @@ func (s *Service) PublicLinks(ctx context.Context, actor Actor, spaceID, pageID 
 	}
 	out := []PublicLink{}
 	for _, r := range rows {
-		if pageID != 0 && (r.Kind != publink.KindPage || r.TargetID != pageID) {
+		if pageID != 0 && (r.Kind != publink.KindPage || r.TargetID != pageID) || !mayPublish(a, r.PageScope) {
 			continue
 		}
 		l := PublicLink{ID: r.ID, Token: r.Token, Path: PublicPath(r.Token), Kind: r.Kind, TargetID: r.TargetID, HasPassword: r.HasPassword,
@@ -518,10 +521,12 @@ func (p *Publication) choose(rows []store.PublishedTreeRow, root int64, home *in
 		p.bySlug[r.Slug] = r.ID
 		p.Pages = append(p.Pages, pp)
 	}
+	// Each page once: a loop made before moves waited for each other
+	// (lockTree) may still be stored.
 	var tree func(parent int64, depth int)
 	tree = func(parent int64, depth int) {
 		for _, r := range kids[parent] {
-			if shown(r) {
+			if _, added := p.byID[r.ID]; !added && shown(r) {
 				add(r, depth)
 				tree(r.ID, depth+1)
 			}
@@ -564,7 +569,7 @@ func (p *Publication) choose(rows []store.PublishedTreeRow, root int64, home *in
 			if r.ID == root {
 				p.Front = root
 				add(r, 0)
-				if r.Kind == "wiki" {
+				if r.Kind == "wiki" && mayPublish(p.access, nil) {
 					tree(r.ID, 1)
 				}
 			}
@@ -664,8 +669,8 @@ func (s *Service) SearchPublication(ctx context.Context, p *Publication, words s
 	if words == "" || len(p.Pages) == 0 {
 		return []PubHit{}, nil
 	}
-	if len(words) > 200 {
-		words = words[:200]
+	if r := []rune(words); len(r) > 200 {
+		words = string(r[:200])
 	}
 	rows, err := store.New(s.pool).SearchPublished(ctx, store.SearchPublishedParams{Ids: p.ids(), Q: likeEscape(words)})
 	if err != nil {
@@ -683,7 +688,7 @@ func (s *Service) SearchPublication(ctx context.Context, p *Publication, words s
 // PublicPicture is a picture block of a shown page, as a preview no
 // larger than size: the library's file the block names, read as the
 // link's maker with a reader's rights, and only when a reader would see
-// it (in a library under content approval, only an approved file).
+// it (in a library under content approval, its last approved version).
 func (s *Service) PublicPicture(ctx context.Context, p *Publication, pageID int64, blockID string, size int) ([]byte, string, error) {
 	c, err := s.PublicationContent(ctx, p, pageID)
 	if err != nil {
@@ -708,7 +713,7 @@ func (s *Service) PublicPicture(ctx context.Context, p *Publication, pageID int6
 		return nil, "", err
 	}
 	d, err := s.doc(ctx, q, o, b.Path)
-	if err != nil || d.IsDir || !strings.HasPrefix(d.Mime, "image/") || o.lib.ContentApproval && d.Approval != "" && d.Approval != "approved" {
+	if err != nil || d.IsDir || !strings.HasPrefix(d.Mime, "image/") {
 		return nil, "", fault.NotFound
 	}
 	data, mime, _, err := s.preview(ctx, q, o, b.Path, size, size, d.ID, "")

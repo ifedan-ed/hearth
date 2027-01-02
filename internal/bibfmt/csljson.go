@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"hearth/internal/csl"
@@ -64,19 +63,25 @@ func readCSLArray(dec *json.Decoder, b *builder) error {
 	return nil
 }
 
-// readCSLObject reads what follows a top-level "{": one item, an "items"
-// array, or items keyed by id, told apart by the first key.
+// readCSLObject reads what follows a top-level "{": an "items" array, one
+// item, or items keyed by id. It is one item when its first field, or its
+// id, type or title wherever it stands, is not an object.
 func readCSLObject(dec *json.Decoder, b *builder) error {
-	var buf bytes.Buffer
-	buf.WriteByte('{')
-	first := true
+	type field struct {
+		key string
+		val json.RawMessage
+	}
+	var fields []field
+	var fault error
+	one := false
 	for dec.More() {
 		keyTok, err := dec.Token()
 		if err != nil {
-			return readError(b, err)
+			fault = err
+			break
 		}
 		key, _ := keyTok.(string)
-		if first && key == "items" {
+		if len(fields) == 0 && key == "items" {
 			if t, err := dec.Token(); err != nil || t != json.Delim('[') {
 				b.problem(0, `"items" is not a list`)
 				return nil
@@ -84,33 +89,35 @@ func readCSLObject(dec *json.Decoder, b *builder) error {
 			return readCSLArray(dec, b)
 		}
 		var raw json.RawMessage
-		if err := dec.Decode(&raw); err != nil {
-			return readError(b, err)
+		if fault = dec.Decode(&raw); fault != nil {
+			break
 		}
-		if first && (len(raw) == 0 || raw[0] != '{') {
-			// A plain field: the whole object is one item.
-			buf.WriteString(strconv.Quote(key) + ":")
-			buf.Write(raw)
-			for dec.More() {
-				kt, err := dec.Token()
-				if err != nil {
-					return readError(b, err)
-				}
-				var v json.RawMessage
-				if err := dec.Decode(&v); err != nil {
-					return readError(b, err)
-				}
-				k, _ := kt.(string)
-				buf.WriteString("," + strconv.Quote(k) + ":")
-				buf.Write(v)
+		if !bytes.HasPrefix(raw, []byte("{")) && (len(fields) == 0 || key == "id" || key == "type" || key == "title") {
+			one = true
+		}
+		fields = append(fields, field{key, raw})
+	}
+	if one && fault == nil {
+		var buf bytes.Buffer
+		for i, f := range fields {
+			name, _ := json.Marshal(f.key)
+			buf.WriteByte("{,"[min(i, 1)])
+			buf.Write(name)
+			buf.WriteByte(':')
+			buf.Write(f.val)
+		}
+		buf.WriteByte('}')
+		return addCSLItem(b, buf.Bytes())
+	}
+	if !one {
+		for _, f := range fields {
+			if err := addCSLItem(b, f.val); err != nil {
+				return err
 			}
-			buf.WriteByte('}')
-			return addCSLItem(b, buf.Bytes())
 		}
-		first = false
-		if err := addCSLItem(b, raw); err != nil {
-			return err
-		}
+	}
+	if fault != nil {
+		return readError(b, fault)
 	}
 	return nil
 }

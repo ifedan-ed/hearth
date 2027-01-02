@@ -3,6 +3,7 @@ package conferenceapi
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -259,6 +260,12 @@ func checkedTokens(ctx context.Context, p Provider, t *oauth2.Token, err error) 
 func tokenError(ctx context.Context, err error) error {
 	var e *oauth2.RetrieveError
 	if !errors.As(err, &e) || e.Response == nil {
+		// No connection was made (the name was not found, or it was
+		// refused), so the provider saw nothing and replaced no token.
+		var dial *net.OpError
+		if errors.As(err, &dial) && dial.Op == "dial" {
+			return errors.Join(ErrNotDispatched, ctx.Err())
+		}
 		return errors.Join(ErrAmbiguous, ctx.Err())
 	}
 	switch e.Response.StatusCode {

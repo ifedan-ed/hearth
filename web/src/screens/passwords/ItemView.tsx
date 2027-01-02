@@ -21,6 +21,15 @@ function openable(uri: string): string | undefined {
   return /^https?:\/\//i.test(u) ? u : undefined
 }
 
+// Whether an item opens for editing: the editor shows every secret of it,
+// and the trash is not changed.
+export const mayEdit = (it: Item) => it.edit && it.viewPassword && !it.deletedDate
+
+// A secret of an item shared without its passwords.
+function HeldBack({ label }: { label: string }) {
+  return <div className="pw-row"><div className="pw-row-main"><div className="pw-row-label">{label}</div><div className="pw-row-value muted">Hidden by the organisation</div></div></div>
+}
+
 export function ItemView({ vault: v, item: it, onEdit, onClose }: { vault: Vault; item: Item; onEdit: () => void; onClose: () => void }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [moving, setMoving] = useState<'folder' | 'org' | null>(null)
@@ -65,7 +74,7 @@ export function ItemView({ vault: v, item: it, onEdit, onClose }: { vault: Vault
             <IconButton icon="star" label={it.favorite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={it.favorite}
               className={`icon-btn${it.favorite ? ' pw-on' : ''}`} onClick={() => void act.run(() => v.setFavourite(it, !it.favorite))} />
           )}
-          {!deleted && it.edit && <Button icon="pencil" onClick={onEdit}>Edit</Button>}
+          {mayEdit(it) && <Button icon="pencil" onClick={onEdit}>Edit</Button>}
           {deleted && <Button icon="restore" onClick={() => void act.run(() => v.restore(it))}>Restore</Button>}
           <IconButton icon="more" label="More" onClick={(e) => {
             const b = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -82,7 +91,7 @@ export function ItemView({ vault: v, item: it, onEdit, onClose }: { vault: Vault
           <ValueRow label="User name" value={it.login.username} />
           {it.viewPassword
             ? <ValueRow label="Password" value={it.login.password} secret extra={it.history.length > 0 && <IconButton icon="history" label="Password history" onClick={() => setHistory(true)} />} />
-            : it.login.password && <div className="pw-row"><div className="pw-row-main"><div className="pw-row-label">Password</div><div className="pw-row-value muted">Hidden by the organisation</div></div></div>}
+            : it.login.password && <HeldBack label="Password" />}
           {it.login.totp && it.viewPassword && <TotpRow secret={it.login.totp} />}
         </section>
       )}
@@ -109,8 +118,9 @@ export function ItemView({ vault: v, item: it, onEdit, onClose }: { vault: Vault
       {it.fields.length > 0 && (
         <section className="pw-section">
           <h3>Custom fields</h3>
-          {it.fields.map((f, i) => (
-            <ValueRow key={i} label={f.name || 'Field'} value={f.type === BOOLEAN ? (f.value === 'true' ? 'Yes' : 'No') : f.value} secret={f.type === HIDDEN && it.viewPassword} />
+          {it.fields.map((f, i) => (f.type === HIDDEN && !it.viewPassword
+            ? f.value && <HeldBack key={i} label={f.name || 'Field'} />
+            : <ValueRow key={i} label={f.name || 'Field'} value={f.type === BOOLEAN ? (f.value === 'true' ? 'Yes' : 'No') : f.value} secret={f.type === HIDDEN} />
           ))}
         </section>
       )}

@@ -153,6 +153,9 @@ func (s *Service) MovePage(ctx context.Context, actor Actor, spaceID, id int64, 
 		if r.Kind != "wiki" {
 			return fault.Invalid("page_kind", "Only wiki pages are moved in the tree")
 		}
+		if err := lockTree(ctx, q, spaceID); err != nil {
+			return err
+		}
 		parent, err := s.checkParent(ctx, q, spaceID, r.Kind, m.ParentID, r.ID)
 		if err != nil {
 			return err
@@ -167,6 +170,19 @@ func (s *Service) MovePage(ctx context.Context, actor Actor, spaceID, id int64, 
 		return err
 	})
 	return out, err
+}
+
+// lockTree lets one page of a space be given a parent, or go to the trash
+// with what is under it, at a time: two moves that each put the other's
+// page above their own would both pass checkParent and leave a loop, and a
+// page put under one being deleted would be out of sight there. Taken before a page's own lock, as SetUp
+// takes them.
+func lockTree(ctx context.Context, q *store.Queries, spaceID int64) error {
+	_, err := q.LockSpaceSetUp(ctx, spaceID)
+	if db.NotFound(err) {
+		return fault.NotFound
+	}
+	return err
 }
 
 // placeAt numbers a parent's children with id at index (-1 or past the
@@ -273,23 +289,36 @@ func (s *Service) RestorePage(ctx context.Context, actor Actor, spaceID, id int6
 }
 
 // PurgePage deletes a page in the trash for good, with the pages under it
-// and their public links (full control).
+// and their public links (full control, of those too).
 func (s *Service) PurgePage(ctx context.Context, actor Actor, spaceID, id int64) error {
 	return db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		if _, _, err := s.trashed(ctx, q, actor, spaceID, id, acl.Full); err != nil {
+		a, _, err := s.trashed(ctx, q, actor, spaceID, id, acl.Full)
+		if err != nil {
 			return err
 		}
-		return s.purge(ctx, q, spaceID, id)
+		gone, err := s.purge(ctx, q, spaceID, id)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(gone, func(g store.PurgePageTreeRow) bool { return a.at(g.ScopeID) < acl.Full }) {
+			return errPagesBelow
+		}
+		return nil
 	})
 }
 
-// purge deletes a trashed page's tree and its pages' public links.
-func (s *Service) purge(ctx context.Context, q *store.Queries, spaceID, id int64) error {
-	ids, err := q.PurgePageTree(ctx, store.PurgePageTreeParams{ID: id, SpaceID: spaceID})
-	if err != nil || len(ids) == 0 {
-		return err
+// purge deletes a trashed page's tree and its pages' public links, and
+// returns the pages.
+func (s *Service) purge(ctx context.Context, q *store.Queries, spaceID, id int64) ([]store.PurgePageTreeRow, error) {
+	gone, err := q.PurgePageTree(ctx, store.PurgePageTreeParams{ID: id, SpaceID: spaceID})
+	if err != nil || len(gone) == 0 {
+		return nil, err
 	}
-	return q.DeletePagePublicLinks(ctx, ids)
+	ids := make([]int64, len(gone))
+	for i, g := range gone {
+		ids[i] = g.ID
+	}
+	return gone, q.DeletePagePublicLinks(ctx, ids)
 }
 
 // purgeExpired deletes what has been in the trash longer than TrashDays
@@ -302,7 +331,7 @@ func (s *Service) purgeExpired(ctx context.Context) error {
 			return err
 		}
 		for _, r := range rows {
-			if err := s.purge(ctx, q, r.SpaceID, r.ID); err != nil {
+			if _, err := s.purge(ctx, q, r.SpaceID, r.ID); err != nil {
 				return err
 			}
 		}
@@ -358,9 +387,16 @@ func (s *Service) ExportPage(ctx context.Context, actor Actor, spaceID, id int64
 		for _, k := range kids {
 			sortTree(k)
 		}
+		// Each page once: a loop made before moves waited for each other
+		// (lockTree) may still be stored.
+		written := map[int64]bool{p.ID: true}
 		var walk func(parent int64, level int) error
 		walk = func(parent int64, level int) error {
 			for _, k := range kids[parent] {
+				if written[k.ID] {
+					continue
+				}
+				written[k.ID] = true
 				c, err := s.page(ctx, q, a, k.ID, false)
 				if err != nil {
 					return err

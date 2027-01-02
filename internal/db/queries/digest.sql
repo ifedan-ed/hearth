@@ -62,16 +62,18 @@ SELECT * FROM stats_daily WHERE day <= $1 ORDER BY day DESC LIMIT 1;
 -- name: StatsInstances :many
 SELECT * FROM stats_instances WHERE seen_at >= $1 ORDER BY started_at;
 
+-- A report's days end before the day it is made on, which is the next one's
+-- first.
 -- name: StatsRoutes :many
 SELECT route, method, sum(n)::bigint AS n, sum(total_ms)::float8 AS total_ms,
     ARRAY(SELECT sum(x)::bigint FROM stats_routes r2, unnest(r2.buckets) WITH ORDINALITY AS u(x, i)
-          WHERE r2.route = r.route AND r2.method = r.method AND r2.day >= sqlc.arg(since)::date AND r2.day <= sqlc.arg(until)::date
+          WHERE r2.route = r.route AND r2.method = r.method AND r2.day >= sqlc.arg(since)::date AND r2.day < sqlc.arg(until)::date
           GROUP BY i ORDER BY i)::bigint[] AS buckets
-FROM stats_routes r WHERE day >= sqlc.arg(since)::date AND day <= sqlc.arg(until)::date
+FROM stats_routes r WHERE day >= sqlc.arg(since)::date AND day < sqlc.arg(until)::date
 GROUP BY route, method;
 
 -- name: StatsErrors :many
-SELECT msg, sum(n)::bigint AS n FROM stats_errors WHERE day >= sqlc.arg(since)::date AND day <= sqlc.arg(until)::date
+SELECT msg, sum(n)::bigint AS n FROM stats_errors WHERE day >= sqlc.arg(since)::date AND day < sqlc.arg(until)::date
 GROUP BY msg ORDER BY n DESC, msg;
 
 -- --------------------------------------------------------------- people --

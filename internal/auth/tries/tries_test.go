@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -164,6 +165,82 @@ func TestBurstHeldToTheTop(t *testing.T) {
 	wg.Wait()
 	if judged > int(strangerPassword.top) {
 		t.Fatalf("%d tries judged, top %d", judged, strangerPassword.top)
+	}
+}
+
+// TestRightBurstPasses: right answers sent at one moment, more than the
+// ladder has places, all pass, and leave no count behind.
+func TestRightBurstPasses(t *testing.T) {
+	c, _ := newCounter(t, 1000)
+	ctx := context.Background()
+	acct := Account(10)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			tr, err := c.Begin(ctx, AppPassword, acct, "", here)
+			if err != nil {
+				t.Errorf("a right try refused: %v", err)
+				return
+			}
+			time.Sleep(30 * time.Millisecond) // the hash
+			tr.Right(ctx)
+		})
+	}
+	wg.Wait()
+	if n, err := c.kv.Do(ctx, c.kv.B().Exists().Key(kv.Prefix+"tries:"+AppPassword+":"+acct).Build()).AsInt64(); err != nil || n != 0 {
+		t.Fatalf("a count left behind: %d %v", n, err)
+	}
+}
+
+// TestBurstHeldToTheNetwork: tries sent together under many names are held
+// to the network's ceiling before their passwords are judged; one that was
+// right or never judged gives its place back, also when its request has
+// ended, and leaves no count behind.
+func TestBurstHeldToTheNetwork(t *testing.T) {
+	c, _ := newCounter(t, 5)
+	ctx := context.Background()
+	begin := func(i int) (*Try, error) {
+		return c.Begin(ctx, Password, Unknown("name"+strconv.Itoa(i)), "", here)
+	}
+	var open []*Try
+	for i := range 20 {
+		if tr, err := begin(i); err == nil {
+			open = append(open, tr)
+		} else if d := waitOf(t, err); d <= 0 || d > time.Hour {
+			t.Fatalf("wait %v", d)
+		}
+	}
+	if len(open) != 5 {
+		t.Fatalf("%d tries judged at once, ceiling 5", len(open))
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	open[0].Right(gone)
+	open[1].Void(ctx)
+	for i := 20; i < 22; i++ {
+		tr, err := begin(i)
+		if err != nil {
+			t.Fatalf("a place given back is not free: %v", err)
+		}
+		open = append(open, tr)
+	}
+	if _, err := begin(22); err == nil {
+		t.Fatal("more places than were given back")
+	}
+	for _, tr := range open[2:] {
+		tr.Void(ctx)
+	}
+	if n, err := c.kv.Do(ctx, c.kv.B().Exists().Key(kv.Prefix+"tries-net:"+Network(here)).Build()).AsInt64(); err != nil || n != 0 {
+		t.Fatalf("a count left behind: %d %v", n, err)
+	}
+	// A wrong one stays counted, once.
+	for i := range 5 {
+		if err := wrong(t, c, Account(int64(100+i)), "", here); !errors.Is(err, errSaid) {
+			t.Fatalf("wrong try %d: %v", i+1, err)
+		}
+	}
+	if _, err := begin(23); err == nil {
+		t.Fatal("five wrong tries did not close the network")
 	}
 }
 

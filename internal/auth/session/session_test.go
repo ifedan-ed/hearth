@@ -229,6 +229,21 @@ func TestChildSession(t *testing.T) {
 	if got, _ := st.Get(ctx, other); got != nil {
 		t.Fatal("the other browser stayed signed in")
 	}
+
+	// The same from a page of an app that another app signed in: the whole
+	// line it hangs from stays.
+	st.now = func() time.Time { return now.Add(51 * time.Hour) }
+	_, talk, err := st.CreateAppChild(ctx, app3, "talk", "Phone", "", "talk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok4, view4, _ := st.CreateChild(ctx, talk, "", "webview")
+	if _, err := st.EndAll(ctx, 3, view4.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.Get(ctx, tok4); got == nil {
+		t.Fatal("the page was signed out with the app its app came from")
+	}
 }
 
 // TestPolicyLimits: an organisation's limits (O3) end a browser's

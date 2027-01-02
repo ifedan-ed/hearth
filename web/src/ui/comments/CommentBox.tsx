@@ -41,6 +41,9 @@ export function CommentBox({ label, placeholder = label, action = 'Post', text =
   const [writing, setWriting] = useState(false)
   const [mention, setMention] = useState<{ start: number; q: string } | null>(null)
   const [found, setFound] = useState<MentionPerson[]>([])
+  // The name found answers: while a longer one waits for its people, a key
+  // picks no one from the list still shown.
+  const [answered, setAnswered] = useState<string>()
   const [at, setAt] = useState(0)
   // picked: the people chosen from the list, by their user name; only
   // those still named in the text are sent.
@@ -85,7 +88,7 @@ export function CommentBox({ label, placeholder = label, action = 'Post', text =
   useEffect(() => {
     if (q === undefined || !search.current) { setFound([]); return }
     let live = true
-    const show = (people: MentionPerson[]) => { if (live) { setFound(people); setAt(0) } }
+    const show = (people: MentionPerson[]) => { if (live) { setFound(people); setAnswered(q); setAt(0) } }
     void Promise.resolve(search.current(q)).then(show, () => show([]))
     return () => { live = false }
   }, [q])
@@ -94,6 +97,8 @@ export function CommentBox({ label, placeholder = label, action = 'Post', text =
     const t = body.trim()
     if (!t) return
     await onSend(t, namedIn(t, picked.current))
+    // What was typed while it went stays, with its people.
+    if (box.current && box.current.value !== body) return setBody((now) => (now.startsWith(body) ? now.slice(body.length) : now))
     setBody('')
     setWriting(false)
     picked.current.clear()
@@ -123,7 +128,7 @@ export function CommentBox({ label, placeholder = label, action = 'Post', text =
       e.preventDefault()
       if (e.key === 'ArrowDown') setAt((at + 1) % found.length)
       else if (e.key === 'ArrowUp') setAt((at + found.length - 1) % found.length)
-      else pick(found[at])
+      else if (answered === q) pick(found[at])
     } else if (e.key === 'Escape' && open) {
       e.stopPropagation()
       setMention(null)

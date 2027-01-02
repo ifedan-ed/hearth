@@ -45,10 +45,12 @@
 #                           bridge still takes the requests (optional)
 #
 # Exit 0: the first container runs the new release and takes the requests.
-# Exit 1: the bridge never became ready; nothing changed for anyone (the
-# old release still answers) and the bridge is removed.
-# Exit 2: the first container did not become ready; the bridge, on the new
-# release, still takes the requests, and is left running.
+# Exit 1: the bridge never became ready, or the proxy could not be told of
+# it; nothing changed for anyone (the old release still answers) and the
+# bridge is removed.
+# Exit 2: the first container did not become ready, or the proxy could not
+# be told of it; the bridge, on the new release, still takes the requests,
+# and is left running.
 #
 # Going back after an exit 2 (ROLLOVER_BRIDGE_SERVES=1, the commands now
 # those of the previous release): the bridge that takes the requests is
@@ -85,14 +87,15 @@ ready() {
 
 # send ADDR: the proxy's new requests go to ADDR. The file is replaced in
 # one step (a reload never reads half of it); max_fails=0 as the proxy's
-# other upstreams have it (a single address is never marked down).
+# other upstreams have it (a single address is never marked down). Fails
+# when the file or the reload does.
 send() {
   local tmp
-  tmp=$(mktemp "$ROLLOVER_SWITCH_FILE.XXXXXX")
-  printf 'server %s max_fails=0;\n' "$1" > "$tmp"
-  chmod 0644 "$tmp"
-  mv -f "$tmp" "$ROLLOVER_SWITCH_FILE"
-  bash -c "$ROLLOVER_RELOAD"
+  tmp=$(mktemp "$ROLLOVER_SWITCH_FILE.XXXXXX") &&
+    printf 'server %s max_fails=0;\n' "$1" > "$tmp" &&
+    chmod 0644 "$tmp" &&
+    mv -f "$tmp" "$ROLLOVER_SWITCH_FILE" &&
+    bash -c "$ROLLOVER_RELOAD" || return 1
   # A reload is asked for, not waited for: the proxy's new workers take
   # over within a moment, and nothing is stopped before they have.
   sleep 1
@@ -102,15 +105,19 @@ if [ "${ROLLOVER_BRIDGE_SERVES:-}" = 1 ] && answers "$ROLLOVER_BRIDGE"; then
   say "1/5 2/5 the bridge of the rollover before ($ROLLOVER_BRIDGE) takes the requests and is left as it is"
 else
   say "1/5 the bridge starts on the new release"
-  bash -c "$ROLLOVER_BRIDGE_UP"
-  if ! ready "$ROLLOVER_BRIDGE"; then
-    say "the bridge at $ROLLOVER_BRIDGE was not ready in ${ready_seconds}s; it is removed and nothing else was changed"
+  if ! bash -c "$ROLLOVER_BRIDGE_UP" || ! ready "$ROLLOVER_BRIDGE"; then
+    say "the bridge at $ROLLOVER_BRIDGE did not start or was not ready in ${ready_seconds}s; it is removed and nothing else was changed"
     bash -c "$ROLLOVER_BRIDGE_DOWN" || true
     exit 1
   fi
 
   say "2/5 new requests go to the bridge ($ROLLOVER_BRIDGE)"
-  send "$ROLLOVER_BRIDGE"
+  if ! send "$ROLLOVER_BRIDGE"; then
+    say "the proxy could not be told of the bridge; the switch file names $ROLLOVER_PRIMARY again and the bridge is removed"
+    send "$ROLLOVER_PRIMARY" || true
+    bash -c "$ROLLOVER_BRIDGE_DOWN" || true
+    exit 1
+  fi
 fi
 
 say "3/5 the first container is replaced"
@@ -120,7 +127,11 @@ if ! bash -c "$ROLLOVER_PRIMARY_UP" || ! ready "$ROLLOVER_PRIMARY"; then
 fi
 
 say "4/5 new requests go to the first container ($ROLLOVER_PRIMARY)"
-send "$ROLLOVER_PRIMARY"
+if ! send "$ROLLOVER_PRIMARY"; then
+  say "the proxy could not be told of the first container; the bridge keeps taking the requests and is left running"
+  send "$ROLLOVER_BRIDGE" || true
+  exit 2
+fi
 
 say "5/5 the bridge stops"
 bash -c "$ROLLOVER_BRIDGE_DOWN"

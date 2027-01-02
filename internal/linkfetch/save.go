@@ -535,6 +535,10 @@ func (s *Saver) fetchPart(ctx context.Context, sess *session, i int, body io.Rea
 // size (and, when the server names it, of the same ETag); anything else
 // that is not an error means the file changed or its server stopped
 // taking ranges, and the download starts again from zero.
+//
+// A site may send the link on to an address that is good only for a while
+// (a signed one of its storage). One that no longer answers is asked for
+// again through the link itself, and the new one kept.
 func (s *Saver) ranged(ctx context.Context, sess *session, p Part) (io.ReadCloser, error) {
 	st := s.State()
 	h := http.Header{}
@@ -555,6 +559,18 @@ func (s *Saver) ranged(ctx context.Context, sess *session, p Part) (io.ReadClose
 		cancel(nil)
 		return nil, err
 	}
+	again := st.URL != s.raw && lapsed(res.StatusCode)
+	if again {
+		refused := errStatus(res.StatusCode)
+		res.Body.Close()
+		if res, err = sess.do(ctx, s.raw, h); err != nil {
+			cancel(nil)
+			return nil, err
+		}
+		if res.StatusCode == http.StatusOK {
+			return bad(refused) // a page, or another file: not this one
+		}
+	}
 	switch res.StatusCode {
 	case http.StatusPartialContent:
 	case http.StatusOK, http.StatusRequestedRangeNotSatisfiable:
@@ -573,7 +589,21 @@ func (s *Saver) ranged(ctx context.Context, sess *session, p Part) (io.ReadClose
 	case res.Header.Get("Content-Encoding") != "" && !strings.EqualFold(res.Header.Get("Content-Encoding"), "identity"):
 		return bad(&restart{cause: ErrChanged})
 	}
+	if again {
+		s.mu.Lock()
+		s.st.URL = res.Request.URL.String()
+		s.mu.Unlock()
+	}
 	return watch(ctx, cancel, res.Body, res.Body, math.MaxInt64, nil, s.f.idle), nil
+}
+
+// lapsed: what an address answers once it is no longer good.
+func lapsed(status int) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		return true
+	}
+	return false
 }
 
 // contentRange reads "bytes START-END/TOTAL" (TOTAL -1 for "*").

@@ -3,7 +3,7 @@
 // overdue, today, tomorrow, the next seven days, later.
 import { useCallback, useEffect, useState } from 'react'
 import { useRetryOnline } from '../../lib/online'
-import { on } from '../../lib/events'
+import { on, onCatchUp } from '../../lib/events'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Empty, Loading } from '../../ui/ui'
@@ -30,7 +30,8 @@ export function Upcoming() {
     void load()
     let t: ReturnType<typeof setTimeout> | undefined
     const off = on('deck', () => { clearTimeout(t); t = setTimeout(load, 300) })
-    return () => { off(); clearTimeout(t) }
+    const back = onCatchUp(() => void load())
+    return () => { off(); back(); clearTimeout(t) }
   }, [load])
   if (error && !cards) return <NotNow error={error} retry={load} />
   if (!cards) return <Loading />

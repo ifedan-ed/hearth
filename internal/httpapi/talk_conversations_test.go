@@ -20,7 +20,9 @@ import (
 // those they are open to (never by others), links, and the keys of those
 // who join by themselves (the room's sealed copy, else a key request).
 
-func roomPath(room int64, rest string) string { return fmt.Sprintf("/api/v1/talk/rooms/%d%s", room, rest) }
+func roomPath(room int64, rest string) string {
+	return fmt.Sprintf("/api/v1/talk/rooms/%d%s", room, rest)
+}
 
 // listRoom is the person's view of one room in their list.
 func listRoom(t *testing.T, c *talker, room int64) map[string]any {

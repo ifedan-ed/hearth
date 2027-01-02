@@ -81,7 +81,11 @@ func (s *Service) settleUnder(ctx context.Context, key, path string, makers []in
 			s.log.WarnContext(ctx, "shares: a reshare not removed or narrowed", "share", r.ID, "err", err)
 			continue
 		}
-		s.files.Invalidate(who...)
+		action := "shared"
+		if !keep {
+			action = "unshared"
+		}
+		s.files.ShareChanged(ctx, action, r.FileID, who)
 		s.settleUnder(ctx, key, r.ItemPath, who, seen, depth+1)
 	}
 }

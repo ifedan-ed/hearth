@@ -33,9 +33,11 @@ const ocrBatch = 6
 type PDFOCRResult struct {
 	Words int `json:"words"`
 	// Pages read; pages that already had text are left as they are.
-	Pages   int  `json:"pages"`
-	Skipped int  `json:"skipped"`
-	Saved   bool `json:"saved"`
+	Pages   int `json:"pages"`
+	Skipped int `json:"skipped"`
+	// Unread pages could not be read.
+	Unread int  `json:"unread"`
+	Saved  bool `json:"saved"`
 	// Model is the recognition model that read the pages ("small", or
 	// "tiny" while the server was busy).
 	Model string `json:"model"`
@@ -87,7 +89,7 @@ func (s *Service) OCR(ctx context.Context, u files.User, id int64, etag string, 
 	if err != nil {
 		return PDFOCRResult{}, err
 	}
-	out := PDFOCRResult{Words: r.words, Pages: r.pages, Skipped: r.skipped, Model: string(model), Doc: s.doc(ctx, u, n)}
+	out := PDFOCRResult{Words: r.words, Pages: r.pages, Skipped: r.skipped, Unread: r.unread, Model: string(model), Doc: s.doc(ctx, u, n)}
 	if !r.written {
 		return out, nil
 	}
@@ -138,8 +140,9 @@ func (s *Service) CanRecognise(ctx context.Context, u files.User, id int64, etag
 type ocrRun struct {
 	// info is the first run's report: doc_open, sign_list, doc_info.
 	info *pdfengine.Report
-	// words laid, pages read, pages left as they were.
-	words, pages, skipped int
+	// words laid, pages read, pages left as they were, pages the reader
+	// could not read.
+	words, pages, skipped, unread int
 	// written: out.pdf holds the PDF with its new text layer (only when
 	// there were words to lay).
 	written bool
@@ -155,6 +158,8 @@ type ocrPage struct {
 	Width  int       `json:"width"`
 	Height int       `json:"height"`
 	Lines  []ocrLine `json:"lines"`
+	// unread: the reader could not read the picture.
+	unread bool
 }
 
 // ocrLine is one line of a page: its words from first to last.
@@ -199,11 +204,18 @@ func recogniseJob(ctx context.Context, j *pdfengine.Job, ocr ocrengine.Reader, m
 				r.skipped++
 				continue
 			}
+			if p.unread {
+				r.unread++
+				continue
+			}
 			r.pages++
 			if len(p.Lines) > 0 {
 				laid = append(laid, p)
 			}
 		}
+	}
+	if r.unread > 0 && r.pages == 0 {
+		return ocrRun{}, errUnread
 	}
 	if len(laid) == 0 {
 		return r, nil
@@ -229,9 +241,12 @@ func recogniseJob(ctx context.Context, j *pdfengine.Job, ocr ocrengine.Reader, m
 	return r, nil
 }
 
+// errUnread ends a run that read none of the pages it was to read.
+var errUnread = fault.New(422, "ocr_unread", "its pages could not be read")
+
 // readBatch draws pages first to last (1-based) and reads them. A page
 // the engine leaves alone (it has text of its own) comes back with no
-// size; a page the helper cannot read, with no lines.
+// size; a page the helper cannot read, marked unread.
 func readBatch(ctx context.Context, j *pdfengine.Job, ocr ocrengine.Reader, model ocrengine.Model, force bool, first, last int) ([]ocrPage, error) {
 	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"})}
 	for p := first; p <= last; p++ {
@@ -276,10 +291,11 @@ func readBatch(ctx context.Context, j *pdfengine.Job, ocr ocrengine.Reader, mode
 		return nil, err
 	}
 	for k, p := range read {
+		o := &out[drawn[k]]
 		if p.Err != nil {
+			o.unread = true
 			continue
 		}
-		o := &out[drawn[k]]
 		if p.Width != o.Width || p.Height != o.Height {
 			return nil, fault.New(500, "ocr_failed", "The page's picture changed size while it was read")
 		}

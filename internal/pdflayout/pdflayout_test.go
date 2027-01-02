@@ -112,6 +112,22 @@ func TestUnclearLeftAlone(t *testing.T) {
 	}
 }
 
+// A stretch of columns is followed for so many lines and no further, so
+// that a page of very many lines does not cost the square of them; what
+// follows is the next stretch.
+func TestColumnsFollowedSoFar(t *testing.T) {
+	var pieces []piece
+	const lines = 2*maxTableLines + 100
+	for i := range lines {
+		y := float64(lines-i) * 11
+		pieces = append(pieces, piece{72, y, "aaaa bbbb cccc dddd eeee"}, piece{300, y, "ffff gggg hhhh iiii jjjj"})
+	}
+	runs := newPage(pdfium(pieces...)).columnRuns()
+	if len(runs) != 3 || runs[0].to != maxTableLines-1 || runs[1].from != maxTableLines || runs[2].to != lines-1 {
+		t.Fatalf("%+v", runs)
+	}
+}
+
 // TestTextTime: the layout itself (PDFium's calls aside) on a page of
 // 8,000 characters, a dense table, takes a few milliseconds.
 func TestTextTime(t *testing.T) {

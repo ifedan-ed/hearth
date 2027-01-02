@@ -24,8 +24,8 @@ import { tags as t } from '@lezer/highlight'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Compartment, type Extension } from '@codemirror/state'
 import type { HintSources } from './hints'
-import { Avatar } from '../../../ui/ui'
-import type { Live, Editor as LiveEditor } from './live'
+import { Avatar, toast } from '../../../ui/ui'
+import type { Live, LiveState, Editor as LiveEditor } from './live'
 import { typst } from './lang'
 import type { Diagnostic } from './protocol'
 import { at, decorate } from './diagmarks'
@@ -230,8 +230,12 @@ export default function Editor({ initial, onText, diagnostics, autoFocus, handle
 // has the text, and starts again from a merge when the session was
 // renewed while this tab was away. Typing goes to the server, which
 // writes the file; there is no Save.
-export function LivePane({ file, folder, onText, diagnostics, autoFocus, handle, onCaret }: {
+export function LivePane({ file, folder, onText, diagnostics, autoFocus, handle, live: shared, onCaret, onAdded }: {
   file: number; folder: string; onText: (text: string) => void; diagnostics: Diagnostic[]; autoFocus: boolean; handle: React.RefObject<EditorHandle | null>
+  // live: the session, for the screen to send what is unsent before it is left.
+  live: React.RefObject<Live | null>
+  // onAdded: Tools put a file into the folder.
+  onAdded: (name: string) => void
   onCaret?: (line: string) => void
 }) {
   // What completion offers beyond the library: the kept bibliographies'
@@ -254,7 +258,7 @@ export function LivePane({ file, folder, onText, diagnostics, autoFocus, handle,
   }, [file, folder])
   const [session, setSession] = useState<{ live: Live; epoch: string; version: number; text: string } | null>(null)
   const [others, setOthers] = useState<LiveEditor[]>([])
-  const [state, setState] = useState<'saved' | 'sending' | 'offline'>('saved')
+  const [state, setState] = useState<LiveState>('saved')
   const [error, setError] = useState('')
   const report = useRef(onText)
   report.current = onText
@@ -272,9 +276,13 @@ export function LivePane({ file, folder, onText, diagnostics, autoFocus, handle,
         },
         editors: (e) => { if (!gone) setOthers(e) },
         // Only a change of state renders (React keeps an equal value).
-        state: (st) => { if (!gone) setState(st) },
+        state: (st, why) => {
+          if (gone) return
+          setState(st)
+          if (why) toast(why)
+        },
       })
-      l = live
+      l = shared.current = live
       live.join().then((s) => {
         if (gone) return
         setSession({ live, epoch: s.epoch, version: s.version, text: s.text })
@@ -284,16 +292,17 @@ export function LivePane({ file, folder, onText, diagnostics, autoFocus, handle,
     return () => {
       gone = true
       l?.close()
+      shared.current = null
     }
-  }, [file])
+  }, [file, shared])
   if (error) return <p className="error-text" role="alert">{error}</p>
   if (!session) return null
   const people = [...new Map(others.map((o) => [o.userId, o])).values()]
   return (
     <div className="ty-live">
       <div className="ty-live-bar">
-        <span className="ty-live-state" role="status">{state === 'saved' ? 'Saved' : state === 'sending' ? 'Saving' : 'Offline'}</span>
-        <Suspense fallback={null}><Tools handle={handle} folder={folder} /></Suspense>
+        <span className="ty-live-state" role="status">{state === 'saved' ? 'Saved' : state === 'sending' ? 'Saving' : state === 'offline' ? 'Offline' : 'Not saved'}</span>
+        <Suspense fallback={null}><Tools handle={handle} folder={folder} onAdded={onAdded} /></Suspense>
         <span className="ty-live-people" aria-label="Editing now">
           {people.map((p) => <span key={p.userId} className={`ty-live-person ty-live-${p.userId % 6}`} title={p.name}><Avatar name={p.name} size={24} /></span>)}
         </span>

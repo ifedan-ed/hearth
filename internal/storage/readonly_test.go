@@ -43,3 +43,20 @@ func TestReadOnly(t *testing.T) {
 		t.Fatal("the file changed under a read-only mount")
 	}
 }
+
+// closing is a backend that knows whether it was closed.
+type closing struct {
+	storage.Backend
+	closed bool
+}
+
+func (c *closing) Close() error { c.closed = true; return nil }
+
+// TestCloseThroughReadOnly: a read-only storage's connection is closed
+// like any other's.
+func TestCloseThroughReadOnly(t *testing.T) {
+	c := &closing{}
+	if err := storage.Close(storage.ReadOnly(c)); err != nil || !c.closed {
+		t.Fatalf("closed: %v, %v", c.closed, err)
+	}
+}

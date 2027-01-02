@@ -88,7 +88,7 @@ func (j Job) Run(ctx context.Context) error {
 	}
 	var errs []error
 	for _, r := range due {
-		if err := j.advance(ctx, r); err != nil {
+		if err := j.advance(ctx, &r); err != nil {
 			// The record id is the server's opaque name, not a secret.
 			j.Log.WarnContext(ctx, j.Name+": recording", "record", r.RecordID, "state", r.State, "attempt", r.Attempts, "err", err)
 			errs = append(errs, j.retry(ctx, r))
@@ -99,7 +99,7 @@ func (j Job) Run(ctx context.Context) error {
 
 // advance takes one recording a step: saved into Files, then removed
 // from the server.
-func (j Job) advance(ctx context.Context, r store.PlugnmeetRecording) error {
+func (j Job) advance(ctx context.Context, r *store.PlugnmeetRecording) error {
 	key := struct{ c, r string }{r.ConnectionID, r.RecordID}
 	if r.State == "waiting" {
 		body, size, err := j.Source.Open(ctx, r.RecordID, r.RoomID)
@@ -117,6 +117,8 @@ func (j Job) advance(ctx context.Context, r store.PlugnmeetRecording) error {
 		}); err != nil {
 			return err
 		}
+		// As the row now is: only its removal is left to try.
+		r.State, r.Attempts = "saved", 0
 	}
 	if err := j.Source.Delete(ctx, r.RecordID, r.RoomID); err != nil {
 		return err

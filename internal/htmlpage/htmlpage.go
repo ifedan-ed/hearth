@@ -4,7 +4,8 @@
 //
 // The page is served from Hearth's address with Policy, whose sandbox
 // directive gives the document an opaque origin of its own wherever it is
-// opened (in the chat's or Files' frame, or alone in a tab): it cannot
+// opened (in the chat's or Files' frame; alone in a tab it is framed too,
+// Alone): it cannot
 // read Hearth's cookies or storage, its requests carry no sign-in, and
 // connect-src, img-src and the rest allow nothing outside the page, so
 // nothing it was shown can leave it (a page written from someone's mail
@@ -21,6 +22,7 @@ package htmlpage
 
 import (
 	"fmt"
+	entities "html"
 	"path"
 	"regexp"
 	"strings"
@@ -41,6 +43,21 @@ var Headers = map[string]string{
 	"Content-Type":            "text/html; charset=utf-8",
 	// Camera, microphone, places and the rest are off inside it.
 	"Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), payment=(), usb=()",
+}
+
+// AlonePolicy is the policy of Alone's document: Hearth's own, which runs
+// nothing and frames only Hearth's addresses.
+const AlonePolicy = "default-src 'none'; frame-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+// Alone is a document that shows the page served at src over the whole
+// tab, in the frame PageFrame shows it in. A page that is the tab's own
+// document could send the tab to another address, what it holds in that
+// address: no policy stops a document leaving itself, but its frame's
+// (frame-src) does.
+func Alone(title, src string) string {
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>` +
+		entities.EscapeString(title) + `</title><style>html,body{margin:0;height:100%}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style></head><body><iframe src="` +
+		entities.EscapeString(src) + `" title="` + entities.EscapeString(title) + `" sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer" allow=""></iframe></body></html>`
 }
 
 // MaxSize is the largest page the Copilot makes (1 MB): a page with its

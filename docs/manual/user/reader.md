@@ -57,9 +57,14 @@ it sits under. The part you are reading is marked, and a PDF's entries
 show their page numbers. On a computer, the arrow keys move through the
 list, Left and Right close and open entries, and Enter goes there.
 
+If a page of a PDF cannot be shown, for example after the connection was
+lost, click Try again on the page. A book's chapter that cannot be fetched
+has Try again too.
+
 Links inside a book or a PDF (a contents page, a footnote, "see Chapter
 2") go to their place, and Back at the top left returns to where you
-were; Contents does the same. Links to websites and email addresses open
+were; Contents does the same, and so does a link from elsewhere in Hearth,
+such as the Copilot's, to another place in the book you have open. Links to websites and email addresses open
 in a new tab.
 
 ## Changing the text and display

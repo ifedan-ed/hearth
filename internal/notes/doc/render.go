@@ -287,9 +287,39 @@ func (w writer) block(n *Node) string {
 func image(alt, src, title string) string {
 	s := "![" + escape(alt, false) + "](" + dest(src)
 	if title != "" {
-		s += ` "` + strings.ReplaceAll(title, `"`, `\"`) + `"`
+		s += titled(title)
 	}
 	return s + ")"
+}
+
+// titled is a picture's or link's title after its address. The reader
+// keeps a title as its source has it, so only the quotes with no backslash
+// yet get one.
+func titled(title string) string {
+	var b strings.Builder
+	for i := 0; i < len(title); i++ {
+		if title[i] == '\\' && i+1 < len(title) {
+			b.WriteByte('\\')
+			i++
+		} else if title[i] == '"' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(title[i])
+	}
+	return ` "` + b.String() + `"`
+}
+
+// escapePipes is a piece of a table's cell with every "|" that would end
+// the cell escaped (one after a backslash does not, as goldmark reads it).
+func escapePipes(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '|' && (i == 0 || s[i-1] != '\\') {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 // dest writes a link or image address. The reader keeps an address as
@@ -526,8 +556,9 @@ const maxTableCols = 200
 // in the file: paragraphs and headings one after another with a line
 // break between; a list's items one a line behind a bullet, a number or
 // a box; a code block's lines as text; a quote's blocks; a table inside
-// the cell as lines of its cells. Pictures and other blocks are passed
-// on as they are.
+// the cell as lines of its cells; a picture its source and an attached
+// file a link, as the reader gives them back. Other blocks are passed on
+// as they are.
 func cellInline(blocks []*Node, depth int) []*Node {
 	var out []*Node
 	line := func(ns ...*Node) {
@@ -578,6 +609,14 @@ func cellInline(blocks []*Node, depth int) []*Node {
 				}
 				line(l...)
 			}
+		case "image", "ink", "sketch":
+			line(chip(escapePipes(writer{}.block(b)), nil))
+		case "attachment":
+			name := b.attr("name")
+			if name == "" {
+				name = b.attr("src")
+			}
+			line(&Node{Type: "text", Text: name, Marks: []Mark{{Type: "link", Attrs: map[string]any{"href": b.attr("src")}}}})
 		default:
 			line(b)
 		}
@@ -793,7 +832,7 @@ func (w writer) pieces(ns []*Node, inTable bool) []piece {
 		case "markdownInline":
 			src := n.attr("source")
 			if inTable {
-				src = strings.ReplaceAll(src, "\n", " ")
+				src = escapePipes(strings.ReplaceAll(src, "\n", " "))
 			}
 			out = append(out, piece{marks: sortMarks(n.Marks), out: src})
 			continue

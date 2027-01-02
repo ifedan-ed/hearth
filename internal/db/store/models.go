@@ -590,11 +590,12 @@ type CryptKey struct {
 }
 
 type CryptMetadatum struct {
-	EntryID   int64
-	Counter   int64
-	Envelope  []byte
-	UpdatedBy *int64
-	UpdatedAt time.Time
+	EntryID      int64
+	Counter      int64
+	Envelope     []byte
+	UpdatedBy    *int64
+	UpdatedAt    time.Time
+	SignerPublic []byte
 }
 
 type DashboardLayout struct {

@@ -84,4 +84,3 @@ func TestMailPolicy(t *testing.T) {
 		t.Fatalf("mailboxes: %v", l)
 	}
 }
-

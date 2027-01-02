@@ -93,6 +93,8 @@ button.iv-what:focus-visible::after { outline: 2px solid var(--focus); outline-o
   display: flex; align-items: flex-start; gap: 8px; max-height: calc(30 * var(--dvh)); overflow-y: auto; padding: 8px 8px 8px 16px;
   background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
 }
+/* A phone's call has its controls at the foot. */
+@media (max-width: 720px) { .iv-words { top: calc(64px + var(--safe-top)); bottom: auto; } }
 .iv-words > div { flex: 1; min-width: 0; }
 .iv-words p { margin: 4px 0; overflow-wrap: anywhere; }
 .iv-ask { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; }

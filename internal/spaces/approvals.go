@@ -458,7 +458,7 @@ func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceAp
 		var p store.SpacePage
 		if p, err = q.GetPage(ctx, store.GetPageParams{ID: ap.TargetID, SpaceID: ap.SpaceID}); err == nil {
 			if ok {
-				_, err = s.publish(ctx, q, p, &by.ID, "Approved")
+				_, err = s.publishOf(ctx, q, p, p.ModifiedBy, &by.ID, "Approved")
 			} else {
 				err = q.SetPageState(ctx, store.SetPageStateParams{ID: p.ID, SpaceID: ap.SpaceID, State: "draft"})
 			}
@@ -471,6 +471,9 @@ func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceAp
 			err = q.PublishItemApprovals(ctx, store.PublishItemApprovalsParams{
 				TargetID: ap.TargetID, ContainerID: ap.ContainerID, DraftVersion: ap.DraftVersion,
 			})
+		}
+		if err == nil && ok {
+			err = s.itemApproved(ctx, q, by, ap.ContainerID, ap.TargetID)
 		}
 	}
 	if err != nil {
@@ -487,9 +490,29 @@ func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceAp
 	return s.notes.Notify(ctx, q, *ap.RequestedBy, KindSpaces, name+verb+ap.Title, "/spaces/approvals")
 }
 
-// Cancel withdraws an approval (its requester, or the space's owners).
+// itemApproved tells a list's alerts of an item just approved: its
+// readers heard nothing before (as decideFile for a library's file).
+func (s *Service) itemApproved(ctx context.Context, q *store.Queries, by Actor, listID, id int64) error {
+	t, err := q.GetTable(ctx, listID)
+	if err != nil {
+		return err
+	}
+	row, err := q.GetRow(ctx, store.GetRowParams{ID: id, TableID: listID})
+	if err != nil {
+		return err
+	}
+	vals := map[string]any{}
+	_ = json.Unmarshal(row.Data, &vals)
+	s.alert(ctx, q, &t.ID, nil, by, "approved "+titleOf(vals, "an item")+" in "+t.Title, s.itemHearers(ctx, q, t, row, map[int64]tables.Access{}))
+	return nil
+}
+
+// Cancel withdraws an approval (its requester, or the space's owners). A
+// page is a draft again, and a list's item not submitted
+// (tables.withdrawn): saving it asks anew.
 func (s *Service) Cancel(ctx context.Context, actor Actor, id int64) error {
-	return db.InTx(ctx, s.pool, func(q *store.Queries) error {
+	var item [2]int64
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		ap, err := q.GetApproval(ctx, id)
 		if db.NotFound(err) {
 			return fault.NotFound
@@ -514,8 +537,15 @@ func (s *Service) Cancel(ctx context.Context, actor Actor, id int64) error {
 				return err
 			}
 		}
+		if ap.Target == "item" && ap.Purpose == "content" {
+			item = [2]int64{ap.ContainerID, ap.TargetID}
+		}
 		return q.SetApprovalStatus(ctx, store.SetApprovalStatusParams{ID: id, Status: "cancelled"})
 	})
+	if err == nil && item[1] != 0 {
+		s.tables.RowChanged(ctx, item[0], item[1])
+	}
+	return err
 }
 
 // SignOff is a sign-off someone asks for.
@@ -661,14 +691,19 @@ func (s *Service) ApprovalsOf(ctx context.Context, actor Actor, spaceID int64, t
 		return nil, err
 	}
 	// Match the inbox. An item request or pending file sign-off may discuss
-	// a draft hidden from a reader of the previous approved version.
+	// a draft hidden from a reader of the previous approved version; so does
+	// a request to publish a page or approve a file, whatever came of it.
 	rows, err := s.pool.Query(ctx, `SELECT id, container_id, purpose, title, message, mode, status, due_at, created_at, decided_at,
 		COALESCE((SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM users u WHERE u.id = requested_by), '')
 		FROM space_approvals a WHERE space_id = $1 AND target = $2 AND target_id = $3
-		  AND ((a.target <> 'item' AND (a.target <> 'file' OR a.purpose <> 'signoff' OR a.status <> 'pending'))
-		       OR EXISTS (SELECT 1 FROM space_approval_targets v WHERE v.approval_id = a.id
-		                  AND v.file_current AND (v.published OR v.row_author = $5 OR v.scope_id = ANY($4::bigint[]))
-		                  OFFSET 0))
+		  AND CASE
+		      WHEN a.target <> 'item' AND a.purpose <> 'signoff' THEN a.requested_by = $5
+		           OR EXISTS (SELECT 1 FROM space_approval_targets v WHERE v.approval_id = a.id AND v.scope_id = ANY($4::bigint[]) OFFSET 0)
+		      WHEN a.target = 'file' AND a.status <> 'pending' THEN true
+		      ELSE EXISTS (SELECT 1 FROM space_approval_targets v WHERE v.approval_id = a.id
+		                   AND v.file_current AND (v.published OR v.row_author = $5 OR v.scope_id = ANY($4::bigint[]))
+		                   OFFSET 0)
+		  END
 		ORDER BY id DESC LIMIT 50`, spaceID, target, id, approvalScopes(actor.ID, a.levels).EditScopes, actor.ID)
 	if err != nil {
 		return nil, err
@@ -830,8 +865,9 @@ func (s *Service) SetAlert(ctx context.Context, actor Actor, spaceID int64, al A
 // alert queues a line for everyone with an alert on a list or library
 // (not the person who made the change), and schedules the "at once"
 // ones a few seconds later, so a burst of changes is one notification.
-// Failures are logged: an alert never fails the change.
-func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID *int64, by Actor, line string, min acl.Level) {
+// hears says who may hear of it (nil: everyone who reads the list or
+// library). Failures are logged: an alert never fails the change.
+func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID *int64, by Actor, line string, hears func(userID int64) bool) {
 	rows, err := q.AlertsFor(ctx, store.AlertsForParams{ListID: listID, LibraryID: libraryID})
 	if err != nil {
 		s.log.ErrorContext(ctx, "spaces: alerts not read", "err", err)
@@ -847,7 +883,7 @@ func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID
 		}
 	}
 	for _, al := range rows {
-		if al.UserID == by.ID || (min > acl.Read && !s.libraryLevel(ctx, q, al.UserID, *libraryID, min)) {
+		if al.UserID == by.ID || (hears != nil && !hears(al.UserID)) {
 			continue
 		}
 		if err := q.QueueAlert(ctx, store.QueueAlertParams{ID: al.ID, Line: who + " " + line}); err != nil {
@@ -863,26 +899,60 @@ func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID
 	}
 }
 
-// libraryLevel is whether someone has at least a level in a library.
-func (s *Service) libraryLevel(ctx context.Context, q *store.Queries, userID, libraryID int64, min acl.Level) bool {
-	lib, err := q.LibraryByID(ctx, libraryID)
-	if err != nil {
-		return false
+// libraryHearers are the people with at least a level in a library.
+func (s *Service) libraryHearers(ctx context.Context, q *store.Queries, libraryID int64, min acl.Level) func(userID int64) bool {
+	if min <= acl.Read {
+		return nil
 	}
+	return func(userID int64) bool {
+		lib, err := q.LibraryByID(ctx, libraryID)
+		if err != nil {
+			return false
+		}
+		a, err := s.openAs(ctx, q, userID, lib.SpaceID)
+		return err == nil && a.at(lib.ScopeID) >= min
+	}
+}
+
+// itemHearers are the people who see an item as it is now: what the list
+// hides from someone (others' items, an item with its own permissions, a
+// change waiting for approval) its alerts do not tell them either. Each
+// person's access is kept in known, so a paste of many items asks once.
+func (s *Service) itemHearers(ctx context.Context, q *store.Queries, t store.TblTable, row store.TblRow, known map[int64]tables.Access) func(userID int64) bool {
+	return func(userID int64) bool {
+		ta, ok := known[userID]
+		if !ok {
+			if a, err := s.openAs(ctx, q, userID, *t.SpaceID); err == nil {
+				ta = s.tableAccess(a, t)
+			}
+			known[userID] = ta
+		}
+		return tables.CurrentReadable(t, ta, row)
+	}
+}
+
+// openAs opens a space as someone other than the person acting.
+func (s *Service) openAs(ctx context.Context, q *store.Queries, userID, spaceID int64) (access, error) {
 	u, err := q.GetUser(ctx, userID)
 	if err != nil {
-		return false
+		return access{}, err
 	}
-	a, err := s.open(ctx, q, Actor{ID: userID, Guest: u.Kind == "guest"}, lib.SpaceID)
-	return err == nil && a.at(lib.ScopeID) >= min
+	return s.open(ctx, q, Actor{ID: userID, Guest: u.Kind == "guest"}, spaceID)
 }
 
 // sendAlert sends one alert's queued lines as one notification, if its
 // owner can still read the list or library.
-func (s *Service) sendAlert(ctx context.Context, al store.SpaceAlert) error {
+func (s *Service) sendAlert(ctx context.Context, id int64) error {
 	var after func()
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		if err := q.ClearAlert(ctx, al.ID); err != nil || len(al.Pending) == 0 {
+		al, err := q.LockAlert(ctx, id)
+		if db.NotFound(err) {
+			return nil
+		}
+		if err != nil || len(al.Pending) == 0 {
+			return err
+		}
+		if err := q.ClearAlert(ctx, id); err != nil {
 			return err
 		}
 		var spaceID int64
@@ -907,11 +977,7 @@ func (s *Service) sendAlert(ctx context.Context, al store.SpaceAlert) error {
 			spaceID, scope, title = row.SpaceID, row.ScopeID, row.Title
 			link = "/spaces/" + space.Slug + "/libraries/" + strconv.FormatInt(row.ID, 10)
 		}
-		u, err := q.GetUser(ctx, al.UserID)
-		if err != nil {
-			return err
-		}
-		a, err := s.open(ctx, q, Actor{ID: al.UserID, Guest: u.Kind == "guest"}, spaceID)
+		a, err := s.openAs(ctx, q, al.UserID, spaceID)
 		if err != nil || a.at(scope) < acl.Read {
 			return nil // no longer theirs to read
 		}
@@ -939,27 +1005,20 @@ func (s *Service) registerJobs() {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return jobs.Permanent(err)
 		}
-		al, err := store.New(s.pool).GetAlert(ctx, p.ID)
-		if db.NotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		return s.sendAlert(ctx, al)
+		return s.sendAlert(ctx, p.ID)
 	}})
 	// The daily summaries.
 	s.jobs.Register(jobs.Kind{Name: "spaces.alerts_daily", Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		rows, err := store.New(s.pool).DueDigests(ctx)
+		ids, err := store.New(s.pool).DueDigests(ctx)
 		if err != nil {
 			return err
 		}
-		for _, al := range rows {
-			if err := s.sendAlert(ctx, al); err != nil {
-				return err
-			}
+		// One that fails is tried again with the job; the others are sent.
+		var failed []error
+		for _, id := range ids {
+			failed = append(failed, s.sendAlert(ctx, id))
 		}
-		return nil
+		return errors.Join(failed...)
 	}})
 	// A reminder at an approval's due date to those who have not answered.
 	s.jobs.Register(jobs.Kind{Name: "spaces.approval_due", Handler: func(ctx context.Context, raw json.RawMessage) error {

@@ -249,9 +249,9 @@ func (s *Service) Continue(ctx context.Context, p Person, chatID, runID int64, e
 		return err
 	}
 	tn := cfg.turn(p, chat.ID)
-	tn.run, tn.prompt, tn.model = run.ID, run.PromptID, llm.ModelInfo{Name: run.Model}
+	tn.run, tn.prompt, tn.model = run.ID, run.PromptID, llm.ModelInfo{Name: cfg.goingOn(run.Model)}
 	info := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &info})
-	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: run.ID, Prompt: run.PromptID, Model: run.Model, State: "running", CreatedAt: run.CreatedAt}})
+	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: run.ID, Prompt: run.PromptID, Model: tn.model.Name, State: "running", CreatedAt: run.CreatedAt}})
 	return s.loop(ctx, tn, start, emit)
 }

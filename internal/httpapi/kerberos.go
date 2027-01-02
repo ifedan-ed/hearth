@@ -74,7 +74,7 @@ type kerberosLinkOutput struct {
 type kerberosOwnOutput struct {
 	Body struct {
 		// On: Kerberos sign-in is set up and switched on.
-		On   bool             `json:"on"`
+		On bool `json:"on"`
 		// Link is absent when the account has none.
 		Link *kerbsignin.KerberosLink `json:"link,omitempty"`
 	}

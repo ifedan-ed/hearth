@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -58,6 +59,23 @@ func open(z *zip.Reader, name string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, maxPart))
 }
 
+// errPartSize is a part that open would cut.
+var errPartSize = errors.New("a part of the document is too large to read whole")
+
+// openWhole is open for a reader that may not miss the end of a part.
+func openWhole(z *zip.Reader, name string) ([]byte, error) {
+	f, err := z.Open(name)
+	if err != nil {
+		return nil, nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxPart+1))
+	if err == nil && len(b) > maxPart {
+		return nil, errPartSize
+	}
+	return b, err
+}
+
 // rules say how an XML part becomes text: elements whose text is kept,
 // elements that end a line or a cell, and elements that stand for a tab,
 // a line break or spaces.
@@ -80,7 +98,8 @@ func set(names ...string) map[string]bool {
 }
 
 // walk applies rules to one XML part. Names are local names (no prefix):
-// the formats' namespaces do not clash in the elements read.
+// the formats' namespaces do not clash in the elements read. It ends once
+// the text is past maxText: a blank repeated is a few bytes of the part.
 func walk(data []byte, r rules) string {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = false
@@ -90,7 +109,7 @@ func walk(data []byte, r rules) string {
 	space := false // a cell's paragraph ended: a space before more text
 	for {
 		tok, err := d.Token()
-		if err != nil {
+		if err != nil || b.Len() > maxText {
 			return b.String()
 		}
 		switch t := tok.(type) {
@@ -209,8 +228,7 @@ func pptx(data []byte) (string, error) {
 			return "", err
 		}
 		fmt.Fprintf(&b, "--- Slide %d ---\n%s\n", i+1, strings.TrimSpace(walk(x, r)))
-		n := strings.Replace(strings.Replace(s, "slides/slide", "notesSlides/notesSlide", 1), "ppt/", "ppt/", 1)
-		if notes, _ := open(z, n); notes != nil {
+		if notes := slideNotes(z, s); notes != nil {
 			if t := strings.TrimSpace(walk(notes, r)); t != "" && !isSlideNumber(t) {
 				b.WriteString("Notes: " + t + "\n")
 			}
@@ -221,6 +239,24 @@ func pptx(data []byte) (string, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+// slideNotes is a slide's notes page, nil for none. PowerPoint numbers the
+// notes pages by themselves, so only the slide's relationships say which is
+// its own.
+func slideNotes(z *zip.Reader, slide string) []byte {
+	dir, name := path.Split(slide)
+	rels, _ := open(z, dir+"_rels/"+name+".rels")
+	for _, to := range relTargets(rels) {
+		if strings.Contains(to, "notesSlides/") {
+			if !strings.HasPrefix(to, "/") {
+				to = path.Join(dir, to)
+			}
+			notes, _ := open(z, strings.TrimPrefix(to, "/"))
+			return notes
+		}
+	}
+	return nil
 }
 
 // isSlideNumber: notes pages often hold only the slide's number.

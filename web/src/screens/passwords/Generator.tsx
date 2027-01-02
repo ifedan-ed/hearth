@@ -37,6 +37,7 @@ function useGenerator() {
 
 function GeneratorBody({ g }: { g: ReturnType<typeof useGenerator> }) {
   const { mode, pw, pp } = g
+  const [typed, setTyped] = useState<string | null>(null)
   return (
     <div className="pw-gen">
       <div className="segmented" role="tablist" aria-label="Kind">
@@ -54,8 +55,20 @@ function GeneratorBody({ g }: { g: ReturnType<typeof useGenerator> }) {
           <label className="pw-range">
             <span>Length</span>
             <input type="range" min={LIMITS.minLength} max={64} value={Math.min(64, pw.length)} onChange={(e) => g.setPw({ ...pw, length: Number(e.target.value) })} />
-            <input type="number" aria-label="Length" min={LIMITS.minLength} max={LIMITS.maxLength} value={pw.length}
-              onChange={(e) => g.setPw({ ...pw, length: Math.min(LIMITS.maxLength, Math.max(LIMITS.minLength, Number(e.target.value) || LIMITS.minLength)) })} />
+            {/* What is typed stands until it is a length: "2" on the way to
+                "20" is not one. */}
+            <input type="number" aria-label="Length" min={LIMITS.minLength} max={LIMITS.maxLength} value={typed ?? pw.length}
+              onChange={(e) => {
+                const length = Number(e.target.value)
+                setTyped(e.target.value)
+                if (Number.isInteger(length) && length >= LIMITS.minLength && length <= LIMITS.maxLength) g.setPw({ ...pw, length })
+              }}
+              onBlur={() => {
+                const length = Math.min(LIMITS.maxLength, Math.max(LIMITS.minLength, Math.round(Number(typed)) || pw.length))
+                setTyped(null)
+                // Only when it changes: new options make a new password.
+                if (length !== pw.length) g.setPw({ ...pw, length })
+              }} />
           </label>
           <div className="pw-gen-checks">
             {([['upper', 'A-Z'], ['lower', 'a-z'], ['digits', '0-9'], ['special', '!@#$%^&*']] as const).map(([k, label]) => (

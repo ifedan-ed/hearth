@@ -41,11 +41,10 @@ var (
 func emailChangeKey(uid int64) string { return "auth:email-change:" + strconv.FormatInt(uid, 10) }
 
 // emailChangeSent holds back a second mail to the same address from the
-// same session. Another address is another key: a mistyped address
-// corrected at once still gets its code.
-func emailChangeSent(sessID, address string) string {
-	return "auth:email-change-sent:" + sessID + ":" + hashCode(strings.ToLower(address))
-}
+// same session. It keeps the address mailed last (its hash), whose code is
+// the one that counts: a mistyped address corrected at once still gets its
+// code, and so does the first one asked for again after it.
+func emailChangeSent(sessID string) string { return "auth:email-change-sent:" + sessID }
 
 // mailedCode is a new six-digit code, as every mailed code is.
 func mailedCode() (string, error) {
@@ -73,10 +72,17 @@ func (s *Service) BeginEmailChange(ctx context.Context, sess *session.Session, n
 	case s.guestMail == nil || !s.guestMail.Enabled():
 		return errGuestMailOff
 	}
-	switch err := s.kv.Do(ctx, s.kv.B().Set().Key(emailChangeSent(sess.ID, next)).Value("1").Nx().Px(mailCodeResend).Build()).Error(); {
-	case valkey.IsValkeyNil(err):
-		return nil // one went moments ago
-	case err != nil:
+	sent, to := emailChangeSent(sess.ID), hashCode(strings.ToLower(next))
+	err = s.kv.Do(ctx, s.kv.B().Set().Key(sent).Value(to).Nx().Px(mailCodeResend).Build()).Error()
+	if valkey.IsValkeyNil(err) {
+		last, lerr := s.kv.Do(ctx, s.kv.B().Get().Key(sent).Build()).ToString()
+		if lerr == nil && last == to {
+			return nil // one went moments ago
+		}
+		// To another address, or its wait just ended.
+		err = s.kv.Do(ctx, s.kv.B().Set().Key(sent).Value(to).Px(mailCodeResend).Build()).Error()
+	}
+	if err != nil {
 		return err
 	}
 	code, err := mailedCode()
@@ -98,6 +104,7 @@ func (s *Service) BeginEmailChange(ctx context.Context, sess *session.Session, n
 	msg := hmail.AddressCode(next, code, row.Username, mailCodeTTL, s.origin)
 	if err := s.guestMail.Send(ctx, msg); err != nil {
 		s.log.ErrorContext(ctx, "address code not sent", "user", row.ID, "err", err)
+		s.forget(ctx, sent)
 		return fault.New(502, "mail_failed", "The mail could not be sent")
 	}
 	return nil

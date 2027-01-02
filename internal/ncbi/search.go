@@ -90,10 +90,11 @@ func (c *Client) Search(ctx context.Context, q Query) (Hits, error) {
 		v.Set("mindate", strconv.Itoa(from))
 		v.Set("maxdate", strconv.Itoa(to))
 	}
-	body, err := c.get(ctx, c.eutils("PubMed", "esearch", v, searchFor))
-	if err != nil {
-		return Hits{}, err
-	}
+	return read(ctx, c, c.eutils("PubMed", "esearch", v, searchFor), parseHits)
+}
+
+// parseHits reads a search's answer.
+func parseHits(body []byte) (Hits, error) {
 	var out struct {
 		Result struct {
 			Count            string   `json:"count"`
@@ -141,11 +142,7 @@ func (c *Client) Summaries(ctx context.Context, pmids []string) ([]Summary, erro
 	for start := 0; start < len(pmids); start += 200 {
 		chunk := pmids[start:min(start+200, len(pmids))]
 		v := url.Values{"db": {"pubmed"}, "id": {strings.Join(chunk, ",")}, "retmode": {"json"}}
-		body, err := c.get(ctx, c.eutils("PubMed", "esummary", v, recordFor))
-		if err != nil {
-			return nil, err
-		}
-		got, err := parseSummaries(body)
+		got, err := read(ctx, c, c.eutils("PubMed", "esummary", v, recordFor), parseSummaries)
 		if err != nil {
 			return nil, err
 		}

@@ -206,6 +206,28 @@ func TestTalkThreads(t *testing.T) {
 	}
 }
 
+// TestTalkThreadEdits: a thread opened by itself has the new words of its
+// root and of its replies.
+func TestTalkThreadEdits(t *testing.T) {
+	e := talkEnv(t)
+	a, b := newTalker(t, e, "alice"), newTalker(t, e, "bob")
+	room := createStandard(t, a, "group", "Rota", b.p.User)
+	root := a.say(t, room, "Monday?")
+	reply := seqOf(must(t, b.post(room, plainBody(room, b.p.User, 1, root, text("Tuesday"))), 200))
+	must(t, a.post(room, plainBody(room, a.p.User, 2, root, text("Thursday?"))), 200)
+	must(t, b.post(room, plainBody(room, b.p.User, 2, reply, text("Friday"))), 200)
+	got := map[int64]string{}
+	for _, m := range must(t, b.do("GET", fmt.Sprintf("/api/v1/talk/rooms/%d/threads/%d", room, root), nil), 200).body["messages"].([]any) {
+		pl, ok := talk.ParsePlain(decode64(t, m.(map[string]any)["body"].(string)))
+		if ok && pl.Head.Kind == talk.KindEdit {
+			got[pl.Head.Ref] = talk.ReadBody(pl.Payload).Text
+		}
+	}
+	if len(got) != 2 || got[root] != "Thursday?" || got[reply] != "Friday" {
+		t.Errorf("the thread's edits: %v", got)
+	}
+}
+
 // TestTalkScheduled: a message sent later is kept sealed, is the
 // sender's alone to list, change, send now or delete, and arrives at its
 // time from the jobs process, also across a restart; keys that moved on

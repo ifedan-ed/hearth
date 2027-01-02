@@ -35,6 +35,15 @@ export function RowMenu({ at, actions, close }: { at: { x: number; y: number }; 
   const [pos, setPos] = useState(at)
   // Mounted means open: a phone's back gesture closes it.
   useBackCloses(true, close)
+  // The focus goes back where it was before the menu took it, unless what
+  // was picked has moved it: else the arrows no longer move in the list.
+  // Never to a field, which would open a phone's keyboard.
+  useLayoutEffect(() => {
+    const menu = ref.current, from = document.activeElement as HTMLElement | null
+    return () => {
+      if (menu?.contains(document.activeElement) && !from?.matches('input, textarea, [contenteditable]')) from?.focus({ preventScroll: true })
+    }
+  }, [])
   useLayoutEffect(() => {
     const r = ref.current?.getBoundingClientRect()
     if (!r) return

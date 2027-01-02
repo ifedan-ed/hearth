@@ -26,6 +26,7 @@
 // picture in it, the field then read-only) is no step, and a press on it
 // says "This box is already signed" (the server refuses it the same way).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ApiError } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
@@ -71,7 +72,7 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
   const [boxes, setBoxes] = useState<Record<string, Box>>({})
   const [placed, setPlaced] = useState<Record<string, Placed>>({})
-  const [at, setAt] = useState(0)
+  const [step, setAt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [choosing, setChoosing] = useState<Step | null>(null)
@@ -85,7 +86,9 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
   const [added, setAdded] = useState<Step[]>([])
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
   const all = useMemo(() => manual ? [] : [...order(needs), ...added].filter((s) => !skipped.has(s.key)), [needs, added, skipped, manual])
-  const cur = all[Math.min(at, all.length - 1)]
+  // The last one, when steps after it are gone (a place skipped).
+  const at = Math.max(0, Math.min(step, all.length - 1))
+  const cur = all[at]
   const boxOf = (s: Step): Box => boxes[s.key] ?? (s.box as Box)
   const text = summary(needs.counts)
   const bottom = useKeyboardGap()
@@ -359,6 +362,7 @@ function PictureChoice({ role, onPick }: { role: 'signature' | 'initials'; onPic
   const pick = async (id: number) => {
     try {
       const r = await fetch(markURL(id), { credentials: 'include' })
+      if (!r.ok) throw new ApiError(r.status, 'error', '')
       const blob = await r.blob()
       await onPick(base64Of(await dataURL(blob)), URL.createObjectURL(blob))
     } catch (e) {
@@ -367,14 +371,20 @@ function PictureChoice({ role, onPick }: { role: 'signature' | 'initials'; onPic
   }
   if (!marks.data && !marks.error) return <Loading />
   if (drawing || !mine.length) {
-    return <Maker initials={role === 'initials'} onMade={async (m) => {
-      try {
-        await sapi.addMark(role, m.source, base64Of(m.png))
-        await onPick(base64Of(m.png), m.png)
-      } catch (e) {
-        setError(e)
-      }
-    }} />
+    return (
+      <div className="stack">
+        <ErrorText error={error ?? marks.error} />
+        <Maker initials={role === 'initials'} onMade={async (m) => {
+          setError(null)
+          try {
+            await sapi.addMark(role, m.source, base64Of(m.png))
+            await onPick(base64Of(m.png), m.png)
+          } catch (e) {
+            setError(e)
+          }
+        }} />
+      </div>
+    )
   }
   return (
     <div className="stack">

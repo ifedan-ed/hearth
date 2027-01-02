@@ -343,3 +343,48 @@ func TestRemoteHoldsHaveTheirOwnCeiling(t *testing.T) {
 	}
 	close(release)
 }
+
+// TestLongHoldLeavesRoom: requests for a place that another hold has for
+// long (a copy from a slow server) do not keep the room of everybody
+// else's, and get the place once it is free.
+func TestLongHoldLeavesRoom(t *testing.T) {
+	testenv.Postgres(t)
+	pool, err := db.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s := section.New(pool, 1, 1, slog.Default())
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	slow := excl("slow")
+	slow.Remote = true
+	inside, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = s.Do(ctx, slow, func(*section.Hold) error { close(inside); <-release; return nil })
+	}()
+	<-inside
+	waited := make(chan error, 3)
+	for i := range 3 {
+		go func() {
+			waited <- s.Do(ctx, excl("slow/"+strconv.Itoa(i)), func(*section.Hold) error { return nil })
+		}()
+	}
+	time.Sleep(200 * time.Millisecond) // the one room there is, is taken
+	c, done := context.WithTimeout(ctx, 20*time.Second)
+	defer done()
+	if err := s.Do(c, excl("elsewhere"), func(*section.Hold) error { return nil }); err != nil {
+		t.Errorf("a hold of another place found no room: %v", err)
+	}
+	select {
+	case err := <-waited:
+		t.Errorf("a place below one that is held was had: %v", err)
+	default:
+	}
+	close(release)
+	for range 3 {
+		if err := <-waited; err != nil {
+			t.Error(err)
+		}
+	}
+}

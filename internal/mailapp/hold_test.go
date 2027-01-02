@@ -15,7 +15,16 @@ func TestDestroysMail(t *testing.T) {
 		`{"methodCalls":[["Email/get",{}, "0"],["Email/set",{"destroy":[ "m2" ]},"1"]]}`:                       true,
 		`{"methodCalls":[["EmailSubmission/set",{"create":{},"onSuccessDestroyEmail":["#s"]},"0"]]}`:           true,
 		`{"methodCalls":[["Email/copy",{"create":{},"onSuccessDestroyOriginal":true},"0"]]}`:                   true,
-		`not json destroy`: false,
+		// A key in another letter case, alone or beside the usual one.
+		`{"methodCalls":[["Email/set",{"Destroy":["m1"]},"0"]]}`:                         true,
+		`{"methodCalls":[["Email/set",{"destroy":["m1"],"Destroy":null},"0"]]}`:          true,
+		`{"methodCalls":[["Email/set",{"destroy":["m1"],"destroy":null},"0"]]}`:          true,
+		`{"methodCalls":[["Email/set",{"destroy":["m1"]},"0"]],"MethodCalls":[]}`:        true,
+		`{"methodCalls":[["Email/set",{"destroy":null,"Destroy":[ ],"update":{}},"0"]]}`: false,
+		// Not readable here, so not known to be harmless.
+		`not json destroy`: true,
+		`{"methodCalls":[["Email/set",{"destroy":["m1"],"onDestroyRemoveEmails":"x"},"0"]]}`:      true,
+		`{"methodCalls":[["Mailbox/get",{}, "0"],["Email/set",{"onSuccessDestroyEmail":5},"1"]]}`: true,
 	} {
 		if got := destroysMail([]byte(req)); got != want {
 			t.Errorf("%s: %v", req, got)

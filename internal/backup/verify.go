@@ -204,12 +204,9 @@ func (s *Service) test(ctx context.Context, p place, subset string, rep *TestRep
 			}
 			sum := v.(dbcopy.Summary)
 			if m.Database != nil {
-				counts, err := dbcopy.Count(ctx, pool)
-				if err != nil {
-					res.Detail = err.Error()
-					break
-				}
-				if diff := dbcopy.CompareRows(m.Database.Rows(), counts); len(diff) > 0 {
+				// The rows as loaded: later migrations have run since, and
+				// may have dropped a table or removed rows.
+				if diff := dbcopy.CompareRows(m.Database.Rows(), sum.Rows()); len(diff) > 0 {
 					res.Detail = strings.Join(diff, "; ")
 					break
 				}
@@ -269,10 +266,20 @@ func (s *Service) test(ctx context.Context, p place, subset string, rep *TestRep
 // database knows (with their content hash) and compares each.
 func (s *Service) sampleFiles(ctx context.Context, repo restic.Repo, rec RunPart, pool *pgxpool.Pool, scratch string, rep *TestReport) error {
 	rows, err := pool.Query(ctx, `
-		SELECT storage_key, path, content_hash, size FROM fs_entries
+		SELECT id, storage_key, path, content_hash, size FROM fs_entries
 		WHERE NOT is_dir AND content_hash IS NOT NULL
 		  AND (storage_key LIKE 'home:%' OR storage_key LIKE 'tf:%' OR storage_key LIKE 'lib:%')
 		ORDER BY random() LIMIT $1`, sampleFiles)
+	if err != nil {
+		return err
+	}
+	type sample struct {
+		ID          int64
+		Key, Path   string
+		ContentHash []byte
+		Size        int64
+	}
+	sampled, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sample])
 	if err != nil {
 		return err
 	}
@@ -283,26 +290,25 @@ func (s *Service) sampleFiles(ctx context.Context, repo restic.Repo, rec RunPart
 	var list []want
 	var includes []string
 	var total int64
-	for rows.Next() {
-		var key, p string
-		var h []byte
-		var size int64
-		if err := rows.Scan(&key, &p, &h, &size); err != nil {
-			rows.Close()
-			return err
-		}
-		prefix, ok := files.StoragePrefix(key)
-		if !ok || total+size > sampleBytes {
+	for _, f := range sampled {
+		prefix, ok := files.StoragePrefix(f.Key)
+		if !ok || total+f.Size > sampleBytes {
 			continue
 		}
-		total += size
-		rel := path.Join(prefix, p)
-		list = append(list, want{rel: rel, hash: h})
+		// The files are read after the database, so one changed, moved or
+		// deleted in between is not in the store as the database has it.
+		var same bool
+		if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fs_entries WHERE id = $1 AND storage_key = $2 AND path = $3 AND content_hash = $4)`,
+			f.ID, f.Key, f.Path, f.ContentHash).Scan(&same); err != nil {
+			return err
+		}
+		if !same {
+			continue
+		}
+		total += f.Size
+		rel := path.Join(prefix, f.Path)
+		list = append(list, want{rel: rel, hash: f.ContentHash})
 		includes = append(includes, path.Join(rec.Dir, rel))
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
 	}
 	if len(list) == 0 {
 		return nil
@@ -345,6 +351,54 @@ func (s *Service) sampleFiles(ctx context.Context, repo restic.Repo, rec RunPart
 	return nil
 }
 
+// testMark is the comment on the schema of BACKUP_TEST_DATABASE_URL's
+// database while a copy is in it: it tells what a killed test left there
+// from tables that are somebody's.
+const testMark = "Hearth restore test"
+
+// emptyTestDatabase makes pool's database ready for a copy. One that holds
+// tables of its own is refused and left as it is.
+func emptyTestDatabase(ctx context.Context, pool *pgxpool.Pool) error {
+	var used, ours bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_class WHERE relnamespace = n.oid AND relkind IN ('r', 'p', 'm', 'f')),
+			coalesce(obj_description(n.oid, 'pg_namespace'), '') = $1
+		FROM pg_namespace n WHERE n.nspname = 'public'`, testMark).Scan(&used, &ours); err != nil {
+		return err
+	}
+	if used && !ours {
+		return errors.New("the database of BACKUP_TEST_DATABASE_URL is not empty")
+	}
+	if used {
+		if err := dropTestTables(ctx, pool); err != nil {
+			return err
+		}
+	}
+	_, err := pool.Exec(ctx, "COMMENT ON SCHEMA public IS '"+testMark+"'")
+	return err
+}
+
+func dropTestTables(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+	return err
+}
+
+// dropOldCopies drops the copies that killed tests and restores left beside
+// the server's own database. One that is in use (another Hearth's on the
+// same Postgres) stays.
+func (s *Service) dropOldCopies(ctx context.Context, admin *pgx.Conn) error {
+	rows, err := admin.Query(ctx, `SELECT datname::text FROM pg_database WHERE datname LIKE 'hearth\_restore\_test\_%'`)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for _, n := range names {
+		if _, err := admin.Exec(ctx, "DROP DATABASE "+pgx.Identifier{n}.Sanitize()); err != nil {
+			s.d.Log.WarnContext(ctx, "backup: an old test database stays", "database", n, "err", err)
+		}
+	}
+	return err
+}
+
 // throwawayDatabase gives an empty database for the test and what removes
 // it after: BACKUP_TEST_DATABASE_URL's (its tables dropped after), or one
 // made beside the server's own.
@@ -354,9 +408,13 @@ func (s *Service) throwawayDatabase(ctx context.Context) (*pgxpool.Pool, func(),
 		if err != nil {
 			return nil, nil, err
 		}
+		if err := emptyTestDatabase(ctx, pool); err != nil {
+			pool.Close()
+			return nil, nil, err
+		}
 		return pool, func() {
 			c := context.WithoutCancel(ctx)
-			if _, err := pool.Exec(c, "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
+			if err := dropTestTables(c, pool); err != nil {
 				s.d.Log.ErrorContext(c, "backup: emptying the test database failed", "err", err)
 			}
 			pool.Close()
@@ -364,6 +422,10 @@ func (s *Service) throwawayDatabase(ctx context.Context) (*pgxpool.Pool, func(),
 	}
 	admin, err := pgx.Connect(ctx, s.d.DatabaseURL)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.dropOldCopies(ctx, admin); err != nil {
+		admin.Close(ctx)
 		return nil, nil, err
 	}
 	var b [6]byte
@@ -394,8 +456,8 @@ func (s *Service) throwawayDatabase(ctx context.Context) (*pgxpool.Pool, func(),
 	return pool, func() { pool.Close(); drop() }, nil
 }
 
-// removeAll removes a stage folder; a failure is only logged by the
-// caller's next sweep (the folder is inside BACKUP_WORK_DIR).
+// removeAll removes a stage folder; what stays of one, the next stageDir
+// removes.
 func removeAll(dir string) {
 	if dir != "" && dir != "/" {
 		_ = os.RemoveAll(dir)

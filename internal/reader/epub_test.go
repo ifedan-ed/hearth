@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 // makeEPUB zips files into a book. A file named "!stored-big" is written
@@ -164,6 +165,110 @@ func TestSanitiseChapter(t *testing.T) {
 	}
 	if _, _, err := b.Resource("META-INF/container.xml"); err == nil {
 		t.Fatal("a file outside the manifest was served")
+	}
+}
+
+// A chapter is read to its end whatever its markup: a bare "<", dashes in
+// a comment, tags left open, closed twice or whole (<title/>) end nothing
+// early, and nothing that acts comes through by them.
+func TestUntidyChapters(t *testing.T) {
+	for name, c := range map[string]struct{ in, want string }{
+		"a bare <":            {`<body><p>if a < b then</p><p>last</p></body>`, `<p>if a &lt; b then</p><p>last</p>`},
+		"dashes in a comment": {`<body><p>one</p><!-- a -- b --><p>last</p></body>`, `<p>one</p><p>last</p>`},
+		"closed twice":        {`<body><p>one</p></p></div><p>last</p></body>`, `<p>one</p><p>last</p>`},
+		"left open":           {`<body><div><i>one</div><p>last</p></body>`, `<div><i>one</i></div><p>last</p>`},
+		"whole title, script": {`<html><head><title/><script src="x.js"/></head><body><p>last</p></body></html>`, `<p>last</p>`},
+		"empty, not closed":   {`<html><head><meta charset="utf-8"><link href="x.css"></head><body><p>a<br>b</br><input>c</p></body></html>`, `<p>a<br>bc</p>`},
+		"script left raw":     {`<body><script>if (a<b) x("<p>no</p>")</script><p>last</p></body>`, `<p>last</p>`},
+		"an anchor, CDATA":    {`<body><a id="n1"/><p><![CDATA[x < y]]></p></body>`, `<a id="r-n1"></a><p>x &lt; y</p>`},
+		"no body":             {`<p>one</p></p><p>last</p>`, `<p>one</p><p>last</p>`},
+	} {
+		got, err := book3(t, c.in).Chapter(0, func(string) string { return "" })
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q (%v), want %q", name, got, err, c.want)
+		}
+	}
+}
+
+// A chapter that is not in UTF-8 is read in the charset it declares, and
+// bytes that are no text at all give nothing.
+func TestChapterCharsets(t *testing.T) {
+	page := func(head, text string) string {
+		return head + "<html><body><p>" + text + "</p><p>end</p></body></html>"
+	}
+	wide := "\xff\xfe"
+	for _, c := range utf16.Encode([]rune(page(`<?xml version="1.0" encoding="utf-16"?>`, "Café “Ω”"))) {
+		wide += string([]byte{byte(c), byte(c >> 8)})
+	}
+	for name, c := range map[string]struct{ in, want string }{
+		"windows-1252":  {page(`<?xml version="1.0" encoding="windows-1252"?>`, "Caf\xe9 \x93now\x94"), "<p>Café “now”</p><p>end</p>"},
+		"iso-8859-2":    {page(`<?xml version='1.0' encoding='ISO-8859-2'?>`, "\xb1"), "<p>ą</p><p>end</p>"},
+		"by its meta":   {`<html><head><meta charset="windows-1251"/></head><body><p>` + "\xcc\xe8\xf0" + `</p></body></html>`, "<p>Мир</p>"},
+		"utf-16":        {wide, "<p>Café “Ω”</p><p>end</p>"},
+		"a wrong byte":  {page(`<?xml version="1.0" encoding="utf-8"?>`, "a\xffb"), "<p>a\uFFFDb</p><p>end</p>"},
+		"not text":      {"\x8f\x00\x9c<p>\xe1\x00", ""},
+		"utf-8, though": {page(`<?xml version="1.0" encoding="iso-8859-1"?>`, "é"), "<p>é</p><p>end</p>"},
+	} {
+		got, err := book3(t, c.in).Chapter(0, func(string) string { return "" })
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q (%v), want %q", name, got, err, c.want)
+		}
+	}
+}
+
+// A contents line may carry its number or its words in a <span> inside the
+// link.
+func TestContentsWithSpans(t *testing.T) {
+	files := map[string]string{
+		"META-INF/container.xml": containerXML,
+		"OEBPS/content.opf": `<package><manifest><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
+<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="a"/><itemref idref="b"/></spine></package>`,
+		"OEBPS/nav.xhtml": `<html><body><nav epub:type="toc"><ol><li><a href="a.xhtml"><span>1</span> Introduction</a></li>
+<li><span>Part <span>two</span></span><ol><li><a href="b.xhtml#x"><span><span>2</span> Method</span></a></li></ol></li></ol></nav></body></html>`,
+		"OEBPS/a.xhtml": `<html><body><p>a</p></body></html>`,
+		"OEBPS/b.xhtml": `<html><body><p>b</p></body></html>`,
+	}
+	data := makeEPUB(t, files)
+	b, err := Open(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.TOC) != 2 || b.TOC[0].Title != "1 Introduction" || b.TOC[1].Title != "2 Method" || b.TOC[1].Chapter != 1 || b.TOC[1].Fragment != "r-x" {
+		t.Fatalf("contents %+v", b.TOC)
+	}
+	if b.Chapters[0].Title != "1 Introduction" || b.Chapters[1].Title != "2 Method" {
+		t.Errorf("chapters %+v", b.Chapters)
+	}
+}
+
+// Contents nested deeper than any book's keep every entry, those below the
+// last level kept at that level.
+func TestContentsLevels(t *testing.T) {
+	const nested = 300
+	data := makeEPUB(t, map[string]string{
+		"META-INF/container.xml": containerXML,
+		"OEBPS/content.opf": `<package><manifest><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
+<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>`,
+		"OEBPS/nav.xhtml": `<html><body><nav epub:type="toc">` + strings.Repeat(`<ol><li><a href="a.xhtml">In</a>`, nested) +
+			strings.Repeat(`</li></ol>`, nested-1) + `</li><li><a href="a.xhtml">Last</a></li></ol></nav></body></html>`,
+		"OEBPS/a.xhtml": `<html><body><p>a</p></body></html>`,
+	})
+	b, err := Open(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, deepest := 0, 0
+	var walk func([]TOCEntry, int)
+	walk = func(es []TOCEntry, depth int) {
+		for _, e := range es {
+			entries, deepest = entries+1, max(deepest, depth)
+			walk(e.Children, depth+1)
+		}
+	}
+	walk(b.TOC, 0)
+	if entries != nested+1 || deepest != tocLevels || len(b.TOC) != 2 || b.TOC[1].Title != "Last" {
+		t.Fatalf("%d entries, the deepest at %d; at the top %d", entries, deepest, len(b.TOC))
 	}
 }
 

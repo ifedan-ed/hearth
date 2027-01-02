@@ -173,6 +173,9 @@ func (r *Runner) Propose(ctx context.Context, p Pending) (Proposal, *Outcome, er
 	start := time.Now()
 	prop, err := invoke(ctx, p.Tool, p.Call, p.Tool.Propose)
 	if err == nil {
+		for i := range prop.Fields {
+			prop.Fields[i].Value = storable(prop.Fields[i].Value)
+		}
 		return prop, nil, nil
 	}
 	o, result := r.failure(ctx, p.Tool, kept(p.Call, err))
@@ -187,8 +190,10 @@ func (r *Runner) Propose(ctx context.Context, p Pending) (Proposal, *Outcome, er
 // Act runs a confirmed action as the person: its proposal is made again
 // first (their rights or the calendar may have changed since they saw
 // it), then the deployment's limit is counted and the action runs. A
-// refusal at any point is a failed outcome; an error is the server
-// failing, which ends the turn rather than claim a half-done action.
+// refusal at any point is a failed outcome, and so is an action that
+// ran out of time or met a server failure while it ran: what it had done
+// by then stays done, so the model and the person are told to look before
+// it is done again. An error is the server failing before anything ran.
 //
 // A read the person confirmed (Tool.Hold) runs the same way without the
 // second proposal: its card showed its arguments, which are what runs,
@@ -214,15 +219,29 @@ func (r *Runner) Act(ctx context.Context, p Pending, lim Limiter) (Outcome, erro
 	if err != nil {
 		o, result := r.failure(ctx, p.Tool, kept(p.Call, err))
 		r.record(ctx, p.Tool, result, start, err)
-		// A read that failed changed nothing: the model is told, as for
-		// any read. An action that failed may be half done.
-		if result == resultCancelled || (result == resultError && p.Tool.Kind == Action) {
+		switch {
+		case result == resultCancelled:
 			return Outcome{}, err
+		case p.Tool.Kind == Action && (result == resultTimeout || result == resultError):
+			return halfDone(result), nil
 		}
+		// A refusal, or a read that failed and changed nothing: the model
+		// is told, as for any read.
 		return o, nil
 	}
 	r.record(ctx, p.Tool, resultDone, start, nil)
 	return r.done(ctx, p.Tool, res), nil
+}
+
+// halfDone is the outcome of a confirmed action that ended without
+// saying what it did: never "not done", which would have it done twice.
+func halfDone(result string) Outcome {
+	why := "the server failed while doing this"
+	if result == resultTimeout {
+		why = "this took too long"
+	}
+	return Outcome{State: "failed", Text: "This may be done, in whole or in part: " + why + ", and how far it got is not known. " +
+		"Look at what is there now before proposing it again, and tell the person so.", Note: why + "; it may be done in whole or in part"}
 }
 
 // limit asks the deployment's limiter. ok false: the call is not made,
@@ -250,7 +269,7 @@ func (r *Runner) limit(ctx context.Context, t *Tool, c *Call, lim Limiter) (o Ou
 // done is a successful call's outcome: the text cut to the tool's cap,
 // the view's data within MaxView.
 func (r *Runner) done(ctx context.Context, t *Tool, res Result) Outcome {
-	o := Outcome{State: "done", Text: Clip(res.Text, t.MaxResult), Note: res.Note, Link: res.Link, Pictures: res.Pictures, PagePictures: res.PagePictures}
+	o := Outcome{State: "done", Text: storable(Clip(res.Text, t.MaxResult)), Note: storable(res.Note), Link: res.Link, Pictures: res.Pictures, PagePictures: res.PagePictures}
 	if res.View != nil {
 		raw, err := json.Marshal(res.View)
 		switch {
@@ -263,6 +282,13 @@ func (r *Runner) done(ctx context.Context, t *Tool, res Result) Outcome {
 		}
 	}
 	return o
+}
+
+// storable is text as Postgres takes it: a file, a mail or a page may
+// hold broken UTF-8 or NUL characters, and one of them in a result would
+// fail the whole step when it is kept.
+func storable(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 }
 
 // kept words a refusal for what the person keeps the Copilot out of. A

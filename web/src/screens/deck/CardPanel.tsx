@@ -18,10 +18,11 @@ import { CommentText } from '../../ui/comments/CommentText'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
+import { DateInput, localTime } from './DateInput'
 import { Markdown } from '../../ui/markdown'
 import { ask, Avatar, Button, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { activityText } from './activity'
-import { checklist, dapi, dueState, textOn, toggleItem, type Activity, type Attachment, type BoardView, type Card, type Comment, type Subject } from './dapi'
+import { checklist, dapi, describe, dueState, textOn, tickItem, type Activity, type Attachment, type BoardView, type Card, type Comment, type Subject } from './dapi'
 import { FilesPicker } from './dialogs'
 import { Links } from './Links'
 import '../../ui/shared.css'
@@ -33,7 +34,8 @@ type Props = {
   tick: number
   canEdit: boolean
   onClose: () => void
-  onChange: (ids: number[], local: (v: BoardView) => BoardView, send: () => Promise<Card[] | void>) => Promise<void>
+  // onChange says whether the server took the change (its error is shown).
+  onChange: (ids: number[], local: (v: BoardView) => BoardView, send: () => Promise<Card[] | void>) => Promise<boolean>
   onMenu: (e: React.MouseEvent) => void
 }
 
@@ -47,6 +49,9 @@ const tabs = [
 export function CardPanel({ card, view, me, tick, canEdit, onClose, onChange, onMenu }: Props) {
   const [tab, setTab] = useKept('tab', 'details')
   const [editingTitle, setEditingTitle] = useState(false)
+  // Once opened the comments stay, unseen under another tab: one may be half written.
+  const commented = useRef(false)
+  if (tab === 'comments') commented.current = true
   const set = (local: (c: Card) => Card, send: () => Promise<Card>) =>
     onChange([card.id], (v) => ({ ...v, cards: v.cards.map((c) => (c.id === card.id ? local(c) : c)) }), async () => [await send()])
   const stack = view.stacks.find((s) => s.id === card.stackId)
@@ -67,7 +72,7 @@ export function CardPanel({ card, view, me, tick, canEdit, onClose, onChange, on
       actions={<IconButton icon="more" label="Card actions" onClick={onMenu} />}>
       {tab === 'details' && <Details card={card} view={view} tick={tick} canEdit={canEdit} set={set} />}
       {tab === 'attachments' && <Attachments key={card.id} card={card} tick={tick} canEdit={canEdit} set={set} />}
-      {tab === 'comments' && <Comments card={card} view={view} me={me} tick={tick} />}
+      {commented.current && <Comments card={card} view={view} me={me} tick={tick} hidden={tab !== 'comments'} />}
       {tab === 'activity' && <History card={card} tick={tick} />}
     </AppSidebar>
   )
@@ -83,24 +88,46 @@ function Row({ icon, label, children }: { icon: 'tag' | 'people' | 'calendar' | 
   )
 }
 
-type SetCard = (local: (c: Card) => Card, send: () => Promise<Card>) => Promise<void>
+// drafts are the descriptions being written, by card: another tab, or the
+// card closed, leaves them to be gone on with.
+const drafts = new Map<number, { text: string; base: string }>()
+
+type SetCard = (local: (c: Card) => Card, send: () => Promise<Card>) => Promise<boolean>
 
 function Details({ card, view, tick, canEdit, set }: { card: Card; view: BoardView; tick: number; canEdit: boolean; set: SetCard }) {
   const [labelsOpen, setLabelsOpen] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(card.description)
+  const kept = drafts.get(card.id)
+  const [editing, setEditing] = useState(!!kept)
+  const [draft, setDraft] = useState(kept?.text ?? '')
+  // base: the description the draft was written from.
+  const [base, setBase] = useState(kept?.base ?? '')
+  useEffect(() => {
+    if (editing && draft !== base) drafts.set(card.id, { text: draft, base })
+    else drafts.delete(card.id)
+  }, [card.id, editing, draft, base])
+  const [saving, setSaving] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { if (!editing) setDraft(card.description) }, [card.description, editing])
-  // While the description is being written, the back gesture closes the
-  // writing first (not the card), and asks before losing a changed draft.
-  useBackCloses(editing, () => {
-    if (draft === card.description) {
+  const edit = () => {
+    setBase(card.description)
+    setDraft(card.description)
+    setEditing(true)
+    requestAnimationFrame(() => box.current?.focus())
+  }
+  // Someone else's new text came while this one was being written: both
+  // are shown, and the person says which stays before anything is saved.
+  const theirs = !saving && card.description !== base && card.description !== draft
+  // While the description is being written, the back gesture (and Escape)
+  // closes the writing first (not the card), and asks before losing a
+  // changed draft.
+  const leave = () => {
+    if (draft === base) {
       setEditing(false)
       return true
     }
     void ask('Discard your changes to the description?', 'Discard').then((yes) => { if (yes) setEditing(false) })
     return false
-  })
+  }
+  useBackCloses(editing, leave)
 
   const labels = view.labels
   const setLabels = (ids: number[]) => set((c) => ({ ...c, labels: ids }), () => dapi.setLabels(card.id, ids))
@@ -114,8 +141,8 @@ function Details({ card, view, tick, canEdit, set }: { card: Card; view: BoardVi
   ], [view.people, view.acl])
   const assigned = (s: Subject) => card.assignees.some((a) => a.kind === s.kind && a.id === s.id)
 
-  const due = card.dueAt ? toLocalInput(card.dueAt) : ''
-  const start = card.startAt ? toLocalInput(card.startAt) : ''
+  const due = card.dueAt ? localTime(card.dueAt) : ''
+  const start = card.startAt ? localTime(card.startAt) : ''
   const state = dueState(card.dueAt, !!card.doneAt)
   const startId = useId()
   const dueId = useId()
@@ -138,9 +165,18 @@ function Details({ card, view, tick, canEdit, set }: { card: Card; view: BoardVi
       () => dapi.updateCard(card.id, which === 'start' ? { startAt: iso } : { dueAt: iso }))
   }
   const list = checklist(card.description)
-  const saveDescription = () => {
+  // The editor closes once the server has the text: a save that fails
+  // leaves what was written in it.
+  const saveDescription = async () => {
+    if (saving || theirs) return
+    if (draft !== card.description) {
+      setSaving(true)
+      const saved = await set((c) => c, () => describe(card, (now) => (now === card.description ? draft : null)))
+      setSaving(false)
+      if (!saved) return
+    }
+    drafts.delete(card.id) // the tab may have been left meanwhile
     setEditing(false)
-    if (draft !== card.description) void set((c) => ({ ...c, description: draft }), () => dapi.updateCard(card.id, { description: draft }))
   }
   return (
     <div className="deck-details">
@@ -196,14 +232,14 @@ function Details({ card, view, tick, canEdit, set }: { card: Card; view: BoardVi
         <div className="deck-dates">
           <label className="deck-date-name" htmlFor={startId}>Start</label>
           <div className="deck-date">
-            <input id={startId} type="datetime-local" aria-label="Start date" value={start} max={due || undefined} disabled={!canEdit}
-              onChange={(e) => setDate('start', e.target.value)} />
+            <DateInput id={startId} type="datetime-local" aria-label="Start date" value={start} max={due || undefined} disabled={!canEdit}
+              onDate={(v) => setDate('start', v)} />
             {canEdit && card.startAt && <IconButton icon="x" label="Remove start date" onClick={() => setDate('start', '')} />}
           </div>
           <label className="deck-date-name" htmlFor={dueId}>Due</label>
           <div className="deck-date">
-            <input id={dueId} type="datetime-local" aria-label="Due date" value={due} min={start || undefined} disabled={!canEdit} className={state ? 'deck-due-' + state : ''}
-              onChange={(e) => setDate('due', e.target.value)} />
+            <DateInput id={dueId} type="datetime-local" aria-label="Due date" value={due} min={start || undefined} disabled={!canEdit} className={state ? 'deck-due-' + state : ''}
+              onDate={(v) => setDate('due', v)} />
             {canEdit && card.dueAt && <IconButton icon="x" label="Remove due date" onClick={() => setDate('due', '')} />}
           </div>
         </div>
@@ -223,38 +259,41 @@ function Details({ card, view, tick, canEdit, set }: { card: Card; view: BoardVi
       <div className="deck-desc-head">
         <h3>Description</h3>
         {list.total > 0 && <span className="muted">{list.done}/{list.total}</span>}
-        {canEdit && !editing && <Button kind="ghost" icon="pencil" onClick={() => { setEditing(true); requestAnimationFrame(() => box.current?.focus()) }}>Edit</Button>}
+        {canEdit && !editing && <Button kind="ghost" icon="pencil" onClick={edit}>Edit</Button>}
       </div>
       {editing ? (
         <div className="deck-desc-edit">
-          <textarea ref={box} aria-label="Description" value={draft} maxLength={100000} onChange={(e) => setDraft(e.target.value)}
+          {theirs && (
+            <div className="deck-desc-theirs" role="alert">
+              <p>Changed by someone else meanwhile</p>
+              {card.description ? <Description text={card.description} canEdit={false} onToggle={() => {}} /> : <p className="muted">No description</p>}
+              <div className="actions">
+                <Button onClick={() => setEditing(false)}>Use theirs</Button>
+                <Button onClick={() => setBase(card.description)}>Keep mine</Button>
+              </div>
+            </div>
+          )}
+          <textarea ref={box} aria-label="Description" value={draft} maxLength={100000} readOnly={saving} onChange={(e) => setDraft(e.target.value)}
             placeholder="Markdown: **bold**, lists, - [ ] checklist items" onKeyDown={(e) => {
-              if (e.key === 'Escape') { e.stopPropagation(); setDraft(card.description); setEditing(false) }
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveDescription()
+              if (e.key === 'Escape') { e.stopPropagation(); leave() }
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void saveDescription()
             }} />
           <div className="actions">
             <DictateButton target={box} />
-            <Button onClick={() => { setDraft(card.description); setEditing(false) }}>Cancel</Button>
-            <Button kind="primary" onClick={saveDescription}>Save</Button>
+            <Button onClick={() => setEditing(false)}>Cancel</Button>
+            <Button kind="primary" busy={saving} disabled={theirs} onClick={() => void saveDescription()}>Save</Button>
           </div>
         </div>
       ) : card.description ? (
         <Description text={card.description} canEdit={canEdit} onToggle={(n) => {
-          const next = toggleItem(card.description, n)
-          void set((c) => ({ ...c, description: next }), () => dapi.updateCard(card.id, { description: next }))
+          const tick = tickItem(card.description, n)
+          void set((c) => ({ ...c, description: tick(c.description) ?? c.description }), () => describe(card, tick))
         }} />
       ) : (
-        canEdit ? <button type="button" className="deck-desc-empty" onClick={() => { setEditing(true); requestAnimationFrame(() => box.current?.focus()) }}>Add a description</button> : <p className="muted">No description</p>
+        canEdit ? <button type="button" className="deck-desc-empty" onClick={edit}>Add a description</button> : <p className="muted">No description</p>
       )}
     </div>
   )
-}
-
-// toLocalInput writes a time as a datetime-local input wants it.
-function toLocalInput(iso: string): string {
-  const d = new Date(iso)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
 const reItem = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/
@@ -383,18 +422,19 @@ function Attachments({ card, tick, canEdit, set }: { card: Card; tick: number; c
           ))}
         </ul>
       )}
-      {picker && <FilesPicker open onClose={() => setPicker(false)} onPick={async (files) => { for (const f of files) await dapi.attach(card.id, f.path, f.id); await load() }} />}
+      {picker && <FilesPicker open onClose={() => setPicker(false)} onPick={async (f) => { await dapi.attach(card.id, f.path, f.id); await load() }} />}
     </div>
   )
 }
 
-function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: number; tick: number }) {
+function Comments({ card, view, me, tick, hidden }: { card: Card; view: BoardView; me: number; tick: number; hidden: boolean }) {
   const [list, setList] = useState<Comment[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [editing, setEditing] = useState(0)
   const load = async () => {
     try {
       setList(await dapi.comments(card.id))
+      setError(null)
     } catch (e) {
       setError(e)
     }
@@ -404,7 +444,7 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
   // written).
   const find = (q: string) => view.people.filter((p) => p.name.toLowerCase().includes(q) || (p.username ?? '').toLowerCase().startsWith(q)).slice(0, 6)
   return (
-    <div className="deck-comments">
+    <div className="deck-comments" hidden={hidden}>
       <CommentBox key={card.id} label="New comment" placeholder="Comment, @ to mention" find={find} onSend={async (body) => { await dapi.addComment(card.id, body); await load() }} />
       <ErrorText error={error} />
       {list === null ? <Loading /> : list.length === 0 ? <p className="muted">No comments</p> : (
@@ -440,8 +480,9 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
 
 function History({ card, tick }: { card: Card; tick: number }) {
   const [list, setList] = useState<Activity[] | null>(null)
-  useEffect(() => { void dapi.cardActivity(card.id).then(setList, () => setList([])) }, [card.id, tick, card.version])
-  if (!list) return <Loading />
+  const [error, setError] = useState<unknown>(null)
+  useEffect(() => { void dapi.cardActivity(card.id).then((a) => { setList(a); setError(null) }, setError) }, [card.id, tick, card.version])
+  if (!list) return error ? <ErrorText error={error} /> : <Loading />
   if (!list.length) return <p className="muted">No activity</p>
   return (
     <ul className="feed deck-activity">

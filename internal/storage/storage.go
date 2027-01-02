@@ -108,6 +108,16 @@ type Backend interface {
 	Capabilities() Caps
 }
 
+// LeavesOut is implemented by backends whose Remove of a folder can take
+// away more than List shows (a cloud drive's documents without bytes, a
+// bucket's keys that are no names here). Who copies a folder and then
+// removes it asks first: what the listing leaves out was not copied.
+type LeavesOut interface {
+	// LeavesOut says whether folder dir, or a folder below it, holds
+	// something its listing leaves out.
+	LeavesOut(ctx context.Context, dir string) (bool, error)
+}
+
 // CleanPath is the one check every path goes through. It accepts a
 // slash-separated path relative to the root and returns it in canonical
 // form ("a/b", no leading or trailing slash; "" for the root). It refuses

@@ -8,8 +8,11 @@ const OVERSCAN = 10
 
 export function useScrollWindow(ref: RefObject<HTMLElement | null>, count: number, rowHeight: number) {
   const [view, setView] = useState({ top: 0, height: 900 })
+  // The box may come later than the list's own screen (Talk's stands
+  // behind a loading list), or be another one.
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => setEl(ref.current))
   useLayoutEffect(() => {
-    const el = ref.current
     if (!el) return
     let frame = 0
     const measure = () => {
@@ -25,7 +28,7 @@ export function useScrollWindow(ref: RefObject<HTMLElement | null>, count: numbe
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [ref])
+  }, [el])
   const first = Math.max(0, Math.floor(view.top / rowHeight) - OVERSCAN)
   const last = Math.min(count, Math.ceil((view.top + view.height) / rowHeight) + OVERSCAN)
   const scrollTo = useCallback((i: number) => {

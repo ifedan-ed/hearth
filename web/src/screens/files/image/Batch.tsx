@@ -125,10 +125,12 @@ export function Batch({ items, onDone, onClose }: SelectionDialogProps) {
   // Progress, every second until it is done.
   useEffect(() => {
     if (!state || state.finished) return
+    // A failed look is taken again at the next second (a new object, so
+    // the effect runs).
     const t = setTimeout(() => picturesApi.batchState(state.id).then((s) => {
       setState(s)
       if (s.finished) onDone()
-    }, () => {}), 1000)
+    }, () => setState((s) => s && { ...s })), 1000)
     return () => clearTimeout(t)
   }, [state, onDone])
   const running = !!state && !state.finished

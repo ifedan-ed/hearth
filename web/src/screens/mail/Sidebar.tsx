@@ -58,7 +58,7 @@ export function Sidebar() {
   return (
     <AppNavigation label="Folders"
       top={
-        <button className="btn btn-primary nav-new mail-compose-btn" type="button" title="New message (c)" disabled={connectedAccounts().length === 0} onPointerDown={warmComposer} onClick={() => compose()}>
+        <button className="btn btn-primary nav-new mail-compose-btn" type="button" title="New message (c)" disabled={connectedAccounts().length === 0} onPointerDown={warmComposer} onClick={() => void compose()}>
           <Icon name="pencil" size={18} /><span>New message</span>
         </button>
       }

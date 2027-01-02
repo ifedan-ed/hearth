@@ -140,7 +140,11 @@ func (m module) keep(ctx context.Context, c *tool.Call, title, html string, from
 	case errors.Is(err, filestool.ErrNotDelivered):
 		where = delivered{text: "It stays in this chat (the Copilot is kept out of their files)."}
 	case err != nil:
-		return tool.Result{}, err
+		text, ok := filestool.NotSaved(err)
+		if !ok {
+			return tool.Result{}, err
+		}
+		where = delivered{text: text}
 	default:
 		view.File, view.Path = where.id, where.path
 	}

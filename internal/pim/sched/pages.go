@@ -30,6 +30,7 @@ var pageTmpl = template.Must(template.New("p").Parse(`<!doctype html>
 <button name="answer" value="decline"{{if eq .Pick "decline"}} class="primary" autofocus{{end}}>Decline</button>
 </form>{{end}}
 {{if .Events}}<p class="sub"><a class="button primary" href="{{.Webcal}}">Subscribe</a> <a class="button" href="{{.ICS}}">Download</a></p>
+{{with .Zone}}<p class="muted">Times in {{.}}</p>{{end}}
 {{range .Events}}<section class="day"><h2>{{.Day}}</h2><ul>{{range .Items}}<li><span class="time">{{.Time}}</span> <span>{{.Title}}{{if .Location}}<span class="where"> · {{.Location}}</span>{{end}}</span></li>{{end}}</ul></section>{{end}}
 {{else if .Webcal}}<p class="sub"><a class="button primary" href="{{.Webcal}}">Subscribe</a> <a class="button" href="{{.ICS}}">Download</a></p><p class="muted">Nothing in the next three months.</p>{{end}}
 </main></body></html>
@@ -46,6 +47,8 @@ type pageData struct {
 	Done                  bool
 	// Published calendars.
 	Events []dayGroup
+	// Zone names the time zone of the events' times.
+	Zone string
 	// Webcal is built here from the server's own address (html/template
 	// would otherwise refuse the webcal: scheme).
 	Webcal template.URL

@@ -436,6 +436,40 @@ func (q *Queries) ListCopilotSources(ctx context.Context, chatID int64) ([]Copil
 	return items, nil
 }
 
+const lockUserCopilot = `-- name: LockUserCopilot :one
+INSERT INTO user_copilot (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO UPDATE SET user_id = excluded.user_id
+RETURNING user_id, model, updated_at, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps, instructions, memory, memory_on, draft_replies
+`
+
+// A person's row to change, made with the defaults when they have none
+// and locked until the change is written: another change waits, rather
+// than be written over.
+func (q *Queries) LockUserCopilot(ctx context.Context, userID int64) (UserCopilot, error) {
+	row := q.db.QueryRow(ctx, lockUserCopilot, userID)
+	var i UserCopilot
+	err := row.Scan(
+		&i.UserID,
+		&i.Model,
+		&i.UpdatedAt,
+		&i.MakePictures,
+		&i.ImageModel,
+		&i.WebSearch,
+		&i.VoiceModel,
+		&i.Voice,
+		&i.UseMail,
+		&i.UseFiles,
+		&i.UseCalendar,
+		&i.UseNotes,
+		&i.Steps,
+		&i.Instructions,
+		&i.Memory,
+		&i.MemoryOn,
+		&i.DraftReplies,
+	)
+	return i, err
+}
+
 const pendingCopilotActions = `-- name: PendingCopilotActions :one
 SELECT count(*) FROM copilot_actions WHERE run_id = $1 AND state = 'pending'
 `

@@ -6,9 +6,9 @@
 import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { ask, toast } from '../../ui/ui'
-import { leave } from './members'
+import { leave, reread } from './members'
 import { roomName } from './Talk'
-import { refresh, type Room } from './store'
+import { type Room } from './store'
 
 async function done(work: () => Promise<unknown>, away: boolean, failed: string) {
   try {
@@ -45,5 +45,5 @@ export async function deleteForEveryone(room: Room, away: boolean) {
 
 async function remove(id: number, who: 'me' | 'everyone') {
   await api('DELETE', `/talk/rooms/${id}?for=${who}`)
-  await refresh()
+  await reread()
 }

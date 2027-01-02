@@ -5,7 +5,7 @@
 /* The Tables grid of the list's items (screens/tables), inside the
    space's page: a framed block the height of what is left of the window. */
 .list-table { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
-.list-table .tv { height: max(420px, calc(100 * var(--dvh) - 230px)); }
+.list-table .tv { height: max(420px, calc(100 * var(--dvh) - 260px)); }
 
 /* The item sidebar. */
 .list-props { display: flex; flex-direction: column; gap: 10px; margin: 0; }

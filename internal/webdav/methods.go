@@ -175,7 +175,9 @@ func (h *Handler) get(req *request) error {
 	if m := req.r.Header.Get("If-Match"); m != "" && !etagMatches(m, n.ETag) {
 		return files.ErrPrecondition
 	}
-	if t, err := http.ParseTime(req.r.Header.Get("If-Modified-Since")); err == nil && !n.MTime.Truncate(time.Second).After(t) {
+	// The date counts only without an etag to judge by (RFC 9110 13.1.3): a
+	// file replaced by an older one has changed.
+	if t, err := http.ParseTime(req.r.Header.Get("If-Modified-Since")); err == nil && req.r.Header.Get("If-None-Match") == "" && !n.MTime.Truncate(time.Second).After(t) {
 		req.w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
@@ -186,11 +188,6 @@ func (h *Handler) get(req *request) error {
 	}
 	if rr := req.r.Header.Get("If-Range"); partial && rr != "" && rr != etag {
 		offset, length, partial = 0, n.Size, false
-	}
-	// The organisation's audit of reads (memory only; a public link's
-	// visitor is nobody's read).
-	if req.u.ID != 0 && !req.u.Scoped() {
-		h.reads.File(req.ctx, req.u.ID, n.ID, n.Name, readaudit.Downloaded)
 	}
 	hd.Set("Content-Length", strconv.FormatInt(length, 10))
 	if partial {
@@ -207,6 +204,11 @@ func (h *Handler) get(req *request) error {
 		return err
 	}
 	defer r.Close()
+	// The organisation's audit of reads (memory only; a public link's
+	// visitor is nobody's read, and a HEAD reads nothing).
+	if req.u.ID != 0 && !req.u.Scoped() {
+		h.reads.File(req.ctx, req.u.ID, n.ID, n.Name, readaudit.Downloaded)
+	}
 	// Through a link, a download counts against its limit as the link's
 	// page counts it; one already used up ends here.
 	if err := req.visit.count(req.ctx, offset); err != nil {
@@ -354,7 +356,7 @@ func (h *Handler) mkcol(req *request, tokens []string) error {
 	// A person's own folder: the organisation's encryption policy holds
 	// (a plain folder at the top may be refused, internal/files
 	// folderpolicy.go); WebDAV cannot make an end-to-end one.
-	d, err := h.files.MkdirPerson(req.ctx, req.u, req.path, false)
+	d, err := h.files.MkdirPersonLocked(req.ctx, req.u, req.path, tokens)
 	if err != nil {
 		return h.parentMissing(req, req.path, err)
 	}
@@ -371,7 +373,7 @@ func (h *Handler) delete(req *request, tokens []string, seen string) error {
 			return fault.New(400, "bad_request", "A folder is deleted with Depth: infinity")
 		}
 	}
-	if _, err := h.files.DeleteEntry(req.ctx, req.u, req.path, files.DeleteOptions{Cond: files.Cond{IfMatch: seen}, LockTokens: tokens}); err != nil {
+	if _, err := h.files.DeleteEntry(req.ctx, req.u, req.path, files.DeleteOptions{Cond: files.Cond{IfMatch: seen}, LockTokens: tokens, KeepUnlisted: true}); err != nil {
 		return err
 	}
 	req.w.WriteHeader(http.StatusNoContent)
@@ -408,11 +410,17 @@ func (h *Handler) copyMove(req *request, tokens []string, seen string) error {
 				return files.ErrPrecondition
 			}
 			existed = true
-			if err := h.files.Delete(req.ctx, req.u, dest, tokens); err != nil {
+			if _, err := h.files.DeleteEntry(req.ctx, req.u, dest, files.DeleteOptions{LockTokens: tokens, KeepUnlisted: true}); err != nil {
 				return err
 			}
 		}
-		if _, err := h.files.Mkdir(req.ctx, req.u, dest); err != nil {
+		// A new folder is held to the encryption policy, as MKCOL's is; one
+		// in the place of what was there is not new.
+		mkdir := h.files.MkdirPersonLocked
+		if existed {
+			mkdir = h.files.MkdirLocked
+		}
+		if _, err := mkdir(req.ctx, req.u, dest, tokens); err != nil {
 			return h.parentMissing(req, dest, err)
 		}
 		return created(req, !existed)
@@ -633,6 +641,9 @@ func readLockInfo(r io.Reader) (*lockInfo, error) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			depth := len(stack) + 1
+			if badNamespace(t.Attr) {
+				return nil, errBadXML
+			}
 			if depth == 1 {
 				if t.Name.Space != nsDAV || t.Name.Local != "lockinfo" {
 					return nil, errBadXML
@@ -647,7 +658,7 @@ func readLockInfo(r io.Reader) (*lockInfo, error) {
 					Inner string `xml:",innerxml"`
 				}
 				all := append(flatten(stack), t.Attr...)
-				if err := d.DecodeElement(&inner, &t); err != nil {
+				if err := d.DecodeElement(&inner, &t); err != nil || badInside(inner.Inner) {
 					return nil, errBadXML
 				}
 				var decls strings.Builder
@@ -708,6 +719,10 @@ func (h *Handler) lock(req *request, tokens []string) error {
 	}
 	deep := req.r.Header.Get("Depth") != "0"
 	status := http.StatusOK
+	// Before an empty file is made for a lock that will be refused.
+	if err := h.files.MayChange(req.ctx, req.u, req.path); err != nil {
+		return err
+	}
 	n, err := h.files.Stat(req.ctx, req.u, req.path)
 	if errors.Is(err, files.ErrNotFound) {
 		// Locking nothing yet makes an empty file, which the client fills.
@@ -785,7 +800,9 @@ func (h *Handler) report(req *request) error {
 			if depth == 2 && t.Name.Space == nsDAV && t.Name.Local == "prop" {
 				inProp = true
 			} else if depth == 3 && inProp {
-				props.props = append(props.props, pname{t.Name.Space, t.Name.Local})
+				if err := props.ask(pname{t.Name.Space, t.Name.Local}); err != nil {
+					return err
+				}
 			}
 		case xml.EndElement:
 			if depth == 2 {
@@ -801,15 +818,11 @@ func (h *Handler) report(req *request) error {
 	if err != nil {
 		return err
 	}
-	info, err := h.loadInfo(req, nodes, true, false)
+	info, err := h.loadInfo(req, nodes, false)
 	if err != nil {
 		return err
 	}
-	return h.multistatus(req, func(b *bytes.Buffer) {
-		for _, n := range nodes {
-			h.writeResponse(req, b, n, info, props)
-		}
-	})
+	return h.writeNodes(req, nodes, info, props)
 }
 
 // checkLocks refuses a change the file system does not check itself

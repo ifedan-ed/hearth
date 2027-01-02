@@ -7,14 +7,22 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;
 -- name: GetThreadComment :one
 SELECT * FROM comments WHERE id = $1 AND kind = $2 AND target_id = $3;
 
--- A thing's comments, oldest first, with their authors' names. A held
--- comment is listed for its author and for those who review (managers).
+-- A thing's latest comments, newest first, with their authors' names, and the
+-- first comment of each thread they answer, however old: a reply is shown
+-- under it. A held comment is listed for its author and for those who review
+-- (managers).
 -- name: ThreadCommentsOf :many
+WITH latest AS (
+    SELECT l.id, l.parent_id FROM comments l
+    WHERE l.kind = @kind AND l.target_id = @target_id
+      AND (NOT l.held OR l.author_id = @me::bigint OR @reviewer::boolean)
+    ORDER BY l.id DESC LIMIT 1000
+)
 SELECT c.*, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author_name
 FROM comments c LEFT JOIN users u ON u.id = c.author_id
-WHERE c.kind = @kind AND c.target_id = @target_id
+WHERE c.id IN (SELECT id FROM latest UNION SELECT parent_id FROM latest)
   AND (NOT c.held OR c.author_id = @me::bigint OR @reviewer::boolean)
-ORDER BY c.id LIMIT 1000;
+ORDER BY c.id DESC;
 
 -- name: EditThreadComment :one
 UPDATE comments SET body = $2, mentions = $3, held = $4, scores = $5, edited_at = now() WHERE id = $1 RETURNING *;

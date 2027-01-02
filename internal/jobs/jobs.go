@@ -100,6 +100,28 @@ func IsPermanent(err error) bool {
 	return errors.As(err, &p) && p.Permanent()
 }
 
+type atMost struct {
+	error
+	tries int
+}
+
+func (a atMost) Unwrap() error { return a.error }
+
+// AtMost marks an error worth only so many tries of its job in all, when
+// the kind's attempts are for failures of another sort (a server that is
+// away for a while).
+func AtMost(tries int, err error) error { return atMost{err, tries} }
+
+// worthTrying says whether a job that failed with err is tried again.
+func worthTrying(j store.Job, err error) bool {
+	most := j.MaxAttempts
+	var a atMost
+	if errors.As(err, &a) {
+		most = min(most, int32(a.tries))
+	}
+	return !IsPermanent(err) && j.Attempts < most
+}
+
 // yield is a laned job giving its place back (Yield).
 type yield struct{ priority int }
 
@@ -138,6 +160,9 @@ type Runner struct {
 	// heartbeat (DefaultLease); grace how long running jobs may finish on
 	// shutdown before they are stopped and released (DefaultGrace).
 	lease, grace time.Duration
+	// ensureEvery is how often every recurring kind is seen to have a run
+	// waiting.
+	ensureEvery time.Duration
 	// jobsCtx is what running jobs run under (Run sets it): cancelled a
 	// grace after the runner is asked to stop.
 	jobsCtx context.Context
@@ -168,7 +193,7 @@ func New(pool *pgxpool.Pool, log *slog.Logger, concurrency int) *Runner {
 	}
 	return &Runner{pool: pool, log: log, worker: host + "-" + hex.EncodeToString(b), kinds: map[string]Kind{},
 		wake: make(chan struct{}, 1), slots: make(chan struct{}, concurrency), lanes: map[string]*laneRun{},
-		lease: DefaultLease, grace: DefaultGrace}
+		lease: DefaultLease, grace: DefaultGrace, ensureEvery: 10 * time.Minute}
 }
 
 // Register adds a kind. Register every kind before Run (and its lane
@@ -272,7 +297,8 @@ type Batch struct {
 
 // EnqueueMany schedules many keyed jobs of one laned kind, due now, in
 // one statement: a rescan's backlog of thousands costs one round trip,
-// not two each. Each behaves as EnqueueAt.
+// not two each. Each behaves as EnqueueAt, except that the backlog's
+// (PriorityBulk and under) never hurry a job waiting to be tried again.
 func (r *Runner) EnqueueMany(ctx context.Context, kind string, priority int, items []Batch) error {
 	k, err := r.kind(kind)
 	if err != nil {
@@ -350,6 +376,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			return err
 		}
 	}
+	ensured := time.Now()
 	// Listen before the first claim: a job enqueued between that claim
 	// and LISTEN (its NOTIFY heard by no one) would otherwise wait for the
 	// next safety-net wake-up, up to a minute. Under load the LISTEN took
@@ -382,6 +409,17 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	r.mu.RUnlock()
 	for ctx.Err() == nil {
+		// A next run that could not be written, or was removed in
+		// Administration, is made again.
+		if time.Since(ensured) >= r.ensureEvery {
+			ensured = time.Now()
+			for _, k := range recurring {
+				if err := r.ensureRecurring(ctx, k); err != nil {
+					r.log.WarnContext(ctx, "jobs: next run not checked", "kind", k.Name, "err", err)
+					break
+				}
+			}
+		}
 		if err := r.claimAndRun(ctx); err != nil && ctx.Err() == nil {
 			r.log.ErrorContext(ctx, "jobs: claiming failed", "err", err)
 		}
@@ -514,6 +552,11 @@ func (r *Runner) signal() {
 // address refused for good is tried once (mail.Refused).
 const MailAttempts = 33
 
+// lostRuns is how many runs of a job may end with their server (a crash or
+// a power cut, never a restart, which gives the attempt back) before the job
+// fails: one that itself ends the process would be taken up without end.
+const lostRuns = 5
+
 // backoff is the wait before attempt n+1: 5 s doubling, at most an hour,
 // with a little jitter so many failures do not retry in step.
 //
@@ -557,7 +600,12 @@ func (r *Runner) runOne(j store.Job) {
 	lateness.WithLabelValues(j.Kind).Observe(max(0, time.Since(j.RunAt).Seconds()))
 	runCtx, cancel := context.WithTimeout(base, k.Timeout)
 	began := time.Now()
-	err := safeRun(runCtx, k.Handler, j.Payload)
+	var err error
+	if j.Attempts > max(j.MaxAttempts, lostRuns) {
+		err = Permanent(errors.New("every run ended with the server"))
+	} else {
+		err = safeRun(runCtx, k.Handler, j.Payload)
+	}
 	took := time.Since(began)
 	cancel()
 	ms := took.Milliseconds()
@@ -567,9 +615,8 @@ func (r *Runner) runOne(j store.Job) {
 	if err != nil && base.Err() != nil {
 		// Stopped by the shutdown, not failed: due again at once on the
 		// next instance, the attempt not counted.
-		if rerr := q.ReleaseJob(ctx, store.ReleaseJobParams{ID: j.ID, LockedBy: r.worker}); rerr != nil {
-			r.log.ErrorContext(ctx, "jobs: not released on shutdown", "job", j.ID, "err", rerr)
-		}
+		n, rerr := q.ReleaseJob(ctx, store.ReleaseJobParams{ID: j.ID, LockedBy: r.worker, RunAt: j.RunAt})
+		r.ended(ctx, j, n, rerr)
 		r.log.InfoContext(ctx, "jobs: released on shutdown", "kind", j.Kind, "job", j.ID)
 		r.notify(ctx) // another instance takes it now, not at its next wake-up
 		return
@@ -606,7 +653,7 @@ func (r *Runner) runOne(j store.Job) {
 		// a job worked on is in its payload, never in the line.
 		r.log.LogAttrs(ctx, slog.LevelInfo, "job done", slog.String("kind", j.Kind), slog.String("lane", j.Lane),
 			slog.Int64("job", j.ID), slog.Int64("ms", ms), slog.String("result", "done"))
-	case IsPermanent(err) || j.Attempts >= j.MaxAttempts:
+	case !worthTrying(j, err):
 		jobSeconds.WithLabelValues(j.Kind, "failed").Observe(took.Seconds())
 		r.log.ErrorContext(ctx, "job failed", "kind", j.Kind, "lane", j.Lane, "job", j.ID, "attempts", j.Attempts, "ms", ms, "result", "failed", "err", err)
 		n, ferr := q.FailJob(ctx, store.FailJobParams{ID: j.ID, LockedBy: r.worker, RunAt: j.RunAt, LastError: truncate(err.Error())})
@@ -661,11 +708,15 @@ func safeRun(ctx context.Context, h Handler, payload json.RawMessage) (err error
 	return h(ctx, payload)
 }
 
+// truncate is an error's text as the jobs table takes it: cut, and
+// without what Postgres refuses in a text (a server's answer in another
+// encoding, a letter cut in two), which would leave the run's end
+// unrecorded and the job running again every minute.
 func truncate(s string) string {
 	if len(s) > 2000 {
-		return s[:2000]
+		s = s[:2000]
 	}
-	return s
+	return strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 }
 
 // ---------------------------------------------------------------- admin --
@@ -727,7 +778,12 @@ func (r *Runner) List(ctx context.Context, state, words string, offset, limit in
 
 // Retry runs a failed job again now.
 func (r *Runner) Retry(ctx context.Context, id int64) (bool, error) {
-	n, err := store.New(r.pool).RequeueJob(ctx, id)
+	q := store.New(r.pool)
+	n, err := q.RequeueJob(ctx, id)
+	if db.IsUniqueViolation(err) {
+		// Its next run waits under the same key (or is running now).
+		n, err = 1, q.RunWaitingTwinNow(ctx, id)
+	}
 	if err == nil && n > 0 {
 		r.notify(ctx)
 	}

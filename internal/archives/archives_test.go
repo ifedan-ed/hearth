@@ -1,8 +1,10 @@
 package archives
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -421,6 +423,34 @@ func TestBombStoppedAndCleaned(t *testing.T) {
 	}
 }
 
+// TestBombNotChosen: a tar is unpacked to step over what was not chosen,
+// so the ratio holds for that too. Before, the job was done after
+// unpacking all of it.
+func TestBombNotChosen(t *testing.T) {
+	e := newEnv(t)
+	u := e.user()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	tw.WriteHeader(&tar.Header{Name: "zeros.bin", Size: 40 << 20, Mode: 0o644, Typeflag: tar.TypeReg})
+	io.Copy(tw, io.LimitReader(zeroReader{}, 40<<20))
+	tw.WriteHeader(&tar.Header{Name: "small.txt", Size: 5, Mode: 0o644, Typeflag: tar.TypeReg})
+	io.WriteString(tw, "small")
+	tw.Close()
+	gz.Close()
+	e.write(u, "/bomb.tar.gz", buf.Bytes())
+	j, err := e.s.Extract(e.ctx, u, ExtractRequest{Path: "/bomb.tar.gz", Into: "here", Entries: []string{"small.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.runJob(e.ctx, j); err != nil || got.State != "failed" || got.Code != "archive_ratio" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if l, err := e.s.Contents(e.ctx, u, "/bomb.tar.gz", ""); err != nil || len(l.Items) != 2 || l.Partial {
+		t.Fatalf("its contents: %+v %v", l, err)
+	}
+}
+
 // TestQuota: an extraction that will not fit is refused before it
 // starts, one whose sizes are learnt as it goes stops at the quota, and a
 // zip that outgrows the room stops as it is written; nothing is left.
@@ -524,6 +554,66 @@ func TestRestart(t *testing.T) {
 	names := e.names(u, "/")
 	if len(names) != 4 || !has(names, "one.bin") || !has(names, "three.bin") {
 		t.Fatalf("after restart: %v", names)
+	}
+}
+
+// TestLastRunCutShort: when no run follows one that was cut short, the
+// job's failure takes away what that one made.
+func TestLastRunCutShort(t *testing.T) {
+	e := newEnv(t)
+	u := e.user()
+	var buf bytes.Buffer
+	w := archive.NewWriter(&buf, archive.WriteOptions{Store: true})
+	for _, n := range []string{"one", "two", "three"} {
+		blob := make([]byte, 2<<20)
+		rand.Read(blob)
+		w.File(n+".bin", time.Now(), bytes.NewReader(blob))
+	}
+	w.Close()
+	e.write(u, "/r.zip", buf.Bytes())
+	j, _ := e.s.Extract(e.ctx, u, ExtractRequest{Path: "/r.zip", Into: "here"})
+	ctx, cut := context.WithCancel(e.ctx)
+	e.hub.hook = func(ev ArchiveJob) {
+		if ev.ID == j.ID && ev.Files >= 1 {
+			cut()
+		}
+	}
+	_, err := e.runJob(ctx, j)
+	if err == nil {
+		t.Fatal("the cut run ended well")
+	}
+	e.hub.hook = nil
+	if len(e.names(u, "/")) < 2 {
+		t.Fatal("the cut run left nothing: the test shows nothing")
+	}
+	e.s.Kinds()[0].OnFail(e.ctx, e.q.queued[jobKey(j.ID)], err)
+	if names := e.names(u, "/"); len(names) != 1 {
+		t.Fatalf("left behind: %v", names)
+	}
+	if l, err := e.s.Jobs(e.ctx, u); err != nil || l[0].State != "failed" {
+		t.Fatalf("the job: %+v %v", l, err)
+	}
+}
+
+// TestNamesFilesRefuses: an entry whose name Files gives no file is left
+// out and said so; the rest is extracted.
+func TestNamesFilesRefuses(t *testing.T) {
+	e := newEnv(t)
+	u := e.user()
+	var buf bytes.Buffer
+	w := archive.NewWriter(&buf, archive.WriteOptions{})
+	for _, n := range []string{"site/.htaccess", "site/" + strings.Repeat("long", 70) + ".txt", "site/index.html"} {
+		w.File(n, time.Now(), strings.NewReader("x"))
+	}
+	w.Close()
+	e.write(u, "/site.zip", buf.Bytes())
+	l, err := e.s.Contents(e.ctx, u, "/site.zip", "")
+	if err != nil || len(l.Items) != 3 || !l.Items[0].Skipped || !l.Items[1].Skipped || l.Items[2].Skipped {
+		t.Fatalf("contents: %+v %v", l, err)
+	}
+	e.must(e.s.Extract(e.ctx, u, ExtractRequest{Path: "/site.zip", Into: "here"}))
+	if names := e.names(u, "/site"); len(names) != 1 || names[0] != "index.html" {
+		t.Fatalf("extracted: %v", names)
 	}
 }
 

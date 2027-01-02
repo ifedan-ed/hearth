@@ -2,7 +2,8 @@
 // point has a verdict, and where one is wrong the DNS records to set.
 import { useState } from 'react'
 import { api, type Schemas } from '../../../../api/client'
-import { Badge, Button, Copy, ErrorText, useAction } from '../../../../ui/ui'
+import { Copy } from '../../../../ui/copy'
+import { Badge, Button, ErrorText, useAction } from '../../../../ui/ui'
 import type { Domain } from '../parts'
 import { when } from './format'
 

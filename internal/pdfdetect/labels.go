@@ -99,6 +99,12 @@ var (
 // a sentence that mentions a signature is not a place to sign.
 const maxLabelWords = 8
 
+// maxLabelLine is the longest line looked at for labels, in bytes, its dot
+// leaders and the spaces between two labels included. The search costs the
+// square of a line's labels, and a made-up PDF can have one line of
+// megabytes.
+const maxLabelLine = 4000
+
 // normalise lowers a line, makes runs of spaces one, and drops the
 // underscores and dot leaders a label may be followed by.
 func normalise(s string) string {
@@ -125,6 +131,9 @@ func normalise(s string) string {
 // findLabels finds the labels in a line: usually one, sometimes two
 // ("Signature: ______ Date: ______" read as one line), in order.
 func findLabels(text string) []label {
+	if len(text) > maxLabelLine {
+		return nil
+	}
 	s := normalise(text)
 	if s == "" || notALabel.MatchString(s) {
 		return nil

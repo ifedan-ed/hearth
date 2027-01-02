@@ -69,6 +69,9 @@ type Part struct {
 	Dump func(ctx context.Context, w io.Writer) (any, error)
 	// Load puts a stream Dump wrote back into a restored server.
 	Load func(ctx context.Context, r io.Reader, to Destination) (any, error)
+	// Ready refuses a destination Load could not write to, before any part
+	// is loaded; nil: nothing to look at.
+	Ready func(to Destination) error
 	// Verify reads a stream Dump wrote without putting it anywhere: the
 	// weekly test's check of a part it does not restore whole. Nil: the
 	// test restores it (Load into a throwaway destination) or, for a

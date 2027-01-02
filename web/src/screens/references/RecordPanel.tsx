@@ -4,13 +4,16 @@
 // that the person cannot open in Files (a team member's private file) is
 // named as not shared with them.
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { ApiError } from '../../api/client'
+import { holdPage } from '../../lib/stale'
 import { useLinkedFile } from '../files/useLinkedFile'
 import { iconOf } from '../files/paths'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Markdown } from '../../ui/markdown'
 import { NoAccess } from '../../shell/noaccess'
-import { ask, Button, Copy, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Button, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { RecordEditor } from './RecordEditor'
 import { containerLabel, nameText, rapi, typeName, type Collection, type RecordFull } from './rapi'
 import '../../ui/shared.css'
@@ -20,8 +23,14 @@ const PickFiles = lazy(() => import('../files/pick').then((m) => ({ default: m.P
 
 type Tab = 'info' | 'notes' | 'files'
 
-export default function RecordPanel({ id, lib, collections, canEdit, onClose, onChanged }: {
+/** mayLeave asks before an edit or a note not saved yet is left. */
+const mayLeave = async (unsaved: boolean) => !unsaved || ask('Discard your unsaved changes to this reference?', 'Discard')
+
+export default function RecordPanel({ id, lib, collections, canEdit, unsaved, onDirty, onClose, onChanged }: {
   id: number; lib: number; collections: Collection[]; canEdit: boolean; onClose: () => void; onChanged: () => void
+  // unsaved: an edit or a note here is not saved (the list asks before it
+  // opens another record or closes this one); onDirty says so.
+  unsaved: boolean; onDirty: (dirty: boolean) => void
 }) {
   const [rec, setRec] = useState<RecordFull | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -34,6 +43,7 @@ export default function RecordPanel({ id, lib, collections, canEdit, onClose, on
     return () => { live = false }
   }, [id])
   const reload = async () => setRec(await rapi.item(id))
+  useEffect(() => (unsaved ? holdPage(() => true, true) : undefined), [unsaved])
 
   const it = rec?.csl
   const sub = it ? [typeName(it.type), it.issued?.['date-parts']?.[0]?.[0]].filter(Boolean).join(', ') : undefined
@@ -42,14 +52,18 @@ export default function RecordPanel({ id, lib, collections, canEdit, onClose, on
       figure={<Icon name="references" size={28} />} onClose={onClose}
       tabs={[{ id: 'info', label: 'Info', icon: 'info' }, { id: 'notes', label: `Notes${rec?.notes.length ? ' ' + rec.notes.length : ''}`, icon: 'note' },
         { id: 'files', label: `Files${rec?.files.length ? ' ' + rec.files.length : ''}`, icon: 'pdf' }]}
-      tab={tab} onTab={(t) => { setTab(t as Tab); setEditing(false) }}>
+      tab={tab} onTab={(t) => void mayLeave(unsaved).then((yes) => {
+        if (!yes) return
+        setTab(t as Tab)
+        setEditing(false)
+      })}>
       {rec && <ErrorText error={error} />}
       {!rec ? error ? <NoAccess what="reference" error={error} /> : <Loading /> : tab === 'info' ? (
-        editing ? <RecordEditor record={rec} onCancel={() => setEditing(false)}
+        editing ? <RecordEditor record={rec} onDirty={onDirty} onCancel={() => setEditing(false)}
           onSaved={(r) => { setRec(r); setEditing(false); onChanged() }} />
           : <Info rec={rec} collections={collections} canEdit={canEdit} onEdit={() => setEditing(true)} />
       ) : tab === 'notes' ? (
-        <Notes rec={rec} canEdit={canEdit} onChanged={() => { void reload(); onChanged() }} />
+        <Notes rec={rec} canEdit={canEdit} unsaved={unsaved} onDirty={onDirty} onChanged={() => { void reload(); onChanged() }} />
       ) : (
         <Files rec={rec} lib={lib} canEdit={canEdit} onChanged={() => { void reload(); onChanged() }} />
       )}
@@ -111,28 +125,46 @@ const checked: Record<string, string> = {
   verified: 'At ', found: 'DOI found by title at ', mismatch: "Identifier doesn't match title: ", not_found: 'Not found at ', unreachable: 'Not reached yet: ',
 }
 
-function Notes({ rec, canEdit, onChanged }: { rec: RecordFull; canEdit: boolean; onChanged: () => void }) {
-  const [draft, setDraft] = useState<{ id: number; body: string } | null>(null)
+function Notes({ rec, canEdit, unsaved, onDirty, onChanged }: {
+  rec: RecordFull; canEdit: boolean; unsaved: boolean; onDirty: (dirty: boolean) => void; onChanged: () => void
+}) {
+  // was: the note as its edit began; clash: someone else changed it since.
+  const [draft, setDraft] = useState<{ id: number; body: string; was?: string; clash?: boolean } | null>(null)
+  const dirty = !!draft && draft.body !== (rec.notes.find((n) => n.id === draft.id)?.body ?? '')
+  useEffect(() => {
+    onDirty(dirty)
+    return () => onDirty(false)
+  }, [dirty, onDirty])
   const save = useAction(async () => {
     if (!draft) return
-    if (draft.id) await rapi.editNote(draft.id, draft.body)
-    else await rapi.addNote(rec.id, draft.body)
+    if (draft.id) {
+      // Changed by someone else meanwhile: theirs is shown, and the next
+      // Save is a choice.
+      const now = (await rapi.item(rec.id)).notes.find((n) => n.id === draft.id)
+      if (now && now.body !== draft.was) {
+        setDraft({ ...draft, was: now.body, clash: true })
+        onChanged()
+        throw new ApiError(409, 'changed', 'Someone else changed this note. Their text is above; Save again replaces it')
+      }
+      await rapi.editNote(draft.id, draft.body)
+    } else await rapi.addNote(rec.id, draft.body)
     setDraft(null)
     onChanged()
   })
-  const remove = async (id: number) => {
+  const remove = useAction(async (id: number) => {
     if (!(await ask('Delete this note?', 'Delete'))) return
     await rapi.deleteNote(id)
     onChanged()
-  }
+  })
   return (
     <div className="ref-notes">
-      {rec.notes.map((n) => draft?.id === n.id ? null : (
+      <ErrorText error={remove.error} />
+      {rec.notes.map((n) => draft?.id === n.id && !draft.clash ? null : (
         <article key={n.id} className="ref-note">
           <Markdown text={n.body} />
           {canEdit && <div className="ref-note-actions">
-            <IconButton icon="pencil" label="Edit note" onClick={() => setDraft({ id: n.id, body: n.body })} />
-            <IconButton icon="trash" label="Delete note" onClick={() => void remove(n.id)} />
+            <IconButton icon="pencil" label="Edit note" onClick={() => void mayLeave(unsaved).then((yes) => { if (yes) setDraft({ id: n.id, body: n.body, was: n.body }) })} />
+            <IconButton icon="trash" label="Delete note" onClick={() => void remove.run(n.id)} />
           </div>}
         </article>
       ))}
@@ -155,15 +187,15 @@ function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canE
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const linked = useLinkedFile()
-  const unlink = async (id: number) => {
+  const unlink = useAction(async (id: number) => {
     await rapi.unlinkFile(id)
     toast('File unlinked; it stays in Files')
     onChanged()
-  }
+  })
   return (
     <div className="ref-files">
       {linked.viewer}
-      <ErrorText error={error} />
+      <ErrorText error={error ?? unlink.error} />
       {rec.files.length === 0 && <p className="muted">No files</p>}
       <ul className="ref-file-list">
         {rec.files.map((f) => (
@@ -175,7 +207,7 @@ function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canE
             ) : (
               <span className="ref-file dim"><Icon name="lock" size={20} /><span>A file not shared with you</span></span>
             )}
-            {canEdit && <IconButton icon="x" label="Unlink file" onClick={() => void unlink(f.id)} />}
+            {canEdit && <IconButton icon="x" label="Unlink file" onClick={() => void unlink.run(f.id)} />}
           </li>
         ))}
       </ul>

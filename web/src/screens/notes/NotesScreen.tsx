@@ -12,7 +12,7 @@
 // clipper's tab).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
-import { ApiError } from '../../api/client'
+import { ApiError, wordsOf } from '../../api/client'
 import { on } from '../../lib/events'
 import { goBack, match, navigate, useSearch } from '../../lib/router'
 import { see, useSeen } from '../../lib/seen'
@@ -24,6 +24,7 @@ import { NavTreeRow } from '../../ui/navtree'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { useRows } from '../../ui/find'
 import { arraySource, SelectionBar, useBarAtFoot, useSelection, type BarAction, type SelectionApi } from '../../ui/selection'
+import { copyText } from '../../ui/copy'
 import { Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { NotNow } from '../../ui/waiting'
 import { filesApi, type Item } from '../files/fapi'
@@ -271,6 +272,15 @@ function Notes({ path, me }: { path: string; me: number }) {
   }, [pageID])
   useEffect(() => { void loadPage() }, [loadPage, loadNo])
   const reload = useCallback(() => setLoadNo((n) => n + 1), [])
+  // Its notebook or section has another name: so has its path, which its
+  // drawings are saved by.
+  const spot = useRef({ id: '', at: '' })
+  useEffect(() => {
+    const id = page?.id ?? ''
+    const at = current ? `${current.notebook.name}/${current.name}` : ''
+    if (at && spot.current.at && spot.current.id === id && spot.current.at !== at && page?.section.id === current?.id) reload()
+    spot.current = { id, at }
+  }, [page?.id, current?.notebook.name, current?.name])
   useUsable(books !== null && (!pageID || page !== null || pageError !== null))
 
   // Files changing anywhere (a sync client, another tab, a co-editor's
@@ -291,11 +301,15 @@ function Notes({ path, me }: { path: string; me: number }) {
   // or the open one is read-only), in the default folder, which Hearth
   // makes when missing (decisions.md, 2026-12-09, "Notes' default
   // folder"). replace: the address is /notes/new, which the page takes.
+  // fresh: the page just made, whose title is typed first (not on a phone,
+  // where the keyboard would cover it).
+  const fresh = useRef('')
   const newPage = async (sec = canEditHere ? section : 0, replace = false) => {
     try {
       if (!sec) sec = allSections.find((s) => s.default)?.id ?? await defaultFolder()
       const p = await napi.createPage(sec, 'Untitled page')
       void loadPages(sec)
+      fresh.current = p.id
       navigate(`/notes/p/${p.id}`, replace)
     } catch (e) {
       refused(e, 'Could not make a page')
@@ -387,7 +401,11 @@ function Notes({ path, me }: { path: string; me: number }) {
         reload()
       } }) },
       { label: 'Take out of this section', icon: 'x', hidden: !info.placed, run: async () => {
-        await napi.unplace(info.id, section)
+        try {
+          await napi.unplace(info.id, section)
+        } catch (e) {
+          return toast(wordsOf(e))
+        }
         void loadPages(section)
       } },
       { label: 'Versions', icon: 'history', hidden: !p, run: () => p && void share(p.path, 'versions') },
@@ -395,7 +413,9 @@ function Notes({ path, me }: { path: string; me: number }) {
       // finds it in one's tree, a share placed there included). A page
       // in the list is read first for its file.
       { label: 'Show in Files', icon: 'folder', run: async () => (await choose()).showInFiles(info.id, p) },
-      { label: 'Copy link', icon: 'link', run: () => { void navigator.clipboard?.writeText(`${location.origin}/notes/p/${info.id}`); toast('Link copied') } },
+      { label: 'Copy link', icon: 'link', run: async () => {
+        if (await copyText(`${location.origin}/notes/p/${info.id}`)) toast('Link copied')
+      } },
       // Only for the open page, and only where the pane has room beyond
       // the sheet (notes.css): elsewhere it would change nothing.
       { label: 'Full width', icon: 'fullWidth', checked: wide, hidden: !p || !roomBeyondSheet(), run: () => {
@@ -534,7 +554,7 @@ function Notes({ path, me }: { path: string; me: number }) {
         <section className={`notes-page${pageID ? ' shown' : ''}`} aria-label="Page">
           {pageID ? (
             page ? (
-              <PageEditor key={page.id} page={page} me={me} reload={reload} fullWidth={wide} heading={diary && label(page.title) !== page.title ? label(page.title) : undefined}
+              <PageEditor key={page.id} page={page} me={me} fresh={fresh} reload={reload} fullWidth={wide} heading={diary && label(page.title) !== page.title ? label(page.title) : undefined}
                 onRenamed={(p) => { setPage((cur) => cur && { ...cur, title: p.title, path: p.path }); void loadPages(section) }}
                 onMenu={(e) => pageMenu(e, { id: page.id, title: label(page.title), placed: !!fromSection && fromSection !== page.section.id }, page)}
                 back={() => goBack(`/notes/s/${section || page.section.id}`)} />

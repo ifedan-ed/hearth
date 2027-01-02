@@ -26,8 +26,8 @@ import (
 // signingEnv is a Hearth with the PDF engine (TEST_PDF_ENGINE), its fonts
 // for names in other scripts (TEST_PDF_FONTS), Typst for the records
 // (TEST_TYPST and its fonts) and the test timestamp authority; the tests
-// skip without the engine or Typst.
-func signingEnv(t *testing.T) (*env, *pdftest.PKI, *mailbox) {
+// skip without the engine or Typst. tweak changes the configuration more.
+func signingEnv(t *testing.T, tweak ...func(*config.Config)) (*env, *pdftest.PKI, *mailbox) {
 	t.Helper()
 	engine := os.Getenv("TEST_PDF_ENGINE")
 	if engine == "" {
@@ -38,11 +38,11 @@ func signingEnv(t *testing.T) (*env, *pdftest.PKI, *mailbox) {
 		t.Skip("TEST_TYPST not set (scripts/fetch-typst.sh)")
 	}
 	pki := pdftest.New(t)
-	e := newEnv(t, func(c *config.Config) {
+	e := newEnv(t, append([]func(*config.Config){func(c *config.Config) {
 		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), FontsDir: os.Getenv("TEST_PDF_FONTS"), Workers: 2, Timeout: 2 * time.Minute, MemoryMB: 1536, TSA: pki.TSAURL}
 		c.Typst = config.Typst{Engine: ty, Fonts: os.Getenv("TEST_TYPST_FONTS"), Jail: jailtest.Program(t), Workers: 2, Wait: 30 * time.Second, Threads: 2,
 			Timeout: time.Minute, MemoryMB: 1536, MaxInputMB: 16, MaxFiles: 50, MaxOutputMB: 32}
-	})
+	}}, tweak...)...)
 	e.runJobs()
 	mb := &mailbox{}
 	e.app.Signing.SetMailer(mb)
@@ -440,6 +440,13 @@ func TestSigningDeclineExpireRemind(t *testing.T) {
 			expire = func(ctx context.Context, b []byte) error { return k.Handler(ctx, b) }
 		}
 	}
+	// A database that does not answer is tried again, not the end of the
+	// request's reminders.
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := remind(gone, []byte(fmt.Sprintf(`{"request":%d}`, id))); err == nil {
+		t.Error("the reminder job ended well without reading the request")
+	}
 	before := len(mb.msgs)
 	if err := remind(context.Background(), []byte(fmt.Sprintf(`{"request":%d}`, id))); err != nil {
 		t.Fatal(err)
@@ -565,6 +572,12 @@ func TestSigningAddSigner(t *testing.T) {
 	dora := map[string]any{"username": "dora", "verify": "account"}
 	must(t, oc.do("POST", url, late(dora, 0, sig(220, 650), map[string]any{"signer": 0, "kind": "name", "box": box(40, 700)})), 422)
 	must(t, oc.do("POST", url, late(dora, 2, sig(220, 650))), 422)
+	// Nor is a field of the document taken out for theirs.
+	instead := sig(220, 650)
+	instead["field"] = "hearth_sig_1"
+	if r := oc.do("POST", url, late(dora, 0, instead)); r.status != 422 || r.code() != "signed_already" {
+		t.Fatalf("a late signer in place of a field of the signed document: %d %s", r.status, r.raw)
+	}
 	before := must(t, oc.do("GET", fmt.Sprintf("/api/v1/signing/requests/%d/document", id), nil), 200).raw
 	r = must(t, oc.do("POST", url, late(dora, 0, sig(220, 650))), 200)
 	after := must(t, oc.do("GET", fmt.Sprintf("/api/v1/signing/requests/%d/document", id), nil), 200).raw

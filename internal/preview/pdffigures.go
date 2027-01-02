@@ -49,6 +49,9 @@ const (
 	jpegFigure  = 80
 	// minPixels: an image smaller than this on either side is left out.
 	minPixels = 48
+	// maxFigures: pictures of one page at most (the same small one may be
+	// placed thousands of times).
+	maxFigures = 30
 	// nearBand: how far below or above a picture its caption line may sit
 	// (points); captionChars: its length at most.
 	nearBand     = 24.0
@@ -162,6 +165,7 @@ func pageFigures(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, index int, ch
 		return nil, nil
 	}
 	slices.SortStableFunc(at, func(a, b box) int { return int(math.Round(b.t - a.t)) })
+	at = at[:min(len(at), maxFigures)]
 	w, err := inst.FPDF_GetPageWidthF(&requests.FPDF_GetPageWidthF{Page: page})
 	if err != nil {
 		return nil, err

@@ -140,8 +140,10 @@ type questionView struct {
 	ID, Kind, Title, Help, Name, Input, Mode, Auto string
 	Required, Group, Kept                          bool
 	// Other: the choice Other with its line; OtherText what is on it.
-	Other, OtherChecked        bool
-	OtherText                  string
+	Other, OtherChecked bool
+	OtherText           string
+	// As is what a grid's rows or a ranking's items were as drawn (drawnAs).
+	As                         string
 	Items                      []rankView
 	Text                       string
 	Choices                    []choiceView
@@ -453,7 +455,7 @@ func questionOf(q *Question, v Value, kept bool, problem string) questionView {
 		qv.Choices = choices(q.Choices, func(c string) bool { return slices.Contains(v.List, c) })
 		qv.Other, qv.OtherText, qv.OtherChecked = q.Other, v.Other, slices.Contains(v.List, OtherChoice)
 	case KindRanking:
-		qv.Group = true
+		qv.Group, qv.As = true, drawnAs(q)
 		qv.Items = rankItems(q, v.List)
 	case KindScale, KindRating:
 		lo, hi := 1, 5
@@ -471,7 +473,7 @@ func questionOf(q *Question, v Value, kept bool, problem string) questionView {
 			}
 		}
 	case KindGrid:
-		qv.Group, qv.Choices = true, choices(q.Choices, func(string) bool { return false })
+		qv.Group, qv.As, qv.Choices = true, drawnAs(q), choices(q.Choices, func(string) bool { return false })
 		input := "radio"
 		if q.Multiple {
 			input = "checkbox"
@@ -506,27 +508,68 @@ func questionOf(q *Question, v Value, kept bool, problem string) questionView {
 	return qv
 }
 
+// parts are what a grid's rows (their columns, which stay with a row that
+// is renamed) or a ranking's items are known by.
+func parts(q *Question) []string {
+	if q.Kind != KindGrid {
+		return q.Choices
+	}
+	if len(q.Columns) != len(q.Rows) {
+		return q.Rows // not published yet
+	}
+	out := make([]string, len(q.Columns))
+	for i, c := range q.Columns {
+		out[i] = strconv.FormatInt(c, 10)
+	}
+	return out
+}
+
+// drawnAs goes with the page: its inputs are named by place, and the form
+// may be changed while somebody fills it in.
+func drawnAs(q *Question) string {
+	b, _ := json.Marshal(parts(q)) // strings: cannot fail
+	return string(b)
+}
+
+// partOf is where the part sent by its place on the page stands now, -1
+// when it is there no more. drawn is what the page had, nil if it did not
+// say.
+func partOf(q *Question, drawn []string, place string) int {
+	now := parts(q)
+	i, err := strconv.Atoi(place)
+	if err != nil || i < 0 || drawn == nil && i >= len(now) || drawn != nil && i >= len(drawn) {
+		return -1
+	}
+	if drawn == nil {
+		return i
+	}
+	return slices.Index(now, drawn[i])
+}
+
 // rankItems are a ranking's items as the page draws them: in the order
-// given (a sent or kept answer), else in the question's order with no
-// place chosen yet (the script then takes the order shown).
+// given (a sent or kept answer; items new since then come last, those gone
+// are left out), else in the question's order with no place chosen yet (the
+// script then takes the order shown).
 func rankItems(q *Question, given []string) []rankView {
 	places := make([]int, len(q.Choices))
 	for i := range places {
 		places[i] = i + 1
 	}
-	order := q.Choices
-	ranked := len(given) == len(q.Choices)
-	if ranked {
-		order = given
+	var order []string
+	for _, item := range given {
+		if slices.Contains(q.Choices, item) {
+			order = append(order, item)
+		}
+	}
+	ranked := len(order) > 0
+	for _, item := range q.Choices {
+		if !slices.Contains(order, item) {
+			order = append(order, item)
+		}
 	}
 	out := make([]rankView, 0, len(order))
 	for i, item := range order {
 		at := slices.Index(q.Choices, item)
-		if at < 0 {
-			// A stored answer naming an item since taken out: drawn in the
-			// question's order instead.
-			return rankItems(q, nil)
-		}
 		rv := rankView{Label: item, Name: "q." + q.ID + "." + strconv.Itoa(at), ID: q.ID + "-k" + strconv.Itoa(at), Places: places}
 		if ranked {
 			rv.Place = i + 1
@@ -605,7 +648,7 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 	}
 	if err != nil {
 		f, ok := fault.As(err)
-		if !ok || f.Status >= 500 {
+		if !ok {
 			s.refuse(w, r, err, e.f.Title)
 			return
 		}
@@ -675,7 +718,7 @@ func maxBody(b Body) int64 {
 }
 
 // readSent reads a sent form: the answers by question (fields named
-// q.<id>, a grid's rows q.<id>.<row>), each file into the scratch folder
+// q.<id>, a grid's rows q.<id>.<row>, and q.<id>.as: what the rows were), each file into the scratch folder
 // (cut at its question's limit plus one byte, so a larger one is seen as
 // such), and the page's own fields (csrf, edit). Fields of no question
 // are ignored.
@@ -688,6 +731,7 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 	// places: a ranking's items by their index, each with the place sent
 	// (q.<id>.<item>), made into the ordered list at the end.
 	places := map[string]map[int]string{}
+	drawn := map[string][]string{}
 	add := func(name, val string) {
 		if name == "csrf" || name == "edit" || name == "embed" {
 			form[name] = val
@@ -707,9 +751,15 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 		switch {
 		case q.Other && isRow && row == "other":
 			v.Other = val
+		case isRow && row == "as" && (q.Kind == KindRanking || q.Kind == KindGrid):
+			var as []string
+			if json.Unmarshal([]byte(val), &as) == nil {
+				drawn[id] = as
+			}
+			return
 		case q.Kind == KindRanking && isRow:
-			i, err := strconv.Atoi(row)
-			if err != nil || i < 0 || i >= len(q.Choices) {
+			i := partOf(q, drawn[id], row)
+			if i < 0 {
 				return
 			}
 			if places[id] == nil {
@@ -718,8 +768,8 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 			places[id][i] = strings.TrimSpace(val)
 			return
 		case q.Kind == KindGrid && isRow:
-			i, err := strconv.Atoi(row)
-			if err != nil || i < 0 || i >= len(q.Rows) {
+			i := partOf(q, drawn[id], row)
+			if i < 0 {
 				return
 			}
 			if v.Rows == nil {
@@ -733,7 +783,7 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 		default:
 			v.Text = val
 			if numeric(q.Kind) && strings.TrimSpace(val) != "" {
-				if f, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
+				if f, err := readNum(val); err == nil {
 					v.Num = &f
 				}
 			}
@@ -744,9 +794,14 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 		if err := r.ParseForm(); err != nil {
 			return ans, ups, form, err
 		}
-		for k, vs := range r.PostForm {
-			for _, x := range vs {
-				add(k, x)
+		// What the rows were comes before the answers, as on the page.
+		for _, as := range []bool{true, false} {
+			for k, vs := range r.PostForm {
+				if strings.HasSuffix(k, ".as") == as {
+					for _, x := range vs {
+						add(k, x)
+					}
+				}
 			}
 		}
 		ranked(ans, places, byID)

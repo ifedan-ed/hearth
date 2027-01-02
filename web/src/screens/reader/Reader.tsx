@@ -13,7 +13,7 @@ import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useDark } from '../../lib/dark'
 import { useMedia } from '../../lib/media'
-import { goBack, navigate } from '../../lib/router'
+import { goBack, navigate, useSearch } from '../../lib/router'
 import { useTitle } from '../../lib/title'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { AppFrame, AppSidebar } from '../../ui/layout'
@@ -102,6 +102,11 @@ function Reading({ id }: { id: number }) {
   const [style, setStyle] = useState<Style>(() => lastStyle())
   const view = useRef<ViewHandle>(null)
   const [printing, setPrinting] = useState(false)
+  // came is the link the book stands by; a link to another place in it
+  // begins the view anew there (begun).
+  const search = useSearch()
+  const came = useRef(search)
+  const [begun, setBegun] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -109,7 +114,8 @@ function Reading({ id }: { id: number }) {
       if (!live) return
       // Opened by a link to a place (the hub's ?mark=, ?page=, ?chapter=):
       // there rather than where one last was.
-      const at = linked(o, new URLSearchParams(location.search))
+      came.current = location.search
+      const at = linked(o, new URLSearchParams(came.current))
       setOpened(at)
       // A search opened the book away from where one was reading: Back
       // returns there, as after a link inside the book.
@@ -135,12 +141,29 @@ function Reading({ id }: { id: number }) {
   // The system's player shows the book (the lock screen, headphones).
   const playing = useMemo(() => (opened ? { title: opened.title, artist: (opened as { author?: string }).author, cover: urls.preview(opened.file.path, 512) + '&v=' + opened.file.etag } : undefined), [opened])
   const aloud = useAloud(settings?.speed ?? 1, () => view.current?.scroller() ?? null, playing)
+  // A view drawn anew has lost what the old one was reading aloud.
+  const stopRef = useRef(aloud.stop)
+  stopRef.current = aloud.stop
+  const onAnew = useCallback(() => stopRef.current(), [])
   const onSelect = useCallback((s: Selected | null) => setSelected(s), [])
   // onJump keeps the place before a link moves the view (at most 50).
   const onJump = useCallback(() => {
     const p = view.current?.place()
     if (p) setJumps((j) => [...j.slice(-49), { position: p.position, label: p.label }])
   }, [])
+  // A link to a place in the book already open (the Copilot's, a search's).
+  useEffect(() => {
+    if (!opened || search === came.current) return
+    came.current = search
+    const here = view.current?.place()
+    const o: Linked = { ...opened, marks, link: undefined, words: undefined, near: undefined, mark: undefined, progress: { ...opened.progress, position: here?.position ?? opened.progress.position } }
+    const at = linked(o, new URLSearchParams(search))
+    if (at === o) return
+    onJump()
+    onAnew()
+    setOpened(at)
+    setBegun((n) => n + 1)
+  }, [search, opened, marks, onJump, onAnew])
   // Told every frame one scrolls; the bar changes only when what it shows
   // does, so scrolling renders nothing else.
   const onPosition = useCallback((percent: number, label: string) => setWhere((w) => {
@@ -177,12 +200,17 @@ function Reading({ id }: { id: number }) {
     else onFound([], true)
   }, [])
 
+  // Only the newest change's answer is taken: an earlier one, come late,
+  // would put the later change back.
+  const asked = useRef(0)
   const saveSettings = async (patch: Partial<ReaderSettings>) => {
     if (!settings) return
+    const n = ++asked.current
     const next = { ...settings, ...patch }
     setSettings(next)
     try {
-      setSettings(await readerApi.saveSettings(next))
+      const saved = await readerApi.saveSettings(next)
+      if (n === asked.current) setSettings(saved)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Not saved')
     }
@@ -302,7 +330,9 @@ function Reading({ id }: { id: number }) {
             <Display settings={settings} epub={epub} zoom={epub || wide ? undefined : { zoom, shown, onZoom }} onChange={(p) => {
               // Scroll and Pages are drawn by a new view: it starts where one is.
               const here = p.flow ? view.current?.place() : null
-              if (here) setOpened((o) => (o ? { ...o, progress: { ...o.progress, position: here.position } } : o))
+              // (Not at the words a search opened it at, once more.)
+              if (p.flow) onAnew()
+              if (here) setOpened((o) => (o ? { ...o, words: undefined, near: undefined, progress: { ...o.progress, position: here.position } } : o))
               void saveSettings(p)
             }} />
             {settings.speech && !narrow && <IconButton icon="speak" label="Read aloud" aria-pressed={reading} onClick={toggleAloud} />}
@@ -341,7 +371,7 @@ function Reading({ id }: { id: number }) {
             }} />
         )}
         <Suspense fallback={<Loading />}>
-          {epub ? <Epub {...props} key={settings.flow} flow={settings.flow === 'pages' ? 'pages' : 'scroll'} reading={reading} /> : <Pdf {...props} zoom={zoom} onZoom={onZoom} onShown={setShown} aloud={settings.speech} onContents={setOutline} dark={theme === 'dark'} />}
+          {epub ? <Epub {...props} key={`${settings.flow} ${begun}`} look={`${settings.fontSize} ${settings.lineHeight} ${settings.face} ${settings.margins}`} flow={settings.flow === 'pages' ? 'pages' : 'scroll'} reading={reading} /> : <Pdf {...props} key={begun} onAnew={onAnew} zoom={zoom} onZoom={onZoom} onShown={setShown} aloud={settings.speech} onContents={setOutline} dark={theme === 'dark'} />}
         </Suspense>
         {selected && !editing && !look && (
           <SelectionBar rect={selected.rect} busy={highlight.busy} style={style} onStyle={chooseStyle} onColor={(c) => void highlight.run(c, false)} onNote={() => void highlight.run('yellow', true)}

@@ -50,7 +50,7 @@ export default function LibraryRoute({ path }: ScreenProps) {
 function Library() {
   const { data, error, reload } = useData(() => Promise.all([readerApi.library(), readerApi.shelves()]), [], 'library')
   const [filter, setFilter] = useKept<Filter>('filter', 'all')
-  const [shelf, setShelf] = useKept('shelf', 0)
+  const [chosen, setShelf] = useKept('shelf', 0)
   const [shelving, setShelving] = useState<LibraryItem | null>(null)
   const [managing, setManaging] = useState(false)
   useUsable(data !== null || error !== null)
@@ -63,6 +63,8 @@ function Library() {
   const listed = [...new Set(all.map((it) => it.kind))].sort().join(',')
   useEffect(() => (listed ? warmReader(listed.split(',')) : undefined), [listed])
   const shelves = data?.[1].shelves ?? []
+  // A shelf removed meanwhile is no filter any more.
+  const shelf = shelves.some((s) => s.id === chosen) ? chosen : 0
   // Search: the list narrowed as one types; Continue reading steps aside.
   const [q, setQ] = useKept('words', '')
   const items = all.filter((it) => (filter === 'all' || it.kind === filter) && (!shelf || it.shelves.includes(shelf)) && matches(it, q, shelves))

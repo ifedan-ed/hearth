@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"image"
 	"image/png"
+	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,12 +110,13 @@ func TestVisionReadsWordsWithBoxes(t *testing.T) {
 }
 
 // TestVisionFailures: a refusal is the reading's failure, saying what
-// Google said, and never carries the key.
+// Google said, and never carries the key; the refusal of one picture is
+// that page's alone.
 func TestVisionFailures(t *testing.T) {
 	var status atomic.Int32
 	standin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if status.Load() == 200 {
-			_, _ = w.Write([]byte(`{"responses":[{"error":{"code":3,"message":"Bad image data."}}]}`))
+			_, _ = w.Write([]byte(`{"responses":[{"error":{"code":8,"message":"Quota exceeded."}}]}`))
 			return
 		}
 		w.WriteHeader(int(status.Load()))
@@ -125,12 +128,60 @@ func TestVisionFailures(t *testing.T) {
 	for _, c := range []struct {
 		status int32
 		want   string
-	}{{403, "API key not valid"}, {200, "Bad image data"}} {
+	}{{403, "API key not valid"}, {400, "API key not valid"}, {200, "Quota exceeded"}} {
 		status.Store(c.status)
 		_, err := v.Read(context.Background(), ModelVision, []ocrengine.Picture{pic})
 		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "AIza-secret-key") {
 			t.Fatalf("%d: %v", c.status, err)
 		}
+	}
+}
+
+// A page too large for one request is sent smaller, in the same pixels; one
+// that Vision refuses is that page's failure, and the others are read.
+func TestVisionLargeAndRefusedPages(t *testing.T) {
+	var asked atomic.Int32
+	standin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var in struct {
+			Requests []struct{ Image struct{ Content []byte } }
+		}
+		if err := json.Unmarshal(raw, &in); err != nil || len(raw) > 10_000_000 {
+			t.Errorf("a request of %d bytes: %v", len(raw), err)
+		}
+		switch asked.Add(1) {
+		case 1:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":400,"message":"Request payload size exceeds the limit."}}`))
+		case 2:
+			_, _ = w.Write([]byte(`{"responses":[{"error":{"code":3,"message":"Bad image data."}}]}`))
+		default:
+			if cfg, kind, err := image.DecodeConfig(bytes.NewReader(in.Requests[0].Image.Content)); err != nil || kind != "jpeg" || cfg.Width != 1800 || cfg.Height != 1700 {
+				t.Errorf("the large page was sent as %s, %d x %d: %v", kind, cfg.Width, cfg.Height, err)
+			}
+			_, _ = w.Write([]byte(`{"responses":[{}]}`))
+		}
+	}))
+	defer standin.Close()
+	grain := image.NewNRGBA(image.Rect(0, 0, 1800, 1700))
+	rnd := rand.New(rand.NewPCG(1, 2))
+	for i := range grain.Pix {
+		grain.Pix[i] = 0xFF
+		if i%4 != 3 {
+			grain.Pix[i] = uint8(rnd.Uint32())
+		}
+	}
+	var b bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&b, grain); err != nil || b.Len() <= maxPicture {
+		t.Fatalf("the large page has %d bytes: %v", b.Len(), err)
+	}
+	pages, err := NewVision("key", standin.URL).Read(context.Background(), ModelVision,
+		[]ocrengine.Picture{blank(t, 40, 20), blank(t, 40, 20), {Data: b.Bytes(), Ext: "png"}})
+	if err != nil || len(pages) != 3 {
+		t.Fatalf("%d pages: %v", len(pages), err)
+	}
+	if pages[0].Err == nil || pages[1].Err == nil || pages[2].Err != nil || pages[2].Width != 1800 {
+		t.Fatalf("the pages: %v, %v, %v (%d wide)", pages[0].Err, pages[1].Err, pages[2].Err, pages[2].Width)
 	}
 }
 

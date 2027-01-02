@@ -299,9 +299,13 @@ const calls = {
     const d = await db()
     const t = d.transaction(['roomkeys', 'kv'], 'readwrite')
     for (const [k, s] of kept) t.objectStore('roomkeys').put(s, k)
-    dev.keysTo = Math.max(dev.keysTo, a.keysTo)
-    t.objectStore('kv').put(dev, 'device')
-    await new Promise((resolve) => (t.oncomplete = resolve))
+    const keysTo = Math.max(dev.keysTo, a.keysTo)
+    t.objectStore('kv').put({ ...dev, keysTo }, 'device')
+    await new Promise((resolve, reject) => {
+      t.oncomplete = resolve
+      t.onerror = t.onabort = () => reject(t.error ?? new Error('This browser did not keep your keys'))
+    })
+    dev.keysTo = keysTo
     return { failed, keysTo: dev.keysTo }
   },
 

@@ -29,24 +29,31 @@ ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role;
 -- name: RemoveTeamMember :exec
 DELETE FROM team_members WHERE team_id = $1 AND user_id = $2;
 
+-- Two owners leaving at the same moment take turns, so the second counts
+-- what the first left (teams.lastOwner).
+-- name: LockTeam :exec
+SELECT id FROM teams WHERE id = $1 FOR NO KEY UPDATE;
+
 -- name: CountTeamOwners :one
 SELECT count(*) FROM team_members WHERE team_id = $1 AND role = 'owner';
 
--- Teams whose only owner is this person: deleting the person would leave
+-- Teams of this person with no other owner: deleting the person would leave
 -- them ownerless, so their ownership passes on first (users.Delete).
 -- name: TeamsSolelyOwnedBy :many
 SELECT m.team_id FROM team_members m
-WHERE m.user_id = $1 AND m.role = 'owner'
+WHERE m.user_id = $1
   AND NOT EXISTS (SELECT 1 FROM team_members o WHERE o.team_id = m.team_id AND o.role = 'owner' AND o.user_id <> $1);
 
 -- The member who takes over a team whose owner leaves: its longest-serving
--- admin, else its longest-serving member.
+-- admin, else its longest-serving member; somebody whose account is
+-- disabled only when nobody else is left. Never a guest, who can only be a
+-- member (teams.SetMember): a team of guests alone stays without an owner.
 -- name: PromoteSuccessorOwner :exec
 UPDATE team_members SET role = 'owner'
 WHERE (team_id, user_id) = (
-    SELECT s.team_id, s.user_id FROM team_members s
-    WHERE s.team_id = $1 AND s.user_id <> $2
-    ORDER BY CASE s.role WHEN 'admin' THEN 0 ELSE 1 END, s.added_at
+    SELECT s.team_id, s.user_id FROM team_members s JOIN users u ON u.id = s.user_id
+    WHERE s.team_id = $1 AND s.user_id <> $2 AND u.kind = 'user'
+    ORDER BY u.disabled_at IS NOT NULL, CASE s.role WHEN 'admin' THEN 0 ELSE 1 END, s.added_at
     LIMIT 1);
 
 -- name: DeleteTeamsWithoutMembers :exec

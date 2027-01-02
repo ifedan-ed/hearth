@@ -1,8 +1,8 @@
 -- Talk's threads and messages sent later (internal/talk threads.go,
 -- scheduled.go). A thread's rows are kept by TalkSend (talk.sql).
 
--- A thread's root, its replies and the reactions on them, and the
--- deletions of its replies (so a reply deleted stays gone), oldest first,
+-- A thread's root, its replies, the edits of and reactions on them, and
+-- the deletions of its replies (so a reply deleted stays gone), oldest first,
 -- after a sequence number (paging forward): index ranges of the
 -- primary key and of talk_messages_ref. None when the person deleted the
 -- chat with the root in it, or removed the root.
@@ -12,8 +12,8 @@ WHERE m.room_id = @room_id AND m.seq > @after::bigint AND m.kind <> 0
   AND @root::bigint > coalesce((SELECT cm.cleared_seq FROM talk_members cm WHERE cm.room_id = @room_id AND cm.user_id = @user_id), 0)
   AND NOT EXISTS (SELECT 1 FROM talk_removed g WHERE g.user_id = @user_id AND g.room_id = @room_id AND g.seq IN (@root::bigint, m.seq, m.ref)) AND (
     m.seq = @root::bigint
-    OR (m.kind IN (1, 4) AND m.ref = @root::bigint)
-    OR (m.kind IN (3, 4) AND m.ref > 0 AND m.ref IN (
+    OR (m.kind IN (1, 2, 4) AND m.ref = @root::bigint)
+    OR (m.kind IN (2, 3, 4) AND m.ref > 0 AND m.ref IN (
         SELECT x.seq FROM talk_messages x WHERE x.room_id = @room_id AND x.kind = 1 AND x.ref = @root::bigint)))
 ORDER BY m.seq LIMIT @lim;
 
@@ -102,15 +102,18 @@ UPDATE talk_scheduled SET send_at = now(), updated_at = now() WHERE id = $1 AND 
 DELETE FROM talk_scheduled WHERE id = $1 AND sender_id = $2 AND room_id = $3;
 
 -- One message to send later, due now, held for its release (a second
--- instance releasing it at once skips it).
+-- instance releasing it at once skips it). One of somebody whose account
+-- is disabled waits until it is enabled.
 -- name: TalkScheduledDue :one
 SELECT s.id, s.room_id, s.sender_id, s.client_id, s.ref, s.gen, s.body, r.far FROM talk_scheduled s JOIN talk_rooms r ON r.id = s.room_id
+JOIN users u ON u.id = s.sender_id AND u.disabled_at IS NULL
 WHERE s.id = $1 AND s.send_at <= now() AND NOT s.stale FOR UPDATE OF s SKIP LOCKED;
 
 -- The messages due and not yet released (the sweep, for a release job
 -- lost between the insert and its enqueue).
 -- name: TalkScheduledDueIDs :many
-SELECT id FROM talk_scheduled WHERE send_at <= now() AND NOT stale ORDER BY send_at LIMIT 500;
+SELECT s.id FROM talk_scheduled s JOIN users u ON u.id = s.sender_id AND u.disabled_at IS NULL
+WHERE s.send_at <= now() AND NOT s.stale ORDER BY s.send_at LIMIT 500;
 
 -- name: TalkScheduledGone :exec
 DELETE FROM talk_scheduled WHERE id = $1;

@@ -11,11 +11,13 @@ import (
 // string never counts), upper-cased, quotes around identifiers and the
 // "public." schema removed, whitespace collapsed. Comments are the comment
 // lines written directly before it (where an exception marker goes), Line
-// the line it starts on in the file.
+// the line it starts on in the file, Quoted what Text blanks out, as
+// written (two versions of one file are compared by it too).
 type statement struct {
 	Text     string
 	Comments []string
 	Line     int
+	Quoted   []string
 }
 
 var (
@@ -46,16 +48,17 @@ func splitStatements(sql string, first int) []statement {
 		out      []statement
 		buf      strings.Builder
 		comments []string
+		quoted   []string
 		line     = first
 		start    = 0 // line the current statement's first word is on
 	)
 	flush := func() {
 		text := normalise(buf.String())
 		if text != "" {
-			out = append(out, statement{Text: text, Comments: comments, Line: start})
+			out = append(out, statement{Text: text, Comments: comments, Line: start, Quoted: quoted})
 		}
 		buf.Reset()
-		comments = nil
+		comments, quoted = nil, nil
 		start = 0
 	}
 	// word marks the start of the statement's text.
@@ -100,6 +103,7 @@ func splitStatements(sql string, first int) []statement {
 				j++
 			}
 			line += strings.Count(sql[i:min(j+1, n)], "\n")
+			quoted = append(quoted, sql[i:min(j+1, n)])
 			buf.WriteString("''")
 			i = j + 1
 		case c == '$' && dollarTag.MatchString(sql[i:]):
@@ -111,6 +115,7 @@ func splitStatements(sql string, first int) []statement {
 				end = i + len(tag) + j + len(tag)
 			}
 			line += strings.Count(sql[i:end], "\n")
+			quoted = append(quoted, sql[i:end])
 			buf.WriteString("$$")
 			i = end
 		case c == ';':

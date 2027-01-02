@@ -31,8 +31,9 @@
 .call-tile-name {
   position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; max-width: calc(100% - 16px);
   padding: 2px 8px; border-radius: var(--radius-pill); background: var(--media-bg); font-size: var(--font-size-200);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  white-space: nowrap;
 }
+.call-tile-who { overflow: hidden; text-overflow: ellipsis; }
 /* The tile and stage keep their dark ground in both themes. Use their
    light foreground for the hand, connection warnings and keyboard focus. */
 .call-hand { display: inline-flex; }

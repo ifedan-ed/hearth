@@ -1,7 +1,7 @@
 // useLeaveGuard keeps an editor on an address of its own (a contact being
 // written) from being left with changes not saved without a word, as
-// Calendar's editor (Dialog's guard) is kept: Cancel asks first, and on a
-// touch screen the back gesture does too. While there are changes the
+// Calendar's editor (Dialog's guard) is kept: Cancel, Back and a link
+// beside it (a list, a navigation) ask first. While there are changes the
 // editor holds a history entry (useBackCloses), so back lands on the
 // editor itself and asks; No keeps everything typed.
 //
@@ -9,12 +9,12 @@
 // first: otherwise the next back would return to the editor the person
 // just left. Cancel, and Discard, go back to where the person came from
 // (lib/router.tsx, goBack), cancelTo when that was outside Hearth.
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { goBack, navigate } from '../lib/router'
 import { handheld, useBackCloses } from '../lib/viewport'
 import { ask } from './ui'
 
-// An editor that is also a viewer guards a computer's Back too (viewer);
+// An editor that is also a viewer asks about its links itself (viewer);
 // busy: a save is under way, and Back waits for it. back goes on with the
 // browser's Back, once the page no longer asks about leaving itself.
 type Viewer = { busy: boolean; back: () => void }
@@ -23,7 +23,7 @@ export function useLeaveGuard(dirty: boolean, cancelTo: string, question: string
   // Where to go once back has taken the entry away (go's second half).
   const target = useRef<string | null>(null)
   const held = useRef(false)
-  held.current = dirty && (!!viewer || handheld())
+  held.current = dirty
   const go = (to: string) => {
     if (!held.current) return navigate(to, true)
     target.current = to
@@ -45,13 +45,51 @@ export function useLeaveGuard(dirty: boolean, cancelTo: string, question: string
     }
     // A desktop dialog has no history entry of its own. Never replace
     // its question with another while a save or a decision is pending.
-    if (viewer && (viewer.busy || document.querySelector('dialog[open]'))) return false
+    if (viewer?.busy || (!handheld() && document.querySelector('dialog[open]'))) return false
     void ask(question, 'Discard').then((yes) => {
       if (yes) viewer ? viewer.back() : goBack(cancelTo, true)
     })
     return false
-  }, !!viewer)
+  }, true)
+  useLinksAsk(dirty && !viewer, (to) => void ask(question, 'Discard').then((yes) => { if (yes) go(to) }))
   return { go, cancel }
+}
+
+// What asks about links now, for a button beside an editor (leaveTo).
+let asks: ((to: string, press: () => void) => void) | null = null
+
+/** leaveTo opens another screen from a button beside an editor, as a link
+ * there would: it asks first while something typed is not saved. */
+export const leaveTo = (to: string) => asks ? asks(to, () => navigate(to)) : navigate(to)
+
+/** useLinksAsk is for an editor with links beside it (a navigation, a
+ * tree): while dirty, a link of Hearth pressed anywhere is
+ * leaveTo's to ask about, with its address and press, which follows it as
+ * pressed. */
+export function useLinksAsk(dirty: boolean, leaveTo: (to: string, press: () => void) => void) {
+  const asking = useRef(leaveTo)
+  asking.current = leaveTo
+  useEffect(() => {
+    if (!dirty) return
+    let agreed = false
+    const press = (e: MouseEvent) => {
+      const a = (e.target as Element).closest('a')
+      if (agreed || !a || a.target || a.hasAttribute('download') || a.origin !== location.origin || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      e.preventDefault()
+      e.stopPropagation()
+      asking.current(a.pathname + a.search + a.hash, () => {
+        agreed = true
+        a.click()
+        agreed = false
+      })
+    }
+    asks = (to, press) => asking.current(to, press)
+    document.addEventListener('click', press, true)
+    return () => {
+      asks = null
+      document.removeEventListener('click', press, true)
+    }
+  }, [dirty])
 }
 
 /** closePanel closes what is open beside its list at an address of its own

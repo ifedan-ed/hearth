@@ -201,7 +201,8 @@ export class Dictation {
   }
 
   /** The piece so far, for its grey words; one at a time, skipped while
-   * one is out (the next second's brings it up to date). */
+   * one is out (the next second's brings it up to date). One that fails
+   * is passed over: only a piece's final words lost end the dictation. */
   private sendInterim(id: number, samples: Float32Array) {
     if (this.interimBusy) return
     this.interimBusy = true
@@ -212,7 +213,7 @@ export class Dictation {
         piece.text = text
         this.show()
       }
-    }, (err: unknown) => this.fail(err)).finally(() => { this.interimBusy = false })
+    }, () => {}).finally(() => { this.interimBusy = false })
   }
 
   private async transcribe(samples: Float32Array): Promise<string> {

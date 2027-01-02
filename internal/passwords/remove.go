@@ -32,8 +32,13 @@ func (s *Service) Remove(ctx context.Context, userID int64) error {
 	tok, err := s.token(ctx, a, true, netip.Addr{})
 	if err != nil {
 		// A disabled account cannot sign in: enabled for the moment it
-		// takes to hand its organisations over, then deleted.
-		if err := s.d.VW.SetDisabled(ctx, a.VwID, false); err != nil {
+		// takes to hand its organisations over, then deleted. One the
+		// person deleted in a Bitwarden app has left nothing to remove but
+		// Hearth's record of it.
+		if err := s.d.VW.SetDisabled(ctx, a.VwID, false); vaultwarden.IsNoUser(err) {
+			s.forgetToken(ctx, userID)
+			return store.New(s.d.Pool).DeletePasswordAccount(ctx, userID)
+		} else if err != nil {
 			return fmt.Errorf("passwords: remove %d: %w", userID, err)
 		}
 		if tok, err = s.token(ctx, a, true, netip.Addr{}); err != nil {
@@ -100,12 +105,16 @@ func (s *Service) handOver(ctx context.Context, tok, self, orgID string) error {
 
 // SetDisabled disables or enables the person's vault account with their
 // Hearth account (users' disable hook), so a disabled person's
-// Bitwarden apps stop too.
+// Bitwarden apps stop too. An account deleted in one of those apps has
+// nothing left to stop.
 func (s *Service) SetDisabled(ctx context.Context, userID int64, disabled bool) error {
 	a, err := s.account(ctx, userID)
 	if err != nil || a == nil {
 		return err
 	}
 	s.forgetToken(ctx, userID)
-	return s.d.VW.SetDisabled(ctx, a.VwID, disabled)
+	if err := s.d.VW.SetDisabled(ctx, a.VwID, disabled); err != nil && !vaultwarden.IsNoUser(err) {
+		return err
+	}
+	return nil
 }

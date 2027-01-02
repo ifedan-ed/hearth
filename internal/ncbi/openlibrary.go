@@ -20,11 +20,8 @@ func (c *Client) ISBN(ctx context.Context, isbn string) (csl.Item, error) {
 		return csl.Item{}, ErrNotFound
 	}
 	u := c.cfg.OpenLibraryURL + "/api/books?bibkeys=ISBN:" + isbn + "&format=json&jscmd=data"
-	body, err := c.get(ctx, call{service: "Open Library", url: u, limiter: c.olLimit, cacheFor: recordFor})
-	if err != nil {
-		return csl.Item{}, err
-	}
-	return OpenLibraryCSL(body, isbn)
+	return read(ctx, c, call{service: "Open Library", url: u, limiter: c.olLimit, cacheFor: recordFor},
+		func(body []byte) (csl.Item, error) { return OpenLibraryCSL(body, isbn) })
 }
 
 // openLibraryBook is the parts of the books API's "data" view used here.

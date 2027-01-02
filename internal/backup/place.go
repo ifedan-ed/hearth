@@ -268,7 +268,7 @@ func (s *Service) Check(ctx context.Context, id int64) (string, error) {
 // view is the places as the page shows them, each with its last backup
 // from the history (newest first). Hearth's own and the mail's go there
 // apart: of the last of each, one that failed is shown first, then
-// Hearth's own.
+// Hearth's own. A place given another address since holds none of them.
 func view(list []place, history []HistoryRow) []BackupPlace {
 	out := make([]BackupPlace, len(list))
 	for i, p := range list {
@@ -278,7 +278,7 @@ func view(list []place, history []HistoryRow) []BackupPlace {
 		}
 		for _, kind := range []string{"backup", "mail"} {
 			last := lastAt(p.row.ID, kind, history)
-			if last != nil && (v.Last == nil || v.Last.Error == "" && last.Error != "") {
+			if last != nil && (last.Error != "" || p.row.LastOkAt != nil) && (v.Last == nil || v.Last.Error == "" && last.Error != "") {
 				v.Last = last
 			}
 		}

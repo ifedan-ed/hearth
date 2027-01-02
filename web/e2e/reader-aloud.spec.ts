@@ -10,6 +10,7 @@ import { expect, test, type Page, type Request, type TestInfo } from '@playwrigh
 import { adminPassword, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique, uploadFile } from './helpers'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { makeEpub } from './epubgen'
 import { bookPages, makePdf } from './pdfgen'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'needs the stand-in model (E2E_COPILOT_STANDIN=1)')
@@ -246,6 +247,36 @@ function silence(ms: number): Buffer {
   b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
   return b
 }
+
+// The next chapter's words are fetched while the last sentences of this
+// one are read: the view stays with what is read, and goes on with it.
+test('a book read aloud turns to the next chapter when reading comes to it', async ({ page, baseURL }, info) => {
+  const name = await reader(page, info, 'rc')
+  const line = (n: number, s: string) => `Chapter ${n} has a ${s} sentence of some length.`
+  const id = await uploadFile(baseURL!, name, '/three.epub', makeEpub('Three', [1, 2, 3].map((n) => ({ file: `ch${n}.xhtml`, title: `Part ${n}`, body: `<p>${line(n, 'first')}</p>\n<p>${line(n, 'second')}</p>` }))))
+  const asked: string[] = []
+  await page.route('**/api/v1/reader/speech', async (r) => {
+    asked.push((r.request().postDataJSON() as { text: string }).text)
+    await r.fulfill({ body: silence(4000), contentType: 'audio/wav' })
+  })
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto(`/reader/${id}`)
+  const article = page.getByRole('article', { name: 'Chapter' })
+  await expect(article).toContainText(line(1, 'first'))
+  if (await page.getByRole('button', { name: 'Read aloud' }).count()) await page.getByRole('button', { name: 'Read aloud' }).click()
+  else { await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: 'Read aloud' }).click() }
+  // Words of the second chapter are asked for with the first on screen.
+  await expect.poll(() => asked.some((t) => t.includes('Chapter 2'))).toBe(true)
+  await expect(article).toContainText(line(1, 'second'))
+  expect(await speaking(page)).toContain('Chapter 1')
+  // Turning the page while it reads does not stop it at the chapter's end.
+  await page.getByRole('button', { name: 'Next chapter' }).click()
+  await expect.poll(() => speaking(page), { timeout: 20_000, intervals: [100] }).toContain(line(2, 'second'))
+  await expect(article).toContainText(line(2, 'second'))
+  await expect.poll(() => speaking(page), { timeout: 20_000, intervals: [100] }).toContain(line(3, 'first'))
+  await expect(article).toContainText(line(3, 'first'))
+})
 
 // In the background: with the tab hidden (as with a phone's screen
 // locked), reading goes on across the pages, a page it reaches is read

@@ -10,6 +10,14 @@ import type { Calls } from './worker'
 // worker and nothing else.
 type TT = { createPolicy: (name: string, rules: { createScriptURL: (u: string) => string }) => { createScriptURL: (u: string) => unknown } }
 const tt = (globalThis as { trustedTypes?: TT }).trustedTypes
+// Made once: the browser refuses a second one of the same name, and a
+// worker that stopped is started again.
+const policy = tt?.createPolicy('hearth-talk-worker', {
+  createScriptURL: (u) => {
+    if (u !== workerUrl) throw new TypeError('hearth-talk-worker: only the Talk worker')
+    return u
+  },
+})
 
 let worker: Worker | null = null
 let seq = 0
@@ -25,12 +33,6 @@ export class TalkCryptError extends Error {
 
 function start(): Worker {
   if (worker) return worker
-  const policy = tt?.createPolicy('hearth-talk-worker', {
-    createScriptURL: (u) => {
-      if (u !== workerUrl) throw new TypeError('hearth-talk-worker: only the Talk worker')
-      return u
-    },
-  })
   worker = new Worker((policy ? policy.createScriptURL(workerUrl) : workerUrl) as string, { type: 'module', name: 'hearth-talk' })
   worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; value?: unknown; error?: string; code?: string; status?: number }>) => {
     const w = waiting.get(e.data.id)

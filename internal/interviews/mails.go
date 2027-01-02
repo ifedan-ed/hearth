@@ -85,12 +85,24 @@ func (s *Service) Send(ctx context.Context, owner, id, person int64) (Sent, erro
 	if err != nil {
 		return Sent{}, err
 	}
+	// They are marked as sent, so the mails are queued even when the page
+	// was closed meanwhile; one that cannot be is noted as not delivered,
+	// and sending to all sends it again.
+	kept := context.WithoutCancel(ctx)
 	for _, p := range mailed {
-		if _, err := s.d.Jobs.Enqueue(ctx, kindMail, "", queued{Person: p.ID, LinkNo: p.LinkNo, Email: p.Email}, s.d.Now()); err != nil {
-			return Sent{}, err
+		m := queued{Person: p.ID, LinkNo: p.LinkNo, Email: p.Email}
+		if _, qerr := s.d.Jobs.Enqueue(kept, kindMail, "", m, s.d.Now()); qerr != nil {
+			s.d.Log.WarnContext(ctx, "interviews: a mail with a link was not queued", "err", qerr)
+			s.undelivered(kept, m)
+			err = qerr
+			continue
 		}
+		out.Sent++
 	}
-	out.Sent, out.Day = len(mailed), day
+	if err != nil {
+		return Sent{}, err
+	}
+	out.Day = day
 	return out, nil
 }
 
@@ -156,9 +168,12 @@ func (s *Service) letter(r store.InterviewByLinkRow) mail.Letter {
 // them their link another way.
 func (s *Service) notSent(ctx context.Context, payload json.RawMessage, _ error) {
 	var m queued
-	if json.Unmarshal(payload, &m) != nil {
-		return
+	if json.Unmarshal(payload, &m) == nil {
+		s.undelivered(ctx, m)
 	}
+}
+
+func (s *Service) undelivered(ctx context.Context, m queued) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := s.q.InterviewPersonUndelivered(ctx, store.InterviewPersonUndeliveredParams{ID: m.Person, LinkNo: m.LinkNo, Email: m.Email}); err != nil {

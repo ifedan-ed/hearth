@@ -86,6 +86,14 @@ UPDATE index_docs SET state = $3, reason = $4 WHERE kind = $1 AND ref = $2;
 UPDATE index_docs SET vec_model = sqlc.arg(vec_model) WHERE index_docs.id = sqlc.arg(id) AND hash IS NOT DISTINCT FROM sqlc.narg(hash)
 AND (sqlc.arg(pages)::int = 0 OR EXISTS (SELECT 1 FROM index_settings s WHERE s.id AND s.embed_pages = sqlc.arg(pages)::int AND s.embed_model = sqlc.arg(vec_model) FOR SHARE));
 
+-- name: IndexDocEmbedded :exec
+-- The embedding job's SetIndexDocVectors: also only while the document is
+-- where its points say. One moved meanwhile keeps its row waiting, and is
+-- embedded again for its new place.
+UPDATE index_docs SET vec_model = sqlc.arg(vec_model) WHERE index_docs.id = sqlc.arg(id) AND hash = sqlc.arg(hash)
+AND scope = sqlc.arg(scope) AND dirs = sqlc.arg(dirs)
+AND EXISTS (SELECT 1 FROM index_settings s WHERE s.id AND s.embed_pages = sqlc.arg(pages)::int AND s.embed_model = sqlc.arg(vec_model) FOR SHARE);
+
 -- name: IndexTwin :one
 -- Another document with the same bytes whose vectors are already in this
 -- model's collection: a copy takes its vectors instead of embedding.
@@ -344,11 +352,12 @@ WHERE t.hash = d.hash AND t.ocr_wanted AND d.state = 'waiting' AND d.reason <> s
   AND CASE WHEN d.kind = 'mail' THEN sqlc.arg(mail)::boolean ELSE sqlc.arg(others)::boolean END;
 
 -- name: IndexScopeCounts :many
--- How many messages of each of these mailboxes are findable (its progress
--- in the Mail settings); their attachments, whose refs have a third part,
--- are not counted.
+-- How many messages of each of these mailboxes have been read (its progress
+-- in the Mail settings), a blank one and one that could not be read too:
+-- nothing more comes of them. Their attachments, whose refs have a third
+-- part, are not counted.
 SELECT scope, count(*)::int AS ready FROM index_docs
-WHERE scope = ANY(sqlc.arg(scopes)::text[]) AND state = 'ready' AND split_part(ref, ':', 3) = '' GROUP BY scope;
+WHERE scope = ANY(sqlc.arg(scopes)::text[]) AND state IN ('ready', 'skipped', 'failed') AND split_part(ref, ':', 3) = '' GROUP BY scope;
 
 -- name: IndexDocFacts :many
 -- What a source shows of documents it does not keep itself (a mail lives

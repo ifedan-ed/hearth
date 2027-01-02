@@ -41,10 +41,12 @@ export function active(): boolean {
   return notifications.supported && notifications.enabled && notifications.permission === 'granted'
 }
 
-/** Ask the browser (must run from a click). */
+/** Ask the browser and subscribe this browser (must run from a click). */
 export async function askPermission(): Promise<void> {
   notifications.offer = false
-  notifications.permission = await shell.askPermission()
+  shell.markAsked()
+  if (shell.supported) await import('../../../shell/webPush').then((m) => m.subscribe()).catch(() => {})
+  notifications.permission = shell.permission()
 }
 
 export async function setEnabled(on: boolean) {

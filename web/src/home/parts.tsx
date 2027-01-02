@@ -104,8 +104,11 @@ export function since(iso: string, now = new Date()): string {
 }
 
 // until words how far off a start is: "in 32 min", "in 1 h 18 min",
-// "Now" while it runs, then the day.
-export function until(start: Date, end: Date, now = new Date()): string {
+// "Now" while it runs, then the day. An all-day event has only its day.
+export function until(e: Schemas['View'], now = new Date()): string {
+  const start = startOf(e)
+  const end = new Date(e.end)
+  if (e.allDay) return daysOff(start, now) <= 0 ? 'Now' : dayName(start, now)
   if (start <= now && end > now) return 'Now'
   const min = Math.round((start.getTime() - now.getTime()) / 60_000)
   if (min < 60) return `in ${min} min`
@@ -113,17 +116,24 @@ export function until(start: Date, end: Date, now = new Date()): string {
   return dayName(start, now)
 }
 
-// A task's due date: a day ("2026-11-30") counts as that day's noon in
-// UTC, which is the same day in every zone from UTC-11 to UTC+11.
-export const dueDate = (due?: string) => (due ? new Date(due.length === 10 ? due + 'T12:00:00Z' : due) : null)
+// onDay is a moment of a written day ("2026-11-30") in Home's zone: noon
+// in UTC, or 06:00 where that is the next day already (UTC+12 and on).
+const onDay = (day: string) => {
+  const noon = new Date(day + 'T12:00:00Z')
+  return ymd(noon) === day ? noon : new Date(day + 'T06:00:00Z')
+}
+export const dueDate = (due?: string) => (due ? due.length === 10 ? onDay(due) : new Date(due) : null)
+// startOf is when an event starts; an all-day one is its day as written,
+// whatever the calendar's zone.
+export const startOf = (e: Pick<Schemas['View'], 'start' | 'day'>) => (e.day ? onDay(e.day) : new Date(e.start))
 // dueClass marks a due date that is late or today.
 export const dueClass = (d: Date, now = new Date()) => (daysOff(d, now) < 0 ? ' late' : daysOff(d, now) === 0 ? ' today' : '')
 
 // byDay groups events under their day's name, in order.
-export function byDay<T extends { start: string }>(list: T[], now = new Date()): { day: string; items: T[] }[] {
+export function byDay<T extends { start: string; day?: string }>(list: T[], now = new Date()): { day: string; items: T[] }[] {
   const out: { day: string; items: T[] }[] = []
   for (const e of list) {
-    const day = dayName(new Date(e.start), now)
+    const day = dayName(startOf(e), now)
     const last = out[out.length - 1]
     if (last?.day === day) last.items.push(e)
     else out.push({ day, items: [e] })
@@ -383,7 +393,10 @@ export function useUpload(onDone: () => void, droppable = true, known?: Folder) 
     }
     if (sender.current) return go(sender.current, what, dir)
     waiting.current.push({ what, dir })
-    if (!Uploader) void uploaderChunk().then((m) => setUploader(() => m.HomeUploader))
+    if (!Uploader) void uploaderChunk().then((m) => setUploader(() => m.HomeUploader), () => {
+      waiting.current = []
+      setFailed('Not uploaded. Try again')
+    })
   }
   const send = (list: FileList | null) => put({ files: Array.from(list ?? []) })
   const drop = (dt: DataTransfer) => put({ drop: captureDrop(dt) })

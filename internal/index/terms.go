@@ -44,8 +44,13 @@ const (
 
 // termStats caches the column's statistics.
 type termStats struct {
-	mu    sync.Mutex
-	at    time.Time
+	mu sync.Mutex
+	at time.Time
+	termShares
+}
+
+// termShares are the statistics, read whole and then left as they are.
+type termShares struct {
 	total int64
 	share map[string]float64
 	// rarest is the share of the rarest listed word: a word not listed
@@ -106,15 +111,15 @@ func (s *Service) wordTerms(ctx context.Context, text string) ([]term, error) {
 }
 
 // termStats reads the parts' word statistics, cached.
-func (s *Service) termStats(ctx context.Context) (*termStats, error) {
+func (s *Service) termStats(ctx context.Context) (termShares, error) {
 	s.terms.mu.Lock()
 	defer s.terms.mu.Unlock()
 	if time.Since(s.terms.at) < termsTTL {
-		return &s.terms, nil
+		return s.terms.termShares, nil
 	}
 	var total float64
 	if err := s.Pool.QueryRow(ctx, `SELECT reltuples FROM pg_class WHERE relname = 'index_parts'`).Scan(&total); err != nil {
-		return nil, err
+		return termShares{}, err
 	}
 	share := map[string]float64{}
 	var elems []string
@@ -129,6 +134,6 @@ func (s *Service) termStats(ctx context.Context) (*termStats, error) {
 		// After the words' own shares come the lowest and highest share.
 		rarest = float64(freqs[len(elems)])
 	}
-	s.terms.at, s.terms.total, s.terms.share, s.terms.rarest = time.Now(), int64(max(total, 0)), share, rarest
-	return &s.terms, nil
+	s.terms.at, s.terms.termShares = time.Now(), termShares{total: int64(max(total, 0)), share: share, rarest: rarest}
+	return s.terms.termShares, nil
 }

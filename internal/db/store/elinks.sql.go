@@ -14,7 +14,7 @@ const createE2EELink = `-- name: CreateE2EELink :one
 
 INSERT INTO e2ee_links (token, folder_id, entry_id, gen, is_dir, salt, verifier, manifest, keep, download, expires_at, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, token, folder_id, entry_id, gen, is_dir, salt, verifier, manifest, keep, download, expires_at, created_by, created_at
+RETURNING id, token, folder_id, entry_id, gen, is_dir, salt, verifier, download, expires_at, created_by, created_at
 `
 
 type CreateE2EELinkParams struct {
@@ -32,9 +32,25 @@ type CreateE2EELinkParams struct {
 	CreatedBy int64
 }
 
+type CreateE2EELinkRow struct {
+	ID        int64
+	Token     string
+	FolderID  int64
+	EntryID   int64
+	Gen       int64
+	IsDir     bool
+	Salt      []byte
+	Verifier  []byte
+	Download  bool
+	ExpiresAt *time.Time
+	CreatedBy int64
+	CreatedAt time.Time
+}
+
 // End-to-end public links (internal/elinks; docs/encryption.md, "Public
-// links (end to end)").
-func (q *Queries) CreateE2EELink(ctx context.Context, arg CreateE2EELinkParams) (E2eeLink, error) {
+// links (end to end)"). The manifest may have 16 MiB, so only E2EELinkManifest
+// reads it, for a visitor whose proof was right.
+func (q *Queries) CreateE2EELink(ctx context.Context, arg CreateE2EELinkParams) (CreateE2EELinkRow, error) {
 	row := q.db.QueryRow(ctx, createE2EELink,
 		arg.Token,
 		arg.FolderID,
@@ -49,7 +65,7 @@ func (q *Queries) CreateE2EELink(ctx context.Context, arg CreateE2EELinkParams) 
 		arg.ExpiresAt,
 		arg.CreatedBy,
 	)
-	var i E2eeLink
+	var i CreateE2EELinkRow
 	err := row.Scan(
 		&i.ID,
 		&i.Token,
@@ -59,8 +75,6 @@ func (q *Queries) CreateE2EELink(ctx context.Context, arg CreateE2EELinkParams) 
 		&i.IsDir,
 		&i.Salt,
 		&i.Verifier,
-		&i.Manifest,
-		&i.Keep,
 		&i.Download,
 		&i.ExpiresAt,
 		&i.CreatedBy,
@@ -82,12 +96,28 @@ func (q *Queries) DeleteE2EELink(ctx context.Context, id int64) (int64, error) {
 }
 
 const e2EELink = `-- name: E2EELink :one
-SELECT id, token, folder_id, entry_id, gen, is_dir, salt, verifier, manifest, keep, download, expires_at, created_by, created_at FROM e2ee_links WHERE id = $1
+SELECT id, token, folder_id, entry_id, gen, is_dir, salt, verifier, download, expires_at, created_by, created_at
+FROM e2ee_links WHERE id = $1
 `
 
-func (q *Queries) E2EELink(ctx context.Context, id int64) (E2eeLink, error) {
+type E2EELinkRow struct {
+	ID        int64
+	Token     string
+	FolderID  int64
+	EntryID   int64
+	Gen       int64
+	IsDir     bool
+	Salt      []byte
+	Verifier  []byte
+	Download  bool
+	ExpiresAt *time.Time
+	CreatedBy int64
+	CreatedAt time.Time
+}
+
+func (q *Queries) E2EELink(ctx context.Context, id int64) (E2EELinkRow, error) {
 	row := q.db.QueryRow(ctx, e2EELink, id)
-	var i E2eeLink
+	var i E2EELinkRow
 	err := row.Scan(
 		&i.ID,
 		&i.Token,
@@ -97,8 +127,6 @@ func (q *Queries) E2EELink(ctx context.Context, id int64) (E2eeLink, error) {
 		&i.IsDir,
 		&i.Salt,
 		&i.Verifier,
-		&i.Manifest,
-		&i.Keep,
 		&i.Download,
 		&i.ExpiresAt,
 		&i.CreatedBy,
@@ -108,12 +136,28 @@ func (q *Queries) E2EELink(ctx context.Context, id int64) (E2eeLink, error) {
 }
 
 const e2EELinkByToken = `-- name: E2EELinkByToken :one
-SELECT id, token, folder_id, entry_id, gen, is_dir, salt, verifier, manifest, keep, download, expires_at, created_by, created_at FROM e2ee_links WHERE token = $1
+SELECT id, token, folder_id, entry_id, gen, is_dir, salt, verifier, download, expires_at, created_by, created_at
+FROM e2ee_links WHERE token = $1
 `
 
-func (q *Queries) E2EELinkByToken(ctx context.Context, token string) (E2eeLink, error) {
+type E2EELinkByTokenRow struct {
+	ID        int64
+	Token     string
+	FolderID  int64
+	EntryID   int64
+	Gen       int64
+	IsDir     bool
+	Salt      []byte
+	Verifier  []byte
+	Download  bool
+	ExpiresAt *time.Time
+	CreatedBy int64
+	CreatedAt time.Time
+}
+
+func (q *Queries) E2EELinkByToken(ctx context.Context, token string) (E2EELinkByTokenRow, error) {
 	row := q.db.QueryRow(ctx, e2EELinkByToken, token)
-	var i E2eeLink
+	var i E2EELinkByTokenRow
 	err := row.Scan(
 		&i.ID,
 		&i.Token,
@@ -123,8 +167,6 @@ func (q *Queries) E2EELinkByToken(ctx context.Context, token string) (E2eeLink, 
 		&i.IsDir,
 		&i.Salt,
 		&i.Verifier,
-		&i.Manifest,
-		&i.Keep,
 		&i.Download,
 		&i.ExpiresAt,
 		&i.CreatedBy,
@@ -133,19 +175,46 @@ func (q *Queries) E2EELinkByToken(ctx context.Context, token string) (E2eeLink, 
 	return i, err
 }
 
-const e2EELinksOfFolder = `-- name: E2EELinksOfFolder :many
-SELECT id, token, folder_id, entry_id, gen, is_dir, salt, verifier, manifest, keep, download, expires_at, created_by, created_at FROM e2ee_links WHERE folder_id = $1 ORDER BY id
+const e2EELinkManifest = `-- name: E2EELinkManifest :one
+SELECT manifest FROM e2ee_links WHERE id = $1
 `
 
-func (q *Queries) E2EELinksOfFolder(ctx context.Context, folderID int64) ([]E2eeLink, error) {
+func (q *Queries) E2EELinkManifest(ctx context.Context, id int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, e2EELinkManifest, id)
+	var manifest []byte
+	err := row.Scan(&manifest)
+	return manifest, err
+}
+
+const e2EELinksOfFolder = `-- name: E2EELinksOfFolder :many
+SELECT id, token, folder_id, entry_id, gen, is_dir, salt, verifier, download, expires_at, created_by, created_at
+FROM e2ee_links WHERE folder_id = $1 ORDER BY id
+`
+
+type E2EELinksOfFolderRow struct {
+	ID        int64
+	Token     string
+	FolderID  int64
+	EntryID   int64
+	Gen       int64
+	IsDir     bool
+	Salt      []byte
+	Verifier  []byte
+	Download  bool
+	ExpiresAt *time.Time
+	CreatedBy int64
+	CreatedAt time.Time
+}
+
+func (q *Queries) E2EELinksOfFolder(ctx context.Context, folderID int64) ([]E2EELinksOfFolderRow, error) {
 	rows, err := q.db.Query(ctx, e2EELinksOfFolder, folderID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []E2eeLink{}
+	items := []E2EELinksOfFolderRow{}
 	for rows.Next() {
-		var i E2eeLink
+		var i E2EELinksOfFolderRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Token,
@@ -155,8 +224,6 @@ func (q *Queries) E2EELinksOfFolder(ctx context.Context, folderID int64) ([]E2ee
 			&i.IsDir,
 			&i.Salt,
 			&i.Verifier,
-			&i.Manifest,
-			&i.Keep,
 			&i.Download,
 			&i.ExpiresAt,
 			&i.CreatedBy,
@@ -201,7 +268,7 @@ func (q *Queries) SetE2EELinkManifest(ctx context.Context, arg SetE2EELinkManife
 
 const setE2EELinkOptions = `-- name: SetE2EELinkOptions :one
 UPDATE e2ee_links SET download = $1, expires_at = $2 WHERE id = $3
-RETURNING id, token, folder_id, entry_id, gen, is_dir, salt, verifier, manifest, keep, download, expires_at, created_by, created_at
+RETURNING id, token, folder_id, entry_id, gen, is_dir, salt, verifier, download, expires_at, created_by, created_at
 `
 
 type SetE2EELinkOptionsParams struct {
@@ -210,9 +277,24 @@ type SetE2EELinkOptionsParams struct {
 	ID        int64
 }
 
-func (q *Queries) SetE2EELinkOptions(ctx context.Context, arg SetE2EELinkOptionsParams) (E2eeLink, error) {
+type SetE2EELinkOptionsRow struct {
+	ID        int64
+	Token     string
+	FolderID  int64
+	EntryID   int64
+	Gen       int64
+	IsDir     bool
+	Salt      []byte
+	Verifier  []byte
+	Download  bool
+	ExpiresAt *time.Time
+	CreatedBy int64
+	CreatedAt time.Time
+}
+
+func (q *Queries) SetE2EELinkOptions(ctx context.Context, arg SetE2EELinkOptionsParams) (SetE2EELinkOptionsRow, error) {
 	row := q.db.QueryRow(ctx, setE2EELinkOptions, arg.Download, arg.ExpiresAt, arg.ID)
-	var i E2eeLink
+	var i SetE2EELinkOptionsRow
 	err := row.Scan(
 		&i.ID,
 		&i.Token,
@@ -222,8 +304,6 @@ func (q *Queries) SetE2EELinkOptions(ctx context.Context, arg SetE2EELinkOptions
 		&i.IsDir,
 		&i.Salt,
 		&i.Verifier,
-		&i.Manifest,
-		&i.Keep,
 		&i.Download,
 		&i.ExpiresAt,
 		&i.CreatedBy,

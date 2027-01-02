@@ -28,6 +28,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"hearth/internal/audit"
@@ -39,8 +40,8 @@ import (
 	"hearth/internal/files"
 	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
-	"hearth/internal/orgpolicy"
 	"hearth/internal/ocm"
+	"hearth/internal/orgpolicy"
 	"hearth/internal/publink"
 	"hearth/internal/secretbox"
 	"hearth/internal/users"
@@ -62,10 +63,10 @@ const (
 
 // Refusals.
 var (
-	ErrGuest   = fault.New(403, "guest_cannot_share", "Guests cannot share")
-	ErrNoShare = fault.New(403, "no_share_permission", "You may not share this")
-	ErrSelf    = fault.Invalid("share_self", "You cannot share with yourself")
-	ErrOwner   = fault.Invalid("share_owner", "This is theirs already: you cannot share it with its owner")
+	ErrGuest       = fault.New(403, "guest_cannot_share", "Guests cannot share")
+	ErrNoShare     = fault.New(403, "no_share_permission", "You may not share this")
+	ErrSelf        = fault.Invalid("share_self", "You cannot share with yourself")
+	ErrOwner       = fault.Invalid("share_owner", "This is theirs already: you cannot share it with its owner")
 	ErrDuplicate   = fault.Conflict("share_exists", "Already shared with them")
 	ErrFileChanged = fault.Conflict("share_file_changed", "This is no longer the selected item. Choose it again.")
 	ErrRecipient   = fault.Invalid("recipient_unknown", "Unknown recipient")
@@ -100,19 +101,19 @@ type Service struct {
 	onShared func(Made)
 	// onEnded, when set, hears of access taken away (OnEnded).
 	onEnded func(maker int64)
-	expiry   ExpiryScheduler
+	expiry  ExpiryScheduler
 	// again books a word to another server that did not arrive (tell.go).
-	again    func(ctx context.Context, w Word, at time.Time) error
-	pool     *pgxpool.Pool
-	files    *files.Service
-	notes    *notifications.Service
-	hasher   *password.Hasher
-	tries    *tries.Counter
-	box      *secretbox.Box
-	mailer   Mailer
-	log      *slog.Logger
-	origin   string // https://hearth.example.com
-	linkKey  []byte // signs link cookies (derived from the master key)
+	again   func(ctx context.Context, w Word, at time.Time) error
+	pool    *pgxpool.Pool
+	files   *files.Service
+	notes   *notifications.Service
+	hasher  *password.Hasher
+	tries   *tries.Counter
+	box     *secretbox.Box
+	mailer  Mailer
+	log     *slog.Logger
+	origin  string // https://hearth.example.com
+	linkKey []byte // signs link cookies (derived from the master key)
 	// ocm is this server among the others (Federation.OCM).
 	ocm    *ocm.Service
 	offers *publink.Limiter
@@ -472,8 +473,8 @@ type Made struct {
 // request's path, so it must only touch memory.
 func (s *Service) OnShared(f func(Made)) { s.onShared = f }
 
-// OnEnded sets a function called after a share was removed or expired, or
-// gives less than it did, with who had made it (an open document's editor
+// OnEnded sets a function called after a share was removed, expired or
+// used up, or gives less than it did, with who had made it (an open document's editor
 // lets go of whoever lost it: internal/office). It must not wait.
 func (s *Service) OnEnded(f func(maker int64)) { s.onEnded = f }
 
@@ -729,13 +730,49 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 	if err := s.policedChange(ctx, row, p.PasswordHash, &p.ExpiresAt); err != nil {
 		return Share{}, err
 	}
-	if _, err := store.New(s.pool).UpdateShare(ctx, p); err != nil {
+	sameEnd := p.ExpiresAt == row.ExpiresAt || p.ExpiresAt != nil && row.ExpiresAt != nil && p.ExpiresAt.Equal(*row.ExpiresAt)
+	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		// What this request does not name stays as it is now: another
+		// change may have been written since the row was read.
+		now, err := q.LockShare(ctx, row.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if r.Permissions == nil {
+			p.Permissions = now.Permissions
+		}
+		if r.Password == nil {
+			p.PasswordHash = now.PasswordHash
+		}
+		if r.Expires == nil && sameEnd {
+			p.ExpiresAt = now.ExpiresAt
+		}
+		if r.DownloadLimit == nil {
+			p.DownloadLimit = now.DownloadLimit
+		}
+		if r.HideDownload == nil {
+			p.HideDownload = now.HideDownload
+		}
+		if r.Label == nil {
+			p.Label = now.Label
+		}
+		if r.Note == nil {
+			p.Note = now.Note
+		}
+		row, perm = now, files.Perm(p.Permissions)
+		_, err = q.UpdateShare(ctx, p)
+		return err
+	})
+	if err != nil {
 		return Share{}, err
 	}
 	s.scheduleExpiry(ctx, row.ID, p.ExpiresAt)
 	who, err := store.New(s.pool).ShareRecipients(ctx, row.ID)
 	if err == nil {
-		s.files.Invalidate(who...)
+		s.files.ShareChanged(ctx, "shared", row.FileID, who)
 	}
 	if files.Perm(row.Permissions)&^perm != 0 {
 		// Fewer rights: what its recipients shared on is held to them
@@ -760,7 +797,7 @@ func (s *Service) Delete(ctx context.Context, actor files.User, id int64) error 
 	if err := q.DeleteShare(ctx, row.ID); err != nil {
 		return err
 	}
-	s.files.Invalidate(who...)
+	s.files.ShareChanged(ctx, "unshared", row.FileID, who)
 	// What its recipients shared on goes with it (derived.go).
 	s.settle(ctx, row, who)
 	s.ended(row)
@@ -923,7 +960,7 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 		if err := q.DeleteShare(ctx, row.ID); err != nil {
 			return 0, err
 		}
-		s.files.Invalidate(who...)
+		s.files.ShareChanged(ctx, "unshared", row.FileID, who)
 		s.settle(ctx, row, who)
 		s.ended(row)
 		if row.ShareType == TypeRemote {

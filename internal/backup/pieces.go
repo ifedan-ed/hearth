@@ -67,10 +67,13 @@ type PiecesReport struct {
 	// Collections and Items: what a restore of calendars and contacts
 	// made (calendars, task lists and address books; their events, tasks
 	// and cards).
-	Collections int64    `json:"collections,omitempty"`
-	Items       int64    `json:"items,omitempty"`
-	Errors      []string `json:"errors,omitempty"`
-	Seconds     float64  `json:"seconds"`
+	Collections int64 `json:"collections,omitempty"`
+	Items       int64 `json:"items,omitempty"`
+	// Failed is how many could not be restored; Errors says why for the
+	// first twenty.
+	Failed  int64    `json:"failed,omitempty"`
+	Errors  []string `json:"errors,omitempty"`
+	Seconds float64  `json:"seconds"`
 }
 
 // QueueRestore checks a request and queues it; the person it goes to is
@@ -135,10 +138,10 @@ func (s *Service) RestorePieces(ctx context.Context, by *int64, req RestoreAsk) 
 	if by != nil && *by != req.Into {
 		who = append(who, *by)
 	}
-	text := "Files restored into " + rep.Folder
+	text := rep.told(req.What)
 	link := files.WebLink(rep.Folder)
 	if req.What == whatPIM {
-		text, link = fmt.Sprintf("Calendars and contacts restored: %d, with %d items", rep.Collections, rep.Items), "/calendar"
+		link = "/calendar"
 	}
 	if runErr != nil {
 		text, link = "A restore from the backup failed: "+short(runErr), "/admin/backups"
@@ -240,7 +243,7 @@ func (s *Service) restorePieces(ctx context.Context, req RestoreAsk, rep *Pieces
 		if d.IsDir() {
 			if !made[dest] {
 				if _, err := s.d.Files.Mkdir(ctx, into, dest); err != nil && !errors.Is(err, files.ErrExists) {
-					rep.Errors = appendErr(rep.Errors, inner, err)
+					rep.fail(inner, err)
 					return filepath.SkipDir
 				}
 				made[dest] = true
@@ -254,14 +257,14 @@ func (s *Service) restorePieces(ctx context.Context, req RestoreAsk, rep *Pieces
 		rc, err := reader.Read(ctx, filepath.ToSlash(stagePath), 0, -1)
 		if err != nil {
 			rep.Closed++
-			rep.Errors = appendErr(rep.Errors, inner, err)
+			rep.fail(inner, err)
 			return nil
 		}
 		info, _ := d.Info()
 		n, _, err := s.d.Files.Write(ctx, into, dest, rc, -1, files.WriteOptions{IfNoneMatch: "*", MTime: info.ModTime()})
 		rc.Close()
 		if err != nil {
-			rep.Errors = appendErr(rep.Errors, inner, err)
+			rep.fail(inner, err)
 			return nil
 		}
 		rep.Files++
@@ -320,12 +323,24 @@ func sourceLabel(m Manifest, storage, rel string) string {
 	return strings.ReplaceAll(name, "/", " ")
 }
 
-// appendErr keeps the first twenty problems of a restore.
-func appendErr(list []string, p string, err error) []string {
-	if len(list) >= 20 {
-		return list
+// fail notes something that could not be restored.
+func (r *PiecesReport) fail(p string, err error) {
+	r.Failed++
+	if len(r.Errors) < 20 {
+		r.Errors = append(r.Errors, p+": "+err.Error())
 	}
-	return append(list, p+": "+err.Error())
+}
+
+// told is a finished restore in the words of its notice.
+func (r *PiecesReport) told(what string) string {
+	text := "Files restored into " + r.Folder
+	if what == whatPIM {
+		text = fmt.Sprintf("Calendars and contacts restored: %d, with %d items", r.Collections, r.Items)
+	}
+	if r.Failed > 0 {
+		text += fmt.Sprintf(". Could not be restored: %d", r.Failed)
+	}
+	return text
 }
 
 // SnapshotEntry is one item of a run's file store, for choosing what to restore.

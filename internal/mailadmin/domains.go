@@ -499,9 +499,10 @@ func (s *Service) SetDomainEnabled(ctx context.Context, actor audit.Actor, id st
 var errDomainNotEmpty = fault.Conflict("mail_domain_not_empty", "Remove the domain's mailboxes, groups and lists first")
 
 // RemoveDomain removes a domain that holds nothing any more: no account
-// and no list on it. Its DKIM keys belong to it and go first; anything
-// else still naming it (an alias on another domain's mailbox) is the
-// server's refusal.
+// and no list on it. Anything else still naming it (an alias on another
+// domain's mailbox) is the server's refusal. Hearth Mail removes the
+// domain's DKIM keys with it, and only when it goes; a server without that
+// has them removed first here.
 //
 // On a mail server that keeps the list of the records it published,
 // confirm is what the admin was shown (HostedRecords.Confirm): the
@@ -558,7 +559,9 @@ func (s *Service) RemoveDomain(ctx context.Context, actor audit.Actor, id, confi
 		return err
 	}
 	calls := []mailprov.Invocation{}
-	if len(keys.IDs) > 0 {
+	// A server that keeps the list of what it published (Tracks) is a
+	// Hearth Mail that removes the keys itself.
+	if len(keys.IDs) > 0 && !dns.Tracks {
 		calls = append(calls, mailprov.Invocation{Method: "x:DkimSignature/set", ID: "k", Args: map[string]any{"destroy": keys.IDs}})
 	}
 	calls = append(calls, mailprov.Invocation{Method: "x:Domain/set", ID: "d", Args: map[string]any{"destroy": []string{id}}})

@@ -245,7 +245,7 @@ func (m module) tasks() *tool.Tool {
 				}
 				detail := names[t.List]
 				if t.Due != "" {
-					detail = "due " + t.Due + " · " + detail
+					detail = "due " + dueText(t.Due, c.Person.Location()) + " · " + detail
 				}
 				n, err := c.Sources.Number(ctx, "task", strconv.FormatInt(t.List, 10)+"/"+t.URI, t.Summary,
 					"/tasks/t/"+strconv.FormatInt(t.List, 10)+"/"+url.PathEscape(t.URI), detail)
@@ -308,7 +308,13 @@ func (m module) createEvent() *tool.Tool {
 				return tool.Proposal{}, err
 			}
 			c.Args["calendar"] = float64(cal.ID)
-			c.Args["start"], c.Args["end"], c.Args["all_day"] = start.Format(time.RFC3339), end.Format(time.RFC3339), allDay
+			// Written back in the form they were read in: the confirmed run
+			// makes this proposal again from them, and a day must stay a day.
+			form := time.RFC3339
+			if allDay {
+				form = "2006-01-02"
+			}
+			c.Args["start"], c.Args["end"] = start.Format(form), end.Format(form)
 			fields := []tool.ActionField{{Label: "Title", Value: title}, {Label: "When", Value: whenText(start, end, allDay)}, {Label: "Calendar", Value: cal.Name}}
 			if l := c.Args.Str("location"); l != "" {
 				fields = append(fields, tool.ActionField{Label: "Where", Value: l})
@@ -324,11 +330,10 @@ func (m module) createEvent() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			start, _ := time.Parse(time.RFC3339, c.Args.Str("start"))
-			end, _ := time.Parse(time.RFC3339, c.Args.Str("end"))
-			start, end = start.In(z), end.In(z)
+			start, allDay, _ := tool.ParseWhen(c.Args.Str("start"), z)
+			end, _, _ := tool.ParseWhen(c.Args.Str("end"), z)
 			e := pimsvc.Event{Title: c.Args.Str("title"), Location: c.Args.Str("location"), Description: c.Args.Str("description")}
-			if c.Args.Bool("all_day") {
+			if allDay {
 				e.AllDay, e.Start, e.End = true, start.Format("2006-01-02"), end.AddDate(0, 0, 1).Format("2006-01-02")
 			} else {
 				e.Start, e.End, e.TimeZone = start.Format("2006-01-02T15:04:05"), end.Format("2006-01-02T15:04:05"), z.String()
@@ -457,7 +462,7 @@ func (m module) eventCalendar(ctx context.Context, p tool.Person, id int64) (pim
 	if err != nil {
 		return c, err
 	}
-	if !c.Writable || !c.Has(pimsvc.CompEvent) || c.SourceURL != "" {
+	if !c.Writable || !c.Has(pimsvc.CompEvent) || c.Kind == pimsvc.KindSubscription {
 		return c, tool.Refuse("you cannot add events to " + c.Name)
 	}
 	return c, nil

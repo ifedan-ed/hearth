@@ -256,6 +256,12 @@ func onePagePDF() []byte {
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>",
 		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
 	}
+	return pdfOf(objs)
+}
+
+// pdfOf is a PDF of these objects, numbered from 1; the first is its
+// catalogue.
+func pdfOf(objs []string) []byte {
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n")
 	offs := make([]int, len(objs))
@@ -270,6 +276,50 @@ func onePagePDF() []byte {
 	}
 	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref)
 	return b.Bytes()
+}
+
+// TestPDFStopsWithTheRequest: a page that would take hours to draw gives
+// its worker back when the time for it is up.
+func TestPDFStopsWithTheRequest(t *testing.T) {
+	g := New(Config{PDFWorkers: 1, Timeout: 5 * time.Minute})
+	defer g.Close()
+	if _, _, err := g.Generate(ctx, "application/pdf", BytesSource(onePagePDF()), 100, 100); err != nil {
+		t.Fatal(err)
+	}
+	// Twelve forms, each drawing the next ten times.
+	const forms = 12
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /XObject << /F 5 0 R >> >> >>",
+		"<< /Length 5 >>\nstream\n/F Do\nendstream",
+	}
+	for i := range forms {
+		content, uses := "1 0 0 rg 0 0 100 100 re f", ""
+		if i < forms-1 {
+			content, uses = strings.Repeat("/F Do ", 10), fmt.Sprintf("/XObject << /F %d 0 R >>", i+6)
+		}
+		objs = append(objs, fmt.Sprintf("<< /Type /XObject /Subtype /Form /BBox [0 0 200 100] /Resources << %s >> /Length %d >>\nstream\n%s\nendstream",
+			uses, len(content), content))
+	}
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := g.Generate(short, "application/pdf", BytesSource(pdfOf(objs)), 100, 100)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("a page without end: %v", err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("still drawing a minute after its time was up")
+	}
+	if _, _, err := g.Generate(ctx, "application/pdf", BytesSource(onePagePDF()), 100, 100); err != nil {
+		t.Errorf("the next PDF: %v", err)
+	}
 }
 
 func TestPDF(t *testing.T) {

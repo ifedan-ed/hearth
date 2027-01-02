@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -21,7 +22,8 @@ type codeMail struct {
 	sent []hmail.Message
 }
 
-func (m *codeMail) Enabled() bool { return true }
+func (m *codeMail) Enabled() bool                { return true }
+func (m *codeMail) SignIn(context.Context) error { return nil }
 func (m *codeMail) Send(_ context.Context, msg hmail.Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -64,15 +66,15 @@ func TestGuestCodeSignin(t *testing.T) {
 
 	c := e.client()
 	// Nobody, and a member without an address: the same answer, no mail.
-	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "nobody@uni.example.ac.uk"}), 200)
-	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "eve"}), 200)
+	askCode(t, e, c, "nobody@uni.example.ac.uk")
+	askCode(t, e, c, "eve")
 	if len(mail.sent) != 0 {
 		t.Fatalf("mailed: %+v", mail.sent)
 	}
-	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ADA@uni.example.ac.uk"}), 200)
+	askCode(t, e, c, "ADA@uni.example.ac.uk")
 	code := mail.last(t)
 	// Asked again at once: no second mail.
-	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200)
+	askCode(t, e, c, "ada@uni.example.ac.uk")
 	if len(mail.sent) != 1 {
 		t.Fatalf("a second code within 30 seconds: %d mails", len(mail.sent))
 	}
@@ -98,7 +100,7 @@ func TestGuestCodeSignin(t *testing.T) {
 	if _, err := e.app.KV.Do(ctx, e.app.KV.B().Del().Key("auth:guestcode-sent:"+itoa(g.ID)).Build()).AsInt64(); err != nil {
 		t.Fatal(err)
 	}
-	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200)
+	askCode(t, e, c, "ada@uni.example.ac.uk")
 	code = mail.last(t)
 	x := e.client()
 	if r := must(t, x.do("POST", "/api/v1/auth/signin/guest-code/verify", map[string]string{"address": "ada@uni.example.ac.uk", "code": wrong}), 429); r.body["message"] != "Too many tries. Wait 1 minute." {
@@ -112,9 +114,49 @@ func TestGuestCodeSignin(t *testing.T) {
 	}
 	_, _ = e.app.KV.Do(ctx, e.app.KV.B().Del().Key("auth:guestcode-sent:"+itoa(g.ID)).Build()).AsInt64()
 	before := len(mail.sent)
-	must(t, e.client().do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200)
+	askCode(t, e, e.client(), "ada@uni.example.ac.uk")
 	if len(mail.sent) != before {
 		t.Fatal("a switched-off guest was mailed a code")
+	}
+}
+
+// askCode asks for a sign-in code and waits for what follows the answer.
+func askCode(t *testing.T, e *env, c *client, address string) resp {
+	t.Helper()
+	r := must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": address}), 200)
+	e.app.Auth.Wait()
+	return r
+}
+
+// brokenMail is a mail server that takes no mail; down: nor a sign-in.
+type brokenMail struct{ down error }
+
+func (brokenMail) Enabled() bool                             { return true }
+func (brokenMail) Send(context.Context, hmail.Message) error { return errors.New("refused") }
+func (m brokenMail) SignIn(context.Context) error            { return m.down }
+
+// TestGuestCodeTellsNothing: the answer does not wait for the mail, so
+// even one that is refused is answered as a name nobody has; a mail server
+// that is down is said to both.
+func TestGuestCodeTellsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.app.Auth.SetGuestMailer(brokenMail{})
+	if _, err := e.app.Users.Create(context.Background(), audit.Actor{Name: "test"}, users.NewUser{Username: "ada@uni.example.ac.uk", Email: "ada@uni.example.ac.uk",
+		Password: "nobody knows this one", Kind: users.KindGuest}); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"ada@uni.example.ac.uk", "nobody@uni.example.ac.uk"}
+	for _, a := range names {
+		if r := askCode(t, e, e.client(), a); r.body["state"] == nil {
+			t.Fatalf("%s: %s", a, r.raw)
+		}
+	}
+	e.app.Auth.SetGuestMailer(brokenMail{down: errors.New("connection refused")})
+	for _, a := range names {
+		r := must(t, e.client().do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": a}), 502)
+		if r.body["code"] != "mail_failed" {
+			t.Fatalf("%s: %s", a, r.raw)
+		}
 	}
 }
 
@@ -149,7 +191,9 @@ func TestSigninLinkComesBackWhereItBegan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resend := func() { _, _ = e.app.KV.Do(ctx, e.app.KV.B().Del().Key("auth:guestcode-sent:"+itoa(g.ID)).Build()).AsInt64() }
+	resend := func() {
+		_, _ = e.app.KV.Do(ctx, e.app.KV.B().Del().Key("auth:guestcode-sent:"+itoa(g.ID)).Build()).AsInt64()
+	}
 	clearState := func(addr string) {
 		h := sha256.Sum256([]byte(addr))
 		_, _ = e.app.KV.Do(ctx, e.app.KV.B().Del().Key("auth:guestcode-state:"+hex.EncodeToString(h[:])).Build()).AsInt64()
@@ -158,14 +202,14 @@ func TestSigninLinkComesBackWhereItBegan(t *testing.T) {
 	// Begun in the app: the app's link, the app completes with the state
 	// and gets its Bearer session.
 	a := e.appClient()
-	r := must(t, a.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200)
+	r := askCode(t, e, a, "ada@uni.example.ac.uk")
 	state, _ := r.body["state"].(string)
 	path, f := mail.linkOf(t)
 	if path != "/app/signin/code" || f.Get("a") != "ada@uni.example.ac.uk" || f.Get("c") != mail.last(t) || f.Get("s") != state || len(state) < 20 {
 		t.Fatalf("app link: %s %v (state %q)", path, f, state)
 	}
 	// Asked again within the wait: the same state (no second mail).
-	if r2 := must(t, a.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200); r2.body["state"] != state {
+	if r2 := askCode(t, e, a, "ada@uni.example.ac.uk"); r2.body["state"] != state {
 		t.Fatalf("a second state within the wait: %s", r2.raw)
 	}
 	// Another state (an older sign-in's) does not complete it.
@@ -173,7 +217,7 @@ func TestSigninLinkComesBackWhereItBegan(t *testing.T) {
 	must(t, a.do("POST", "/api/v1/auth/signin/guest-code/verify", map[string]string{"address": f.Get("a"), "code": f.Get("c"), "state": wrongState}), 401)
 	resend()
 	clearState("ada@uni.example.ac.uk")
-	r = must(t, a.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200)
+	r = askCode(t, e, a, "ada@uni.example.ac.uk")
 	state = r.body["state"].(string)
 	_, f = mail.linkOf(t)
 	r = must(t, a.do("POST", "/api/v1/auth/signin/guest-code/verify", map[string]string{"address": f.Get("a"), "code": f.Get("c"), "state": f.Get("s")}), 200)
@@ -185,7 +229,7 @@ func TestSigninLinkComesBackWhereItBegan(t *testing.T) {
 	resend()
 	clearState("ada@uni.example.ac.uk")
 	b := e.client()
-	r = must(t, b.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "ada@uni.example.ac.uk"}), 200)
+	r = askCode(t, e, b, "ada@uni.example.ac.uk")
 	path, f = mail.linkOf(t)
 	if path != "/signin/code" || f.Get("s") != r.body["state"] {
 		t.Fatalf("web link: %s %v", path, f)
@@ -199,8 +243,8 @@ func TestSigninLinkComesBackWhereItBegan(t *testing.T) {
 	// A stranger's address: the same answer, a state of the same shape,
 	// the same state again within the wait, and no mail.
 	before := len(mail.sent)
-	s1 := must(t, b.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "nobody@uni.example.ac.uk"}), 200).body["state"]
-	s2 := must(t, b.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "nobody@uni.example.ac.uk"}), 200).body["state"]
+	s1 := askCode(t, e, b, "nobody@uni.example.ac.uk").body["state"]
+	s2 := askCode(t, e, b, "nobody@uni.example.ac.uk").body["state"]
 	if s1 == nil || s1 != s2 || len(s1.(string)) != len(state) || len(mail.sent) != before {
 		t.Fatalf("stranger: %v %v, %d mails", s1, s2, len(mail.sent)-before)
 	}

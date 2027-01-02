@@ -13,12 +13,14 @@ import (
 	"encoding/xml"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/auth"
 	"hearth/internal/config"
+	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/theming"
 	"hearth/internal/users"
@@ -144,7 +146,8 @@ func (h *Handler) capabilities(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 	u, err := h.authenticate(w, r)
 	if err != nil {
-		h.ocsError(w, r, http.StatusUnauthorized, "Current user is not logged in")
+		status, msg := h.unsigned(w, r, err)
+		h.ocsError(w, r, status, msg)
 		return
 	}
 	if id := r.PathValue("id"); id != "" && !strings.EqualFold(id, u.Username) {
@@ -189,10 +192,39 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request) {
 // own web app (the apps poll this; an empty answer stops them asking more).
 func (h *Handler) notifications(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.authenticate(w, r); err != nil {
-		h.ocsError(w, r, http.StatusUnauthorized, "Current user is not logged in")
+		status, msg := h.unsigned(w, r, err)
+		h.ocsError(w, r, status, msg)
 		return
 	}
 	h.ocs(w, r, []any{})
+}
+
+// unsigned is the answer to a request nobody is signed in to: 401 only when
+// the sign-in itself was refused (refusal for the rest).
+func (h *Handler) unsigned(w http.ResponseWriter, r *http.Request, err error) (int, string) {
+	status, msg := h.refusal(w, r, err)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return http.StatusUnauthorized, "Current user is not logged in"
+	}
+	return status, msg
+}
+
+// refusal is the status and words for why a request is not taken, with
+// Retry-After when it says so. A failure of Hearth's own (the database
+// away) is a 503 and logged: the apps try again, and never take it for a
+// sign-in that ended, as they would a 401.
+func (h *Handler) refusal(w http.ResponseWriter, r *http.Request, err error) (int, string) {
+	f, ok := fault.As(err)
+	if !ok {
+		if r.Context().Err() == nil {
+			h.log.ErrorContext(r.Context(), "a sync app's request failed", "path", r.URL.Path, "err", err)
+		}
+		return http.StatusServiceUnavailable, "Try again later"
+	}
+	if f.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(f.RetryAfter.Seconds()+0.999)))
+	}
+	return f.Status, f.Message
 }
 
 // ---------------------------------------------------------------- OCS --
@@ -274,12 +306,17 @@ func writeXMLValue(b *strings.Builder, name string, v any) {
 		for _, x := range t {
 			writeXMLValue(b, "element", x)
 		}
+	case string:
+		_ = xml.EscapeText(b, []byte(t))
 	default:
+		// A number, true, false or null, or a type of its own that JSON
+		// writes as a string.
 		raw, _ := json.Marshal(t)
-		s := strings.Trim(string(raw), `"`)
-		var esc strings.Builder
-		_ = xml.EscapeText(&esc, []byte(s))
-		b.WriteString(esc.String())
+		var s string
+		if json.Unmarshal(raw, &s) != nil || s == "" {
+			s = strings.Trim(string(raw), `"`)
+		}
+		_ = xml.EscapeText(b, []byte(s))
 	}
 	b.WriteString("</" + name + ">")
 }

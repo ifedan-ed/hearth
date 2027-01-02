@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/jobs"
 	"hearth/internal/pdfpage"
 )
 
@@ -209,7 +210,7 @@ func (w *partWriter) finish(ctx context.Context, pages int, readErr error, start
 			if readErr == nil {
 				return w.s.q.SetIndexTextReader(ctx, store.SetIndexTextReaderParams{Hash: w.hash, Reader: pdfpage.Version})
 			}
-			return readErr
+			return jobs.AtMost(fewTries, readErr)
 		}
 		// A scan waits for recognition, an empty text is "none", a
 		// failure says why: storeText's rules, with no text to keep.

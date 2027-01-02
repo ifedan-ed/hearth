@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/office"
+	"hearth/internal/pdfops"
 	"hearth/internal/readaudit"
 	"hearth/internal/spaces"
 	"hearth/internal/tables/cols"
@@ -94,6 +96,7 @@ type permsInput struct {
 		Object   spaces.Object `json:"object"`
 		Inherits bool          `json:"inherits,omitempty"`
 		Grants   []acl.Grant   `json:"grants,omitempty" maxItems:"200"`
+		Before   []acl.Grant   `json:"before,omitempty" maxItems:"200" doc:"The grants shown before the change: what others changed since is then kept. Without them, grants replaces the whole list"`
 	}
 }
 
@@ -554,7 +557,7 @@ func (s *Server) registerSpaces() {
 		})
 	register(s, op("space-permissions-set", http.MethodPut, "/spaces/{id}/permissions", "Inherit permissions again, or set them (full control)"), Browser,
 		func(ctx context.Context, in *permsInput) (*body[spaces.Permissions], error) {
-			return out(s.spaces.SetPermissions(ctx, who(ctx), in.ID, in.Body.Object, in.Body.Inherits, in.Body.Grants))
+			return out(s.spaces.SetPermissions(ctx, who(ctx), in.ID, in.Body.Object, in.Body.Inherits, in.Body.Before, in.Body.Grants))
 		})
 	register(s, op("spaces-news", http.MethodGet, "/spaces/news", "Published news: every space's, one space's or a hub's"), Browser,
 		func(ctx context.Context, in *newsQuery) (*body[struct {
@@ -740,11 +743,24 @@ func (s *Server) registerSpaces() {
 				if current, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path); err != nil || current.ID != n.ID || sealed {
 					return nil, fault.NotFound
 				}
-				r, err = s.office.LibraryPDF(ctx, fuser(principal(ctx)), n, in.ID, in.Lib)
+				pdf, err := s.office.LibraryPDF(ctx, fuser(principal(ctx)), n, in.ID, in.Lib)
 				if err != nil {
 					return nil, err
 				}
-				n.Name, n.Mime, n.Size = n.Name+".pdf", "application/pdf", -1
+				// Taken whole before it is sent: the conversion keeps one of
+				// the engine's few places until it is read, which must not
+				// wait for the reader's line.
+				tmp, size, err := spool(pdf, pdfops.MaxInput, office.ErrConvertTooLarge)
+				pdf.Close()
+				if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+					err = office.ErrConvertTimeout
+				}
+				if err != nil {
+					return nil, err
+				}
+				os.Remove(tmp.Name()) // Gone once it is closed.
+				r = tmp
+				n.Name, n.Mime, n.Size = n.Name+".pdf", "application/pdf", size
 				variant = "library-pdf"
 			}
 			action := readaudit.Opened
@@ -781,9 +797,7 @@ func (s *Server) registerSpaces() {
 				}
 				hctx.SetHeader("Content-Type", n.Mime)
 				hctx.SetHeader("Content-Disposition", contentDisposition(kind, n.Name))
-				if n.Size >= 0 {
-					hctx.SetHeader("Content-Length", strconv.FormatInt(n.Size, 10))
-				}
+				hctx.SetHeader("Content-Length", strconv.FormatInt(n.Size, 10))
 				hctx.SetHeader("Cache-Control", "private, no-store")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				hctx.SetStatus(http.StatusOK)

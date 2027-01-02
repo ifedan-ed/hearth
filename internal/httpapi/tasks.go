@@ -227,12 +227,18 @@ func (s *Server) registerTasks() {
 		func(ctx context.Context, in *tasksInput) (*tasksOutput, error) {
 			u := puser(principal(ctx))
 			var lists []pim.Collection
-			if in.Lists == "" {
+			switch in.Lists {
+			case "":
 				var err error
 				if lists, err = s.shownTaskLists(ctx, u); err != nil {
 					return nil, err
 				}
-			} else {
+			case allOfThem:
+				var err error
+				if lists, err = s.pim.TaskLists(ctx, u); err != nil {
+					return nil, err
+				}
+			default:
 				var err error
 				if lists, err = s.collectionsOf(ctx, u, in.Lists, ""); err != nil {
 					return nil, err

@@ -69,7 +69,10 @@ func (h *Handler) multiget(req *request, r res, body *node) error {
 	if r.kind != kCal && r.kind != kBook && r.kind != kInbox {
 		return pre(403, "<d:supported-report/>")
 	}
-	pr := readProps(body)
+	pr, err := readProps(body)
+	if err != nil {
+		return err
+	}
 	ms := newMultistatus()
 	var uris []string
 	hrefs := map[string]string{}
@@ -80,11 +83,13 @@ func (h *Handler) multiget(req *request, r res, body *node) error {
 			ms.add(response{href: raw, status: 404})
 			continue
 		}
-		dir, file := p[:strings.LastIndexByte(p, '/')+1], p[strings.LastIndexByte(p, '/')+1:]
-		seg, _ := url.PathUnescape(file)
+		dir, seg := p[:strings.LastIndexByte(p, '/')+1], p[strings.LastIndexByte(p, '/')+1:]
 		if !strings.EqualFold(strings.TrimSuffix(dir, "/"), strings.TrimSuffix(r.href, "/")) && !strings.EqualFold(dir, unescapePath(r.href)) {
 			ms.add(response{href: raw, status: 404})
 			continue
+		}
+		if _, again := hrefs[seg]; again {
+			continue // named twice, answered once
 		}
 		uris = append(uris, seg)
 		hrefs[seg] = raw
@@ -143,7 +148,10 @@ func (h *Handler) calendarQuery(req *request, r res, body *node) error {
 	if err != nil {
 		return err
 	}
-	pr := readProps(body)
+	pr, err := readProps(body)
+	if err != nil {
+		return err
+	}
 	var cands []pim.Object
 	switch {
 	case r.kind == kCalObject:
@@ -177,6 +185,9 @@ func (h *Handler) calendarQuery(req *request, r res, body *node) error {
 	}
 	for i := range cands {
 		o := cands[i]
+		if err := req.ctx.Err(); err != nil {
+			return err // nobody waits for the answer any more
+		}
 		if !q.match(o.Data) {
 			continue
 		}
@@ -199,7 +210,10 @@ func (h *Handler) addressbookQuery(req *request, r res, body *node) error {
 	if l := body.child(nsCard, "limit"); l != nil {
 		limit, _ = strconv.Atoi(strings.TrimSpace(l.child(nsCard, "nresults").textOr()))
 	}
-	pr := readProps(body)
+	pr, err := readProps(body)
+	if err != nil {
+		return err
+	}
 	objs, err := h.pim.Objects(req.ctx, req.u, r.coll)
 	if err != nil {
 		return err
@@ -208,6 +222,9 @@ func (h *Handler) addressbookQuery(req *request, r res, body *node) error {
 	n := 0
 	for i := range objs {
 		o := objs[i]
+		if err := req.ctx.Err(); err != nil {
+			return err // nobody waits for the answer any more
+		}
 		if !q.match(o.Data) {
 			continue
 		}
@@ -312,7 +329,10 @@ func (h *Handler) syncCollection(req *request, r res, body *node) error {
 		sort.Slice(changes, func(i, j int) bool { return changes[i].Token < changes[j].Token })
 		changes, token, truncated = changes[:limit], changes[limit-1].Token, true
 	}
-	pr := readProps(body)
+	pr, err := readProps(body)
+	if err != nil {
+		return err
+	}
 	var live []string
 	for _, c := range changes {
 		if !c.Deleted {
@@ -383,6 +403,9 @@ var hrefRe = regexp.MustCompile(`<d:href>([^<]*)</d:href>`)
 // asked for, and for those whose values are hrefs, the properties of what
 // they point at, nested.
 func (h *Handler) expandProperty(req *request, r res, body *node) error {
+	if err := boundProps(propertiesIn(body)); err != nil {
+		return err
+	}
 	t, err := h.target(req, r)
 	if err != nil {
 		return err
@@ -392,14 +415,34 @@ func (h *Handler) expandProperty(req *request, r res, body *node) error {
 	return writeMulti(req.w, ms)
 }
 
+// propertyName is the property an expand-property element names.
+func propertyName(p *node) name {
+	ns := p.attr("namespace")
+	if ns == "" {
+		ns = nsDAV
+	}
+	return name{ns, p.attr("name")}
+}
+
+// propertiesIn are all the properties an expand-property names, nested
+// ones too.
+func propertiesIn(spec *node) []name {
+	var out []name
+	for _, p := range spec.all(nsDAV, "property") {
+		out = append(append(out, propertyName(p)), propertiesIn(p)...)
+	}
+	return out
+}
+
 func (h *Handler) expandOne(req *request, t target, spec *node, depth int) response {
 	var ok, missing []string
+	asked := map[name]bool{}
 	for _, p := range spec.all(nsDAV, "property") {
-		ns := p.attr("namespace")
-		if ns == "" {
-			ns = nsDAV
+		n := propertyName(p)
+		if asked[n] {
+			continue
 		}
-		n := name{ns, p.attr("name")}
+		asked[n] = true
 		v, found := h.value(req, t, n)
 		if !found {
 			missing = append(missing, n.empty())

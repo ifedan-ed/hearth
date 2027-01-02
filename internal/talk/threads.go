@@ -181,7 +181,9 @@ func (s *Service) NotifyThread(ctx context.Context, key string) error {
 	for _, w := range who {
 		announce, err := s.d.Notify.Notify(ctx, nil, w.UserID, "talk", subject, threadLink(room, root))
 		if err != nil {
-			return err
+			// All of them count as told already: a retry would find nobody.
+			s.d.Log.WarnContext(ctx, "talk: somebody not told of a thread's replies", "room", room, "user", w.UserID, "err", err)
+			continue
 		}
 		announce()
 	}

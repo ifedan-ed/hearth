@@ -15,10 +15,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../../api/client'
 import { Link } from '../../lib/router'
-import { Badge, Button, Copy, Dialog, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { Badge, Button, Dialog, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { b64 } from './bw/bytes'
 import { BwError } from './bw/crypto'
-import { addKey, getSecret, keysOff, methodsOn, startKey, turnOff, turnOn, type KeyRequest, type Methods, type Secret } from './bw/twostep'
+import { addKey, getSecret, keysOff, methodsOn, recoveryCode, startKey, turnOff, turnOn, type KeyRequest, type Methods, type Secret } from './bw/twostep'
 import type { Vault } from './bw/vault'
 import { keyPageURL, newNonce, waitForAnswer } from './securityKey'
 import { deriveFor, setState, useSession, type Settings, type State } from './session'
@@ -153,6 +154,19 @@ function Recovery({ code, onClose }: { code: string; onClose: () => void }) {
   )
 }
 
+// Unread is a method that is on, whose recovery code could not be read:
+// asked for again.
+function Unread({ hash, onCode }: { hash: string; onCode: (code: string) => void }) {
+  const read = useAction(async () => onCode(await recoveryCode(hash)))
+  return (
+    <div className="stack">
+      <p role="status">Two-step login is on. Its recovery code could not be read.</p>
+      <ErrorText error={read.error} />
+      <div className="actions"><Button kind="primary" busy={read.busy} onClick={() => void read.run()}>Try again</Button></div>
+    </div>
+  )
+}
+
 // PasswordForm is a dialog's first step: any fields the step needs, then
 // the vault password (its hash proves to Vaultwarden that the owner is
 // asking).
@@ -178,6 +192,7 @@ function AuthenticatorDialog({ open, vault: v, onClose, onDone }: { open: boolea
   const [secret, setSecret] = useState<(Secret & { qr: string }) | null>(null)
   const [code, setCode] = useState('')
   const [recovery, setRecovery] = useState('')
+  const [unread, setUnread] = useState('')
   const start = useAction(async () => {
     await withHash(v, pw, async (h) => {
       const s = await getSecret(h)
@@ -189,7 +204,9 @@ function AuthenticatorDialog({ open, vault: v, onClose, onDone }: { open: boolea
   })
   const confirm = useAction(async () => {
     try {
-      setRecovery(await turnOn(hash, secret!, code))
+      const r = await turnOn(hash, secret!, code)
+      setRecovery(r)
+      setUnread(r ? '' : hash)
     } catch (e) {
       if (e instanceof ApiError && e.status === 400) throw new BwError('That code is not right. Try the next one')
       throw e
@@ -204,13 +221,14 @@ function AuthenticatorDialog({ open, vault: v, onClose, onDone }: { open: boolea
     setSecret(null)
     setCode('')
     setRecovery('')
+    setUnread('')
     start.setError(null)
     confirm.setError(null)
     onClose()
   }
   return (
     <Dialog open={open} title="Authenticator app" onClose={close}>
-      {recovery ? <Recovery code={recovery} onClose={close} /> : secret ? (
+      {recovery ? <Recovery code={recovery} onClose={close} /> : unread ? <Unread hash={unread} onCode={setRecovery} /> : secret ? (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); if (code) void confirm.run() }}>
           <img className="pw-qr" alt="QR code for the authenticator app" src={'data:image/svg+xml;utf8,' + encodeURIComponent(secret.qr)} width={200} height={200} />
           <Copy value={secret.key.replace(/(.{4})(?=.)/g, '$1 ')} label="Secret" />
@@ -236,6 +254,7 @@ function KeyDialog({ open, vault: v, publicUrl, onClose, onDone }: { open: boole
   const [url, setUrl] = useState('')
   const [opened, setOpened] = useState(false)
   const [recovery, setRecovery] = useState('')
+  const [unread, setUnread] = useState('')
   const waiting = useRef<AbortController | null>(null)
   const stopWaiting = () => {
     waiting.current?.abort()
@@ -245,7 +264,9 @@ function KeyDialog({ open, vault: v, publicUrl, onClose, onDone }: { open: boole
   // challenge ran out, or a later attempt replaced it) starts over.
   const finish = useAction(async (hash: string, req: KeyRequest, answer: unknown) => {
     try {
-      setRecovery(await addKey(hash, req, name.trim(), answer))
+      const r = await addKey(hash, req, name.trim(), answer)
+      setRecovery(r)
+      setUnread(r ? '' : hash)
       onDone()
     } catch (e) {
       if (e instanceof ApiError && e.status === 400) throw new BwError('The key was not added. Try again')
@@ -279,13 +300,14 @@ function KeyDialog({ open, vault: v, publicUrl, onClose, onDone }: { open: boole
     setUrl('')
     setOpened(false)
     setRecovery('')
+    setUnread('')
     start.setError(null)
     finish.setError(null)
     onClose()
   }
   return (
     <Dialog open={open} title="Security key" onClose={close}>
-      {recovery ? <Recovery code={recovery} onClose={close} /> : url ? (
+      {recovery ? <Recovery code={recovery} onClose={close} /> : unread ? <Unread hash={unread} onCode={setRecovery} /> : url ? (
         <div className="stack">
           {/* A link, not window.open: Hearth's opener policy cuts the new
               tab off anyway, and a link is never taken for a pop-up. */}

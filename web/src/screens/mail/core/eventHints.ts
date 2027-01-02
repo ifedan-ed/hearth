@@ -64,7 +64,26 @@ function addMinutes(local: string, minutes: number): string {
 
 type Thing = Record<string, any>
 
-const LD_JSON = /<script\b[^>]*\btype\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script\s*>/gi
+/** The texts of the JSON-LD blocks, found in one pass whatever the HTML is. */
+function ldJson(html: string): string[] {
+  const out: string[] = []
+  const open = /<script\b([^<>]*)>/gi
+  const close = /<\/script\s*>/gi
+  for (let m: RegExpExecArray | null; (m = open.exec(html));) {
+    close.lastIndex = open.lastIndex
+    const end = close.exec(html)
+    if (!end) break
+    if (/\btype\s*=\s*["']?application\/ld\+json/i.test(m[1])) out.push(html.slice(open.lastIndex, end.index))
+    open.lastIndex = close.lastIndex
+  }
+  return out
+}
+
+/** A name from markup: text, or the text of a JSON-LD value object; else nothing. */
+function words(v: any): string {
+  if (typeof v === 'string' || typeof v === 'number') return String(v)
+  return v && typeof v === 'object' && '@value' in v ? words(v['@value']) : ''
+}
 
 /**
  * The JSON-LD blocks of an HTML mail, read with a pattern over the raw
@@ -73,9 +92,9 @@ const LD_JSON = /<script\b[^>]*\btype\s*=\s*["']?application\/ld\+json["']?[^>]*
  */
 function things(html: string): Thing[] {
   const out: Thing[] = []
-  for (const m of html.matchAll(LD_JSON)) {
+  for (const text of ldJson(html)) {
     try {
-      const raw = m[1].replace(/^\s*<!--/, '').replace(/-->\s*$/, '')
+      const raw = text.replace(/^\s*<!--/, '').replace(/-->\s*$/, '')
       const json = JSON.parse(raw)
       const queue = Array.isArray(json) ? json : [json]
       for (const item of queue) {
@@ -91,7 +110,7 @@ function things(html: string): Thing[] {
   return out
 }
 
-const typeOf = (t: Thing): string => String(Array.isArray(t['@type']) ? t['@type'][0] : t['@type'] ?? '')
+const typeOf = (t: Thing): string => words(Array.isArray(t['@type']) ? t['@type'][0] : t['@type'])
 
 /** The address of an online event's VirtualLocation, if it is one. */
 function virtualUrl(p: any): string {
@@ -108,16 +127,20 @@ function placeName(p: any): string {
   if (typeof p === 'string') return p
   if (typeOf(p) === 'VirtualLocation') return ''
   const address = p.address
-  const addr = typeof address === 'string' ? address : address ? [address.streetAddress, address.addressLocality, address.addressCountry?.name ?? address.addressCountry].filter(Boolean).join(', ') : ''
-  return [p.name, addr].filter(Boolean).join(', ')
+  const addr = typeof address === 'string' ? address : address ? [address.streetAddress, address.addressLocality, address.addressCountry?.name ?? address.addressCountry].map(words).filter(Boolean).join(', ') : ''
+  return [words(p.name), addr].filter(Boolean).join(', ')
 }
 
-/** An ISO date-time from markup as a wall time in the viewer's zone (or a date for all-day). */
+/**
+ * An ISO date-time from markup as a wall time in the viewer's zone (or a
+ * date for all-day). Any other way of writing one is left to the text.
+ */
 function markupTime(value: unknown, timezone: string): { at: string, allDay: boolean } | null {
   if (typeof value !== 'string' || !value) return null
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { at: value, allDay: true }
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { at: value, allDay: true }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return null
   // Without an offset the time is local to the place; taken as the viewer's.
   return { at: /[zZ]|[+-]\d\d:?\d\d$/.test(value) ? wallTime(d, timezone) : value.slice(0, 16), allDay: false }
 }
@@ -148,24 +171,24 @@ export function fromMarkup(html: string, timezone: string): EventHint[] {
     id = typeof ref === 'string' || typeof ref === 'number' ? String(ref).slice(0, 200) : ''
     url = virtualUrl(t.location ?? f.location)
     if (type === 'FlightReservation') {
-      const flight = `${f.airline?.iataCode ?? ''} ${f.flightNumber ?? ''}`.trim()
-      const route = [f.departureAirport?.iataCode ?? f.departureAirport?.name, f.arrivalAirport?.iataCode ?? f.arrivalAirport?.name].filter(Boolean).join(' → ')
+      const flight = `${words(f.airline?.iataCode)} ${words(f.flightNumber)}`.trim()
+      const route = [f.departureAirport?.iataCode ?? f.departureAirport?.name, f.arrivalAirport?.iataCode ?? f.arrivalAirport?.name].map(words).filter(Boolean).join(' → ')
       push(['Flight', flight, route].filter(Boolean).join(' '), f.departureTime, f.arrivalTime, placeName(f.departureAirport))
     } else if (type === 'LodgingReservation') {
-      push(`${f.name ?? 'Hotel'} check-in`, t.checkinTime ?? t.checkinDate, null, placeName(f), 60, '-in')
-      push(`${f.name ?? 'Hotel'} check-out`, t.checkoutTime ?? t.checkoutDate, null, placeName(f), 60, '-out')
+      push(`${words(f.name) || 'Hotel'} check-in`, t.checkinTime ?? t.checkinDate, null, placeName(f), 60, '-in')
+      push(`${words(f.name) || 'Hotel'} check-out`, t.checkoutTime ?? t.checkoutDate, null, placeName(f), 60, '-out')
     } else if (type === 'FoodEstablishmentReservation') {
-      push(`Table at ${f.name ?? 'restaurant'}`, t.startTime, t.endTime, placeName(f), 120)
+      push(`Table at ${words(f.name) || 'restaurant'}`, t.startTime, t.endTime, placeName(f), 120)
     } else if (type === 'EventReservation') {
-      push(f.name ?? 'Event', f.startDate, f.endDate, placeName(f.location), 120)
+      push(words(f.name) || 'Event', f.startDate, f.endDate, placeName(f.location), 120)
     } else if (type === 'RentalCarReservation') {
-      push(`Car pick-up${t.pickupLocation?.name ? `: ${t.pickupLocation.name}` : ''}`, t.pickupTime, null, placeName(t.pickupLocation), 30)
+      push(`Car pick-up${words(t.pickupLocation?.name) && `: ${words(t.pickupLocation.name)}`}`, t.pickupTime, null, placeName(t.pickupLocation), 30)
     } else if (type === 'TrainReservation' || type === 'BusReservation') {
-      const from = f.departureStation?.name ?? f.departureBusStop?.name
-      const to = f.arrivalStation?.name ?? f.arrivalBusStop?.name
-      push([type === 'TrainReservation' ? 'Train' : 'Bus', f.trainNumber ?? f.busNumber, from && to ? `${from} → ${to}` : ''].filter(Boolean).join(' '), f.departureTime, f.arrivalTime, from ?? '')
+      const from = words(f.departureStation?.name ?? f.departureBusStop?.name)
+      const to = words(f.arrivalStation?.name ?? f.arrivalBusStop?.name)
+      push([type === 'TrainReservation' ? 'Train' : 'Bus', words(f.trainNumber ?? f.busNumber), from && to ? `${from} → ${to}` : ''].filter(Boolean).join(' '), f.departureTime, f.arrivalTime, from)
     } else if (/Event$/.test(type) && t.startDate) {
-      push(t.name ?? 'Event', t.startDate, t.endDate, placeName(t.location), 120)
+      push(words(t.name) || 'Event', t.startDate, t.endDate, placeName(t.location), 120)
     }
   }
   return out

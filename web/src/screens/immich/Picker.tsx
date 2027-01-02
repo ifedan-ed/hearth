@@ -43,19 +43,31 @@ export function ImmichPicker({ title = 'From Immich', action = 'Add', multiple =
     if (!multiple) return void take([p])
     setChosen((c) => (c.some((x) => x.id === p.id) ? c.filter((x) => x.id !== p.id) : [...c, p]))
   }
+  // Closed while the photos are fetched: none is handed over.
+  const closed = useRef(false)
+  useEffect(() => {
+    closed.current = false
+    return () => { closed.current = true }
+  }, [])
+  const taking = useRef(false)
   const take = async (list: Pick[]) => {
+    if (taking.current) return
+    taking.current = true
     setFetching({ done: 0, total: list.length })
     setError(null)
     const out: File[] = []
     try {
       for (const p of list) {
         out.push(await original(p.id))
+        if (closed.current) return
         setFetching({ done: out.length, total: list.length })
       }
       onPick(out)
     } catch (e) {
       setError(e)
       setFetching(null)
+    } finally {
+      taking.current = false
     }
   }
   const on = useMemo(() => new Set(chosen.map((c) => c.id)), [chosen])
@@ -67,13 +79,12 @@ export function ImmichPicker({ title = 'From Immich', action = 'Add', multiple =
     setEditing(true)
     setError(null)
     try {
-      const next = new Map(favs)
       for (const p of chosen) {
         if (isFav(p) === makeFav) continue
         await immichApi.favourite(p.id, makeFav)
-        next.set(p.id, makeFav)
+        // One at a time: what Immich has taken stays drawn when a later one fails.
+        setFavs((f) => new Map(f).set(p.id, makeFav))
       }
-      setFavs(next)
     } catch (e) {
       setError(e)
     } finally {
@@ -151,6 +162,8 @@ function Months({ album = '', ...grid }: GridProps & { album?: string }) {
 function MonthGrid({ month, album, ...grid }: GridProps & { month: Month; album: string }) {
   const ref = useRef<HTMLElement>(null)
   const [items, setItems] = useState<Items | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -158,16 +171,17 @@ function MonthGrid({ month, album, ...grid }: GridProps & { month: Month; album:
     const io = new IntersectionObserver((es) => {
       if (!es.some((e) => e.isIntersecting)) return
       io.disconnect()
-      immichApi.month(month.bucket, album).then((r) => live && setItems(r), () => {})
+      immichApi.month(month.bucket, album).then((r) => live && setItems(r), (e) => live && setError(e))
     }, { rootMargin: '100% 0px' })
     io.observe(el)
     return () => { live = false; io.disconnect() }
-  }, [month.bucket, album])
+  }, [month.bucket, album, tries])
   const label = new Date(month.bucket + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
   return (
     <section ref={ref} className="im-month" aria-label={label}>
       <h3>{label}</h3>
-      <Tiles items={items} count={month.count} {...grid} />
+      {error ? <><ErrorText error={error} /><Button type="button" onClick={() => { setError(null); setTries(tries + 1) }}>Try again</Button></>
+        : <Tiles items={items} count={month.count} {...grid} />}
     </section>
   )
 }
@@ -223,12 +237,16 @@ function Search(grid: GridProps) {
   const [items, setItems] = useState<Items | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  // Only the newest search's answer is shown.
+  const latest = useRef(0)
   const run = (text: string) => {
     if (!text.trim()) return
+    const n = ++latest.current
     setAsked(text)
     setBusy(true)
     setError(null)
-    immichApi.search(text).then((p) => setItems(p.items), (e) => setError(e instanceof ApiError ? e : new Error('Search failed'))).finally(() => setBusy(false))
+    immichApi.search(text).then((p) => n === latest.current && setItems(p.items), (e) => n === latest.current && setError(e instanceof ApiError ? e : new Error('Search failed')))
+      .finally(() => n === latest.current && setBusy(false))
   }
   return (
     <>

@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"image"
 
+	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
 	"github.com/klippa-app/go-pdfium/webassembly"
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 // startPDF starts the PDFium pool on first use: compiling the WebAssembly
@@ -19,6 +23,10 @@ func (g *Generator) startPDF() error {
 		g.pdfPool, g.pdfErr = webassembly.Init(webassembly.Config{
 			MinIdle: 0, MaxIdle: 1, MaxTotal: g.cfg.PDFWorkers,
 			FSConfig: wazero.NewFSConfig(),
+			// The library's own features, and a page being drawn can be
+			// stopped (withPDF).
+			RuntimeConfig: wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
+				WithCloseOnContextDone(true),
 		})
 	})
 	return g.pdfErr
@@ -26,52 +34,31 @@ func (g *Generator) startPDF() error {
 
 // fromPDF renders a PDF's first page.
 func (g *Generator) fromPDF(ctx context.Context, src Source, maxW, maxH int) ([]byte, string, error) {
-	if err := g.startPDF(); err != nil {
-		return nil, "", fmt.Errorf("preview: pdfium: %w", err)
-	}
-	select {
-	case g.pdfSlots <- struct{}{}:
-		defer func() { <-g.pdfSlots }()
-	case <-ctx.Done():
-		return nil, "", ctx.Err()
-	}
-	inst, err := g.pdfPool.GetInstanceWithContext(ctx)
-	if err != nil {
-		return nil, "", fmt.Errorf("preview: pdfium: %w", err)
-	}
-	defer inst.Close()
-
-	r, err := src.Open(ctx)
+	var out *image.RGBA
+	err := g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+		page, err := inst.RenderPageInPixels(&requests.RenderPageInPixels{
+			Page:  requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: 0}},
+			Width: maxW, Height: maxH,
+		})
+		if err != nil {
+			return fmt.Errorf("preview: pdf render: %w", err)
+		}
+		defer page.Cleanup()
+		// The pixels live in WebAssembly memory until Cleanup: copy them
+		// out on a white page (PDF pages are paper; a transparent one
+		// would show the app's background through).
+		rendered := page.Result.RenderedImage
+		b := rendered.Bounds()
+		out = image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		for i := range out.Pix {
+			out.Pix[i] = 0xFF
+		}
+		drawOver(out, rendered)
+		return nil
+	})
 	if err != nil {
 		return nil, "", err
 	}
-	defer r.Close()
-	doc, err := inst.OpenDocument(&requests.OpenDocument{FileReader: r, FileReaderSize: src.Size()})
-	if err != nil {
-		// An encrypted or broken PDF has no thumbnail; it still opens in the
-		// viewer, which asks for the password.
-		return nil, "", ErrUnsupported
-	}
-	defer inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
-
-	page, err := inst.RenderPageInPixels(&requests.RenderPageInPixels{
-		Page:  requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: 0}},
-		Width: maxW, Height: maxH,
-	})
-	if err != nil {
-		return nil, "", fmt.Errorf("preview: pdf render: %w", err)
-	}
-	defer page.Cleanup()
-	// The pixels live in WebAssembly memory until Cleanup: copy them out on
-	// a white page (PDF pages are paper; a transparent one would show the
-	// app's background through).
-	rendered := page.Result.RenderedImage
-	b := rendered.Bounds()
-	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	for i := range out.Pix {
-		out.Pix[i] = 0xFF
-	}
-	drawOver(out, rendered)
 	return g.encode(out)
 }
 

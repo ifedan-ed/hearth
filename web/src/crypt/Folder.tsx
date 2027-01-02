@@ -1,6 +1,6 @@
 // A folder's encryption on screen: the Encryption section of its details (off,
 // encrypted at rest, end to end; what each means and what stops working).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { useData } from '../lib/data'
 import { ask, Button, ErrorText, Loading } from '../ui/ui'
@@ -23,15 +23,21 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [e2eeSetup, setE2eeSetup] = useState(false)
+  // The folder shown now: a late answer about another is dropped.
+  const shown = useRef(item.path)
+  shown.current = item.path
   const load = async () => {
     try {
-      setCrypt((await api<{ crypt?: Crypt }>('GET', `/crypt/folder?path=${enc(item.path)}`)).crypt ?? null)
+      const r = await api<{ crypt?: Crypt }>('GET', `/crypt/folder?path=${enc(item.path)}`)
+      if (shown.current !== item.path) return
+      setCrypt(r.crypt ?? null)
       setError(null)
     } catch (e) {
-      setError(e)
+      if (shown.current === item.path) setError(e)
     }
   }
   useEffect(() => {
+    setCrypt(undefined)
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.path])
@@ -42,7 +48,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
     const t = setTimeout(() => void load(), 1500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [crypt])
+  }, [crypt, error])
 
   const set = async (mode: 'rest' | 'none') => {
     if (mode === 'none' && !(await ask('Turn encryption off? The files are decrypted on the server in the background.', 'Turn off'))) return

@@ -43,3 +43,18 @@ func TestWorkbookFormulas(t *testing.T) {
 		t.Errorf("workbook %s", wb)
 	}
 }
+
+// A cell is a number only when nothing of it would change.
+func TestNumber(t *testing.T) {
+	for in, want := range map[string]string{
+		"12": "12", "-3.5": "-3.5", " 1,234.5 ": "1234.5", "12,345,678": "12345678", "0": "0", "0.25": "0.25", ".5": "0.5",
+		"123456789012345": "123456789012345", "0.3333333333333333": "0.3333333333333333",
+		"1,5": "", "3,45": "", "1,2345": "", "1234,567": "", "0,123": "", "+4915112345678": "", "1234567890123456": "",
+		"007": "", "-07": "", "1e5": "", "NaN": "", "Inf": "", "": "", "-": "", ".": "", "2026-01-02": "",
+	} {
+		got, ok := number(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q is %q, %v; want %q", in, got, ok, want)
+		}
+	}
+}

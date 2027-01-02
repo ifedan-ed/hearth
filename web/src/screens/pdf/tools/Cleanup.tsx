@@ -2,33 +2,46 @@
 // carries out of sight (Sanitize: metadata, attachments, hidden text,
 // scripts...), and Repair, which writes a damaged file anew from what
 // can be read of it.
-import { useEffect, useState } from 'react'
-import { Button, Loading } from '../../../ui/ui'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button } from '../../../ui/ui'
+import { Waiting } from '../../../ui/waiting'
 import { pdfApi, type Agreed, type PDFDoc, type PDFOp } from '../api'
 import { JobStatus, type Job } from './kit'
 
 type Hidden = { category: string; label: string; count: number }
 
-export function SanitizeForm({ job, id, etag, edit }: { job: Job; id: number; etag: string; edit: (ops: PDFOp[]) => Promise<boolean> }) {
+export function SanitizeForm({ job, id, etag, edit }: { job: Job; id: number; etag: string; edit: (ops: PDFOp[], signal?: AbortSignal) => Promise<boolean> }) {
   const [hidden, setHidden] = useState<Hidden[] | null>(null)
   const [picked, setPicked] = useState<string[]>([])
-  useEffect(() => {
-    let gone = false
-    pdfApi.properties(id).then((p) => {
-      if (gone) return
+  const [error, setError] = useState<unknown>(null)
+  const asked = useRef(0)
+  const read = useCallback(async () => {
+    const n = ++asked.current
+    try {
+      const p = await pdfApi.properties(id)
+      if (n !== asked.current) return
       const there = p.hidden.filter((h) => h.count > 0)
       setHidden(there)
       setPicked(there.map((h) => h.category))
-    }, () => !gone && setHidden([]))
-    return () => { gone = true }
-  }, [id, etag])
-  if (hidden === null) return <Loading />
+      setError(null)
+    } catch (e) {
+      // Never "nothing hidden", nor what an earlier version had.
+      if (n !== asked.current) return
+      setHidden(null)
+      setError(e)
+    }
+  }, [id])
+  useEffect(() => {
+    void read()
+    return () => { asked.current++ }
+  }, [read, etag])
+  if (hidden === null) return <Waiting error={error} retry={read} />
   if (hidden.length === 0) return <p className="muted">Nothing hidden in this PDF</p>
   const toggle = (c: string) => setPicked(picked.includes(c) ? picked.filter((x) => x !== c) : [...picked, c])
   return (
     <form className="stack" onSubmit={(e) => {
       e.preventDefault()
-      void job.run('sanitize', async () => ((await edit([{ op: 'remove', categories: picked as PDFOp['categories'] }])) ? 'Removed, saved as a new version' : ''))
+      void job.run('sanitize', async (signal) => ((await edit([{ op: 'remove', categories: picked as PDFOp['categories'] }], signal)) ? 'Removed, saved as a new version' : ''))
     }}>
       <fieldset className="choice block" aria-label="Remove">
         {hidden.map((h) => (

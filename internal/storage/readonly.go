@@ -17,6 +17,18 @@ func ReadOnly(b Backend) Backend { return readOnly{b} }
 
 type readOnly struct{ Backend }
 
+// Close closes the backend under it.
+func (r readOnly) Close() error { return Close(r.Backend) }
+
+// Close drops what b keeps open (a connection, a folder), when it keeps
+// anything.
+func Close(b Backend) error {
+	if c, ok := b.(io.Closer); ok {
+		return c.Close()
+	}
+	return nil
+}
+
 func (r readOnly) Write(_ context.Context, p string, _ io.Reader, _ int64) (Info, error) {
 	return Info{}, Wrap("write", p, ErrReadOnly)
 }

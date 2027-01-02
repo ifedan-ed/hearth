@@ -73,7 +73,7 @@ function Sharing({ view, me, onChanged }: { view: BoardView; me: number; onChang
   }
   return (
     <div className="deck-sharing">
-      <Notifications view={view} />
+      <Notifications view={view} onChanged={onChanged} />
       {p.share && (
         <RecipientSearch label="Share with" placeholder="Name, group or team" kinds={['user', 'group', 'team']} onPick={share}
           skip={(r) => (r.kind === 'user' && (r.id === b.owner.id || r.id === me)) || view.acl.some((a) => a.subject.kind === r.kind && a.subject.id === r.id)} />
@@ -121,7 +121,7 @@ function Sharing({ view, me, onChanged }: { view: BoardView; me: number; onChang
 // Notifications is what the reader is told about this board: everything
 // on it (as watching a board on Trello), only what is theirs (the
 // default), or nothing. Each person chooses for themselves.
-function Notifications({ view }: { view: BoardView }) {
+function Notifications({ view, onChanged }: { view: BoardView; onChanged: () => Promise<void> }) {
   const [notify, setNotify] = useState<Notify>(view.notify)
   useEffect(() => setNotify(view.notify), [view.notify])
   return (
@@ -133,6 +133,7 @@ function Notifications({ view }: { view: BoardView }) {
         setNotify(v)
         try {
           await dapi.setNotify(view.board.id, v)
+          await onChanged()
         } catch (err) {
           setNotify(before)
           fail(err)

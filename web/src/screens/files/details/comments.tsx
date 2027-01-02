@@ -11,7 +11,7 @@ import { Waiting } from '../../../ui/waiting'
 import { filesApi, type Item } from '../fapi'
 
 export function CommentsSection({ item, onChanged }: { item: Item; onChanged: () => void }) {
-  const { data, error, reload } = useData(() => filesApi.comments(item.path), [item.path])
+  const { data, error, reload } = useData(() => filesApi.comments(item.path), [item.path, item.comments])
   const [editing, setEditing] = useState(0)
   const changed = async () => {
     await reload()

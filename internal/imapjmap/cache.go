@@ -72,6 +72,7 @@ type folder struct {
 	msgs         map[uint32]*message // nil until loaded
 	checkedAt    time.Time
 	dirty        bool
+	fresh        bool // appeared after the first list, and not read yet: its mail is new to the log
 	sortOrder    int
 	countsLogged [2]uint32 // total and unseen when the log last saw them
 }
@@ -186,11 +187,11 @@ func (c *Conn) ensureWithin(ctx context.Context, f *folder, trust time.Duration)
 	})
 }
 
-// refreshLoaded checks every cached folder, so the change log is current
+// refreshLoaded checks every cached folder, and reads a fresh one, so the change log is current
 // (Email/changes, Mailbox/changes, Watch).
 func (c *Conn) refreshLoaded(ctx context.Context) error {
 	for _, f := range c.acct.folders {
-		if f.msgs != nil {
+		if f.msgs != nil || f.fresh {
 			if err := c.ensure(ctx, f); err != nil {
 				return err
 			}
@@ -214,7 +215,7 @@ func (c *Conn) sync(l *link, f *folder) error {
 		}
 	}
 	condstore := l.caps.Has(imap.CapCondStore) && sel.HighestModSeq > 0
-	logNew := f.msgs != nil
+	logNew := f.msgs != nil || f.fresh
 	if full {
 		f.msgs = map[uint32]*message{}
 	}
@@ -273,7 +274,7 @@ func (c *Conn) sync(l *link, f *folder) error {
 		a.gen++
 	}
 	f.checkedAt = time.Now()
-	f.dirty = false
+	f.dirty, f.fresh = false, false
 	return nil
 }
 
@@ -315,7 +316,7 @@ func (c *Conn) syncFlags(l *link, f *folder, sel *imap.SelectData, condstore boo
 			}
 		}
 	}
-	exists := listed
+	exists := func(uid uint32) bool { return listed[uid] }
 	if incremental {
 		// Only changed messages were listed; the count tells whether any
 		// went, and then the UIDs that exist are asked for.
@@ -326,13 +327,11 @@ func (c *Conn) syncFlags(l *link, f *folder, sel *imap.SelectData, condstore boo
 		if err != nil {
 			return err
 		}
-		exists = map[uint32]bool{}
-		for _, u := range d.AllUIDs() {
-			exists[uint32(u)] = true
-		}
+		found := uidsIn(d)
+		exists = func(uid uint32) bool { return found.Contains(imap.UID(uid)) }
 	}
 	for uid := range f.msgs {
-		if uid <= top && !exists[uid] {
+		if uid <= top && !exists(uid) {
 			delete(f.msgs, uid)
 			a.note('d', emailRef{f.id, f.uidValidity, uid}.id())
 		}

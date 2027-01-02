@@ -75,6 +75,7 @@ test('deck: start dates, a cover and linked cards', async ({ page, baseURL }, in
   await seeds.click()
   await side.getByLabel('Start date', { exact: true }).fill(localInput(new Date(due.getTime() + day)))
   await expect(page.locator('.toast', { hasText: 'The start is after the due date' })).toBeVisible()
+  await side.getByLabel('Start date', { exact: true }).blur()
   await expect(side.getByLabel('Start date', { exact: true })).toHaveValue(localInput(start))
   await closeCard(page)
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -33,6 +34,10 @@ type tally struct {
 	now, most         int
 	started, finished []int
 	writes            map[int]int
+	// during runs inside the next write to a stand-in, once.
+	during map[int]func()
+	// down stand-ins refuse every write before reading it.
+	down map[int]bool
 }
 
 func (t *tally) open(n int) {
@@ -50,10 +55,13 @@ func (t *tally) close(n int) {
 	t.finished = append(t.finished, n)
 }
 
-func (t *tally) wrote(n int) {
+func (t *tally) wrote(n int) (during func(), down bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.writes[n]++
+	during = t.during[n]
+	delete(t.during, n)
+	return during, t.down[n]
 }
 
 func (t *tally) snapshot() (most int, started, finished []int) {
@@ -73,7 +81,13 @@ type target struct {
 
 func (b *target) Write(ctx context.Context, p string, r io.Reader, size int64) (storage.Info, error) {
 	time.Sleep(b.slow)
-	b.t.wrote(b.n)
+	during, down := b.t.wrote(b.n)
+	if during != nil {
+		during()
+	}
+	if down {
+		return storage.Info{}, errors.New("the storage is down")
+	}
 	return b.Backend.Write(ctx, p, r, size)
 }
 
@@ -97,7 +111,7 @@ func newLane(w *world, turn time.Duration, slow map[int]time.Duration) *lane {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	l := &lane{w: w, t: &tally{writes: map[int]int{}}, slow: slow}
+	l := &lane{w: w, t: &tally{writes: map[int]int{}, during: map[int]func(){}, down: map[int]bool{}}, slow: slow}
 	root := w.t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel

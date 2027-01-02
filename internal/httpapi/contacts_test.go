@@ -86,6 +86,31 @@ func TestContactsAPI(t *testing.T) {
 }
 
 // The tasks API: lists, a subtask, completing both at once.
+// A list hidden from views is left out unless it is asked for too: opened
+// by itself it must show what it holds.
+func TestHiddenListsAskedFor(t *testing.T) {
+	e := newEnv(t)
+	e.user("ada", false, "user")
+	a := e.client()
+	must(t, a.signin("ada", pw), 200)
+	first := func(path, key string) int64 {
+		return int64(must(t, a.do("GET", path, nil), 200).body[key].([]any)[0].(map[string]any)["id"].(float64))
+	}
+	list, book := first("/api/v1/tasks/lists", "lists"), first("/api/v1/pim/collections?kind=addressbook", "collections")
+	must(t, a.do("POST", "/api/v1/tasks", map[string]any{"list": list, "task": map[string]any{"summary": "Trip"}}), 201)
+	must(t, a.do("POST", "/api/v1/contacts", map[string]any{"book": book, "contact": map[string]any{"name": map[string]any{"given": "Grace"}}}), 201)
+	for _, id := range []int64{list, book} {
+		must(t, a.do("PATCH", "/api/v1/pim/collections/"+itoa(id), map[string]any{"name": "Hidden", "hidden": true}), 200)
+	}
+	for path, want := range map[string]int{"/tasks": 0, "/tasks?lists=all": 1, "/contacts": 0, "/contacts?books=all": 1} {
+		key, _, _ := strings.Cut(path[1:], "?")
+		got, _ := must(t, a.do("GET", "/api/v1"+path, nil), 200).body[key].([]any)
+		if len(got) != want {
+			t.Errorf("%s: %d, want %d", path, len(got), want)
+		}
+	}
+}
+
 func TestTasksAPI(t *testing.T) {
 	e := newEnv(t)
 	e.user("ada", false, "user")

@@ -45,7 +45,9 @@ The kinds of question:
 
 - Short answer and Paragraph: text. A short answer can have a pattern it
   must match, with the message shown when it does not.
-- Number, Email, Phone, Date and Time.
+- Number, Email, Phone, Date and Time. A number may have a decimal point
+  or a decimal comma: 12.5 and 12,5 are the same. One comma before three
+  digits (1,500) is not taken, as it may mean either.
 - One choice, Several choices and Dropdown: the choices you list. Press
   Enter in a choice to add the next one, or Backspace in an empty one to
   remove it. A list pasted into a choice becomes one choice a line. A
@@ -60,7 +62,8 @@ The kinds of question:
 - Linear scale: a whole number from 0 or 1 up to 2 to 10, with a label at
   each end. Rating: one to five stars.
 - Choice grid: rows and columns, one choice per row, or several with
-  Several per row.
+  Several per row. The answers to a row stay with it when you add, rename
+  or remove other rows.
 - File upload: a file of the types you list, up to the size you set
   (50 MB at most). Uploaded files go into the folder Forms > the form's
   name in your Files.

@@ -100,7 +100,7 @@ var routes = func() []route {
 	down.download = true
 	pw := r("POST", `/api/accounts/password`)
 	pw.checksPassword = true
-	orgDel := r("POST", `/api/organizations/`+id+`/delete`)
+	orgDel := r("DELETE", `/api/organizations/`+id)
 	orgDel.checksPassword = true
 	rs = append(rs, up, down, pw, orgDel)
 	// Two-step login for Bitwarden's own apps (an authenticator app;

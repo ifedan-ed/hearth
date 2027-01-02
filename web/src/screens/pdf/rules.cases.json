@@ -46,6 +46,7 @@
     { "rules": { "kind": "pattern", "pattern": "[A-Z]{2}-[0-9]{4}" }, "value": "AB-1234x", "message": "Enter a value in the form this field asks for." },
     { "rules": { "kind": "pattern", "pattern": "[A-Z]{2}-[0-9]{4}", "hint": "Two capitals, a dash and four digits, as AB-1234." }, "value": "ab-1234", "message": "Two capitals, a dash and four digits, as AB-1234." },
     { "rules": { "kind": "pattern", "pattern": "[0-9]+" }, "value": "007", "message": "" },
+    { "rules": { "kind": "pattern", "pattern": "\\(?\\d{3}\\)?[ -]?\\d{3}-?\\d{4}" }, "value": "(555) 010-1234", "message": "" },
     { "rules": { "kind": "pattern", "pattern": "\\w+( \\w+)*", "maxWords": 2 }, "value": "one two three", "message": "Use at most 2 words." },
     { "rules": { "kind": "text", "custom": true, "maxWords": 1 }, "value": "anything at all", "message": "" }
   ]

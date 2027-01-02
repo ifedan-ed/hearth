@@ -99,7 +99,11 @@ func (s *Service) TaskInbox(ctx context.Context, u User) (Collection, error) {
 	if err != nil {
 		return Collection{}, err
 	}
-	c := s.view(row, u.Username, AccessOwner)
+	zone, err := s.zoneOf(ctx, u)
+	if err != nil {
+		return Collection{}, err
+	}
+	c := s.view(row, u.Username, AccessOwner, zone)
 	if made {
 		s.collectionEvent(ctx, c, "pim.collection")
 	}

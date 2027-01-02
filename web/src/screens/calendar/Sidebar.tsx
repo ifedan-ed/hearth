@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, type Boot } from '../../api/client'
 import { on } from '../../lib/events'
 import { Icon, type IconName } from '../../ui/icons'
-import { ask, Button, Copy, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Button, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { AppNavigation, NavCaption } from '../../ui/layout'
 import { capi, isCalendar, palette, textOn, type Collection, type CollectionShare, type ImportResult, type Occ } from './capi'
 import { addDays, addMonths, dayStart, formatDay, parseDay, startOfMonth, startOfWeek, time } from './tz'
@@ -76,6 +77,7 @@ export function Sidebar(p: Props) {
         <span className="cal-name">{c.name}</span>
       </label>
       {!c.owned && <span className="muted cal-owner" title={`Shared by ${c.owner}`}>{c.owner}</span>}
+      {c.refreshError && <IconButton icon="alert" label={`Not refreshed: ${c.refreshError}`} onClick={() => setDlg({ kind: 'edit', c })} />}
       {c.published && <span className="muted" title="Published"><Icon name="share" size={14} /></span>}
       <IconButton icon="more" label={`Actions for ${c.name}`} onClick={(e) => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -255,6 +257,8 @@ function EditDialog({ c, done }: { c?: Collection; done: (changed: boolean) => v
         <div className="field"><span className="label">Colour</span><Swatches value={color} onChange={setColor} /></div>
         {(!c || c.owned) && <Field label="Description" maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />}
         {c && !c.owned && <p className="muted">Name and colour change only how you see it.</p>}
+        {c?.sourceUrl && <p className="muted ed-desc">{c.sourceUrl}</p>}
+        {c?.refreshError && <p className="error-text">Not refreshed: {c.refreshError}</p>}
         <ErrorText error={save.error} />
         <div className="actions">
           <Button type="button" onClick={() => done(false)}>Cancel</Button>
@@ -338,6 +342,8 @@ function ShareDialog({ c, done }: { c: Collection; done: () => void }) {
   }, [q])
   const add = async (r: Recipient) => {
     setError(null)
+    // Shared with them already: what they may do stays.
+    if (shares?.some((x) => x.type === r.type && x.withId === r.id)) return setQ('')
     try {
       const s = await capi.share(c.id, r.type, r.id, false)
       setShares((xs) => [...(xs ?? []).filter((x) => x.id !== s.id), s])

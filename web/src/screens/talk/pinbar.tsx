@@ -2,12 +2,13 @@
 // it reads the chat's pins when it has any (showPins), keeps them live, tells the chat which
 // messages are pinned (for their Pin or Unpin) and shows the bar under
 // the chat's header: the pin shown ("Pinned", or "Pinned 2 of 3") and its
-// words without their marks; a click goes to the message when it is loaded, and the bar
+// words without their marks; a click goes to the message, and the bar
 // on to the next pin.
 import { useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { showPins, usePins } from './pins'
 import plainText from './md/plain'
+import { seek } from './seek'
 
 export default function PinBar({ room, pinned, onPinned }: { room: number; pinned: boolean; onPinned: (seqs: Set<number>) => void }) {
   const pins = usePins(room)
@@ -18,7 +19,7 @@ export default function PinBar({ room, pinned, onPinned }: { room: number; pinne
   const shown = at % pins.length
   const p = pins[shown]
   const go = () => {
-    document.querySelector(`.talk-messages [data-seq="${p.seq}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    void seek(room, p.seq)
     setAt(shown + 1)
   }
   return (

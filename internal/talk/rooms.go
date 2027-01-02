@@ -211,7 +211,7 @@ type Member struct {
 	Pending bool `json:"pending"`
 }
 
-// Details is a room's members (the first 500, by name) and, in a
+// Details is a room's members (all of them, by name) and, in a
 // Standard room, the guests who came by its link (guests.go).
 type Details struct {
 	Members []Member `json:"members"`
@@ -223,7 +223,7 @@ type Details struct {
 
 // RoomDetails gives a room's members.
 func (s *Service) RoomDetails(ctx context.Context, room int64) (Details, error) {
-	rows, err := store.New(s.d.Pool).TalkMembers(ctx, store.TalkMembersParams{RoomID: room, Limit: 500})
+	rows, err := store.New(s.d.Pool).TalkMembers(ctx, room)
 	if err != nil {
 		return Details{}, err
 	}

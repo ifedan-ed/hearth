@@ -232,6 +232,26 @@ func TestPDFMergeHasATotal(t *testing.T) {
 	}
 }
 
+// So is one edit that brings in files too large together, the same one
+// named many times too.
+func TestPDFEditHasATotal(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("ann", false, "user")
+	c := e.client()
+	must(t, c.signin("ann", pw), 200)
+	id, other := newPDF(t, c, "/", "main", "text"), newPDF(t, c, "/", "other", "text")
+	if _, err := e.app.Pool.Exec(t.Context(), "UPDATE fs_entries SET size = $1 WHERE id = $2", int64(500<<20), other); err != nil {
+		t.Fatal(err)
+	}
+	etag := info(t, c, id).body["etag"]
+	for _, op := range []map[string]any{{"op": "insert", "file": other, "at": 1}, {"op": "attach", "file": other, "name": "other.pdf"}} {
+		r := c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag, "ops": []map[string]any{op, op, op, op, op}})
+		if r.status != 413 || !strings.Contains(string(r.raw), "too large together") {
+			t.Fatalf("%v: %d %s", op["op"], r.status, r.raw)
+		}
+	}
+}
+
 // Boxes drawn on one version of a PDF never redact another: what they
 // were to remove would stay in a file called redacted.
 func TestRedactionIsOfTheVersionSeen(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"hearth/internal/copilot/tool"
 	indexsvc "hearth/internal/index"
@@ -97,5 +98,16 @@ func TestAllowedKinds(t *testing.T) {
 	}
 	if w := offWords([]string{"mail", "event", "task"}, off("mail", "calendar")); w != "their mail and calendar" {
 		t.Errorf("refusal words: %q", w)
+	}
+}
+
+// TestClipBetweenCharacters: a passage with no spaces is cut between two
+// characters, never inside one.
+func TestClipBetweenCharacters(t *testing.T) {
+	for _, start := range []string{"", "a", "ab"} {
+		got := clip(start + strings.Repeat("\u8a9e", passageChars))
+		if !utf8.ValidString(got) || len(got) > passageChars+len(" …") || len(got) < passageChars-3 {
+			t.Errorf("%d bytes, valid %v", len(got), utf8.ValidString(got))
+		}
 	}
 }

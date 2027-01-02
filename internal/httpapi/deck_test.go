@@ -218,7 +218,7 @@ func TestDeckConcurrentMoves(t *testing.T) {
 			if i%2 == 1 {
 				after = ids[(i*7)%len(ids)]
 			}
-			_, err := d.MoveCard(ctx, a, g, card, deck.Move{StackID: stack, After: after})
+			_, _, err := d.MoveCard(ctx, a, g, card, deck.Move{StackID: stack, After: after})
 			if err != nil && err != deck.ErrChanged {
 				mu.Lock()
 				failed = append(failed, err)

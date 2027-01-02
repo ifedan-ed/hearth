@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"strings"
 	"time"
 
@@ -116,13 +117,25 @@ func (c *Conn) messageBlob(ctx context.Context, ref emailRef, path string) ([]by
 	if path == "" {
 		return raw, "message/rfc822", nil
 	}
-	p, err := parseMessage(raw)
-	if err != nil {
-		return nil, "", err
-	}
-	pt := p.root.find(path)
+	pt := parseMessage(raw).root.find(path)
 	if pt == nil {
 		return nil, "", ErrBlobNotFound
 	}
-	return pt.data, pt.typ, nil
+	if pt.typ == "text/calendar" {
+		// An invitation is read by Hearth, which takes UTF-8.
+		s, _ := pt.text()
+		return []byte(s), pt.typ, nil
+	}
+	return pt.data, withCharset(pt.typ, pt.charset), nil
+}
+
+// withCharset is a media type with the charset a text is in, when it is
+// known: the bytes are given as they are.
+func withCharset(typ, charset string) string {
+	if charset != "" && strings.HasPrefix(typ, "text/") {
+		if t := mime.FormatMediaType(typ, map[string]string{"charset": charset}); t != "" {
+			return t
+		}
+	}
+	return typ
 }

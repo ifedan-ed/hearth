@@ -4,19 +4,20 @@
 // beside it. Addresses: /passwords/<view>[/item/<id> | /edit/<id> |
 // /new/<type>], and the pages /passwords/generator, /settings, /org/<id>.
 import { useRef, useState } from 'react'
+import { wordsOf } from '../../api/client'
 import { Link, navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { useScrollWindow } from '../../ui/scrollwindow'
-import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, useAction } from '../../ui/ui'
+import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { closePanel } from '../../ui/leave'
 import { blankItem, subtitle, TYPE_NAMES, type CipherType, type Item } from './bw/model'
 import { search } from './bw/search'
 import type { Vault } from './bw/vault'
 import { GeneratorPage } from './Generator'
 import { ItemEditor } from './ItemEditor'
-import { ItemView } from './ItemView'
+import { ItemView, mayEdit } from './ItemView'
 import { OrgPage } from './OrgPage'
 import { copy, ItemPicture, TYPE_ICON } from './parts'
 import { changed, lock } from './session'
@@ -62,6 +63,8 @@ const at = (view: string, tail = '') => '/passwords' + (view ? `/${view}` : '') 
 export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
   const r = parseRoute(path)
   const [term, setTerm] = useState('')
+  const editing = useRef('')
+  const leaving = useRef<() => Promise<boolean> | true>(() => true)
   const [dialog, setDialog] = useState<null | { kind: 'folder'; id?: string; name: string } | { kind: 'org' }>(null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
 
@@ -72,9 +75,12 @@ export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
   const { title, items, place } = filterFor(r.view, v, live, trash)
   const shown = search(items, term)
 
+  const names = new Set(v.folders.map((f) => f.name))
+  const nested = (name: string) => names.has(name.slice(0, Math.max(0, name.lastIndexOf('/'))))
+
   const nav = (
     <AppNavigation label="Passwords"
-      top={<NewButton onPick={(t) => navigate(at(r.view, `new/${TYPES.find((x) => x.type === t)!.slug}`))} />}
+      top={<NewButton onPick={async (t) => { if (await leaving.current()) navigate(at(r.view, `new/${TYPES.find((x) => x.type === t)!.slug}`)) }} />}
       footer={<>
         <NavItem name="Generator" icon="dice" href="/passwords/generator" active={r.page === 'generator'} />
         <NavItem name="Lock" icon="lock" onClick={() => { lock(); navigate('/passwords') }} />
@@ -90,9 +96,10 @@ export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
       <NavCaption title="Folders" action={<IconButton icon="plus" label="New folder" onClick={() => setDialog({ kind: 'folder', name: '' })} />} />
       {v.folders.map((f) => (
         // Bitwarden nests folders by name ("Bank/Cards"): drawn as a tree,
-        // each under its parent (they sort together by name).
-        <NavItem key={f.id} name={f.name.split('/').pop()} icon="folder" title={f.name}
-          className={f.name.includes('/') ? `pw-nav-depth-${Math.min(3, f.name.split('/').length - 1)}` : undefined} href={`/passwords/folder/${f.id}`} active={r.view === `folder/${f.id}`}
+        // each under its parent (they sort together by name); one whose
+        // parent is not there keeps its whole name.
+        <NavItem key={f.id} name={nested(f.name) ? f.name.split('/').pop() : f.name} icon="folder" title={f.name}
+          className={nested(f.name) ? `pw-nav-depth-${Math.min(3, f.name.split('/').length - 1)}` : undefined} href={`/passwords/folder/${f.id}`} active={r.view === `folder/${f.id}`}
           count={live.filter((i) => i.folderId === f.id).length}
           actions={<IconButton icon="more" label={`Folder ${f.name}`} onClick={(e) => {
             const b = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -123,7 +130,8 @@ export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
       <AppFrame navigation={nav} className="pw">
         {r.page === 'generator' && <GeneratorPage />}
         {r.page === 'settings' && <SettingsPage vault={v} />}
-        {r.page === 'org' && <OrgPage vault={v} orgId={r.orgId!} />}
+        {/* Keyed: one organisation's members are never another's. */}
+        {r.page === 'org' && <OrgPage key={r.orgId} vault={v} orgId={r.orgId!} />}
         {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
         <Dialogs vault={v} dialog={dialog} close={() => setDialog(null)} />
       </AppFrame>
@@ -131,10 +139,13 @@ export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
   }
 
   const open = r.pane && r.pane.kind !== 'new' ? v.items.find((i) => i.id === (r.pane as { id: string }).id) : undefined
+  // An editor already open stays when the right, or the item, goes: what
+  // is typed in it is not thrown away.
+  editing.current = open && r.pane?.kind === 'edit' && (mayEdit(open) || editing.current === open.id) ? open.id : ''
   const pane = r.pane?.kind === 'new'
-    ? <ItemEditor key={`new-${r.pane.type}`} vault={v} item={blankItem(r.pane.type, place)} onDone={(it) => navigate(at(r.view, it ? `item/${it.id}` : ''), true)} />
-    : open && r.pane?.kind === 'edit'
-      ? <ItemEditor key={`edit-${open.id}`} vault={v} item={open} onDone={(it) => navigate(at(r.view, it ? `item/${it.id}` : `item/${open.id}`), true)} />
+    ? <ItemEditor key={`new-${r.pane.type}`} vault={v} item={blankItem(r.pane.type, place)} leaving={leaving} to={(it) => at(r.view, it ? `item/${it.id}` : '')} />
+    : open && editing.current
+      ? <ItemEditor key={`edit-${open.id}`} vault={v} item={open} leaving={leaving} to={(it) => at(r.view, `item/${(it ?? open).id}`)} />
       : open
         ? <ItemView key={open.id} vault={v} item={open} onEdit={() => navigate(at(r.view, `edit/${open.id}`))} onClose={() => closePanel(at(r.view))} />
         : null
@@ -156,7 +167,8 @@ export function VaultView({ vault: v, path }: { vault: Vault; path: string }) {
             ? <div className="pw-empty"><Empty icon={r.view === 'trash' ? 'trash' : 'vault'} text={term ? 'Nothing matches' : r.view === 'trash' ? 'Trash is empty' : 'No items'} /></div>
             : <ItemList items={shown} selected={open?.id} view={r.view} />}
         </section>
-        {pane && <section className="pw-pane">{pane}</section>}
+        {/* Keyed: what opens starts at its top. */}
+        {pane && <section key={path} className="pw-pane">{pane}</section>}
       </div>
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
       <Dialogs vault={v} dialog={dialog} close={() => setDialog(null)} />
@@ -213,7 +225,7 @@ function ItemList({ items, selected, view }: { items: Item[]; selected?: string;
   )
 }
 
-function NewButton({ onPick }: { onPick: (t: CipherType) => void }) {
+function NewButton({ onPick }: { onPick: (t: CipherType) => unknown }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   return (
     <>
@@ -228,7 +240,11 @@ function NewButton({ onPick }: { onPick: (t: CipherType) => void }) {
 
 async function deleteFolder(v: Vault, id: string, name: string, view: string) {
   if (!(await ask(`The items in "${name}" stay, without a folder.`, 'Delete folder'))) return
-  await v.deleteFolder(id)
+  try {
+    await v.deleteFolder(id)
+  } catch (e) {
+    return toast(wordsOf(e))
+  }
   changed()
   if (view === `folder/${id}`) navigate('/passwords')
 }

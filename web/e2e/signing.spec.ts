@@ -374,3 +374,22 @@ test('a request\'s text field with rules', async ({ page, baseURL, browser }, in
   await expect(cp.getByText('Everyone has signed.')).toBeVisible({ timeout: 90_000 })
   await outside.close()
 })
+
+// The server signs and its answer is lost on the way: the page shows that it
+// is signed, not the form again.
+test('signed, and the answer lost', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'lost')
+  await makeUser(baseURL!, owner)
+  const id = await putPDF(baseURL!, owner, '/Lost.pdf')
+  const a = await api(baseURL!, owner, password)
+  const r = await a.call('POST', '/signing/requests', { fileId: id, ordered: true, signers: [{ name: 'Lee', email: 'lee@example.org', verify: 'link' }],
+    fields: [{ signer: 0, kind: 'signature', box: { page: 1, x: 60, y: 600, w: 180, h: 50 } }] }) as { signers: { link: string }[] }
+  await a.dispose()
+  await page.route(/\/api\/v1\/sign\/[^/]+\/sign$/, async (route) => { await route.fetch(); await route.abort() })
+  await page.goto(new URL(r.signers[0].link).pathname)
+  await page.getByRole('button', { name: 'Agree' }).click()
+  await draw(page)
+  await page.getByRole('button', { name: 'Use this' }).click()
+  await signButton(page).click()
+  await expect(page.getByText('Everyone has signed.')).toBeVisible({ timeout: 90_000 })
+})

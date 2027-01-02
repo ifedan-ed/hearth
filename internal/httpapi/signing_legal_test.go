@@ -106,7 +106,7 @@ func TestSigningEmailCodeConsentRecord(t *testing.T) {
 	// Before the check: no message, no fields, no document.
 	v := must(t, dan.do("GET", base, nil), 200)
 	if v.body["step"] != "verify" || v.body["message"] != nil || len(v.body["fields"].([]any)) != 0 ||
-		v.body["verify"].(map[string]any)["destination"] != "d***@example.org" {
+		v.body["verify"].(map[string]any)["destination"] != "d***@example.org" || strings.Contains(string(v.raw), "dan@example.org") {
 		t.Fatalf("before the check: %s", v.raw)
 	}
 	must(t, dan.do("GET", base+"/document", nil), 403)
@@ -170,10 +170,11 @@ func TestSigningEmailCodeConsentRecord(t *testing.T) {
 	}
 
 	// Copies: mailed to the signer and the sender with both files attached
+	// (and Hearth's mark)
 	// (recorded once delivered), and saved in the sender's folder.
 	for _, to := range []string{"dan@example.org", ownerEmail} {
 		m := mb.to(t, to, "Completed: ")
-		if len(m.Attachments) != 2 || !bytes.HasPrefix(m.Attachments[0].Data, []byte("%PDF-")) || !strings.HasSuffix(m.Attachments[1].Name, "(signing certificate).pdf") {
+		if len(m.Attachments) != 3 || m.Attachments[2].ContentID == "" || !bytes.HasPrefix(m.Attachments[0].Data, []byte("%PDF-")) || !strings.HasSuffix(m.Attachments[1].Name, "(signing certificate).pdf") {
 			t.Errorf("copy to %s: %d attachments", to, len(m.Attachments))
 		}
 	}
@@ -675,5 +676,46 @@ func TestSigningFieldRules(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no field with the rules in the signed PDF: %+v", listed.Fields)
+	}
+}
+
+// What a signer types is signed whole or refused, never cut: 500
+// characters (not bytes) without a rule, the rule's own limit with one.
+func TestSigningTextIsNeverCut(t *testing.T) {
+	e, _, _ := signingEnv(t)
+	owner := e.user("olga", false, "user")
+	oc, dc := e.client(), e.client()
+	must(t, oc.signin("olga", pw), 200)
+	doc := e.textPDF(files.User{ID: owner.ID, Username: "olga"}, "/Form.pdf", "Form")
+	box := func(y int) map[string]any { return map[string]any{"page": 1, "x": 60, "y": y, "w": 400, "h": 40} }
+	r := must(t, oc.do("POST", "/api/v1/signing/requests", map[string]any{"fileId": doc.ID, "ordered": true,
+		"signers": []any{map[string]any{"name": "Lee", "email": "lee@example.org", "verify": "link"}},
+		"fields": []any{map[string]any{"signer": 0, "kind": "signature", "box": box(600)},
+			map[string]any{"signer": 0, "kind": "text", "label": "Short", "box": box(400)},
+			map[string]any{"signer": 0, "kind": "text", "label": "Long", "box": box(500), "rules": map[string]any{"kind": "text", "maxChars": 2000}}}}), 200)
+	ids := map[string]string{}
+	for _, f := range r.body["fields"].([]any) {
+		f := f.(map[string]any)
+		if l, _ := f["label"].(string); l != "" {
+			ids[l] = fmt.Sprint(int64(f["id"].(float64)))
+		}
+	}
+	l := r.body["signers"].([]any)[0].(map[string]any)["link"].(string)
+	base := "/api/v1/sign/" + l[strings.LastIndex(l, "/")+1:]
+	must(t, dc.do("POST", base+"/consent", nil), 200)
+	sign := func(short, long string) resp {
+		return dc.do("POST", base+"/sign", map[string]any{"source": "image", "signature": signaturePNG(), "values": map[string]string{ids["Short"]: short, ids["Long"]: long}})
+	}
+	if bad := sign(strings.Repeat("a", 501), "x"); bad.status != 422 || !strings.Contains(string(bad.raw), "Short: Use at most 500 characters") {
+		t.Fatalf("501 characters: %d %s", bad.status, bad.raw)
+	}
+	want := map[string]string{"Short": strings.Repeat("é", 300), "Long": strings.Repeat("long ", 159) + "value"}
+	must(t, sign(want["Short"], want["Long"]), 200)
+	got := must(t, oc.do("GET", fmt.Sprintf("/api/v1/signing/requests/%d", int64(r.body["id"].(float64))), nil), 200)
+	for _, f := range got.body["fields"].([]any) {
+		f := f.(map[string]any)
+		if l, _ := f["label"].(string); l != "" && f["value"] != want[l] {
+			t.Errorf("%s signed as %q", l, f["value"])
+		}
 	}
 }

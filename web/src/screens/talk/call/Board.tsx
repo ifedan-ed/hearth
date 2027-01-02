@@ -39,8 +39,6 @@ export default function Board({ board, full, host, onView }: {
   const apiRef = useRef<API | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [initial] = useState(() => ({ elements: [...board.getBoard().els.values()], appState: { viewBackgroundColor: '#ffffff' }, scrollToContent: true }) as unknown as Initial)
-  // saved: the board's file once saved (each later Save goes over it).
-  const saved = useRef('')
   const [saving, setSaving] = useState(false)
 
   // The others' changes: merged into the drawing as they come.
@@ -75,18 +73,20 @@ export default function Board({ board, full, host, onView }: {
     const x = apiRef.current
     if (!x || saving) return
     setSaving(true)
+    const { els } = board.getBoard()
+    const saved = board.files.get(els)
     try {
       const png = await whiteboardPng(x)
       const l = live.getLive()
-      const name = `Whiteboard ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')}.excalidraw.png`
+      const name = `Whiteboard ${new Date().toLocaleString('sv').slice(0, 16).replace(':', '.')}.excalidraw.png`
       if (!l?.room) {
         const a = document.createElement('a')
         a.href = URL.createObjectURL(png)
         a.download = name
         a.click()
         setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-      } else if (saved.current) {
-        await api('PUT', '/files/content?path=' + encodeURIComponent(saved.current) + '&overwrite=true', undefined, { raw: png, type: 'image/png' })
+      } else if (saved) {
+        await api('PUT', '/files/content?path=' + encodeURIComponent(saved) + '&overwrite=true', undefined, { raw: png, type: 'image/png' })
         toast('Whiteboard saved')
       } else {
         // The chat's folder and its card: Talk's own (attach.ts), in memory
@@ -94,7 +94,7 @@ export default function Board({ board, full, host, onView }: {
         const t = await import('../attach')
         const item = await t.uploadToTalkFolder(l.room, new File([png], name, { type: 'image/png' }))
         await t.shareIntoChat(l.room, item, 0, t.CAN_EDIT)
-        saved.current = item.path
+        board.files.set(els, item.path)
         toast('Whiteboard saved to the chat')
       }
     } catch {

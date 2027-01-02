@@ -152,6 +152,9 @@ func (m module) deliverFigure(ctx context.Context, c *tool.Call, p tool.Picture,
 	if errors.Is(err, filestool.ErrNotDelivered) {
 		return v, "It stays in this chat. " + more, nil
 	}
+	if text, ok := filestool.NotSaved(err); ok {
+		return v, text + " " + more, nil
+	}
 	if err != nil {
 		return v, "", err
 	}

@@ -748,11 +748,6 @@ func (s *Server) registerAuth() {
 		func(ctx context.Context, _ *empty) (*signoutOutput, error) {
 			out := &signoutOutput{Status: http.StatusNoContent, SetCookie: s.sessionCookie("")}
 			if sess := cookieSession(ctx); sess != nil {
-				if s.sso != nil {
-					if next := s.sso.SignOutTo(ctx, sess); next != "" {
-						out.Status, out.Body = http.StatusOK, &signoutNext{Next: next}
-					}
-				}
 				if err := s.auth.SignOut(ctx, sess); err != nil {
 					return nil, err
 				}
@@ -760,6 +755,12 @@ func (s *Server) registerAuth() {
 				// notifications at once.
 				if err := s.push.ForgetSession(ctx, sess.ID); err != nil {
 					return nil, err
+				}
+				// Last: the provider may take its time to answer.
+				if s.sso != nil {
+					if next := s.sso.SignOutTo(ctx, sess); next != "" {
+						out.Status, out.Body = http.StatusOK, &signoutNext{Next: next}
+					}
 				}
 			}
 			return out, nil

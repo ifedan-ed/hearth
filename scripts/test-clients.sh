@@ -67,12 +67,13 @@ boot = call("/api/v1/auth/signin", {"login": "dan", "password": pw})
 print(call("/api/v1/me/app-passwords", {"name": "clients"}, boot["csrf"])["secret"])
 PY
 )
+fail() { echo "FAIL: $*"; exit 1; }
 run() { docker run --rm --network host -v "$work":/w hearth-clienttest:local "$@"; }
 
 if [ -z "${SKIP_LITMUS:-}" ]; then
   echo "== litmus"
   start=$(date +%s)
-  run litmus "http://localhost:$port/remote.php/dav/files/dan/" dan "$apppw" 2>&1 | tee "$work/litmus.log" | grep -E "^-> running|summary|FAIL|WARNING" || true
+  run litmus "http://localhost:$port/remote.php/dav/files/dan/" dan "$apppw" 2>&1 | tee "$work/litmus.log" | grep -E "^-> running|summary|FAIL|WARNING" || [ "${PIPESTATUS[0]}" = 0 ] || fail "litmus (SKIP_LITMUS=1 runs the sync engine alone)"
   echo "litmus took $(( $(date +%s) - start ))s"
 fi
 
@@ -113,7 +114,8 @@ t0=$(date +%s.%N); sync a /Sync "${small[@]}"; t1=$(date +%s.%N)
 echo "up: $files files, $bytes bytes in $(printf '%.1f' "$(echo "$t1 - $t0" | bc -l 2>/dev/null || python3 -c "print($t1-$t0)")")s"
 t0=$(date +%s.%N); sync b /Sync "${small[@]}"; t1=$(date +%s.%N)
 echo "down: $(python3 -c "print(round($t1-$t0,1))")s"
-diff <(sums a) <(sums b) && echo "up and down: identical ($files files)"
+diff <(sums a) <(sums b) || fail "up and down: the two folders differ"
+echo "up and down: identical ($files files)"
 chunks a "60 MB file, 10 MB chunk size"
 # A 300 MB file, twice, each into its own folder, read back from the
 # server and compared. First with the client's own settings, as a person's
@@ -144,8 +146,10 @@ echo "new on b" > "$work/b/from-b.txt"
 mv "$work/a/Deep/file-1.dat" "$work/a/Deep/file-1-renamed.dat"
 rm "$work/a/Deep/file-2.dat"
 sync a /Sync "${small[@]}"; sync b /Sync "${small[@]}"; sync a /Sync "${small[@]}"
-diff <(sums a) <(sums b) && echo "both ways, rename, delete: identical ($(find "$work/a" -type f | wc -l) files)"
-test ! -e "$work/b/Deep/file-2.dat" && test -e "$work/b/Deep/file-1-renamed.dat" && test -e "$work/a/from-b.txt" && echo "rename and delete arrived"
+diff <(sums a) <(sums b) || fail "both ways, rename, delete: the two folders differ"
+echo "both ways, rename, delete: identical ($(find "$work/a" -type f | wc -l) files)"
+{ test ! -e "$work/b/Deep/file-2.dat" && test -e "$work/b/Deep/file-1-renamed.dat" && test -e "$work/a/from-b.txt"; } || fail "a rename, a delete or a new file did not arrive"
+echo "rename and delete arrived"
 if [ -n "${SHOW_CALLS:-}" ]; then
   grep -o '"method":"[A-Za-z]*","path":"[^"]*","route":"[^"]*","status":[0-9]*' "$work/hearth.log" | grep -v litmus | sed -E 's#/Sync/.*#/Sync/...#; s#uploads/dan/[^"]*#uploads/dan/...#' | sort | uniq -c | sort -rn | head -25
 fi

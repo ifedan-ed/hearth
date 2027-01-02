@@ -45,10 +45,11 @@ details.tq>summary{display:none}
  * Print these messages (oldest first) with the browser's print dialog, in
  * a hidden frame of /mail-frame (no script, its own policy), filled with
  * nodes as the reader's frame is. Inline pictures come as blob: URLs the
- * caller resolved (cids).
+ * caller resolved (cids, one set per message: two messages may give
+ * different pictures the same Content-ID).
  */
-export function printEmails(emails: Email[], cids: Record<string, string>) {
-  const parts = emails.map((email) => ({ email, body: bodyOf(email, cids) }))
+export function printEmails(emails: Email[], cids: Record<string, string>[]) {
+  const parts = emails.map((email, i) => ({ email, body: bodyOf(email, cids[i]) }))
   const subject = emails.at(-1)?.subject || emails[0]?.subject || '(no subject)'
   const page = printDocument(subject, parts)
   // One hidden frame, replaced by the next print: removing it right after

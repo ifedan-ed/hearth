@@ -56,8 +56,8 @@ function Forward({ m, room, mineMsg, close }: { m: Msg; room: number; mineMsg: b
     setBusy(true)
     const from = await writerOf(m, room, rooms.find((r) => r.id === room), mineMsg)
     const rich = m.rich ? { ...m.rich, ...(m.rich.preview ? { preview: { ...m.rich.preview, pic: undefined } } : {}) } : {}
-    await send(to, m.text, { ...rich, ...(from ? { fwd: { from } } : {}) })
-    toast('Forwarded')
+    const seq = await send(to, m.text, { ...rich, ...(from ? { fwd: { from } } : {}) })
+    toast(seq ? 'Forwarded' : 'Not sent yet')
     close()
   }
   return (

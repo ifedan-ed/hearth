@@ -34,7 +34,11 @@ func Merge3(base, ours, theirs string) string {
 		case eq(ts, bs), eq(os, ts):
 			out = append(out, os...)
 		default:
-			out = append(append(out, os...), ts...)
+			out = append(out, os...)
+			if n := len(os); n > 0 && len(ts) > 0 && os[n-1] != "" && !strings.HasSuffix(os[n-1], "\n") {
+				out = append(out, "\n") // ours ends the text, with no newline
+			}
+			out = append(out, ts...)
 		}
 		if next < 0 {
 			break

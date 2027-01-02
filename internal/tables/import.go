@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -709,7 +710,7 @@ func (s *Service) importRows(ctx context.Context, tq *store.Queries, p importJob
 		}
 	}
 	for i := range targets {
-		targets[i].opts.decimalComma, targets[i].opts.loc = im.DecimalComma, loc
+		targets[i].opts.decimalComma, targets[i].opts.loc, targets[i].opts.choices = im.DecimalComma, loc, targets[i].col.Settings.Choices
 	}
 	check := &checker{q: tq, cols: have, look: s.asWriter(a)}
 	rows := int(im.Total - from)
@@ -824,23 +825,37 @@ func importInsert(ctx context.Context, tq *store.Queries, t store.TblTable, a Ac
 
 // makeColumns gives a new table the plan's columns: the first kept text
 // column becomes the table's Title column (renamed), the rest are added in
-// the file's order. A choice column's choices are its values, in the order
-// first seen. It answers the targets and the table's columns.
+// the file's order. The Title column is settled first: another of the
+// file's columns may be called "Title". It is not required here, since the
+// file may have no text column, or rows with none in it. A choice column's
+// choices are its values, in the order first seen. It answers the targets
+// and the table's columns.
 func (s *Service) makeColumns(ctx context.Context, tq *store.Queries, t store.TblTable, a Access, have []cols.Column, importID int64, from int32,
 	run ImportRun, guesses []Guess) ([]target, []cols.Column, error) {
 	var out []target
-	titled := false
-	for _, c := range run.Columns {
+	first := slices.IndexFunc(run.Columns, func(c ImportColumn) bool { return !c.Skip && c.Kind == "text" })
+	if first >= 0 {
+		have[0].Title = run.Columns[first].Title
+	} else {
+		// No text: the table's own column stays, empty, under a name the
+		// file has not.
+		for i, base := 1, have[0].Title; slices.ContainsFunc(run.Columns, func(c ImportColumn) bool {
+			return !c.Skip && strings.EqualFold(strings.TrimSpace(c.Title), have[0].Title)
+		}); {
+			i++
+			have[0].Title = base + " " + strconv.Itoa(i)
+		}
+	}
+	have[0].Required = false
+	raw, _ := json.Marshal(have[0].Settings)
+	if err := tq.UpdateTableColumn(ctx, store.UpdateTableColumnParams{ID: have[0].ID, Title: have[0].Title, Settings: raw}); err != nil {
+		return nil, nil, err
+	}
+	for i, c := range run.Columns {
 		if c.Skip {
 			continue
 		}
-		if c.Kind == "text" && !titled {
-			titled = true
-			raw, _ := json.Marshal(have[0].Settings)
-			if err := tq.UpdateTableColumn(ctx, store.UpdateTableColumnParams{ID: have[0].ID, Title: c.Title, Settings: raw}); err != nil {
-				return nil, nil, err
-			}
-			have[0].Title = c.Title
+		if i == first {
 			out = append(out, target{index: c.Index, col: have[0], opts: readOpts{monthFirst: c.MonthFirst}})
 			continue
 		}

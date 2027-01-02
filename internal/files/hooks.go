@@ -123,7 +123,11 @@ func (s *Service) StorageUser(ctx context.Context, u User, key string, perm Perm
 	if err != nil {
 		return User{}, err
 	}
-	u.scope = &mount{point: "", key: key, backend: b, perm: perm, kind: MountLibrary, versioned: versioned, limit: -1}
+	u.scope = &mount{point: "", key: key, backend: b, perm: perm, kind: MountLibrary, versioned: versioned, limit: -1, quotaKey: key, ownerKey: key}
+	if perm.Has(PermCreate) || perm.Has(PermUpdate) {
+		// The library's quota holds here as it does in Files.
+		u.scope.limit = s.read().limitOf(ctx, key)
+	}
 	return u, nil
 }
 

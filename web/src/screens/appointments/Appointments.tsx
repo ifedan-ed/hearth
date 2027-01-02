@@ -6,7 +6,7 @@
 // /appointments/pages/<id>, /appointments/bookings (what is to come),
 // /appointments/bookings/past, /appointments/polls,
 // /appointments/polls/new, /appointments/polls/<id>.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
@@ -16,7 +16,8 @@ import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
 import { useWords } from '../../ui/find'
 import { PAGE, useSteps } from '../../ui/pager'
-import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Loading, Page, Switch, toast, useAction } from '../../ui/ui'
+import { Copy } from '../../ui/copy'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, Loading, Page, Switch, toast, useAction } from '../../ui/ui'
 import { NotNow } from '../../ui/waiting'
 import { browserZone, validZone } from '../calendar/tz'
 import { ASK, MeetingLink } from '../shared/MeetingLink'
@@ -139,10 +140,14 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
   const found = !!rows?.some((b) => b.id === wanted)
   const ready = !!rows && !!zone
   const on = data?.at ?? 0
+  // Once shown, the person turns pages and searches as they like.
+  const shown = useRef(0)
   useEffect(() => {
-    if (!wanted || !ready) return
-    if (found) document.getElementById(`booking-${wanted}`)?.scrollIntoView({ block: 'center' })
-    else if (on) go(on, true)
+    if (!wanted || !ready || shown.current === wanted) return
+    if (found) {
+      shown.current = wanted
+      document.getElementById(`booking-${wanted}`)?.scrollIntoView({ block: 'center' })
+    } else if (on) go(on, true)
     else if (!past) navigate(`/appointments/bookings/past?booking=${wanted}`, true)
   }, [wanted, ready, found, on, go, past])
   const days = useMemo(() => {

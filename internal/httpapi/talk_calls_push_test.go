@@ -31,7 +31,7 @@ func (r *rang) ChatMessages(users []int64, m push.ChatMessage) {
 }
 
 // ChatRead records a chat read by a person.
-func (r *rang) ChatRead(userID, room int64) {
+func (r *rang) ChatRead(userID, room, _ int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.reads = append(r.reads, fmt.Sprintf("%d %d", userID, room))

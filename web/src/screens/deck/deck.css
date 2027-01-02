@@ -119,6 +119,9 @@
 .deck-desc-edit { display: flex; flex-direction: column; gap: 8px; }
 .deck-desc-edit textarea { min-height: 220px; width: 100%; box-sizing: border-box; border: 2px solid var(--border-dark); border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-300); background: var(--surface); color: var(--text); resize: vertical; }
 .deck-desc-edit textarea:focus { outline: none; border-color: var(--focus); }
+.deck-desc-theirs { border: 1px solid var(--border-dark); border-radius: var(--radius-sm); padding: 8px 10px; overflow-wrap: anywhere; }
+.deck-desc-theirs > p { margin: 0 0 8px; font-weight: 600; }
+.deck-desc-theirs > .deck-description { max-height: 220px; overflow: auto; }
 .deck-desc-empty { all: unset; color: var(--muted); cursor: text; padding: 10px; min-height: var(--click); box-sizing: border-box; border: 1px dashed var(--border-dark); border-radius: var(--radius-sm); }
 .deck-description { overflow-wrap: anywhere; }
 .deck-checklist { list-style: none; margin: .4em 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -193,6 +196,7 @@ a.deck-file-name:hover { text-decoration: underline; }
   .deck-board.is-dragging .deck-stacks { scroll-snap-type: none; }
   .deck-grid { grid-template-columns: 1fr; padding: 8px 12px 24px; }
 }
+@media (max-width: 359px) { .deck-head-tools { flex-wrap: wrap; } .deck-filter { flex-basis: 100%; } }
 
 /* Phones: fields at 16 px, or iOS Safari zooms in on them (AGENTS.md). */
 @media (max-width: 719px) {
@@ -206,6 +210,9 @@ a.deck-file-name:hover { text-decoration: underline; }
 
 /* The card's dates: Start and Due, each a field with its own clear. */
 .deck-dates { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 10px; }
+@media (max-width: 359px) { .deck-dates { grid-template-columns: minmax(0, 1fr); } }
+/* A phone: an attachment's buttons stand under its name. */
+@media (max-width: 719px) { .deck-files li { flex-wrap: wrap; justify-content: flex-end; padding: 6px 0; } .deck-files .deck-file-text { flex: 1 1 calc(100% - 60px); } }
 .deck-date-name { color: var(--muted); font-size: var(--font-size-300); }
 .deck-date { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .deck-date input { flex: 1; min-width: 0; min-height: 34px; border: 2px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; padding: 0 8px; }

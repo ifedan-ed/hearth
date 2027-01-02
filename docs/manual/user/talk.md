@@ -137,7 +137,8 @@ your organisation can follow the link and select Join.
 A Standard conversation link also works without a Hearth account. A
 visitor enters Your name and selects Join. They can read earlier text
 messages and write in the chat. The guest page has no calls, reactions
-or threads. Members see Guest beside the name the visitor supplied.
+or threads. Older messages loads what was written before. Members see
+Guest beside the name the visitor supplied.
 
 Removing a guest under Members ends that guest's session. Anyone who
 still has the link can enter a name and join again. Select New link
@@ -153,6 +154,9 @@ Each message shows "Sending" until it has left your device. If one says
 "Not sent", select Retry. The message keeps its quote or attachment.
 Replies stay in their thread. Messages written while you are offline are
 sent when you are back online.
+
+Text you have not sent stays in its chat while you look at others, until
+you close or reload the page.
 
 - Emoji opens the emoji picker, with the emoji you used recently first.
 - GIFs and stickers opens GIPHY's GIFs and stickers, when your
@@ -291,7 +295,10 @@ than selecting text. With a mouse, a right click shows them too.
 
 Select Reply on a message to quote it in your answer. On a touch
 screen, you can also swipe the message to the right. Select Cancel
-reply to write without the quote.
+reply to write without the quote. A reply you send later keeps its quote.
+
+Pictures sent one after another show as a grid. Each picture has its own
+actions: point at it, or press and hold it.
 
 ## Reacting to a message
 
@@ -508,7 +515,8 @@ again. Cancel stops it.
 
 1. Select Record voice message (the microphone) in the composer.
 2. Speak. Select Cancel recording to throw the recording away.
-3. Select Send voice message.
+3. Select Send voice message. If it could not be sent, or the microphone
+   was taken away, the recording stays: select Send voice message again.
 
 A voice message shows its waveform. Playback speed switches between 1x,
 1.5x and 2x.
@@ -1234,7 +1242,8 @@ new device, your earlier messages open there too: by default Hearth
 keeps a sealed copy of your key that your sign-in unlocks.
 
 If your account has two-factor sign-in, you can turn on Require
-two-factor to open messages in Settings > Talk.
+two-factor to open messages in Settings > Talk. To turn it off again,
+sign in with two-factor, or through your organization's sign-in.
 
 Someone added to a group before they first opened Talk gets the keys
 from the next member whose device is online. Until then, their chat

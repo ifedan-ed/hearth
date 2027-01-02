@@ -84,6 +84,8 @@ func providerName(p api.Provider) string {
 		return "Zoom"
 	case api.Teams:
 		return "Microsoft Teams"
+	case api.Webex:
+		return "Webex"
 	}
 	return "The meeting service"
 }

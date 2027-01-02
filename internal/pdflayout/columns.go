@@ -42,7 +42,8 @@ func (p *page) columnRuns() []run {
 // runFrom is the stretch of two columns starting at line i, if there is
 // one: line i's gap nearest the page's middle (within its middle half)
 // and the lines below that leave a strip of it free, at least four lines
-// in all, both sides reading as text.
+// in all (and at most maxTableLines, for the same reason as a table),
+// both sides reading as text.
 func (p *page) runFrom(i int) (run, bool) {
 	l := p.lines[i]
 	width, centre := p.x1-p.x0, (p.x0+p.x1)/2
@@ -61,7 +62,7 @@ func (p *page) runFrom(i int) (run, bool) {
 	if best < 0 {
 		return run{}, false
 	}
-	for j := i + 1; j < len(p.lines); j++ {
+	for j := i + 1; j < min(len(p.lines), i+maxTableLines); j++ {
 		prev, next := p.lines[j-1], p.lines[j]
 		if prev.y0-next.y1 > runGap*prev.h() {
 			break

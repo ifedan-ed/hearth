@@ -40,6 +40,7 @@ export function Conversation({ store, page, empty, autoFocus, field, children }:
   const loading = useStore(store, (s) => s.loading)
   const writing = useStore(store, (s) => (s.live ? !s.live.done : s.thread.busy))
   const settled = useStore(store, (s) => s.live === null && !s.thread.busy)
+  const opened = useStore(store, () => store.opened)
   const [branching, setBranching] = useState<number | null>(null)
   const [again, setAgain] = useState<{ key: number; anchor: HTMLElement } | null>(null)
   const models = useModels()
@@ -109,8 +110,8 @@ export function Conversation({ store, page, empty, autoFocus, field, children }:
         <ThreadView store={store} actions={actions} empty={empty} branching={branching} />
       )}
       <div className="cp-bottom">
-        <Composer onSend={send} onStop={() => void store.stop()} writing={writing} settled={settled} disabled={loading || !!failed} offline={!online}
-          dropZone={zone} branching={branching !== null} onUnbranch={() => setBranching(null)} onEditLast={editLast}
+        <Composer onSend={send} onStop={() => void store.stop()} writing={writing} settled={settled} disabled={loading || !!failed} offline={!online} chat={opened}
+          dropZone={zone} branching={branching !== null} onUnbranch={() => setBranching(null)} onEditLast={settled ? editLast : undefined}
           autoFocus={autoFocus} field={text} />
       </div>
       <div className="cp-drop-hint" aria-hidden><Icon name="paperclip" size={28} /></div>

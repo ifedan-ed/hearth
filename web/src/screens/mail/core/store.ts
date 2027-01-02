@@ -418,7 +418,11 @@ export async function reloadList(silent: boolean, onlyAccount: string | null = n
       const role = view.role
       const targets = turn ? [] : unifiedTargets(view.account).filter((a) => !onlyAccount || a.id === onlyAccount)
       const results = await Promise.allSettled(targets.map((a) => loadPart(role, a.id, 0, Math.max(PAGE, silent ? parts.get(partKey(role, a.id))?.refs.length ?? 0 : 0))))
-      if (token !== viewToken) return
+      if (token !== viewToken) {
+        // Another mailbox's news came in meanwhile, drawn without this one's.
+        if (state.view === view) showUnified(role, view.account)
+        return
+      }
       results.forEach((res, i) => { if (res.status === 'rejected') handleError(res.reason, targets[i].id, true) })
       const failed = results.find((res) => res.status === 'rejected')
       if (failed && failed.status === 'rejected' && !silent) state.listError = errorText(failed.reason)
@@ -704,6 +708,8 @@ export async function runSearch(query: string, silent = false) {
     ], { meaningError: sem.error, meaningUsed: byMeaning })
     if (!await findUpTo(state.page * PAGE + 1, token)) return
     showFound()
+    // A mailbox that could not be searched is said above what the others had.
+    if (failed && failed.status === 'rejected') state.listError = errorText(failed.reason)
     if (!silent) void prefetchBodies()
   } catch (e) {
     if (token === viewToken) state.listError = errorText(e)
@@ -826,6 +832,7 @@ export async function moveThreads(threadRefs: string[], toMailboxId: string) {
   const affected = threadRefs.flatMap((t) => threadEmails(t)).filter((e) => from === null || e.mailboxIds[from])
   const before = affected.map((e) => ({ ...e }))
   const listBefore = [...state.list]
+  const view = state.view
   const update: Record<string, Record<string, unknown>> = {}
   for (const e of affected) {
     const patch: Record<string, unknown> = { [`mailboxIds/${toMailboxId}`]: true }
@@ -845,7 +852,8 @@ export async function moveThreads(threadRefs: string[], toMailboxId: string) {
     refill()
   } catch (e) {
     for (const old of before) emails.set(refOf(old), old)
-    state.list = listBefore
+    // In another folder by now, its rows stay.
+    if (state.view === view) state.list = listBefore
     handleError(e, acct)
   }
 }
@@ -862,12 +870,14 @@ export async function destroyThreads(threadRefs: string[]) {
   const ids = threadRefs.flatMap((t) => threadEmails(t)).filter((e) => e.mailboxIds[trash]).map((e) => e.id)
   if (ids.length === 0) return
   const listBefore = [...state.list]
+  const view = state.view
   removeRows(new Set(threadRefs))
   try {
     await setOrThrow(acct, { destroy: ids })
     refill()
   } catch (e) {
-    state.list = listBefore
+    // In another folder by now, its rows stay.
+    if (state.view === view) state.list = listBefore
     handleError(e, acct)
   }
 }

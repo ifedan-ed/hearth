@@ -60,15 +60,16 @@ export function Activity({ turn, items, now, writing }: ActivityProps) {
   const timed = !turn.items.some((it) => it.kind === 'action')
   if (mode === 'collapsed') {
     // Finished: nothing here; Summary under the answer (StepsMenu).
-    if (!now) return null
-    // Working: the one live line, which opens the Summary.
+    if (!now && !summary) return null
+    // Working: the one live line, which opens the Summary; that stays
+    // open as the answer's words begin.
     return (
-      <div className="cp-activity cp-activity-now" role="status">
-        <button type="button" className="cp-live" aria-haspopup="dialog" onClick={() => setSummary(true)}>
+      <div className={now ? 'cp-activity cp-activity-now' : undefined} role="status">
+        {now && <button type="button" className="cp-live" aria-haspopup="dialog" onClick={() => setSummary(true)}>
           <span className="cp-dots" aria-hidden><span /><span /><span /></span>
           <span className="cp-activity-line">{nowOf(items)}</span>
           <Icon name="chevron" size={16} />
-        </button>
+        </button>}
         {summary && <Summary items={workings(turn)} live={writing} onClose={() => setSummary(false)} />}
       </div>
     )

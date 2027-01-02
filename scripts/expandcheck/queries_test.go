@@ -164,4 +164,30 @@ func TestCompareSmoke(t *testing.T) {
 	if d := compareSmoke(broken, broken); len(d) != 1 || !strings.Contains(d[0], "the smoke needs fixing") {
 		t.Fatalf("a failing baseline: %v", d)
 	}
+	idle := smokeResult{Jobs: map[string]string{"trash": notRun, "mail": "done"}}
+	if d := compareSmoke(idle, idle); len(d) != 1 || !strings.Contains(d[0], "job trash") {
+		t.Fatalf("a timed job that ran in neither: %v", d)
+	}
+}
+
+// TestJobOutcome: a job still running when the wait ends has not passed,
+// though its attempt is counted already.
+func TestJobOutcome(t *testing.T) {
+	for _, c := range []struct {
+		state    string
+		attempts int
+		lastErr  string
+		want     string
+	}{
+		{"done", 1, "", "done"},
+		{"running", 1, "", notRun},
+		{"pending", 0, "", notRun},
+		{"pending", 1, "", "done"},
+		{"pending", 1, "no column 7", "error: no column #"},
+		{"failed", 5, "no column 7", "error: no column #"},
+	} {
+		if got := jobOutcome(c.state, c.attempts, c.lastErr); got != c.want {
+			t.Errorf("%s after %d: %q, want %q", c.state, c.attempts, got, c.want)
+		}
+	}
 }

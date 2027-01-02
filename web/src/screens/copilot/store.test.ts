@@ -271,6 +271,29 @@ describe('the chat store', () => {
     await p
   })
 
+  it('keeps every turn when older ones come in while an answer is written', async () => {
+    windows[`${FIRST}:0`] = chat([5, 6], true)
+    windows[`${OLDER}:5`] = chat([3, 4])
+    windows['1:0'] = chat([7])
+    const { s } = made()
+    await s.open(7)
+    let end = () => {}
+    vi.mocked(streamTurn).mockImplementationOnce(async (_p, _b, on) => {
+      on({ type: 'run', run: { id: 70, prompt: 7, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } })
+      await new Promise<void>((r) => { end = r })
+    })
+    const p = s.send({ text: 'q7' })
+    await s.loadOlder()
+    expect(s.state.thread.turns.slice(0, s.state.live!.cut).map((t) => t.key)).toEqual([3, 4, 5, 6])
+    // Nothing else is asked meanwhile: the answer being written goes on.
+    const writing = s.state.live
+    expect(await s.send({ text: 'better', edit: 0 })).toContain('still answering')
+    expect(s.state.live).toBe(writing)
+    end()
+    await p
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([3, 4, 5, 6, 7])
+  })
+
   it('gives a refused question back and leaves the thread as it was', async () => {
     windows[`${FIRST}:0`] = chat([1])
     const { s } = made()

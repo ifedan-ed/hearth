@@ -125,12 +125,13 @@ image rebuilt from that release's commit.
 
 When a step fails the script stops where requests are still answered:
 
-- The bridge does not become ready (exit 1): it is removed, and nothing
-  else was touched. The first container never stopped answering and
+- The bridge does not become ready, or the proxy cannot be told of it
+  (exit 1): it is removed, and nothing else has changed. The first container never stopped answering and
   needs no restart; rebuild `hearth:local` from the commit it runs before
   it next restarts.
-- The first container does not come back (exit 2): the bridge, on the
-  new release, keeps answering and is left running. Go back by running
+- The first container does not come back, or the proxy cannot be told of
+  it (exit 2): the bridge, on the new release, keeps answering and is
+  left running. Go back by running
   the script with the previous release and `ROLLOVER_BRIDGE_SERVES=1`:
   it leaves that bridge in place, brings the first container back,
   moves the requests to it and only then stops the bridge.
@@ -205,11 +206,18 @@ calls with them.
 To go back with the dump:
 
 1. Stop the Hearth containers.
-2. Restore the dump you made before the upgrade:
+2. Put the dump you made before the upgrade into an empty database. The
+   first line only reads the dump; when it cannot, nothing is changed:
 
    ```sh
-   docker compose exec -T hearth-postgres pg_restore -U hearth -d hearth --clean --if-exists < hearth-<date>.dump
+   docker compose exec -T hearth-postgres pg_restore --list < hearth-<date>.dump > /dev/null &&
+     docker compose exec -T hearth-postgres dropdb -U hearth --force hearth &&
+     docker compose exec -T hearth-postgres createdb -U hearth hearth &&
+     docker compose exec -T hearth-postgres pg_restore -U hearth -d hearth --exit-on-error < hearth-<date>.dump
    ```
+
+   Do not restore over the newer database: what the newer version added
+   stays in it, and the next upgrade then stops.
 
 3. Rebuild the image from the previous version's commit and start it.
 4. Start a new sync epoch, so the sync apps compare their folders with

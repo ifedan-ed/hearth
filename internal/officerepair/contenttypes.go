@@ -163,7 +163,7 @@ func (p *pkg) contentTypes() []byte {
 			if r.External {
 				continue
 			}
-			t := strings.ToLower(resolveTarget(p.partName(src), r.Target))
+			t := strings.ToLower(p.target(p.partName(src), r.Target))
 			name := path.Base(r.Type)
 			if ct, ok := relTypes[string(p.kind)+":"+name]; ok {
 				byRel[t] = ct
@@ -173,11 +173,9 @@ func (p *pkg) contentTypes() []byte {
 		}
 	}
 	byRel[strings.ToLower(p.main)] = mainTypes[p.ext]
-	if p.has(path.Dir(p.main)+"/vbaProject.bin") && !strings.HasSuffix(p.ext, "m") {
-		// Macros are there but the name says otherwise: the part type
-		// follows the name, and the macros are left unreferenced by it.
-		byRel[strings.ToLower(path.Dir(p.main)+"/vbaproject.bin")] = vbaType
-	}
+	// Macros are known by their name: what the original said of them may
+	// have been the default for every .bin.
+	byRel[strings.ToLower(path.Dir(p.main)+"/vbaProject.bin")] = vbaType
 
 	defaults := map[string]string{"rels": extTypes["rels"], "xml": extTypes["xml"]}
 	overrides := map[string]string{}
@@ -208,6 +206,10 @@ func (p *pkg) contentTypes() []byte {
 			continue
 		}
 		switch {
+		case ext == "bin" && oldDef[ext] != "":
+			// Printer settings, an embedded object: only the original
+			// knows.
+			defaults[ext] = oldDef[ext]
 		case extTypes[ext] != "":
 			defaults[ext] = extTypes[ext]
 		case oldDef[ext] != "":

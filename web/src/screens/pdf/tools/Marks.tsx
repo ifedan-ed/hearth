@@ -10,7 +10,7 @@ import { isPagePicture } from '../Pick'
 import { JobStatus, PagesField, pagesOf, type Job, type PagesChoice } from './kit'
 
 // MarkProps is what a mark's form needs from the panel.
-export type MarkProps = { job: Job; count: number; path: string; edit: (ops: PDFOp[]) => Promise<boolean> }
+export type MarkProps = { job: Job; count: number; path: string; edit: (ops: PDFOp[], signal?: AbortSignal) => Promise<boolean> }
 
 export function WatermarkForm({ job, count, path, edit }: MarkProps) {
   const [kind, setKind] = useState<'text' | 'picture'>('text')
@@ -26,12 +26,12 @@ export function WatermarkForm({ job, count, path, edit }: MarkProps) {
   const chosen = pagesOf(pages, count)
   const turn = Number(degrees)
   const ready = (kind === 'text' ? text.trim() !== '' : picture !== null) && chosen !== null && Number.isFinite(turn) && Math.abs(turn) <= 360
-  const add = () => job.run('watermark', async () => {
+  const add = () => job.run('watermark', async (signal) => {
     const mark: Stamp = { opacity: opacity / 100, degrees: turn, behind }
     if (kind === 'text') Object.assign(mark, { text, color })
     else mark.scale = scale / 100
     const op: PDFOp = { op: 'watermark', mark, pages: chosen ?? undefined, file: kind === 'picture' ? picture?.id : undefined }
-    return (await edit([op])) ? 'Watermark added' : ''
+    return (await edit([op], signal)) ? 'Watermark added' : ''
   })
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) void add() }}>
@@ -85,9 +85,9 @@ export function HeaderFooterForm({ job, count, edit }: MarkProps) {
   const ready = boxes.some((b) => b.trim()) && chosen !== null && Number(size) > 0
   const set = (i: number, v: string) => setBoxes(boxes.map((b, k) => (k === i ? v : b)))
   const names = ['Header, left', 'Header, centre', 'Header, right', 'Footer, left', 'Footer, centre', 'Footer, right']
-  const add = () => job.run('header', async () => {
+  const add = () => job.run('header', async (signal) => {
     const mark: Stamp = { header: boxes.slice(0, 3), footer: boxes.slice(3), font, size: Number(size), replace }
-    return (await edit([{ op: 'header_footer', mark, pages: chosen ?? undefined }])) ? 'Header and footer added' : ''
+    return (await edit([{ op: 'header_footer', mark, pages: chosen ?? undefined }], signal)) ? 'Header and footer added' : ''
   })
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) void add() }}>
@@ -136,11 +136,11 @@ export function PageNumbersForm({ job, count, edit }: MarkProps) {
   const chosen = pagesOf(pages, count)
   const first = Number(start)
   const ready = chosen !== null && Number.isInteger(first) && first >= 1 && Number(size) > 0
-  const add = () => job.run('numbers', async () => {
+  const add = () => job.run('numbers', async (signal) => {
     const boxes = ['', '', '', '', '', '']
     boxes[places.find((p) => p[0] === place)![2]] = format
     const mark: Stamp = { header: boxes.slice(0, 3), footer: boxes.slice(3), start: first, size: Number(size) }
-    return (await edit([{ op: 'header_footer', mark, pages: chosen ?? undefined }])) ? 'Page numbers added' : ''
+    return (await edit([{ op: 'header_footer', mark, pages: chosen ?? undefined }], signal)) ? 'Page numbers added' : ''
   })
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ready) void add() }}>
@@ -170,7 +170,7 @@ export function PageNumbersForm({ job, count, edit }: MarkProps) {
 function RemoveMarks({ job, edit, kind }: { job: Job; edit: MarkProps['edit']; kind: 'watermark' | 'header_footer' }) {
   const what = kind === 'watermark' ? 'watermark' : 'header'
   return (
-    <Button kind="ghost" icon="trash" disabled={!!job.running} onClick={() => void job.run(what, async () =>
-      (await edit([{ op: 'remove_marks', name: kind }])) ? 'Removed' : '')}>Remove all</Button>
+    <Button kind="ghost" icon="trash" disabled={!!job.running} onClick={() => void job.run(what, async (signal) =>
+      (await edit([{ op: 'remove_marks', name: kind }], signal)) ? 'Removed' : '')}>Remove all</Button>
   )
 }

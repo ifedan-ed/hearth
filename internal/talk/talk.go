@@ -138,8 +138,9 @@ type Notifier interface {
 type Phones interface {
 	Call(users []int64, c push.Call)
 	ChatMessages(users []int64, m push.ChatMessage)
-	// ChatRead: a person read a chat; what their Talk phones show of it goes.
-	ChatRead(userID, room int64)
+	// ChatRead: a person read a chat up to seq; what their Talk phones show
+	// of it goes, and what was about to be sent of it is not.
+	ChatRead(userID, room, seq int64)
 }
 
 // TwoFactor is what Talk asks of Hearth's sign-in.
@@ -192,6 +193,8 @@ type Person struct {
 	Username string
 	// SecondFactor: this session's sign-in passed a second factor.
 	SecondFactor bool
+	// SSO: this session signed in through the organisation's sign-in.
+	SSO bool
 	// Session is the session's id (the device tag is derived from it).
 	Session string
 	// NoBetween: they ask from an app that cannot read Encrypted chats
@@ -214,7 +217,7 @@ var (
 	ErrNotYours     = fault.New(403, "talk_not_yours", "Only your own messages can be changed")
 	ErrStale        = fault.Conflict("talk_stale_keys", "The chat's keys changed; send again")
 	ErrNoSealedCopy = fault.New(409, "talk_no_sealed_copy", "Open your messages with your passkey")
-	ErrNeedsTwo     = fault.New(403, "talk_needs_two_factor", "This sign-in did not use two-factor")
+	ErrNeedsTwo     = fault.New(403, "talk_needs_two_factor", "This sign-in did not use two-factor. Sign in again with two-factor")
 	ErrNotAllowed   = fault.New(403, "talk_not_allowed", "Only the chat's owner can do that")
 	// ErrNotForGuests: a guest's account changes no group's name,
 	// description or picture.

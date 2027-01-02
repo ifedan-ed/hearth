@@ -6,7 +6,8 @@
 // Its own chunk, with the details.
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Schemas } from '../../../api/client'
-import { Button, Copy, ErrorText, Field, Loading, ask, useAction } from '../../../ui/ui'
+import { Copy } from '../../../ui/copy'
+import { Button, ErrorText, Field, Loading, ask, useAction } from '../../../ui/ui'
 import { Section } from '../media/Sections'
 import type { Room } from '../store'
 import './bots.css'
@@ -18,11 +19,12 @@ const hookUrl = (path: string) => `${location.origin}${path}`
 
 function BotsList({ room }: { room: Room }) {
   const [bots, setBots] = useState<Bots | null>(null)
+  const [failed, setFailed] = useState<unknown>(null)
   const [name, setName] = useState('')
   const [made, setMade] = useState('')
   const load = useCallback(async () => setBots(await api<Bots>('GET', `/talk/rooms/${room.id}/bots`)), [room.id])
   useEffect(() => {
-    void load().catch(() => setBots({ bots: [], manage: false }))
+    void load().catch(setFailed)
   }, [load])
   const make = useAction(async () => {
     const r = await api<Schemas['TalkBotsSecret']>('POST', `/talk/rooms/${room.id}/hooks`, { name: name.trim() })
@@ -35,7 +37,7 @@ function BotsList({ room }: { room: Room }) {
     await api(method, path)
     await load()
   })
-  if (!bots) return <Loading />
+  if (!bots) return failed ? <ErrorText error={failed} /> : <Loading />
   const hooks = bots.bots.filter((b) => b.kind === 'webhook')
   const outgoing = bots.bots.filter((b) => b.kind === 'outgoing')
   return (

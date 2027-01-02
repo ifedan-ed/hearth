@@ -12,7 +12,8 @@ import (
 // series would stay on the old days (a weekly event on Mondays moved to
 // Tuesday). Weekly days all move alike, as the series' exceptions do; a
 // day of the month or a weekday of it moves when it is the first event's
-// own. Any other rule stays as it is.
+// own. The last day (UNTIL) moves along, or the series would lose its last
+// event or gain one. Any other rule stays as it is.
 func moveRule(rule string, before, after time.Time) string {
 	by := int(wallClock(after).Truncate(24*time.Hour).Sub(wallClock(before).Truncate(24*time.Hour)) / (24 * time.Hour))
 	if by == 0 {
@@ -35,8 +36,11 @@ func moveRule(rule string, before, after time.Time) string {
 			parts = append(parts, name+"="+v)
 		}
 	}
-	switch value("FREQ") {
-	case "WEEKLY":
+	// A rule that names no day at all follows its first event.
+	follows := !strings.Contains(";"+strings.ToUpper(rule), ";BY")
+	switch freq := value("FREQ"); {
+	case follows:
+	case freq == "WEEKLY":
 		if value("BYDAY") == "" {
 			return rule
 		}
@@ -59,7 +63,7 @@ func moveRule(rule string, before, after time.Time) string {
 			set("WKST", first)
 		}
 		set("BYDAY", strings.Join(days, ","))
-	case "MONTHLY", "YEARLY":
+	case freq == "MONTHLY" || freq == "YEARLY":
 		if m := value("BYMONTH"); m != "" && m != strconv.Itoa(int(before.Month())) {
 			return rule
 		}
@@ -81,8 +85,34 @@ func moveRule(rule string, before, after time.Time) string {
 		if value("BYMONTH") != "" {
 			set("BYMONTH", strconv.Itoa(int(after.Month())))
 		}
+	default:
+		return rule
+	}
+	if until := value("UNTIL"); until != "" {
+		set("UNTIL", laterUntil(until, by, after.Location()))
 	}
 	return strings.Join(parts, ";")
+}
+
+// laterUntil is an UNTIL by days later, at the same time of day in loc; one
+// that cannot be read stays.
+func laterUntil(until string, by int, loc *time.Location) string {
+	for _, form := range []string{fmtDate, fmtDateTime, fmtUTC} {
+		if t, err := time.Parse(form, until); err == nil {
+			if form == fmtUTC {
+				t = t.In(loc)
+			}
+			t = t.AddDate(0, 0, by)
+			if form == fmtUTC {
+				t = t.UTC()
+			}
+			if t.Year() > 9999 {
+				return until
+			}
+			return t.Format(form)
+		}
+	}
+	return until
 }
 
 // laterWeekday is the weekday by days later ("MO", 1: "TU"), "" for

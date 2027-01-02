@@ -23,13 +23,16 @@
 // mistakes there never add to the stranger's count.
 //
 // A try is counted (INCR) before its secret is judged, so tries sent all
-// at once are held to the ladder too; one that could not be judged (the
-// database failed) is given back (Void). Every wrong try a stranger makes
+// at once are held to the ladder too (the ones past its top wait for their
+// turn, Begin); one that could not be judged (the database failed) is given
+// back (Void). Every wrong try a stranger makes
 // also counts against their network (an IPv4 address, or an IPv6 /64: one
 // subscriber's block) up to SIGNIN_FAILURES_PER_IP in
-// SIGNIN_WINDOW_MINUTES: a high flood ceiling against one network
-// spraying many accounts, never low enough to hold back a household. Known devices
-// skip that ceiling: a phone behind a carrier's shared address is never
+// SIGNIN_WINDOW_MINUTES, in the same way: counted first and given back
+// when it was right or never judged, so a burst under many names is held
+// to the ceiling before any password is hashed. It is a high flood
+// ceiling against one network spraying many accounts, never low enough to
+// hold back a household. Known devices skip that ceiling: a phone behind a carrier's shared address is never
 // held back by someone else on it.
 //
 // The refusal is the same sentence for every account, real or not ("Too
@@ -57,6 +60,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strconv"
@@ -255,6 +259,8 @@ type Try struct {
 	count   string // "" for a network-only try
 	waitKey string
 	net     string // "" for a known device's try
+	// netCounted: Begin has counted this try on net already.
+	netCounted bool
 	// wide is a link's count over every network (BeginLink), "" else.
 	wide string
 	n    int64
@@ -298,7 +304,30 @@ func (c *Counter) BeginLink(ctx context.Context, link string, ip netip.Addr) (*T
 // known device's id ("" for a stranger), which picks its own count and
 // skips the network ceiling. Refused (TooMany) while a wait runs or at the
 // top, ErrUnavailable without Valkey.
+//
+// Tries sent together may be more than the ladder's top before any is
+// judged: a phone opening its connections with the right password, ten
+// letters leaving at once. The ones past the top wait for the others'
+// answers, which clear the count or close it.
 func (c *Counter) Begin(ctx context.Context, kind, subject, device string, ip netip.Addr) (*Try, error) {
+	for range 40 {
+		t, err := c.begin(ctx, kind, subject, device, ip)
+		if err != errTogether {
+			return t, err
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ErrUnavailable
+		}
+	}
+	return nil, TooMany(time.Second)
+}
+
+// errTogether: the ladder's places are all taken by tries not judged yet.
+var errTogether = errors.New("tries: too many at one moment")
+
+func (c *Counter) begin(ctx context.Context, kind, subject, device string, ip netip.Addr) (*Try, error) {
 	t := &Try{c: c, ladder: ladderFor(kind, false)}
 	if device == "" || subject == "" {
 		t.net = kv.Prefix + "tries-net:" + Network(ip)
@@ -307,11 +336,7 @@ func (c *Counter) Begin(ctx context.Context, kind, subject, device string, ip ne
 			return nil, ErrUnavailable
 		}
 		if n >= c.perNetwork {
-			ms, err := c.kv.Do(ctx, c.kv.B().Pttl().Key(t.net).Build()).AsInt64()
-			if err != nil {
-				return nil, ErrUnavailable
-			}
-			return nil, TooMany(max(time.Duration(ms)*time.Millisecond, time.Second))
+			return nil, c.networkWait(ctx, t.net)
 		}
 	}
 	if subject == "" {
@@ -330,34 +355,78 @@ func (c *Counter) Begin(ctx context.Context, kind, subject, device string, ip ne
 	if until, _ := strconv.ParseInt(raw, 10, 64); until > c.now().UnixMilli() {
 		return nil, TooMany(time.Duration(until-c.now().UnixMilli()) * time.Millisecond)
 	}
-	res := c.kv.DoMulti(ctx, c.kv.B().Incr().Key(t.count).Build(),
-		c.kv.B().Pexpire().Key(t.count).Milliseconds(Closed.Milliseconds()).Build())
+	cmds := []valkey.Completed{c.kv.B().Incr().Key(t.count).Build(),
+		c.kv.B().Pexpire().Key(t.count).Milliseconds(Closed.Milliseconds()).Build()}
+	if t.net != "" {
+		cmds = append(cmds, c.countNetwork(t.net)...)
+	}
+	res := c.kv.DoMulti(ctx, cmds...)
 	if t.n, err = res[0].AsInt64(); err != nil {
 		return nil, ErrUnavailable
 	}
-	if res[1].Error() != nil {
-		t.Void(ctx)
-		return nil, ErrUnavailable
+	t.netCounted = t.net != "" && res[2].Error() == nil
+	for _, r := range res[1:] {
+		if r.Error() != nil {
+			t.Void(ctx)
+			return nil, ErrUnavailable
+		}
+	}
+	if t.netCounted {
+		if n, _ := res[2].AsInt64(); n > c.perNetwork {
+			// Tries sent together: the ones past the ceiling are refused
+			// before they cost a hash.
+			t.Void(ctx)
+			return nil, c.networkWait(ctx, t.net)
+		}
 	}
 	if t.n > t.ladder.top {
 		// Only tries sent together get here (the top's wait is set at the
 		// top): given back, so the count never runs past it.
 		t.Void(ctx)
-		return nil, TooMany(Closed)
+		return nil, errTogether
 	}
 	return t, nil
+}
+
+// networkWait is the refusal of a network at its ceiling: until its window
+// ends.
+func (c *Counter) networkWait(ctx context.Context, net string) error {
+	ms, err := c.kv.Do(ctx, c.kv.B().Pttl().Key(net).Build()).AsInt64()
+	if err != nil {
+		return ErrUnavailable
+	}
+	return TooMany(max(time.Duration(ms)*time.Millisecond, time.Second))
+}
+
+// countNetwork counts one try on a network. The window starts at its first
+// (NX: later ones do not push its end out).
+func (c *Counter) countNetwork(net string) []valkey.Completed {
+	return []valkey.Completed{c.kv.B().Incr().Key(net).Build(),
+		c.kv.B().Pexpire().Key(net).Milliseconds(c.window.Milliseconds()).Nx().Build()}
+}
+
+// giveBackScript takes one try off a count, which may have ended or been
+// cleared by a right answer meanwhile: never below none.
+var giveBackScript = valkey.NewLuaScript(`
+local n = tonumber(redis.call('GET', KEYS[1]) or '0')
+if n > 1 then redis.call('DECR', KEYS[1]) elseif n == 1 then redis.call('DEL', KEYS[1]) end
+return 0`)
+
+// giveBackNetwork takes back what Begin counted on the network, also when
+// the request has ended: a person who closed the page is no guesser.
+func (t *Try) giveBackNetwork(ctx context.Context) {
+	if t.netCounted {
+		t.netCounted = false
+		giveBackScript.Exec(context.WithoutCancel(ctx), t.c.kv, []string{t.net}, nil)
+	}
 }
 
 // Wrong records a wrong answer and says it: as the caller's own refusal
 // (said) while it earns no wait, else the wait itself, so the person
 // learns of it now rather than at the next try.
 func (t *Try) Wrong(ctx context.Context, said error) error {
-	if t.net != "" {
-		// The window starts at the network's first wrong try (NX: later
-		// ones do not push its end out).
-		res := t.c.kv.DoMulti(ctx, t.c.kv.B().Incr().Key(t.net).Build(),
-			t.c.kv.B().Pexpire().Key(t.net).Milliseconds(t.c.window.Milliseconds()).Nx().Build())
-		for _, r := range res {
+	if t.net != "" && !t.netCounted {
+		for _, r := range t.c.kv.DoMulti(ctx, t.c.countNetwork(t.net)...) {
 			if r.Error() != nil {
 				return ErrUnavailable
 			}
@@ -388,14 +457,15 @@ func (t *Try) Wrong(ctx context.Context, said error) error {
 // counts against the network (one secret judged on two counts: the
 // secret's and the account's): its wrong answer adds to its own count
 // only, so the network's ceiling counts the attempt once.
-func (t *Try) Also() *Try {
+func (t *Try) Also(ctx context.Context) {
+	t.giveBackNetwork(ctx)
 	t.net = ""
-	return t
 }
 
 // Right clears this count and its wait. Only this one: the owner signing
 // in on a known device never lifts a stranger's wait, and the reverse.
 func (t *Try) Right(ctx context.Context) {
+	t.giveBackNetwork(ctx)
 	if t.count != "" {
 		t.c.kv.DoMulti(ctx, t.c.kv.B().Del().Key(t.count, t.waitKey).Build())
 	}
@@ -403,8 +473,9 @@ func (t *Try) Right(ctx context.Context) {
 
 // Void gives the try back: the secret was never judged.
 func (t *Try) Void(ctx context.Context) {
+	t.giveBackNetwork(ctx)
 	if t.count != "" {
-		t.c.kv.Do(ctx, t.c.kv.B().Decr().Key(t.count).Build())
+		giveBackScript.Exec(context.WithoutCancel(ctx), t.c.kv, []string{t.count}, nil)
 	}
 }
 

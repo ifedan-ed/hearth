@@ -67,10 +67,20 @@ for (const reason of ['a newer press', 'a replacement record']) {
   })
 }
 
-it('restores only the exact meeting and never opens devices for its successor', async () => {
+it('restores only the exact meeting, in the call that took the place of the one it was alone in', async () => {
   remember({ way: 'meet:demo2', call: 10, room: 1, video: true, mic: true, camera: false, at: Date.now() })
   expect(resumable('meet:demo')).toBeNull()
   const a = attempt(0, undefined, resumable('meet:demo2')!)
+  const key = vi.fn(async () => { throw new Error('went in') })
+  a.ticket.resolve({ j, key })
+  await a.done
+  expect(key).toHaveBeenCalled()
+  expect(getLive()).toMatchObject({ note: 'went in' })
+})
+
+it('never opens devices for the call after the one a chat was in', async () => {
+  remember({ way: 'chat:1', call: 10, room: 1, video: true, mic: true, camera: false, at: Date.now() })
+  const a = attempt(1, undefined, resumable('chat:')!)
   expect(getLive()).toMatchObject({ video: true, mic: true, camera: false })
   const key = vi.fn(async () => { throw new Error('opened a different meeting') })
   a.ticket.resolve({ j, key })

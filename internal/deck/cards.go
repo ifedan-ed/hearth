@@ -175,7 +175,7 @@ func (s *Service) CreateCard(ctx context.Context, a Actor, g Grant, stackID int6
 	s.scheduleDue(ctx, c)
 	s.publish(ctx, Change{Board: g.Board, By: a.ID, Cards: []Card{c}})
 	if b, err := s.q.DeckBoard(ctx, g.Board); err == nil {
-		s.tellWatchers(ctx, g.Board, a.ID, nil, fmt.Sprintf("%s added the card %q on %q", a.Name, c.Title, b.Title), cardLink(g.Board, c.ID))
+		s.tellWatchers(ctx, g.Board, a.ID, nil, fmt.Sprintf("%s added the card \"%s\" on \"%s\"", a.Name, c.Title, b.Title), cardLink(g.Board, c.ID))
 	}
 	return c, nil
 }
@@ -210,9 +210,14 @@ func renumberCards(ctx context.Context, q *store.Queries, stackID int64) ([]slot
 
 // CardEdit changes a card; absent fields stay.
 type CardEdit struct {
-	Title       *string    `json:"title,omitempty" maxLength:"255"`
-	Description *string    `json:"description,omitempty" maxLength:"100000"`
-	DueAt       *time.Time `json:"dueAt,omitempty"`
+	Title       *string `json:"title,omitempty" maxLength:"255"`
+	Description *string `json:"description,omitempty" maxLength:"100000"`
+	// Version: the card's version the new description was written from. A
+	// card changed since then refuses it, so nobody's text is written over
+	// unseen; without one the description is taken as it comes (the apps
+	// that send none).
+	Version int64      `json:"version,omitempty" doc:"The card's version the description was written from; a card changed since refuses it (409)"`
+	DueAt   *time.Time `json:"dueAt,omitempty"`
 	// ClearDue removes the due date.
 	ClearDue bool       `json:"clearDue,omitempty"`
 	StartAt  *time.Time `json:"startAt,omitempty"`
@@ -256,6 +261,9 @@ func (s *Service) UpdateCard(ctx context.Context, a Actor, g Grant, id int64, e 
 			}
 		}
 		if e.Description != nil && *e.Description != cur.Description {
+			if e.Version != 0 && e.Version != cur.Version {
+				return ErrDescribed
+			}
 			next.Description = *e.Description
 			act("card_described", nil)
 		}
@@ -421,7 +429,9 @@ func (s *Service) assignable(ctx context.Context, q *store.Queries, boardID int6
 }
 
 // SetAssignees sets who a card is assigned to. The newly assigned are
-// told (Deck: "Ada assigned you to the card ...").
+// told (Deck: "Ada assigned you to the card ..."). Only they must be able
+// to see the board: someone on the card already who has lost it since does
+// not stand in the way of the others.
 func (s *Service) SetAssignees(ctx context.Context, a Actor, g Grant, id int64, subs []Subject) (Card, error) {
 	var c, cur Card
 	err := s.tx(ctx, func(q *store.Queries) error {
@@ -432,7 +442,7 @@ func (s *Service) SetAssignees(ctx context.Context, a Actor, g Grant, id int64, 
 		if err := q.ClearDeckAssignees(ctx, id); err != nil {
 			return err
 		}
-		for _, sub := range subs {
+		for _, sub := range newSubjects(cur.Assignees, subs) {
 			ok, err := s.assignable(ctx, q, g.Board, sub)
 			if err != nil {
 				return err
@@ -440,6 +450,8 @@ func (s *Service) SetAssignees(ctx context.Context, a Actor, g Grant, id int64, 
 			if !ok {
 				return ErrNotMember
 			}
+		}
+		for _, sub := range subs {
 			if err := q.AddDeckAssignee(ctx, store.AddDeckAssigneeParams{CardID: id, Kind: sub.Kind, SubjectID: sub.ID}); err != nil {
 				return err
 			}
@@ -470,7 +482,7 @@ func (s *Service) SetAssignees(ctx context.Context, a Actor, g Grant, id int64, 
 		prefs := s.boardPrefs(ctx, g.Board)
 		for _, uid := range s.usersOf(ctx, g.Board, newSubjects(cur.Assignees, c.Assignees)) {
 			if uid != a.ID {
-				s.tell(ctx, prefs, uid, fmt.Sprintf("%s assigned you to the card %q on %q", a.Name, c.Title, b.Title), cardLink(g.Board, id))
+				s.tell(ctx, prefs, uid, fmt.Sprintf("%s assigned you to the card \"%s\" on \"%s\"", a.Name, c.Title, b.Title), cardLink(g.Board, id))
 			}
 		}
 	}
@@ -537,26 +549,29 @@ type Move struct {
 
 // MoveCard moves a card within its stack, to another stack, or to a stack
 // on another board. On another board its labels are matched by title (the
-// others dropped) and its assignees kept where they can see that board.
-// The cards whose position changed are returned (a whole stack when it
-// had to be renumbered).
-func (s *Service) MoveCard(ctx context.Context, a Actor, g Grant, id int64, m Move) ([]Card, error) {
+// others dropped), its assignees kept where they can see that board, and
+// its attachments where who added them can: the board's members would read
+// that person's file, and they could not see where. The cards whose
+// position changed are returned (a whole stack when it had to be
+// renumbered), and how many attachments were left off.
+func (s *Service) MoveCard(ctx context.Context, a Actor, g Grant, id int64, m Move) ([]Card, int64, error) {
 	if m.After == id {
-		return nil, ErrChanged
+		return nil, 0, ErrChanged
 	}
 	dest, err := s.q.DeckStack(ctx, m.StackID)
 	if err != nil || dest.DeletedAt != nil {
-		return nil, ErrNotFound
+		return nil, 0, ErrNotFound
 	}
 	to := g.Board
 	if dest.BoardID != g.Board {
 		// The second board: the path named only the card's own.
 		if _, err := s.Authorize(ctx, a.ID, Target{Kind: OnBoard, ID: dest.BoardID}, NeedEdit, false); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		to = dest.BoardID
 	}
 	var moved []Card
+	var left int64
 	var from Card
 	err = s.tx(ctx, func(q *store.Queries) error {
 		var err error
@@ -603,7 +618,7 @@ func (s *Service) MoveCard(ctx context.Context, a Actor, g Grant, id int64, m Mo
 			return err
 		}
 		if to != g.Board {
-			if err := s.carryOver(ctx, q, from, to); err != nil {
+			if left, err = s.carryOver(ctx, q, from, to); err != nil {
 				return err
 			}
 		}
@@ -631,7 +646,7 @@ func (s *Service) MoveCard(ctx context.Context, a Actor, g Grant, id int64, m Mo
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	s.publish(ctx, Change{Board: to, By: a.ID, Cards: moved})
 	if to != g.Board {
@@ -639,19 +654,20 @@ func (s *Service) MoveCard(ctx context.Context, a Actor, g Grant, id int64, m Mo
 		c.Removed.Cards = []int64{id}
 		s.publish(ctx, c)
 	}
-	return moved, nil
+	return moved, left, nil
 }
 
 // carryOver fits a card moved to another board: labels by title,
-// assignees who can see the new board.
-func (s *Service) carryOver(ctx context.Context, q *store.Queries, c Card, to int64) error {
+// assignees who can see the new board, attachments of those who can. It
+// answers how many attachments were left off.
+func (s *Service) carryOver(ctx context.Context, q *store.Queries, c Card, to int64) (int64, error) {
 	old, err := q.DeckLabels(ctx, c.BoardID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	fresh, err := q.DeckLabels(ctx, to)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	titles := map[int64]string{}
 	for _, l := range old {
@@ -666,26 +682,30 @@ func (s *Service) carryOver(ctx context.Context, q *store.Queries, c Card, to in
 		}
 	}
 	if err := q.ClearDeckCardLabels(ctx, c.ID); err != nil {
-		return err
+		return 0, err
 	}
 	if err := q.AddDeckCardLabels(ctx, store.AddDeckCardLabelsParams{CardID: c.ID, LabelIds: keep, BoardID: to}); err != nil {
-		return err
+		return 0, err
 	}
 	if err := q.ClearDeckAssignees(ctx, c.ID); err != nil {
-		return err
+		return 0, err
 	}
 	for _, sub := range c.Assignees {
 		ok, err := s.assignable(ctx, q, to, sub)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if ok {
 			if err := q.AddDeckAssignee(ctx, store.AddDeckAssigneeParams{CardID: c.ID, Kind: sub.Kind, SubjectID: sub.ID}); err != nil {
-				return err
+				return 0, err
 			}
 		}
 	}
-	return nil
+	members, err := q.DeckBoardMembers(ctx, to)
+	if err != nil {
+		return 0, err
+	}
+	return q.LeaveDeckAttachments(ctx, store.LeaveDeckAttachmentsParams{CardID: c.ID, Members: members})
 }
 
 // DeleteCard puts a card in the board's trash (undo: RestoreCard).

@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"golang.org/x/net/webdav"
+
 	"hearth/internal/config"
 	"hearth/internal/files"
 	"hearth/internal/storage/external"
@@ -174,5 +176,84 @@ func TestMountOAuthCallbackEscapesTheError(t *testing.T) {
 	want := "/settings/storage?error=" + url.QueryEscape(text)
 	if got := r.header.Get("Location"); got != want {
 		t.Fatalf("Location %q, want %q", got, want)
+	}
+}
+
+// TestUnlistedStays: a folder of outside storage that holds something
+// Files does not show (here a name that is none for Hearth; on Google
+// Drive a document) is not deleted by a device, through the sync API or
+// WebDAV. A person's own Delete takes it, and the answer says so.
+func TestUnlistedStays(t *testing.T) {
+	e := newEnv(t)
+	e.user("admin", true, "user")
+	a := e.client()
+	must(t, a.signin("admin", pw), 200)
+	ctx := context.Background()
+	far := webdav.NewMemFS()
+	put := func(p string) {
+		t.Helper()
+		f, err := far.OpenFile(ctx, p, os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.Write([]byte("x"))
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"/Trip", "/Plain"} {
+		if err := far.Mkdir(ctx, d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		put(d + "/ticket.txt")
+	}
+	put(`/Trip/hid\den.txt`)
+	srv := httptest.NewServer(&webdav.Handler{FileSystem: far, LockSystem: webdav.NewMemLS()})
+	t.Cleanup(srv.Close)
+	must(t, a.do("POST", "/api/v1/admin/mounts", map[string]any{"name": "Far", "kind": "webdav", "params": map[string]string{"url": srv.URL}}), 201)
+
+	dev := connectDevice(t, e, a, "Laptop")
+	mount := ""
+	for _, x := range must(t, dev.do("GET", "/api/v1/sync/mounts", nil), 200).body["mounts"].([]any) {
+		if m := x.(map[string]any); m["kind"] == "external" {
+			mount = m["id"].(string)
+		}
+	}
+	if mount == "" {
+		t.Fatal("the mount is not listed")
+	}
+	u, err := e.app.Users.ByUsername(ctx, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fu := files.User{ID: u.ID, Username: "admin"}
+	ids := map[string]string{}
+	for _, d := range []string{"/Far", "/Far/Trip", "/Far/Plain"} {
+		n, _, err := e.app.Files.List(ctx, fu, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[d] = itoa(n.ID)
+	}
+	cursor := must(t, dev.do("GET", "/api/v1/sync/tree?mount="+url.QueryEscape(mount), nil), 200).body["cursor"].(string)
+	since := map[string]string{"X-Hearth-If-Unchanged-Since": cursor}
+	if r := dev.raw("DELETE", "/api/v1/sync/files/"+ids["/Far/Trip"], nil, since); r.status != 403 || r.code() != "kept_folder" {
+		t.Errorf("the sync API's delete: %d %s", r.status, r.raw)
+	}
+	dav := "/remote.php/dav/files/admin"
+	must(t, dev.raw("DELETE", dav+"/Far/Trip", nil, nil), 403)
+	must(t, dev.raw("MOVE", dav+"/Far/Trip", nil, map[string]string{"Destination": e.base + dav + "/Trip"}), 403)
+	for _, depth := range []string{"0", "infinity"} {
+		must(t, dev.raw("COPY", dav+"/Far/Plain", nil, map[string]string{"Destination": e.base + dav + "/Far/Trip", "Depth": depth}), 403)
+	}
+	if _, err := far.Stat(ctx, `/Trip/hid\den.txt`); err != nil {
+		t.Fatalf("what Files does not show: %v", err)
+	}
+	if _, err := far.Stat(ctx, "/Trip/ticket.txt"); err != nil {
+		t.Fatalf("what it shows: %v", err)
+	}
+	must(t, dev.raw("DELETE", "/api/v1/sync/files/"+ids["/Far/Plain"], nil, since), 200)
+	if r := must(t, a.do("DELETE", "/api/v1/files?path=/Far/Trip", nil), 200); r.body["unlisted"] != true {
+		t.Errorf("one's own delete: %s", r.raw)
 	}
 }

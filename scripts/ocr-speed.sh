@@ -37,7 +37,8 @@ until curl -fsS "http://localhost:$E2E_PORT/healthz" >/dev/null 2>&1; do
 done
 cd web
 export E2E_BASE_URL="http://localhost:$E2E_PORT"
-run() { npx playwright test "${specs[@]}" --project=desktop --workers=1 2>&1 | tee "$out/$1.log" | grep -E '✓|✘|ms|passed|failed' || true; }
+failed=0
+run() { npx playwright test "${specs[@]}" --project=desktop --workers=1 2>&1 | tee "$out/$1.log" | grep -E '✓|✘|ms|passed|failed' || [ "${PIPESTATUS[0]}" = 0 ] || failed=1; }
 echo "== idle"
 run ocr-speed-idle
 echo "== making a backlog of $n scans"
@@ -51,3 +52,4 @@ left
 echo "== while recognising"
 run ocr-speed-busy
 left
+exit $failed

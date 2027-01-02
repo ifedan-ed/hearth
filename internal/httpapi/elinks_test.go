@@ -185,6 +185,21 @@ func TestE2EELinks(t *testing.T) {
 	if res.StatusCode != 206 || !bytes.Equal(b, sealedFile[100:200]) || res.Header.Get("Content-Range") != "bytes 100-199/"+strconv.Itoa(len(sealedFile)) {
 		t.Fatalf("a range: %d %s", res.StatusCode, res.Header.Get("Content-Range"))
 	}
+	// Only the unlock reads the sealed manifest, which may be large: the
+	// rest works where a statement that asks for it fails.
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := e.app.Pool.Exec(ctx, "ALTER TABLE e2ee_links RENAME COLUMN "+from+" TO "+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("manifest", "manifest_away")
+	must(t, v.do("GET", "/api/v1/elink/"+fl.token, nil), 200)
+	if res, _ := v.raw("GET", "/api/v1/elink/"+fl.token+"/content", nil, map[string]string{"Range": "bytes=0-9"}); res.StatusCode != 206 {
+		t.Fatalf("a range asked for the manifest: %d", res.StatusCode)
+	}
+	must(t, c.do("GET", "/api/v1/crypt/links?path="+q("/Vault"), nil), 200)
+	rename("manifest_away", "manifest")
 	// A file's link has no path below it.
 	if res, _ := v.raw("GET", "/api/v1/elink/"+fl.token+"/content?path="+sub, nil, nil); res.StatusCode != 422 {
 		t.Fatalf("a path below a file's link: %d", res.StatusCode)
@@ -328,5 +343,75 @@ func TestE2EELinks(t *testing.T) {
 	must(t, c.do("DELETE", "/api/v1/files?path="+q("/Vault/"+file), nil), 204)
 	if r := v.do("POST", "/api/v1/elink/"+nl.token+"/unlock", map[string]any{"proof": nl.proof}); r.status != 404 {
 		t.Fatalf("a link of a deleted file: %d %s", r.status, r.raw)
+	}
+}
+
+// TestE2EELinkMadeWhileTheKeyChanges: a link made at the moment the folder
+// gets a new key never outlives the old one, whichever is stored first.
+func TestE2EELinkMadeWhileTheKeyChanges(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	e.user("ann", false, "user")
+	c := e.client()
+	must(t, c.signin("ann", pw), 200)
+	keys := newTestKeys(t)
+	keys.register(t, c)
+	f := must(t, c.do("POST", "/api/v1/files/folder", map[string]any{"path": "/Vault", "e2ee": true}), 201)
+	folder := int64(f.body["id"].(float64))
+	must(t, c.do("PUT", "/api/v1/crypt/folder", map[string]any{"path": "/Vault", "mode": "e2ee", "envelope": keys.envelope(folder, 1)}), 200)
+
+	// while runs do beside an open transaction that has made change, until
+	// do waits for it (or has gone past it), then commits.
+	while := func(change string, args []any, do func() int) int {
+		t.Helper()
+		tx, err := e.app.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM crypt_metadata WHERE entry_id = $1 FOR UPDATE", folder); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, change, args...); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan int, 1)
+		go func() { done <- do() }()
+		for {
+			select {
+			case st := <-done:
+				if err := tx.Commit(ctx); err != nil {
+					t.Fatal(err)
+				}
+				return st
+			case <-time.After(20 * time.Millisecond):
+			}
+			if e.dbCount(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%crypt_metadata%'`) > 0 {
+				if err := tx.Commit(ctx); err != nil {
+					t.Fatal(err)
+				}
+				return <-done
+			}
+		}
+	}
+
+	// The new key first: the link is refused.
+	late := newTestLink(t, false)
+	if st := while("UPDATE crypt_metadata SET counter = 2, envelope = $2 WHERE entry_id = $1", []any{folder, keys.envelopeGen(folder, 2, 2)},
+		func() int { return c.do("POST", "/api/v1/crypt/links", late.body("/Vault", 1, nil)).status }); st != 409 {
+		t.Errorf("a link of the old key: %d", st)
+	}
+	// The link first: the new key ends it.
+	early := newTestLink(t, false)
+	if st := while(`INSERT INTO e2ee_links (token, folder_id, entry_id, gen, is_dir, verifier, manifest, keep, download, created_by)
+		SELECT $2, $1, $1, 2, true, sha256('x'), 'm', 'k', true, id FROM users WHERE username = 'ann'`, []any{folder, early.token},
+		func() int {
+			return c.do("PUT", "/api/v1/crypt/metadata", map[string]any{"path": "/Vault", "counter": 3, "envelope": keys.envelopeGen(folder, 3, 3)}).status
+		}); st != 200 {
+		t.Errorf("the new key: %d", st)
+	}
+	if n := e.dbCount("SELECT count(*) FROM e2ee_links WHERE folder_id = $1", folder); n != 0 {
+		t.Errorf("%d links outlived their key", n)
 	}
 }

@@ -20,7 +20,9 @@ ON CONFLICT (account_id) DO UPDATE SET user_id = EXCLUDED.user_id, jmap_account 
     total = 0, state = 'backfilling', last_error = '';
 
 -- name: MailIndexBackfillPage :exec
-UPDATE mail_index_accounts SET anchor = $2, total = $3, last_sync_at = now(), last_error = '' WHERE account_id = $1;
+-- The total is the first page's: what arrives during the pass is added with
+-- the changes after it.
+UPDATE mail_index_accounts SET anchor = $2, total = CASE WHEN total = 0 THEN $3 ELSE total END, last_sync_at = now(), last_error = '' WHERE account_id = $1;
 
 -- name: MailIndexBackfillDone :exec
 UPDATE mail_index_accounts SET backfill_done = true, anchor = '' WHERE account_id = $1;

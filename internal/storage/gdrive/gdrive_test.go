@@ -65,6 +65,8 @@ func (f *fakeDrive) file(n *fakecloud.Node) map[string]any {
 	m := map[string]any{"id": n.ID, "name": n.Name, "modifiedTime": n.Modified.Format(time.RFC3339Nano)}
 	if n.IsDir {
 		m["mimeType"] = folderType
+	} else if strings.HasSuffix(n.Name, ".gdoc") {
+		m["mimeType"] = "application/vnd.google-apps.document" // no size, no bytes
 	} else {
 		m["mimeType"] = "application/octet-stream"
 		m["size"] = strconv.Itoa(len(n.Data))
@@ -326,6 +328,28 @@ func TestDuplicatesAndDocsLeftOut(t *testing.T) {
 	got, _ := io.ReadAll(r)
 	if string(got) != "first" {
 		t.Fatalf("got %q, want the oldest", got)
+	}
+}
+
+// TestLeavesOut: a folder says so when it, or one below it, holds a Docs
+// document or a second item of one name, and not otherwise.
+func TestLeavesOut(t *testing.T) {
+	f := newFake()
+	defer f.srv.Close()
+	f.tree.Lock()
+	plain := f.tree.Add("root", "plain", true, nil)
+	f.tree.Add(f.tree.Add(plain.ID, "sub", true, nil).ID, "a.pdf", false, []byte("a"))
+	docs := f.tree.Add("root", "docs", true, nil)
+	f.tree.Add(f.tree.Add(docs.ID, "sub", true, nil).ID, "plan.gdoc", false, nil)
+	twins := f.tree.Add("root", "twins", true, nil)
+	f.tree.Add(twins.ID, "same.txt", false, []byte("first"))
+	f.tree.Add(twins.ID, "same.txt", false, []byte("second"))
+	f.tree.Unlock()
+	b := f.backend(t, "").(storage.LeavesOut)
+	for dir, want := range map[string]bool{"plain": false, "docs": true, "twins": true} {
+		if got, err := b.LeavesOut(context.Background(), dir); err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", dir, got, err, want)
+		}
 	}
 }
 

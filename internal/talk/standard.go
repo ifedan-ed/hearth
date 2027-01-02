@@ -321,6 +321,15 @@ func (s *Service) copilotAsked(ctx context.Context, h Head, payload []byte, seq 
 	}
 }
 
+// unlessRefused is err for a job to try again; nil when it is a refusal,
+// which trying again does not change.
+func unlessRefused(err error) error {
+	if _, ok := fault.As(err); ok {
+		return nil
+	}
+	return err
+}
+
 // CopilotJob answers one "@Copilot" question (the job's handler). The
 // room's members see the Copilot typing while it answers; a refusal (the
 // Copilot switched off since, the asker's limit) is said in the room as
@@ -330,12 +339,13 @@ func (s *Service) CopilotJob(ctx context.Context, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &j); err != nil {
 		return err
 	}
+	// Switched off since, or the message is gone: nothing to answer.
 	if err := s.CopilotOn(ctx, j.Room); err != nil {
-		return nil
+		return unlessRefused(err)
 	}
 	q, err := s.MessageText(ctx, j.Room, j.Seq)
 	if err != nil {
-		return nil
+		return unlessRefused(err)
 	}
 	lines, err := s.RecentLines(ctx, j.Asker, j.Room, j.Seq-1, CopilotLines)
 	if err != nil {

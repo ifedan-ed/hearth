@@ -105,7 +105,7 @@ func (s *Service) keptMailPassword(ctx context.Context, c Client, q *store.Queri
 		try.Void(ctx)
 		return store.User{}, store.AppPassword{}, err
 	}
-	acct.Also() // the network has this attempt from the secret's count
+	acct.Also(ctx) // the network has this attempt from the secret's count
 	// wrong counts the refusal on both; the account's wait, when it earns
 	// one, is the answer (it is the longer hold).
 	wrong := func() (store.User, store.AppPassword, error) {

@@ -64,6 +64,21 @@ type RecursiveRemover interface {
 	RemoveAll(ctx context.Context, p string) error
 }
 
+// LinkRemover is implemented by backends whose Stat may show a link to a
+// folder as that folder: RemoveLink takes p away when p is itself a link,
+// never what it points at, and says whether it did.
+type LinkRemover interface {
+	RemoveLink(ctx context.Context, p string) (bool, error)
+}
+
+// Omitter is implemented by backends whose List itself leaves entries of
+// a folder out (Google Drive: documents without bytes, a second item of
+// one name).
+type Omitter interface {
+	// Omits says whether folder dir itself holds such an entry.
+	Omits(ctx context.Context, dir string) (bool, error)
+}
+
 // NativeCopier is implemented by backends that copy on the server side.
 // The caller has checked every rule; to does not exist.
 type NativeCopier interface {
@@ -89,6 +104,13 @@ const tempPrefix = ".hearth-upload-"
 // IsTemp reports whether name is an unfinished write's temporary file;
 // listings leave them out.
 func IsTemp(name string) bool { return strings.HasPrefix(name, tempPrefix) }
+
+// tempName is a new name that IsTemp knows.
+func tempName() string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	return tempPrefix + hex.EncodeToString(buf[:])
+}
 
 func clean(op, p string) (string, error) {
 	c, err := storage.CleanPath(p)
@@ -278,9 +300,7 @@ func (b *Backend) create(ctx context.Context, p string, r io.Reader, size int64)
 		}
 		return nil
 	}
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	tmp := path.Join(storage.Parent(p), tempPrefix+hex.EncodeToString(buf[:]))
+	tmp := path.Join(storage.Parent(p), tempName())
 	err := b.ops.Create(ctx, tmp, c, size)
 	if err == nil && size >= 0 && c.n.Load() != size {
 		err = fmt.Errorf("%w: got %d of %d bytes", errShort, c.n.Load(), size)
@@ -347,6 +367,11 @@ func (b *Backend) remove(ctx context.Context, in storage.Info) error {
 	if !in.IsDir {
 		return b.ops.RemoveFile(ctx, in.Path)
 	}
+	if lr, ok := b.ops.(LinkRemover); ok {
+		if gone, err := lr.RemoveLink(ctx, in.Path); gone || err != nil {
+			return err
+		}
+	}
 	if rr, ok := b.ops.(RecursiveRemover); ok {
 		return rr.RemoveAll(ctx, in.Path)
 	}
@@ -365,6 +390,40 @@ func (b *Backend) remove(ctx context.Context, in storage.Info) error {
 		}
 	}
 	return b.ops.RemoveDir(ctx, in.Path)
+}
+
+// LeavesOut implements storage.LeavesOut. Only a backend that removes a
+// folder in one call can take away what was not listed: the walk of the
+// others removes what it lists and then refuses a folder that is not
+// empty. The leftovers of an unfinished write do not count.
+func (b *Backend) LeavesOut(ctx context.Context, dir string) (bool, error) {
+	dir, err := clean("list", dir)
+	if err != nil {
+		return false, err
+	}
+	if _, ok := b.ops.(RecursiveRemover); !ok {
+		return false, nil
+	}
+	if o, ok := b.ops.(Omitter); ok {
+		if out, err := o.Omits(ctx, dir); out || err != nil {
+			return out, err
+		}
+	}
+	list, err := b.ops.List(ctx, dir)
+	if err != nil {
+		return false, storage.Wrap("list", dir, err)
+	}
+	for _, e := range list {
+		if !storage.ValidName(e.Name) {
+			return true, nil
+		}
+		if e.IsDir {
+			if out, err := b.LeavesOut(ctx, path.Join(dir, e.Name)); out || err != nil {
+				return out, err
+			}
+		}
+	}
+	return false, nil
 }
 
 // checkMove applies the rules Rename and Copy share and returns the source.

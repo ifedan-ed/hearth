@@ -206,10 +206,11 @@ func (c *Client) convert(ctx context.Context, kind string, vals []string) (map[s
 	if c.cfg.Email != "" {
 		q.Set("email", c.cfg.Email)
 	}
-	body, err := c.get(ctx, call{service: "ID converter", url: c.cfg.IDConvURL + "?" + q.Encode(), limiter: c.ncbiLimit, cacheFor: idsFor})
-	if err != nil {
-		return nil, err
-	}
+	return read(ctx, c, call{service: "ID converter", url: c.cfg.IDConvURL + "?" + q.Encode(), limiter: c.ncbiLimit, cacheFor: idsFor}, parseIDs)
+}
+
+// parseIDs reads the ID converter's answer.
+func parseIDs(body []byte) (map[string]IDs, error) {
 	var ans struct {
 		Status  string `json:"status"`
 		Records []struct {

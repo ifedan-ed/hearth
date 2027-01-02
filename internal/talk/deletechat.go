@@ -2,6 +2,7 @@ package talk
 
 import (
 	"context"
+	"math"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
@@ -138,7 +139,7 @@ func (s *Service) roomGone(ctx context.Context, users []int64, room int64) {
 	s.publish(ctx, users, event{T: "room", Room: room})
 	if s.d.Phones != nil {
 		for _, u := range users {
-			s.d.Phones.ChatRead(u, room)
+			s.d.Phones.ChatRead(u, room, math.MaxInt64)
 		}
 	}
 	if s.d.Notify == nil {

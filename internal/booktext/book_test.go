@@ -124,6 +124,19 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// A long quotation is one search of the book, not one for each of its
+// words; a short one still finds words the page joins.
+func TestLongPhraseHasFewForms(t *testing.T) {
+	long, _ := makeTerm("", strings.Repeat("word ", 5000), false)
+	if len(long.alts) != 1 {
+		t.Fatalf("%d forms of a long phrase", len(long.alts))
+	}
+	short, _ := makeTerm("", "one two three", false)
+	if !slices.Equal(short.alts, []string{"one two three", "onetwo three", "one twothree"}) {
+		t.Fatalf("forms of a short phrase: %q", short.alts)
+	}
+}
+
 var ctx = context.Background()
 
 // TestPDFPages: PDFium's text of dense pages made from scratch, as

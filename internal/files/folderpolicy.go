@@ -49,6 +49,17 @@ func (s *Service) MkdirPerson(ctx context.Context, u User, p string, e2ee bool) 
 	return s.mkdirOpt(ctx, u, p, 0, mkdirOpt{person: true, e2ee: e2ee})
 }
 
+// MkdirPersonLocked is MkdirPerson for a request that holds WebDAV locks.
+func (s *Service) MkdirPersonLocked(ctx context.Context, u User, p string, lockTokens []string) (Done, error) {
+	return s.mkdirOpt(ctx, u, p, 0, mkdirOpt{person: true, tokens: lockTokens})
+}
+
+// MkdirLocked is MkdirPersonLocked for a folder in the place of one that
+// was there: the encryption policy is for new folders.
+func (s *Service) MkdirLocked(ctx context.Context, u User, p string, lockTokens []string) (Done, error) {
+	return s.mkdirOpt(ctx, u, p, 0, mkdirOpt{tokens: lockTokens})
+}
+
 // MkdirInPerson is MkdirIn from a person's own request (the sync API):
 // the encryption policy applies.
 func (s *Service) MkdirInPerson(ctx context.Context, u User, parent int64, name string) (Done, error) {
@@ -61,10 +72,11 @@ func (s *Service) MkdirInPerson(ctx context.Context, u User, parent int64, name 
 	return done, err
 }
 
-// mkdirOpt says who asks for a folder: a person (the policy applies)
-// and whether it is to be end to end.
+// mkdirOpt says who asks for a folder: a person (the policy applies),
+// whether it is to be end to end, and the lock tokens the request holds.
 type mkdirOpt struct {
 	person, e2ee bool
+	tokens       []string
 }
 
 // topOfHome says whether l is a folder directly at the top of the

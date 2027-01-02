@@ -247,7 +247,7 @@ type NoteStyle struct {
 // place, in the notebook's settings file. kind is "notebook" or
 // "section".
 func (s *Service) UpdateFolder(ctx context.Context, u files.User, id int64, kind string, st NoteStyle) (files.Node, error) {
-	n, _, err := s.visibleDir(ctx, u, id, kind)
+	n, e, err := s.visibleDir(ctx, u, id, kind)
 	if err != nil {
 		return n, err
 	}
@@ -269,6 +269,7 @@ func (s *Service) UpdateFolder(ctx context.Context, u files.User, id int64, kind
 		if n, _, err = s.files.Move(ctx, u, n.Path, path.Join(path.Dir(n.Path), name), false, nil); err != nil {
 			return n, err
 		}
+		s.refile(context.WithoutCancel(ctx), u, e, path.Dir(e.Path)+"/"+n.Name)
 	}
 	renamed := kind == "section" && n.Name != oldName
 	if st.Color == nil && st.After == nil && !renamed {

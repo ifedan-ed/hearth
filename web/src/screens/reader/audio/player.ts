@@ -171,6 +171,9 @@ class Player {
       if (!b || !el.src) return
       const t = b.tracks[this.track]
       const cannot = t && el.canPlayType(t.mime) === ''
+      // The element asks for nothing more after a failure: Play, or a
+      // seek, gives it the file again (load).
+      this.track = -1
       this.set({ playing: false, waiting: false, error: cannot ? `This browser cannot play ${kindName(t.name)} audio` : 'This part of the book could not be played' })
     })
     document.addEventListener('visibilitychange', () => {
@@ -235,7 +238,7 @@ class Player {
       this.track = index
       this.pending = offset
       this.switching = true
-      el.src = `/api/v1/reader/${b.id}/audio/${index}?v=${encodeURIComponent(b.version)}`
+      el.src = `/api/v1/reader/${b.id}/audio/${index}?file=${b.tracks[index].file}&v=${encodeURIComponent(b.version)}`
       el.defaultPlaybackRate = this.s.speed
       el.playbackRate = this.s.speed
       this.switching = false
@@ -291,7 +294,8 @@ class Player {
     // later), so it starts at once; the server is asked meanwhile where
     // the book is, and the player goes there if another device moved it.
     const idleFor = this.pausedAt ? Date.now() - this.pausedAt : Infinity
-    this.start()
+    if (this.track < 0) this.load(this.s.time, true)
+    else this.start()
     if (idleFor > 5000) void this.sync()
   }
 
@@ -479,7 +483,17 @@ class Player {
     }).then((r) => (r.ok ? r.json() : null)).then((p: { updatedAt?: string } | null) => {
       // Later saves' stamps are later: the newest one stands.
       if (this.s.book?.id === b.id) this.known = Math.max(this.known, stamp(p?.updatedAt))
-    }, () => { this.saved = -1 })
+    }, () => window.setTimeout(() => void this.again(b, t), SAVE_EVERY))
+  }
+
+  // again sends a place whose save was lost, unless a later one went out
+  // or another device moved the book meanwhile. (Left for the page's
+  // leaving, it would be the newest place, however old.)
+  private async again(b: Book, t: number) {
+    if (this.s.book?.id !== b.id || this.saved !== t) return
+    this.saved = -1
+    if (!this.s.playing) await this.sync()
+    this.save(false)
   }
 
   private saveSoon() {

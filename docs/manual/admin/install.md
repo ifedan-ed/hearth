@@ -159,10 +159,13 @@ services:
       TYPST_FONTS: /usr/local/share/typst/fonts
       # Large temporary files on disk, in the volume below.
       SCRATCH_DIR: /data/scratch
+      # The web app's files of this and earlier releases, for pages left open.
+      WEB_ASSETS_DIR: /data/web-assets
     volumes:
       - ./data/files:/data/files
       - ./data/sync-lineage:/data/sync-lineage
       - scratch:/data/scratch
+      - web-assets:/data/web-assets
       - ./secrets/master.key:/run/hearth/master.key:ro
     ports:
       - 127.0.0.1:8080:8080
@@ -176,7 +179,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 180s
     mem_limit: 4g
     # A read-only image, a small /tmp in memory (large files go to
     # SCRATCH_DIR), no capabilities, and a stop longer than
@@ -225,6 +228,7 @@ services:
 
 volumes:
   scratch:
+  web-assets:
 
 networks:
   default:
@@ -675,12 +679,10 @@ and [Talk and calls](calls.md).
 
 5. Check `/readyz` again.
 
-When something is wrong, rebuild from the previous commit and restore
-the dump. [Upgrades and migrations](upgrades.md) has the
-details.
-
-> Warning: Hearth never migrates a database back down, so an older
-> Hearth should not run on a database a newer one has migrated.
+When something is wrong, rebuild from the previous commit and start that
+on the database as it is. The dump is for when the release notes ask for
+it or data was damaged: see [Going back to the previous
+version](upgrades.md#going-back-to-the-previous-version).
 
 A running Hearth stops gracefully: on SIGTERM it reports itself not
 ready, ends the event streams (browsers reconnect by themselves) and

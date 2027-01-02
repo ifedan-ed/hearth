@@ -62,9 +62,10 @@ const endWait = time.Minute
 const openKey = kv.Prefix + "office:open"
 
 // AccessEnded is called after a share made by maker was removed or gives
-// less, or somebody left a team or a group (maker 0: the file's owner stands
-// in, or for a space's file somebody else who is editing it). It returns at
-// once: nobody's click waits for the engine.
+// less, or somebody left a team or a group or had their account disabled
+// (maker 0: the file's owner stands in, or for a space's file somebody else
+// who is editing it). It returns at once: nobody's click waits for the
+// engine.
 func (s *Service) AccessEnded(maker int64) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), endWait)

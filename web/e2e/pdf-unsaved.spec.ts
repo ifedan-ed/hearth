@@ -5,7 +5,7 @@
 // contents entry its own title, a comparison the pages it says.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { makePdf } from './pdfgen'
-import { open, person, tool } from './pdfpage'
+import { open, pageBox, person, tool } from './pdfpage'
 
 test.setTimeout(180_000)
 
@@ -51,7 +51,67 @@ test('a field typed into while the PDF is being saved keeps what it shows', asyn
   await expect.poll(() => f.values(f.id), { timeout: 30_000 }).toMatchObject({ First: 'one', Second: 'two' })
 })
 
-test('text recognised meanwhile does not drop unsaved answers', async ({ page, baseURL }, info) => {
+test('a stroke drawn while the PDF is being saved is not taken and lost', async ({ page, baseURL }, info) => {
+  const f = await form(page, info, baseURL!, 'pdfstroke')
+  await open(page, f.id)
+  const strokes = page.locator('.annotationEditorLayer .inkEditor')
+  const draw = async (y: number) => {
+    const b = await pageBox(page, 1)
+    await page.mouse.move(b.x + b.width * 0.3, b.y + b.height * y)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * (y + 0.03), { steps: 5 })
+    await page.mouse.up()
+  }
+  const layer = page.locator('.page[data-page-number="1"] .annotationEditorLayer.inkEditing')
+  await tool(page, 'Draw')
+  await expect(layer).toBeAttached({ timeout: 10_000 })
+  await draw(0.4)
+  await expect(save(page)).toBeEnabled()
+  let letGo = () => {}
+  const answer = new Promise<void>((r) => { letGo = r })
+  await page.route('**/api/v1/pdf/*/content*', async (route) => { await answer; await route.continue() })
+  const sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes(`/pdf/${f.id}/content`))
+  await save(page).click()
+  await sent
+  const before = await strokes.count()
+  await tool(page, 'Draw')
+  await expect(layer).toBeAttached({ timeout: 10_000 })
+  await draw(0.46)
+  expect(await strokes.count(), 'nothing is drawn that the new version would throw away').toBe(before)
+  letGo()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 30_000 })
+  // The new version takes strokes again.
+  await expect(save(page)).toBeDisabled()
+  await expect(async () => {
+    await tool(page, 'Draw')
+    await expect(layer).toBeAttached({ timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
+  await draw(0.46)
+  await expect(save(page)).toBeEnabled({ timeout: 10_000 })
+})
+
+test('the undo key pressed twice at once takes back one step', async ({ page, baseURL }, info) => {
+  const f = await form(page, info, baseURL!, 'pdfundo')
+  await open(page, f.id)
+  await input(page, 'First').fill('one')
+  await save(page).click()
+  await expect.poll(() => f.values(f.id), { timeout: 30_000 }).toMatchObject({ First: 'one' })
+  await expect(save(page)).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 })
+  let asked = 0
+  page.on('request', (r) => { if (r.url().endsWith(`/pdf/${f.id}/undo`)) asked++ })
+  await page.evaluate(() => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+    for (let i = 0; i < 2; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }))
+  })
+  await expect.poll(async () => (await f.values(f.id)).First || '', { timeout: 30_000 }).toBe('')
+  await page.waitForTimeout(1500)
+  expect(asked).toBe(1)
+  await expect(page.getByText('can no longer be undone')).toHaveCount(0)
+})
+
+// catchEvents keeps the page's event stream at hand, so that a test can
+// say what comes over it.
+async function catchEvents(page: Page) {
   await page.addInitScript(() => {
     const Native = window.EventSource
     window.EventSource = class extends Native {
@@ -61,6 +121,10 @@ test('text recognised meanwhile does not drop unsaved answers', async ({ page, b
       }
     }
   })
+}
+
+test('text recognised meanwhile does not drop unsaved answers', async ({ page, baseURL }, info) => {
+  await catchEvents(page)
   const f = await form(page, info, baseURL!, 'pdfmeanwhile')
   await open(page, f.id)
   await input(page, 'First').fill('typed, not saved')
@@ -75,6 +139,27 @@ test('text recognised meanwhile does not drop unsaved answers', async ({ page, b
   await expect(input(page, 'First')).toHaveValue('typed, not saved', { timeout: 30_000 })
   const raw = (await f.raw('/Form.pdf')).toString('latin1')
   expect(raw, 'the server\'s own change is still in the file').toContain('from the server')
+})
+
+test('text recognised while the event stream was down does not drop unsaved answers', async ({ page, baseURL }, info) => {
+  const f = await form(page, info, baseURL!, 'pdfcatchup')
+  // The job runs, as the server would say while it does.
+  await page.route('**/api/v1/pdf/*/needs*', async (route) => {
+    const r = await route.fetch()
+    await route.fulfill({ response: r, json: { ...(await r.json()), recognising: true } })
+  })
+  const told = page.waitForResponse((r) => r.url().includes('/needs'))
+  await open(page, f.id)
+  await told
+  await input(page, 'First').fill('typed, not saved')
+  const { etag } = await f.json('GET', `/pdf/${f.id}`)
+  await f.json('POST', `/pdf/${f.id}/edit`, { etag, ops: [{ op: 'note', page: 1, point: [300, 300], text: 'from the server' }] })
+  // The network is back: a new stream, and the page catches up.
+  const drawn = page.waitForResponse((r) => r.url().includes('/needs'))
+  await page.evaluate(() => { dispatchEvent(new Event('online')) })
+  await drawn
+  await expect(input(page, 'First')).toHaveValue('typed, not saved', { timeout: 30_000 })
+  await expect.poll(() => f.values(f.id), { timeout: 30_000 }).toMatchObject({ First: 'typed, not saved' })
 })
 
 test('a copy of pages has the answers on screen', async ({ page, baseURL }, info) => {

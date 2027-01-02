@@ -96,7 +96,7 @@ func (s *Service) mkdirOpt(ctx context.Context, u User, p string, parentID int64
 		if !pe.IsDir {
 			return ErrNotDir.With(Refused{Entry: &pe})
 		}
-		if err := s.locks.Check(ctx, l.m.key, l.inner, nil); err != nil {
+		if err := s.locks.Check(ctx, l.m.key, l.inner, opt.tokens); err != nil {
 			return err
 		}
 		// Taken, in the cache or only on the backend (then adopted, so the

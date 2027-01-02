@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -99,6 +100,20 @@ func (r *Rule) holds(qs map[string]*Question, read func(string) Value) bool {
 // sorts as they do (YYYY-MM-DD, HH:MM).
 func numeric(kind string) bool { return kind == KindNumber || kind == KindScale || kind == KindRating }
 
+// oneThousand is a number with one comma that may set its thousands apart
+// ("1,500"): never read, as it may mean either.
+var oneThousand = regexp.MustCompile(`^[+-]?[1-9]\d{0,2},\d{3}$`)
+
+// readNum reads a number as people write it: with a point or a comma
+// before its decimals (fill.js's numberOf reads the same).
+func readNum(s string) (float64, error) {
+	s = strings.TrimSpace(s)
+	if !oneThousand.MatchString(s) {
+		s = strings.Replace(s, ",", ".", 1)
+	}
+	return strconv.ParseFloat(s, 64)
+}
+
 // holds says whether one condition holds for the answer v to q.
 func (c Condition) holds(q *Question, v Value) bool {
 	switch c.Op {
@@ -120,7 +135,7 @@ func (c Condition) holds(q *Question, v Value) bool {
 		return c.Value != "" && strings.Contains(strings.ToLower(v.Text), strings.ToLower(c.Value))
 	case "gt", "lt":
 		if numeric(q.Kind) {
-			want, err := strconv.ParseFloat(c.Value, 64)
+			want, err := readNum(c.Value)
 			if err != nil || v.Num == nil {
 				return false
 			}
@@ -139,7 +154,7 @@ func (c Condition) holds(q *Question, v Value) bool {
 func (c Condition) is(q *Question, v Value) bool {
 	switch {
 	case numeric(q.Kind):
-		want, err := strconv.ParseFloat(c.Value, 64)
+		want, err := readNum(c.Value)
 		return err == nil && v.Num != nil && *v.Num == want
 	case q.Kind == KindSingle || q.Kind == KindDropdown || q.Kind == KindDate || q.Kind == KindTime:
 		return v.Text != "" && v.Text == c.Value

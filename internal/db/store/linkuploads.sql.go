@@ -115,6 +115,20 @@ func (q *Queries) EndLinkUpload(ctx context.Context, arg EndLinkUploadParams) (L
 	return i, err
 }
 
+const endLostLinkUploads = `-- name: EndLostLinkUploads :exec
+UPDATE link_uploads l SET state = 'failed', error = 'The download stopped; try again', finished_at = now()
+WHERE l.state IN ('queued', 'running', 'cancelling') AND l.created_at < now() - interval '1 day'
+    AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = $1 AND j.key = l.id::text AND j.state IN ('pending', 'running'))
+`
+
+// Uploads whose job is over though their end was never written (the
+// database failed at that moment): failed a day later, so they stop
+// counting against the person's limit.
+func (q *Queries) EndLostLinkUploads(ctx context.Context, kind string) error {
+	_, err := q.db.Exec(ctx, endLostLinkUploads, kind)
+	return err
+}
+
 const getLinkUpload = `-- name: GetLinkUpload :one
 SELECT id, user_id, url, folder_id, name, file_id, state, received, total, error, created_at, finished_at FROM link_uploads WHERE id = $1 AND user_id = $2
 `

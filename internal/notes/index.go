@@ -15,6 +15,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/files"
 	"hearth/internal/notes/doc"
+	"hearth/internal/notes/importer"
 	"hearth/internal/notes/order"
 )
 
@@ -35,7 +36,7 @@ import (
 
 // maxPage bounds a page file Notes reads (a page with pasted text runs to
 // kilobytes; pictures are files of their own).
-const maxPage = 8 << 20
+const maxPage = importer.MaxPage
 
 // savingKey marks a context in which Notes itself is writing a page, so
 // the observer does not take Notes' own write for a change from outside.
@@ -332,8 +333,7 @@ func (s *Service) resolveTo(ctx context.Context, q *store.Queries, title string)
 		if err != nil {
 			continue
 		}
-		t, _ := doc.Target(r.Target)
-		to := s.resolve(ctx, q, from.StorageKey, from.Path, t)
+		to := s.resolve(ctx, q, from.StorageKey, from.Path, r.Target)
 		if to == "" {
 			continue
 		}
@@ -373,7 +373,7 @@ func (s *Service) reindexed(ctx context.Context, id string) {
 	if err := q.ClearNoteUpdates(ctx, id); err != nil {
 		s.log.ErrorContext(ctx, "notes: clearing updates failed", "page", id, "err", err)
 	}
-	s.tellViewers(ctx, id, "", "notes.reset", map[string]string{"page": id})
+	s.tellViewers(ctx, id, "notes.reset", map[string]string{"page": id})
 }
 
 // indexNode reindexes a page file u sees.

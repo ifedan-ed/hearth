@@ -140,7 +140,8 @@ func (s *Service) check(coll Collection, data []byte) (index, *object, error) {
 		// RFC 4791 4.1: stored resources carry no METHOD.
 		return index{}, nil, &Invalid{Reason: "a stored calendar object has no METHOD"}
 	}
-	o, err := readObject(cal, coll.zone())
+	// The stored bounds are widened around UTC (bounds), whoever looks.
+	o, err := readObject(cal, coll.Zone(time.UTC))
 	if err != nil {
 		return index{}, nil, err
 	}
@@ -246,12 +247,20 @@ func davInvitation(c *ical.Component, token string) string {
 	return ""
 }
 
-// zone is the collection's zone for floating times.
-func (c Collection) zone() *time.Location {
-	if l := LoadZone(c.TimeZone); l != nil {
-		return l
+// zone is the zone of the collection's floating and all-day times: its
+// own, else that of the person it is seen as.
+func (c Collection) zone() *time.Location { return c.Zone(c.seenIn) }
+
+// zoneOf is a person's time zone, read where the User came without one.
+func (s *Service) zoneOf(ctx context.Context, u User) (*time.Location, error) {
+	if u.Zone != nil || u.ID == 0 {
+		return u.Zone, nil
 	}
-	return time.UTC
+	r, err := s.q.GetUser(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	return UserOf(r).Zone, nil
 }
 
 // PutObject stores a resource at an address, creating or replacing it.
@@ -719,6 +728,9 @@ func (s *Service) MoveObjectWith(ctx context.Context, u User, from Collection, u
 			target, err := q.DeleteMoveTarget(ctx, store.DeleteMoveTargetParams{CollectionID: to.ID, Uri: toURI})
 			if err == nil {
 				o := objectOf(target)
+				if Hidden(to, o) {
+					return ErrForbidden
+				}
 				replaced = &o
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err

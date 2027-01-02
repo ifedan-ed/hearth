@@ -659,6 +659,12 @@ func register[I, O any](s *Server, op huma.Operation, a Access, fn func(context.
 	}
 	op.Extensions["x-access"] = a.name
 	op.Security = securityFor(a)
+	// Huma gives a body five seconds to arrive, whatever its size: too
+	// little for a long note on a slow line. An operation that takes more
+	// than the usual 1 MB has the server's own two minutes (serve.go).
+	if op.MaxBodyBytes > 1<<20 && op.BodyReadTimeout == 0 {
+		op.BodyReadTimeout = 2 * time.Minute
+	}
 	huma.Register(s.api, op, func(ctx context.Context, in *I) (*O, error) {
 		out, err := fn(ctx, in)
 		if err != nil {

@@ -92,6 +92,8 @@ func TestGuessKinds(t *testing.T) {
 		{"currency", []string{"$12", "$1,200.50", "$0"}, "currency"},
 		{"mixed signs are numbers", []string{"$12", "€3"}, "number"},
 		{"codes keep their zeros", []string{"0123", "4567"}, "text"},
+		{"long numbers keep their digits", []string{"1234567890123456789", "42"}, "text"},
+		{"long fractions are numbers", []string{"3.3000000000000003", "1.5E+20"}, "number"},
 		{"dates", []string{"2026-03-04", "04/03/2026", "13/01/2026"}, "date"},
 		{"dates and times", []string{"2026-03-04", "2026-03-04 10:15"}, "datetime"},
 		{"day and month both over 12 somewhere", []string{"13/01/2026", "01/13/2026"}, "text"},
@@ -136,7 +138,7 @@ func TestGuessKinds(t *testing.T) {
 // it; what does not is told; a time with no zone is the reader's.
 func TestReadCells(t *testing.T) {
 	lagos, _ := time.LoadLocation("Africa/Lagos")
-	o := readOpts{loc: lagos}
+	o := readOpts{loc: lagos, choices: []string{"Open", "Closed"}}
 	for _, c := range []struct {
 		cell sheets.Cell
 		kind string
@@ -146,6 +148,8 @@ func TestReadCells(t *testing.T) {
 		{sheets.Cell{Text: "1,234.5"}, "number", 1234.5, true},
 		{sheets.Cell{Kind: sheets.Number, Num: 7}, "number", 7.0, true},
 		{sheets.Cell{Text: "seven"}, "number", nil, false},
+		{sheets.Cell{Text: "open"}, "choice", "Open", true},
+		{sheets.Cell{Text: "OPEN 2"}, "choice", "OPEN 2", true},
 		{sheets.Cell{Text: "Yes"}, "boolean", true, true},
 		{sheets.Cell{Text: "0"}, "boolean", false, true},
 		{sheets.Cell{Kind: sheets.Number, Num: 2}, "boolean", nil, false},

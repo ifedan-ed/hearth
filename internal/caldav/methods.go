@@ -213,12 +213,8 @@ func (h *Handler) put(req *request) error {
 	put.NoScheduleReply = strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Schedule-Reply")), "F")
 	put.MailProgram = mailSignin(req)
 	req.uid = quickUID(data)
-	// A private event of someone else's was shown as busy only: writing
-	// that back would lose it for its owner.
-	if !r.coll.Owned && r.kind == kCalObject {
-		if cur, err := h.pim.Object(req.ctx, req.u, r.coll, r.obj); err == nil && pim.Hidden(r.coll, cur) {
-			return needPrivileges(r.href, "write-content")
-		}
+	if h.keptFrom(req, r) {
+		return needPrivileges(r.href, "write-content")
 	}
 	o, created, err := h.pim.PutObject(req.ctx, req.u, r.coll, r.obj, data, put)
 	if err != nil {
@@ -268,6 +264,17 @@ func quickUID(data []byte) string {
 	return ""
 }
 
+// keptFrom says whether r is a private event of someone else's, shown as
+// busy only: written back or deleted from there, its owner would lose what
+// the other person never saw.
+func (h *Handler) keptFrom(req *request, r res) bool {
+	if r.coll.Owned || r.kind != kCalObject {
+		return false
+	}
+	cur, err := h.pim.Object(req.ctx, req.u, r.coll, r.obj)
+	return err == nil && pim.Hidden(r.coll, cur)
+}
+
 func (h *Handler) delete(req *request) error {
 	r, err := h.resolve(req, req.r.URL.Path)
 	if err != nil {
@@ -275,6 +282,9 @@ func (h *Handler) delete(req *request) error {
 	}
 	switch r.kind {
 	case kCalObject, kBookObject:
+		if h.keptFrom(req, r) {
+			return needPrivileges(r.href, "unbind")
+		}
 		err := h.pim.DeleteObject(req.ctx, req.u, r.coll, r.obj, pim.Put{Origin: origin(req.r), IfMatch: strings.TrimSpace(req.r.Header.Get("If-Match")),
 			NoScheduleReply: strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Schedule-Reply")), "F"), MailProgram: mailSignin(req)})
 		if errors.Is(err, pim.ErrNotFound) {
@@ -406,7 +416,7 @@ func (h *Handler) mkcol(req *request, calendar bool) error {
 	isCal, isBook := calendar, false
 	if body != nil {
 		for _, set := range body.all(nsDAV, "set") {
-			for _, p := range set.child(nsDAV, "prop").children {
+			for _, p := range set.child(nsDAV, "prop").childrenOr() {
 				if p.name == pResourceType {
 					isCal = isCal || p.child(nsCal, "calendar") != nil
 					isBook = p.child(nsCard, "addressbook") != nil
@@ -450,6 +460,16 @@ func (h *Handler) proppatch(req *request) error {
 	}
 	if body == nil || body.name != (name{nsDAV, "propertyupdate"}) {
 		return errBadXML
+	}
+	// Each is answered by its name, whether it was changed or not.
+	var named []name
+	for _, op := range body.children {
+		for _, p := range op.child(nsDAV, "prop").childrenOr() {
+			named = append(named, p.name)
+		}
+	}
+	if err := boundProps(named); err != nil {
+		return err
 	}
 	var ok, refused []string
 	if r.kind != kCal && r.kind != kBook {

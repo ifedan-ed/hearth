@@ -1,6 +1,8 @@
 package books
 
 import (
+	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +26,20 @@ func TestOutlineLines(t *testing.T) {
 		"Part Two (pages 90 to 120)", "  Chapter 12 (pages 90 to 120)"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A page number as large as numbers go is a short list like any other,
+// not one without an end.
+func TestPageNumbers(t *testing.T) {
+	if got := pageNumbers(3, 5); !slices.Equal(got, []int{3, 4, 5}) {
+		t.Errorf("3 to 5: %v", got)
+	}
+	if got := pageNumbers(math.MaxInt-pagesMax+1, math.MaxInt); len(got) != pagesMax || got[pagesMax-1] != math.MaxInt {
+		t.Errorf("the last pages there can be: %v", got)
+	}
+	if got := pageNumbers(5, 3); len(got) != 0 {
+		t.Errorf("backwards: %v", got)
 	}
 }
 
@@ -91,10 +107,10 @@ func TestChaptersInOneSection(t *testing.T) {
 	st := readSectionText(h)
 	o := reader.Opened{TOC: []reader.TOCEntry{{Title: "Chapter 1. Loomings", Chapter: 3, Fragment: "r-c1"}, {Title: "Chapter 2. The Carpet-Bag", Chapter: 3, Fragment: "r-c2"}}}
 	es := entries(o)
-	if got := span(es, st, es[0]); got != "Chapter 1. Loomings\nCall me Ishmael." {
+	if got, open := span(es, st, es[0]); got != "Chapter 1. Loomings\nCall me Ishmael." || open {
 		t.Fatalf("chapter 1: %q", got)
 	}
-	if got := span(es, st, es[1]); got != "Chapter 2. The Carpet-Bag\nI stuffed a shirt or two.\nMore & more." {
+	if got, open := span(es, st, es[1]); !open || got != "Chapter 2. The Carpet-Bag\nI stuffed a shirt or two.\nMore & more." {
 		t.Fatalf("chapter 2: %q", got)
 	}
 	// "shirt" in the reader's units: the text nodes run together.
@@ -107,6 +123,30 @@ func TestChaptersInOneSection(t *testing.T) {
 	}
 	if _, ok := under(es, st, 4, 5); ok {
 		t.Fatal("a section without entries")
+	}
+}
+
+// TestChapterInSeveralSections: a chapter kept in several files is read to
+// where the next contents entry starts, be that inside a file; a file
+// beside the text is left out.
+func TestChapterInSeveralSections(t *testing.T) {
+	o := reader.Opened{
+		TOC:      []reader.TOCEntry{{Title: "One", Chapter: 0}, {Title: "Two", Chapter: 3, Fragment: "r-two"}},
+		Chapters: []reader.Chapter{{Linear: true}, {}, {Linear: true}, {Linear: true}, {Linear: true}},
+	}
+	v := &epubView{o: o, es: entries(o), texts: map[int]sectionText{
+		0: readSectionText("<h1>One</h1><p>first</p>"), 1: readSectionText("<p>a note</p>"), 2: readSectionText("<p>second</p>"),
+		3: readSectionText(`<p>third</p><h1 id="r-two">Two</h1><p>fourth</p>`), 4: readSectionText("<p>fifth</p>"),
+	}}
+	for i, want := range []string{"One\nfirst\nsecond\nthird", "Two\nfourth\nfifth"} {
+		if got, err := v.chapter(t.Context(), nil, v.es[i]); err != nil || got != want {
+			t.Errorf("entry %d: %q %v, want %q", i+1, got, err, want)
+		}
+	}
+	// Very long: cut, with where it goes on.
+	v.texts[2] = sectionText{text: strings.Repeat("x", maxChapter+1)}
+	if got, err := v.chapter(t.Context(), nil, v.es[0]); err != nil || !strings.HasSuffix(got, "x\n(it goes on in section 4)") {
+		t.Errorf("a very long chapter: %d bytes %v", len(got), err)
 	}
 }
 
@@ -124,5 +164,30 @@ func TestScanning(t *testing.T) {
 	}
 	if scanning(smallBook+1, stop, stop) || scanning(4500, after, stop) {
 		t.Fatal("a long book's read went on past its time")
+	}
+}
+
+// TestSectionSpaces: words in separate elements keep the one space
+// between them, and a line never starts or ends with one.
+func TestSectionSpaces(t *testing.T) {
+	st := readSectionText("<p> One <b>two</b> <i>three</i>, fo<b>ur </b> five </p>\n  <p>six<br/> seven</p>")
+	if want := "One two three, four five\nsix\nseven\n"; st.text != want {
+		t.Errorf("text %q, want %q", st.text, want)
+	}
+}
+
+// TestManyShortParagraphs: reading a chapter costs in proportion to its
+// length: one of very many short paragraphs is not copied at each.
+func TestManyShortParagraphs(t *testing.T) {
+	h := strings.Repeat("<p>a</p>", 20000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	st := readSectionText(h)
+	runtime.ReadMemStats(&after)
+	if len(st.text) != 40000 {
+		t.Fatalf("%d bytes of text", len(st.text))
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 50<<20 {
+		t.Errorf("%d MB allocated for a chapter of %d KB", used>>20, len(h)>>10)
 	}
 }

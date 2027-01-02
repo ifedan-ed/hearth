@@ -3,6 +3,7 @@ package officerepair
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -127,7 +128,7 @@ func (p *pkg) findMain(byName Kind) (Kind, string) {
 	if d := p.data("_rels/.rels"); d != nil {
 		for _, r := range parseRels(d) {
 			if strings.HasSuffix(r.Type, "/officeDocument") && !r.External {
-				t := resolveTarget("", r.Target)
+				t := p.target("", r.Target)
 				for k, m := range kindMain {
 					if p.has(t) && strings.HasPrefix(t, path.Dir(m)+"/") {
 						return k, p.parts[strings.ToLower(t)].name
@@ -219,9 +220,9 @@ func (p *pkg) drop(name string) {
 }
 
 // repair runs step 2.
-func (p *pkg) repair() error {
+func (p *pkg) repair(ctx context.Context) error {
 	if p.odf {
-		return p.repairODF()
+		return p.repairODF(ctx)
 	}
 	if !p.has(p.main) {
 		return ErrNoContent
@@ -232,7 +233,7 @@ func (p *pkg) repair() error {
 	p.readRels()
 	p.ensureRequired()
 	gone := p.checkTargets()
-	done, dropped, err := p.fixBroken(gone)
+	done, dropped, err := p.fixBroken(ctx, gone)
 	if err != nil {
 		return err
 	}
@@ -247,7 +248,7 @@ func (p *pkg) repair() error {
 			delete(done, src) // read again for the newly dangling ids
 		}
 	}
-	return p.fixRefs(gone, done)
+	return p.fixRefs(ctx, gone, done)
 }
 
 // readRels reads every relationship part, leniently; a source part that
@@ -352,6 +353,23 @@ func resolveTarget(src, target string) string {
 	if u, err := url.PathUnescape(target); err == nil {
 		target = u
 	}
+	return joinTarget(src, target)
+}
+
+// target is resolveTarget, or the name as the target writes it when only
+// that one is there: some programs store a part under its escaped name.
+func (p *pkg) target(src, target string) string {
+	t := resolveTarget(src, target)
+	if !p.has(t) {
+		if raw := joinTarget(src, target); p.has(raw) {
+			return raw
+		}
+	}
+	return t
+}
+
+// joinTarget is a target, unescaped or not, as a part name.
+func joinTarget(src, target string) string {
 	if i := strings.IndexAny(target, "#?"); i >= 0 {
 		target = target[:i]
 	}
@@ -371,7 +389,9 @@ func (p *pkg) ensureRequired() {
 	p.need("", relCore, "docProps/core.xml")
 	p.need("", relApp, "docProps/app.xml")
 	mainKey := strings.ToLower(p.main)
-	if _, ok := p.rels[mainKey]; !ok {
+	if _, ok := p.rels[mainKey]; !ok || p.lostParts["main"] > 0 {
+		// Lost, or of the main part that was: one made anew (rebuildMain)
+		// names ids of its own.
 		p.rebuildMainRels()
 	}
 	if p.kind != PowerPoint {
@@ -404,7 +424,7 @@ func (p *pkg) need(src, typ, target string) {
 	}
 	key := strings.ToLower(src)
 	for _, r := range p.rels[key] {
-		if sameType(r.Type, typ) && strings.EqualFold(resolveTarget(src, r.Target), target) {
+		if sameType(r.Type, typ) && strings.EqualFold(p.target(src, r.Target), target) {
 			return
 		}
 	}
@@ -547,7 +567,8 @@ func (p *pkg) checkTargets() map[string]map[string]bool {
 	for src, rs := range p.rels {
 		kept := rs[:0]
 		for _, r := range rs {
-			if r.External || p.has(resolveTarget(p.partName(src), r.Target)) {
+			// "#Sheet2!A1" is a place in the document itself, no part.
+			if r.External || strings.HasPrefix(r.Target, "#") || p.has(p.target(p.partName(src), r.Target)) {
 				kept = append(kept, r)
 				continue
 			}
@@ -597,7 +618,7 @@ func partKind(typ string) string {
 // fixBroken rewrites the XML parts that are damaged or do not read
 // (pass 1). A part with nothing left is dropped, unless it is the main
 // part, without which there is nothing to repair.
-func (p *pkg) fixBroken(gone map[string]map[string]bool) (done map[string]bool, dropped bool, err error) {
+func (p *pkg) fixBroken(ctx context.Context, gone map[string]map[string]bool) (done map[string]bool, dropped bool, err error) {
 	done = map[string]bool{}
 	for key, x := range p.parts {
 		if x.raw != nil || !textual(x.name) || key == "mimetype" || strings.HasSuffix(key, ".rels") || key == "[content_types].xml" || key == "meta-inf/manifest.xml" {
@@ -610,7 +631,7 @@ func (p *pkg) fixBroken(gone map[string]map[string]bool) (done map[string]bool, 
 		if x.corrupt {
 			data = cutBeforeBreak(cleanChars(data))
 		}
-		fixed, res, err := fixXML(data, fixOptions{gone: p.refsGone(key, x.data, gone), maxDepth: p.lim.MaxDepth})
+		fixed, res, err := fixXML(ctx, data, fixOptions{gone: p.refsGone(key, x.data, gone), maxDepth: p.lim.MaxDepth})
 		p.changed, p.cut = true, true
 		if err == ErrNoContent && key != strings.ToLower(p.main) && key != "content.xml" {
 			p.drop(x.name)
@@ -650,7 +671,7 @@ func (p *pkg) refsGone(key string, data []byte, gone map[string]map[string]bool)
 // fixRefs removes, from each part, the references that lead nowhere
 // (pass 2): to targets found missing, or, where the part's relationships
 // were lost or broken, to any id they no longer have.
-func (p *pkg) fixRefs(gone map[string]map[string]bool, done map[string]bool) error {
+func (p *pkg) fixRefs(ctx context.Context, gone map[string]map[string]bool, done map[string]bool) error {
 	for key, x := range p.parts {
 		if done[key] || x.raw != nil || !textual(x.name) || strings.HasSuffix(key, ".rels") || key == "[content_types].xml" {
 			continue
@@ -659,7 +680,7 @@ func (p *pkg) fixRefs(gone map[string]map[string]bool, done map[string]bool) err
 		if isGone == nil {
 			continue
 		}
-		fixed, res, err := fixXML(x.data, fixOptions{gone: isGone, maxDepth: p.lim.MaxDepth})
+		fixed, res, err := fixXML(ctx, x.data, fixOptions{gone: isGone, maxDepth: p.lim.MaxDepth})
 		if err != nil {
 			return err
 		}

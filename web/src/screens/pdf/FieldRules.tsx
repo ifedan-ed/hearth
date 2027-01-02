@@ -34,8 +34,9 @@ function over(d: RuleDraft, was: RuleDraft, now: RuleDraft): RuleDraft {
   return out
 }
 
-// A number typed in a limit, or undefined for none.
-const numberOf = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? undefined : Number(s))
+// A number typed in a limit, its point written as either (a German phone's
+// keypad has only the comma), undefined for none and NaN for no number.
+const numberOf = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(',', '.')))
 const countOf = (s: string) => Math.max(0, Math.floor(Number(s) || 0))
 
 export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
@@ -89,7 +90,12 @@ export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
       default: return { ...base, maxChars: countOf(draft.maxChars), maxWords: countOf(draft.maxWords) }
     }
   }
-  const leave = () => void send(clean(typed()))
+  const wrong = (s: string) => Number.isNaN(numberOf(s))
+  const leave = () => {
+    // Said at the field; the limit in the file stays as it was.
+    if (shownKind === 'number' && (wrong(draft.min) || wrong(draft.max))) { setBad('Not a number'); return }
+    void send(clean(typed()))
+  }
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); leave() } }
   const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => setDraft((d) => ({ ...d, [k]: e.target.value }))
   // A new kind keeps the limits that still apply.
@@ -124,13 +130,13 @@ export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
           {!rules.custom && k === 'number' && (
             <>
               <label className="pdf-label">Decimal places
-                <select value={rules.decimals ?? 0} onChange={(e) => void send(clean({ ...typed(), decimals: Number(e.target.value) }))}>
+                <select value={rules.decimals ?? 0} onChange={(e) => void send(clean({ ...typed(), ...(wrong(draft.min) || wrong(draft.max) ? { min: rules.min, max: rules.max } : {}), decimals: Number(e.target.value) }))}>
                   {[0, 1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
               <div className="field-row">
-                <Field label="Minimum" inputMode="decimal" value={draft.min} onChange={set('min')} onBlur={leave} onKeyDown={enter} />
-                <Field label="Maximum" inputMode="decimal" value={draft.max} onChange={set('max')} onBlur={leave} onKeyDown={enter} />
+                <Field label="Minimum" inputMode="decimal" value={draft.min} onChange={set('min')} onBlur={leave} onKeyDown={enter} error={bad && wrong(draft.min) ? bad : undefined} />
+                <Field label="Maximum" inputMode="decimal" value={draft.max} onChange={set('max')} onBlur={leave} onKeyDown={enter} error={bad && wrong(draft.max) ? bad : undefined} />
               </div>
             </>
           )}

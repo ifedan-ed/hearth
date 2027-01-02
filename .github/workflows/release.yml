@@ -49,7 +49,8 @@ jobs:
         if: inputs.publish
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          passed=$(gh run list --workflow full-install.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          passed=$(gh run list --workflow full-install.yml --commit "$GITHUB_SHA" --status success --json displayTitle \
+            --jq '[.[] | select(.displayTitle == "full install")] | length')
           [ "$passed" -gt 0 ] || { echo "::error::Run the workflow \"full install\" on this commit first (docs/operations.md, Releasing)"; exit 1; }
       - name: It may publish
         if: inputs.publish

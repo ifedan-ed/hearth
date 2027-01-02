@@ -185,6 +185,9 @@ func moveIn(ctx context.Context, q *store.Queries, t *numbers, fromKey, fromPath
 	if err != nil {
 		return err
 	}
+	if err := carryRevision(ctx, q, fromKey, toKey, e, etag); err != nil {
+		return err
+	}
 	if fromKey == toKey {
 		seq, err := q.PlaceEntry(ctx, store.PlaceEntryParams{StorageKey: toKey, ParentID: parentID, Name: name, Etag: etag, ID: e.ID})
 		if err != nil {
@@ -224,6 +227,17 @@ func moveIn(ctx context.Context, q *store.Queries, t *numbers, fromKey, fromPath
 	return q.StampEntry(ctx, store.StampEntryParams{ID: e.ID, Seq: own, Placed: true})
 }
 
+// carryRevision takes what a space library keeps of file e by its etag to
+// the new one, when e is moved in, into or out of a library: its content
+// is the same (spaces.sql, CarryFileRevision). What is inside a moved
+// folder keeps its etags.
+func carryRevision(ctx context.Context, q *store.Queries, fromKey, toKey string, e store.FsEntry, etag string) error {
+	if e.IsDir || !isLibraryKey(fromKey) && !isLibraryKey(toKey) {
+		return nil
+	}
+	return q.CarryFileRevision(ctx, store.CarryFileRevisionParams{FileID: e.ID, Was: e.Etag, Etag: etag})
+}
+
 // trashIn takes an entry's rows into the trash item's own storage key
 // and leaves a "trashed" marker where it was.
 func trashIn(ctx context.Context, q *store.Queries, t *numbers, key, inner string, e store.FsEntry, itemID int64) error {
@@ -258,6 +272,9 @@ func restoreIn(ctx context.Context, q *store.Queries, t *numbers, itemID int64, 
 	}
 	e, err := q.GetEntry(ctx, store.GetEntryParams{StorageKey: key, Path: target})
 	if err != nil {
+		return err
+	}
+	if err := carryRevision(ctx, q, key, key, e, etag); err != nil {
 		return err
 	}
 	pid := parentID

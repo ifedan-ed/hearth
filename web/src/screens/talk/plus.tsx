@@ -7,7 +7,7 @@
 // thread, and the smart picker. Its own chunk, fetched
 // when the + button is first pointed at or pressed; what each entry opens
 // is a chunk too.
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import type { NewFileDialogProps } from '../../shell/modules'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -41,11 +41,14 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
   // dialog keeps this component (the check waits for the choice).
   const choosing = useRef(false)
   const office = !!currentBoot()?.office?.enabled
+  // run does it, or says why not (false).
   const run = async (f: () => Promise<void>) => {
     try {
       await f()
+      return true
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Not done')
+      return false
     }
   }
   const choose = (what: Exclude<Open, null>) => () => {
@@ -54,7 +57,7 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
     void run(async () => {
       setFolder(await talkFolder(room.id))
       setOpen(what)
-    })
+    }).then((ok) => ok || onClose())
   }
   // made shares a new file into the chat for its members to edit and opens
   // it over the chat.
@@ -66,7 +69,7 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
   // A new whiteboard is a file once its first drawing is saved: made then
   // in the chat's folder, shared and put into the chat as a card.
   const whiteboard = () => {
-    const name = `Whiteboard ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')}.excalidraw.png`
+    const name = `Whiteboard ${new Date().toLocaleString('sv').slice(0, 16).replace(':', '.')}.excalidraw.png`
     onClose()
     onOpen({
       title: name,
@@ -78,8 +81,20 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
     })
   }
   const done = () => onClose()
+  // Nothing chosen in the system's file window. (A browser that does not
+  // tell leaves the menu open, to close as ever.)
+  useEffect(() => {
+    const el = input.current!
+    el.addEventListener('cancel', onClose)
+    return () => el.removeEventListener('cancel', onClose)
+  }, [onClose])
+  const upload = () => {
+    choosing.current = true
+    input.current?.click()
+    setTimeout(() => { choosing.current = false })
+  }
   const actions: MenuAction[] = [
-    { label: 'Upload from device', icon: 'upload', run: () => ((choosing.current = true), input.current?.click()) },
+    { label: 'Upload from device', icon: 'upload', run: upload },
     { label: 'Share from Files', icon: 'files', run: choose('files') },
     { label: 'From Immich', icon: 'photos', hidden: !currentBoot()?.immich, run: choose('immich') },
     'sep',

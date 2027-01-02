@@ -4,6 +4,7 @@
 import { appendFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { measure, type Result } from './measure'
+import { fillSignIn } from '../e2e/helpers'
 
 const folders = ['/Photos', '/Documents']
 const record = (who: string, project: string, folder: string, kind: string, r: Result) => {
@@ -15,9 +16,7 @@ const record = (who: string, project: string, folder: string, kind: string, r: R
 test('Hearth Files', async ({ page }, info) => {
   const base = process.env.HEARTH_URL!
   await page.goto(base + '/')
-  await page.getByLabel('Username or email').fill(process.env.HEARTH_USER!)
-  await page.getByLabel('Password', { exact: true }).fill(process.env.HEARTH_PASS!)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(page, process.env.HEARTH_USER!, process.env.HEARTH_PASS!)
   // Signed in: the dashboard's heading (its greeting).
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   for (const folder of folders) {

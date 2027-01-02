@@ -467,6 +467,14 @@ WITH c AS (
           AND (x.state IN ('stopped', 'failed', 'running') OR (x.state = 'done' AND x.unfinished <> '')))
       AND NOT EXISTS (SELECT 1 FROM copilot_messages q WHERE q.chat_id = ch.id AND q.parent_run = $2::bigint)
     RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto, ch.title_checked_at, ch.title_checked_turns
+), p AS (
+    UPDATE copilot_actions x SET state = 'declined', result = 'passed over', decided_at = now()
+    FROM c WHERE x.run_id = $2::bigint AND x.state = 'pending'
+    RETURNING x.tool_call_id, x.tool
+), pm AS (
+    INSERT INTO copilot_messages (chat_id, run_id, role, content, tool_calls, tool_call_id, tool_name, note)
+    SELECT c.id, $2::bigint, 'tool', 'The person did not confirm this and had the answer go on instead; nothing was done.', '[]', p.tool_call_id, p.tool, 'passed over'
+    FROM c, p
 ), r AS (
     UPDATE copilot_runs x SET state = 'running', unfinished = '', error = '', finished_at = NULL FROM c WHERE x.id = $2::bigint RETURNING x.id
 )
@@ -501,7 +509,9 @@ type ContinueCopilotRunRow struct {
 // docs/plans/copilot-always-answers.md): the hold, the run shown and
 // running again. Only a run no question follows yet, that stopped, failed,
 // answered at a limit (unfinished) or broke off running (its hold ran
-// out); never one waiting for the person's decision.
+// out); never one waiting for the person's decision. What it had proposed
+// and nobody decided is passed over as for a new question, so the model
+// does not propose it beside a card that can still be confirmed.
 func (q *Queries) ContinueCopilotRun(ctx context.Context, arg ContinueCopilotRunParams) (ContinueCopilotRunRow, error) {
 	row := q.db.QueryRow(ctx, continueCopilotRun,
 		arg.BusyUntil,
@@ -565,7 +575,7 @@ func (q *Queries) CopilotChatFiles(ctx context.Context, arg CopilotChatFilesPara
 const copilotFolderWithin = `-- name: CopilotFolderWithin :one
 WITH RECURSIVE up AS (
     SELECT f.id, f.parent_id FROM copilot_folders f WHERE f.id = $2::bigint
-    UNION ALL
+    UNION
     SELECT f.id, f.parent_id FROM copilot_folders f JOIN up ON f.id = up.parent_id
 )
 SELECT EXISTS (SELECT 1 FROM up WHERE up.id = $1::bigint)::boolean
@@ -577,7 +587,7 @@ type CopilotFolderWithinParams struct {
 }
 
 // Whether a folder lies inside another (or is it), so a move never makes
-// a loop.
+// a loop. UNION, not UNION ALL: where there is one, the walk ends.
 func (q *Queries) CopilotFolderWithin(ctx context.Context, arg CopilotFolderWithinParams) (bool, error) {
 	row := q.db.QueryRow(ctx, copilotFolderWithin, arg.Within, arg.Folder)
 	var column_1 bool
@@ -1193,7 +1203,7 @@ func (q *Queries) ExpireCopilotDrafts(ctx context.Context) error {
 }
 
 const finishCopilotPresentation = `-- name: FinishCopilotPresentation :exec
-UPDATE copilot_presentations SET status = $1, title = $2, state = $3, file = $4, updated_at = now()
+UPDATE copilot_presentations SET status = $1, title = coalesce(nullif($2::text, ''), title), state = $3, file = $4, updated_at = now()
 WHERE id = $5
 `
 
@@ -1205,6 +1215,8 @@ type FinishCopilotPresentationParams struct {
 	ID     int64
 }
 
+// A presentation (report, infographic) made or failed; one that failed
+// before it had a title of its own keeps the subject it was asked for.
 func (q *Queries) FinishCopilotPresentation(ctx context.Context, arg FinishCopilotPresentationParams) error {
 	_, err := q.db.Exec(ctx, finishCopilotPresentation,
 		arg.Status,
@@ -1685,6 +1697,17 @@ func (q *Queries) ListCopilotFolders(ctx context.Context, userID int64) ([]Copil
 	return items, nil
 }
 
+const lockCopilotFolders = `-- name: LockCopilotFolders :exec
+SELECT id FROM copilot_folders WHERE user_id = $1 ORDER BY id FOR UPDATE
+`
+
+// A person's folders, held while one of them changes: two moves at once
+// would each find no loop, and make one together.
+func (q *Queries) LockCopilotFolders(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, lockCopilotFolders, userID)
+	return err
+}
+
 const patchCopilotChat = `-- name: PatchCopilotChat :execrows
 UPDATE copilot_chats SET
     title = coalesce($1, title),
@@ -1816,6 +1839,7 @@ WITH c AS (
     UPDATE copilot_chats ch SET busy_until = $1, updated_at = now(), leaf_run = $2::bigint
     WHERE ch.id = $3 AND ch.user_id = $4 AND (ch.busy_until IS NULL OR ch.busy_until < now())
       AND EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $2::bigint AND x.chat_id = ch.id)
+      AND EXISTS (SELECT 1 FROM copilot_actions x WHERE x.id = $5 AND x.run_id = $2::bigint AND x.state = 'pending')
     RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto, ch.title_checked_at, ch.title_checked_turns
 ), r AS (
     UPDATE copilot_runs x SET state = 'running', finished_at = NULL FROM c WHERE x.id = $2::bigint RETURNING x.id
@@ -1828,6 +1852,7 @@ type ResumeCopilotRunParams struct {
 	Run       int64
 	ID        int64
 	UserID    int64
+	Action    int64
 }
 
 type ResumeCopilotRunRow struct {
@@ -1848,13 +1873,15 @@ type ResumeCopilotRunRow struct {
 }
 
 // The turn of a run goes on after the person decided an action: the hold,
-// the run shown and running again.
+// the run shown and running again. Only while the action still waits: read
+// with the hold taken, so a decision made twice runs it once.
 func (q *Queries) ResumeCopilotRun(ctx context.Context, arg ResumeCopilotRunParams) (ResumeCopilotRunRow, error) {
 	row := q.db.QueryRow(ctx, resumeCopilotRun,
 		arg.BusyUntil,
 		arg.Run,
 		arg.ID,
 		arg.UserID,
+		arg.Action,
 	)
 	var i ResumeCopilotRunRow
 	err := row.Scan(

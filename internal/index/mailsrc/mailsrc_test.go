@@ -289,25 +289,34 @@ func TestMailInTheOneIndex(t *testing.T) {
 }
 
 // A mailbox's first pass is listed in pages, and every message arrives
-// once.
+// once: also one that comes while it is listed, which the count of the
+// mailbox holds once too. A blank message counts as read.
 func TestFirstPassInPages(t *testing.T) {
 	a := newFakeMail("A")
 	n := pageSize*3 + 7
 	for i := range n {
 		a.add("M"+strconv.Itoa(i), "Note "+strconv.Itoa(i), "Stock count for bin "+strconv.Itoa(i)+".")
 	}
+	a.add("blank", "", "")
+	a.midway = func() { a.put("late", "Note late", "Stock count for the late bin.") }
+	found := n + 1
+	n += 2
 	r := newRig(t, map[int64]jmap.Conn{11: a})
 	start := time.Now()
 	if err := r.x.Backfill(r.ctx); err != nil {
 		t.Fatal(err)
 	}
 	r.eventually("every message indexed", func() bool {
-		return r.one(`SELECT count(*) FROM index_docs WHERE scope = 'mail:11' AND state = 'ready'`) == n
+		return r.one(`SELECT count(*) FROM index_docs WHERE scope = 'mail:11' AND state = 'ready'`) == found &&
+			r.one(`SELECT count(*) FROM mail_index_accounts WHERE account_id = 11 AND state = 'idle'`) == 1
 	})
 	gets := int(a.gets.Load())
 	t.Logf("%d messages listed and indexed in %v; %d Email/get", n, time.Since(start).Round(time.Millisecond), gets)
 	if got := r.one(`SELECT total FROM mail_index_accounts WHERE account_id = 11 AND backfill_done`); got != n {
 		t.Fatalf("total %d, want %d", got, n)
+	}
+	if c, err := r.q.IndexScopeCounts(r.ctx, []string{Scope(11)}); err != nil || len(c) != 1 || int(c[0].Ready) != n {
+		t.Fatalf("counted as read: %+v %v, want %d", c, err, n)
 	}
 	// Read in batches (batch.go), the index's second read of each answered
 	// from them: one at a time it was 2n+1 requests (615 here), all

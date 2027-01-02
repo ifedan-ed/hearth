@@ -362,7 +362,7 @@ func checkRule(r *Rule, before map[string]*Question, name string) error {
 			return bad("form_rule", name+": the rule names a choice the question does not have")
 		}
 		if (c.Op == "gt" || c.Op == "lt") && (q.Kind == KindNumber || q.Kind == KindScale || q.Kind == KindRating) {
-			if _, err := strconv.ParseFloat(c.Value, 64); err != nil {
+			if _, err := readNum(c.Value); err != nil {
 				return bad("form_rule", name+": the rule compares with a number")
 			}
 		}

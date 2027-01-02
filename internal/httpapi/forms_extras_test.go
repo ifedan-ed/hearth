@@ -237,6 +237,15 @@ func TestFormsHeaderAndQR(t *testing.T) {
 		t.Fatalf("the removed picture's file: %v", folder)
 	}
 
+	// A picture the owner has moved out of the form's folder is theirs.
+	res, raw = oc.raw("PUT", base+"/header", bytes.NewReader(pic), nil)
+	if res.StatusCode != 200 {
+		t.Fatalf("upload again: %d %s", res.StatusCode, raw)
+	}
+	must(t, oc.do("POST", "/api/v1/files/move", map[string]any{"from": "/Forms/Picnic/Header picture.png", "to": "/Pictures/mine.png"}), 200)
+	must(t, oc.do("DELETE", base+"/header", nil), 200)
+	must(t, oc.do("GET", "/api/v1/files/stat?path=/Pictures/mine.png", nil), 200)
+
 	// The QR code.
 	res, raw = oc.raw("GET", base+"/qr", nil, nil)
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/svg+xml" || !strings.HasPrefix(string(raw), "<svg") {

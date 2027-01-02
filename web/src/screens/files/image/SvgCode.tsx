@@ -8,20 +8,22 @@ import { useEffect, useState } from 'react'
 import { useMedia } from '../../../lib/media'
 import { useBackCloses } from '../../../lib/viewport'
 import { ask, Button, ErrorText, IconButton, Loading, toast, useAction } from '../../../ui/ui'
-import { filesApi, urls, type Item } from '../fapi'
+import { filesApi, fileText, type Item } from '../fapi'
 import { picturesApi } from './api'
 import './editor.css'
 
 export default function SvgCode({ item, writable, onClose, onSaved }: { item: Item; writable: boolean; onClose: () => void; onSaved: (it: Item) => void }) {
   const phone = useMedia('(max-width: 720px)')
   const [text, setText] = useState<string | null>(null)
+  const [unread, setUnread] = useState<unknown>(null)
   const [orig, setOrig] = useState('')
   const [preview, setPreview] = useState<{ url: string; removed: string[] } | null>(null)
   const [bad, setBad] = useState<string | null>(null)
   const [pane, setPane] = useState<'code' | 'preview'>('code')
   const [width, setWidth] = useState(1024)
   useEffect(() => {
-    fetch(urls.content(item.path), { credentials: 'same-origin' }).then((r) => r.text()).then((t) => { setText(t); setOrig(t) })
+    setUnread(null)
+    fileText(item.path).then((t) => { setText(t); setOrig(t) }, setUnread)
   }, [item.path, item.etag])
   // The preview follows the text after a short pause.
   useEffect(() => {
@@ -72,7 +74,7 @@ export default function SvgCode({ item, writable, onClose, onSaved }: { item: It
         {writable && preview && preview.removed.length > 0 && !dirty && <Button onClick={() => void clean.run()} busy={clean.busy}>Clean</Button>}
         {writable && <Button kind="primary" icon="save" disabled={!dirty || !!bad} busy={save.busy} onClick={() => void save.run()}>Save</Button>}
       </header>
-      <ErrorText error={save.error || clean.error || exp.error} />
+      <ErrorText error={unread || save.error || clean.error || exp.error} />
       {phone && (
         <nav className="ed-tabs svg-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={pane === 'code'} className={pane === 'code' ? 'on' : ''} onClick={() => setPane('code')}>Code</button>
@@ -80,7 +82,7 @@ export default function SvgCode({ item, writable, onClose, onSaved }: { item: It
         </nav>
       )}
       <div className="svg-panes">
-        {(!phone || pane === 'code') && (text === null ? <Loading /> : (
+        {(!phone || pane === 'code') && (text === null ? !unread && <Loading /> : (
           <textarea className="svg-text" aria-label="SVG code" spellCheck={false} value={text} readOnly={!writable} onChange={(e) => setText(e.target.value)} />
         ))}
         {(!phone || pane === 'preview') && (

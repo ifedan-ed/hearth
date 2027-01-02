@@ -9,7 +9,7 @@ import { useData } from '../../../lib/data'
 import { Link } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
 import { Avatar, Button, Field, IconButton, toast } from '../../../ui/ui'
-import { uniqueName } from '../../files/paths'
+import { uniqueName } from '../../files/names'
 import { NewsCards } from '../news'
 import { docHref, libraryHref, listHref, previewURL, uploadDoc, type Block, type Folder, type ListPage, type NewsItem } from '../sapi'
 import type { SpaceCtx } from '../SpacesScreen'
@@ -149,9 +149,9 @@ function ImageBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
 }
 
 function NewsBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
-  const { data } = useData(() => api<{ news: NewsItem[] }>('GET', `/spaces/news?scope=${block.scope || 'space'}&space=${ctx.space.id}&limit=${block.limit || 4}`), [block.scope, block.limit],
+  const { data, error, reload } = useData(() => api<{ news: NewsItem[] }>('GET', `/spaces/news?scope=${block.scope || 'space'}&space=${ctx.space.id}&limit=${block.limit || 4}`), [block.scope, block.limit],
     `spaces:news-block:${ctx.space.id}:${block.scope}:${block.limit}`)
-  if (!data) return <div className="blk-loading" />
+  if (!data) return error ? <NotNow error={error} retry={reload} /> : <div className="blk-loading" />
   if (data.news.length === 0) return <p className="muted">No news yet</p>
   return <NewsCards news={data.news} showSpace={block.scope !== 'space'} />
 }
@@ -197,7 +197,8 @@ function ListBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
   const dated = data.columns.find((c) => c.kind === 'date' || c.kind === 'datetime')?.key
   const dateOf = (it: (typeof data.items)[number]) => {
     const v = dated ? it.data[dated] : undefined
-    return typeof v === 'string' && v ? new Date(v) : new Date(it.modified)
+    // A day alone is the reader's own, not midnight in UTC.
+    return new Date(typeof v === 'string' && v ? (v.length === 10 ? `${v}T00:00:00` : v) : it.modified)
   }
   return (
     <>
@@ -231,7 +232,7 @@ function EventsBlock({ block }: { block: Block }) {
   return (
     <ul className="blk-events">
       {list.map((e) => {
-        const start = new Date(e.start)
+        const start = new Date(e.allDay && e.day ? `${e.day}T00:00:00` : e.start)
         return (
           <li key={`${e.uri}:${e.recurrenceId ?? ''}`}>
             <span className="blk-event-date" aria-hidden><b>{start.getDate()}</b>{start.toLocaleString(undefined, { month: 'short' })}</span>
@@ -247,7 +248,7 @@ function EventsBlock({ block }: { block: Block }) {
 // BlockSettings edits a block's own settings in the page editor.
 export function BlockSettings({ block, ctx, onChange }: { block: Block; ctx: SpaceCtx; onChange: (b: Block) => void }) {
   const set = (patch: Partial<Block>) => onChange({ ...block, ...patch })
-  const limit = <Field label="How many" type="number" min={1} max={50} value={block.limit ?? 5} onChange={(e) => set({ limit: Number(e.target.value) || 5 })} />
+  const limit = <Field label="How many" type="number" min={1} max={50} placeholder="5" value={block.limit || ''} onChange={(e) => set({ limit: Number(e.target.value) || undefined })} />
   const title = <Field label="Heading" maxLength={200} value={block.title ?? ''} onChange={(e) => set({ title: e.target.value })} />
   const libs = ctx.contents.libraries
   switch (block.kind) {
@@ -288,7 +289,7 @@ export function BlockSettings({ block, ctx, onChange }: { block: Block; ctx: Spa
         <>
           {title}
           <Field label="Address" type="url" placeholder="https://" value={block.url ?? ''} onChange={(e) => set({ url: e.target.value })} />
-          <Field label="Height (pixels)" type="number" min={100} max={2000} value={block.height ?? 400} onChange={(e) => set({ height: Number(e.target.value) || 400 })} />
+          <Field label="Height (pixels)" type="number" min={100} max={2000} placeholder="400" value={block.height || ''} onChange={(e) => set({ height: Number(e.target.value) || undefined })} />
         </>
       )
     case 'news':
@@ -345,7 +346,7 @@ export function BlockSettings({ block, ctx, onChange }: { block: Block; ctx: Spa
         <>
           {title}
           <CalendarSelect value={block.calendarId} onChange={(calendarId) => set({ calendarId })} />
-          <Field label="Days ahead" type="number" min={1} max={365} value={block.days ?? 30} onChange={(e) => set({ days: Number(e.target.value) || 30 })} />
+          <Field label="Days ahead" type="number" min={1} max={365} placeholder="30" value={block.days || ''} onChange={(e) => set({ days: Number(e.target.value) || undefined })} />
           {limit}
         </>
       )
@@ -368,7 +369,7 @@ function LibrarySelect({ libs, value, onChange }: { libs: { id: number; title: s
 // PicturePicker lists the pictures at the top of a library; with Immich
 // connected, a photo from there is put in the library and chosen.
 function PicturePicker({ ctx, lib, value, onChange }: { ctx: SpaceCtx; lib: number; value: string; onChange: (p: string) => void }) {
-  const { data, reload } = useData(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${lib}?path=/`), [lib])
+  const { data, error, reload } = useData(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${lib}?path=/`), [lib])
   const [immich, setImmich] = useState(false)
   const pics = (data?.items ?? []).filter((d) => !d.isDir && d.mime.startsWith('image/'))
   const fromImmich = async (f: File) => {
@@ -382,6 +383,7 @@ function PicturePicker({ ctx, lib, value, onChange }: { ctx: SpaceCtx; lib: numb
       toast(e instanceof ApiError ? e.message : 'Not added')
     }
   }
+  if (!data && error) return <NotNow error={error} retry={reload} />
   return (
     <div className="field">
       <label htmlFor="blk-pic">Picture</label>
@@ -400,7 +402,8 @@ function PicturePicker({ ctx, lib, value, onChange }: { ctx: SpaceCtx; lib: numb
 // FormSelect lists one's forms (those whose tables one may edit) by
 // their addresses; who may answer stays the form's own setting.
 function FormSelect({ value, onChange }: { value: string; onChange: (token: string) => void }) {
-  const { data } = useData(() => api<Schemas['FormsList']>('GET', '/forms'))
+  const { data, error, reload } = useData(() => api<Schemas['FormsList']>('GET', '/forms'))
+  if (!data && error) return <NotNow error={error} retry={reload} />
   const forms = (data?.forms ?? []).map((f) => ({ title: f.title, token: f.address.slice(f.address.lastIndexOf('/') + 1) }))
   return (
     <div className="field">
@@ -416,7 +419,8 @@ function FormSelect({ value, onChange }: { value: string; onChange: (token: stri
 // CalendarSelect lists the calendars one can see (the team's shared ones
 // among them); readers of the page see its events only if they can too.
 function CalendarSelect({ value, onChange }: { value?: number; onChange: (id: number) => void }) {
-  const { data } = useData(() => api<Schemas['CollectionsOutputBody']>('GET', '/pim/collections?kind=calendar'))
+  const { data, error, reload } = useData(() => api<Schemas['CollectionsOutputBody']>('GET', '/pim/collections?kind=calendar'))
+  if (!data && error) return <NotNow error={error} retry={reload} />
   return (
     <div className="field">
       <label htmlFor="blk-cal">Calendar</label>
@@ -439,8 +443,12 @@ function PeoplePicker({ block, onChange }: { block: Block; onChange: (ids: numbe
       setFound([])
       return
     }
-    const t = setTimeout(() => api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => setFound(r.people ?? []), () => setFound([])), 200)
-    return () => clearTimeout(t)
+    let old = false
+    const t = setTimeout(() => api<Schemas['PeopleOutputBody']>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => old || setFound(r.people ?? []), () => old || setFound([])), 200)
+    return () => {
+      old = true
+      clearTimeout(t)
+    }
   }, [q])
   return (
     <div className="field">

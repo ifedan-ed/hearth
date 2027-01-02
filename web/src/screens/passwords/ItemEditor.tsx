@@ -3,21 +3,50 @@
 // the generator and its strength, the authenticator key, web addresses
 // with their match setting, custom fields, notes and favourite. Saving
 // encrypts everything here; a replaced password goes into the history.
-import { useState } from 'react'
-import { Button, ErrorText, Field, IconButton, Switch, useAction } from '../../ui/ui'
+import { useEffect, useState } from 'react'
+import { ApiError } from '../../api/client'
+import { holdPage } from '../../lib/stale'
+import { useLeaveGuard } from '../../ui/leave'
+import { ask, Button, ErrorText, Field, IconButton, Switch, useAction } from '../../ui/ui'
 import { BOOLEAN, CARD_FIELDS, CARD_LABELS, HIDDEN, IDENTITY_FIELDS, IDENTITY_LABELS, OTHER_LABELS, OTHER_SECRET, TEXT, TYPE_NAMES, URI_MATCHES, type FieldType, type Item, type UriMatch } from './bw/model'
 import { parseTotp } from './bw/totp'
 import type { Vault } from './bw/vault'
 import { GeneratorDialog } from './Generator'
 import { Strength } from './parts'
 
-export function ItemEditor({ vault: v, item: start, onDone }: { vault: Vault; item: Item; onDone: (saved: Item | null) => void }) {
+const question = 'Discard your changes to this item?'
+
+// to is the address shown after the editor: the saved item's, or where
+// Cancel leads. leaving is what its caller asks before it puts another
+// screen in the editor's place.
+export function ItemEditor({ vault: v, item: start, to, leaving }: {
+  vault: Vault; item: Item; to: (saved: Item | null) => string; leaving: { current: () => Promise<boolean> | true }
+}) {
   const [it, setIt] = useState<Item>(() => structuredClone(start))
+  const [first] = useState(() => JSON.stringify(start))
+  const dirty = JSON.stringify(it) !== first
+  const leave = useLeaveGuard(dirty, to(null), question)
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
+  useEffect(() => {
+    leaving.current = () => !dirty || ask(question, 'Discard')
+    return () => { leaving.current = () => true }
+  }, [dirty])
   const [showPw, setShowPw] = useState(false)
   const [gen, setGen] = useState(false)
   const set = (patch: Partial<Item>) => setIt((x) => ({ ...x, ...patch }))
   const setLogin = (patch: Partial<NonNullable<Item['login']>>) => setIt((x) => ({ ...x, login: { ...x.login!, ...patch } }))
-  const save = useAction(async () => onDone(await v.save(it)))
+  const save = useAction(async () => {
+    try {
+      leave.go(to(await v.save(it)))
+    } catch (e) {
+      // Changed by another person or app since it was opened (Vaultwarden's
+      // words): a second Save goes over that, as the person then knows.
+      if (!(e instanceof Error) || !/out of date/.test(e.message)) throw e
+      const now = v.items.find((x) => x.id === it.id)
+      if (now) set({ keyStr: now.keyStr, src: now.src, history: now.history, revisionDate: now.revisionDate })
+      throw new ApiError(409, 'changed', 'This item was changed meanwhile. Save again to keep yours, or Cancel to see it.')
+    }
+  })
   const orgColls = v.collections.filter((c) => c.orgId === it.orgId && !c.readOnly)
   const totpBad = !!it.login?.totp.trim() && !parseTotp(it.login.totp)
   const valid = it.name.trim() && (!it.orgId || it.collectionIds.length > 0) && !totpBad
@@ -162,7 +191,7 @@ export function ItemEditor({ vault: v, item: start, onDone }: { vault: Vault; it
 
       <ErrorText error={save.error} />
       <div className="pw-editor-foot">
-        <Button type="button" onClick={() => onDone(null)}>Cancel</Button>
+        <Button type="button" onClick={() => void leave.cancel()}>Cancel</Button>
         <Button kind="primary" type="submit" busy={save.busy} disabled={!valid}>Save</Button>
       </div>
     </form>

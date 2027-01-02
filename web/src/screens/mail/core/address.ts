@@ -28,13 +28,13 @@ export function isEmail(value: string): boolean {
 
 /**
  * Parse what someone typed or pasted into a recipient field:
- * `ann@x.org, "Bob B" <bob@y.org>; carl@z.org`. Pieces that are not an
+ * `ann@x.org, "Bob B" <bob@y.org>; carl@z.org`, or one a line. Pieces that are not an
  * address are returned in `rest` so the field can keep them as text.
  */
 export function parseAddressList(input: string): { addresses: EmailAddress[], rest: string } {
   const addresses: EmailAddress[] = []
   const rest: string[] = []
-  const pieces = input.match(/("[^"]*"|[^,;])+/g) ?? []
+  const pieces = input.match(/("[^"]*"|[^,;\r\n])+/g) ?? []
   for (const raw of pieces) {
     const piece = raw.trim()
     if (!piece) continue

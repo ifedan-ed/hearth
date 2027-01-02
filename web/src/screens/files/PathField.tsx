@@ -9,7 +9,7 @@
 // loads and lists as fast as without it. Nothing is asked of the server
 // until the person types.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, wordsOf, type Schemas } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { filesApi } from './fapi'
 import { basename, join, parent, routeOf } from './paths'
@@ -21,8 +21,11 @@ const TYPING_MS = 150
 
 // A folder as read for the field: its path as named (any case typed is
 // put right by the server's answer) and what is in it; null when it is
-// not there.
+// not there. A folder that could not be read for any other reason (no
+// connection) is neither: that is thrown, and asked again when wanted.
 type Listing = { path: string; entries: Entry[] } | null
+
+const absent = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500
 
 export default function PathField({ dir, onClose }: { dir: string; onClose: (refocus: boolean) => void }) {
   const input = useRef<HTMLInputElement>(null)
@@ -30,8 +33,9 @@ export default function PathField({ dir, onClose }: { dir: string; onClose: (ref
   // typed: offers show only once the person types (the path as opened
   // would only offer the open folder's own name).
   const [typed, setTyped] = useState(false)
-  // offers: the folders offered, in at (the typed folder as it is named).
-  const [{ at: offersAt, names: offers }, setOffered] = useState<{ at: string; names: string[] }>({ at: '/', names: [] })
+  // offers: the folders offered, in at (the typed folder as it is named),
+  // for a text: while a newer one waits for its own, no key takes one.
+  const [{ at: offersAt, names: offers, text: offersFor }, setOffered] = useState<{ at: string; names: string[]; text: string }>({ at: '/', names: [], text: '' })
   const [active, setActive] = useState(-1)
   const [error, setError] = useState('')
   const busy = useRef(false)
@@ -48,7 +52,7 @@ export default function PathField({ dir, onClose }: { dir: string; onClose: (ref
       listings.current.set(p, l)
       return l
     } catch (e) {
-      if (signal?.aborted) throw e
+      if (signal?.aborted || !absent(e)) throw e
       listings.current.set(p, null)
       return null
     }
@@ -65,7 +69,7 @@ export default function PathField({ dir, onClose }: { dir: string; onClose: (ref
   // path typed in another case than its folders' reads their parents.
   const resolve = async (p: string, signal?: AbortSignal): Promise<string | null> => {
     if (p === '/') return p
-    const it = await filesApi.stat(p).catch(() => null)
+    const it = await filesApi.stat(p).catch((e) => { if (absent(e)) return null; throw e })
     if (it) return it.path
     if (signal?.aborted) return null
     const at = await resolve(parent(p), signal)
@@ -89,7 +93,7 @@ export default function PathField({ dir, onClose }: { dir: string; onClose: (ref
     const stop = new AbortController()
     const { dir: at, prefix } = splitTyped(text)
     const show = (l: Listing) => {
-      setOffered({ at: l?.path ?? '/', names: l ? offered(l.entries, prefix) : [] })
+      setOffered({ at: l?.path ?? '/', names: l ? offered(l.entries, prefix) : [], text })
       setActive(-1)
     }
     const timer = setTimeout(() => {
@@ -126,10 +130,16 @@ export default function PathField({ dir, onClose }: { dir: string; onClose: (ref
   const go = async (p: string) => {
     if (busy.current) return
     busy.current = true
-    const real = await resolve(asPath(p))
+    let real: string | null = null
+    let why = 'Not found'
+    try {
+      real = await resolve(asPath(p))
+    } catch (e) {
+      why = wordsOf(e)
+    }
     busy.current = false
     if (!real) {
-      setError('Not found')
+      setError(why)
       setOffered((o) => ({ ...o, names: [] }))
       input.current?.focus()
       return
@@ -150,11 +160,11 @@ export default function PathField({ dir, onClose }: { dir: string; onClose: (ref
       onClose(true)
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (active >= 0 && offers[active]) void go(join(offersAt, offers[active]))
+      if (active >= 0 && offers[active] && offersFor === text) void go(join(offersAt, offers[active]))
       else void go(text)
     } else if (e.key === 'Tab' && !e.shiftKey && offers.length > 0) {
       e.preventDefault()
-      complete(offers[Math.max(0, active)])
+      if (offersFor === text) complete(offers[Math.max(0, active)])
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && offers.length > 0) {
       e.preventDefault()
       const n = offers.length

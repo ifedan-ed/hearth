@@ -1,11 +1,13 @@
 package mailprov
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -248,6 +250,10 @@ func (s *Service) run(ctx context.Context, row store.MailProvisioning) (Reconcil
 	case runErr != nil:
 		rep.Refused = RefusedUnavailable
 	}
+	// In one order, so that the same problems are not news the next night.
+	slices.SortFunc(rep.Problems, func(a, b ReconcileProblem) int {
+		return cmp.Or(strings.Compare(a.Address, b.Address), strings.Compare(a.Reason, b.Reason))
+	})
 	rep.TookMS = time.Since(start).Milliseconds()
 	rep.Requests = s.d.Client.Requests() - before
 	if runErr != nil {
@@ -655,7 +661,11 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 				// pattern gives: nothing to offer, now or later.
 				settle = append(settle, p)
 			}
-			if p.NativeAddress == "" && eligible {
+			// One signed out (its sign-in was refused while the person was
+			// disabled, or a remade mailbox did not connect) is connected
+			// again, whatever the group rule says: it is theirs.
+			signedOut := p.NativeSignedOut && p.NativeAddress == p.ProvAddress && !p.Disabled
+			if (p.NativeAddress == "" && eligible) || signedOut {
 				connect = append(connect, pair{p, a})
 			}
 			continue
@@ -825,9 +835,21 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 		if err != nil {
 			return err
 		}
-		if len(there) > 0 {
-			return fmt.Errorf("%w: %d mailboxes the listing left out are on the server", ErrIncomplete, len(there))
+		// One moved to another domain on the mail server is followed there;
+		// any other the listing should have had.
+		gone := missing[:0]
+		for _, p := range missing {
+			a := there[p.RemoteID]
+			switch {
+			case a == nil:
+				gone = append(gone, p)
+			case a.DomainID == domainID || a.Address == "":
+				return fmt.Errorf("%w: a mailbox the listing left out is on the server", ErrIncomplete)
+			default:
+				follow = append(follow, pair{p, a})
+			}
 		}
+		missing = gone
 		if suspicious(len(missing), rows) {
 			rep.Refused = RefusedMissing
 			for _, p := range missing {
@@ -939,6 +961,8 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 		}
 		rep.Addresses++
 	}
+	// Made, and not connected: a problem of that mailbox, as in tryConnect.
+	var un errUnconnected
 	for _, p := range toMake {
 		err := s.provision(ctx, p.ID)
 		var se *SetError
@@ -946,7 +970,9 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 			problem(LocalPart(set.Pattern, nameOf(p), p.Username)+"@"+set.Domain, reasonOf(se))
 			continue
 		}
-		if err != nil {
+		if errors.As(err, &un) {
+			problem(LocalPart(set.Pattern, nameOf(p), p.Username)+"@"+set.Domain, "unconnected")
+		} else if err != nil {
 			return err
 		}
 		rep.Made++
@@ -959,7 +985,9 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 			problem(p.ProvAddress, reasonOf(se))
 			continue
 		}
-		if err != nil {
+		if errors.As(err, &un) {
+			problem(p.ProvAddress, "unconnected")
+		} else if err != nil {
 			return err
 		}
 		rep.Made++
@@ -1094,13 +1122,15 @@ func (s *Service) remake(ctx context.Context, q *store.Queries, domainID string,
 
 // followAddress makes Hearth's records name a mailbox by the address it
 // has on the mail server now: the row of the mailbox, and its connection
-// in the person's Mail when they have it at the old address.
+// in the person's Mail when they have it at the old address. The
+// connection first: the row's address is what a later run compares, so
+// one that stops between the two is done again.
 func (s *Service) followAddress(ctx context.Context, userID, provID int64, old, address, name string) error {
 	address = strings.ToLower(address)
-	if err := store.New(s.d.Pool).SetProvisionedAddress(ctx, store.SetProvisionedAddressParams{ID: provID, Address: address, NamedFor: name}); err != nil {
+	if err := s.d.Mail.RenameNative(ctx, userID, old, address); err != nil {
 		return err
 	}
-	return s.d.Mail.RenameNative(ctx, userID, old, address)
+	return store.New(s.d.Pool).SetProvisionedAddress(ctx, store.SetProvisionedAddressParams{ID: provID, Address: address, NamedFor: name})
 }
 
 // Renamed is told by mail administration that a member's mailbox got a

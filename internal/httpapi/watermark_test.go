@@ -24,7 +24,7 @@ import (
 
 // watermarkEnv is Hearth with both engines, as a deployed one has them
 // (TEST_PDF_ENGINE, TEST_IMAGE_ENGINE).
-func watermarkEnv(t *testing.T) *env {
+func watermarkEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 	t.Helper()
 	engine := os.Getenv("TEST_PDF_ENGINE")
 	if engine == "" || os.Getenv("TEST_IMAGE_ENGINE") == "" {
@@ -33,10 +33,10 @@ func watermarkEnv(t *testing.T) *env {
 	if _, err := exec.LookPath("pdftotext"); err != nil {
 		t.Skip("pdftotext not installed")
 	}
-	return newEnv(t, func(c *config.Config) {
+	return newEnv(t, append(tweak, func(c *config.Config) {
 		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), Workers: 2, Timeout: 2 * time.Minute, MemoryMB: 2048,
 			FontsDir: os.Getenv("TEST_PDF_FONTS")}
-	})
+	})...)
 }
 
 // pdfText is a PDF's text as pdftotext reads it. A diagonal mark comes
@@ -285,7 +285,7 @@ func TestWatermarkOffice(t *testing.T) {
 	}
 	setPolicy(t, admin, ward, map[string]any{"twoFactor": false, "graceSignins": 0, "graceDays": 0, "watermarkViews": true, "watermarkOffice": true})
 	on, cfg := secure(a, aid, "view")
-	if !on || !strings.Contains(cfg, `"text":"alice · 20`) || !strings.Contains(cfg, ` UTC"`) || !strings.Contains(cfg, `"download":false`) {
+	if !on || !strings.Contains(cfg, `"text":"alice"`) || !strings.Contains(cfg, `"text":"20`) || !strings.Contains(cfg, ` UTC"`) || !strings.Contains(cfg, `"download":false`) {
 		t.Fatalf("view only under the policy: %v %s", on, cfg)
 	}
 	if on, _ := secure(a, aid, "edit"); on {

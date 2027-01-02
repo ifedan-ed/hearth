@@ -52,6 +52,12 @@ describe('two-step login', () => {
     ])
   })
 
+  it('is on even when the recovery code cannot be read', async () => {
+    // (The record has no answer for it: reading its code throws.)
+    record({ 'PUT /api/two-factor/authenticator': { authenticator: { enabled: true } } })
+    expect(await turnOn('hash==', { key: 'SECRET', token: 'tok', enabled: false }, '123456')).toBe('')
+  })
+
   it('turns off with the secret in use and a fresh token', async () => {
     const calls = record({
       'POST /api/two-factor/get-authenticator': { authenticator: { enabled: true, key: 'INUSE' }, userVerificationToken: 'tok2' },

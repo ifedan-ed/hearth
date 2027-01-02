@@ -394,8 +394,8 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await expect(lobby).toBeVisible({ timeout: 15_000 })
     await guest.goto('about:blank')
     await expect(lobby).toHaveCount(0, { timeout: 8_000 })
+    // Come back, they go on waiting by themselves.
     await guest.goto(`/meet/${ev.talkMeeting}`)
-    await guest.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(guest.getByText('Waiting for someone to let you in')).toBeVisible()
     await shot(guest, info, 'm4-guest-waiting')
     await expect(lobby.getByRole('button', { name: 'Let Gail Guest in' })).toBeVisible({ timeout: 15_000 })

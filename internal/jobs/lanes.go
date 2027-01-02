@@ -97,9 +97,9 @@ type Hours struct {
 	Zone     *time.Location
 }
 
-// ParseHours reads "HH:MM-HH:MM" ("" is no window).
+// ParseHours reads "HH:MM-HH:MM" ("" and "off" are no window).
 func ParseHours(s string, zone *time.Location) (Hours, error) {
-	if s == "" {
+	if s == "" || s == "off" {
 		return Hours{}, nil
 	}
 	from, to, ok := strings.Cut(s, "-")

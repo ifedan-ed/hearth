@@ -329,3 +329,67 @@ func TestMakeRoot(t *testing.T) {
 		t.Fatalf("a missing parent: %v", err)
 	}
 }
+
+// TestFolderRedirected: Apache answers a folder's address without the
+// last slash with a redirect to the one with it; the folder opens all the
+// same. A redirected DELETE is no success: followed, it was a GET.
+func TestFolderRedirected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !strings.HasSuffix(r.URL.Path, "/"):
+			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+		case r.Method == "PROPFIND":
+			w.WriteHeader(http.StatusMultiStatus)
+			entry := func(href, kind string) {
+				io.WriteString(w, `<d:response><d:href>`+href+`</d:href><d:propstat><d:prop><d:resourcetype>`+kind+
+					`</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
+			}
+			io.WriteString(w, `<d:multistatus xmlns:d="DAV:">`)
+			entry("/My%20sub/", "<d:collection/>")
+			if r.Header.Get("Depth") == "1" {
+				entry("/My%20sub/a.txt", "")
+			}
+			io.WriteString(w, `</d:multistatus>`)
+		}
+	}))
+	defer srv.Close()
+	b, _ := New(Config{URL: srv.URL})
+	ctx := context.Background()
+	if in, err := b.Stat(ctx, "My sub"); err != nil || !in.IsDir {
+		t.Fatalf("stat: %+v %v", in, err)
+	}
+	if l, err := b.ops.List(ctx, "My sub"); err != nil || len(l) != 1 || l[0].Name != "a.txt" {
+		t.Fatalf("list: %+v %v", l, err)
+	}
+	if err := b.ops.RemoveFile(ctx, "a.txt"); err == nil {
+		t.Fatal("a redirected DELETE passed for done")
+	}
+}
+
+// TestSlowWorkIsWaitedFor: a server answers COPY, MOVE and DELETE when all
+// of it is done, which takes longer than a question may; also where the
+// transport has a limit of its own for an answer (another server's share).
+func TestSlowWorkIsWaitedFor(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PROPFIND" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	for _, tr := range []http.RoundTripper{nil, &http.Transport{ResponseHeaderTimeout: 200 * time.Millisecond}} {
+		b, _ := New(Config{URL: srv.URL, Timeout: 200 * time.Millisecond, Transport: tr})
+		if err := b.ops.CopyNative(ctx, "a", "b"); err != nil {
+			t.Error("copy:", err)
+		}
+		if err := b.ops.Rename(ctx, "a", "b", true); err != nil {
+			t.Error("move:", err)
+		}
+		if err := b.ops.RemoveDir(ctx, "a"); err != nil {
+			t.Error("delete:", err)
+		}
+	}
+}

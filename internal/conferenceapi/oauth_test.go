@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -186,6 +187,24 @@ func TestOAuthFailure(t *testing.T) {
 				t.Fatal("missing backoff")
 			}
 		})
+	}
+}
+
+// A connection that was never made is told apart from a reply that was
+// lost: only then is the old refresh token known to be good still.
+func TestOAuthNotSent(t *testing.T) {
+	c := tlsClient(t, func(http.ResponseWriter, *http.Request) { t.Error("a request arrived") })
+	c.http.Transport.(*http.Transport).DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "private"}}
+	}
+	if _, err := c.Refresh(t.Context(), testConfig(Zoom), testRefresh); !errors.Is(err, ErrNotDispatched) || errors.Is(err, ErrAmbiguous) ||
+		strings.Contains(err.Error(), "private") {
+		t.Fatalf("a request that was not sent: %v", err)
+	}
+	// Broken after it was opened: the outcome is unknown.
+	c = tlsClient(t, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	if _, err := c.Refresh(t.Context(), testConfig(Zoom), testRefresh); !errors.Is(err, ErrAmbiguous) || errors.Is(err, ErrNotDispatched) {
+		t.Fatalf("a lost reply: %v", err)
 	}
 }
 

@@ -10,7 +10,8 @@ import { Button, Dialog, ErrorText, Field, Loading, toast } from '../../ui/ui'
 import { useFileDrop } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
 import { filesApi } from '../files/fapi'
-import { join, uniqueName } from '../files/paths'
+import { join } from '../files/paths'
+import { uniqueName } from '../files/names'
 import { uploadFile } from '../files/upload'
 import { pdfApi, folderOf } from './api'
 import { PickFiles } from '../files/pick'
@@ -63,8 +64,20 @@ export default function PagesPanel(props: PanelProps) {
   }
   // A page change is one step Undo takes back (the manual: "Undo takes
   // back each change"), as an edit's is.
+  // Delete and Move go by the page's number, which is another page's once
+  // one is done: a second press waits for the first.
+  const moving = useRef(false)
   const run = async (ops: Parameters<typeof pdfApi.edit>[2]) => {
-    if (await props.edit(ops)) setSel([])
+    const numbered = ops.some((o) => o.op === 'delete' || o.op === 'move')
+    if (numbered && moving.current) return false
+    moving.current ||= numbered
+    try {
+      const ok = await props.edit(ops)
+      if (ok) setSel([])
+      return ok
+    } finally {
+      if (numbered) moving.current = false
+    }
   }
   const made = (files: { name: string; path: string }[], what: string) => {
     toast(`${what}: ${files.map((f) => f.name).join(', ')}`)
@@ -98,8 +111,7 @@ export default function PagesPanel(props: PanelProps) {
         setTaking(name)
         await uploadFile(file, join(dir, name), { overwrite: false, signal: new AbortController().signal, onProgress: () => {} })
         const it = await filesApi.stat(join(dir, name))
-        await run([{ op: 'insert', at: after + 1, file: it.id }])
-        toast(`Inserted; ${name} is saved beside it`)
+        if (await run([{ op: 'insert', at: after + 1, file: it.id }])) toast(`Inserted; ${name} is saved beside it`)
       } catch (e) {
         setError(e)
       } finally {
@@ -162,7 +174,7 @@ export default function PagesPanel(props: PanelProps) {
       {taking && <p className="muted" role="status">Inserting {taking}</p>}
       <ol className="pdf-thumbs" aria-label="Pages" ref={list}>
         {Array.from({ length: n }, (_, i) => i + 1).map((p) => (
-          <li key={p} draggable={edit} onDragStart={() => setDragFrom(p)} {...zone.target(String(p))}
+          <li key={p} draggable={edit} onDragStart={() => setDragFrom(p)} onDragEnd={() => setDragFrom(null)} {...zone.target(String(p))}
             onDragOver={(e) => { e.preventDefault(); zone.target(String(p)).onDragOver(e) }}
             onDrop={(e) => { if (dragFrom !== null) drop(p); else zone.target(String(p)).onDrop(e) }}>
             <button type="button" className={`pdf-thumb${sel.includes(p) ? ' picked' : ''}${p === page ? ' current' : ''}`} aria-pressed={sel.includes(p)}

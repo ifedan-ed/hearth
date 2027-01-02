@@ -6,6 +6,7 @@ import { Icon } from '../../ui/icons'
 import { IconButton } from '../../ui/ui'
 import type { usePicture } from './pictureJobs'
 import { warm, type Quote } from './Talk'
+import './bars.css'
 
 const loadLater = () => import('./later-ui')
 

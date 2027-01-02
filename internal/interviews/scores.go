@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"hearth/internal/audit"
 	"hearth/internal/db"
@@ -275,7 +276,7 @@ func (s *Service) SaveScoring(ctx context.Context, owner int64, name string, id 
 	_, err := s.change(ctx, owner, id, func(q *store.Queries, w whole) error {
 		d := w.day
 		if in.Criteria != nil {
-			next, gone, err := criteriaNext(criteriaOf(d), in.Criteria)
+			next, gone, err := criteriaNext(criteriaOf(d), in.Criteria, s.d.Now())
 			if err != nil {
 				return err
 			}
@@ -323,12 +324,14 @@ func or[T any](p *T, was T) T {
 }
 
 // criteriaNext is the list the organiser saves, a new one with an id of its
-// own, and the ids that are gone.
-func criteriaNext(was, in []Criterion) (next []Criterion, gone []string, err error) {
+// own, and the ids that are gone. An id is never given twice: a sheet may be
+// open with a mark for a criterion deleted since. New ones are counted on from
+// the time.
+func criteriaNext(was, in []Criterion, now time.Time) (next []Criterion, gone []string, err error) {
 	if len(in) == 0 || len(in) > maxCriteria {
 		return nil, nil, ErrCriteria
 	}
-	var last int64
+	last := now.UnixMilli()
 	for _, c := range was {
 		last = max(last, c.ID)
 	}

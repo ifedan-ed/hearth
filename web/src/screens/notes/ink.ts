@@ -223,8 +223,9 @@ export function merge(file: Ink, mine: Ink, added: Set<string>, erased: Set<stri
 // Fetch the bytes and the version that goes with them in one request.
 const fetchInk = (path: string) => fetch('/api/v1/files/content?path=' + encodeURIComponent(path), { credentials: 'same-origin', cache: 'no-store' })
 
-// Keep the last drawing on screen if a refresh fails.
-export async function readInk(path: string, previous = emptyInk()): Promise<Ink> {
+// A drawing that could not be read is the one before, for a refresh, and
+// null without one: never an empty one, which says the strokes are gone.
+export async function readInk<P extends Ink | null = null>(path: string, previous: P = null as P): Promise<Ink | P> {
   try {
     const res = await fetchInk(path)
     if (res.status === 200) return decode(await res.text(), false) ?? previous

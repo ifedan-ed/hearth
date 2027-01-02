@@ -278,6 +278,17 @@ func TestTracksOf(t *testing.T) {
 	}
 }
 
+// TestTracksTurnedAwayAtMailFrom: mail refused before it named a recipient
+// is found by its sender, with the reason.
+func TestTracksTurnedAwayAtMailFrom(t *testing.T) {
+	list := tracksOf([]traceJSON{trace(t, "s1", []any{"smtp.connection-start"},
+		[]any{"smtp.mail-from-not-allowed", "from", "bad@there.example"}, []any{"smtp.connection-end"})})
+	if len(list) != 1 || list[0].From != "bad@there.example" || len(list[0].Recipients) != 0 || len(list[0].Steps) != 1 ||
+		list[0].Steps[0].What != "refused" || list[0].Steps[0].Answer != "This sender is not allowed" {
+		t.Fatalf("%+v", list)
+	}
+}
+
 // TestCertUntil: the latest certificate for a name counts, a wildcard
 // covers one level.
 func TestCertUntil(t *testing.T) {

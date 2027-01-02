@@ -438,7 +438,7 @@ func (s *Service) Personal(ctx context.Context, userID int64) (Personal, error) 
 		return Personal{}, err
 	}
 	return Personal{Theme: row.Theme, DyslexiaFont: row.DyslexiaFont, Primary: row.PrimaryColor,
-		Apps: PersonalApps{Custom: row.AppCustom, Apps: Apps{Order: row.AppOrder, Hidden: row.AppHidden}},
+		Apps:       PersonalApps{Custom: row.AppCustom, Apps: Apps{Order: row.AppOrder, Hidden: row.AppHidden}},
 		HomeLayout: row.HomeLayout}, nil
 }
 

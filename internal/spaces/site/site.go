@@ -110,9 +110,9 @@ var (
 	}()
 )
 
-// policy allows the link's stylesheet, pictures from this server, and
-// the password form; nothing else (no script, no inline style).
-const policy = "default-src 'none'; style-src 'self'; img-src 'self'; " +
+// policy allows the link's stylesheet, pictures from this server and the
+// stylesheet's own (a ticked box's tick), and the password form; nothing else (no script, no inline style).
+const policy = "default-src 'none'; style-src 'self'; img-src 'self' data:; " +
 	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'"
 
 // Site serves published spaces.

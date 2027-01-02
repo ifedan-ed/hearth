@@ -111,6 +111,10 @@ func TestSSOEntra(t *testing.T) {
 	if n, err := e.app.SSO.Check(ctx); err != nil || n.Disabled != 0 {
 		t.Fatalf("a spent token disabled someone: %+v %v", n, err)
 	}
+	// It is asked again in its turn, not first at every run.
+	if n, err := e.app.SSO.Check(ctx); err != nil || n.Asked != 0 {
+		t.Fatalf("a spent token asked again at once: %+v %v", n, err)
+	}
 	p.Set("sub-gus", func(x *oidctest.Person) { x.RefusalCodes = []int{50057} })
 	due()
 	if n, err := e.app.SSO.Check(ctx); err != nil || n.Disabled != 1 {

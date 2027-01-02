@@ -4,6 +4,7 @@
 
 .pg-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: -4px 0 16px; font-size: var(--font-size-300); }
 .pg-note { margin: 0 0 12px; }
+.pg-changed { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pg-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; container: pg-grid / inline-size; }
 .pg-blk { min-width: 0; overflow-wrap: anywhere; }
 .pg-blk.span-1 { grid-column: span 1; }
@@ -135,7 +136,7 @@
   .pg-hide-phone { display: none; }
   /* A phone: the tree above the page, a little under half the screen
      with its own scroll, so the page opened shows below it. */
-  .wiki-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .wiki-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
   .wiki-tree { position: static; max-height: calc(45 * var(--dvh)); border-right: 0; border-bottom: 1px solid var(--border); padding: 0 2px 8px; }
   /* A phone's page title is 20 px (docs/design.md, "Phone", rule 10). */
   .wiki-head h3 { font-size: var(--font-size-500); }

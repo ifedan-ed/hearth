@@ -2,7 +2,8 @@
 // being dragged merges into one undo step).
 import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from '../../../ui/icons'
-import { Button, Copy, Field } from '../../../ui/ui'
+import { Copy } from '../../../ui/copy'
+import { Button, Field } from '../../../ui/ui'
 import type { Item } from '../fapi'
 import { size as bytes } from '../paths'
 import { ownFormat, picturesApi, PRESET_GROUPS, presetOf, SIZE_PRESETS, type PictureInfo } from './api'

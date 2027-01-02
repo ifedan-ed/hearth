@@ -10,27 +10,37 @@ package typst
 //
 // Every piece of the file's text is written as data, never as markup:
 // text goes through escape (every character Typst would read as syntax
-// is escaped), code and link targets through Typst strings. So nothing
+// is escaped), code and link targets through Typst strings, and an
+// expression within a line ends with ";", or Typst would take the text
+// right after it for its arguments or a field of it. So nothing
 // in a Markdown file can run Typst code, and the compile's own limits
 // bound it besides.
 
 import (
+	"bufio"
 	"fmt"
+	"html"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
+	rhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
+
+	"hearth/internal/mdtable"
 )
 
-// lineNumber is a number and a full stop opening a line.
+// lineNumber is a number and a full stop opening a text. Escaped
+// wherever a text begins: at the start of a line, a list item or a
+// heading it would begin a numbered list.
 var lineNumber = regexp.MustCompile(`^(\s*\d+)\.`)
 
-var markdownParser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList, extension.Linkify))
+var markdownParser = goldmark.New(goldmark.WithParser(mdtable.NewParser()), goldmark.WithExtensions(mdtable.Table, extension.Strikethrough, extension.TaskList, extension.Linkify))
 
 // markdownStyle is the page every Markdown export is set on: A4, the
 // bundled serif for text, Inter for headings, quiet code blocks.
@@ -66,7 +76,14 @@ type mdWriter struct {
 	b     strings.Builder
 	src   []byte
 	image func(string) string
+	// depth is how many inline pieces stand around the one being written.
+	depth int
 }
+
+// maxInline is how deep emphasis and links are written inside each other:
+// goldmark has no limit, and writing them calls itself for each level, so
+// one line of a few megabytes used up the stack, which ends the server.
+const maxInline = 32
 
 // escape makes text plain Typst text: every character with a meaning in
 // markup is escaped.
@@ -84,8 +101,37 @@ func escape(s string) string {
 	return b.String()
 }
 
-// str is s as a Typst string literal.
-func str(s string) string { return strconv.Quote(s) }
+// unescape is Markdown text as it reads: its backslash escapes and
+// character references ("\*", "&amp;") stand for their characters. The
+// parser leaves them in; its own HTML writer resolves them, so that does it
+// here, and its HTML is read back.
+func unescape(src []byte) string {
+	var b strings.Builder
+	w := bufio.NewWriter(&b)
+	rhtml.DefaultWriter.Write(w, src)
+	_ = w.Flush()
+	return html.UnescapeString(b.String())
+}
+
+// str is s as a Typst string literal: the quote, the backslash and control
+// characters escaped as Typst writes them, everything else as it is.
+func str(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case unicode.IsControl(r):
+			fmt.Fprintf(&b, `\u{%x}`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
 
 func (w *mdWriter) blocks(n ast.Node) {
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
@@ -206,25 +252,46 @@ func (w *mdWriter) table(t *east.Table) {
 }
 
 func (w *mdWriter) inlines(n ast.Node) {
+	w.depth++
+	defer func() { w.depth-- }()
+	if w.depth > maxInline {
+		w.innermost(n)
+		return
+	}
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		w.inline(c)
+	}
+}
+
+// innermost writes the words inside n without the emphasis and links around
+// them, and without calling itself.
+func (w *mdWriter) innermost(n ast.Node) {
+	for c := n.FirstChild(); c != nil; {
+		if in := c.FirstChild(); in != nil {
+			c = in
+			continue
+		}
+		w.inline(c)
+		for c.NextSibling() == nil {
+			if c = c.Parent(); c == n {
+				return
+			}
+		}
+		c = c.NextSibling()
 	}
 }
 
 func (w *mdWriter) inline(n ast.Node) {
 	switch n := n.(type) {
 	case *ast.Text:
-		t := escape(string(n.Segment.Value(w.src)))
-		if strings.HasSuffix(w.b.String(), "\n") {
-			// "1." at the start of a line would begin a numbered list.
-			t = lineNumber.ReplaceAllString(t, `$1\.`)
-		}
-		w.b.WriteString(t)
+		t := escape(unescape(n.Segment.Value(w.src)))
+		w.b.WriteString(lineNumber.ReplaceAllString(t, `$1\.`))
+		// On one line: the next one would stand outside a list item.
 		switch {
 		case n.HardLineBreak():
-			w.b.WriteString(" \\\n")
+			w.b.WriteString(" \\ ")
 		case n.SoftLineBreak():
-			w.b.WriteString("\n")
+			w.b.WriteString(" ")
 		}
 	case *ast.String:
 		w.b.WriteString(escape(string(n.Value)))
@@ -235,7 +302,7 @@ func (w *mdWriter) inline(n ast.Node) {
 				b.Write(t.Segment.Value(w.src))
 			}
 		}
-		w.b.WriteString("#raw(" + str(b.String()) + ")")
+		w.b.WriteString("#raw(" + str(b.String()) + ");")
 	case *ast.Emphasis:
 		f := "emph"
 		if n.Level >= 2 {
@@ -243,11 +310,11 @@ func (w *mdWriter) inline(n ast.Node) {
 		}
 		w.b.WriteString("#" + f + "[")
 		w.inlines(n)
-		w.b.WriteString("]")
+		w.b.WriteString("];")
 	case *east.Strikethrough:
 		w.b.WriteString("#strike[")
 		w.inlines(n)
-		w.b.WriteString("]")
+		w.b.WriteString("];")
 	case *east.TaskCheckBox:
 		if n.IsChecked {
 			w.b.WriteString("☑ ")
@@ -255,14 +322,14 @@ func (w *mdWriter) inline(n ast.Node) {
 			w.b.WriteString("☐ ")
 		}
 	case *ast.Link:
-		w.link(string(n.Destination), func() { w.inlines(n) })
+		w.link(unescape(n.Destination), func() { w.inlines(n) })
 	case *ast.AutoLink:
 		u := string(n.URL(w.src))
 		w.link(u, func() { w.b.WriteString(escape(string(n.Label(w.src)))) })
 	case *ast.Image:
 		p := ""
 		if w.image != nil {
-			p = w.image(string(n.Destination))
+			p = w.image(unescape(n.Destination))
 		}
 		if p == "" {
 			w.b.WriteString("[")
@@ -270,7 +337,7 @@ func (w *mdWriter) inline(n ast.Node) {
 			w.b.WriteString("]")
 			return
 		}
-		w.b.WriteString("#box(image(" + str("/"+p) + ", width: 100%))")
+		w.b.WriteString("#box(image(" + str("/"+p) + ", width: 100%));")
 	case *ast.RawHTML:
 		for i := 0; i < n.Segments.Len(); i++ {
 			s := n.Segments.At(i)
@@ -288,7 +355,7 @@ func (w *mdWriter) link(dest string, label func()) {
 	if strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "mailto:") {
 		w.b.WriteString("#link(" + str(dest) + ")[")
 		label()
-		w.b.WriteString("]")
+		w.b.WriteString("];")
 		return
 	}
 	label()

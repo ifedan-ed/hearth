@@ -199,7 +199,11 @@ func task(o pim.Object, t pim.Task) described {
 	}
 	var l lines
 	l.b.WriteString(d.title + "\n")
-	l.add("Due", strings.Replace(strings.TrimSuffix(t.Due, ":00Z"), "T", " ", 1))
+	due := strings.Replace(t.Due, "T", " ", 1)
+	if at, zulu := strings.CutSuffix(due, "Z"); zulu {
+		due = strings.TrimSuffix(at, ":00") + " UTC"
+	}
+	l.add("Due", due)
 	l.add("Status", statuses[t.Status])
 	l.add("Categories", strings.Join(t.Categories, ", "))
 	l.long(t.Description)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hostile is the set of attacks every cleaned SVG must come out of
@@ -28,6 +29,11 @@ var hostile = []struct {
 	{"style import", `<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/s.css); rect{fill:red}</style></svg>`, []string{"evil", "@import"}, []string{"<style></style>"}},
 	{"style escape", `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{background:\75rl(https://evil.example/)}</style></svg>`, []string{"evil"}, nil},
 	{"style comment hiding import", `<svg xmlns="http://www.w3.org/2000/svg"><style>@im/**/port "https://evil.example/";</style></svg>`, []string{"evil"}, nil},
+	{"import split by a comment", `<svg xmlns="http://www.w3.org/2000/svg"><style>@imp<!-- -->ort "https://evil.example/a.css";</style></svg>`, []string{"evil"}, []string{"<style></style>"}},
+	{"import split by CDATA", `<svg xmlns="http://www.w3.org/2000/svg"><style>@imp<![CDATA[ort "https://evil.example/a.css";]]></style></svg>`, []string{"evil"}, []string{"<style></style>"}},
+	{"import in a link in a style", `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:red}<a>@import "https://evil.example/a.css";</a></style></svg>`, []string{"evil"}, []string{"<style>rect{fill:red}</style>"}},
+	{"escaped url in an attribute", `<svg xmlns="http://www.w3.org/2000/svg"><rect mask="u\72l(https://evil.example/a.svg#m)" width="1" height="1"/></svg>`, []string{"evil"}, []string{"<rect"}},
+	{"image-set in an attribute", `<svg xmlns="http://www.w3.org/2000/svg"><rect mask="image-set('https://evil.example/a.png' 1x)" width="1" height="1"/></svg>`, []string{"evil"}, []string{"<rect"}},
 	{"image-set", `<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:image-set('https://evil.example/a.png' 1x)" width="1" height="1"/></svg>`, []string{"evil"}, nil},
 	{"remote paint", `<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://evil.example/g.svg#g)" width="1" height="1"/></svg>`, []string{"evil"}, []string{"<rect"}},
 	{"nested svg data", `<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" width="1" height="1"/></svg>`, []string{"data:"}, nil},
@@ -64,6 +70,37 @@ func TestHostileSVGsComeOutInert(t *testing.T) {
 			}
 			if !strings.Contains(s, `xmlns="http://www.w3.org/2000/svg"`) {
 				t.Errorf("no SVG namespace: %s", s)
+			}
+		})
+	}
+}
+
+// TestLargeStyles: a style as large as there can be, all comments or all
+// references, is cleaned in one pass. Going back to the start for each one
+// took over an hour, so the time limit here is the check.
+func TestLargeStyles(t *testing.T) {
+	head, foot := `<svg xmlns="http://www.w3.org/2000/svg"><style>`, `</style></svg>`
+	room := MaxBytes - len(head) - len(foot)
+	for name, css := range map[string]string{
+		"comments":   strings.Repeat("/**/", room/4-4) + "rect{fill:red}",
+		"references": strings.Repeat("url('#", room/12) + strings.Repeat("'", room/2),
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() {
+				_, rep, err := Clean([]byte(head + css + foot))
+				if err == nil && rep.Changed() {
+					err = errors.New("the style was taken out")
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("still cleaning after 30 seconds")
 			}
 		})
 	}

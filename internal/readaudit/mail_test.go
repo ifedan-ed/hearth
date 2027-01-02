@@ -5,40 +5,22 @@ import (
 	"testing"
 )
 
-// TestOpenedMessages: only Email/get calls that fetch bodies open
-// messages; a list's previews and other methods do not.
+// TestOpenedMessages: the messages whose bodies an answer carries are
+// opened, however they were asked for; a list's previews, a message not
+// found and other methods open none.
 func TestOpenedMessages(t *testing.T) {
-	raw := []byte(`{"using":["urn:ietf:params:jmap:mail"],"methodCalls":[
-		["Email/query",{"filter":{}},"0"],
-		["Email/get",{"ids":["m1"],"properties":["subject","preview"]},"1"],
-		["Email/get",{"accountId":"a","ids":["m2","m3"],"fetchHTMLBodyValues":true},"2"],
-		["Email/get",{"accountId":"g","ids":["m4"],"properties":["bodyValues","htmlBody"]},"3"],
-		["Email/get",{"#ids":{"resultOf":"0"}},"4"]]}`)
-	if got := OpenedMessages(raw); !slices.Equal(got, []OpenedMessage{{"a", "m2"}, {"a", "m3"}, {"g", "m4"}}) {
-		t.Fatalf("opened %v", got)
+	got := OpenedMessages([]byte(`{"methodResponses":[
+		["Email/query",{"accountId":"a","ids":["m1","m2"]},"q"],
+		["Email/get",{"accountId":"a","list":[{"id":"m1","subject":"x","preview":"y"}],"notFound":[]},"1"],
+		["Email/get",{"accountId":"a","list":[{"id":"m2","bodyValues":{"1":{"value":"Hi"}}},{"id":"m3","bodyValues":{}}],"notFound":["made-up"]},"2"],
+		["Email/get",{"accountId":"g","list":[{"id":"m4","bodyValues":null},{"id":"m5","bodyValues":{"1":{"value":""}}}]},"3"],
+		["Email/parse",{"accountId":"a","parsed":{"b1":{"id":null,"bodyValues":{"1":{"value":"Hi"}}}},"notFound":["b2"]},"4"],
+		["Blob/get",{"accountId":"a","list":[{"id":"b3","data:asText":"From: x","size":7},{"id":"b4","size":7}]},"5"],
+		["error",{"type":"requestTooLarge"},"6"]],"sessionState":"s"}`))
+	if want := []OpenedMessage{{"a", "m2"}, {"a", "m3"}, {"g", "m5"}, {"a", "b1"}, {"a", "b3"}}; !slices.Equal(got, want) {
+		t.Fatalf("opened %v, want %v", got, want)
 	}
 	if OpenedMessages([]byte("not json")) != nil {
 		t.Fatal("garbage opened something")
-	}
-	// Arguments by their exact names, as the mail server reads them: an
-	// "IDS" beside "ids" is not the list.
-	if got := OpenedMessages([]byte(`{"methodCalls":[["Email/get",{"accountId":"a","ids":["m1"],"IDS":[],"fetchTextBodyValues":true},"g"]]}`)); !slices.Equal(got, []OpenedMessage{{"a", "m1"}}) {
-		t.Fatalf("opened %v", got)
-	}
-	// What the server and encoding/json could read differently is
-	// Ambiguous (refused before it is passed on), and not ambiguous
-	// otherwise.
-	for _, raw := range []string{
-		`{"methodCalls":[["Email/get",{"ids":["m1"],"fetchTextBodyValues":true},"g"]],"methodcalls":[]}`,
-		`{"MethodCalls":[]}`,
-		`{"methodCalls":[["Email/get",{"ids":["m1"],"ids":[]},"g"]]}`,
-		`{"methodCalls":[["Email/get",{"ids":["m1"],"\u0069ds":[]},"g"]]}`,
-	} {
-		if !Ambiguous([]byte(raw)) {
-			t.Errorf("not taken for ambiguous: %s", raw)
-		}
-	}
-	if Ambiguous(raw) || Ambiguous([]byte(`{"methodCalls":[["Email/get",{"ids":["a","a"]},"g"]],"using":[]}`)) {
-		t.Error("an ordinary request taken for ambiguous")
 	}
 }

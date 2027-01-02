@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"hearth/internal/pim"
+	"hearth/internal/users"
 )
 
 // Well-known property names.
@@ -368,6 +369,14 @@ func (h *Handler) principalValue(req *request, t target, n name) (string, bool) 
 	if u.Email != nil {
 		email = *u.Email
 	}
+	// The directory's addresses are the members' alone: a guest gets their
+	// own and nobody else's.
+	if !own && req.row.Kind == users.KindGuest {
+		switch n {
+		case pAlternateURIs, pUserAddresses, pEmails:
+			return "", false
+		}
+	}
 	switch n {
 	case pResourceType:
 		return wrap("<d:collection/><d:principal/>")
@@ -449,6 +458,10 @@ func (h *Handler) collectionValue(req *request, t target, n name) (string, bool)
 	switch n {
 	case pResourceType:
 		switch {
+		case c.Kind == pim.KindSubscription && !c.Owned:
+			// Without its address (pSource) an app cannot fetch the feed
+			// itself: it reads the events here, as a shared calendar's.
+			return wrap("<d:collection/><cal:calendar/><cs:shared/><cs:subscribed/>")
 		case c.Kind == pim.KindSubscription:
 			return wrap("<d:collection/><cs:subscribed/>")
 		case cal && !c.Owned:
@@ -518,7 +531,7 @@ func (h *Handler) collectionValue(req *request, t target, n name) (string, bool)
 		case pTransp:
 			return wrap("<cal:opaque/>")
 		case pSource:
-			if c.Kind != pim.KindSubscription {
+			if c.Kind != pim.KindSubscription || !c.Owned {
 				return "", false
 			}
 			return wrap(hrefEl(c.SourceURL))
@@ -677,7 +690,7 @@ func vtimezone(tz string) string {
 			if o2 > o1 {
 				kind = "DAYLIGHT"
 			}
-			local := ch.Add(time.Duration(o1-o2) * time.Second).In(time.FixedZone("", o1))
+			local := ch.In(time.FixedZone("", o1)) // the clock just before the change
 			week := (local.Day()-1)/7 + 1
 			if local.AddDate(0, 0, 7).Month() != local.Month() {
 				week = -1

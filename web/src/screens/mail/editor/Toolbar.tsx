@@ -215,6 +215,8 @@ export function Toolbar({ editor, defaults, kind, onPicture, tools }: {
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        // Not the header's too, which opens the launcher.
+        e.stopPropagation()
         linkButton.current?.querySelector('button')?.click()
       }
     }
@@ -447,10 +449,10 @@ function MoreSheet({ children }: { children: ReactNode }) {
     <>
       <Tool btnRef={button} icon="more" label="More formatting" on={open} onClick={() => setOpen(!open)} aria-haspopup="dialog" aria-expanded={open} />
       {open && (
-        <div ref={sheet} className="mail-more" role="dialog" aria-label="More formatting" data-surface="sheet"
+        <div ref={sheet} className="mail-tools-sheet" role="dialog" aria-label="More formatting" data-surface="sheet"
           onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('input, select')) e.preventDefault() }}>
-          <div className="mail-more-tools">{children}</div>
-          <div className="mail-more-foot"><Button kind="primary" onClick={close}>Done</Button></div>
+          <div className="mail-tools-sheet-tools">{children}</div>
+          <div className="mail-tools-sheet-foot"><Button kind="primary" onClick={close}>Done</Button></div>
         </div>
       )}
     </>

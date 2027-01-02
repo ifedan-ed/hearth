@@ -42,18 +42,32 @@ function links(s: string, key: string): ReactNode[] {
 // line's start a list, a quote, a heading, a rule or four spaces of
 // code); words without them are drawn the same by both ways, so a wrong
 // yes only costs the fetch.
-const MARKS = /[*_~`|\\]|\]\(|<\S+>|&[#\w]+;|^(\s*([-+>]|#+\s|\d+[.)]\s)|\t| {4})/m
+// None of it runs on past a line or over the next "<": a long message of
+// nothing but those would be read over and over from each of them.
+const MARKS = /[*_~`|\\]|\]\(|<[^\s<>]+>|&[#\w]+;|^([ \t]*([-+>]|#+\s|\d+[.)]\s)|\t| {4})/m
 export const hasMarks = (t: string) => MARKS.test(t)
 
 // useLoaded fetches a chunk when need is first true and it is not in
 // yet, and draws the caller again when it is. A chunk that cannot be
 // fetched leaves things as they were (the page's own check for a new
-// release loads it again: lib/stale.ts).
+// release loads it again: lib/stale.ts). It says whether it is still
+// waiting: not once the fetch failed.
 export function useLoaded(need: boolean, load: () => Promise<unknown>) {
-  const [, loaded] = useState(0)
+  const [failed, settled] = useState<boolean>()
   useEffect(() => {
-    if (need) void load().then(() => loaded((n) => n + 1), () => {})
+    if (need) void load().then(() => settled(false), () => settled(true))
   }, [need, load])
+  return need && !failed
+}
+
+// once fetches a chunk one time for all who ask; after a failure, again
+// for the next.
+export function once<T>(load: () => Promise<T>) {
+  let going: Promise<T> | null = null
+  return () => (going ??= load().catch((e) => {
+    going = null
+    throw e
+  }))
 }
 
 // The renderer's chunk, held as a plain component once in (a lazy one
@@ -63,17 +77,12 @@ export function useLoaded(need: boolean, load: () => Promise<unknown>) {
 // renderer or with the first text with marks shown as one line.
 let rich: ComponentType<{ text: string }> | null = null
 let strip: ((t: string) => string) | null = null
-let plainLoad: Promise<unknown> | null = null
-let richLoad: Promise<unknown> | null = null
-const loadPlain = () => (plainLoad ??= import('./md/plain').then((m) => (strip = m.default)))
-const loadRich = () => (richLoad ??= Promise.all([import('./md/MessageMarkdown'), loadPlain()]).then(([m]) => (rich = m.default)))
+const loadPlain = once(() => import('./md/plain').then((m) => (strip = m.default)))
+const loadRich = once(() => Promise.all([import('./md/MessageMarkdown'), loadPlain()]).then(([m]) => (rich = m.default)))
 
-// useMarkdown gives the renderer once its chunk is in (null until
-// then), fetching it when need is first true.
-export function useMarkdown(need: boolean) {
-  useLoaded(need && !rich, loadRich)
-  return rich
-}
+// useMarkdown fetches the renderer when need is first true, and says
+// whether it is still on its way.
+export const useMarkdown = (need: boolean) => useLoaded(need && !rich, loadRich)
 
 // plainText is a text's plain version once its chunk is in; until then,
 // the text as typed.
@@ -90,6 +99,7 @@ export function usePlainText(t: string): string {
 // has marks, otherwise (and until the renderer is in) as typed.
 export const MessageText = memo(function MessageText({ text }: { text: string }) {
   const marks = hasMarks(text)
-  const R = useMarkdown(marks)
+  useMarkdown(marks)
+  const R = rich
   return marks && R ? <R text={text} /> : text.split('\n').map((line, j) => <Fragment key={j}>{j > 0 && <br />}{links(line, j + '.')}</Fragment>)
 })

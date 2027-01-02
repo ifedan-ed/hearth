@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"hearth/internal/files"
 	"hearth/internal/notes"
+	"hearth/internal/notes/doc"
 	"hearth/scripts/notes-gen/gen"
 )
 
@@ -148,6 +150,181 @@ func TestMoveSection(t *testing.T) {
 	if _, err := b.notes.MoveSection(ctx, b.u, def.SectionID, bb.ID); err == nil {
 		t.Error("the default folder was moved")
 	}
+}
+
+// A subpage's pictures are kept by its section: moved to another section of
+// the same notebook, or to the top of its own, it still shows them.
+func TestMoveSubpageKeepsPictures(t *testing.T) {
+	b := sectionsBench{newBench(t, gen.Spec{Seed: 5, Standard: true}), t}
+	ctx := context.Background()
+	b.mk("/Notebooks/Aa")
+	one, two := b.mk("/Notebooks/Aa/One"), b.mk("/Notebooks/Aa/Two")
+	b.mk("/Notebooks/Aa/One/Zplan")
+	put(t, b.bench, "/Notebooks/Aa/One/Zplan.md", "The plan.\n")
+	for i, to := range []int64{two.ID, one.ID} {
+		name := fmt.Sprintf("Zdose %d", i)
+		p := "/Notebooks/Aa/One/Zplan/" + name + ".md"
+		put(t, b.bench, p, "Under it.\n")
+		n, err := b.files.Stat(ctx, b.u, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := b.notes.PageByFile(ctx, b.u, n.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pic, err := b.notes.AddResource(ctx, b.u, id, "x.png", strings.NewReader("picture"), 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pg, err := b.notes.Page(ctx, b.u, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pg.Doc.Content = append(pg.Doc.Content, &doc.Node{Type: "image", Attrs: map[string]any{"src": pic.Src}})
+		if _, err := b.notes.SavePage(ctx, b.u, id, notes.NoteSave{Doc: pg.Doc}); err != nil {
+			t.Fatal(err)
+		}
+		pg, err = b.notes.ChangePage(ctx, b.u, id, notes.NotePageChange{SectionID: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, b.bench, path.Join(path.Dir(pg.Path), pic.Src)); got != "picture" {
+			t.Errorf("%s moved to %s: the picture is %q", name, pg.Path, got)
+		}
+	}
+}
+
+// A page that gets another name, or goes to another section, takes its
+// subpages along: they stay under it and show their pictures.
+func TestPageTakesSubpages(t *testing.T) {
+	b := sectionsBench{newBench(t, gen.Spec{Seed: 5, Standard: true}), t}
+	ctx := context.Background()
+	b.mk("/Notebooks/Aa")
+	home := b.mk("/Notebooks/Aa/Home")
+	b.mk("/Notebooks/Aa/Home/Zasthma")
+	b.mk("/Notebooks/Aa/Home/Zasthma/Zacute")
+	b.mk("/Notebooks/Aa/Home/Zgroup") // a folder with no page of its name
+	b.mk("/Notebooks/B_")
+	away := b.mk("/Notebooks/B_/Away")
+	put(t, b.bench, "/Notebooks/Aa/Home/Zasthma.md", "The page.\n")
+	put(t, b.bench, "/Notebooks/Aa/Home/Zasthma/Zacute.md", "Under it.\n")
+	put(t, b.bench, "/Notebooks/Aa/Home/Zasthma/Zacute/Zdose.md", "Under that.\n")
+	put(t, b.bench, "/Notebooks/Aa/Home/Zgroup/Zother.md", "Elsewhere.\n")
+	id := func(p string) string {
+		t.Helper()
+		n, err := b.files.Stat(ctx, b.u, p)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		id, err := b.notes.PageByFile(ctx, b.u, n.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	page := id("/Notebooks/Aa/Home/Zasthma.md")
+	pics := map[string]string{}
+	for _, p := range []string{"/Notebooks/Aa/Home/Zasthma/Zacute.md", "/Notebooks/Aa/Home/Zasthma/Zacute/Zdose.md"} {
+		kid := id(p)
+		pic, err := b.notes.AddResource(ctx, b.u, kid, "x.png", strings.NewReader("picture"), 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pg, err := b.notes.Page(ctx, b.u, kid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pg.Doc.Content = append(pg.Doc.Content, &doc.Node{Type: "image", Attrs: map[string]any{"src": pic.Src}})
+		if _, err := b.notes.SavePage(ctx, b.u, kid, notes.NoteSave{Doc: pg.Doc}); err != nil {
+			t.Fatal(err)
+		}
+		pics[kid] = pic.Src
+	}
+	shown := func(section int64, want string) {
+		t.Helper()
+		list, err := b.notes.Pages(ctx, b.u, section)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range list {
+			if src, ok := pics[p.ID]; ok {
+				pg, err := b.notes.Page(ctx, b.u, p.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := read(t, b.bench, path.Join(path.Dir(pg.Path), src)); got != "picture" {
+					t.Errorf("%s: the picture is %q", pg.Path, got)
+				}
+			}
+			if p.Title != "Zother" {
+				out = append(out, fmt.Sprint(p.Title, " ", p.Level))
+			}
+		}
+		if got := strings.Join(out, ", "); got != want {
+			t.Errorf("the section lists %q, want %q", got, want)
+		}
+	}
+	shown(home.ID, "Zasthma 0, Zacute 1, Zdose 2")
+	recent, err := b.notes.Recent(ctx, b.u, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range recent {
+		if _, ok := pics[r.ID]; ok && (r.Notebook != "Aa" || r.Section != "Home") {
+			t.Errorf("%s is listed in %s › %s", r.Title, r.Notebook, r.Section)
+		}
+	}
+	for _, step := range []struct {
+		change notes.NotePageChange
+		in     int64
+		want   string
+	}{
+		{notes.NotePageChange{Title: "Zallergy"}, home.ID, "Zallergy 0, Zacute 1, Zdose 2"},
+		{notes.NotePageChange{Title: "Zgroup"}, home.ID, "Zgroup (2) 0, Zacute 1, Zdose 2"},
+		{notes.NotePageChange{SectionID: away.ID}, away.ID, "Zgroup (2) 0, Zacute 1, Zdose 2"},
+	} {
+		if _, err := b.notes.ChangePage(ctx, b.u, page, step.change); err != nil {
+			t.Fatal(err)
+		}
+		shown(step.in, step.want)
+	}
+	shown(home.ID, "")
+}
+
+// A page filed in a section of another place stays filed there when the
+// section, and when its notebook, gets another name.
+func TestRenameKeepsPagesFiled(t *testing.T) {
+	b := sectionsBench{newBench(t, gen.Spec{Seed: 5, Standard: true}), t}
+	ctx := context.Background()
+	b.mk("/Notebooks/Aa")
+	home := b.mk("/Notebooks/Aa/Home")
+	nb := b.mk("/Notebooks/B_")
+	sec := b.mk("/Notebooks/B_/Trips")
+	b.mk("/Notebooks/Bx")
+	b.mk("/Notebooks/Bx/Trips")
+	put(t, b.bench, "/Notebooks/Aa/Home/Zlist.md", "---\nalso-in: [\"B_/Trips\", \"Bx/Trips\"]\n---\nSocks.\n")
+	if _, err := b.notes.Pages(ctx, b.u, home.ID); err != nil {
+		t.Fatal(err)
+	}
+	filed := func(want string) {
+		t.Helper()
+		b.has("/Notebooks/Aa/Home/Zlist.md", `also-in: [`+want+`, "Bx/Trips"]`)
+		list, err := b.notes.Pages(ctx, b.u, sec.ID)
+		if err != nil || len(list) != 1 || !list[0].Placed {
+			t.Errorf("the section lists %+v (%v)", list, err)
+		}
+	}
+	filed(`"B_/Trips"`)
+	if _, err := b.notes.UpdateFolder(ctx, b.u, sec.ID, "section", notes.NoteStyle{Name: "Journeys"}); err != nil {
+		t.Fatal(err)
+	}
+	filed(`"B_/Journeys"`)
+	if _, err := b.notes.UpdateFolder(ctx, b.u, nb.ID, "notebook", notes.NoteStyle{Name: "Cc"}); err != nil {
+		t.Fatal(err)
+	}
+	filed(`"Cc/Journeys"`)
 }
 
 func TestMergeSections(t *testing.T) {

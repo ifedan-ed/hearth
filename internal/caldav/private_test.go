@@ -77,6 +77,14 @@ func TestSharedPrivateEvent(t *testing.T) {
 	if r := e.do(bob, "MOVE", shared+"p.ics", "", "Destination", "/remote.php/dav/calendars/bob/personal/p.ics"); r.status != 403 {
 		t.Errorf("a private event moved out: %d", r.status)
 	}
+	// Nor deleted, nor replaced by something else moved onto it.
+	if r := e.do(bob, "DELETE", shared+"p.ics", ""); r.status != 403 {
+		t.Errorf("a private event deleted: %d", r.status)
+	}
+	must(t, e.do(bob, "PUT", "/remote.php/dav/calendars/bob/personal/mine.ics", ics("mine", "DTSTART:20261201T090000Z\nSUMMARY:Mine")), 201)
+	if r := e.do(bob, "MOVE", "/remote.php/dav/calendars/bob/personal/mine.ics", "", "Destination", shared+"p.ics"); r.status != 403 {
+		t.Errorf("a private event replaced: %d", r.status)
+	}
 	must(t, e.do(bob, "PUT", shared+"o.ics", ics("o", "DTSTART:20261203T100000Z\nSUMMARY:Open lunch")), 204)
 	must(t, e.do(ada, "GET", cal+"p.ics", ""), 200, "Oncology clinic", "Ward 9")
 }

@@ -1,0 +1,9 @@
+/* The smart picker (picker.tsx): its providers and results as rows. */
+.talk-picker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 360px; overflow: auto; }
+.talk-picker-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.talk-picker-list button:hover, .talk-picker-list button:focus-visible { background: var(--surface-2); }
+.talk-picker-text { display: flex; flex-direction: column; min-width: 0; }
+.talk-picker-text .muted { font-size: var(--font-size-200); color: var(--muted); }
+.talk-picker-prompt { min-height: 80px; padding: 8px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.talk-picker-made { display: block; max-width: 100%; height: auto; border-radius: var(--radius-sm); }

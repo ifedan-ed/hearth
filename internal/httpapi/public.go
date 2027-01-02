@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -493,6 +494,10 @@ func (s *Server) registerPublic() {
 			if !l.Perm().Has(files.PermRead) {
 				return nil, files.ErrForbidden
 			}
+			// A folder gone meanwhile is not found, and counts nothing.
+			if _, err := s.files.Stat(ctx, l.User, in.Path); err != nil {
+				return nil, err
+			}
 			if !in.head {
 				if err := s.shares.CountDownload(ctx, l); err != nil {
 					return nil, err
@@ -512,6 +517,8 @@ func (s *Server) registerPublic() {
 				}
 				if err := s.files.ZipAs(hctx.Context(), l.User, in.Path, name, hctx.BodyWriter(), s.zipMarker(markOfLink(l, time.Now()), false)); err != nil {
 					s.log.WarnContext(hctx.Context(), "public zip stopped", "err", err)
+					// The archive has no end, so the download must not look done.
+					panic(http.ErrAbortHandler)
 				}
 			}}, nil
 		})
@@ -587,8 +594,26 @@ func (s *Server) registerPublic() {
 			if !strings.HasPrefix(in.ID, "link-") {
 				return nil, files.ErrNotFound
 			}
-			_, _, err = s.files.FinishUpload(ctx, l.User, in.ID, "", in.Body.Size, files.WriteOptions{IfNoneMatch: "*"})
-			return &empty{}, err
+			// The name was free at the start. Where another file took it
+			// meanwhile, the upload goes to the next free one; where
+			// nothing did, the refusal stands.
+			dest := ""
+			for try := 0; ; try++ {
+				_, _, err = s.files.FinishUpload(ctx, l.User, in.ID, dest, in.Body.Size, files.WriteOptions{IfNoneMatch: "*"})
+				taken := errors.Is(err, files.ErrForbidden) || errors.Is(err, files.ErrPrecondition)
+				if !taken || try == 5 {
+					return &empty{}, err
+				}
+				up, lost := s.files.UploadStatus(ctx, l.User, in.ID)
+				if lost != nil {
+					return &empty{}, err
+				}
+				free, lost := s.shares.DropName(ctx, l, path.Dir(up.Path), path.Base(up.Path))
+				if lost != nil || free == up.Path {
+					return &empty{}, err
+				}
+				dest = free
+			}
 		})
 }
 

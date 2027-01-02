@@ -13,7 +13,8 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { useRows } from '../../ui/find'
-import { ask, Badge, Button, Copy, ErrorText, Field, IconButton, Switch, toast, useAction } from '../../ui/ui'
+import { Copy, copyText } from '../../ui/copy'
+import { ask, Badge, Button, ErrorText, Field, IconButton, Switch, toast, useAction } from '../../ui/ui'
 import { Waiting } from '../../ui/waiting'
 import { GroupPicker } from './Admin'
 import '../settings/settings.css'
@@ -81,11 +82,14 @@ function Accounts() {
   // The ticks show at once; the save follows (and the reload confirms).
   const [picked, setPicked] = useState<number[]>([])
   useEffect(() => {
-    if (data) {
-      setDomains((data.signupDomains ?? []).join(', '))
-      setPicked(data.signupGroupIds ?? [])
-    }
+    if (data) setPicked(data.signupGroupIds ?? [])
   }, [data])
+  // Another setting saved leaves the domains being typed.
+  const stored = data && (data.signupDomains ?? []).join(', ')
+  useEffect(() => {
+    if (stored !== null) setDomains(stored)
+  }, [stored])
+  // Each save sends all of them as last read: one at a time.
   const save = useAction(async (change: Partial<Schemas['Ways']>) => {
     await api('PUT', '/admin/signin-settings', { ...data, ...change })
     toast('Saved')
@@ -99,7 +103,7 @@ function Accounts() {
       <h2 className="section-title">Accounts</h2>
       <div className="setting">
         <span className="setting-label">Emailed sign-in codes for members</span>
-        <Switch label="Emailed sign-in codes for members" checked={data.emailCodes} onChange={(emailCodes) => void save.run({ emailCodes })} />
+        <Switch label="Emailed sign-in codes for members" checked={data.emailCodes} disabled={save.busy} onChange={(emailCodes) => void save.run({ emailCodes })} />
       </div>
       <div className="field">
         <label htmlFor="signup-mode">Creating accounts</label>
@@ -111,7 +115,7 @@ function Accounts() {
       </div>
       <div className="setting">
         <span className="setting-label">Guests can get a full account</span>
-        <Switch label="Guests can get a full account" checked={!!data.guestsJoin} onChange={(guestsJoin) => void save.run({ guestsJoin })} />
+        <Switch label="Guests can get a full account" checked={!!data.guestsJoin} disabled={save.busy} onChange={(guestsJoin) => void save.run({ guestsJoin })} />
       </div>
       {joining && (
         <form className="field-row" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run({ signupDomains: domains.split(/[\s,;]+/).filter(Boolean) }) }}>
@@ -120,7 +124,7 @@ function Accounts() {
         </form>
       )}
       {joining && (groups.data?.groups ?? []).length > 0 && (
-        <GroupPicker legend="Default groups" groups={groups.data!.groups} value={picked}
+        <GroupPicker legend="Default groups" groups={groups.data!.groups} value={picked} disabled={save.busy}
           onChange={(signupGroupIds) => { setPicked(signupGroupIds); void save.run({ signupGroupIds }) }} />
       )}
       <ErrorText error={save.error} />
@@ -326,7 +330,7 @@ function ServiceProvider({ sp }: { sp: Schemas['SPInfo'] }) {
       <div className="field"><span className="field-name">Assertion consumer service</span><Copy value={sp.acs} label="Assertion consumer service" /></div>
       <div className="field"><span className="field-name">Single logout</span><Copy value={sp.slo} label="Single logout" /></div>
       <div><Button icon={done ? 'check' : 'copy'} type="button" onClick={async () => {
-        await navigator.clipboard?.writeText(sp.metadata).catch(() => {})
+        if (!(await copyText(sp.metadata))) return
         setDone(true)
         setTimeout(() => setDone(false), 1500)
       }}>{done ? 'Copied' : 'Copy metadata'}</Button></div>

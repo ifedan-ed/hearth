@@ -69,12 +69,18 @@ func CopiedFolderPart(name, title, dir string, exclude []string, stage string, c
 		Dump: func(ctx context.Context, w io.Writer) (any, error) {
 			return dircopy.Tar(ctx, dir, w, dircopy.Options{Exclude: exclude, Stage: stage})
 		},
-		Load: func(ctx context.Context, r io.Reader, to Destination) (any, error) {
+		Ready: func(to Destination) error {
 			target := to.Dirs[name]
 			if target == "" {
-				return nil, fmt.Errorf("no folder to restore %s into", title)
+				return errors.New("no folder given to restore into")
 			}
-			return dircopy.Untar(r, target)
+			if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
+				return fmt.Errorf("%s is not empty", target)
+			}
+			return nil
+		},
+		Load: func(ctx context.Context, r io.Reader, to Destination) (any, error) {
+			return dircopy.Untar(r, to.Dirs[name])
 		},
 		Verify: func(ctx context.Context, r io.Reader, scratch string) (any, error) {
 			target := filepath.Join(scratch, name)

@@ -54,6 +54,14 @@ func TestSpacePagesDraftsVersionsApproval(t *testing.T) {
 	if r.body["version"] != "1.1" || r.body["draft"] != true || r.body["title"] != "Plan v2" {
 		t.Fatalf("editor's view: %s", r.raw)
 	}
+	// Two people at once: the one who began from 1.0 is refused, and the
+	// other's words stay; a save that names no version is taken.
+	if c := must(t, w.owner.do("PUT", pg, map[string]any{"title": "Mine", "content": text("mine"), "version": "1.0"}), 409); c.body["code"] != "page_changed" {
+		t.Fatalf("saved over another's edit: %s", c.raw)
+	}
+	if r = must(t, w.member.do("GET", pg, nil), 200); r.body["version"] != "1.1" || r.body["title"] != "Plan v2" {
+		t.Fatalf("after a refused save: %s", r.raw)
+	}
 	must(t, w.visitor.do("GET", pg+"/versions", nil), 403)
 	vs := list(must(t, w.member.do("GET", pg+"/versions", nil), 200), "versions")
 	if len(vs) != 3 || obj(vs[0])["version"] != "1.1" || obj(vs[1])["published"] != true {
@@ -144,6 +152,9 @@ func TestSpacePagesDraftsVersionsApproval(t *testing.T) {
 	feed := list(must(t, w.visitor.do("GET", "/api/v1/spaces/news?scope=all", nil), 200), "news")
 	if len(feed) != 1 || obj(feed[0])["title"] != "We shipped" || obj(feed[0])["teaser"] != "Big day · It works." || obj(feed[0])["spaceSlug"] != "crew" {
 		t.Fatalf("feed: %v", feed)
+	}
+	if who := fmt.Sprint(obj(feed[0])["author"]); who == "" || strings.EqualFold(who, "olive") {
+		t.Fatalf("the approver stands as the writer: %q", who)
 	}
 	if feed := list(must(t, w.stranger.do("GET", "/api/v1/spaces/news?scope=all", nil), 200), "news"); len(feed) != 0 {
 		t.Fatalf("stranger's feed: %v", feed)
