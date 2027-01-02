@@ -227,10 +227,18 @@ To go back with the dump:
    docker compose exec -T hearth /hearth sync new-epoch
    ```
 
+5. Compare the files with the restored records at once. Until that is
+   done, a file changed after the dump can open cut off or not at all;
+   the file itself is whole:
+
+   ```sh
+   docker compose exec -T hearth-postgres psql -U hearth -d hearth \
+     -c "UPDATE jobs SET run_at = now() WHERE kind = 'files.scan' AND state = 'pending'"
+   ```
+
 > Warning: Anything people changed after the dump (new files' records,
 > messages, events) is lost from the database. Files written to the
-> store in the meantime stay on disk and are found again by the next
-> scan.
+> store in the meantime stay on disk and are found again by step 5.
 
 If you start a version from before app passwords for mail (migration
 00171) on the upgraded database without restoring the dump, hold the

@@ -96,7 +96,9 @@ func noArgs(f func() error) func([]string) error {
 
 // commands is every subcommand, in the order the unknown-command message
 // lists them. One table both dispatches and names them, so the message
-// cannot leave one out (it once missed sync).
+// cannot leave one out (it once missed sync). Not here: `hearth
+// pdf-process`, which the server starts for itself (internal/preview,
+// pdfworker.go).
 var commands = []struct {
 	name string
 	run  func(args []string) error

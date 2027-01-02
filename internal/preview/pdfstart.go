@@ -166,7 +166,9 @@ func (s *pdfStarter) try(cfg confined.Config) error {
 	}
 	s.runner, s.dir = r, dir
 	if err != nil {
-		slog.Warn("PDFium is compiled by every PDF process for itself", "err", err)
+		if s.ctx.Err() == nil {
+			slog.Warn("PDFium is compiled by every PDF process for itself", "err", err)
+		}
 		return nil
 	}
 	s.code = code

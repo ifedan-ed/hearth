@@ -185,6 +185,21 @@ docker compose exec -T hearth /hearth sync intents
   inside the storage folder), then run
   `hearth sync settle --intent ID --drop`.
 
+## The log speaks of PDF processes
+
+Hearth reads and draws PDFs in processes of its own, listed as
+`hearth pdf-process`. They end by themselves after five minutes without
+work. Two lines in the log tell that something is missing; PDFs work
+either way:
+
+| Line | Meaning |
+| --- | --- |
+| `PDFs are read in a process without the jail` | `hearth-jail` is missing, the kernel has no Landlock, or the temporary folder cannot be written; the rest of the line says which |
+| `PDFium is compiled by every PDF process for itself` | the temporary folder (`SCRATCH_DIR`) cannot be written or is full, so the first PDF after a pause takes about a second longer |
+
+A PDF that needs more than 2 GB of memory gets no thumbnail and no text;
+its process ends and the next PDF gets a new one.
+
 ## Background work is slow or stuck
 
 Administration > Jobs shows what is waiting, running and failed.

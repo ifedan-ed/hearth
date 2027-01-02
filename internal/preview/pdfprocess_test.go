@@ -179,7 +179,8 @@ func TestPDFMemoryBound(t *testing.T) {
 		fmt.Sprintf("<< /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream", z.Len(), z.Bytes()),
 	})
 	before, _ := memoryMB(t)
-	stop, most := make(chan struct{}), 0
+	others := childPIDs(t) // the idle process of g, and any an earlier test left
+	stop, held := make(chan struct{}), map[int]int{}
 	var watch sync.WaitGroup
 	watch.Go(func() {
 		for {
@@ -187,8 +188,10 @@ func TestPDFMemoryBound(t *testing.T) {
 			case <-stop:
 				return
 			case <-time.After(20 * time.Millisecond):
-				_, mb := memoryMB(t)
-				most = max(most, mb)
+				for _, pid := range childPIDs(t) {
+					b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+					held[pid] = max(held[pid], rssMB(b))
+				}
 			}
 		}
 	})
@@ -197,12 +200,17 @@ func TestPDFMemoryBound(t *testing.T) {
 	close(stop)
 	watch.Wait()
 	after, _ := memoryMB(t)
-	t.Logf("%d bytes of PDF: %v after %v; the process held %d MB at most, the server went from %d to %d MB", len(bomb), err, time.Since(t0), most, before, after)
+	t.Logf("%d bytes of PDF: %v after %v; the processes (%v before) held %v MB at most, the server went from %d to %d MB", len(bomb), err, time.Since(t0), others, held, before, after)
 	if err == nil || !strings.Contains(err.Error(), "the PDF process ended") {
 		t.Errorf("a page past the bound: %v", err)
 	}
-	if most > pdfMemoryMB+200 || after > before+100 {
-		t.Errorf("too much memory")
+	for pid, mb := range held {
+		if mb > pdfMemoryMB+200 {
+			t.Errorf("process %d held %d MB", pid, mb)
+		}
+	}
+	if after > before+100 {
+		t.Errorf("the server holds %d MB more", after-before)
 	}
 	drawn(t, g, "after the bound was met")
 }

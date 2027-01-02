@@ -20,18 +20,23 @@ func memoryMB(t *testing.T) (self, children int) {
 	t.Helper()
 	rss := func(pid string) int {
 		b, _ := os.ReadFile("/proc/" + pid + "/status")
-		for _, l := range strings.Split(string(b), "\n") {
-			if v, ok := strings.CutPrefix(l, "VmRSS:"); ok {
-				kb, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(v), " kB"))
-				return kb >> 10
-			}
-		}
-		return 0
+		return rssMB(b)
 	}
 	for _, pid := range childPIDs(t) {
 		children += rss(strconv.Itoa(pid))
 	}
 	return rss("self"), children
+}
+
+// rssMB is the memory held, of a /proc status file.
+func rssMB(status []byte) int {
+	for _, l := range strings.Split(string(status), "\n") {
+		if v, ok := strings.CutPrefix(l, "VmRSS:"); ok {
+			kb, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(v), " kB"))
+			return kb >> 10
+		}
+	}
+	return 0
 }
 
 // childPIDs are the processes this one started and has not seen end.

@@ -168,15 +168,20 @@ func pdfProcess(compile bool, cache string) int {
 	}
 }
 
-// boundMemory holds the process to pdfMemoryMB, by the kernel (RLIMIT_DATA,
-// as confined's setLimits), and has Go tidy up before it gets there. No
-// core file: it would be somebody's document.
+// boundMemory holds the process to pdfMemoryMB, by the kernel, and has Go
+// tidy up before it gets there. By the address space (RLIMIT_AS), not by
+// RLIMIT_DATA as the jail's engines: Go writes its heap's mappings over its
+// own reservations, and those the kernel lets past RLIMIT_DATA. goReserves
+// is what Go and wazero map and never fill. No core file: it would be
+// somebody's document.
 func boundMemory() error {
 	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil || raceOn {
 		return err
 	}
 	debug.SetMemoryLimit(pdfMemoryMB << 20 / 4 * 3)
-	return unix.Setrlimit(unix.RLIMIT_DATA, &unix.Rlimit{Cur: pdfMemoryMB << 20, Max: pdfMemoryMB << 20})
+	const goReserves = 1280
+	const most = (pdfMemoryMB + goReserves) << 20
+	return unix.Setrlimit(unix.RLIMIT_AS, &unix.Rlimit{Cur: most, Max: most})
 }
 
 // pdfEngine is PDFium, compiled. Each PDF gets an instance of its own, so

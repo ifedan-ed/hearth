@@ -72,11 +72,14 @@ test('an Encrypted chat asked for from another server', async ({ page, baseURL }
     await shot(page, info, 'enc3-chat')
 
     // The answer of her server lost: not sent, and with Retry stored once.
+    const says = () => there.got.filter((g) => g.path === '/ocm/talk/say' && g.body.includes('"message"'))
+    const before = says().length
     there.state.away = true
     await write(page, info, 'Which platform?')
+    await expect.poll(() => says().length).toBeGreaterThan(before)
     there.closeCalls()
     await expect(message(page, 'Which platform?').getByText('Not sent')).toBeVisible({ timeout: 30_000 })
-    const kept = JSON.parse(there.got.filter((g) => g.path === '/ocm/talk/say' && g.body.includes('"message"')).at(-1)!.body) as { message: { client: string } }
+    const kept = JSON.parse(says().at(-1)!.body) as { message: { client: string } }
     there.state.away = false
     await message(page, 'Which platform?').getByRole('button', { name: 'Retry' }).click()
     await sent(page, 'Which platform?')

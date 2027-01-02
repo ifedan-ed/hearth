@@ -134,14 +134,15 @@ Default: empty (the system's temporary folder, never emptied).
 
 A folder on disk for Hearth's large temporary files: the engines' job
 folders, a notes export or workbook while it is imported, OneNote's
-pages, OneDrive's spool. It must exist, be given as an absolute path and
-belong to this one Hearth process: the server removes the files an
-earlier run left in it (those named `hearth-...`) when it starts, and
-logs any it cannot remove instead of stopping. Hearth refuses to start
-when it is the same folder as a data folder (`STORAGE_DIR`,
-`SYNC_LINEAGE_DIR`, Office's shared folder, the Typst mirror, the
-backup's folders, the caches, the local roots), inside one, or holds
-one. Set it whenever `/tmp` is a tmpfs, which is memory.
+pages, OneDrive's spool, the PDF reader's compiled code (21 MB). It must
+exist, be given as an absolute path and belong to this one Hearth
+process: the server removes the files an earlier run left in it (those
+named `hearth-...`) when it starts, and logs any it cannot remove
+instead of stopping. Hearth refuses to start when it is the same folder
+as a data folder (`STORAGE_DIR`, `SYNC_LINEAGE_DIR`, Office's shared
+folder, the Typst mirror, the backup's folders, the caches, the local
+roots), inside one, or holds one. Set it whenever `/tmp` is a tmpfs,
+which is memory.
 
 ### WEB_DIR
 
